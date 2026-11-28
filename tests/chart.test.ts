@@ -2756,7 +2756,7 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         expect(normalizeChart("line", dates(["1", "2", "3"]), { catLabelFormatCode: "0.0" }).categoryAxis).toMatchObject({ labelFormatCode: "0.0" });
         expect(normalizeChart("line", dates(["1", "2", "3"]), { catLabelFormatCode: "0.0" }).categoryAxis.dateSlots).toBeUndefined();
         // Several dates share their month's slot (#593). A column, bar3D or area stack adds each point to the same point of
-        // the series before it (A04, #631, drawn as a stack per date of the slot); a stacked combo chart throws.
+        // the series before it (A04, #631, drawn as a stack per date of the slot).
         expect(normalizeChart("line", dates(["45292", "45293", "45323"]), { catLabelFormatCode: "mmm-yy", catAxisBaseTimeUnit: "months" }).categoryAxis.dateSlots?.categorySlots).toEqual([0, 0, 1]);
         const sharedMonths = { catLabelFormatCode: "mmm-yy", catAxisBaseTimeUnit: "months" } satisfies PptxGenJS.IChartOpts;
         const sharedPair = [...dates(["45292", "45293", "45323"]), { name: "Ipsum", labels: ["45292", "45293", "45323"], values: [4, 5, 6] }];
@@ -2766,7 +2766,32 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         ] as PptxGenJS.IChartMulti[];
 
         expect(normalizeChart("area", sharedPair, { ...sharedMonths, barGrouping: "stacked" })).toMatchObject({ categoryAxis: { dateSlots: { categorySlots: [0, 0, 1] } }, series: [{ stack: "stacked" }, { stack: "stacked" }] });
-        expect(() => normalizeChart(stackedCombo, [], sharedMonths)).toThrow("catAxisBaseTimeUnit[stacked combo, several dates in one slot]");
+        // A combo chart's stacked columns stack the same way, and its line goes through its points in order (#696).
+        expect(normalizeChart(stackedCombo, [], sharedMonths, "powerpoint")).toMatchObject({ categoryAxis: { dateSlots: { categorySlots: [0, 0, 1] } }, series: [{ stack: "stacked" }, { stack: "stacked" }, { type: "line" }] });
+        // Drawn as a stack per date of the slot, series by series (PowerPoint's export of the measured deck: the bottom
+        // series shows up to its smallest value in the slot, the top reaches the largest total), and a combo's unstacked
+        // areas still swap among themselves where the first is in front (LibreOffice), found where they are drawn.
+        const comboPresentation = new PuppeteerGen();
+        const areas = [
+            { name: "R", labels: ["45292", "45293", "45323"], values: [1, 1, 1] },
+            { name: "S", labels: ["45292", "45293", "45323"], values: [2, 2, 2] },
+        ];
+
+        (comboPresentation.addSlide().addChart as Function)(
+            [
+                { type: "bar", data: sharedPair, options: { barGrouping: "stacked" } },
+                { type: "line", data: dates(["45292", "45293", "45323"]), options: { chartColors: ["000000"] } },
+                { type: "area", data: areas, options: { chartColors: ["00FF00", "FF00FF"] } },
+            ],
+            { x: 0, y: 0, w: 6, h: 4, ...sharedMonths, chartColors: ["FF0000", "0000FF"] },
+        );
+        const comboSvg = renderedPage(comboPresentation).querySelector(".slide-chart svg");
+        const filled = (fill: string) => Array.from(comboSvg?.querySelectorAll(`path[fill="${fill}"]`) ?? []);
+        const areaOrder = Array.from(comboSvg?.querySelectorAll('path[fill="#00FF00"], path[fill="#FF00FF"]') ?? [], path => path.getAttribute("fill"));
+
+        expect(filled("#FF0000")).toHaveLength(3);
+        expect(filled("#0000FF")).toHaveLength(3);
+        expect(areaOrder).toEqual(["#FF00FF", "#00FF00"]);
         // The area traces each series' points in order, a jump between the dates of a slot: Lorem 1, 2 | 3 and the stack
         // top 5, 7 | 9, as PowerPoint draws the measured deck (Jan 9; Feb 14 then 10; Mar 16).
         const areaSvg = chartSvg("area", sharedPair, { ...sharedMonths, barGrouping: "stacked", chartColors: ["FF0000", "0000FF"] });

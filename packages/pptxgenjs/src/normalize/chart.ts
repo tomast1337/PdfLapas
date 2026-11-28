@@ -1331,13 +1331,6 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
             throw new TypeError("catAxisMinVal must not be after catAxisMaxVal on a date axis");
         }
 
-        // A stack over several dates in one slot adds each series' point to the same point of the series before it (A04,
-        // #631): the renderer draws a column or bar stack per date of the slot, and an area through its points in order.
-        // shortcut: a combo chart's series line up with the renderer's by index; draw them when a deck needs one.
-        if (mixed && series.some(item => item.stack !== undefined) && new Set(layout.categorySlots).size < layout.categorySlots.length) {
-            throw new UnsupportedChartError({ reason: "chart-option", chartTypes, unsupportedOptions: ["catAxisBaseTimeUnit[stacked combo, several dates in one slot]"] });
-        }
-
         const dateLabel = (serial: number) => (dateFormat ? formatChartDate(serial, requestedFormatCode) : formatChartNumber(serial, requestedFormatCode));
         // Without a major unit the target may pick one and the labels' angle to fit the plot (#643): each step it may
         // take, the slots it labels and the D it takes up to (dateSlots.automaticLabels).

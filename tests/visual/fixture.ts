@@ -3867,8 +3867,8 @@ export function populateChartLabelsAtLineFixture(presentation: Presentation): vo
 }
 
 /**
- * Date axis cases left after #593 (#631): a stacked column chart with several dates in one month's slot, each series'
- * point stacked on the same point of the series before it; a bar3D chart's data table on a time line with an empty
+ * Date axis cases left after #593 (#631): a combo chart's stacked columns with several dates in one month's slot, each
+ * series' point stacked on the same point of the series before it, and its line; a bar3D chart's data table on a time line with an empty
  * slot, a column a slot wide per category; a bar3D time line with minor ticks, which LibreOffice 26.2.6 draws
  * without category tick marks (PowerPoint draws them); and a stacked area over the same shared slots, traced through
  * each slot's points in order. A parity slide after the others (no page number moves).
@@ -3883,14 +3883,21 @@ export function populateChartDateSlotFixture(presentation: Presentation): void {
     // Light bars and no gridlines, as on the other chart slides.
     const options: PptxGenJS.IChartOpts = { w: 4.4, h: 2.3, valGridLine: { style: "none" }, chartColors: ["BDD7EE", "F8CBAD"], catAxisLabelFontFace: "Arial", valAxisLabelFontFace: "Arial" };
 
-    slide.addChart(
-        "bar",
-        [
-            { name: "Lorem", labels: shared, values: [3, 5, 4, 7, 6, 8, 5, 9] },
-            { name: "Ipsum", labels: shared, values: [3, 6, 5, 7, 4, 8, 6, 5] },
-        ],
-        { ...options, x: 0.4, y: 0.8, barGrouping: "stacked", catLabelFormatCode: "mmm-yy", catAxisBaseTimeUnit: "months" },
-    );
+    // The stacked columns are a combo chart's bar type in PptxGenJS's documented form (its own barDir and barGrouping,
+    // #696), with a line through its points in order, a vertical jump between the dates of a slot.
+    const columns: PptxGenJS.IChartMulti[] = [
+        {
+            type: "bar",
+            data: [
+                { name: "Lorem", labels: shared, values: [3, 5, 4, 7, 6, 8, 5, 9] },
+                { name: "Ipsum", labels: shared, values: [3, 6, 5, 7, 4, 8, 6, 5] },
+            ],
+            options: { barDir: "col", barGrouping: "stacked" },
+        },
+        { type: "line", data: [{ name: "Dolor", labels: shared, values: [2, 4, 3, 6, 5, 7, 4, 8] }], options: { chartColors: ["7F7F7F"] } },
+    ];
+
+    (slide.addChart as Function)(columns, { ...options, x: 0.4, y: 0.8, catLabelFormatCode: "mmm-yy", catAxisBaseTimeUnit: "months" });
     // One color: with two, PptxGenJS writes each point of a single series an outline-only <c:dPt>, which LibreOffice
     // and PowerPoint fill with accent1 4472C4 (#507), and the projection still differs from LibreOffice's (#541), so a
     // dark box costs more than the ticks and table it scores. One entry gets no <c:dPt> and keeps its light fill.

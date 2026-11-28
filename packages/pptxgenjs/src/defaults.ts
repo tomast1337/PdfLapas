@@ -498,8 +498,11 @@ export const PPTX_DEFAULTS = Object.freeze({
             minorTickMark: "none" as const,
         }),
         // makeSerAxis (bar3D): `serAxisTitle || 'Axis Title'`, `serAxisLabelFontSize || 12`, `serAxisLabelColor ||
-        // '000000'`, `serAxisLabelFontFace || 'Arial'`; the title is written without `sz` (Office's 10pt default).
+        // '000000'`, `serAxisLabelFontFace || 'Arial'`; the title is written without `sz` (Office's 10pt default). Its line
+        // is `<a:ln w="12700">` in `serAxisLineColor || DEF_CHART_GRIDLINE.color`, or `<a:noFill/>` for serAxisLineShow false.
         seriesAxis: Object.freeze({
+            lineColor: "888888",
+            lineWidthPt: 1,
             title: "Axis Title",
             titleColor: "000000",
             titleFontSizePt: 10,

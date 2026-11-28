@@ -280,6 +280,8 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     // Nor category tick marks on the floor's edge, whatever catAxisMajorTickMark and catAxisMinorTickMark say: none on a
     // text axis (D01) or a date axis with outside major and minor ticks (B07, #631).
     drawsBar3DCategoryTicks: false,
+    // Its PDF export of standard bar3D charts with two and three series (#643) draws no tick beside the series names.
+    drawsBar3DSeriesTicks: false,
     // Its PDF export of a scatter or bubble chart with `showDataTable` draws a single malformed row ("Series1" over the
     // first x value), which the renderers do not draw (#592).
     drawsScatterDataTable: true,

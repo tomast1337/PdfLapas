@@ -1495,6 +1495,9 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
                   gridLineWidth: positiveNumber(serGridLine.size, "serGridLine.size", PPTX_DEFAULTS.chart.gridLine.widthPt),
                   gridLineStyle: serGridLine.style ?? PPTX_DEFAULTS.chart.gridLine.style,
                   gridLineCap: serGridLine.cap ?? PPTX_DEFAULTS.chart.gridLine.cap,
+                  // PptxGenJS writes an outside major tick always; it is drawn in the axis line, which serAxisLineShow false
+                  // leaves without fill.
+                  ...(profile.drawsBar3DSeriesTicks && (options.serAxisLineShow ?? true) ? { ticks: { color: normalizeColor(options.serAxisLineColor || serDefaults.lineColor), width: serDefaults.lineWidthPt } } : {}),
                   labelColor: normalizeColor(options.serAxisLabelColor || serDefaults.labelColor),
                   labelFontFace: options.serAxisLabelFontFace || PPTX_DEFAULTS.chart.fontFace,
                   labelFontSize: positiveNumber(options.serAxisLabelFontSize, "serAxisLabelFontSize", serDefaults.labelFontSizePt),

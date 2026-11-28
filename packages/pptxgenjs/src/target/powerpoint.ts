@@ -462,6 +462,9 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // categories of a text axis (D01), and on a date axis at each labelled slot with outside minor ticks at each
     // month for catAxisMajorUnit 2 and catAxisMinorUnit 1 months (B05, B07, #631).
     drawsBar3DCategoryTicks: true,
+    // Its PDF export of synthetic bar3D charts (3, 5, 4, 7, 3 to 6in wide, one to three series, #643) draws a short
+    // horizontal tick out from the floor's side edge at each series slot's edge: three for two series, two for one.
+    drawsBar3DSeriesTicks: true,
     // Its PDF export of a scatter and a bubble chart with `showDataTable` draws no table, as on a pie (#592).
     drawsScatterDataTable: false,
     // Its PDF export of synthetic scatter and bubble charts scales the x axis as a horizontal value axis, by the room

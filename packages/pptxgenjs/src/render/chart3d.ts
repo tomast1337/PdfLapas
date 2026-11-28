@@ -424,6 +424,28 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         }
     }
 
+    // The series axis's outside tick marks at each slot's edge, out from the floor's side edge toward the names
+    // (NormalizedChartSeriesAxis.ticks). shortcut: a stacked chart's single slot is not measured and gets none.
+    const seriesTicks = chart.seriesAxis?.ticks;
+
+    if (seriesTicks && !chart.seriesAxis?.hidden && !stacked) {
+        for (let index = 0; index <= seriesCount; index++) {
+            const point = project(otherX, index / seriesCount, minimum);
+
+            grid.push(
+                element("line", [
+                    ["class", "bar3d-series-tick"],
+                    ["x1", n(point.x)],
+                    ["y1", n(point.y)],
+                    ["x2", n(point.x + TICK_LENGTH)],
+                    ["y2", n(point.y)],
+                    ["stroke", seriesTicks.color],
+                    ["stroke-width", n(pointsToPixels(seriesTicks.width))],
+                ]),
+            );
+        }
+    }
+
     const backSideBottom = project(sideX, backDepth, minimum);
     const backSideTop = project(sideX, backDepth, maximum);
     const backOtherBottom = project(otherX, backDepth, minimum);

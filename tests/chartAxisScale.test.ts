@@ -276,6 +276,20 @@ describe("PowerPoint's padded automatic scale", () => {
         expect(scale(1, 4, bubble, 5)).toBe("0..5/1");
     });
 
+    test("counts a scatter or bubble y axis's steps over the padded range (#643)", () => {
+        // PowerPoint's PDF export of synthetic 2.1in tall charts, whose laid-out y axis leaves room for 8.8 steps.
+        const range = { ...scatter, count: "range" as const };
+        const bubble = { ...range, bubbleRoom: 0.15 };
+
+        expect(scale(3, 8, range, 8.8)).toBe("0..9/1");
+        expect(scale(3, 8, scatter, 8.8)).toBe("0..10/2");
+        expect(scale(3, 8, bubble, 8.8)).toBe("0..10/2");
+        expect(scale(3, 7, bubble, 8.8)).toBe("0..9/1");
+        expect(scale(10, 14, bubble, 8.8)).toBe("0..18/2");
+        expect(scale(0.3, 0.7, bubble, 8.8)).toBe("0..0.9/0.1");
+        expect(scale(5, 6, bubble, 8.8)).toBe("4.8..6.2/0.2");
+    });
+
     test("takes a longer step where the room's steps run out, counted between the bounds or over the padded range", () => {
         // 3, 9, 16, 12 on a short column axis: 0..18 by 2 is 9 steps, 0..20 by 5 four.
         expect(scale(0, 16, column, 9)).toBe("0..18/2");

@@ -789,8 +789,9 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         const unsupported: string[] = [];
 
         // A horizontal combo chart draws its lines as on a column chart over the same plot: the categories across, the
-        // primary value axis's scale up (#696). shortcut: areas, secondary axes, reversed or logarithmic axes and date
-        // axes on one are not measured, draw them when PowerPoint's export of one is.
+        // primary value axis's scale up (#696), a line on both secondary axes across them and up its own (#703).
+        // shortcut: areas, a secondary value axis alone or under bars, reversed or logarithmic axes and date axes on one
+        // are not measured, draw them when PowerPoint's export of one is.
         const horizontalLines = barDirection === "bar" && type.some(chart => chart.type !== "bar");
 
         for (const [index, chart] of type.entries()) {
@@ -798,8 +799,11 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
                 unsupported.push(`series[${index}].type[area on a horizontal combo chart]`);
             }
 
-            if (horizontalLines && chart.options?.secondaryValAxis) {
-                unsupported.push(`series[${index}].options.secondaryValAxis[horizontal combo chart]`);
+            // A line on both secondary axes is measured where the target draws lines across the bars (#703).
+            const acrossOnSecondaryAxes = profile.horizontalComboLinesAcross && chart.type === "line" && chart.options?.secondaryCatAxis === true;
+
+            if (horizontalLines && chart.options?.secondaryValAxis && !acrossOnSecondaryAxes) {
+                unsupported.push(`series[${index}].options.secondaryValAxis[horizontal combo chart${profile.horizontalComboLinesAcross && chart.type === "line" ? ", without secondaryCatAxis" : ""}]`);
             }
 
             for (const key of Object.keys(chart.options ?? {})) {
@@ -826,7 +830,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
                 }
 
                 // The secondary category labels are measured under a column chart's labels only (#603).
-                if (key === "secondaryCatAxis" && value === true && barDirection === "bar") {
+                if (key === "secondaryCatAxis" && value === true && barDirection === "bar" && !acrossOnSecondaryAxes) {
                     unsupported.push(`series[${index}].options.secondaryCatAxis[barDir bar]`);
                 }
 

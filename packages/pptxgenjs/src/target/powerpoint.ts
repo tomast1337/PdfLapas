@@ -514,7 +514,12 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // Its PDF export of bar and line combos whose bar type has barDir `bar` (#696; bars [3, 5, 4, 7] and [2, 4, 6, 3], a
     // line [4, 8, 7, 9], value axis 0..10) draws horizontal bars and the line as on a column chart: its markers at x
     // 241, 440, 640 and 838px (each category's middle across a 795px plot, 150 dpi), y at 55px per unit up from 0.
-    // The bar type's barDir rules whatever the chart's says (the axes PptxGenJS writes from it).
+    // The bar type's barDir rules whatever the chart's says (the axes PptxGenJS writes from it). With the line on both
+    // secondary axes (#703, B5 and B6, 6 x 4.5in) it runs across the secondary categories, labelled in a row under the
+    // plot (y 309pt, its ticks at the category bounds) over the primary 0..8 (y 332pt, their line moved down with them),
+    // and up a 0..10 axis at the plot's right edge, gridlines across; its labels stand right of it (x 448pt) for
+    // `nextTo`, and for `low` (PptxGenJS's default under the chart's barDir `bar`) left of the category names (right
+    // edge 56pt, names from 68pt). Markers at each category's middle across, at their values up that axis.
     horizontalComboLinesAcross: true,
     barComboKeepsCategoriesBetweenTicks: false,
     // PowerPoint's PDF export of synthetic PptxGenJS 4.0.1 decks (6 x 4.4in charts, Arial; #586):

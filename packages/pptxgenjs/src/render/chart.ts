@@ -594,11 +594,16 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
     const secondaryTitleTop = !secondaryRow || secondaryHigh;
     const secondaryBottomBand = (secondaryHigh ? 0 : secondaryLabelBand) + (secondaryTitleTop ? 0 : secondaryTitleBand);
     const secondaryTopBand = (secondaryHigh ? secondaryLabelBand : 0) + (secondaryTitleTop ? secondaryTitleBand : 0);
+    // A horizontal combo chart whose lines run across the bars puts a line on both secondary axes (#703), as PowerPoint
+    // draws one: its categories across, their row under the plot over the primary value axis's (moved down by it), and
+    // its value axis up the plot's right edge.
+    const secondaryAcross = horizontal && chart.linesAcrossHorizontalBars === true && secondaryCategory !== undefined;
     // The value axis gutter: room for its labels and title.
     const firstAxis = chart.valueAxes[0];
     let gutter: number;
 
-    if (chart.valueAxes.length > 1) {
+    // The secondary axis of lines across a horizontal combo's bars takes the room its labels measure (outerBounds, below).
+    if (chart.valueAxes.length > 1 && !secondaryAcross) {
         gutter = width * 0.12;
     } else if (!firstAxis?.showTitle) {
         gutter = width * 0.06;
@@ -676,7 +681,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
     // A right legend's band replaces the 2% margin; a secondary axis keeps its gutter beside the band.
     // shortcut: the secondary axis beside a right legend is not measured against LibreOffice; measure it when a deck
     // needs both.
-    const gridRight = chart.valueAxes.length > 1 ? width * 0.14 + rightLegendBand : valueAxisRight ? gutter + rightLegendBand : Math.max(width * 0.02, rightLegendBand);
+    const gridRight = chart.valueAxes.length > 1 && !secondaryAcross ? width * 0.14 + rightLegendBand : valueAxisRight ? gutter + rightLegendBand : Math.max(width * 0.02, rightLegendBand);
     const gridBottom = gap + (chart.showLegend && chart.legendPosition === "b" ? legendBand : 0) + categoryTitleBand + categoryBand + secondaryBottomBand;
     const gridTop = gap + titleBand + (chart.showLegend && chart.legendPosition === "t" ? legendBand : 0) + (horizontal ? 0 : valueLabelPx / 2) + topLegendBand + secondaryTopBand;
     // A manual layout (layoutTarget inner) places the plot rectangle itself, so the labels go where they fall.
@@ -744,7 +749,10 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         // or on the left past the category names (left of a plot whose bars start at its left edge) and namesPt.
         let roomLength = valueAxisLength;
 
-        if (room.length?.kind === "band" && !layout && !horizontal && categoryBand === bottomLabelBand) {
+        // The secondary value axis of lines across a horizontal combo's bars runs up the plot.
+        if (secondaryAcross && index === 1) {
+            roomLength = layout ? layout.h * height : height - gridTop - gridBottom;
+        } else if (room.length?.kind === "band" && !layout && !horizontal && categoryBand === bottomLabelBand) {
             roomLength = valueAxisLength + 2 * gap + valueLabelPx / 2 + bottomLabelBand - pointsToPixels(room.length.pt) - room.length.em * categoryLabelPx;
         } else if (room.length?.kind === "laidOut" && !layout && horizontal) {
             const valueFont = `${pointsToPixels(axis.labelFontSize)}px ${axis.labelFontFace}`;
@@ -1712,17 +1720,21 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             ...(valueCrossing?.kind === "category" ? { axisLine: { ...valueAxis.axisLine, onZero: true, onZeroAxisIndex: categoryAxes.length - 1 } } : valueAtEnd ? { position: horizontal ? ("top" as const) : ("right" as const) } : {}),
             ...(pointStackAxis !== undefined && valueCrossing?.kind !== "category" ? { axisLine: { ...valueAxis.axisLine, onZero: false } } : {}),
             ...(crossing !== undefined && !stackedBars ? { startValue: crossValue } : {}),
+            // Below the secondary category row, its line moved with it (secondaryAcross).
+            ...(secondaryAcross && !secondaryHigh ? { offset: secondaryLabelBand, axisLine: { ...valueAxis.axisLine, onZero: false } } : {}),
         };
         // A secondary axis takes the side the primary one leaves: LibreOffice 26.2.6 draws a maxMin category axis's
         // primary value axis on the right and the secondary one on the left (#582). PptxGenJS writes catAxisCrossesAt on
         // both value axes, and LibreOffice draws both lines at that category (#591). With a secondary category axis,
         // catAxisCrossesAt max puts both value axes on the right in PowerPoint and LibreOffice 26.2.6 (#603).
-        const secondaryValueAxes =
-            valueCrossing?.kind === "category"
-                ? valueAxes.slice(1).map(axis => ({ ...axis, axisLine: { ...axis.axisLine, onZero: true, onZeroAxisIndex: categoryAxes.length - 1 } }))
-                : valueAtEnd && !horizontal && !(secondaryCategory && valueCrossing?.kind === "max")
-                  ? valueAxes.slice(1).map(axis => ({ ...axis, position: "left" as const }))
-                  : valueAxes.slice(1);
+        // The secondary value axis of lines across a horizontal combo's bars runs up the plot (secondaryAcross, below).
+        const secondaryValueAxes = secondaryAcross
+            ? []
+            : valueCrossing?.kind === "category"
+              ? valueAxes.slice(1).map(axis => ({ ...axis, axisLine: { ...axis.axisLine, onZero: true, onZeroAxisIndex: categoryAxes.length - 1 } }))
+              : valueAtEnd && !horizontal && !(secondaryCategory && valueCrossing?.kind === "max")
+                ? valueAxes.slice(1).map(axis => ({ ...axis, position: "left" as const }))
+                : valueAxes.slice(1);
         const valueAxisList: Record<string, unknown>[] = [primaryValueAxis, ...secondaryValueAxes];
 
         if (shifted) {
@@ -1739,24 +1751,58 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             categoryAxes.push({ type: "value", show: false, min: low, max: high, splitLine: { show: false } });
         }
 
+        // The secondary value axis of lines across a horizontal combo's bars (secondaryAcross): its line and ticks up the
+        // plot's right edge (it crosses the secondary categories at their maximum) with its gridlines across, its labels
+        // right of it, or `low` left of the category names.
+        const secondaryValueIndex = categoryAxes.length;
+        const secondaryValue = valueAxes[1];
+        const secondaryValueModel = scaledValueAxes[1];
+
+        if (secondaryAcross && secondaryValue && secondaryValueModel) {
+            const lowLabels = secondaryValueModel.labelPosition === "low";
+            let names = 0;
+
+            for (const name of categoryAxisModel.hidden || categoryAxisModel.labelPosition === "none" ? [] : categories) {
+                names = Math.max(names, format.getTextRect(name, `${categoryLabelPx}px ${categoryAxisModel.labelFontFace}`).width);
+            }
+
+            categoryAxes.push({ ...secondaryValue, position: "right", axisLabel: { ...secondaryValue.axisLabel, inside: false, ...(lowLabels ? { show: false } : {}) }, splitLine: gridLineOption(secondaryValueModel) });
+
+            if (lowLabels) {
+                categoryAxes.push({
+                    ...secondaryValue,
+                    position: "left",
+                    // Past the category names and their label margin.
+                    offset: names > 0 ? names + AXIS_LABEL_MARGIN : 0,
+                    name: undefined,
+                    axisLine: { show: false },
+                    axisTick: { show: false },
+                    minorTick: { show: false },
+                    splitLine: { show: false },
+                });
+            }
+        }
+
         // The secondary category axis: its labels in their row (below the primary labels, the row's line above them) or
         // over the primary labels, its title in its band; the series on it take its order (onSecondaryCategoryAxis).
-        const secondaryAxisIndex = categoryAxes.length;
+        const secondaryAxes = secondaryAcross ? valueAxisList : categoryAxes;
+        const secondaryAxisIndex = secondaryAxes.length;
 
         if (secondaryCategory) {
             const titleStyle = { color: secondaryCategory.titleColor, fontFamily: secondaryCategory.titleFontFace, fontSize: pointsToPixels(secondaryCategory.titleFontSize) };
             const titled = secondaryTitleBand > 0;
             const rowOffset = secondaryRow && !secondaryHigh && !noBottomLabels ? bottomLabelBand : 0;
 
-            categoryAxes.push({
+            secondaryAxes.push({
                 type: "category",
                 data: axisCategories,
                 ...slotRange,
-                position: secondaryHigh ? highSide : lowSide,
-                offset: rowOffset,
+                // Across a horizontal combo's plot its line and ticks are at the plot's edge, the labels next to them.
+                position: secondaryAcross ? (secondaryHigh ? "top" : "bottom") : secondaryHigh ? highSide : lowSide,
+                offset: secondaryAcross ? 0 : rowOffset,
                 ...(secondaryCategory.reversed ? { inverse: true } : {}),
-                axisLine: secondaryRow && !secondaryHigh && !secondaryCategory.hidden && rowOffset > 0 ? { ...axisStyle.axisLine, onZero: false } : { show: false, onZero: false },
-                axisTick: { show: false },
+                axisLine: (secondaryAcross || (secondaryRow && !secondaryHigh && rowOffset > 0)) && !secondaryCategory.hidden ? { ...axisStyle.axisLine, onZero: false } : { show: false, onZero: false },
+                axisTick: secondaryAcross && !secondaryCategory.hidden ? categoryAxisText.axisTick : { show: false },
                 axisLabel: {
                     show: secondaryLabels,
                     margin: bottomLabelMargin,
@@ -1781,7 +1827,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
 
             // An overlaid axis's title stands above the plot area, on an axis of its own.
             if (titled && !secondaryRow) {
-                categoryAxes.push({
+                secondaryAxes.push({
                     type: "category",
                     data: axisCategories,
                     ...slotRange,
@@ -1940,7 +1986,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
                 yAxisIndex: series.valueAxisIndex,
                 ...(series.onSecondaryCategoryAxis ? { xAxisIndex: secondaryAxisIndex } : {}),
                 ...(pointStacked ? { xAxisIndex: pointStackAxis } : {}),
-                ...(lineAxes && series.type === "line" ? { xAxisIndex: lineAxes.x, yAxisIndex: lineAxes.y } : {}),
+                ...(lineAxes && series.type === "line" ? (secondaryAcross && series.valueAxisIndex === 1 ? { xAxisIndex: secondaryAxisIndex, yAxisIndex: secondaryValueIndex } : { xAxisIndex: lineAxes.x, yAxisIndex: lineAxes.y }) : {}),
                 // PowerPoint and LibreOffice draw a combo chart's area group behind the other types, whatever the call
                 // order (#538); ECharts draws a line series (an area's too) at z 3, over the bars at z 2.
                 ...(chart.type === "mixed" && series.type === "area" ? { z: 1 } : {}),
@@ -2102,7 +2148,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         for (const [index, axis] of scaledValueAxes.entries()) {
             const line = valueAxisList[index];
 
-            if (valueCrossing?.kind !== "category" || index > 1 || !line || axis.labelPosition !== "nextTo" || axis.hidden) {
+            if (valueCrossing?.kind !== "category" || index > 1 || (secondaryAcross && index === 1) || !line || axis.labelPosition !== "nextTo" || axis.hidden) {
                 continue;
             }
 

@@ -347,7 +347,7 @@ export class PuppeteerSlide implements PptxSlide {
             // the target may name a single series at the depth axis (bar3DNamesSingleSeries). A target may pad the scale
             // (automaticScale): a bar3D axis by bar3DRatio over its own data, 0 not included; a scatter or bubble axis
             // keeps a minimum far from 0, and a bubble chart's data widens for the bubbles.
-            valueAxes: normalized.valueAxes.map(axis => {
+            valueAxes: normalized.valueAxes.map((axis, axisIndex) => {
                 if (!axis.automaticScale) {
                     return axis;
                 }
@@ -355,6 +355,8 @@ export class PuppeteerSlide implements PptxSlide {
                 const rule = target.automaticScale;
                 const xy = normalized.type === "scatter" || normalized.type === "bubble";
                 const horizontal = (normalized.type === "bar" || normalized.type === "mixed") && normalized.barDirection === "bar";
+                // The secondary value axis of lines across a horizontal combo's bars runs up the plot (#703).
+                const upTheBars = horizontal && target.horizontalComboLinesAcross && normalized.secondaryCategoryAxis !== undefined && axisIndex === 1;
                 const padding =
                     rule.kind === "padded"
                         ? {
@@ -362,7 +364,7 @@ export class PuppeteerSlide implements PptxSlide {
                               maxSteps: rule.maxSteps,
                               dropsHalfRange: !xy,
                               bubbleRoom: normalized.type === "bubble" ? rule.bubbleRoom : 0,
-                              count: horizontal ? rule.count.horizontal : xy ? rule.count.scatterValue : rule.count.vertical,
+                              count: horizontal && !upTheBars ? rule.count.horizontal : xy ? rule.count.scatterValue : rule.count.vertical,
                           }
                         : undefined;
 
@@ -373,7 +375,7 @@ export class PuppeteerSlide implements PptxSlide {
                 }
 
                 const room = target.valueAxisStepRoom;
-                const direction = horizontal ? room.horizontal : room.vertical;
+                const direction = horizontal && !upTheBars ? room.horizontal : room.vertical;
 
                 return { ...axis, automaticScale: { ...axis.automaticScale, stepRoom: { ...direction, maxIncrements: room.maxIncrements }, ...(padding ? { padding } : {}) } };
             }),

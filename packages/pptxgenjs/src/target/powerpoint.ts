@@ -508,6 +508,8 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     dateAxisMinorTimeUnit: "baseUnit" as const,
     // Its export of line and column charts on a time line with `showDataTable` (T01..T08, #593) keeps the axis labels and
     // shares the plot's width among one column per category, named by its date: five columns under eight monthly slots.
+    // A bar3D chart's too (#631): on six monthly dates, on four over six months, and on six dates in three months, it
+    // names the slots on the floor's edge (Jan-24, Feb-24, Mar-24 for the last) above six table columns.
     dateAxisDataTableColumns: "categories" as const,
     // shortcut: not measured on PowerPoint, so LibreOffice's values (#581, #583); measure them with the copt decks.
     readsSeriesLabelSkip: false,

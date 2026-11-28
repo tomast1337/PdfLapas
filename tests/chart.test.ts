@@ -1102,6 +1102,22 @@ describe("chart normalization and rendering", () => {
         expect(xLabels("libreoffice", [10, 20, 30, 40], false, 9)).toEqual(["5", "10", "15", "20", "25", "30", "35", "40", "45"]);
     });
 
+    test("keeps a bar3D date axis's labels above its data table on PowerPoint (#631)", () => {
+        const labels = (target: "libreoffice" | "powerpoint"): string[] => {
+            const presentation = new PuppeteerGen(undefined, { target });
+            const data = [{ name: "Lorem", labels: ["45294", "45303", "45316", "45327", "45342", "45353"], values: [3, 5, 4, 7, 6, 8] }];
+
+            presentation.addSlide().addChart("bar3D", data, { x: 0, y: 0, w: 4.4, h: 3, showDataTable: true, catLabelFormatCode: "mmm-yy", catAxisBaseTimeUnit: "months" });
+            const svg = renderedPage(presentation).querySelector(".slide-chart svg");
+
+            return Array.from(svg?.querySelectorAll("text[text-anchor='middle']:not(.bar3d-table)") ?? [], text => text.textContent ?? "");
+        };
+
+        // PowerPoint's PDF export of the same chart names the three slots on the floor's edge, LibreOffice only in the table.
+        expect(labels("powerpoint")).toEqual(["Jan-24", "Feb-24", "Mar-24"]);
+        expect(labels("libreoffice")).toEqual([]);
+    });
+
     test("counts a scatter or bubble y axis's step room over the padded range on PowerPoint (#643)", () => {
         const count = (type: "scatter" | "bubble" | "line"): unknown => {
             const presentation = new PuppeteerGen(undefined, { target: "powerpoint" });

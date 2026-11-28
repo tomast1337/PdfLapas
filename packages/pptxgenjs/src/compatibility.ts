@@ -227,7 +227,7 @@ const PARTIAL_CHART_OPTIONS = new Set<string>([
     // A date axis's time line on line, column, bar, area, bar3D and combo charts, its minor ticks, lines
     // toward points outside catAxisMinVal..catAxisMaxVal, and spoke names on radar charts (#593). A scatter or bubble
     // chart's x axis takes catAxisMinVal, catAxisMaxVal, catAxisMajorUnit and catAxisMinorUnit.
-    "catAxisBaseTimeUnit", // not with several dates in one slot of a stacked area or combo chart
+    "catAxisBaseTimeUnit", // not with several dates in one slot of a stacked combo chart
     "catAxisMajorTimeUnit",
     "catAxisMajorUnit",
     "catAxisMaxVal",

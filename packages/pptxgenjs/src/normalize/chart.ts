@@ -1321,11 +1321,11 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
             throw new TypeError("catAxisMinVal must not be after catAxisMaxVal on a date axis");
         }
 
-        // A column or bar stack over several dates in one slot adds each series' point to the same point of the series
-        // before it (A04, #631), which the renderer draws as a stack per date of the slot. shortcut: an area stack is not
-        // measured, and a combo chart's series line up with the renderer's by index; draw them when a deck needs one.
-        if (series.some(item => item.stack !== undefined && (mixed || (item.type !== "bar" && item.type !== "bar3D"))) && new Set(layout.categorySlots).size < layout.categorySlots.length) {
-            throw new UnsupportedChartError({ reason: "chart-option", chartTypes, unsupportedOptions: [`catAxisBaseTimeUnit[stacked ${mixed ? "combo" : "area"}, several dates in one slot]`] });
+        // A stack over several dates in one slot adds each series' point to the same point of the series before it (A04,
+        // #631): the renderer draws a column or bar stack per date of the slot, and an area through its points in order.
+        // shortcut: a combo chart's series line up with the renderer's by index; draw them when a deck needs one.
+        if (mixed && series.some(item => item.stack !== undefined) && new Set(layout.categorySlots).size < layout.categorySlots.length) {
+            throw new UnsupportedChartError({ reason: "chart-option", chartTypes, unsupportedOptions: ["catAxisBaseTimeUnit[stacked combo, several dates in one slot]"] });
         }
 
         const dateLabel = (serial: number) => (dateFormat ? formatChartDate(serial, requestedFormatCode) : formatChartNumber(serial, requestedFormatCode));

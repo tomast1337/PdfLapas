@@ -1504,6 +1504,26 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             });
         }
 
+        // A stacked area over several dates in one slot adds each series' point to the same point of the series before
+        // it and traces its points in order, a vertical jump between the dates of one slot, as PowerPoint draws it (A04,
+        // #631). ECharts stacks a category axis's points by slot and a value axis's by index, so such an area lies on a
+        // hidden value axis over the same slots (whose zero the value axis line must not sit on).
+        const sharedSlots = dateSlots !== undefined && new Set(dateSlots.categorySlots).size < dateSlots.categorySlots.length;
+        const pointStackAxis = sharedSlots && chart.series.some(series => series.type === "area" && series.stack) ? categoryAxes.length : undefined;
+
+        if (pointStackAxis !== undefined) {
+            const half = chart.categoriesOnTicks ? 0 : 0.5;
+
+            categoryAxes.push({
+                type: "value",
+                show: false,
+                min: slotsBefore - half,
+                max: slotsBefore + categories.length - 1 + half,
+                ...(categoryAxisModel.reversed ? { inverse: true } : {}),
+                splitLine: { show: false },
+            });
+        }
+
         // Where the value axis crosses the category axis (catAxisCrossesAt): before the first category, after the last,
         // or before a category in between, the zero of a hidden value axis over the categories. A reversed category axis
         // starts at the other side.
@@ -1520,6 +1540,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         const primaryValueAxis = {
             ...valueAxis,
             ...(valueCrossing?.kind === "category" ? { axisLine: { ...valueAxis.axisLine, onZero: true, onZeroAxisIndex: categoryAxes.length - 1 } } : valueAtEnd ? { position: horizontal ? ("top" as const) : ("right" as const) } : {}),
+            ...(pointStackAxis !== undefined && valueCrossing?.kind !== "category" ? { axisLine: { ...valueAxis.axisLine, onZero: false } } : {}),
             ...(crossing !== undefined && !stackedBars ? { startValue: crossValue } : {}),
         };
         // A secondary axis takes the side the primary one leaves: LibreOffice 26.2.6 draws a maxMin category axis's
@@ -1708,6 +1729,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
                 data = slotted;
             }
 
+            const pointStacked = pointStackAxis !== undefined && series.type === "area" && series.stack !== undefined;
             const drawn: Record<string, unknown> = {
                 label,
                 name: series.name,
@@ -1735,11 +1757,12 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
                 itemStyle: { opacity: style.colorOpacity, color: (series.type === "line" ? series.markerFill : undefined) ?? color, ...(series.type === "line" ? { borderColor: color, ...seriesSymbolBorder } : series.type === "bar" ? border : {}) },
                 yAxisIndex: series.valueAxisIndex,
                 ...(series.onSecondaryCategoryAxis ? { xAxisIndex: secondaryAxisIndex } : {}),
+                ...(pointStacked ? { xAxisIndex: pointStackAxis } : {}),
                 // PowerPoint and LibreOffice draw a combo chart's area group behind the other types, whatever the call
                 // order (#538); ECharts draws a line series (an area's too) at z 3, over the bars at z 2.
                 ...(chart.type === "mixed" && series.type === "area" ? { z: 1 } : {}),
             };
-            const rankCount = series.stack ? Math.max(0, ...ranks) + 1 : 1;
+            const rankCount = series.stack && !pointStacked ? Math.max(0, ...ranks) + 1 : 1;
 
             // normalizeChart keeps such a stack out of a combo chart, whose series this array lines up with.
             for (let rank = 0; rank < rankCount; rank++) {

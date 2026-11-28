@@ -2733,10 +2733,45 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         // Consecutive serials with a number format stay the categories, formatted as numbers.
         expect(normalizeChart("line", dates(["1", "2", "3"]), { catLabelFormatCode: "0.0" }).categoryAxis).toMatchObject({ labelFormatCode: "0.0" });
         expect(normalizeChart("line", dates(["1", "2", "3"]), { catLabelFormatCode: "0.0" }).categoryAxis.dateSlots).toBeUndefined();
-        // Several dates share their month's slot (#593). A column or bar3D stack adds each point to the same point of the
-        // series before it (A04, #631, drawn as a stack per date of the slot); an area stack throws.
+        // Several dates share their month's slot (#593). A column, bar3D or area stack adds each point to the same point of
+        // the series before it (A04, #631, drawn as a stack per date of the slot); a stacked combo chart throws.
         expect(normalizeChart("line", dates(["45292", "45293", "45323"]), { catLabelFormatCode: "mmm-yy", catAxisBaseTimeUnit: "months" }).categoryAxis.dateSlots?.categorySlots).toEqual([0, 0, 1]);
-        expect(() => normalizeChart("area", dates(["45292", "45293"]), { catLabelFormatCode: "mmm-yy", catAxisBaseTimeUnit: "months", barGrouping: "stacked" })).toThrow("catAxisBaseTimeUnit[stacked area, several dates in one slot]");
+        const sharedMonths = { catLabelFormatCode: "mmm-yy", catAxisBaseTimeUnit: "months" } satisfies PptxGenJS.IChartOpts;
+        const sharedPair = [...dates(["45292", "45293", "45323"]), { name: "Ipsum", labels: ["45292", "45293", "45323"], values: [4, 5, 6] }];
+        const stackedCombo = [
+            { type: "bar", data: sharedPair, options: { barGrouping: "stacked" } },
+            { type: "line", data: dates(["45292", "45293", "45323"]), options: {} },
+        ] as PptxGenJS.IChartMulti[];
+
+        expect(normalizeChart("area", sharedPair, { ...sharedMonths, barGrouping: "stacked" })).toMatchObject({ categoryAxis: { dateSlots: { categorySlots: [0, 0, 1] } }, series: [{ stack: "stacked" }, { stack: "stacked" }] });
+        expect(() => normalizeChart(stackedCombo, [], sharedMonths)).toThrow("catAxisBaseTimeUnit[stacked combo, several dates in one slot]");
+        // The area traces each series' points in order, a jump between the dates of a slot: Lorem 1, 2 | 3 and the stack
+        // top 5, 7 | 9, as PowerPoint draws the measured deck (Jan 9; Feb 14 then 10; Mar 16).
+        const areaSvg = chartSvg("area", sharedPair, { ...sharedMonths, barGrouping: "stacked", chartColors: ["FF0000", "0000FF"] });
+        const outline = (fill: string) => {
+            const numbers = (areaSvg?.querySelector(`path[fill="#${fill}"]`)?.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
+            const points: [number, number][] = [];
+
+            for (let index = 0; index + 1 < Math.min(numbers.length, 6); index += 2) {
+                points.push([numbers[index] ?? 0, numbers[index + 1] ?? 0]);
+            }
+
+            return points;
+        };
+        const [lorem0, lorem1, lorem2] = outline("FF0000");
+        const [top0, top1, top2] = outline("0000FF");
+
+        expect(top0?.[0]).toBe(top1?.[0] ?? Number.NaN);
+        expect(top2?.[0]).toBeGreaterThan(top1?.[0] ?? 0);
+        // A value step is the same height in both: the top rises 2 per date, Lorem 1.
+        const step = (lorem0?.[1] ?? 0) - (lorem1?.[1] ?? 0);
+
+        expect(step).toBeGreaterThan(0);
+        expect((lorem1?.[1] ?? 0) - (lorem2?.[1] ?? 0)).toBeCloseTo(step, 0);
+        expect((top0?.[1] ?? 0) - (top1?.[1] ?? 0)).toBeCloseTo(2 * step, 0);
+        expect((top1?.[1] ?? 0) - (top2?.[1] ?? 0)).toBeCloseTo(2 * step, 0);
+        // The top sits the Lorem point's height above Lorem's own: 5 over 1, 4 per step.
+        expect((lorem0?.[1] ?? 0) - (top0?.[1] ?? 0)).toBeCloseTo(4 * step, 0);
         for (const type of ["bar", "bar3D"] as const) {
             const shared = [...dates(["45292", "45293", "45323"]), { name: "Ipsum", labels: ["45292", "45293", "45323"], values: [4, 5, 6] }];
 

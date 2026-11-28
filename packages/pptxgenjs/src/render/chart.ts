@@ -1787,6 +1787,8 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         const overlap = chart.barOverlapPercent ?? 0;
         const barWidth = `${100 / (visibleSeries - ((visibleSeries - 1) * overlap) / 100 + chart.barGapWidthPercent / 100)}%`;
         const cartesian: Record<string, unknown>[] = [];
+        // Where each area series is drawn in cartesian.
+        const areaSlots: number[] = [];
 
         for (const series of chart.series) {
             // A combo chart type's own fill, outline, line and markers, else the chart's (#594).
@@ -1918,9 +1920,14 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             };
             const rankCount = series.stack && !pointStacked ? Math.max(0, ...ranks) + 1 : 1;
 
-            // normalizeChart keeps such a stack out of a combo chart, whose series this array lines up with.
+            // A stack over several dates in one slot is a stack per rank, so a combo chart's area (never split) is found by
+            // where it is drawn, not by its series index.
             for (let rank = 0; rank < rankCount; rank++) {
                 if (rankCount === 1) {
+                    if (series.type === "area") {
+                        areaSlots.push(cartesian.length);
+                    }
+
                     cartesian.push(drawn);
                     continue;
                 }
@@ -1944,19 +1951,13 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
 
         // A combo chart's area series, drawn behind the others (z 1), swap among themselves only.
         if (chart.firstSeriesInFront && chart.type === "mixed") {
-            const slots: number[] = [];
             const areas: Record<string, unknown>[] = [];
 
-            for (const [index, series] of chart.series.entries()) {
-                const drawn = cartesian[index];
-
-                if (series.type === "area" && drawn) {
-                    slots.push(index);
-                    areas.unshift(drawn);
-                }
+            for (const index of areaSlots) {
+                areas.unshift(cartesian[index] ?? {});
             }
 
-            for (const [order, index] of slots.entries()) {
+            for (const [order, index] of areaSlots.entries()) {
                 cartesian[index] = areas[order] ?? {};
             }
         }

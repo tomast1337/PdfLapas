@@ -353,7 +353,9 @@ through its `letter-spacing` instead of the renderer's GPOS), a paragraph's
 PowerPoint's 0.125pt grid, so its lines break where PowerPoint's do, and
 U+2060 WORD JOINER in run text between `)`, `]`, `}` or `%` and a following `(`, `[` or `{`, where
 PowerPoint has no line break and UAX #14 has one. Renderers draw it as nothing, give it no
-`letter-spacing`, and still break there when the word alone overflows its line (`overflow-wrap`).
+`letter-spacing`, and still break there when the word alone overflows its line (`overflow-wrap`). The print
+step wraps each joiner, this one and the non-breaking hyphen's below, in a `visibility: hidden` span, so
+Chromium keeps it out of the PDF's text.
 Around Han text the PowerPoint target writes more, by the run's `lang`
 (`RENDERING_TARGETS.powerpoint.hangingMarks` and `breaksAroundHanPunctuation`). In every run it writes
 U+200B ZERO WIDTH SPACE between a Han character and an ASCII `"` on either side, where PowerPoint breaks and

@@ -1,4 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pdfContentStreams } from "./pdfContentStreams";
 import { JSDOM } from "jsdom";
 import type PptxGenJS from "pptxgenjs";
@@ -334,13 +337,41 @@ describe("Puppeteer print workarounds", () => {
         expect(printHtml(html)).toContain("font-family: &quot;Calibri&quot;, &quot;Carlito&quot;, &quot;Arial&quot;, &quot;Cambria Math&quot;, &quot;Noto Sans&quot;, Arial, &quot;Liberation Sans&quot;, sans-serif;");
     });
 
-    test("prints U+2011 as U+002D and a word joiner in a run with data-non-breaking-hyphen, word spans included", () => {
+    test("prints U+2011 as U+002D and a hidden word joiner in a run with data-non-breaking-hyphen, word spans included", () => {
         const run = (attrs: string, text: string) => `<html><body><span class="text-run"${attrs} style="font-family: &quot;Arial&quot;;">${text}</span></body></html>`;
+        const joiner = '<span style="visibility: hidden;">\u2060</span>';
 
-        expect(printHtml(run(' data-non-breaking-hyphen="hyphen-minus"', 'a‑b&#8209;c <span style="letter-spacing: 1px;">d&#x2011;e</span>'))).toContain('>a-⁠b-⁠c <span style="letter-spacing: 1px;">d-⁠e</span></span>');
+        expect(printHtml(run(' data-non-breaking-hyphen="hyphen-minus"', 'a‑b&#8209;c <span style="letter-spacing: 1px;">d&#x2011;e</span>'))).toContain(`>a-${joiner}b-${joiner}c <span style="letter-spacing: 1px;">d-${joiner}e</span></span>`);
         expect(printHtml(run("", "a‑b"))).toContain(">a‑b</span>");
         // "hyphen": U+2010, the LibreOffice target's.
-        expect(printHtml(run(' data-non-breaking-hyphen="hyphen"', "a‑b"))).toContain(">a‐⁠b</span>");
+        expect(printHtml(run(' data-non-breaking-hyphen="hyphen"', "a‑b"))).toContain(`>a‐${joiner}b</span>`);
+        // A word joiner in the run text (RENDERING_TARGETS.joinsOpeningBracket), literal or a reference, is hidden too.
+        expect(printHtml(run("", 'a)\u2060(b <span style="letter-spacing: 1px;">c)&#8288;(d</span>'))).toContain(`>a)${joiner}(b <span style="letter-spacing: 1px;">c)${joiner}(d</span></span>`);
+    });
+
+    test.skipIf(Bun.which("pdftotext") === null)("writes no empty paragraph's U+200B and no word joiner into the PDF's text", async () => {
+        const presentation = new PuppeteerGenPowerPoint();
+        const slide = presentation.addSlide();
+
+        // Verdana has no U+200B: the fallback face drew it with an advance, and pdftotext joined it to the line beside it.
+        slide.addText("Lorem ipsum\n\ndolor sit", { x: 1, y: 1, w: 4, h: 1, fontFace: "Verdana", fontSize: 12 });
+        slide.addText("", { x: 1, y: 1, w: 4, h: 0.4, fontFace: "Verdana", fontSize: 12, valign: "top" });
+        // The PowerPoint target joins ")(" with U+2060 (RENDERING_TARGETS.joinsOpeningBracket), and a non-breaking hyphen.
+        slide.addText("Amet)(elit sed\u2011do", { x: 1, y: 3, w: 4, h: 1, fontFace: "Arial", fontSize: 12 });
+        const directory = await mkdtemp(join(tmpdir(), "empty-run-"));
+
+        try {
+            const file = join(directory, "deck.pdf");
+
+            await writeFile(file, await presentation.toPdf());
+            const text = Bun.spawnSync(["pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+
+            expect(text).toContain("Lorem ipsum");
+            expect(text).toContain("Amet)(elit sed-do");
+            expect(text).not.toMatch(/[\u200b\u2060]/u);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
     });
 
     test("draws a run's strike on a span of its own, in the text colour, and keeps the underline's colour and style on the run (#470)", async () => {

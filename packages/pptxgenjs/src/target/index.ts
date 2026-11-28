@@ -372,6 +372,11 @@ export type RenderingTargetProfile = {
     /** The time unit of a date axis's `catAxisMinorUnit` without `catAxisMinorTimeUnit`: days, or the base unit (`dateSlots.minorTicks`). */
     readonly dateAxisMinorTimeUnit: "days" | "baseUnit";
     /**
+     * How text categories without `catAxisLabelFrequency` or `catAxisLabelRotate` label their axis: level, each label,
+     * or turned and thinned to fit the plot as the target does (`NormalizedChartCatAxis.automaticLabels`).
+     */
+    readonly categoryAxisAutomaticLabels: { readonly kind: "asDrawn" } | { readonly kind: "fitted"; readonly plotBand: { readonly pt: number; readonly em: number }; readonly turn45Em: number; readonly turn90Em: number };
+    /**
      * How a daily date axis without `catAxisMajorUnit` labels its slots: every slot, or the major unit and angle the
      * target fits to the plot (`dateSlots.automaticLabels`): `dayUnits` and `monthUnits` are the steps it may take, each
      * up to its D bound (`monthUnits` up to their days, `daysPerMonth` each), and `crowded` the 7-day step's fallback.

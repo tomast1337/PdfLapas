@@ -522,6 +522,15 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // Its export of an eight-month column chart with `catAxisMinorUnit: 1` and no catAxisMinorTimeUnit (M03) ticks
     // monthly, as with `months` (#593).
     dateAxisMinorTimeUnit: "baseUnit" as const,
+    // PowerPoint's PDF export of 56 synthetic column and line charts of text categories (#643: 6 to 48 categories of
+    // Lorem n, Lorem ipsum n and Lorem ipsum dolor n, 2 to 8in wide, 10pt Arial) lays them out on the date axes' plot
+    // below (the chart's width less 17.5pt and 1.97 label sizes). Its labels stay level, wrapped at spaces, where each
+    // one's widest word fits a category (Lorem / ipsum / dolor 1 on 31.9pt); else it labels every kth category for the
+    // least k whose spacing turns them 45° from 15.6 to 17.7pt up (17.8pt: 45°, 15.5pt: 90°), or 90° from 11.13 to
+    // 11.21pt up (11.22pt: every label, 11.1pt: every 6th), 45° first: 48 categories on 2in every 6th at 90°, 12 on 2in
+    // every other at 45°. All 56 match angle and labels drawn. This 45° spacing is tighter than a date axis's.
+    // shortcut: 10pt only, and a 90° label longer than its band is not cut with an ellipsis as PowerPoint cuts it.
+    categoryAxisAutomaticLabels: { kind: "fitted" as const, plotBand: { pt: 17.5, em: 1.97 }, turn45Em: 1.665, turn90Em: 1.117 },
     // PowerPoint's PDF export of 177 synthetic daily line charts without catAxisMajorUnit (#643: 10 to 365 days, 2 to
     // 8in wide, 1.3 to 3.5in tall, 7 to 14pt Arial labels in d-mmm, dd-mmm-yy and dd mmmm yyyy) ticks and labels every
     // 1, 2 or 7 days or every 1, 2, 3, 6 or 12 months from the first date. Its plot is the chart's width less 37.2pt at

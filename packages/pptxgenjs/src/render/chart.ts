@@ -859,6 +859,43 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         levelWrapWidth = !categoryAxisModel.labelRotate && layout.angle === 0 && layout.widest > drawnSpacing ? drawnSpacing : 0;
     }
 
+    // Text categories whose target fits their labels to the plot (categoryAxis.automaticLabels, #643): every label level,
+    // wrapped to a category's width on this plot, where each one's widest word fits a category of the target's plot;
+    // else every kth label, k the least whose spacing takes them at 45°, or else at 90°.
+    let automaticSkip = 0;
+
+    if (categoryAxisModel.automaticLabels && !dateSlotsModel) {
+        const fit = categoryAxisModel.automaticLabels;
+        const names = chart.series[0]?.labels ?? [];
+        const labelFont = `${categoryLabelPx}px ${categoryAxisModel.labelFontFace}`;
+        const category = Math.max(1, width - pointsToPixels(fit.plotBand.pt) - fit.plotBand.em * categoryLabelPx) / Math.max(1, names.length);
+        let widestWord = 0;
+        let widest = 0;
+
+        for (const name of names) {
+            widest = Math.max(widest, format.getTextRect(name, labelFont).width);
+
+            for (const word of name.split(" ")) {
+                widestWord = Math.max(widestWord, format.getTextRect(word, labelFont).width);
+            }
+        }
+
+        automaticSkip = 1;
+
+        if (widestWord <= category) {
+            const drawnCategory = plotWidth / Math.max(1, names.length);
+
+            levelWrapWidth = widest > drawnCategory ? drawnCategory : 0;
+        } else {
+            while (automaticSkip < names.length && automaticSkip * category < fit.turn90Em * categoryLabelPx) {
+                automaticSkip++;
+            }
+
+            // 45° takes a wider spacing than 90°, so the least k either takes is 90°'s, at 45° where it is wide enough.
+            automaticAngle = automaticSkip * category >= fit.turn45Em * categoryLabelPx ? 45 : 90;
+        }
+    }
+
     // The category axis's labels and title (a scatter or bubble chart's x axis takes them too, as PptxGenJS writes its
     // c:valAx from the catAxis* options).
     const categoryLabelFormat = categoryAxisModel.labelFormatCode;
@@ -870,16 +907,22 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             ...(categoryAxisModel.hidden || categoryAxisModel.labelPosition === "none" || (chart.dataTable && !horizontal && chart.dataTable.dateColumns !== "categories") ? { show: false } : {}),
             // catAxisLabelRotate turns clockwise, ECharts' rotate counterclockwise.
             ...(categoryAxisModel.labelRotate ? { rotate: -categoryAxisModel.labelRotate } : automaticAngle ? { rotate: automaticAngle } : {}),
-            // A level date label wider than its spacing wraps at spaces (dateSlots.automaticLabels).
+            // A level date or fitted category label wider than its spacing wraps at spaces (automaticLabels).
             ...(levelWrapWidth ? { width: levelWrapWidth, overflow: "break" } : {}),
-            ...(categoryAxisModel.labelSkip ? { interval: categoryAxisModel.labelSkip - 1 } : {}),
+            // A fitted category axis names every kth category on an interval of every one (its others' labels empty), as
+            // ECharts hides a first label that meets the next on any other interval, where PowerPoint draws both.
+            ...(categoryAxisModel.labelSkip ? { interval: categoryAxisModel.labelSkip - 1 } : automaticSkip ? { interval: 0 } : {}),
             // catLabelFormatCode formats each numeric category (PptxGenJS writes them as a date axis's numbers).
-            ...(categoryLabelFormat
+            ...(categoryLabelFormat || automaticSkip > 1
                 ? {
-                      formatter: (value: string) => {
+                      formatter: (value: string, index: number) => {
                           const number = Number(value);
 
-                          return value.trim() !== "" && Number.isFinite(number) ? formatChartNumber(number, categoryLabelFormat) : value;
+                          if (automaticSkip > 1 && index % automaticSkip !== 0) {
+                              return "";
+                          }
+
+                          return categoryLabelFormat && value.trim() !== "" && Number.isFinite(number) ? formatChartNumber(number, categoryLabelFormat) : value;
                       },
                   }
                 : {}),

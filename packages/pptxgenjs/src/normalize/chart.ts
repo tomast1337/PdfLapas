@@ -286,6 +286,8 @@ const SUPPORTED_VALUE_AXIS_OPTIONS = new Set([
 // spoke per category whatever its time options, its labels in catLabelFormatCode (radarReadsDateAxisScale).
 const DATE_AXIS_OPTIONS = ["catAxisBaseTimeUnit", "catAxisMajorTimeUnit", "catAxisMinorTimeUnit", "catAxisMajorUnit", "catAxisMinorUnit", "catAxisMinVal", "catAxisMaxVal"] as const;
 const DATE_AXIS_TYPES = new Set<NormalizedChartType>(["area", "bar", "bar3D", "line", "mixed"]);
+// The chart types whose text category labels a target may fit to the plot (categoryAxisAutomaticLabels).
+const TEXT_LABEL_FIT_TYPES = new Set<NormalizedChartType>(["area", "bar", "line", "mixed"]);
 const TIME_UNITS = new Set(["days", "months", "years"]);
 // The category-axis options a chart type does not draw (#566, #582). A radar chart's category axis is its spokes:
 // LibreOffice 26.2.6 draws its labels in catAxisLabel* (none for catAxisHidden or catAxisLabelPos none), runs them
@@ -1412,12 +1414,18 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
           }
         : undefined;
     const { reversed, ...primaryText } = categoryAxisText(options);
+    const fittedCategories = profile.categoryAxisAutomaticLabels;
     const categoryAxis: NormalizedChart["categoryAxis"] = {
         ...primaryText,
         // PptxGenJS writes `nextTo` on a scatter chart's x axis whatever catAxisLabelPos says.
         labelPosition: normalizedType === "scatter" ? "nextTo" : (options.catAxisLabelPos ?? (options.barDir === "bar" ? catDefaults.barLabelPosition : catDefaults.columnLabelPosition)),
         labelRotate: finiteNumber(options.catAxisLabelRotate, "catAxisLabelRotate", catDefaults.labelRotate),
         ...(labelSkip ? { labelSkip } : radarLabels?.skip ? { labelSkip: radarLabels.skip } : {}),
+        // Text categories the target turns and thins to fit the plot (#643); not measured on bar3D, horizontal bar or
+        // data table charts, nor with catAxisLabelFrequency or catAxisLabelRotate set.
+        ...(fittedCategories.kind === "fitted" && !dateSlots && TEXT_LABEL_FIT_TYPES.has(normalizedType) && options.barDir !== "bar" && !options.showDataTable && options.catAxisLabelFrequency === undefined && !options.catAxisLabelRotate
+            ? { automaticLabels: { plotBand: { ...fittedCategories.plotBand }, turn45Em: fittedCategories.turn45Em, turn90Em: fittedCategories.turn90Em } }
+            : {}),
         ...(labelFormatCode !== undefined ? { labelFormatCode } : {}),
         ...(dateSlots ? { dateSlots } : {}),
         ...(Object.keys(xScale).length > 0 ? { xScale } : {}),

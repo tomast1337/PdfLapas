@@ -399,8 +399,10 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             break;
     }
 
-    const horizontal = chart.type === "bar" && chart.barDirection === "bar";
-    const stacked = chart.grouping === "stacked" || chart.grouping === "percentStacked";
+    // A combo chart is horizontal as its bar type's barDir says (#696).
+    const horizontal = (chart.type === "bar" || chart.type === "mixed") && chart.barDirection === "bar";
+    // A combo chart's bars stack as their own type says.
+    const stacked = chart.type === "mixed" ? chart.series.some(series => series.type === "bar" && series.stack !== undefined) : chart.grouping === "stacked" || chart.grouping === "percentStacked";
     // A clustered horizontal bar chart runs its series bottom-up in each category band, as its categories run, and lists
     // them in the legend from the last; a stacked one keeps the series order in both (LibreOffice and PowerPoint, #472).
     const reversedSeries = horizontal && !stacked;
@@ -437,7 +439,21 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             }
         }
 
-        if (reversedLegend) {
+        // A horizontal combo chart lists its clustered bars from the last, then its lines, as PowerPoint draws it (#696).
+        if (reversedLegend && chart.type === "mixed") {
+            const bars: typeof legendData = [];
+            const lines: typeof legendData = [];
+
+            for (const [index, entry] of legendData.entries()) {
+                if (chart.series[index]?.type === "bar") {
+                    bars.unshift(entry);
+                } else {
+                    lines.push(entry);
+                }
+            }
+
+            legendData = [...bars, ...lines];
+        } else if (reversedLegend) {
             legendData.reverse();
         }
     }
@@ -1713,6 +1729,16 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             valueAxisList.push({ type: "value", show: false, min: low - crossValue, max: high - crossValue, inverse: firstAxis.reversed === true, splitLine: { show: false } });
         }
 
+        // A horizontal combo chart's lines may run as on a column chart over the same plot (linesAcrossHorizontalBars,
+        // #696): each point at its category's middle across the plot, at its value on the primary axis's scale up it.
+        // Hidden axes in those directions: a category one across (the value side's list) and a value one up.
+        const lineAxes = horizontal && chart.linesAcrossHorizontalBars ? { x: valueAxisList.length, y: categoryAxes.length } : undefined;
+
+        if (lineAxes) {
+            valueAxisList.push({ type: "category", show: false, data: categories, boundaryGap: !chart.categoriesOnTicks, splitLine: { show: false } });
+            categoryAxes.push({ type: "value", show: false, min: low, max: high, splitLine: { show: false } });
+        }
+
         // The secondary category axis: its labels in their row (below the primary labels, the row's line above them) or
         // over the primary labels, its title in its band; the series on it take its order (onSecondaryCategoryAxis).
         const secondaryAxisIndex = categoryAxes.length;
@@ -1914,6 +1940,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
                 yAxisIndex: series.valueAxisIndex,
                 ...(series.onSecondaryCategoryAxis ? { xAxisIndex: secondaryAxisIndex } : {}),
                 ...(pointStacked ? { xAxisIndex: pointStackAxis } : {}),
+                ...(lineAxes && series.type === "line" ? { xAxisIndex: lineAxes.x, yAxisIndex: lineAxes.y } : {}),
                 // PowerPoint and LibreOffice draw a combo chart's area group behind the other types, whatever the call
                 // order (#538); ECharts draws a line series (an area's too) at z 3, over the bars at z 2.
                 ...(chart.type === "mixed" && series.type === "area" ? { z: 1 } : {}),
@@ -1945,7 +1972,22 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         }
 
         // ECharts places a band's bars from the top down in series order, and draws each series over the ones before it.
-        if (reversedSeries || (chart.firstSeriesInFront && chart.type !== "mixed")) {
+        if (reversedSeries && chart.type === "mixed") {
+            // A horizontal combo chart's bars only: its lines keep their place.
+            const barSlots: number[] = [];
+            const bars: Record<string, unknown>[] = [];
+
+            for (const [index, drawn] of cartesian.entries()) {
+                if (drawn.type === "bar") {
+                    barSlots.push(index);
+                    bars.unshift(drawn);
+                }
+            }
+
+            for (const [order, index] of barSlots.entries()) {
+                cartesian[index] = bars[order] ?? {};
+            }
+        } else if (reversedSeries || (chart.firstSeriesInFront && chart.type !== "mixed")) {
             cartesian.reverse();
         }
 

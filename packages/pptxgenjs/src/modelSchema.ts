@@ -526,6 +526,7 @@ const chart = z.strictObject({
     namesSingleDepthSlot: z.boolean().optional(),
     categoriesOnTicks: z.boolean().optional(),
     legendListsAreasFirst: z.boolean().optional(),
+    linesAcrossHorizontalBars: z.boolean().optional(),
     outsidePieLabelWidth: z.strictObject({ room: nonNegative, plotWidth: nonNegative }).optional(),
     bestFitLabelsShrinkPie: z.boolean().optional(),
     lineSymbolLineSize: nonNegative,

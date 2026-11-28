@@ -736,6 +736,11 @@ export type NormalizedChart = {
     /** Whether the legend lists a combo chart's area series before the others; absent: in series order. */
     legendListsAreasFirst?: boolean;
     /**
+     * Whether a horizontal combo chart draws its lines as on a column chart: each point at its category's middle across
+     * the plot, at its value on the primary value axis's scale up it; absent: along the bars, the values across.
+     */
+    linesAcrossHorizontalBars?: boolean;
+    /**
      * The widest a pie's outside label may be, as a fraction of the room beside its slice's rim point (on the right the
      * plot area's width less the point's x, on the left its x, both from the chart's left edge) and of the plot area's
      * width, whichever is narrower; a longer line wraps, between words or else between characters. Absent: one line

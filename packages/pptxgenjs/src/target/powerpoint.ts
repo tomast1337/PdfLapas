@@ -511,6 +511,11 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // The same export of a combo of stacked bars A, B and areas R, S (#538) lists A, B, R, S, and puts Q1 on the value
     // axis (`<c:crossBetween val="midCat"/>`), its bars cut at the plot area's edges, as in a line and area combo.
     comboLegendListsAreasFirst: false,
+    // Its PDF export of bar and line combos whose bar type has barDir `bar` (#696; bars [3, 5, 4, 7] and [2, 4, 6, 3], a
+    // line [4, 8, 7, 9], value axis 0..10) draws horizontal bars and the line as on a column chart: its markers at x
+    // 241, 440, 640 and 838px (each category's middle across a 795px plot, 150 dpi), y at 55px per unit up from 0.
+    // The bar type's barDir rules whatever the chart's says (the axes PptxGenJS writes from it).
+    horizontalComboLinesAcross: true,
     barComboKeepsCategoriesBetweenTicks: false,
     // PowerPoint's PDF export of synthetic PptxGenJS 4.0.1 decks (6 x 4.4in charts, Arial; #586):
     // A column chart with eight categories A..H and `catAxisLabelFrequency: 2` labels A, C, E and G only (#566).

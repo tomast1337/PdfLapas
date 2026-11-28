@@ -484,8 +484,12 @@ contract includes:
 - bar3D value axis: PowerPoint draws its line and tick marks on the wall's edge; LibreOffice draws
   neither, so the line and tick options draw nothing there.
 - Combo charts: each chart type styles its own series (`chartColorsOpacity`, `dataBorder`, line and
-  marker options, `invertedColors`, `dataLabelBkgrdColors`). A bar type's own `barDir` is accepted when it
-  matches the chart's (PptxGenJS writes the axes from the chart's); across them it throws until measured. A line type's markers are filled in `chartColors[i]`, `i` the series'
+  marker options, `invertedColors`, `dataLabelBkgrdColors`). The bar type's `barDir` (its own, else the chart's)
+  turns the whole combo: PowerPoint draws the bars in it whatever the chart's `barDir` says. On a horizontal combo
+  PowerPoint draws a line as on a column chart over the same plot (categories across, the value axis's scale up);
+  LibreOffice draws it along the bars. Areas, secondary axes, reversed or logarithmic axes and date axes on a horizontal
+  combo with a line throw until measured. An option PptxGenJS ignores in a type's options throws, naming it and saying to
+  set it in the chart options. A line type's markers are filled in `chartColors[i]`, `i` the series'
   index in the whole chart, on the PowerPoint target, as PptxGenJS writes them; LibreOffice fills them in
   the line color. Smoothing follows the first line type's `lineSmooth` on the
   LibreOffice target and each type's own on the PowerPoint one. A fixed `valAxisMajorUnit` widens the

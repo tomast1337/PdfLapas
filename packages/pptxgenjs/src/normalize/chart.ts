@@ -231,6 +231,8 @@ const MIXED_LABEL_OPTIONS = [
 const MIXED_STYLE_OPTIONS = ["chartColorsOpacity", "dataBorder", "lineDataSymbol", "lineDataSymbolLineColor", "lineDataSymbolLineSize", "lineDataSymbolSize", "lineSize", "lineSmooth"] as const;
 // A bar type's gap and overlap, drawn chart-wide with one value per kind (#590).
 const MIXED_BAR_OPTIONS = ["barGapWidthPct", "barOverlapPct"] as const;
+// The options PptxGenJS 4.0.1 writes from a combo chart type's own options that no chart draws yet (makeChartType).
+const MIXED_UNDRAWN_OPTIONS = new Set<string>(["catLabelFormatCode", "dataTableFormatCode", "lineCap", "lineDash", "shadow", "valLabelFormatCode"]);
 const SUPPORTED_MIXED_SERIES_OPTIONS = new Set<string>(["barDir", "barGrouping", "chartColors", "invertedColors", "secondaryCatAxis", "secondaryValAxis", ...MIXED_LABEL_OPTIONS, ...MIXED_STYLE_OPTIONS, ...MIXED_BAR_OPTIONS]);
 // The options a catAxes entry may set (#594).
 const CATEGORY_AXIS_OPTION_SET = new Set<string>(CATEGORY_AXIS_OPTIONS);
@@ -768,22 +770,54 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         throw new UnsupportedChartError({ reason: "chart-type", chartTypes: [String(type)] });
     }
 
+    // PowerPoint draws a combo chart's bars, and so the whole plot, in its bar type's own barDir over the chart's, which
+    // PptxGenJS writes the axes in (its PDF export of synthetic bar and line combos, #696); without a bar type, columns.
+    const chartBarDirection = options.barDir === "bar" ? ("bar" as const) : PPTX_DEFAULTS.chart.barDirection;
+    const barTypeDirections: ("bar" | "col")[] = [];
+
+    for (const chart of mixed ? type : []) {
+        const own: unknown = chart.options?.barDir;
+
+        if (chart.type === "bar") {
+            barTypeDirections.push(own === "bar" || own === "col" ? own : chartBarDirection);
+        }
+    }
+
+    const barDirection = mixed ? (barTypeDirections[0] ?? PPTX_DEFAULTS.chart.barDirection) : chartBarDirection;
+
     if (mixed) {
         const unsupported: string[] = [];
 
+        // A horizontal combo chart draws its lines as on a column chart over the same plot: the categories across, the
+        // primary value axis's scale up (#696). shortcut: areas, secondary axes, reversed or logarithmic axes and date
+        // axes on one are not measured, draw them when PowerPoint's export of one is.
+        const horizontalLines = barDirection === "bar" && type.some(chart => chart.type !== "bar");
+
         for (const [index, chart] of type.entries()) {
+            if (horizontalLines && chart.type === "area") {
+                unsupported.push(`series[${index}].type[area on a horizontal combo chart]`);
+            }
+
+            if (horizontalLines && chart.options?.secondaryValAxis) {
+                unsupported.push(`series[${index}].options.secondaryValAxis[horizontal combo chart]`);
+            }
+
             for (const key of Object.keys(chart.options ?? {})) {
                 const value: unknown = chart.options[key as keyof PptxGenJS.IChartOpts];
 
+                // Any other option a type's options hold, PptxGenJS 4.0.1 writes from the chart's options only.
                 if (value !== undefined && !SUPPORTED_MIXED_SERIES_OPTIONS.has(key)) {
-                    unsupported.push(`series[${index}].options.${key}`);
+                    unsupported.push(MIXED_UNDRAWN_OPTIONS.has(key) ? `series[${index}].options.${key}` : `series[${index}].options.${key}[PptxGenJS ignores it in a chart type's options; set it in the chart options]`);
                 }
 
-                // PptxGenJS writes a bar type's own barDir into its `<c:barDir>` unchecked, and the axes from the chart's
-                // (`col` unless it says `bar`); a line or area type does not read it. shortcut: a bar type across the
-                // chart's axes is not measured, draw it when PowerPoint's export of one is.
-                if (key === "barDir" && chart.type === "bar" && value !== (options.barDir === "bar" ? "bar" : "col")) {
-                    unsupported.push(value === "bar" || value === "col" ? `series[${index}].options.barDir[${value} on a chart whose barDir is ${options.barDir === "bar" ? "bar" : "col"}]` : `series[${index}].options.barDir[must be "bar" or "col"]`);
+                // PptxGenJS writes a bar type's own barDir into its `<c:barDir>` unchecked; a line or area type does not read it.
+                if (key === "barDir" && chart.type === "bar" && value !== "bar" && value !== "col") {
+                    unsupported.push(`series[${index}].options.barDir[must be "bar" or "col"]`);
+                }
+
+                // Two bar types in different directions are not measured.
+                if (chart.type === "bar" && key === "barDir" && (value === "bar" || value === "col") && barTypeDirections.some(direction => direction !== value)) {
+                    unsupported.push(`series[${index}].options.barDir[differs from another bar type's]`);
                 }
 
                 // A secondary category axis is written only from catAxes[1], and crosses the secondary value axis (#594).
@@ -792,7 +826,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
                 }
 
                 // The secondary category labels are measured under a column chart's labels only (#603).
-                if (key === "secondaryCatAxis" && value === true && options.barDir === "bar") {
+                if (key === "secondaryCatAxis" && value === true && barDirection === "bar") {
                     unsupported.push(`series[${index}].options.secondaryCatAxis[barDir bar]`);
                 }
 
@@ -1331,13 +1365,18 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
             throw new TypeError("catAxisMinVal must not be after catAxisMaxVal on a date axis");
         }
 
+        // shortcut: a horizontal combo chart's lines on a date axis are not measured, draw them when PowerPoint's export is.
+        if (mixed && barDirection === "bar" && series.some(item => item.type !== "bar")) {
+            throw new UnsupportedChartError({ reason: "chart-option", chartTypes, unsupportedOptions: ["catLabelFormatCode[date axis on a horizontal combo chart]"] });
+        }
+
         const dateLabel = (serial: number) => (dateFormat ? formatChartDate(serial, requestedFormatCode) : formatChartNumber(serial, requestedFormatCode));
         // Without a major unit the target may pick one and the labels' angle to fit the plot (#643): each step it may
         // take, the slots it labels and the D it takes up to (dateSlots.automaticLabels).
         const fitted = profile.dateAxisAutomaticLabels;
         let automaticLabels: NormalizedChartAutomaticDateLabels | undefined;
 
-        if (fitted.kind === "fitted" && dateFormat && layout.baseUnit === "days" && normalizedType !== "bar3D" && options.barDir !== "bar" && axisNumbers.catAxisMajorUnit === undefined && !timeUnits.catAxisMajorTimeUnit) {
+        if (fitted.kind === "fitted" && dateFormat && layout.baseUnit === "days" && normalizedType !== "bar3D" && barDirection !== "bar" && axisNumbers.catAxisMajorUnit === undefined && !timeUnits.catAxisMajorTimeUnit) {
             const start = axisNumbers.catAxisMinVal ?? Math.min(...serials);
             const slotCount = layout.labelSerials.length;
             const steps: NormalizedChartAutomaticDateLabels["steps"] = [];
@@ -1424,7 +1463,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         ...(labelSkip ? { labelSkip } : radarLabels?.skip ? { labelSkip: radarLabels.skip } : {}),
         // Text categories the target turns and thins to fit the plot (#643); not measured on bar3D, horizontal bar or
         // data table charts, nor with catAxisLabelFrequency or catAxisLabelRotate set.
-        ...(fittedCategories.kind === "fitted" && !dateSlots && TEXT_LABEL_FIT_TYPES.has(normalizedType) && options.barDir !== "bar" && !options.showDataTable && options.catAxisLabelFrequency === undefined && !options.catAxisLabelRotate
+        ...(fittedCategories.kind === "fitted" && !dateSlots && TEXT_LABEL_FIT_TYPES.has(normalizedType) && barDirection !== "bar" && !options.showDataTable && options.catAxisLabelFrequency === undefined && !options.catAxisLabelRotate
             ? { automaticLabels: { plotBand: { ...fittedCategories.plotBand }, turn45Em: fittedCategories.turn45Em, turn90Em: fittedCategories.turn90Em } }
             : {}),
         ...(labelFormatCode !== undefined ? { labelFormatCode } : {}),
@@ -1457,6 +1496,19 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
     // A bar3D value axis line and its tick marks are drawn where the target draws them (drawsBar3DValueAxisLine).
     const bar3DAxisUndrawn = normalizedType === "bar3D" && !profile.drawsBar3DValueAxisLine ? { lineVisible: false, majorTickMark: "none" as const, minorTickMark: "none" as const } : {};
     const valueAxes = [{ ...primaryAxis, ...bar3DAxisUndrawn, ...(categoryAxisCrossing ? { categoryAxisCrossing } : {}) }];
+
+    // shortcut: a horizontal combo chart's lines over reversed or logarithmic axes are not measured (#696).
+    if (mixed && barDirection === "bar" && series.some(item => item.type !== "bar")) {
+        const undrawn = [
+            ...(reversed ? ["catAxisOrientation[maxMin on a horizontal combo chart]"] : []),
+            ...(primaryAxis.reversed ? ["valAxisOrientation[maxMin on a horizontal combo chart]"] : []),
+            ...(primaryAxis.logScaleBase !== undefined ? ["valAxisLogScaleBase[horizontal combo chart]"] : []),
+        ];
+
+        if (undrawn.length) {
+            throw new UnsupportedChartError({ reason: "chart-option", chartTypes, unsupportedOptions: undrawn });
+        }
+    }
 
     // bar3D and radar charts have no axis band for the display unit's label (set only where the target reads units).
     if ((normalizedType === "bar3D" || normalizedType === "radar") && primaryAxis.displayUnit?.label) {
@@ -1640,7 +1692,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         legendFontSize: checkedSize(options.legendFontSize ?? PPTX_DEFAULTS.chart.legendFontSizePt, "legendFontSize", PPTX_DEFAULTS.limits.fontSizePt),
         legendColor: normalizeColor(options.legendColor ?? PPTX_DEFAULTS.text.color),
         // Bar options.
-        barDirection: options.barDir === "bar" ? ("bar" as const) : PPTX_DEFAULTS.chart.barDirection,
+        barDirection,
         // PptxGenJS 4.0.1 sets a stacked grouping's `barGapWidthPct` to 50 when it is unset or 0 (`if (!barGapWidthPct)`).
         barGapWidthPercent: Math.max(
             0,

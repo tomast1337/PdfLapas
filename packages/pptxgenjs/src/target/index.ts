@@ -353,6 +353,12 @@ export type RenderingTargetProfile = {
     /** Whether a combo chart's legend lists its area series first, or every series in call order (`NormalizedChart.legendListsAreasFirst`). */
     readonly comboLegendListsAreasFirst: boolean;
     /**
+     * Whether a horizontal combo chart (its bar type's barDir `bar`) draws its lines as on a column chart over the same
+     * plot, the categories across and the primary value axis's scale up, or along the bars, the values across
+     * (`NormalizedChart.linesAcrossHorizontalBars`, #696).
+     */
+    readonly horizontalComboLinesAcross: boolean;
+    /**
      * Whether a combo chart whose first type is bar keeps its categories between the tick marks, though PptxGenJS writes
      * `<c:crossBetween val="midCat"/>` on a combo with an area type, or puts them on the ticks (`NormalizedChart.categoriesOnTicks`).
      */

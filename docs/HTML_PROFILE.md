@@ -1175,6 +1175,7 @@ The chart's options drive ECharts or the 3D bar renderer; the HTML keeps only th
 | `NormalizedChart.namesSingleDepthSlot`                           | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.categoriesOnTicks`                              | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.legendListsAreasFirst`                          | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChart.linesAcrossHorizontalBars`                      | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.outsidePieLabelWidth`                           | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.outsidePieLabelWidth.room`                      | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.outsidePieLabelWidth.plotWidth`                 | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |

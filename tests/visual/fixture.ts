@@ -3869,8 +3869,9 @@ export function populateChartLabelsAtLineFixture(presentation: Presentation): vo
 /**
  * Date axis cases left after #593 (#631): a stacked column chart with several dates in one month's slot, each series'
  * point stacked on the same point of the series before it; a bar3D chart's data table on a time line with an empty
- * slot, a column a slot wide per category; and a bar3D time line with minor ticks, which LibreOffice 26.2.6 draws
- * without category tick marks (PowerPoint draws them). A parity slide after the others (no page number moves).
+ * slot, a column a slot wide per category; a bar3D time line with minor ticks, which LibreOffice 26.2.6 draws
+ * without category tick marks (PowerPoint draws them); and a stacked area over the same shared slots, traced through
+ * each slot's points in order. A parity slide after the others (no page number moves).
  */
 export function populateChartDateSlotFixture(presentation: Presentation): void {
     const slide = presentation.addSlide();
@@ -3908,6 +3909,14 @@ export function populateChartDateSlotFixture(presentation: Presentation): void {
         catAxisMinorUnit: 1,
         catAxisMinorTimeUnit: "months",
     });
+    slide.addChart(
+        "area",
+        [
+            { name: "Lorem", labels: shared, values: [3, 5, 4, 7, 6, 8, 5, 9] },
+            { name: "Ipsum", labels: shared, values: [3, 6, 5, 7, 4, 8, 6, 5] },
+        ],
+        { ...options, x: 5.2, y: 3.2, barGrouping: "stacked", catLabelFormatCode: "mmm-yy", catAxisBaseTimeUnit: "months" },
+    );
 }
 
 /**

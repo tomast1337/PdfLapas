@@ -529,9 +529,10 @@ export type NormalizedChartCatAxis = {
      * Text categories whose target fits their labels to the plot, which is `plotBand.pt` points and `plotBand.em` label
      * font sizes narrower than the chart: level where each label's widest word fits a category's width (wrapped at
      * spaces), else every kth label for the least k whose k categories are `turn45Em` label sizes wide (at 45°) or
-     * `turn90Em` (at 90°), 45° taken first. Absent: each label level, as drawn.
+     * `turn90Em` (at 90°), 45° taken first. A 90° label longer than `turned90Length` of the chart's height keeps the
+     * words that fit with an ellipsis. Absent: each label level, as drawn.
      */
-    automaticLabels?: { plotBand: { pt: number; em: number }; turn45Em: number; turn90Em: number };
+    automaticLabels?: { plotBand: { pt: number; em: number }; turn45Em: number; turn90Em: number; turned90Length: number };
     /** The number format of numeric categories (`catLabelFormatCode`); absent: the labels as text. */
     labelFormatCode?: string;
     /**
@@ -613,11 +614,13 @@ export type NormalizedChartSeriesAxis = {
  * Its labels are level where the closest two are as far apart as the widest one wrapped at spaces into at most
  * `levelLines` lines, at 45° where that spacing × sin 45° holds a label's height, else at 90°. A step with `crowded`
  * gives way to the next where its labels would turn, are closer than `spacingPt` and wider on one line than `labelPt`,
- * and the next step's labels are level.
+ * and the next step's labels are level. A 90° label longer than `turned90Length` of the chart's height keeps the words
+ * that fit with an ellipsis.
  */
 export type NormalizedChartAutomaticDateLabels = {
     plotBand: { pt: number; em: number };
     labelHeightEm: number;
+    turned90Length: number;
     levelLines: number;
     steps: { upTo: number; slots: number[]; crowded?: { spacingPt: number; labelPt: number } }[];
 };

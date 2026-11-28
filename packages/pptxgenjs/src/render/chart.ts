@@ -920,6 +920,11 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         }
     }
 
+    // A fitted label turned 90° is drawn at most its target's share of the chart's height long; a longer one keeps the
+    // words that fit and an ellipsis (turned90Length, #702).
+    // shortcut: a first word too long alone is kept whole with the ellipsis; cut it when a deck measures one.
+    const turned90Length = automaticAngle === 90 ? ((dateSlotsModel?.automaticLabels ?? categoryAxisModel.automaticLabels)?.turned90Length ?? 0) * height : 0;
+    const turnedLabelFont = `${categoryLabelPx}px ${categoryAxisModel.labelFontFace}`;
     // The category axis's labels and title (a scatter or bubble chart's x axis takes them too, as PptxGenJS writes its
     // c:valAx from the catAxis* options).
     const categoryLabelFormat = categoryAxisModel.labelFormatCode;
@@ -937,7 +942,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             // ECharts hides a first label that meets the next on any other interval, where PowerPoint draws both.
             ...(categoryAxisModel.labelSkip ? { interval: categoryAxisModel.labelSkip - 1 } : automaticSkip ? { interval: 0 } : {}),
             // catLabelFormatCode formats each numeric category (PptxGenJS writes them as a date axis's numbers).
-            ...(categoryLabelFormat || automaticSkip > 1
+            ...(categoryLabelFormat || automaticSkip > 1 || turned90Length > 0
                 ? {
                       formatter: (value: string, index: number) => {
                           const number = Number(value);
@@ -946,7 +951,26 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
                               return "";
                           }
 
-                          return categoryLabelFormat && value.trim() !== "" && Number.isFinite(number) ? formatChartNumber(number, categoryLabelFormat) : value;
+                          const label = categoryLabelFormat && value.trim() !== "" && Number.isFinite(number) ? formatChartNumber(number, categoryLabelFormat) : value;
+
+                          if (turned90Length === 0 || format.getTextRect(label, turnedLabelFont).width <= turned90Length) {
+                              return label;
+                          }
+
+                          const words = label.split(" ");
+                          let kept = words[0] ?? "";
+
+                          for (let count = 2; count < words.length; count++) {
+                              const longer = words.slice(0, count).join(" ");
+
+                              if (format.getTextRect(`${longer}…`, turnedLabelFont).width > turned90Length) {
+                                  break;
+                              }
+
+                              kept = longer;
+                          }
+
+                          return `${kept}…`;
                       },
                   }
                 : {}),

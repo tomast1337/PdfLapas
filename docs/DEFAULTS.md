@@ -487,8 +487,11 @@ contract includes:
   marker options, `invertedColors`, `dataLabelBkgrdColors`). The bar type's `barDir` (its own, else the chart's)
   turns the whole combo: PowerPoint draws the bars in it whatever the chart's `barDir` says. On a horizontal combo
   PowerPoint draws a line as on a column chart over the same plot (categories across, the value axis's scale up);
-  LibreOffice draws it along the bars. Areas, secondary axes, reversed or logarithmic axes and date axes on a horizontal
-  combo with a line throw until measured. An option PptxGenJS ignores in a type's options throws, naming it and saying to
+  LibreOffice draws it along the bars. On PowerPoint a line on both secondary axes (`secondaryValAxis` and
+  `secondaryCatAxis`) runs across its categories, drawn in a row under the plot over the primary value labels, and up the
+  secondary value axis at the plot's right edge, numbered right of it (`nextTo`) or left of the category names (`low`,
+  PptxGenJS's default when the chart's `barDir` is `bar`). Areas, a secondary value axis alone or under bars, reversed or
+  logarithmic axes and date axes on a horizontal combo with a line throw until measured. An option PptxGenJS ignores in a type's options throws, naming it and saying to
   set it in the chart options. A line type's markers are filled in `chartColors[i]`, `i` the series'
   index in the whole chart, on the PowerPoint target, as PptxGenJS writes them; LibreOffice fills them in
   the line color. Smoothing follows the first line type's `lineSmooth` on the

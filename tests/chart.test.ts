@@ -1075,6 +1075,75 @@ describe("chart normalization and rendering", () => {
         expect(q1?.[0] ?? 0).toBeGreaterThan(q0?.[0] ?? 0);
     });
 
+    test("draws a horizontal combo chart's line on both secondary axes as PowerPoint does (#703)", () => {
+        const labels = ["Q1", "Q2", "Q3", "Q4"];
+        const combo = (lineOptions: PptxGenJS.IChartOpts, barType: PptxGenJS.IChartOpts = { barDir: "bar" }): PptxGenJS.IChartMulti[] => [
+            { type: "bar", data: [{ name: "Lorem", labels, values: [3, 5, 4, 7] }], options: barType },
+            { type: "line", data: [{ name: "Dolor", labels, values: [4, 8, 7, 9] }], options: lineOptions },
+        ];
+        const both = { secondaryValAxis: true, secondaryCatAxis: true };
+        const axes = { valAxes: [{}, {}], catAxes: [{}, {}] };
+
+        // LibreOffice draws a horizontal combo's line along the bars, where no secondary axes are measured; on PowerPoint a
+        // line on the secondary value axis alone, or a bar type on it, is not measured either.
+        expect(() => normalizeChart(combo(both), [], axes)).toThrow("series[1].options.secondaryValAxis[horizontal combo chart]");
+        expect(() => normalizeChart(combo({ secondaryValAxis: true }), [], { valAxes: [{}, {}] }, "powerpoint")).toThrow("series[1].options.secondaryValAxis[horizontal combo chart, without secondaryCatAxis]");
+        expect(() => normalizeChart(combo({}, { barDir: "bar", secondaryValAxis: true }), [], { valAxes: [{}, {}] }, "powerpoint")).toThrow("series[0].options.secondaryValAxis[horizontal combo chart]");
+
+        // PowerPoint's PDF export of B5 (the bar type's barDir bar) and B6 (the chart's, whose valAxisLabelPos PptxGenJS
+        // writes `low`): the secondary categories in a row under the plot, over the primary value labels; the secondary
+        // value axis up the plot's right edge, numbered 0..10 right of it in B5, left of the category names in B6; the
+        // line at each secondary category's middle, at its value up that axis.
+        const drawn = (chartOptions: PptxGenJS.IChartOpts, barType: PptxGenJS.IChartOpts) => {
+            const presentation = new PuppeteerGenPowerPoint();
+
+            // PptxGenJS takes a combo chart's options second, where its declarations type the data.
+            (presentation.addSlide().addChart as Function)(combo({ ...both, chartColors: ["000000"] }, barType), { x: 0, y: 0, w: 6, h: 4.5, ...axes, ...chartOptions });
+            const svg = renderedPage(presentation).querySelector(".slide-chart svg");
+            const texts = Array.from(svg?.querySelectorAll("text") ?? []);
+            const all = (content: string) => {
+                const found: number[][] = [];
+
+                for (const text of texts) {
+                    const match = /translate\(([^ ]+) ([^)]+)\)/.exec(text.getAttribute("transform") ?? "");
+
+                    if (text.textContent === content && match) {
+                        found.push([Number(match[1]), Number(match[2])]);
+                    }
+                }
+
+                return found;
+            };
+            const numbers = (svg?.querySelector('path[stroke="#000000"][fill="none"]')?.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
+
+            return { q1: all("Q1"), ten: all("10"), eight: all("8"), points: [0, 2, 4, 6].map(index => [numbers[index] ?? 0, numbers[index + 1] ?? 0]) };
+        };
+
+        for (const [chartOptions, barType, tenRightOfPlot] of [
+            [{}, { barDir: "bar" }, true],
+            [{ barDir: "bar" }, {}, false],
+        ] as const) {
+            const { q1, ten, eight, points } = drawn(chartOptions, barType);
+            // Q1's name left of the plot, its secondary label under it.
+            const [name, row] = [...q1].sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0));
+            const [secondaryTen] = ten;
+            const primaryEight = eight.find(point => (point[1] ?? 0) > (row?.[1] ?? 0));
+            const [p0, p1, p2, p3] = points;
+
+            expect(q1).toHaveLength(2);
+            expect(ten).toHaveLength(1);
+            expect(primaryEight?.[1] ?? 0).toBeGreaterThan((row?.[1] ?? 0) + 5);
+            // Right of the 8 at the plot's right edge, or left of the category names.
+            expect((secondaryTen?.[0] ?? 0) > (primaryEight?.[0] ?? 0)).toBe(tenRightOfPlot);
+            expect((secondaryTen?.[0] ?? 0) < (name?.[0] ?? 0)).toBe(!tenRightOfPlot);
+            // Across in even steps from Q1's row label, up by 4, 8, 7, 9 on 0..10.
+            expect(p0?.[0] ?? 0).toBeCloseTo(row?.[0] ?? 0, 0);
+            expect((p1?.[0] ?? 0) - (p0?.[0] ?? 0)).toBeCloseTo((p3?.[0] ?? 0) - (p2?.[0] ?? 0), 1);
+            expect(((p0?.[1] ?? 0) - (p1?.[1] ?? 0)) / 4).toBeCloseTo(((p2?.[1] ?? 0) - (p3?.[1] ?? 0)) / 2, 1);
+            expect(p1?.[1] ?? 0).toBeLessThan(p0?.[1] ?? 0);
+        }
+    });
+
     test("reads catAxes and a secondary category axis (#594, #603)", () => {
         const secondary: PptxGenJS.IChartMulti[] = [
             { type: "bar", data: categoricalData, options: {} },
@@ -1115,8 +1184,9 @@ describe("chart normalization and rendering", () => {
         expect(libreoffice.series.map(series => series.onSecondaryCategoryAxis)).toEqual([undefined, undefined, undefined]);
         expect(normalizeChart(secondary, [], { valAxes: [{}, {}], catAxes: [{}, { catAxisLabelPos: "high" }] }, "powerpoint").secondaryCategoryAxis?.labelPosition).toBe("high");
 
-        // The secondary row is measured under a column chart's labels, without a data table.
-        expect(() => normalizeChart(secondary, [], { valAxes: [{}, {}], catAxes: [{}, {}], barDir: "bar" }, "powerpoint")).toThrow("secondaryCatAxis[barDir bar]");
+        // The secondary row is measured under a column chart's labels (and across a horizontal combo's on PowerPoint, #703),
+        // without a data table.
+        expect(() => normalizeChart(secondary, [], { valAxes: [{}, {}], catAxes: [{}, {}], barDir: "bar" })).toThrow("secondaryCatAxis[barDir bar]");
         expect(() => normalizeChart(secondary, [], { valAxes: [{}, {}], catAxes: [{}, {}], showDataTable: true })).toThrow("secondaryCatAxis[showDataTable]");
 
         // The SVG: the secondary labels in their color, reversed, and its title; the primary labels below them on

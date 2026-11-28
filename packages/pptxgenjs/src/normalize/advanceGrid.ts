@@ -20,11 +20,14 @@ export type GridSpacing = { kind: "grid"; spacing: WordSpacing } | { kind: "natu
  * whole LayoutUnits. The paragraph creates one at 0 and each run (`advanceGridWordSpacing`) starts from it and moves it
  * to its own end, so the rounding carries across run boundaries instead of starting again at each. `word` is the
  * letter-spacing of a word that goes on into the next run, which its first piece takes; the sums already end with it.
+ * `atRunSize`: the paragraph breaks without spaces somewhere (breaksWithoutSpaces), so its runs are drawn at their own
+ * size, Latin ones beside Han included.
  */
 export type GridCursor = {
     rounded: number;
     laidOut: number;
     word?: readonly NormalizedWordPiece[] | undefined;
+    readonly atRunSize?: boolean;
 };
 
 /** Whether `piece` (`runPieces`) is a stretch of spaces, which `WordSpacing.spaces` spaces: no word, no tab. */
@@ -64,6 +67,16 @@ const SPACING_DIGITS = 1e6;
 
 /** The break markers the PowerPoint target writes (normalize/eastAsianLineBreak.ts): no advance, no side of their own. */
 const BREAK_MARKER = /[​⁠]/u;
+
+/**
+ * Whether `text` has a character that lines break around without a space (FULL_WIDTH) or a break marker. The target's
+ * break markers go in after the letter-spacing is set (normalize/text.ts) and take a share of it, so such a paragraph
+ * is drawn at its runs' own sizes: drawn at 9.96pt, each Han character of a 10pt run takes 0.052px of letter-spacing,
+ * and a line's markers took it as well, past the box's width.
+ */
+export function breaksWithoutSpaces(text: string): boolean {
+    return FULL_WIDTH.test(text) || BREAK_MARKER.test(text);
+}
 
 /** Whether `character` is FULL_WIDTH and `font` does not map it, so a fallback face draws it 1em wide. */
 function fallsBackFullWidth(character: string, font: GlyphAdvances): boolean {
@@ -198,8 +211,10 @@ const spacing = (value: number) => Math.round(value * SPACING_DIGITS) / SPACING_
  * shortcut: FreeType sets Chromium's font size in 1/64 device px, truncated, so at the print zoom (8) its advances are
  * up to 1/(512 x size px) narrower than the font's (8pt: 0.044 px over a 720 px line, against the 1/6 px step); the
  * WASM renderer uses the exact size. Size the words for that truncation if a tie between steps flips in Chromium.
+ * `drawnSizePt` is the size the renderers draw the glyphs at (`NormalizedTextRun.drawnFontSize`): the letter-spacing
+ * takes their natural advances at it, so the words still end where the rounded advances at `sizePt` do.
  */
-export function advanceGridWordSpacing(text: string, sizePt: number, font: GlyphAdvances, gridPt: number, charSpacingPt: number, kerned: boolean, cursor: GridCursor = { rounded: 0, laidOut: 0 }, after = ""): GridSpacing {
+export function advanceGridWordSpacing(text: string, sizePt: number, font: GlyphAdvances, gridPt: number, charSpacingPt: number, kerned: boolean, cursor: GridCursor = { rounded: 0, laidOut: 0 }, after = "", drawnSizePt = sizePt): GridSpacing {
     const spaceAdvance = font.advances.get(" ".codePointAt(0) ?? 0);
     const continued = cursor.word;
 
@@ -220,13 +235,13 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
 
         return width - step > OFF_GRID ? { kind: "off", step: floorLayoutUnit(step) } : { kind: "on" };
     };
-    // Natural and rounded advance of a character, px; one the font does not map is 1em when FULL_WIDTH (its fallback
-    // face draws it so), else neither widened nor narrowed.
+    // Natural advance of a character drawn at `drawnSizePt` and rounded advance at `sizePt`, px; one the font does not
+    // map is 1em when FULL_WIDTH (its fallback face draws it so), else neither widened nor narrowed.
     const advance = (character: string) => {
         const units = font.advances.get(character.codePointAt(0) ?? 0);
-        const natural = units === undefined ? (FULL_WIDTH.test(character) ? sizePt : 0) : (units * sizePt) / font.unitsPerEm;
+        const em = units === undefined ? (FULL_WIDTH.test(character) ? 1 : 0) : units / font.unitsPerEm;
 
-        return { natural: pointsToPixels(natural), rounded: Math.round(natural / gridPt) * gridPx };
+        return { natural: pointsToPixels(em * drawnSizePt), rounded: Math.round((em * sizePt) / gridPt) * gridPx };
     };
     // Pair kerning of `left` then `right` in px, unrounded; none unkerned, or without a character on either side.
     const kern = (left: string | undefined, right: string | undefined) => {

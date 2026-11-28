@@ -116,6 +116,7 @@ const textRun = z
         fontFace,
         fallbackFaces: z.array(fontFace).optional(),
         fontSize: nonNegative,
+        drawnFontSize: nonNegative.optional(),
         color: cssColor,
         bold: z.boolean(),
         italic: z.boolean(),

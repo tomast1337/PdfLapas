@@ -9,6 +9,7 @@ import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
 import { advanceGridWordSpacing, isWord, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
 import { floorTextWrapWidth, normalizeText } from "../packages/pptxgenjs/src/normalize/text";
 import { installedAdvances } from "./installedFonts";
+import { pdfContentStreams } from "./pdfContentStreams";
 import { PRINT_ZOOM, printHtml } from "../packages/puppeteer/src/printWorkarounds";
 import { inchesToPixels, LAYOUT_UNITS_PER_PX, type NormalizedTextBox, type NormalizedWordPiece, pixelsToPoints, pointsToPixels } from "@pdflapas/model";
 import { type BoxFloorCase, boxFloorCases, boxFloorDeck, contextFloorCases } from "./boxFloorCases";
@@ -21,6 +22,12 @@ const NO_WARNINGS = (): void => {};
 afterAll(closeBrowser);
 
 const GRID = RENDERING_TARGETS.powerpoint.advanceGridPt;
+/** The size the PowerPoint target draws `sizePt`'s glyphs at: the nearest 0.12pt, on whole LayoutUnits off it (normalizeTextRun). */
+const drawnAt = (sizePt: number) => {
+    const gridPt = Math.round((sizePt * 600) / 72) * (72 / 600);
+
+    return gridPt === sizePt ? sizePt : pixelsToPoints(Math.round(pointsToPixels(gridPt) * LAYOUT_UNITS_PER_PX) / LAYOUT_UNITS_PER_PX);
+};
 
 if (GRID === undefined) {
     throw new Error("The PowerPoint target has no advance grid (advanceGridPt in target/powerpoint.ts).");
@@ -594,7 +601,8 @@ describe("resolveGlyphAdvances option", () => {
     test("carries the grid's sums from run to run of a paragraph, and starts them again at a soft break", () => {
         const lookup = fontMetricsLookup(undefined, null, () => found(ARIAL), NO_WARNINGS);
         const runs = normalizeText([{ text: "i a" }, { text: " i" }, { text: "i a", options: { softBreakBefore: true } }, { text: "a", options: { softBreakBefore: true } }], { ...font("Arial"), fontSize: 7 }, "powerpoint", lookup).paragraphs[0]?.runs;
-        const words = (text: string) => wordSpacing(text, 7, ARIAL, GRID, 0, false)?.words;
+        // 7pt is drawn at 6.96pt (`glyphSizeGridPerInch`).
+        const words = (text: string) => wordSpacing(text, 7, ARIAL, GRID, 0, false, undefined, "", drawnAt(7))?.words;
 
         expect(runs?.[1]?.wordCharacterSpacing).toEqual(words("i a i")?.slice(2) ?? []);
         // At 7pt "i a" ends off a LayoutUnit: carried on, the "a" after it would take another spacing.
@@ -604,7 +612,8 @@ describe("resolveGlyphAdvances option", () => {
     test("lays the PowerPoint target's words out on the grid as letter-spacing, composed with charSpacing", () => {
         const lookup = fontMetricsLookup(undefined, null, () => found(ARIAL), NO_WARNINGS);
         const run = (text: string, options: PptxGenJS.TextPropsOptions = {}, target: "powerpoint" | "libreoffice" = "powerpoint") => normalizeText(text, { ...font("Arial"), ...options }, target, lookup).paragraphs[0]?.runs[0];
-        const spacing = (charSpacing: number) => wordSpacing("a i", 8, ARIAL, GRID, charSpacing, false);
+        // 8pt is drawn at 8.04pt (`glyphSizeGridPerInch`).
+        const spacing = (charSpacing: number) => wordSpacing("a i", 8, ARIAL, GRID, charSpacing, false, undefined, "", drawnAt(8));
 
         for (const charSpacing of [0, 2]) {
             expect(run("a i", { charSpacing })).toMatchObject({ characterSpacing: spacing(charSpacing)?.space, wordCharacterSpacing: spacing(charSpacing)?.words });
@@ -613,10 +622,68 @@ describe("resolveGlyphAdvances option", () => {
         // A superscript at 2/3 of 12pt is rounded at the 8pt it is drawn at.
         expect(run("a i", { fontSize: 12, superscript: true })).toMatchObject({ characterSpacing: spacing(0)?.space, wordCharacterSpacing: spacing(0)?.words });
         // A run of one word takes its spacing on the run; the LibreOffice target has no grid.
-        expect(run("a")).toMatchObject({ characterSpacing: wordSpacing("a", 8, ARIAL, GRID, 0, false)?.words[0] });
+        expect(run("a")).toMatchObject({ characterSpacing: wordSpacing("a", 8, ARIAL, GRID, 0, false, undefined, "", drawnAt(8))?.words[0] });
         expect(run("a")).not.toHaveProperty("wordCharacterSpacing");
         expect(run("a i", { charSpacing: 2 }, "libreoffice")).toMatchObject({ characterSpacing: pointsToPixels(2) });
         expect(run("a i", {}, "libreoffice")).not.toHaveProperty("wordCharacterSpacing");
+    });
+
+    test("draws the PowerPoint target's glyphs at the size on its 1/600 in grid, laid out at the run's own", async () => {
+        const lookup = fontMetricsLookup(undefined, null, () => found(ARIAL), NO_WARNINGS);
+        const run = (fontSize: number, target: "powerpoint" | "libreoffice" = "powerpoint") => normalizeText("a i", { ...font("Arial"), fontSize }, target, lookup).paragraphs[0]?.runs[0];
+
+        // 10pt is drawn at 9.96pt, 7pt at 6.96, 8pt at 8.04: the nearest 0.12pt (PowerPoint's PDF export draws them so),
+        // on the nearest whole LayoutUnit (9.96pt at 13.28125px).
+        for (const [fontSize, drawnPt] of [
+            [10, drawnAt(10)],
+            [7, drawnAt(7)],
+            [8, drawnAt(8)],
+        ] as const) {
+            expect(run(fontSize)?.drawnFontSize).toBeCloseTo(pointsToPixels(drawnPt), 9);
+            // The letter-spacing takes the advances drawn at 9.96pt, so the words end where the rounded 10pt ones do.
+            expect(run(fontSize)?.wordCharacterSpacing).toEqual(wordSpacing("a i", fontSize, ARIAL, GRID, 0, false, undefined, "", drawnPt)?.words);
+        }
+
+        const end = (drawnPt: number) => {
+            const spacing = wordSpacing("a", 10, ARIAL, GRID, 0, false, undefined, "", drawnPt);
+
+            return (1139 * pointsToPixels(drawnPt)) / 2048 + whole(spacing?.words[0]);
+        };
+
+        expect(end(drawnAt(10))).toBeCloseTo(end(10), 5);
+        // On the grid already, or on the LibreOffice target, the run is drawn at its size.
+        expect(run(9)).not.toHaveProperty("drawnFontSize");
+        expect(run(10, "libreoffice")).not.toHaveProperty("drawnFontSize");
+        // Not in a paragraph that breaks without spaces, the Latin runs beside its Han ones included (breaksWithoutSpaces).
+        expect(
+            normalizeText(
+                [
+                    { text: "a i", options: { ...font("Arial"), fontSize: 10 } },
+                    { text: "示例", options: { ...font("Arial"), fontSize: 10 } },
+                ],
+                {},
+                "powerpoint",
+                lookup,
+            ).paragraphs[0]?.runs[0],
+        ).not.toHaveProperty("drawnFontSize");
+        // Without the face's advances there is no letter-spacing to keep the layout: drawn at its size.
+        expect(
+            normalizeText(
+                "a i",
+                { ...font("Arial"), fontSize: 10 },
+                "powerpoint",
+                fontMetricsLookup(undefined, null, () => ({ kind: "unknown" }), NO_WARNINGS),
+            ).paragraphs[0]?.runs[0],
+        ).not.toHaveProperty("drawnFontSize");
+
+        // The HTML draws the run and its bullet marker at the drawn size.
+        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(ARIAL) });
+
+        presentation.addSlide().addText("a i", { ...font("Arial"), fontSize: 10, bullet: true });
+        const { html } = await presentation.toHtml();
+
+        // After the stylesheet's two defaults.
+        expect(html.match(/font-size: ([\d.]+)px/g)?.slice(2)).toEqual(["font-size: 13.28125px", "font-size: 13.28125px"]);
     });
 
     test("is asked once per face, weight and style, and never for the LibreOffice target", () => {
@@ -653,7 +720,7 @@ describe("resolveGlyphAdvances option", () => {
         expect(await html({ resolveGlyphAdvances: () => ({ kind: "unknown" }) })).not.toContain("letter-spacing");
         expect(await html({ resolveGlyphAdvances: null })).not.toContain("letter-spacing");
         // Each word in a span of its own letter-spacing; the space between keeps the run's, and the text reads as before.
-        const spacing = wordSpacing("a i", 8, ARIAL, GRID, 0, false);
+        const spacing = wordSpacing("a i", 8, ARIAL, GRID, 0, false, undefined, "", drawnAt(8));
         const grid = await html({ resolveGlyphAdvances: () => found(ARIAL) });
 
         expect(grid).toContain(`letter-spacing: ${spacing?.space}px; font-kerning: none;" lang="en-US"><span style="letter-spacing: ${spacing?.words[0]}px;">a</span> <span style="letter-spacing: ${spacing?.words[1]}px;">i</span></span>`);
@@ -802,8 +869,10 @@ describe("the PowerPoint advance grid in Chromium", () => {
             }
 
             const rounded = pointsToPixels(roundedPt);
-            const size = pointsToPixels(fontSize) * PRINT_ZOOM * LAYOUT_UNITS_PER_PX;
-            const truncation = pointsToPixels(naturalPt) * (1 - Math.floor(size) / size);
+            // Chromium draws the glyphs at the size on the 1/600 in grid (`glyphSizeGridPerInch`), 8pt at 8.04pt.
+            const drawnPt = drawnAt(fontSize);
+            const size = pointsToPixels(drawnPt) * PRINT_ZOOM * LAYOUT_UNITS_PER_PX;
+            const truncation = (pointsToPixels(naturalPt) * drawnPt * (1 - Math.floor(size) / size)) / fontSize;
 
             // 8pt rounds 2.7px wider than the natural advances: the grid, not the font, sets the width.
             if (fontSize === 8 && !bold) {
@@ -814,6 +883,36 @@ describe("the PowerPoint advance grid in Chromium", () => {
 
             expect({ fontSize, bold, under: Math.abs(rounded - truncation - width) < 1 / LAYOUT_UNITS_PER_PX }).toEqual({ fontSize, bold, under: true });
         }
+    });
+});
+
+describe("the PowerPoint glyph size grid in Chromium", () => {
+    const installed = installedAdvances("Liberation Sans", false, false) !== undefined;
+
+    // PowerPoint's PDF export draws 10pt at 9.96pt and 9pt at 9pt (the 1/600 in grid), which moves where text
+    // extraction splits two table cells. The layout stays the 10pt one ("lays an unkerned run out as wide as its
+    // advances rounded to 0.125pt" above).
+    test.skipIf(!installed)("prints a 10pt run's glyphs at 9.96pt and a 9pt run's at 9pt", async () => {
+        const presentation = new PuppeteerGenPowerPoint();
+        const slide = presentation.addSlide();
+
+        for (const [index, fontSize] of [10, 9].entries()) {
+            slide.addText("Lorem ipsum dolor", { fontFace: "Liberation Sans", fontSize, margin: 0, x: 0.5, y: 0.5 + index, w: 6, h: 0.5 });
+        }
+
+        const sizes: number[] = [];
+
+        for (const content of pdfContentStreams(await presentation.toPdf())) {
+            for (const match of content.matchAll(/ ([\d.]+) Tf\n/g)) {
+                sizes.push(Number(match[1]));
+            }
+        }
+
+        // The page's scale is the same for both runs: their sizes' ratio is 9.96 : 9.
+        const [first, second, ...others] = new Set(sizes);
+
+        expect(others).toEqual([]);
+        expect((first ?? 0) / (second ?? 1)).toBeCloseTo(drawnAt(10) / 9, 4);
     });
 });
 

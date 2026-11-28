@@ -3,9 +3,9 @@ import { type FontBand, type FourSideMargin, type FontMetricsLookup, type FontMe
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { NormalizedDecorationPiece, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand } from "@pdflapas/model";
-import { inchesToPixels, pixelsToPoints, pointsToPixels } from "@pdflapas/model";
+import { inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
-import { advanceGridWordSpacing, fullWidthStretches, type GridCursor, type GridSpacing, runPieces, wordAfter } from "./advanceGrid";
+import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, runPieces, wordAfter } from "./advanceGrid";
 import { breakAroundHanPunctuation, hangingMarkRuns, hangingSegments, languageHangingMarks } from "./eastAsianLineBreak";
 import { fallbackChain, type FallbackHold, type FallbackSegment, fallbackSegments } from "./fallback";
 import { normalizeTransform } from "./geometry";
@@ -266,7 +266,7 @@ export function normalizeTextRun(
     // size it is drawn at, reduced when escaped, carrying the paragraph's rounding in `cursor`, and kerned with the text
     // `after` it. A run of one word takes that word's; without a grid, or advances for the run's face, weight and style,
     // every character takes `charSpacing`.
-    const { advanceGridPt, escapementSizeRatio } = RENDERING_TARGETS[target];
+    const { advanceGridPt, escapementSizeRatio, glyphSizeGridPerInch } = RENDERING_TARGETS[target];
     const charSpacing = options.charSpacing ?? 0;
     const charSpacingLimit = PPTX_DEFAULTS.limits.charSpacingPt;
 
@@ -280,10 +280,17 @@ export function normalizeTextRun(
     const advances = advanceGridPt === undefined ? undefined : fontMetrics.glyphAdvances?.(fontFace, bold, italic);
     // A U+2011 drawn with the hyphen-minus glyph takes its advance.
     const drawn = nonBreakingHyphen === "hyphen-minus" ? text.replaceAll(NON_BREAKING_HYPHEN, "-") : text;
+    // The size the glyphs are drawn at (`glyphSizeGridPerInch`), only on the advance grid, whose letter-spacing keeps the
+    // advances at `sizePt`'s, and not in text that breaks without spaces (breaksWithoutSpaces). On whole LayoutUnits,
+    // which FreeType's 26.6 sizes hold exactly at any whole print zoom: 9.96pt (13.28px) is drawn at 13.28125px.
+    const { pointsPerInch } = PPTX_DEFAULTS.units;
+    const gridSizePt = glyphSizeGridPerInch === undefined || cursor.atRunSize === true || breaksWithoutSpaces(drawn) ? sizePt : (Math.round((sizePt * glyphSizeGridPerInch) / pointsPerInch) * pointsPerInch) / glyphSizeGridPerInch;
+    const drawnSizePx = Math.round(pointsToPixels(gridSizePt) * LAYOUT_UNITS_PER_PX) / LAYOUT_UNITS_PER_PX;
+    const drawnSizePt = gridSizePt === sizePt ? sizePt : pixelsToPoints(drawnSizePx);
     let grid: GridSpacing = { kind: "natural" };
 
     if (advanceGridPt !== undefined && advances?.kind === "advances") {
-        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerned(options, target, fontMetrics), cursor, after);
+        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerned(options, target, fontMetrics), cursor, after, drawnSizePt);
     } else {
         // Without a grid or the face's advances the paragraph's sums start again, as at a tab.
         Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined });
@@ -311,6 +318,7 @@ export function normalizeTextRun(
         fontFace,
         ...(fallbacks.length ? { fallbackFaces: fallbacks } : {}),
         fontSize: escapement === undefined ? fontSize : fontSize * RENDERING_TARGETS[target].escapementSizeRatio,
+        ...(grid.kind === "grid" && drawnSizePt !== sizePt ? { drawnFontSize: drawnSizePx } : {}),
         color,
         bold,
         italic,
@@ -735,7 +743,7 @@ export function normalizeText(
         const runless = paragraphPieces.every(piece => piece.noRun);
         const pieceOptions = (piece: TextPiece) => inheritedOptions(options, runless ? { ...piece.options, fontSize: group.markFontSize ?? PPTX_DEFAULTS.text.fontSizePt } : piece.options);
         // One advance grid sum for the paragraph's runs, in order (GridCursor).
-        const cursor: GridCursor = { rounded: 0, laidOut: 0 };
+        const cursor: GridCursor = { rounded: 0, laidOut: 0, ...(paragraphPieces.some(piece => breaksWithoutSpaces(piece.text)) ? { atRunSize: true } : {}) };
         const normalizedRuns: NormalizedTextRun[] = [];
         // The East Asian face the last piece ended in, and that piece's options (FallbackHold).
         const hold: FallbackHold = { face: undefined };

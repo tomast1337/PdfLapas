@@ -4,8 +4,9 @@ import type { DecorationRules, RenderingTargetProfile, UnderlineShape } from "./
 // PowerPoint's grid for each glyph's advance width and for a line's room, 1/576 in, 0.125pt (`advanceGridPt`,
 // `wrapWidthGridPt`).
 const ADVANCE_GRID_PER_INCH = 576;
-// PowerPoint's grid for each line's baseline: 1/600 in, 0.12pt (`baselineGridPerInch`).
-const BASELINE_GRID_PER_INCH = 600;
+// PowerPoint's grid for each line's baseline and each run's drawn glyph size: 1/600 in, 0.12pt (`baselineGridPerInch`,
+// `glyphSizeGridPerInch`).
+const PAGE_GRID_PER_INCH = 600;
 /** Its font fallback chain (`fallbackFaces`), first to last. */
 const FALLBACK_FACES = Object.freeze(["Arial", "Cambria Math", "Segoe UI Symbol"]);
 /** The East Asian faces it links to Arial, Calibri and the other sans-serif faces measured (`eastAsianFallback`). */
@@ -32,7 +33,7 @@ const EMOJI_FACE = "Segoe UI Emoji";
 const HANGING_MARKS = Object.freeze({ zh: "）》」”，、。：？！；』】〕),.;:!?]}", ja: "，。" });
 
 /** Its zigzag's line, one step of its 1/600 in device grid tall, in px. */
-const WAVE_LINE_PX = PPTX_DEFAULTS.units.cssDpi / BASELINE_GRID_PER_INCH;
+const WAVE_LINE_PX = PPTX_DEFAULTS.units.cssDpi / PAGE_GRID_PER_INCH;
 const line = (dashes?: readonly number[]): UnderlineShape => ({ pieces: [{ kind: "line", top: 0, height: 1, ...(dashes ? { dashes } : {}) }] });
 /** A heavy type's line: 1.5T from P - T, as `heavy`, with the light type's dash pattern. */
 const heavyLine = (dashes?: readonly number[]): UnderlineShape => ({ pieces: [{ kind: "line", top: -1, height: 1.5, ...(dashes ? { dashes } : {}) }] });
@@ -238,6 +239,20 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * shortcut: the baseline is rounded below its line's top, on the page's grid only while that top is: box y and
  * insets in 1/600 in (any whole 0.01 in), sizes in whole 0.1pt (a 1.2 x size pitch) and paragraph spacing in
  * multiples of 0.72pt; round the page y when a renderer lays text out from the model's page positions.
+ * It draws each run's glyphs at its size rounded to the nearest 1/600 in, 0.12pt (`glyphSizeGridPerInch`), and lays
+ * the text out at the size itself: measured against its PDF export of a synthetic deck (one line of Arial at 6, 7,
+ * 8, 9, 9.5, 10, 11, 12, 14 and 16pt, and tables of 9.5 and 10pt cells), 179 of its 186 text objects are drawn at the
+ * nearest 0.12pt (7 -> 6.96, 8 -> 8.04, 9.5 -> 9.48, 10 -> 9.96, 11 -> 11.04, 14 -> 14.04, 16 -> 15.96; 9 and 12
+ * as they are), while its word starts are the target's layout at the unrounded size, within 0.21pt along 300pt
+ * lines. Glyphs 0.2-0.5% smaller move where text extraction splits words and table cells into lines, so drawn at the
+ * run's size the PDF's text grouped differently from PowerPoint's. The advance grid's letter-spacing takes the
+ * advances at the rounded size (`advanceGridWordSpacing`), so every word still starts and ends where the unrounded
+ * layout puts it. The size is drawn on the nearest whole LayoutUnit (9.96pt at 13.28125px, 9.9609pt): FreeType truncates
+ * Chromium's size to 1/64 device px, which at 13.28px took 0.002px off each advance the letter-spacing counts on.
+ * shortcut: the other 7 objects (the 6pt line, the wrapped second lines of one table row) are drawn 0.024pt larger
+ * than the nearest step, a shrunk box's sizes (`fit: "shrink"`) are drawn unrounded, and so is a paragraph that breaks
+ * without spaces (Han text, `breaksWithoutSpaces`), whose break markers would take a share of the letter-spacing;
+ * model them when a deck shows the difference.
  * It has no line break before an opening bracket that follows a closing one or "%" (`joinsOpeningBracket`, a
  * U+2060 WORD JOINER in the run text), where UAX #14 (Chromium, LibreOffice) has one: measured against its PDF
  * export of a synthetic deck (Arial 10pt, "lorem " then the token in text boxes 0.75-1.15 in wide, margin 0),
@@ -361,7 +376,8 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     escapementGrowsLine: false,
     fullSizeMark: true,
     advanceGridPt: PPTX_DEFAULTS.units.pointsPerInch / ADVANCE_GRID_PER_INCH,
-    baselineGridPerInch: BASELINE_GRID_PER_INCH,
+    glyphSizeGridPerInch: PAGE_GRID_PER_INCH,
+    baselineGridPerInch: PAGE_GRID_PER_INCH,
     wrapWidthGridPt: PPTX_DEFAULTS.units.pointsPerInch / ADVANCE_GRID_PER_INCH,
     joinsOpeningBracket: true,
     hangingMarks: HANGING_MARKS,

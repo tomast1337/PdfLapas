@@ -145,3 +145,85 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
         expect(drawnLabels(new PuppeteerGen(), "d-mmm", 10, 10, 8)).toBe("1d 0");
     });
 });
+
+/** The angle a chart's text category labels are drawn at and how many are drawn: "45 6". */
+const drawnCategories = (presentation: PuppeteerGen, type: "bar" | "line", names: string[], width: number, extra: PptxGenJS.IChartOpts = {}) => {
+    const values: number[] = [];
+
+    for (const [index] of names.entries()) {
+        values.push((index % 7) + 3);
+    }
+
+    presentation.addSlide().addChart(type, [{ name: "Lorem", labels: names, values }], { ...dailyOptions("General", 10, width), catLabelFormatCode: undefined, ...extra });
+    // Each label's place: a wrapped label's lines share their name's.
+    const drawn = new Set<string>();
+    const angles = new Set<number>();
+
+    for (const text of renderedPage(presentation).querySelectorAll(".slide-chart svg text")) {
+        const content = (text.textContent ?? "").trim();
+
+        if (!content.startsWith("Lorem")) {
+            continue;
+        }
+
+        const transform = text.getAttribute("transform") ?? "";
+        const matrix = MATRIX.exec(transform);
+
+        drawn.add(transform);
+        angles.add(matrix ? Math.abs(Math.round((Math.atan2(Number(matrix[2]), Number(matrix[1])) * 180) / Math.PI)) : 0);
+    }
+
+    return `${[...angles].join("/")} ${drawn.size}`;
+};
+
+describe("PowerPoint's automatic text category labels (#643)", () => {
+    const CATEGORY_NAMES = { s: "Lorem", m: "Lorem ipsum", l: "Lorem ipsum dolor" } as const;
+    // Measured against PowerPoint's PDF export of synthetic column and line charts (10pt Arial, 2.1in tall): each row's
+    // type, names (Lorem n, Lorem ipsum n, Lorem ipsum dolor n) and count, then each width's angle and labels drawn.
+    const measured: ["bar" | "line", keyof typeof CATEGORY_NAMES, number, string][] = [
+        ["bar", "s", 6, "2in 45 6, 3.1in 0 6, 5in 0 6, 8in 0 6"],
+        ["bar", "s", 12, "2in 45 6, 3.1in 90 12, 5in 45 12, 8in 0 12"],
+        ["bar", "s", 24, "2in 90 8, 3.1in 90 12, 5in 90 24, 8in 45 24"],
+        ["bar", "s", 48, "2in 90 8, 3.1in 90 16, 5in 90 24, 8in 90 48"],
+        ["bar", "m", 6, "2in 45 6, 3.1in 0 6, 5in 0 6, 8in 0 6"],
+        ["bar", "m", 12, "2in 45 6, 3.1in 90 12, 5in 45 12, 8in 0 12"],
+        ["bar", "m", 24, "2in 90 8, 3.1in 90 12, 5in 90 24, 8in 45 24"],
+        ["bar", "m", 48, "2in 90 8, 3.1in 90 16, 5in 90 24, 8in 90 48"],
+        ["bar", "l", 6, "2in 45 6, 3.1in 0 6, 5in 0 6, 8in 0 6"],
+        ["bar", "l", 12, "2in 45 6, 3.1in 90 12, 5in 45 12, 8in 0 12"],
+        ["bar", "l", 24, "2in 90 8, 3.1in 90 12, 5in 90 24, 8in 45 24"],
+        ["bar", "l", 48, "2in 90 8, 3.1in 90 16, 5in 90 24, 8in 90 48"],
+        ["line", "s", 12, "2in 45 6, 3.1in 90 12, 5in 45 12, 8in 0 12"],
+        ["line", "m", 12, "2in 45 6, 3.1in 90 12, 5in 45 12, 8in 0 12"],
+    ];
+
+    for (const [type, length, count, expectations] of measured) {
+        test(`${count} ${type} categories of ${CATEGORY_NAMES[length]} n`, () => {
+            const names: string[] = [];
+
+            for (let index = 1; index <= count; index++) {
+                names.push(`${CATEGORY_NAMES[length]} ${index}`);
+            }
+
+            for (const expectation of expectations.split(", ")) {
+                const [width = "", angle, drawn] = expectation.split(" ");
+
+                expect(`${width} ${drawnCategories(new PuppeteerGenPowerPoint(), type, names, Number.parseFloat(width))}`).toBe(`${width} ${angle} ${drawn}`);
+            }
+        });
+    }
+
+    test("leaves catAxisLabelFrequency, catAxisLabelRotate and LibreOffice's labels as they are", () => {
+        const names: string[] = [];
+
+        for (let index = 1; index <= 12; index++) {
+            names.push(`Lorem ${index}`);
+        }
+
+        expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], {}, "powerpoint").categoryAxis.automaticLabels).toEqual({ plotBand: { pt: 17.5, em: 1.97 }, turn45Em: 1.665, turn90Em: 1.117 });
+        expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], { catAxisLabelFrequency: "3" }, "powerpoint").categoryAxis.automaticLabels).toBeUndefined();
+        expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], { barDir: "bar" }, "powerpoint").categoryAxis.automaticLabels).toBeUndefined();
+        expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], {}, "libreoffice").categoryAxis.automaticLabels).toBeUndefined();
+        expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], { catAxisLabelRotate: -30 }, "powerpoint").categoryAxis.automaticLabels).toBeUndefined();
+    });
+});

@@ -301,6 +301,8 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     // Its export of an eight-month column chart with `catAxisMinorUnit: 1` and no catAxisMinorTimeUnit (M03) ticks
     // daily, a band of ticks under each month (#593).
     dateAxisMinorTimeUnit: "days" as const,
+    // Text categories keep their labels level, every one drawn (ECharts drops the ones that overlap), as before #643.
+    categoryAxisAutomaticLabels: { kind: "asDrawn" as const },
     // A date axis without catAxisMajorUnit names every slot, as before #643 (the renderer drops labels that overlap).
     dateAxisAutomaticLabels: { kind: "everySlot" as const },
     // Its export of line and column charts on a time line with `showDataTable` (T01..T08, #593) prints no axis labels

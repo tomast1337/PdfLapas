@@ -525,6 +525,13 @@ export type NormalizedChartCatAxis = {
     labelRotate: number;
     /** Every how many categories a label is printed (`<c:tickLblSkip>`, where the target reads it); absent: each. */
     labelSkip?: number;
+    /**
+     * Text categories whose target fits their labels to the plot, which is `plotBand.pt` points and `plotBand.em` label
+     * font sizes narrower than the chart: level where each label's widest word fits a category's width (wrapped at
+     * spaces), else every kth label for the least k whose k categories are `turn45Em` label sizes wide (at 45°) or
+     * `turn90Em` (at 90°), 45° taken first. Absent: each label level, as drawn.
+     */
+    automaticLabels?: { plotBand: { pt: number; em: number }; turn45Em: number; turn90Em: number };
     /** The number format of numeric categories (`catLabelFormatCode`); absent: the labels as text. */
     labelFormatCode?: string;
     /**

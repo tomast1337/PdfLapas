@@ -290,6 +290,9 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     scatterXAxisScale: { kind: "xValues" as const },
     pieUnsetLabelPosition: "ctr",
     comboLegendListsAreasFirst: true,
+    // LibreOffice 26.2's PDF export of the same horizontal combos (#696) draws the line along the bars: each point in its
+    // category's band, at its value across.
+    horizontalComboLinesAcross: false,
     barComboKeepsCategoriesBetweenTicks: true,
     outsidePieLabelWidth: { room: 0.8, plotWidth: 0.2 },
     // Its PDF export of a synthetic PptxGenJS 4.0.1 column chart with eight categories and `catAxisLabelFrequency: 2`

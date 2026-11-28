@@ -3984,7 +3984,8 @@ export function populateVerticalTextFixture(presentation: Presentation): void {
 /**
  * A combo chart's percentStacked bars (#537): PptxGenJS writes `<c:grouping val="percentStacked"/>` on the bar element
  * only, and LibreOffice 26.2 stacks those bars by value, as "stacked" (`comboPercentBarStack`), on the axis it shares
- * with the line; PowerPoint draws each as its share of 1. A parity slide after the others (no page number moves).
+ * with the line; PowerPoint draws each as its share of 1. Beside it a horizontal combo chart (#696). A parity slide after
+ * the others (no page number moves).
  */
 export function populateChartComboPercentFixture(presentation: Presentation): void {
     const slide = presentation.addSlide();
@@ -3999,13 +4000,27 @@ export function populateChartComboPercentFixture(presentation: Presentation): vo
     };
     const line: PptxGenJS.IChartMulti = { type: "line", data: [{ name: "Sit", labels, values: [6, 9, 7, 10] }], options: {} };
 
-    slide.addText("Combo chart percentStacked bars", { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 });
+    slide.addText("Combo chart percentStacked and horizontal bars", { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 });
     (slide.addChart as Function)([columns, line], {
         x: 0.4,
         y: 0.9,
         w: 6,
         h: 4.4,
         barGrouping: "percentStacked",
+        catAxisLabelFontFace: "Arial",
+        valAxisLabelFontFace: "Arial",
+        legendFontFace: "Arial",
+        chartColors: ["BDD7EE", "F8CBAD", "A5A5A5"],
+        showLegend: true,
+        legendPos: "b",
+    });
+    // A bar type's own barDir `bar` turns the combo horizontal whatever the chart's (#696): PowerPoint draws the line as
+    // on a column chart over the same plot, LibreOffice along the bars.
+    (slide.addChart as Function)([{ ...columns, options: { barDir: "bar" } }, line], {
+        x: 6.6,
+        y: 0.9,
+        w: 3,
+        h: 4.4,
         catAxisLabelFontFace: "Arial",
         valAxisLabelFontFace: "Arial",
         legendFontFace: "Arial",

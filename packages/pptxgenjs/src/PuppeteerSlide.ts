@@ -354,7 +354,7 @@ export class PuppeteerSlide implements PptxSlide {
 
                 const rule = target.automaticScale;
                 const xy = normalized.type === "scatter" || normalized.type === "bubble";
-                const horizontal = normalized.type === "bar" && normalized.barDirection === "bar";
+                const horizontal = (normalized.type === "bar" || normalized.type === "mixed") && normalized.barDirection === "bar";
                 const padding =
                     rule.kind === "padded"
                         ? {
@@ -415,6 +415,8 @@ export class PuppeteerSlide implements PptxSlide {
             // A combo chart's legend may list its areas first (comboLegendListsAreasFirst), and a target may keep a combo's
             // categories between the ticks when its first type is bar (barComboKeepsCategoriesBetweenTicks).
             ...(target.comboLegendListsAreasFirst && normalized.type === "mixed" && normalized.series.some(item => item.type === "area") ? { legendListsAreasFirst: true } : {}),
+            // A horizontal combo chart's lines run across the categories or along the bars (horizontalComboLinesAcross).
+            ...(target.horizontalComboLinesAcross && normalized.type === "mixed" && normalized.barDirection === "bar" ? { linesAcrossHorizontalBars: true } : {}),
             ...(categoriesOnTicks && !(target.barComboKeepsCategoriesBetweenTicks && normalized.series[0]?.type === "bar") ? { categoriesOnTicks } : {}),
             // A pie's outEnd labels wrap where the target wraps them (outsidePieLabelWidth).
             ...(target.outsidePieLabelWidth && normalized.type === "pie" ? { outsidePieLabelWidth: target.outsidePieLabelWidth } : {}),

@@ -977,13 +977,102 @@ describe("chart normalization and rendering", () => {
         expect(chart.series.map(series => series.stack)).toEqual(["stacked", "stacked", undefined]);
         expect(chart.series.map(series => series.dataLabels?.seriesColorBackground)).toEqual([true, true, undefined]);
         expect(normalizeChart(combo("bar", "bar"), [], { barDir: "bar" }, "powerpoint").barDirection).toBe("bar");
+        // PowerPoint draws the bars in the bar type's barDir whatever the chart's (which PptxGenJS writes the axes from);
+        // a combo without a bar type stays a column chart.
+        expect(normalizeChart(combo("bar"), [], {}, "powerpoint").barDirection).toBe("bar");
+        expect(normalizeChart(combo("col", "bar"), [], { barDir: "bar" }).barDirection).toBe("col");
+        expect(normalizeChart([{ type: "line", data: categoricalData, options: {} }], [], { barDir: "bar" }).barDirection).toBe("col");
 
-        // PptxGenJS writes it unchecked into the bar element, the axes from the chart's: across them, or invalid, it is named.
-        expect(() => normalizeChart(combo("bar"), [], {}, "powerpoint")).toThrow("series[0].options.barDir[bar on a chart whose barDir is col]");
-        expect(() => normalizeChart(combo("col", "bar"), [], { barDir: "bar" })).toThrow("series[0].options.barDir[col on a chart whose barDir is bar]");
+        // An invalid value, two bar types apart and what a horizontal combo with lines does not draw yet are named.
+        const line = { type: "line" as const, data: [{ name: "Line", labels: ["A", "B", "C"], values: [3, 4, 5] }], options: {} };
+
         expect(() => normalizeChart(combo("horizontal"), [], {})).toThrow('series[0].options.barDir[must be "bar" or "col"]');
-        // Options PptxGenJS reads on a type that no chart draws yet stay named.
+        expect(() =>
+            normalizeChart(
+                [
+                    { type: "bar", data: categoricalData, options: { barDir: "bar" } },
+                    { type: "bar", data: categoricalData, options: {} },
+                ],
+                [],
+                {},
+            ),
+        ).toThrow("series[0].options.barDir[differs from another bar type's]");
+        expect(() =>
+            normalizeChart(
+                [
+                    { type: "bar", data: categoricalData, options: {} },
+                    { type: "area", data: categoricalData, options: {} },
+                ],
+                [],
+                { barDir: "bar" },
+            ),
+        ).toThrow("series[1].type[area on a horizontal combo chart]");
+        expect(() =>
+            normalizeChart(
+                [
+                    { type: "bar", data: categoricalData, options: {} },
+                    { ...line, options: { secondaryValAxis: true } },
+                ],
+                [],
+                { barDir: "bar", valAxes: [{}, {}] },
+            ),
+        ).toThrow("series[1].options.secondaryValAxis[horizontal combo chart]");
+        expect(() => normalizeChart([{ type: "bar", data: categoricalData, options: {} }, line], [], { barDir: "bar", valAxisOrientation: "maxMin" } as unknown as PptxGenJS.IChartOpts)).toThrow("valAxisOrientation[maxMin on a horizontal combo chart]");
+        expect(() =>
+            normalizeChart(
+                [
+                    { type: "bar", data: [{ name: "Lorem", labels: ["45292", "45323"], values: [1, 2] }], options: {} },
+                    { ...line, data: [{ name: "Line", labels: ["45292", "45323"], values: [1, 2] }] },
+                ],
+                [],
+                { barDir: "bar", catLabelFormatCode: "mmm-yy" },
+            ),
+        ).toThrow("catLabelFormatCode[date axis on a horizontal combo chart]");
+        // Options PptxGenJS reads on a type that no chart draws yet stay named; one it ignores there says where it goes.
         expect(() => normalizeChart([{ type: "line", data: categoricalData, options: { lineDash: "dash" } }], [], {})).toThrow("series[0].options.lineDash");
+        expect(() => normalizeChart([{ type: "line", data: categoricalData, options: { valAxisMaxVal: 9 } }], [], {})).toThrow("series[0].options.valAxisMaxVal[PptxGenJS ignores it in a chart type's options; set it in the chart options]");
+    });
+
+    test("draws a horizontal combo chart's line across the categories or along the bars, as the target does (#696)", () => {
+        // PowerPoint's PDF export of the bar and line combo B2 (bar type barDir bar, the chart's unset): horizontal bars and
+        // the line as on a column chart; LibreOffice 26.2 draws the line along the bars.
+        const linePoints = (presentation: PuppeteerGen) => {
+            presentation.addSlide().addChart(
+                [
+                    { type: "bar", data: categoricalData, options: { barDir: "bar" } },
+                    { type: "line", data: [{ name: "Line", labels: ["A", "B", "C"], values: [3, 4, 5] }], options: { chartColors: ["000000"] } },
+                ] as unknown as PptxGenJS.CHART_NAME,
+                { x: 0, y: 0, w: 6, h: 4, chartColors: ["FF0000", "0000FF"], valAxisMaxVal: 6, valAxisMinVal: 0 } as unknown as PptxGenJS.OptsChartData[],
+            );
+            const svg = renderedPage(presentation).querySelector(".slide-chart svg");
+            const corners = (svg?.querySelector('path[fill="#FF0000"]')?.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
+            const xs = corners.filter((_, index) => index % 2 === 0);
+            const ys = corners.filter((_, index) => index % 2 === 1);
+            const numbers = (svg?.querySelector('path[stroke="#000000"][fill="none"]')?.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
+            const points: [number, number][] = [];
+
+            for (let index = 0; index + 1 < numbers.length; index += 2) {
+                points.push([numbers[index] ?? 0, numbers[index + 1] ?? 0]);
+            }
+
+            // A bar's extent across and up.
+            return { bar: [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)], points: points.slice(0, 3) };
+        };
+        const powerPoint = linePoints(new PuppeteerGenPowerPoint());
+        const [p0, p1, p2] = powerPoint.points;
+
+        expect(powerPoint.bar[0] ?? 0).toBeGreaterThan(powerPoint.bar[1] ?? 0);
+
+        // Across: x by category in even steps, y up by the value (3, 4, 5).
+        expect((p1?.[0] ?? 0) - (p0?.[0] ?? 0)).toBeCloseTo((p2?.[0] ?? 0) - (p1?.[0] ?? 0), 0);
+        expect(p1?.[0] ?? 0).toBeGreaterThan(p0?.[0] ?? 0);
+        expect(p1?.[1] ?? 0).toBeLessThan(p0?.[1] ?? 0);
+        expect((p0?.[1] ?? 0) - (p1?.[1] ?? 0)).toBeCloseTo((p1?.[1] ?? 0) - (p2?.[1] ?? 0), 0);
+        // Along the bars: y by category (A at the bottom), x right by the value.
+        const [q0, q1] = linePoints(new PuppeteerGen()).points;
+
+        expect(q1?.[1] ?? 0).toBeLessThan(q0?.[1] ?? 0);
+        expect(q1?.[0] ?? 0).toBeGreaterThan(q0?.[0] ?? 0);
     });
 
     test("reads catAxes and a secondary category axis (#594, #603)", () => {

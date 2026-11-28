@@ -351,7 +351,7 @@ through its `letter-spacing` instead of the renderer's GPOS), a paragraph's
 `data-line-baseline`, which the PowerPoint target sets from its fonts' ascent and descent, and a run's
 `letter-spacing`, which on the PowerPoint target also carries the rounding of its glyph advances to
 PowerPoint's 0.125pt grid, so its lines break where PowerPoint's do, and
-U+2060 WORD JOINER in run text between `)`, `]`, `}` or `%` and a following `(`, `[` or `{`, where
+U+2060 WORD JOINER in run text between `)`, `]`, `}`, `%`, `.`, `,`, `;`, `:`, `!` or `?` and a following `(`, `[` or `{`, where
 PowerPoint has no line break and UAX #14 has one. Renderers draw it as nothing, give it no
 `letter-spacing`, and still break there when the word alone overflows its line (`overflow-wrap`). The print
 step wraps each joiner, this one and the non-breaking hyphen's below, in a `visibility: hidden` span, so

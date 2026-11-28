@@ -21,8 +21,10 @@ export type TextInput = string | number | PptxGenJS.TextProps[];
 
 /** U+2060 WORD JOINER: no line break on either side, and drawn as nothing by Chromium and pdf-core. */
 const WORD_JOINER = "⁠";
-/** The point between a closing bracket or "%" and an opening bracket (RENDERING_TARGETS.joinsOpeningBracket). */
-const BEFORE_OPENING_BRACKET = /(?<=[)\]}%])(?=[([{])/gu;
+/**
+ * The point between a closing bracket, "%" or one of ".,;:!?" and an opening bracket (RENDERING_TARGETS.joinsOpeningBracket).
+ */
+const BEFORE_OPENING_BRACKET = /(?<=[)\]}%.,;:!?])(?=[([{])/gu;
 /** U+FE0F VARIATION SELECTOR-16, emoji presentation, and the character it follows (RENDERING_TARGETS.selectsFaceText). */
 const EMOJI_SELECTOR = /(.)\uFE0F/gsu;
 /** A keycap's base, before U+FE0F U+20E3: drawn from the run's face even where its characters are not known. */

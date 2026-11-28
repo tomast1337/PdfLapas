@@ -266,12 +266,19 @@ export type RenderingTargetProfile = {
      * whose bounds round out and move a step further near the data (`automaticAxisScale`), or PowerPoint's padded one
      * (`paddedAxisScale`), its bounds padded by `ratio` of the range (a bar3D axis's by `bar3DRatio`) before they round, at most `maxSteps` steps over the
      * padded range, a bubble chart's data widened by `bubbleRoom` of its range, and the room's steps counted between the
-     * rounded bounds or over the padded range on a vertical and on a horizontal bar chart's axis
-     * (`NormalizedChartValueAxis.automaticScale.padding`).
+     * rounded bounds or over the padded range on a vertical axis, a horizontal bar chart's axis and a scatter or bubble
+     * chart's value (y) axis (`NormalizedChartValueAxis.automaticScale.padding`).
      */
     readonly automaticScale:
         | { readonly kind: "borderExpansion" }
-        | { readonly kind: "padded"; readonly ratio: number; readonly bar3DRatio: number; readonly maxSteps: number; readonly bubbleRoom: number; readonly count: { readonly vertical: "bounds" | "range"; readonly horizontal: "bounds" | "range" } };
+        | {
+              readonly kind: "padded";
+              readonly ratio: number;
+              readonly bar3DRatio: number;
+              readonly maxSteps: number;
+              readonly bubbleRoom: number;
+              readonly count: { readonly vertical: "bounds" | "range"; readonly horizontal: "bounds" | "range"; readonly scatterValue: "bounds" | "range" };
+          };
     /**
      * Where a bubble chart's y axis crosses its x axis for a numeric catAxisCrossesAt: that x value plus this shift
      * (`NormalizedChartCatAxis.valueAxisCrossing`).

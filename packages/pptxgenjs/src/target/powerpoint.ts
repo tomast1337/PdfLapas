@@ -427,7 +427,18 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // -20..120 by 20, y 3..8 0..10 by 1, 95..100 94..102 by 2, x 0.4..3.6 from -2): across 0 that matches 45 bubble
     // axes (#620; y -8..7 -12..10 by 2, -80..70 -120..100 by 20, -15..2 -20..5 by 5), where 1/8 widening and 5% padding
     // took a step too many. A bar3D does not pad. 277 of the 278 earlier axes match on PowerPoint's lengths.
-    automaticScale: { kind: "padded" as const, ratio: 0.05, bar3DRatio: 0, maxSteps: 10, bubbleRoom: 0.15, count: { vertical: "bounds" as const, horizontal: "bounds" as const } },
+    // A scatter or bubble chart's y axis counts its steps over the padded range, not between the rounded bounds (#643):
+    // on 2.1in charts, whose room is 8.8 steps, scatter y 3..8 (padded 0..8.4) is 0..9 by 1 on all 20 charts (2.2 to 6in
+    // wide), bubble y 3..8 (0..9.2) 0..10 by 2, and bubble y 3..7 0..9 by 1, 10..14 0..18 by 2 and 0.3..0.7 0..0.9 by
+    // 0.1 on 2.1 to 4.5in charts, where counting the 9 rounded steps took 0..10 by 2, 0..20 by 5 and 0..1 by 0.2 at 2.1in.
+    automaticScale: {
+        kind: "padded" as const,
+        ratio: 0.05,
+        bar3DRatio: 0,
+        maxSteps: 10,
+        bubbleRoom: 0.15,
+        count: { vertical: "bounds" as const, horizontal: "bounds" as const, scatterValue: "range" as const },
+    },
     // The same export draws a bubble chart's y axis at x 0.5, 1.5, 2.5 and 19.5 for catAxisCrossesAt 1, 2, 3 and 20, a
     // scatter chart's at 1, 2 and 3, and a bubble's x axis at y 50 for valAxisCrossesAt 50 (#591).
     bubbleCategoryCrossingShift: -0.5,

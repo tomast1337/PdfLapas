@@ -1102,6 +1102,21 @@ describe("chart normalization and rendering", () => {
         expect(xLabels("libreoffice", [10, 20, 30, 40], false, 9)).toEqual(["5", "10", "15", "20", "25", "30", "35", "40", "45"]);
     });
 
+    test("counts a scatter or bubble y axis's step room over the padded range on PowerPoint (#643)", () => {
+        const count = (type: "scatter" | "bubble" | "line"): unknown => {
+            const presentation = new PuppeteerGen(undefined, { target: "powerpoint" });
+
+            presentation.addSlide().addChart(type, type === "line" ? categoricalData : type === "bubble" ? bubbleData : scatterData, { x: 0, y: 0, w: 4.4, h: 2.1 });
+            const object = presentation.getModel().slides[0]?.objects[0];
+
+            return object?.kind === "chart" ? object.chart.valueAxes[0]?.automaticScale?.padding?.count : undefined;
+        };
+
+        expect(count("scatter")).toBe("range");
+        expect(count("bubble")).toBe("range");
+        expect(count("line")).toBe("bounds");
+    });
+
     test("steps a bar3D value axis by the target's label heights per step (bar3DLabelHeightsPerStep, #541)", () => {
         const ticks = (target: "libreoffice" | "powerpoint", options: PptxGenJS.IChartOpts = {}, series: number[][] = [[3, 5, 4, 7]]): string[] => {
             const presentation = new PuppeteerGen(undefined, { target });

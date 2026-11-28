@@ -362,7 +362,7 @@ export class PuppeteerSlide implements PptxSlide {
                               maxSteps: rule.maxSteps,
                               dropsHalfRange: !xy,
                               bubbleRoom: normalized.type === "bubble" ? rule.bubbleRoom : 0,
-                              count: horizontal ? rule.count.horizontal : rule.count.vertical,
+                              count: horizontal ? rule.count.horizontal : xy ? rule.count.scatterValue : rule.count.vertical,
                           }
                         : undefined;
 

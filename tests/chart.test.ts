@@ -964,6 +964,28 @@ describe("chart normalization and rendering", () => {
         }
     });
 
+    test("takes a combo chart type's own barDir and dataLabelBkgrdColors as PptxGenJS writes them (#696)", () => {
+        const combo = (barDir: unknown, chartBarDir?: "bar" | "col"): PptxGenJS.IChartMulti[] => [
+            { type: "bar", data: categoricalData, options: { barDir, barGrouping: "stacked", showValue: true, dataLabelBkgrdColors: true } as PptxGenJS.IChartOpts },
+            { type: "line", data: [{ name: "Line", labels: ["A", "B", "C"], values: [3, 4, 5] }], options: { barDir: chartBarDir === "bar" ? "col" : "bar" } },
+        ];
+        // The documented combo form: a bar type's barDir equal to the chart's draws as the chart does; a line type does
+        // not read it.
+        const chart = normalizeChart(combo("col"), [], {}, "powerpoint");
+
+        expect(chart.barDirection).toBe("col");
+        expect(chart.series.map(series => series.stack)).toEqual(["stacked", "stacked", undefined]);
+        expect(chart.series.map(series => series.dataLabels?.seriesColorBackground)).toEqual([true, true, undefined]);
+        expect(normalizeChart(combo("bar", "bar"), [], { barDir: "bar" }, "powerpoint").barDirection).toBe("bar");
+
+        // PptxGenJS writes it unchecked into the bar element, the axes from the chart's: across them, or invalid, it is named.
+        expect(() => normalizeChart(combo("bar"), [], {}, "powerpoint")).toThrow("series[0].options.barDir[bar on a chart whose barDir is col]");
+        expect(() => normalizeChart(combo("col", "bar"), [], { barDir: "bar" })).toThrow("series[0].options.barDir[col on a chart whose barDir is bar]");
+        expect(() => normalizeChart(combo("horizontal"), [], {})).toThrow('series[0].options.barDir[must be "bar" or "col"]');
+        // Options PptxGenJS reads on a type that no chart draws yet stay named.
+        expect(() => normalizeChart([{ type: "line", data: categoricalData, options: { lineDash: "dash" } }], [], {})).toThrow("series[0].options.lineDash");
+    });
+
     test("reads catAxes and a secondary category axis (#594, #603)", () => {
         const secondary: PptxGenJS.IChartMulti[] = [
             { type: "bar", data: categoricalData, options: {} },

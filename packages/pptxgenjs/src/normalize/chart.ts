@@ -211,6 +211,7 @@ const SUPPORTED_CHART_OPTION_SET = new Set<string>(SUPPORTED_CHART_OPTIONS);
 // A combo chart writes each chart type with `{ ...options, ...type.options }`, so a type's own label options apply to
 // its series.
 const MIXED_LABEL_OPTIONS = [
+    "dataLabelBkgrdColors",
     "dataLabelColor",
     "dataLabelFontBold",
     "dataLabelFontFace",
@@ -230,7 +231,7 @@ const MIXED_LABEL_OPTIONS = [
 const MIXED_STYLE_OPTIONS = ["chartColorsOpacity", "dataBorder", "lineDataSymbol", "lineDataSymbolLineColor", "lineDataSymbolLineSize", "lineDataSymbolSize", "lineSize", "lineSmooth"] as const;
 // A bar type's gap and overlap, drawn chart-wide with one value per kind (#590).
 const MIXED_BAR_OPTIONS = ["barGapWidthPct", "barOverlapPct"] as const;
-const SUPPORTED_MIXED_SERIES_OPTIONS = new Set<string>(["barGrouping", "chartColors", "invertedColors", "secondaryCatAxis", "secondaryValAxis", ...MIXED_LABEL_OPTIONS, ...MIXED_STYLE_OPTIONS, ...MIXED_BAR_OPTIONS]);
+const SUPPORTED_MIXED_SERIES_OPTIONS = new Set<string>(["barDir", "barGrouping", "chartColors", "invertedColors", "secondaryCatAxis", "secondaryValAxis", ...MIXED_LABEL_OPTIONS, ...MIXED_STYLE_OPTIONS, ...MIXED_BAR_OPTIONS]);
 // The options a catAxes entry may set (#594).
 const CATEGORY_AXIS_OPTION_SET = new Set<string>(CATEGORY_AXIS_OPTIONS);
 // The options catAxes[1] may set: the secondary category axis's labels and title, as PowerPoint and LibreOffice 26.2.6
@@ -776,6 +777,13 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
 
                 if (value !== undefined && !SUPPORTED_MIXED_SERIES_OPTIONS.has(key)) {
                     unsupported.push(`series[${index}].options.${key}`);
+                }
+
+                // PptxGenJS writes a bar type's own barDir into its `<c:barDir>` unchecked, and the axes from the chart's
+                // (`col` unless it says `bar`); a line or area type does not read it. shortcut: a bar type across the
+                // chart's axes is not measured, draw it when PowerPoint's export of one is.
+                if (key === "barDir" && chart.type === "bar" && value !== (options.barDir === "bar" ? "bar" : "col")) {
+                    unsupported.push(value === "bar" || value === "col" ? `series[${index}].options.barDir[${value} on a chart whose barDir is ${options.barDir === "bar" ? "bar" : "col"}]` : `series[${index}].options.barDir[must be "bar" or "col"]`);
                 }
 
                 // A secondary category axis is written only from catAxes[1], and crosses the secondary value axis (#594).

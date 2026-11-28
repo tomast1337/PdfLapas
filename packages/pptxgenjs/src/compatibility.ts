@@ -206,7 +206,7 @@ const PARTIAL_CHART_OPTIONS = new Set<string>([
     "valAxisMajorTickMark", // `cross` is drawn outside the axis at twice the length
     "valAxisMinorTickMark", // as valAxisMajorTickMark
     "dataLabelFormatCode", // the same numeric formats as valAxisLabelFormatCode
-    "barDir", // horizontal bar3D bars remain explicit unsupported (#561)
+    "barDir", // horizontal bar3D bars remain explicit unsupported (#561); a combo bar type's own must match the chart's (#696)
     "valAxisLogScaleBase", // not drawn on bar3D or radar charts (#561)
     "valAxisOrientation", // not drawn on bar3D or radar charts (#561)
     "valAxisLabelRotate", // not drawn on radar charts (#561)

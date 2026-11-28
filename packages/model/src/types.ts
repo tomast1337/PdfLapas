@@ -534,7 +534,7 @@ export type NormalizedChartCatAxis = {
      * table, `categoryLabels` names each category by its date. `minorTicks`: each minor tick, in slots from the time
      * line's start. Absent: a slot per category.
      */
-    dateSlots?: { labels: string[]; categorySlots: number[]; categoryLabels?: string[]; minorTicks?: number[] };
+    dateSlots?: { labels: string[]; categorySlots: number[]; categoryLabels?: string[]; minorTicks?: number[]; automaticLabels?: NormalizedChartAutomaticDateLabels };
     /**
      * A scatter or bubble chart's x-axis bounds, step and minor step (`catAxisMinVal`, `catAxisMaxVal`, `catAxisMajorUnit`,
      * `catAxisMinorUnit`).
@@ -598,6 +598,23 @@ export type NormalizedChartSeriesAxis = {
  * the category names plus `namesPt` points when they are wider. "band": a vertical axis's frame less its other bands and
  * less `pt` points and `em` category label font sizes.
  */
+/**
+ * A date axis without `catAxisMajorUnit` whose target picks its major unit and its labels' angle
+ * (`dateSlots.automaticLabels`). The plot is `plotBand.pt` points and `plotBand.em` label font sizes narrower than the
+ * chart, and a label `labelHeightEm` font sizes tall. With D = slots × label height / plot width, the axis takes the
+ * first step whose `upTo` is at least D (the last past them all), labelling `slots` (indices into `dateSlots.labels`).
+ * Its labels are level where the closest two are as far apart as the widest one wrapped at spaces into at most
+ * `levelLines` lines, at 45° where that spacing × sin 45° holds a label's height, else at 90°. A step with `crowded`
+ * gives way to the next where its labels would turn, are closer than `spacingPt` and wider on one line than `labelPt`,
+ * and the next step's labels are level.
+ */
+export type NormalizedChartAutomaticDateLabels = {
+    plotBand: { pt: number; em: number };
+    labelHeightEm: number;
+    levelLines: number;
+    steps: { upTo: number; slots: number[]; crowded?: { spacingPt: number; labelPt: number } }[];
+};
+
 export type NormalizedChartStepRoomLength = { kind: "laidOut"; edgePt: number; namesPt: number } | { kind: "band"; pt: number; em: number };
 
 /**

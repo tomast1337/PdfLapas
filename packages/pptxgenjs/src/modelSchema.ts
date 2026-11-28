@@ -437,7 +437,22 @@ const chart = z.strictObject({
         labelRotate: finite,
         labelSkip: integerFrom(1).optional(),
         labelFormatCode: z.string().optional(),
-        dateSlots: z.strictObject({ labels: z.array(z.string()), categorySlots: z.array(z.number().int()), categoryLabels: z.array(z.string()).optional(), minorTicks: z.array(finite).optional() }).optional(),
+        dateSlots: z
+            .strictObject({
+                labels: z.array(z.string()),
+                categorySlots: z.array(z.number().int()),
+                categoryLabels: z.array(z.string()).optional(),
+                minorTicks: z.array(finite).optional(),
+                automaticLabels: z
+                    .strictObject({
+                        plotBand: z.strictObject({ pt: finite, em: finite }),
+                        labelHeightEm: z.number().positive(),
+                        levelLines: integerFrom(1),
+                        steps: z.array(z.strictObject({ upTo: finite, slots: z.array(z.number().int().nonnegative()), crowded: z.strictObject({ spacingPt: nonNegative, labelPt: nonNegative }).optional() })).min(1),
+                    })
+                    .optional(),
+            })
+            .optional(),
         xScale: z
             .strictObject({
                 minimum: finite.optional(),

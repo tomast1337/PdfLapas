@@ -522,6 +522,37 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // Its export of an eight-month column chart with `catAxisMinorUnit: 1` and no catAxisMinorTimeUnit (M03) ticks
     // monthly, as with `months` (#593).
     dateAxisMinorTimeUnit: "baseUnit" as const,
+    // PowerPoint's PDF export of 177 synthetic daily line charts without catAxisMajorUnit (#643: 10 to 365 days, 2 to
+    // 8in wide, 1.3 to 3.5in tall, 7 to 14pt Arial labels in d-mmm, dd-mmm-yy and dd mmmm yyyy) ticks and labels every
+    // 1, 2 or 7 days or every 1, 2, 3, 6 or 12 months from the first date. Its plot is the chart's width less 37.2pt at
+    // 10pt, 31.3pt at 7pt and 45.1pt at 14pt (17.5pt and 1.97 label sizes), whatever the chart's height. With D = days
+    // x label height (4/3 of its size) / plot width, it takes 1 day up to D 1, 2 days up to 2, 7 days up to 5, else the
+    // fewest months whose days (30.44 a month) reach D. The labels are level where the closest two are as far apart as the widest
+    // one in two lines at most (01 January / 2024), at 45° where that spacing x sin 45° holds the label's height
+    // (19.1pt and wider at 10pt; 18.6pt and narrower turn 90°), else at 90°. Weekly labels that would turn, closer than
+    // 29.1pt and wider than 40pt on one line, give way to monthly ones where those are level.
+    // 161 of the 177 charts match unit and angle. The misses: monthly labels PowerPoint turns 45° where this keeps
+    // them level (3) or keeps level, in three lines or overlapping, where this turns them (3); weekly labels it keeps,
+    // turned, where the fallback takes months (4); short weekly labels it turns 90° where this turns them 45° (4); and
+    // two near a bound (30 days of d-mmm on 2.5in, 45° there and level here; 60 days at 7pt on 2in, monthly and level
+    // there, weekly at 90° here).
+    // shortcut: daily time lines only: a monthly or yearly base unit, catAxisMajorTimeUnit without catAxisMajorUnit, a
+    // bar3D chart and a horizontal bar chart label every slot, and a side legend or a second value axis does not narrow
+    // the plot this measures, until a deck measures them. PowerPoint also narrows a plot by up to 7pt for a 45° first
+    // label's overhang and cuts a 90° label longer than its band with an ellipsis, which this does not.
+    dateAxisAutomaticLabels: {
+        kind: "fitted" as const,
+        plotBand: { pt: 17.5, em: 1.97 },
+        labelHeightEm: 4 / 3,
+        levelLines: 2,
+        dayUnits: [
+            { days: 1, upTo: 1 },
+            { days: 2, upTo: 2 },
+            { days: 7, upTo: 5, crowded: { spacingPt: 29.1, labelPt: 40 } },
+        ],
+        monthUnits: [1, 2, 3, 6, 12],
+        daysPerMonth: 30.44,
+    },
     // Its export of line and column charts on a time line with `showDataTable` (T01..T08, #593) keeps the axis labels and
     // shares the plot's width among one column per category, named by its date: five columns under eight monthly slots.
     // A bar3D chart's too (#631): on six monthly dates, on four over six months, and on six dates in three months, it

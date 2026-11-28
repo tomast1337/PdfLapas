@@ -372,6 +372,22 @@ export type RenderingTargetProfile = {
     /** The time unit of a date axis's `catAxisMinorUnit` without `catAxisMinorTimeUnit`: days, or the base unit (`dateSlots.minorTicks`). */
     readonly dateAxisMinorTimeUnit: "days" | "baseUnit";
     /**
+     * How a daily date axis without `catAxisMajorUnit` labels its slots: every slot, or the major unit and angle the
+     * target fits to the plot (`dateSlots.automaticLabels`): `dayUnits` and `monthUnits` are the steps it may take, each
+     * up to its D bound (`monthUnits` up to their days, `daysPerMonth` each), and `crowded` the 7-day step's fallback.
+     */
+    readonly dateAxisAutomaticLabels:
+        | { readonly kind: "everySlot" }
+        | {
+              readonly kind: "fitted";
+              readonly plotBand: { readonly pt: number; readonly em: number };
+              readonly labelHeightEm: number;
+              readonly levelLines: number;
+              readonly dayUnits: readonly { readonly days: number; readonly upTo: number; readonly crowded?: { readonly spacingPt: number; readonly labelPt: number } }[];
+              readonly monthUnits: readonly number[];
+              readonly daysPerMonth: number;
+          };
+    /**
      * A data table's columns on a date axis: a time-line slot wide from the plot's left, the axis labels dropped, or the
      * plot's width shared by the categories under the axis labels (`NormalizedChartDataTable.dateColumns`).
      */

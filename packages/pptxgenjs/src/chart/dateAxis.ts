@@ -183,6 +183,8 @@ export type DateAxisLayout =
           categorySlots: number[];
           /** With `minor`: each minor tick, in slots from the time line's start (a slot's start is its index). */
           minorTicks: number[];
+          /** The base unit, catAxisBaseTimeUnit or the one the dates imply. */
+          baseUnit: ChartTimeUnit;
       }
     | { kind: "too-many-slots"; count: number };
 
@@ -258,14 +260,7 @@ export function dateAxisLayout(options: DateAxisOptions): DateAxisLayout {
             labelled.add(slot);
         }
     } else {
-        // Each step moves at least one day, so the slots grow and the loop ends past the last one.
-        for (let step = 0; ; step++) {
-            const slot = unitIndex(addUnits(start, step * options.majorUnit, options.majorTimeUnit ?? baseUnit), baseUnit) - startIndex;
-
-            if (slot >= slotCount) {
-                break;
-            }
-
+        for (const slot of majorUnitSlots(options.minimum ?? firstSerial, slotCount, baseUnit, options.majorUnit, options.majorTimeUnit ?? baseUnit)) {
             labelled.add(slot);
         }
     }
@@ -276,5 +271,25 @@ export function dateAxisLayout(options: DateAxisOptions): DateAxisLayout {
         labelSerials.push(labelled.has(slot) ? dateToSerial(addUnits(start, slot, baseUnit)) : null);
     }
 
-    return { kind: "slots", labelSerials, categorySlots, minorTicks };
+    return { kind: "slots", labelSerials, categorySlots, minorTicks, baseUnit };
+}
+
+/** The slots of a time line of `slotCount` `baseUnit` slots from `startSerial` that a label every `majorUnit` `majorTimeUnit` names. */
+export function majorUnitSlots(startSerial: number, slotCount: number, baseUnit: ChartTimeUnit, majorUnit: number, majorTimeUnit: ChartTimeUnit): number[] {
+    const start = serialToDate(startSerial);
+    const startIndex = unitIndex(start, baseUnit);
+    const slots: number[] = [];
+
+    // Each step moves at least one day, so the slots grow and the loop ends past the last one.
+    for (let step = 0; ; step++) {
+        const slot = unitIndex(addUnits(start, step * majorUnit, majorTimeUnit), baseUnit) - startIndex;
+
+        if (slot >= slotCount) {
+            break;
+        }
+
+        slots.push(slot);
+    }
+
+    return slots;
 }

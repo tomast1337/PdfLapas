@@ -754,6 +754,111 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         scaledValueAxes.push({ ...axis, minimum: automatic.fixedMinimum ? axis.minimum : scale.minimum, maximum: automatic.fixedMaximum ? axis.maximum : scale.maximum, majorUnit: scale.interval });
     }
 
+    // A date axis whose target fits its major unit and its labels' angle to the plot (dateSlots.automaticLabels, #643):
+    // the step D = slots x label height / plot width reaches, its labels level where the closest two hold the widest in
+    // at most levelLines lines (wrapped to that spacing on this plot), at 45° where the spacing x sin 45° holds a
+    // label's height, else at 90°; a crowded step gives way to the next where that one's labels are level.
+    const dateSlotsModel = categoryAxisModel.dateSlots;
+    let dateLabels = dateSlotsModel?.labels;
+    let automaticAngle = 0;
+    let levelWrapWidth = 0;
+
+    if (dateSlotsModel?.automaticLabels) {
+        const automatic = dateSlotsModel.automaticLabels;
+        const allLabels = dateSlotsModel.labels;
+        const labelFont = `${categoryLabelPx}px ${categoryAxisModel.labelFontFace}`;
+        const slotWidth = Math.max(1, width - pointsToPixels(automatic.plotBand.pt) - automatic.plotBand.em * categoryLabelPx) / Math.max(1, allLabels.length);
+        const labelHeight = automatic.labelHeightEm * categoryLabelPx;
+        const crowding = labelHeight / slotWidth;
+        // A step's closest spacing, its widest label on one line and wrapped, and the angle that spacing takes.
+        const stepLayout = (slots: readonly number[]) => {
+            let spacing = allLabels.length * slotWidth;
+            let widest = 0;
+            let widestWrapped = 0;
+
+            for (const [index, slot] of slots.entries()) {
+                const next = slots[index + 1];
+
+                if (next !== undefined) {
+                    spacing = Math.min(spacing, (next - slot) * slotWidth);
+                }
+
+                const text = allLabels[slot] ?? "";
+                const words = text.split(" ");
+                const full = format.getTextRect(text, labelFont).width;
+                // The narrowest width some run of words takes that fills at most levelLines lines.
+                let wrapped = full;
+
+                for (let first = 0; first < words.length && automatic.levelLines > 1; first++) {
+                    for (let last = first + 1; last <= words.length; last++) {
+                        const candidate = format.getTextRect(words.slice(first, last).join(" "), labelFont).width;
+
+                        if (candidate >= wrapped) {
+                            continue;
+                        }
+
+                        // The words fill lines of at most that width in turn; one wider than it does not fit.
+                        let lines = 1;
+                        let line = "";
+                        let fits = true;
+
+                        for (const word of words) {
+                            const extended = line === "" ? word : `${line} ${word}`;
+
+                            if (format.getTextRect(extended, labelFont).width <= candidate) {
+                                line = extended;
+                            } else if (line === "") {
+                                fits = false;
+                            } else {
+                                lines++;
+                                line = word;
+                                fits = fits && format.getTextRect(word, labelFont).width <= candidate;
+                            }
+                        }
+
+                        if (fits && lines <= automatic.levelLines) {
+                            wrapped = candidate;
+                        }
+                    }
+                }
+
+                widest = Math.max(widest, full);
+                widestWrapped = Math.max(widestWrapped, wrapped);
+            }
+
+            const angle = spacing >= widestWrapped ? 0 : spacing * Math.SQRT1_2 >= labelHeight ? 45 : 90;
+
+            return { spacing, widest, angle };
+        };
+        let stepIndex = automatic.steps.findIndex(step => crowding <= step.upTo);
+
+        if (stepIndex < 0) {
+            stepIndex = automatic.steps.length - 1;
+        }
+
+        let step = automatic.steps[stepIndex];
+        let layout = stepLayout(step?.slots ?? []);
+        const next = automatic.steps[stepIndex + 1];
+
+        if (step?.crowded && next && layout.angle !== 0 && layout.spacing < pointsToPixels(step.crowded.spacingPt) && layout.widest > pointsToPixels(step.crowded.labelPt)) {
+            const nextLayout = stepLayout(next.slots);
+
+            if (nextLayout.angle === 0) {
+                step = next;
+                layout = nextLayout;
+            }
+        }
+
+        const labelled = new Set(step?.slots ?? []);
+
+        dateLabels = allLabels.map((label, slot) => (labelled.has(slot) ? label : ""));
+        automaticAngle = categoryAxisModel.labelRotate ? 0 : layout.angle;
+        // This plot is narrower than PowerPoint's, so a level label wraps to its spacing here.
+        const drawnSpacing = (layout.spacing / slotWidth) * (plotWidth / Math.max(1, allLabels.length));
+
+        levelWrapWidth = !categoryAxisModel.labelRotate && layout.angle === 0 && layout.widest > drawnSpacing ? drawnSpacing : 0;
+    }
+
     // The category axis's labels and title (a scatter or bubble chart's x axis takes them too, as PptxGenJS writes its
     // c:valAx from the catAxis* options).
     const categoryLabelFormat = categoryAxisModel.labelFormatCode;
@@ -764,7 +869,9 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             // PowerPoint keeps a date axis's labels above its table (dateColumns "categories").
             ...(categoryAxisModel.hidden || categoryAxisModel.labelPosition === "none" || (chart.dataTable && !horizontal && chart.dataTable.dateColumns !== "categories") ? { show: false } : {}),
             // catAxisLabelRotate turns clockwise, ECharts' rotate counterclockwise.
-            ...(categoryAxisModel.labelRotate ? { rotate: -categoryAxisModel.labelRotate } : {}),
+            ...(categoryAxisModel.labelRotate ? { rotate: -categoryAxisModel.labelRotate } : automaticAngle ? { rotate: automaticAngle } : {}),
+            // A level date label wider than its spacing wraps at spaces (dateSlots.automaticLabels).
+            ...(levelWrapWidth ? { width: levelWrapWidth, overflow: "break" } : {}),
             ...(categoryAxisModel.labelSkip ? { interval: categoryAxisModel.labelSkip - 1 } : {}),
             // catLabelFormatCode formats each numeric category (PptxGenJS writes them as a date axis's numbers).
             ...(categoryLabelFormat
@@ -1415,8 +1522,8 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         };
     } else {
         // A date axis draws a category per time-line slot, each series' points in their dates' slots (#580).
-        const dateSlots = categoryAxisModel.dateSlots;
-        const categories = dateSlots?.labels ?? chart.series[0]?.labels ?? [];
+        const dateSlots = dateSlotsModel;
+        const categories = dateLabels ?? chart.series[0]?.labels ?? [];
         // A point outside the time line takes a slot of its own past the axis's ends (`min` and `max`), so a line runs
         // toward it and each stack keeps a slot per date.
         let slotsBefore = 0;
@@ -1430,7 +1537,9 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         const axisCategories = dateSlots ? [...Array.from({ length: slotsBefore }, () => ""), ...categories, ...Array.from({ length: slotsAfter }, () => "")] : categories;
         const slotRange = dateSlots ? { min: slotsBefore, max: slotsBefore + categories.length - 1 } : {};
         // Only the slots a major unit labels get a label and a tick.
-        const majorSlots = dateSlots?.labels.includes("") ? (index: number) => dateSlots.labels[index - slotsBefore] !== "" : undefined;
+        // A fitted date axis ticks each slot of its step, every slot too, where ECharts would thin them.
+        const slotLabels = dateLabels ?? [];
+        const majorSlots = slotLabels.includes("") || dateSlots?.automaticLabels ? (index: number) => slotLabels[index - slotsBefore] !== "" : undefined;
         const valueAxes: ReturnType<typeof valueAxisOption>[] = [];
         // The value range each axis draws: a percent-stacked axis 0 to 100.
         const ranges: [number, number][] = [];
@@ -1473,7 +1582,9 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             ...slotRange,
             ...axisStyle,
             ...categoryAxisText,
-            ...(majorSlots ? { axisLabel: { ...categoryAxisText.axisLabel, interval: majorSlots }, axisTick: { ...categoryAxisText.axisTick, interval: majorSlots } } : {}),
+            // A fitted date axis draws every label of its step (its other slots' are empty), even where its plot, narrower
+            // than PowerPoint's, brings the first and the second together, which ECharts would hide on an interval.
+            ...(majorSlots ? { axisLabel: { ...categoryAxisText.axisLabel, interval: dateSlots?.automaticLabels ? 0 : majorSlots }, axisTick: { ...categoryAxisText.axisTick, interval: majorSlots } } : {}),
             ...(categoryAxisModel.reversed ? { inverse: true } : {}),
             ...(labelsApart ? { axisLabel: { show: false }, name: undefined } : {}),
             // The category axis crosses a reversed value axis at its minimum, now at the far end (LibreOffice draws a

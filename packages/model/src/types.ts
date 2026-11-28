@@ -568,6 +568,11 @@ export type NormalizedChartSeriesAxis = {
     gridLineWidth: number;
     gridLineStyle: "solid" | "dash" | "dot" | "none";
     gridLineCap: "flat" | "round" | "square";
+    /**
+     * The outside tick marks at each series slot's edge beside the names (`<c:majorTickMark val="out"/>`, which PptxGenJS
+     * always writes), in the axis line's color and width; absent where none are drawn.
+     */
+    ticks?: { color: CssColor; width: number };
     labelColor: CssColor;
     labelFontFace: string;
     labelFontSize: number;

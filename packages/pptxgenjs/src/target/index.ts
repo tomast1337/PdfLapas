@@ -318,6 +318,11 @@ export type RenderingTargetProfile = {
      */
     readonly drawsBar3DCategoryTicks: boolean;
     /**
+     * Whether a bar3D chart draws its series (depth) axis's tick marks at each series slot's edge, or none
+     * (`NormalizedChartSeriesAxis.ticks`).
+     */
+    readonly drawsBar3DSeriesTicks: boolean;
+    /**
      * Whether a scatter or bubble chart draws its data table (`showDataTable`), which the renderers do not draw, so it
      * is rejected, or none (`NormalizedChart.dataTable`).
      */

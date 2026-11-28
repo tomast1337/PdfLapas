@@ -467,6 +467,7 @@ const chart = z.strictObject({
             gridLineWidth: nonNegative,
             gridLineStyle: z.enum(["solid", "dash", "dot", "none"]),
             gridLineCap: z.enum(["flat", "round", "square"]),
+            ticks: z.strictObject({ color: cssColor, width: nonNegative }).optional(),
             labelColor: cssColor,
             labelFontFace: fontFace,
             labelFontSize: nonNegative,

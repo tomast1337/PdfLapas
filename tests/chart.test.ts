@@ -2908,6 +2908,20 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         // Majors at Jan, Mar, May and the end.
         expect(dated.svgs[0]?.querySelectorAll(".bar3d-category-tick")).toHaveLength(4 + minorTicks.length);
 
+        // bar3D series ticks out from the floor's side edge at each slot's edge (#643): PowerPoint draws them in the
+        // series axis line (none for serAxisLineShow false), LibreOffice none.
+        const twoSeries = [
+            { name: "Lorem", labels: ["Q1", "Q2", "Q3", "Q4"], values: [3, 5, 4, 7] },
+            { name: "Ipsum", labels: ["Q1", "Q2", "Q3", "Q4"], values: [4, 2, 6, 5] },
+        ];
+        const depth = page("powerpoint", slide => slide.addChart("bar3D", twoSeries, { x: 0, y: 0, w: 5, h: 4, serAxisLineColor: "C00000" })).svgs[0]?.querySelectorAll(".bar3d-series-tick");
+
+        expect(depth).toHaveLength(3);
+        expect(depth?.[0]?.getAttribute("stroke")).toBe("#C00000");
+        expect(normalizeChart("bar3D", twoSeries, {}, "powerpoint").seriesAxis?.ticks).toMatchObject({ color: "#888888", width: 1 });
+        expect(normalizeChart("bar3D", twoSeries, { serAxisLineShow: false }, "powerpoint").seriesAxis?.ticks).toBeUndefined();
+        expect(normalizeChart("bar3D", twoSeries, {}, "libreoffice").seriesAxis?.ticks).toBeUndefined();
+
         // A combo line type's markers take PptxGenJS's written fill, chartColors[index of the series in the chart], on
         // PowerPoint only; a line chart alone writes its line's color.
         const combo = (target: "libreoffice" | "powerpoint") => {

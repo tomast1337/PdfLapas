@@ -436,7 +436,7 @@ const chart = z.strictObject({
         labelPosition: z.enum(["none", "low", "high", "nextTo"]),
         labelRotate: finite,
         labelSkip: integerFrom(1).optional(),
-        automaticLabels: z.strictObject({ plotBand: z.strictObject({ pt: finite, em: finite }), turn45Em: z.number().positive(), turn90Em: z.number().positive() }).optional(),
+        automaticLabels: z.strictObject({ plotBand: z.strictObject({ pt: finite, em: finite }), turn45Em: z.number().positive(), turn90Em: z.number().positive(), turned90Length: z.number().positive() }).optional(),
         labelFormatCode: z.string().optional(),
         dateSlots: z
             .strictObject({
@@ -448,6 +448,7 @@ const chart = z.strictObject({
                     .strictObject({
                         plotBand: z.strictObject({ pt: finite, em: finite }),
                         labelHeightEm: z.number().positive(),
+                        turned90Length: z.number().positive(),
                         levelLines: integerFrom(1),
                         steps: z.array(z.strictObject({ upTo: finite, slots: z.array(z.number().int().nonnegative()), crowded: z.strictObject({ spacingPt: nonNegative, labelPt: nonNegative }).optional() })).min(1),
                     })

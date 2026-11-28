@@ -133,7 +133,10 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     // catAxisLabelPos high puts the category labels along the back walls' top edge, as LibreOffice 26.2.6 and PowerPoint
     // draw them (#591).
     const labelsHigh = categoryAxisModel.labelPosition === "high";
-    const categoryLabelBand = table ? 0 : categoryLabelPx * lineEm;
+    // A date axis's labels stay above its table where the table shares the plot's width (dateColumns "categories"), as
+    // on a 2D chart.
+    const keepsCategoryLabels = !table || (dateSlots !== undefined && table.dateColumns === "categories");
+    const categoryLabelBand = keepsCategoryLabels ? categoryLabelPx * lineEm : 0;
     const top = gap + (chart.showTitle ? pointsToPixels(chart.titleFontSize) * lineEm + gap : 0) + (chart.showLegend && chart.legendPosition === "t" ? legendPx * lineEm + gap : 0) + (labelsHigh ? categoryLabelBand : 0);
     const bottom = gap + (chart.showLegend && chart.legendPosition === "b" ? legendPx * lineEm + gap : 0) + (labelsHigh ? 0 : categoryLabelBand) + categoryTitleBand + tableBand;
     const side = width * PPTX_DEFAULTS.chart.bar3DSideMarginRatio;
@@ -716,9 +719,9 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
 
     // A deleted axis (catAxisHidden) draws no labels or title, `none` no labels; catAxisLabelRotate turns each label
     // clockwise about its anchor. A data table's header row names the categories instead, as LibreOffice 26.2.6 draws it.
-    // shortcut: PowerPoint keeps the labels on the floor's edge above its table too (#592); add a target flag when a
-    // PowerPoint deck needs them twice.
-    for (let index = 0; !table && !categoryAxisModel.hidden && categoryAxisModel.labelPosition !== "none" && index < categoryCount; index++) {
+    // shortcut: PowerPoint keeps the labels on the floor's edge above a category axis's table too (#592); add a target
+    // flag when a PowerPoint deck needs them twice.
+    for (let index = 0; keepsCategoryLabels && !categoryAxisModel.hidden && categoryAxisModel.labelPosition !== "none" && index < categoryCount; index++) {
         // catAxisLabelFrequency (where the target reads it) labels every nth category; catLabelFormatCode formats a
         // numeric one.
         if (categoryAxisModel.labelSkip && index % categoryAxisModel.labelSkip !== 0) {

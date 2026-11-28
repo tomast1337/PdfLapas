@@ -1,11 +1,11 @@
 import type PptxGenJS from "pptxgenjs";
 import { automaticAxisScale, bar3DAxisScale, type FixedAxisBound } from "#src/chart/axisScale";
-import { type ChartTimeUnit, DATE_AXIS_SLOT_LIMIT, dateAxisLayout, formatChartDate, isSupportedChartDateFormat } from "#src/chart/dateAxis";
+import { type ChartTimeUnit, DATE_AXIS_SLOT_LIMIT, dateAxisLayout, formatChartDate, isSupportedChartDateFormat, majorUnitSlots } from "#src/chart/dateAxis";
 import { UnsupportedChartError } from "#src/chart/errors";
 import { formatChartNumber, isSupportedChartNumberFormat } from "#src/chart/format";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, type RenderingTargetProfile } from "#src/target/index";
-import type { CssColor, NormalizedChart, NormalizedChartDataLabels, NormalizedChartSeries, NormalizedChartSeriesStyle, NormalizedChartType, NormalizedChartValueAxis } from "@pdflapas/model";
+import type { CssColor, NormalizedChart, NormalizedChartAutomaticDateLabels, NormalizedChartDataLabels, NormalizedChartSeries, NormalizedChartSeriesStyle, NormalizedChartType, NormalizedChartValueAxis } from "@pdflapas/model";
 import { checkedSize } from "./size";
 import { normalizeColor, normalizeFill } from "./style";
 
@@ -1329,12 +1329,33 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         }
 
         const dateLabel = (serial: number) => (dateFormat ? formatChartDate(serial, requestedFormatCode) : formatChartNumber(serial, requestedFormatCode));
+        // Without a major unit the target may pick one and the labels' angle to fit the plot (#643): each step it may
+        // take, the slots it labels and the D it takes up to (dateSlots.automaticLabels).
+        const fitted = profile.dateAxisAutomaticLabels;
+        let automaticLabels: NormalizedChartAutomaticDateLabels | undefined;
+
+        if (fitted.kind === "fitted" && dateFormat && layout.baseUnit === "days" && normalizedType !== "bar3D" && options.barDir !== "bar" && axisNumbers.catAxisMajorUnit === undefined && !timeUnits.catAxisMajorTimeUnit) {
+            const start = axisNumbers.catAxisMinVal ?? Math.min(...serials);
+            const slotCount = layout.labelSerials.length;
+            const steps: NormalizedChartAutomaticDateLabels["steps"] = [];
+
+            for (const unit of fitted.dayUnits) {
+                steps.push({ upTo: unit.upTo, slots: majorUnitSlots(start, slotCount, "days", unit.days, "days"), ...(unit.crowded ? { crowded: { ...unit.crowded } } : {}) });
+            }
+
+            for (const months of fitted.monthUnits) {
+                steps.push({ upTo: months * fitted.daysPerMonth, slots: majorUnitSlots(start, slotCount, "days", months, "months") });
+            }
+
+            automaticLabels = { plotBand: { ...fitted.plotBand }, labelHeightEm: fitted.labelHeightEm, levelLines: fitted.levelLines, steps };
+        }
 
         dateSlots = {
             labels: layout.labelSerials.map(serial => (serial === null ? "" : dateLabel(serial))),
             categorySlots: layout.categorySlots,
             ...(options.showDataTable ? { categoryLabels: serials.map(dateLabel) } : {}),
             ...(minorTicks ? { minorTicks: layout.minorTicks } : {}),
+            ...(automaticLabels ? { automaticLabels } : {}),
         };
     }
 

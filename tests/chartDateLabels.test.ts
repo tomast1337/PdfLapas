@@ -1,0 +1,147 @@
+import { describe, expect, test } from "bun:test";
+import type PptxGenJS from "pptxgenjs";
+import { normalizeChart } from "../packages/pptxgenjs/src/normalize/chart";
+import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { renderedPage } from "./renderedPage";
+
+// 2024-01-01 as an Excel date serial.
+const FIRST_SERIAL = 45292;
+const MATRIX = /matrix\(([-\d.e]+)[ ,]+([-\d.e]+)/;
+
+const dailyData = (days: number): PptxGenJS.OptsChartData[] => {
+    const labels: string[] = [];
+    const values: number[] = [];
+
+    for (let day = 0; day < days; day++) {
+        labels.push(String(FIRST_SERIAL + day));
+        values.push((day % 7) + 3);
+    }
+
+    return [{ name: "Lorem", labels, values }];
+};
+
+const dailyOptions = (format: string, size: number, width: number): PptxGenJS.IChartOpts => ({
+    x: 0,
+    y: 0,
+    w: width,
+    h: 2.1,
+    catLabelFormatCode: format,
+    catAxisLabelFontFace: "Arial",
+    valAxisLabelFontFace: "Arial",
+    catAxisLabelFontSize: size,
+    valAxisLabelFontSize: size,
+    showLegend: false,
+});
+
+/** The major unit and angle a daily line chart's labels are drawn at: "7d 45", "1M 0". */
+const drawnLabels = (presentation: PuppeteerGen, format: string, size: number, days: number, width: number, extra: PptxGenJS.IChartOpts = {}) => {
+    presentation.addSlide().addChart("line", dailyData(days), { ...dailyOptions(format, size, width), ...extra });
+    const object = presentation.getModel().slides[0]?.objects[0];
+    const labels = object?.kind === "chart" ? (object.chart.categoryAxis.dateSlots?.labels ?? []) : [];
+    const slots: number[] = [];
+    const angles = new Set<number>();
+
+    for (const text of renderedPage(presentation).querySelectorAll(".slide-chart svg text")) {
+        // A wrapped label's first line starts its date.
+        const content = (text.textContent ?? "").trim();
+        let slot = labels.indexOf(content);
+
+        if (slot < 0 && content.length > 4) {
+            slot = labels.findIndex(label => label.startsWith(content));
+        }
+
+        if (slot < 0) {
+            continue;
+        }
+
+        const matrix = MATRIX.exec(text.getAttribute("transform") ?? "");
+
+        slots.push(slot);
+        angles.add(matrix ? Math.abs(Math.round((Math.atan2(Number(matrix[2]), Number(matrix[1])) * 180) / Math.PI)) : 0);
+    }
+
+    // Each label once, left to right (a wrapped label's lines may come in any order).
+    const sorted = [...new Set(slots)].sort((a, b) => a - b);
+    const step = (sorted[1] ?? 0) - (sorted[0] ?? 0);
+    const unit = step === 1 || step === 2 || step === 7 ? `${step}d` : `${Math.round(step / 30.44)}M`;
+
+    return `${unit} ${[...angles].join("/")}`;
+};
+
+describe("PowerPoint's automatic date axis labels (#643)", () => {
+    // Measured against PowerPoint's PDF export of synthetic daily line charts from 2024-01-01 (Arial, 2.1in tall): each
+    // row's format, label size and days, then each width's major unit and angle. The 16 charts the fitted rule misses
+    // (target/powerpoint.ts) are left out.
+    const measured: [string, number, number, string][] = [
+        ["d-mmm", 7, 25, "2in 7d 0, 3.1in 2d 45, 5in 1d 90, 8in 1d 0"],
+        ["d-mmm", 7, 60, "3.1in 7d 0, 5in 2d 90, 8in 2d 45"],
+        ["d-mmm", 10, 10, "2in 2d 45, 3.1in 1d 90, 5in 1d 0, 8in 1d 0"],
+        ["d-mmm", 10, 25, "2in 7d 45, 3.1in 2d 90, 5in 2d 45, 8in 1d 45"],
+        ["d-mmm", 10, 30, "2in 7d 45, 3.1in 7d 0, 4in 2d 90, 5in 2d 45, 6.5in 1d 90, 8in 1d 90"],
+        ["d-mmm", 10, 40, "2in 7d 90, 3.1in 7d 0, 5in 2d 90, 8in 1d 90"],
+        ["d-mmm", 10, 45, "2in 1M 0, 2.5in 7d 45, 3.1in 7d 45, 4in 7d 0, 5in 2d 90, 6.5in 2d 45, 8in 2d 45"],
+        ["d-mmm", 10, 60, "2in 1M 0, 2.5in 1M 0, 4in 7d 45, 5in 7d 0, 6.5in 2d 90, 8in 2d 90"],
+        ["d-mmm", 10, 90, "2in 1M 0, 2.5in 1M 0, 3.1in 1M 0, 4in 7d 45, 5in 7d 45, 6.5in 7d 0, 8in 7d 0"],
+        ["d-mmm", 10, 150, "2in 1M 45, 2.5in 1M 45, 3.1in 1M 0, 4in 1M 0, 5in 1M 0, 8in 7d 45"],
+        ["d-mmm", 10, 365, "2in 2M 90, 3.1in 1M 90, 5in 1M 45, 8in 1M 0"],
+        ["d-mmm", 14, 25, "3.1in 7d 0, 5in 2d 90, 8in 1d 90"],
+        ["d-mmm", 14, 60, "2in 1M 0, 3.1in 1M 0, 5in 7d 45, 8in 7d 0"],
+        ["dd-mmm-yy", 10, 30, "2.5in 7d 45, 3.1in 7d 45, 4in 2d 90, 5in 2d 45, 6.5in 1d 90, 8in 1d 90"],
+        ["dd-mmm-yy", 10, 45, "2.5in 1M 0, 3.1in 1M 0, 4in 7d 45, 5in 2d 90, 6.5in 2d 45, 8in 2d 45"],
+        ["dd-mmm-yy", 10, 60, "2.5in 1M 0, 3.1in 1M 0, 4in 7d 45, 5in 7d 45, 6.5in 2d 90, 8in 2d 90"],
+        ["dd-mmm-yy", 10, 90, "2in 1M 45, 2.5in 1M 45, 3.1in 1M 0, 4in 1M 0, 5in 1M 0, 6.5in 7d 45, 8in 7d 45"],
+        ["dd-mmm-yy", 10, 150, "2in 1M 45, 2.5in 1M 45, 3.1in 1M 45, 5in 1M 0, 6.5in 1M 0"],
+        ["dd-mmm-yy", 10, 365, "3.1in 1M 90, 5in 1M 45, 8in 1M 45"],
+        ["dd mmmm yyyy", 10, 10, "2in 2d 45, 3.1in 1d 90, 5in 1d 45, 8in 1d 0"],
+        ["dd mmmm yyyy", 10, 25, "2in 7d 45, 3.1in 2d 90, 5in 2d 45, 8in 1d 45"],
+        ["dd mmmm yyyy", 10, 30, "2.5in 7d 45, 3.1in 7d 45, 4in 2d 90, 5in 2d 45, 6.5in 1d 90, 8in 1d 90"],
+        ["dd mmmm yyyy", 10, 40, "2in 1M 0, 3.1in 7d 45, 5in 2d 90, 8in 1d 90"],
+        ["dd mmmm yyyy", 10, 45, "2in 1M 0, 2.5in 1M 0, 4in 7d 45, 5in 2d 90, 6.5in 2d 45, 8in 2d 45"],
+        ["dd mmmm yyyy", 10, 60, "2in 1M 0, 2.5in 1M 0, 3.1in 1M 0, 4in 7d 45, 5in 7d 45, 6.5in 2d 90, 8in 2d 90"],
+        ["dd mmmm yyyy", 10, 90, "2in 1M 45, 3.1in 1M 0, 4in 1M 0, 5in 1M 0, 6.5in 7d 45, 8in 7d 45"],
+        ["dd mmmm yyyy", 10, 150, "2in 1M 45, 2.5in 1M 45, 3.1in 1M 45, 5in 1M 0, 6.5in 1M 0"],
+        ["dd mmmm yyyy", 10, 365, "3.1in 1M 90, 5in 1M 45"],
+    ];
+
+    for (const [format, size, days, expectations] of measured) {
+        test(`${days} days of ${format} at ${size}pt`, () => {
+            for (const expectation of expectations.split(", ")) {
+                const [width = "", unit, angle] = expectation.split(" ");
+
+                expect(`${width} ${drawnLabels(new PuppeteerGenPowerPoint(), format, size, days, Number.parseFloat(width))}`).toBe(`${width} ${unit} ${angle}`);
+            }
+        });
+    }
+
+    test("gives the steps it may take to the renderer, only on the PowerPoint target and without a major unit", () => {
+        const fitted = normalizeChart("line", dailyData(30), dailyOptions("d-mmm", 10, 3.1), "powerpoint").categoryAxis.dateSlots?.automaticLabels;
+        const steps: [number, number][] = [];
+
+        for (const step of fitted?.steps ?? []) {
+            steps.push([Number(step.upTo.toFixed(2)), step.slots.length]);
+        }
+
+        expect(steps).toEqual([
+            [1, 30],
+            [2, 15],
+            [5, 5],
+            [30.44, 1],
+            [60.88, 1],
+            [91.32, 1],
+            [182.64, 1],
+            [365.28, 1],
+        ]);
+        expect(fitted?.steps[2]?.crowded).toEqual({ spacingPt: 29.1, labelPt: 40 });
+        expect(normalizeChart("line", dailyData(30), dailyOptions("d-mmm", 10, 3.1), "libreoffice").categoryAxis.dateSlots?.automaticLabels).toBeUndefined();
+        expect(normalizeChart("line", dailyData(30), { ...dailyOptions("d-mmm", 10, 3.1), catAxisMajorUnit: 3 }, "powerpoint").categoryAxis.dateSlots?.automaticLabels).toBeUndefined();
+        expect(normalizeChart("line", dailyData(30), { ...dailyOptions("d-mmm", 10, 3.1), catAxisMajorTimeUnit: "days" }, "powerpoint").categoryAxis.dateSlots?.automaticLabels).toBeUndefined();
+    });
+
+    test("keeps catAxisLabelRotate's angle and LibreOffice's labels", () => {
+        // 90 days on 4in take weekly labels at 45°; catAxisLabelRotate turns them its own way.
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 90, 4)).toBe("7d 45");
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 90, 4, { catAxisLabelRotate: -30 })).toBe("7d 30");
+        // LibreOffice names the slots without turning them.
+        expect(drawnLabels(new PuppeteerGen(), "d-mmm", 10, 10, 8)).toBe("1d 0");
+    });
+});

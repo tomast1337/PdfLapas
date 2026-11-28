@@ -712,26 +712,41 @@ describe("rendering targets", () => {
         expect(source).not.toMatch(/runProps \+=[^\n]*kern="(?!0")/);
     });
 
-    // Measured against PowerPoint's PDF export of a synthetic deck (Arial 10pt): no break in ")(" or "%(", where UAX #14
+    // Measured against PowerPoint's PDF export of synthetic decks (Arial 10pt, "lorem " then the token, boxes 0.75 to
+    // 1.15in wide, margin 0): no break in ")(", "%(", ".(", ",(", ";(", ":(", "!(", "?(" or ".[", where UAX #14
     // (Chromium, LibreOffice) has one (RENDERING_TARGETS.powerpoint.joinsOpeningBracket).
-    test("the PowerPoint target joins an opening bracket to a closing bracket or % before it with U+2060; LibreOffice keeps the text", () => {
+    test("the PowerPoint target joins an opening bracket to a closing bracket, % or .,;:!? before it with U+2060; LibreOffice keeps the text", () => {
         const texts = (input: Parameters<typeof normalizeText>[0], target: "libreoffice" | "powerpoint") => normalizeText(input, { fontFace: "Arial", fontSize: 10 }, target).paragraphs.map(paragraph => paragraph.runs.map(run => run.text));
-        const joined = ["word)(word", "100%(word", "Consectetur)(elit", "word]{word", "word}[word", "a)((b"];
+        const joined = ["word)(word", "100%(word", "Consectetur)(elit", "word]{word", "word}[word", "a)((b", "word.(word", "word,(word", "word;(word", "word:(word", "word!(word", "word?(word", "word.[word"];
         const untouched = ["word)word", "word(word", "word/word", "word,word", "word;word", "word%word", "word“word", "word+word", "word&word", "word-word", "word–word", "word) (word", "(word)"];
 
         for (const token of [...joined, ...untouched]) {
             expect(texts(`lorem ${token}`, "libreoffice")).toEqual([[`lorem ${token}`]]);
         }
 
-        expect(joined.map(token => texts(token, "powerpoint")[0]?.[0])).toEqual(["word)⁠(word", "100%⁠(word", "Consectetur)⁠(elit", "word]⁠{word", "word}⁠[word", "a)⁠((b"]);
+        expect(joined.map(token => texts(token, "powerpoint")[0]?.[0])).toEqual([
+            "word)⁠(word",
+            "100%⁠(word",
+            "Consectetur)⁠(elit",
+            "word]⁠{word",
+            "word}⁠[word",
+            "a)⁠((b",
+            "word.⁠(word",
+            "word,⁠(word",
+            "word;⁠(word",
+            "word:⁠(word",
+            "word!⁠(word",
+            "word?⁠(word",
+            "word.⁠[word",
+        ]);
         for (const token of untouched) {
             expect(texts(token, "powerpoint")).toEqual([[token]]);
         }
 
         // Across runs of one line too, but not across a soft break or a line feed.
-        const runs: PptxGenJS.TextProps[] = [{ text: "word)" }, { text: "(word", options: { bold: true } }, { text: "100%" }, { text: "(word", options: { softBreakBefore: true } }];
+        const runs: PptxGenJS.TextProps[] = [{ text: "word)" }, { text: "(word", options: { bold: true } }, { text: "100%" }, { text: "(word", options: { softBreakBefore: true } }, { text: "word ." }, { text: "(word", options: { fontSize: 12 } }];
 
-        expect(texts(runs, "powerpoint")).toEqual([["word)", "⁠(word", "100%", "(word"]]);
+        expect(texts(runs, "powerpoint")).toEqual([["word)", "⁠(word", "100%", "(word", "word .", "⁠(word"]]);
         expect(texts("word)\n(word", "powerpoint")).toEqual([["word)"], ["(word"]]);
     });
 

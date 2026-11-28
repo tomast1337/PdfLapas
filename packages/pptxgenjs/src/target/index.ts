@@ -139,8 +139,8 @@ export type RenderingTargetProfile = {
      */
     readonly wrapWidthGridPt: number | undefined;
     /**
-     * Whether there is no line break before an opening bracket that follows a closing one or "%" (a U+2060 WORD JOINER
-     * in the run text), where UAX #14 has one.
+     * Whether there is no line break before an opening bracket that follows a closing one, "%" or one of ".,;:!?" (a
+     * U+2060 WORD JOINER in the run text), where UAX #14 has one.
      */
     readonly joinsOpeningBracket: boolean;
     /**

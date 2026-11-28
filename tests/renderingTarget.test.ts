@@ -547,7 +547,8 @@ describe("rendering targets", () => {
             return [...page.matchAll(/class="text-paragraph"[^>]*?line-height: ([^;]*);[^>]*>(?:<span class="text-run"[^>]*?font-size: ([^;]*);)?/g)].map(match => match.slice(1).join(" "));
         };
 
-        expect(await html(new PuppeteerGenPowerPoint())).toEqual(["19.2px 16px", "38.4px 21.333333333333332px", "19.2px 16px"]);
+        // The 16pt run is drawn at 15.96pt, on whole LayoutUnits (`glyphSizeGridPerInch`).
+        expect(await html(new PuppeteerGenPowerPoint())).toEqual(["19.2px 16px", "38.4px 21.28125px", "19.2px 16px"]);
         // LibreOffice: 1.2 x 18.56px and the 9.6px raise above it.
         expect(await html(new PuppeteerGenLibreOffice())).toEqual(["19.2px 16px", expect.stringMatching(/^31\.87\d*px 18\.56\d*px$/), "19.2px 16px"]);
     });

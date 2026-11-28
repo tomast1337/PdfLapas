@@ -129,6 +129,11 @@ export type RenderingTargetProfile = {
      */
     readonly advanceGridPt: number | undefined;
     /**
+     * The steps per inch of the grid each run's glyphs are drawn at the size of, to the nearest step, while the text is
+     * laid out at the run's own size (with `advanceGridPt`); undefined draws them at the run's size.
+     */
+    readonly glyphSizeGridPerInch: number | undefined;
+    /**
      * The steps per inch of the grid each line's baseline is rounded to, to the nearest step; undefined keeps it where
      * the line box puts it.
      */

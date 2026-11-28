@@ -164,6 +164,12 @@ export type NormalizedTextRun = {
     /** Faces a character `fontFace` lacks is drawn in, the first that has it, before the renderer's own fallback; omitted: only the renderer's. */
     fallbackFaces?: readonly string[];
     fontSize: number;
+    /**
+     * The size in px its glyphs are drawn at when a target draws them at another size than it lays them out at
+     * (PowerPoint: `fontSize` on a 1/600 in grid); `wordCharacterSpacing` and `characterSpacing` already keep the
+     * advances at `fontSize`'s. Omitted: `fontSize`.
+     */
+    drawnFontSize?: number;
     color: CssColor;
     bold: boolean;
     italic: boolean;

@@ -907,7 +907,8 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextRun.text`                          | profile | Run text content. An empty run holds U+200B and has `data-empty`; the PowerPoint target's U+2060 is in the model text.      |
 | `NormalizedTextRun.fontFace`                      | profile | `font-family`: its first CSS string (unescape `\\` and `\"`); bare names are a [workaround](#renderer-workarounds).         |
 | `NormalizedTextRun.fallbackFaces`                 | profile | The CSS strings after the face in `font-family` (each target's chain), omitted when none.                                   |
-| `NormalizedTextRun.fontSize`                      | profile | `font-size: <n>px` (already the sub/superscript size).                                                                      |
+| `NormalizedTextRun.fontSize`                      | profile | `font-size: <n>px` (already the sub/superscript size), unless `drawnFontSize`.                                              |
+| `NormalizedTextRun.drawnFontSize`                 | profile | `font-size: <n>px` in place of `fontSize`; the run's letter-spacing already keeps its advances at `fontSize`'s.             |
 | `NormalizedTextRun.color`                         | profile | `color`.                                                                                                                    |
 | `NormalizedTextRun.bold`                          | profile | `font-weight: bold\|normal`.                                                                                                |
 | `NormalizedTextRun.italic`                        | profile | `font-style: italic\|normal`.                                                                                               |

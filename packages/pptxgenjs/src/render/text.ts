@@ -127,7 +127,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
 
             if (firstRun) {
                 markerCss.set("font-family", fontFamilyCSS(firstRun.fontFace, firstRun.fallbackFaces));
-                markerCss.set("font-size", `${firstRun.fontSize}px`);
+                markerCss.set("font-size", `${firstRun.drawnFontSize ?? firstRun.fontSize}px`);
                 markerCss.set("color", firstRun.color);
             }
 
@@ -143,7 +143,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             // The run's attributes after its link, in the order the profile writes them.
             const runCss: InlineStyle = new Map([
                 ["font-family", fontFamilyCSS(run.fontFace, run.fallbackFaces)],
-                ["font-size", `${run.fontSize}px`],
+                ["font-size", `${run.drawnFontSize ?? run.fontSize}px`],
                 ["color", run.color],
                 ["font-weight", run.bold ? "bold" : "normal"],
                 ["font-style", run.italic ? "italic" : "normal"],

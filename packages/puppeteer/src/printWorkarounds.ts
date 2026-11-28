@@ -42,13 +42,16 @@ const DECORATION_LINE = /((?:^|; )text-decoration-line: )([^;]+);/;
 const UNDERLINE_OFFSET_EM = /(?:^|; )text-underline-offset: [^;]+em;/;
 const DECORATION_STYLE = /((?:^|; )text-decoration-style: )[^;]+;/;
 const DECORATION_THICKNESS = /(?:^|; )text-decoration-thickness: ([^;]+);/;
-// U+2011 NON-BREAKING HYPHEN in a run's source text, literal or as a character reference.
-const NON_BREAKING_HYPHEN = /\u2011|&#(?:8209|x2011);/gi;
+// U+2011 NON-BREAKING HYPHEN or U+2060 WORD JOINER in a run's source text, literal or as a character reference.
+const NO_BREAK_CHARACTER = /(\u2011|&#(?:8209|x2011);)|\u2060|&#(?:8288|x2060);/gi;
+// U+2060 WORD JOINER, hidden: it keeps its no-break, but Chromium writes no hidden text into the PDF, where pdftotext
+// and copied text would carry a character the deck does not have.
+const HIDDEN_JOINER = '<span style="visibility: hidden;">\u2060</span>';
 // What each data-non-breaking-hyphen value draws U+2011 as: U+002D (the face's hyphen-minus) or U+2010 (its hyphen, or
-// the first fallback face's), then U+2060 WORD JOINER, which keeps U+2011's no-break after it.
+// the first fallback face's), then a word joiner, which keeps U+2011's no-break after it.
 const NON_BREAKING_HYPHEN_DRAWN: ReadonlyMap<string, string> = new Map([
-    ["hyphen-minus", "-\u2060"],
-    ["hyphen", "\u2010\u2060"],
+    ["hyphen-minus", `-${HIDDEN_JOINER}`],
+    ["hyphen", `\u2010${HIDDEN_JOINER}`],
 ]);
 // The payload of a `src="data:…"` attribute. Inlined images make up most of a large deck's HTML, and no print
 // step reads or writes them. It stops at `<` too, so text that only looks like one never spans markup.
@@ -275,11 +278,7 @@ export function printHtml(html: string): string {
             edits.push(setAttribute(element, "style", style.replace(FONT_FAMILY, `$1${metricFace}$3, ${fallback}`)));
             // data-non-breaking-hyphen: Chromium picks a face by the character, so it would draw U+2011 in a fallback face
             // where the run's face lacks it; it draws the U+002D or U+2010 the HTML says. No break opportunity is added.
-            const hyphen = NON_BREAKING_HYPHEN_DRAWN.get(attribute(element, "data-non-breaking-hyphen") ?? "");
-
-            if (hyphen !== undefined) {
-                edits.push(...nonBreakingHyphenEdits(element, masked, hyphen));
-            }
+            edits.push(...noBreakEdits(element, masked, NON_BREAKING_HYPHEN_DRAWN.get(attribute(element, "data-non-breaking-hyphen") ?? "")));
         } else if (hasClass(element, "text-paragraph")) {
             // Line box: the paragraph's 0px-font strut (stylesheet) puts the baseline about the middle of `line-height`
             // (the strut baseline below); moving the paragraph puts it at data-line-baseline, where LibreOffice puts it. A
@@ -539,13 +538,16 @@ export function printHtml(html: string): string {
     return applySourceEdits(masked, edits).replace(DATA_URI_PAYLOAD, (head: string) => `${head}${payloads[next++] ?? ""}`);
 }
 
-/** Each U+2011 in the text of `run` and its word spans, in `source`, as `hyphen`: a hyphen and a word joiner. */
-function nonBreakingHyphenEdits(run: Element, source: string, hyphen: string): SourceEdit[] {
+/**
+ * In the text of `run` and its word spans, in `source`: each U+2060 as HIDDEN_JOINER, and each U+2011 as `hyphen` (a
+ * hyphen and a hidden joiner) when the run states one.
+ */
+function noBreakEdits(run: Element, source: string, hyphen: string | undefined): SourceEdit[] {
     const edits: SourceEdit[] = [];
 
     for (const child of run.childNodes) {
         if (isElement(child)) {
-            edits.push(...nonBreakingHyphenEdits(child, source, hyphen));
+            edits.push(...noBreakEdits(child, source, hyphen));
             continue;
         }
 
@@ -555,8 +557,12 @@ function nonBreakingHyphenEdits(run: Element, source: string, hyphen: string): S
             continue;
         }
 
-        for (const match of source.slice(at.startOffset, at.endOffset).matchAll(NON_BREAKING_HYPHEN)) {
-            edits.push({ start: at.startOffset + match.index, end: at.startOffset + match.index + match[0].length, text: hyphen });
+        for (const match of source.slice(at.startOffset, at.endOffset).matchAll(NO_BREAK_CHARACTER)) {
+            const text = match[1] === undefined ? HIDDEN_JOINER : hyphen;
+
+            if (text !== undefined) {
+                edits.push({ start: at.startOffset + match.index, end: at.startOffset + match.index + match[0].length, text });
+            }
         }
     }
 

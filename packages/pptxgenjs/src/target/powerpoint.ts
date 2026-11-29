@@ -585,10 +585,15 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // turned, where the fallback takes months (4); short weekly labels it turns 90° where this turns them 45° (4); and
     // two near a bound (30 days of d-mmm on 2.5in, 45° there and level here; 60 days at 7pt on 2in, monthly and level
     // there, weekly at 90° here).
-    // shortcut: daily time lines only: a monthly or yearly base unit, catAxisMajorTimeUnit without catAxisMajorUnit, a
-    // bar3D chart and a horizontal bar chart label every slot, and a side legend or a second value axis does not narrow
-    // the plot this measures, until a deck measures them. At 45° PowerPoint's plot also ends 1.2 to 7.5pt
-    // left of this one's, more with more days and whatever the labels' length; no rule found yet (#702).
+    // Its export of 28 monthly (mmm-yy) and yearly (yyyy) line charts (#702: 10 to 60 slots, 2 to 8in) labels every k
+    // slots for the least k that reaches D (slots for days), turned as above: 25 match. The misses: 24, 36 and 60 months
+    // on 2in, every 4th, 6th and 9th month where D gives 3, 5 and 8. With catAxisMajorTimeUnit "months" and no
+    // catAxisMajorUnit it keeps the monthly steps: 6 of 6 (30 to 365 days, 3.1 and 6.5in).
+    // shortcut: catAxisMajorTimeUnit "days" (weekly or 5-weekly steps on 6 charts, no rule found), bar3D and horizontal
+    // bar charts label every slot, and a second value axis does not narrow the plot this measures, until a deck
+    // measures them. Daily axes over 12 months miss 3 of 12 (400 days on 3.1in 2-monthly at 45° there; 550 and 730 days
+    // on 2in yearly and level there). At 45° PowerPoint's plot also ends 1.2 to 7.5pt left of this one's and starts
+    // about 4.7pt right of it on 3.1 and 5in; no rule found yet (#702).
     dateAxisAutomaticLabels: {
         kind: "fitted" as const,
         plotBand: { pt: 17.5, em: 1.97 },
@@ -602,6 +607,8 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
         ],
         monthUnits: [1, 2, 3, 6, 12],
         daysPerMonth: 30.44,
+        slotBaseUnits: ["months", "years"] as const,
+        majorTimeUnits: ["months"] as const,
     },
     // Its export of line and column charts on a time line with `showDataTable` (T01..T08, #593) keeps the axis labels and
     // shares the plot's width among one column per category, named by its date: five columns under eight monthly slots.

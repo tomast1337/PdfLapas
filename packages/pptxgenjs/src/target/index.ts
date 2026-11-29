@@ -400,6 +400,8 @@ export type RenderingTargetProfile = {
      * How a daily date axis without `catAxisMajorUnit` labels its slots: every slot, or the major unit and angle the
      * target fits to the plot (`dateSlots.automaticLabels`): `dayUnits` and `monthUnits` are the steps it may take, each
      * up to its D bound (`monthUnits` up to their days, `daysPerMonth` each), and `crowded` the 7-day step's fallback.
+     * A base unit in `slotBaseUnits` takes every k slots for the least k that reaches D; a `catAxisMajorTimeUnit` in
+     * `majorTimeUnits` (without `catAxisMajorUnit`) keeps a daily axis's steps in that unit.
      */
     readonly dateAxisAutomaticLabels:
         | { readonly kind: "everySlot" }
@@ -412,6 +414,8 @@ export type RenderingTargetProfile = {
               readonly dayUnits: readonly { readonly days: number; readonly upTo: number; readonly crowded?: { readonly spacingPt: number; readonly labelPt: number } }[];
               readonly monthUnits: readonly number[];
               readonly daysPerMonth: number;
+              readonly slotBaseUnits: readonly ("months" | "years")[];
+              readonly majorTimeUnits: readonly "months"[];
           };
     /**
      * A data table's columns on a date axis: a time-line slot wide from the plot's left, the axis labels dropped, or the

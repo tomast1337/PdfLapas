@@ -1380,16 +1380,34 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         const fitted = profile.dateAxisAutomaticLabels;
         let automaticLabels: NormalizedChartAutomaticDateLabels | undefined;
 
-        if (fitted.kind === "fitted" && dateFormat && layout.baseUnit === "days" && normalizedType !== "bar3D" && barDirection !== "bar" && axisNumbers.catAxisMajorUnit === undefined && !timeUnits.catAxisMajorTimeUnit) {
+        const majorTimeUnit = timeUnits.catAxisMajorTimeUnit;
+        const slotSteps = fitted.kind === "fitted" && fitted.slotBaseUnits.some(unit => unit === layout.baseUnit) && !majorTimeUnit;
+        const daySteps = fitted.kind === "fitted" && layout.baseUnit === "days" && (!majorTimeUnit || fitted.majorTimeUnits.some(unit => unit === majorTimeUnit));
+
+        if (fitted.kind === "fitted" && dateFormat && (slotSteps || daySteps) && normalizedType !== "bar3D" && barDirection !== "bar" && axisNumbers.catAxisMajorUnit === undefined) {
             const start = axisNumbers.catAxisMinVal ?? Math.min(...serials);
             const slotCount = layout.labelSerials.length;
             const steps: NormalizedChartAutomaticDateLabels["steps"] = [];
 
-            for (const unit of fitted.dayUnits) {
+            // A month or year slot is one step: every k slots up to D k.
+            if (slotSteps) {
+                for (let every = 1; every <= slotCount; every++) {
+                    const slots: number[] = [];
+
+                    for (let slot = 0; slot < slotCount; slot += every) {
+                        slots.push(slot);
+                    }
+
+                    steps.push({ upTo: every, slots });
+                }
+            }
+
+            // A major time unit of months keeps only the month steps.
+            for (const unit of daySteps && !majorTimeUnit ? fitted.dayUnits : []) {
                 steps.push({ upTo: unit.upTo, slots: majorUnitSlots(start, slotCount, "days", unit.days, "days"), ...(unit.crowded ? { crowded: { ...unit.crowded } } : {}) });
             }
 
-            for (const months of fitted.monthUnits) {
+            for (const months of daySteps ? fitted.monthUnits : []) {
                 steps.push({ upTo: months * fitted.daysPerMonth, slots: majorUnitSlots(start, slotCount, "days", months, "months") });
             }
 

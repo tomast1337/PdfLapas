@@ -371,7 +371,17 @@ export class PuppeteerSlide implements PptxSlide {
                 if (normalized.type === "bar3D") {
                     const [low, high] = padding ? valueAxisDataRange(normalized.type, normalized.series) : [axis.automaticScale.low, axis.automaticScale.high];
 
-                    return { ...axis, automaticScale: { ...axis.automaticScale, low, high, labelHeightsPerStep: target.bar3DLabelHeightsPerStep, ...(padding ? { padding } : {}) } };
+                    return {
+                        ...axis,
+                        automaticScale: {
+                            ...axis.automaticScale,
+                            low,
+                            high,
+                            labelHeightsPerStep: target.bar3DLabelHeightsPerStep,
+                            ...(target.bar3DStepRounding !== 0 ? { labelHeightsRounding: target.bar3DStepRounding } : {}),
+                            ...(padding ? { padding } : {}),
+                        },
+                    };
                 }
 
                 const room = target.valueAxisStepRoom;
@@ -413,6 +423,18 @@ export class PuppeteerSlide implements PptxSlide {
                 : {}),
             ...(target.bar3DNamesSingleSeries && normalized.type === "bar3D" ? { namesSingleDepthSlot: true } : {}),
             ...(target.bar3DClusteredSideBySide && normalized.type === "bar3D" && normalized.grouping === "clustered" ? { bar3DClusteredSideBySide: true } : {}),
+            ...(target.bar3DBox.kind === "plotShape" && normalized.type === "bar3D"
+                ? {
+                      bar3DBox: {
+                          standardHeightRatio: target.bar3DBox.standardHeightRatio,
+                          left: target.bar3DBox.left,
+                          leftEm: target.bar3DBox.leftEm,
+                          right: target.bar3DBox.right,
+                          vertical: target.bar3DBox.vertical,
+                          verticalEm: target.bar3DBox.verticalEm,
+                      },
+                  }
+                : {}),
             // A bubble's value label prints its y value or, on some targets, its size (bubbleValueLabelShowsSize).
             ...(target.bubbleValueLabelShowsSize && normalized.type === "bubble" ? { dataLabels: { ...normalized.dataLabels, valueIsBubbleSize: true } } : {}),
             // A combo chart's legend may list its areas first (comboLegendListsAreasFirst), and a target may keep a combo's

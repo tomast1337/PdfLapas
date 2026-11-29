@@ -249,6 +249,7 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     chartLegendListsPoints: false,
     topRightLegend: { kind: "beside" as const },
     bar3DLabelHeightsPerStep: 1,
+    bar3DStepRounding: 0,
     // ChartView lays a 2D chart out twice and scales its value axes again on the second pass, with at most as many
     // steps as labels fit along the drawn axis (VCartesianAxis::estimateMaximumAutoMainIncrementCount, 2 to 10). Its
     // gridlines in its 26.2 PDF export of 1018 synthetic column, line and area charts (8 to 28pt Arial, plot 40 to 400pt
@@ -268,6 +269,8 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     bar3DNamesSingleSeries: false,
     // Its PDF export of a clustered bar3D pair names "Series 1" and "Series 2" at the depth axis, a row each (#541).
     bar3DClusteredSideBySide: false,
+    // LibreOffice leaves a 3D box's height free (chart2 BarChart::getPreferredDiagramAspectRatio), so it fills the plot.
+    bar3DBox: { kind: "fillsPlot" as const },
     bubbleValueLabelShowsSize: true,
     // Its PDF export of a bar and an area chart with showSerName and showValue prints "North; 7" (#477).
     dataLabelFieldSeparator: "; ",

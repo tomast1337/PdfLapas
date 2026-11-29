@@ -452,6 +452,8 @@ export type NormalizedChartValueAxis = {
         fixedMinimum: boolean;
         fixedMaximum: boolean;
         labelHeightsPerStep?: number;
+        /** On a bar3D chart, added to the steps the label heights fit (-1: the labels, one more than the steps, must fit); absent: 0. */
+        labelHeightsRounding?: number;
         stepRoom?: { label: "height" | "width"; perStep: number; rounding: number; maxIncrements: number; length?: NormalizedChartStepRoomLength };
         padding?: NormalizedChartAxisPadding;
     };
@@ -763,6 +765,13 @@ export type NormalizedChart = {
     namesSingleDepthSlot?: boolean;
     /** Whether a clustered bar3D chart stands its series side by side in each category, in one depth row; absent: one row per series. */
     bar3DClusteredSideBySide?: boolean;
+    /**
+     * A bar3D box shaped like its plot area: as tall over its category axis as the plot area over its width (times
+     * `standardHeightRatio` on a standard chart), the plot area the frame less `left` points plus `leftEm` value-label
+     * sizes, `right` points, and `vertical` points plus `verticalEm` category-label sizes above and below the text
+     * bands, half each side; absent: the box's height fills the plot area.
+     */
+    bar3DBox?: { standardHeightRatio: number; left: number; leftEm: number; right: number; vertical: number; verticalEm: number };
     /** Whether the categories sit on the tick marks, the first at the axis's start; absent: between them. */
     categoriesOnTicks?: boolean;
     /** Whether the legend lists a combo chart's area series before the others; absent: in series order. */

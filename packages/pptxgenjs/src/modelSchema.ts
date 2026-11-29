@@ -312,6 +312,7 @@ const valueAxis = z.strictObject({
             fixedMinimum: z.boolean(),
             fixedMaximum: z.boolean(),
             labelHeightsPerStep: z.number().positive().optional(),
+            labelHeightsRounding: z.number().finite().optional(),
             stepRoom: z
                 .strictObject({
                     label: z.enum(["height", "width"]),
@@ -543,6 +544,7 @@ const chart = z.strictObject({
     legendListsPoints: z.boolean().optional(),
     namesSingleDepthSlot: z.boolean().optional(),
     bar3DClusteredSideBySide: z.boolean().optional(),
+    bar3DBox: z.strictObject({ standardHeightRatio: nonNegative, left: nonNegative, leftEm: nonNegative, right: nonNegative, vertical: nonNegative, verticalEm: nonNegative }).optional(),
     categoriesOnTicks: z.boolean().optional(),
     legendListsAreasFirst: z.boolean().optional(),
     linesAcrossHorizontalBars: z.boolean().optional(),

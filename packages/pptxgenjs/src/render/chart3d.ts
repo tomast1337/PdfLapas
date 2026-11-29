@@ -146,34 +146,51 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     const leftBand = chart.showLegend && chart.legendPosition === "l" ? legendColumnWidth : 0;
     const rightBand = sideLegend && chart.legendPosition !== "l" ? legendColumnWidth : 0;
     // Fits the box into the plot area. The depth is fixed (one series slot per category slot); the height is automatic, as
-    // in LibreOffice (chart2 BarChart::getPreferredDiagramAspectRatio leaves Y free), so it is chosen to fill the area.
+    // in LibreOffice (chart2 BarChart::getPreferredDiagramAspectRatio leaves Y free), so it is chosen to fill the area,
+    // unless the target shapes the box like the plot area (bar3DBox).
     // gapWidth and gapDepth are percentages of the bar's width and depth (c:gapWidth, c:gapDepth); each category
     // has one slot along the category axis and, unless stacked or side by side, each series one slot along the depth
     // axis. Side by side, the series share the category's slot, touching, and the floor is one bar deep plus its gap
     // (PowerPoint's two-series floor is 0.7 of its one-series floor, 2.5 / 3.5).
     const halfWidth = 0.5 / ((sideBySide ? seriesCount : 1) + chart.barGapWidthPercent / 100) / categoryCount;
     const boxDepth = sideBySide ? 2 * halfWidth * (1 + chart.barGapDepthPercent / 100) : (oneRow ? 1 : seriesCount) / categoryCount;
+    // A target may shape the box like its plot area (bar3DBox, PowerPoint): the plot area then lies inside fixed insets
+    // beside the box and beside the text bands, half the vertical one above it and half below.
+    const box = chart.bar3DBox;
+    const boxLeft = box ? pointsToPixels(box.left) + box.leftEm * pointsToPixels(chart.valueAxes[0]?.labelFontSize ?? chart.fontSize) : side;
+    const boxRight = box ? pointsToPixels(box.right) : side;
+    const boxVertical = box ? pointsToPixels(box.vertical) + box.verticalEm * categoryLabelPx : 0;
     // A manual layout (layoutTarget inner) is the plot area itself.
     const layout = chart.plotLayout;
-    const area = layout ? { x: layout.x * width, y: layout.y * height, width: layout.w * width, height: layout.h * height } : { x: side + leftBand, y: top, width: width - 2 * side - leftBand - rightBand, height: height - top - bottom };
+    const area = layout
+        ? { x: layout.x * width, y: layout.y * height, width: layout.w * width, height: layout.h * height }
+        : { x: boxLeft + leftBand, y: top + boxVertical / 2, width: width - boxLeft - boxRight - leftBand - rightBand, height: height - top - bottom - boxVertical };
     // The box keeps the shape it has without a data table, smaller above it, as PowerPoint draws it (#592).
     const aspect = area.width / Math.max(1e-9, area.height + (layout ? 0 : tableBand));
-    // The box's screen aspect falls as it grows taller: bisect the height on a log scale.
-    let low = Math.log(0.02);
-    let high = Math.log(50);
+    let boxHeight: number;
 
-    for (let step = 0; step < 40; step++) {
-        const middle = (low + high) / 2;
-        const bounds = boxBounds(view3D(chart, boxDepth, Math.exp(middle)));
+    if (box) {
+        boxHeight = (chart.grouping === "standard" ? box.standardHeightRatio : 1) / aspect;
+    } else {
+        // The box's screen aspect falls as it grows taller: bisect the height on a log scale.
+        let low = Math.log(0.02);
+        let high = Math.log(50);
 
-        if (bounds.width / Math.max(1e-9, bounds.height) > aspect) {
-            low = middle;
-        } else {
-            high = middle;
+        for (let step = 0; step < 40; step++) {
+            const middle = (low + high) / 2;
+            const bounds = boxBounds(view3D(chart, boxDepth, Math.exp(middle)));
+
+            if (bounds.width / Math.max(1e-9, bounds.height) > aspect) {
+                low = middle;
+            } else {
+                high = middle;
+            }
         }
+
+        boxHeight = Math.exp((low + high) / 2);
     }
 
-    const view = view3D(chart, boxDepth, Math.exp((low + high) / 2));
+    const view = view3D(chart, boxDepth, boxHeight);
     const bounds = boxBounds(view);
     const fitScale = Math.min(area.width / bounds.width, area.height / bounds.height);
     const fitLeft = area.x + (area.width - bounds.width * fitScale) / 2 - bounds.left * fitScale;
@@ -194,14 +211,16 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     const labelHeight = labelFontSize * (labelFont.kind === "metrics" ? (labelFont.metrics.winAscent + labelFont.metrics.winDescent) / labelFont.metrics.unitsPerEm : PPTX_DEFAULTS.text.singleLineEm);
     // LibreOffice fits about as many steps on a 3D value axis as its labels' height fits along the axis, at most the
     // automatic scale's increments (26.2.6, 3, 5, 4, 8 in 14pt Arial: 0..8 by 1 on a 136.5pt axis, by 2 on a 95pt one,
-    // 0..10 by 5 on a 54pt one); a target may need several label heights per step (labelHeightsPerStep).
-    // shortcut: the length is this projection's, which differs from LibreOffice's (#541), and LibreOffice estimates it
-    // before its last layout pass (3, 5, 4, 7 in 12pt steps by 1 on an 87.6pt axis); fix with the projection.
+    // 0..10 by 5 on a 54pt one); a target may need several label heights per step (labelHeightsPerStep) or room for
+    // the labels rather than the steps (labelHeightsRounding -1, PowerPoint).
+    // shortcut: on LibreOffice the length is this projection's, which differs from LibreOffice's (#541), and LibreOffice
+    // estimates it before its last layout pass (3, 5, 4, 7 in 12pt steps by 1 on an 87.6pt axis); fix with the projection.
     const axisBottom = camera(sideX, 0, frontDepth);
     const axisTop = camera(sideX, 1, frontDepth);
     const axisLength = Math.hypot(axisTop.x - axisBottom.x, axisTop.y - axisBottom.y);
     const stepHeight = labelHeight * (axis?.automaticScale?.labelHeightsPerStep ?? 1);
-    const maxIncrements = Math.max(1, Math.min(PPTX_DEFAULTS.chart.automaticScale.maxIncrements, Math.floor(axisLength / stepHeight)));
+    const roomSteps = axisLength / stepHeight + (axis?.automaticScale?.labelHeightsRounding ?? 0);
+    const maxIncrements = Math.max(1, Math.min(PPTX_DEFAULTS.chart.automaticScale.maxIncrements, Math.floor(roomSteps)));
     let scale: AxisScale;
 
     if (chart.grouping === "percentStacked") {
@@ -213,7 +232,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         // A padded scale fixes one bound at a time, so a second fixed bound replaces its automatic one.
         scale = padding
             ? {
-                  ...paddedAxisScale(low, high, fixed, padding, axis.majorUnit !== undefined ? { kind: "fixed", interval: axis.majorUnit } : { kind: "room", steps: axisLength / stepHeight }),
+                  ...paddedAxisScale(low, high, fixed, padding, axis.majorUnit !== undefined ? { kind: "fixed", interval: axis.majorUnit } : { kind: "room", steps: roomSteps }),
                   ...(fixedMinimum && fixedMaximum ? { maximum: axis.maximum } : {}),
               }
             : bar3DAxisScale(low, high, { minimum: fixedMinimum ? axis.minimum : undefined, maximum: fixedMaximum ? axis.maximum : undefined, majorUnit: axis.majorUnit }, maxIncrements);
@@ -722,8 +741,11 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     let categoryBottom = 0;
     const categoryLabels: Html[] = [];
     // A time line's slot labels that would run into the one before are left out, as LibreOffice 26.2.6 and PowerPoint
-    // label a 61-day bar3D axis every few days (B04, #593); an unrotated label's right end so far.
+    // label a 61-day bar3D axis every few days (B04, #593); an unrotated label's right end so far, and its baseline. A
+    // label a font size lower along the receding edge clears the one before, as PowerPoint prints three monthly labels
+    // under its plot-shaped box (#631).
     let labelEnd = -Infinity;
+    let labelBaseline = -Infinity;
 
     // A deleted axis (catAxisHidden) draws no labels or title, `none` no labels; catAxisLabelRotate turns each label
     // clockwise about its anchor. A data table's header row names the categories instead, as LibreOffice 26.2.6 draws it.
@@ -752,11 +774,12 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         if (dateSlots && !categoryAxisModel.labelRotate) {
             const halfWidth = format.getTextRect(label, `${categoryLabelPx}px ${categoryAxisModel.labelFontFace}`).width / 2;
 
-            if (point.x - halfWidth < labelEnd) {
+            if (point.x - halfWidth < labelEnd && Math.abs(point.y - labelBaseline) < categoryLabelPx) {
                 continue;
             }
 
             labelEnd = point.x + halfWidth + categoryLabelPx / 2;
+            labelBaseline = point.y;
         }
 
         categoryBottom = Math.max(categoryBottom, point.y + 20);

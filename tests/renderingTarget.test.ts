@@ -791,6 +791,47 @@ describe("rendering targets", () => {
         expect(marked?.[1]?.replace(/<[^>]*>/g, "")).toBe("lorem‑ipsum");
     });
 
+    // Measured against PowerPoint's PDF export of a synthetic deck (#606): each FE0F keycap is one emoji outline glyph,
+    // 2812/2048 em wide on the 0.125pt grid, a ring around a semibold base, in the text colour (RENDERING_TARGETS.powerpoint.keycap).
+    test("the PowerPoint target cuts each keycap into a run of its own drawn as a ring around its base; LibreOffice keeps text", async () => {
+        const runs = (text: string, target: "libreoffice" | "powerpoint") => normalizeText(text, { fontFace: "Arial", fontSize: 24, color: "C00000" }, target).paragraphs[0]?.runs ?? [];
+        const powerpoint = runs("x1\uFE0F\u20E3 #\uFE0F\u20E3*\u20E3", "powerpoint");
+
+        expect(powerpoint.map(run => [run.text, run.keycap !== undefined])).toEqual([
+            ["x", false],
+            ["1\uFE0F\u20E3", true],
+            [" ", false],
+            ["#\uFE0F\u20E3", true],
+            ["*\u20E3", false],
+        ]);
+        const keycap = powerpoint[1];
+
+        // 2812/2048 em at 24pt is 32.953pt, which PowerPoint lays out as 33pt.
+        expect((keycap?.keycap?.advance ?? 0) * 24).toBeCloseTo(33, 9);
+        expect(keycap).toMatchObject({
+            color: "#C00000",
+            characterSpacing: 0,
+            keycap: { ring: { left: 256 / 2048, descent: 431 / 2048, size: 2300 / 2048, stroke: 144 / 2048 }, base: { fontFace: "Segoe UI", fontWeight: 600, size: 0.702, rise: 230 / 2048 } },
+        });
+        expect(runs("x1\uFE0F\u20E3", "libreoffice").map(run => [run.text, run.keycap])).toEqual([["x1\uFE0F\u20E3", undefined]]);
+
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText("x1\uFE0F\u20E3", { x: 1, y: 1, w: 3, h: 1, fontFace: "Arial", fontSize: 24 });
+        const html = (await presentation.toHtml()).html;
+        const svg = /<span class="text-run"[^>]*>(<svg class="keycap".*?<\/svg>)<\/span>/.exec(html)?.[1];
+
+        expect(svg).toBe(
+            '<svg class="keycap" viewBox="0 -0.91259765625 1.375 1.123046875" style="width: 1.375em; height: 1.123046875em; margin: -0.91259765625em 0 -0.21044921875em;">' +
+                '<rect x="0.16015625" y="-0.87744140625" width="1.052734375" height="1.052734375" fill="none" stroke="currentColor" stroke-width="0.0703125"></rect>' +
+                '<text x="0.6865234375" y="-0.1123046875" font-family="&quot;Segoe UI&quot;" font-weight="600" font-size="0.702" text-anchor="middle" fill="currentColor">1</text></svg>',
+        );
+        const libreoffice = new PuppeteerGenLibreOffice();
+
+        libreoffice.addSlide().addText("x1\uFE0F\u20E3", { x: 1, y: 1, w: 3, h: 1 });
+        expect((await libreoffice.toHtml()).html).not.toContain("keycap");
+    });
+
     // PptxGenJS writes <a:innerShdw> well-formed in a picture's <p:spPr>; LibreOffice 26.2's PDF export shows the bare picture.
     test("the PowerPoint target writes a picture's inner shadow, the LibreOffice target the picture without it", async () => {
         const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

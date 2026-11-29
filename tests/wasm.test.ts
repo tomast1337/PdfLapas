@@ -388,6 +388,47 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         }
     });
 
+    // #606, measured against PowerPoint's PDF export of a synthetic deck: a keycap is 2812/2048 em on the 0.125pt grid,
+    // 33pt at 24pt, with its base centred in its ring. Both renderers draw the <svg class="keycap"> at the same places.
+    test("draws a keycap as wide as PowerPoint does, its base centred in its ring, in Chromium and in WASM", async () => {
+        const pdftotext = Bun.which("pdftotext");
+
+        if (!pdftotext) {
+            return console.warn("pdftotext (poppler-utils) not installed: keycaps not compared");
+        }
+
+        const pres = new PuppeteerGenPowerPoint(PAGE);
+
+        pres.addSlide().addText("x1\uFE0F\u20E3x x#\uFE0F\u20E3x", { x: 0.5, y: 0.5, w: 6, h: 1, fontFace: "Arial", fontSize: 24, margin: 0 });
+        const dir = await mkdtemp(join(tmpdir(), "keycap-"));
+
+        try {
+            const words = async (pdf: Uint8Array) => {
+                const file = join(dir, "deck.pdf");
+
+                await writeFile(file, pdf);
+                const bbox = Bun.spawnSync([pdftotext, "-bbox", file, "-"]).stdout.toString();
+
+                return [...bbox.matchAll(/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)<\/word>/g)].map(([, left, right, text]) => ({ text, left: Number(left), right: Number(right) }));
+            };
+            const renderer = await createWasmRenderer({ fonts: systemFonts });
+
+            for (const drawn of [await words(await pres.toPdf()), await words(await renderer.render(await pres.toHtml()))]) {
+                expect(drawn.map(word => word.text)).toEqual(["x", "1", "x", "x", "#", "x"]);
+                const [first, one, second, third, hash] = drawn;
+                // Arial's "x" is 0.5 em; the keycap 33pt; in pt from the page's left.
+                const start = (first?.left ?? 0) + 12;
+
+                expect((second?.left ?? 0) - start).toBeCloseTo(33, 1);
+                // The base is centred on the ring, whose centre is 1406/2048 em (16.48pt) after the keycap's start.
+                expect(((one?.left ?? 0) + (one?.right ?? 0)) / 2 - start).toBeCloseTo(16.48, 0);
+                expect(((hash?.left ?? 0) + (hash?.right ?? 0)) / 2 - ((third?.left ?? 0) + 12)).toBeCloseTo(16.48, 0);
+            }
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
     // Chromium takes the fallback face for a character the run's face lacks from fontconfig, by the run's lang:
     // Noto Sans CJK SC for zh-CN, TC for zh-TW, KR for ko, JP for ja and any lang without a rule (#289). Liberation Sans,
     // Arial's alias, has the issue's modifier letters, so neither backend falls back for them. U+2011 is left out: see

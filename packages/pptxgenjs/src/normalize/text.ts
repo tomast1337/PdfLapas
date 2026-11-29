@@ -29,6 +29,9 @@ const BEFORE_OPENING_BRACKET = /(?<=[)\]}%.,;:!?])(?=[([{])/gu;
 const EMOJI_SELECTOR = /(.)\uFE0F/gsu;
 /** A keycap's base, before U+FE0F U+20E3: drawn from the run's face even where its characters are not known. */
 const KEYCAP_BASE = /^[0-9#*]$/u;
+
+/** A keycap with U+FE0F: its base, U+FE0F, U+20E3 COMBINING ENCLOSING KEYCAP (RENDERING_TARGETS.keycap). */
+export const KEYCAP = /[0-9#*]\uFE0F\u20E3/gu;
 /** U+FE0E VARIATION SELECTOR-15: text presentation. */
 const TEXT_PRESENTATION = "\uFE0E";
 /** U+2011 NON-BREAKING HYPHEN (RENDERING_TARGETS.nonBreakingHyphen). */
@@ -465,13 +468,50 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
         }
     }
 
+    // On a target with a keycap glyph, each keycap is a stretch of its own (RENDERING_TARGETS.keycap).
+    const { keycap, advanceGridPt } = RENDERING_TARGETS[target];
+    const stretches: (FallbackSegment & { keycap: boolean })[] = [];
+
+    for (const segment of segments) {
+        let at = 0;
+
+        if (keycap) {
+            for (const match of segment.text.matchAll(KEYCAP)) {
+                if (match.index > at) {
+                    stretches.push({ ...segment, text: segment.text.slice(at, match.index), keycap: false });
+                }
+
+                stretches.push({ ...segment, text: match[0], keycap: true });
+                at = match.index + match[0].length;
+            }
+        }
+
+        // The text after the last keycap, or the whole segment (an empty one too: it keeps an empty run's line).
+        if (at < segment.text.length || at === 0) {
+            stretches.push({ ...segment, text: segment.text.slice(at), keycap: false });
+        }
+    }
+
     const runs: NormalizedTextRun[] = [];
 
-    for (const [index, { text: stretch, fallbackFaces }] of segments.entries()) {
-        const run = normalizeTextRun(stretch, options, target, fontMetrics, cursor, index === segments.length - 1 ? kernedText : "");
-
+    for (const [index, { text: stretch, fallbackFaces, keycap: isKeycap }] of stretches.entries()) {
+        const run = normalizeTextRun(stretch, options, target, fontMetrics, cursor, index === stretches.length - 1 ? kernedText : "");
         // Only the first stretch starts after the piece's soft break.
-        runs.push({ ...run, ...(fallbackFaces.length ? { fallbackFaces } : {}), ...(index ? { softBreakBefore: false } : {}) });
+        const first = index ? { softBreakBefore: false } : {};
+
+        if (!(isKeycap && keycap)) {
+            runs.push({ ...run, ...(fallbackFaces.length ? { fallbackFaces } : {}), ...first });
+            continue;
+        }
+
+        // A keycap is one glyph: no letter-spacing, its advance on the grid. The paragraph's sums start again after it.
+        // shortcut: `charSpacing` does not space a keycap; add it to the advance when a deck spaces one.
+        Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined });
+        const { wordCharacterSpacing: _words, spaceCharacterSpacing: _spaces, ...glyph } = run;
+        const sizePt = pixelsToPoints(run.fontSize);
+        const advance = advanceGridPt === undefined ? keycap.advance : (Math.round((keycap.advance * sizePt) / advanceGridPt) * advanceGridPt) / sizePt;
+
+        runs.push({ ...glyph, characterSpacing: 0, keycap: { ...keycap, advance }, ...first });
     }
 
     return runs;
@@ -863,6 +903,12 @@ export function normalizeText(
             const presented: NormalizedTextRun[] = [];
 
             for (const run of joinedRuns) {
+                // A keycap run keeps U+FE0F: it is drawn as the keycap glyph.
+                if (run.keycap) {
+                    presented.push(run);
+                    continue;
+                }
+
                 const face = fontMetrics.glyphAdvances?.(run.fontFace, run.bold, run.italic) ?? { kind: "unknown" };
                 const text = run.text.replace(EMOJI_SELECTOR, (selected, base: string) => {
                     const inFace = face.kind === "advances" ? face.advances.advances.has(base.codePointAt(0) ?? 0) : KEYCAP_BASE.test(base);

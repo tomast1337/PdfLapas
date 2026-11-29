@@ -206,6 +206,11 @@ export type NormalizedTextRun = {
      * first face that has it), both still unbreakable; omitted: as any character.
      */
     nonBreakingHyphen?: "hyphen-minus" | "hyphen";
+    /**
+     * On a run whose text is one keycap with U+FE0F (`1️⃣`, `#️⃣`, `*️⃣`): drawn as this ring around its base character,
+     * in `color`, instead of as text; omitted: as text.
+     */
+    keycap?: NormalizedKeycap;
     highlight?: CssColor;
     outline?: { color: CssColor; width: number };
     glow?: NormalizedShadow;
@@ -213,6 +218,16 @@ export type NormalizedTextRun = {
     language: string;
     link?: NormalizedTextLink;
     softBreakBefore: boolean;
+};
+
+/** A keycap drawn as one glyph: lengths in em of the run's `fontSize`. */
+export type NormalizedKeycap = {
+    /** Its advance. */
+    advance: number;
+    /** A square outline, `size` wide and tall outside, `stroke` thick, its left edge `left` after the keycap's start and its bottom `descent` below the baseline. */
+    ring: { left: number; descent: number; size: number; stroke: number };
+    /** The base character drawn in `fontFace` at `fontWeight` (CSS), `size` em, centred on the ring, its baseline `rise` above the run's. */
+    base: { fontFace: string; fontWeight: number; size: number; rise: number };
 };
 
 export type NormalizedTextBullet = {

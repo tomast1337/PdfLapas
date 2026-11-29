@@ -723,6 +723,18 @@ describe("PDFKit renderer", () => {
         await expect(renderer.render({ ...bare, html: bare.html.replace("font-family: &quot;", "font-family: Arial, &quot;") })).rejects.toThrow("is not one or more quoted families");
     });
 
+    test("draws a keycap as its base character and reports its ring", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+
+        pres.addSlide().addText("x1\uFE0F\u20E3", { x: 1, y: 1, w: 6, h: 1, fontFace: "Arial", fontSize: 24, margin: 0 });
+        const document = await pres.toHtml();
+
+        expect(document.html).toContain('<svg class="keycap"');
+        await renderer.render(document);
+        expect(renderer.warnings()).toEqual(["slide 1: object 'Text 0': a keycap is drawn as its base character, without its ring"]);
+    });
+
     test("reads the LibreOffice target's non-breaking hyphen, U+2010, and rejects an unknown one", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         const pres = new PuppeteerGen(PAGE, { renderer, createDocument });

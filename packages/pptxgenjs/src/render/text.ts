@@ -238,7 +238,42 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             const spacings = run.wordCharacterSpacing;
             let runContent: Html | Html[];
 
-            if (!spacings) {
+            if (run.keycap) {
+                // A keycap: an inline <svg> in em of the run's font size, y 0 on the baseline, its ring and base in the
+                // run's colour; its margins leave it no height, so the line box stays the text's (docs/HTML_PROFILE.md).
+                const { advance, ring, base } = run.keycap;
+                const top = ring.size - ring.descent;
+                const inset = ring.stroke / 2;
+                const rect = element("rect", [
+                    ["x", String(ring.left + inset)],
+                    ["y", String(inset - top)],
+                    ["width", String(ring.size - ring.stroke)],
+                    ["height", String(ring.size - ring.stroke)],
+                    ["fill", "none"],
+                    ["stroke", "currentColor"],
+                    ["stroke-width", String(ring.stroke)],
+                ]);
+                const baseText = element(
+                    "text",
+                    [
+                        ["x", String(ring.left + ring.size / 2)],
+                        ["y", String(-base.rise)],
+                        ["font-family", fontFamilyCSS(base.fontFace)],
+                        ["font-weight", String(base.fontWeight)],
+                        ["font-size", String(base.size)],
+                        ["text-anchor", "middle"],
+                        ["fill", "currentColor"],
+                    ],
+                    escapeText([...run.text][0] ?? ""),
+                );
+                const svgCss: InlineStyle = new Map([
+                    ["width", `${advance}em`],
+                    ["height", `${ring.size}em`],
+                    ["margin", `${-top}em 0 ${-ring.descent}em`],
+                ]);
+
+                runContent = element("svg", [["class", "keycap"], ["viewBox", `0 ${-top} ${advance} ${ring.size}`], styleAttribute(svgCss)], [rect, baseText]);
+            } else if (!spacings) {
                 runContent = escapeText(run.text || EMPTY_RUN_TEXT);
             } else {
                 const span = (spacing: number, piece: string) => element("span", [styleAttribute(new Map([["letter-spacing", `${spacing}px`]]))], escapeText(piece));

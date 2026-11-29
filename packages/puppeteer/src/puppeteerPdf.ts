@@ -264,19 +264,28 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
     // Raises the glyphs of each marked paragraph's last line by its mark raise and of each line ending in a soft break by
     // its break raise. Which characters are on that line is known only after layout, so the text from the line's first
     // character on is wrapped in relatively positioned spans, which move the glyphs and leave every line break as it is.
+    // A keycap's <svg> (docs/HTML_PROFILE.md, Text) counts as one character and is moved itself: its <text> stays SVG.
     {
         // Client rects are in zoomed px (the print zoom on <html>), line heights in CSS px.
         const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
         const range = document.createRange();
-        const moves: { nodes: Text[]; offset: number; raise: number; bullet?: HTMLElement }[] = [];
+        const moves: { nodes: (Text | SVGSVGElement)[]; offset: number; raise: number; bullet?: HTMLElement }[] = [];
+        const length = (node: Text | SVGSVGElement) => (node instanceof Text ? node.length : 1);
         /**
          * The vertical centre of the character at `offset` in `node`, in client px, where its line puts it: without the
          * `top` that raises or lowers its run (#298), which moves the glyph and not the line. None when it draws no box.
          */
-        const centre = (node: Text, offset: number): { kind: "centre"; y: number } | { kind: "none" } => {
-            range.setStart(node, offset);
-            range.setEnd(node, offset + 1);
-            const rect = range.getClientRects()[0];
+        const centre = (node: Text | SVGSVGElement, offset: number): { kind: "centre"; y: number } | { kind: "none" } => {
+            let rect: DOMRect | undefined;
+
+            if (node instanceof Text) {
+                range.setStart(node, offset);
+                range.setEnd(node, offset + 1);
+                rect = range.getClientRects()[0];
+            } else {
+                rect = node.getBoundingClientRect();
+            }
+
             const shift = node.parentElement ? parseFloat(getComputedStyle(node.parentElement).top) || 0 : 0;
 
             return rect ? { kind: "centre", y: rect.top + rect.height / 2 - shift * zoom } : { kind: "none" };
@@ -285,7 +294,7 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
         // All reads first, so the wrapping below does not lay the document out again for each paragraph.
         for (const { paragraph, mark, soft } of marked) {
             const height = parseFloat(paragraph.style.lineHeight);
-            const segments: Text[][] = [[]];
+            const segments: (Text | SVGSVGElement)[][] = [[]];
 
             for (const child of Array.from(paragraph.children)) {
                 if (child.tagName === "BR") {
@@ -293,6 +302,13 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                 } else if (child.classList.contains("text-run")) {
                     // Its own text and its words' spans' (wordCharacterSpacing), inside the print step's strike span or not, in order.
                     const segment = segments[segments.length - 1];
+                    const keycap = child.querySelector<SVGSVGElement>(":scope > svg.keycap");
+
+                    if (keycap) {
+                        segment?.push(keycap);
+                        continue;
+                    }
+
                     const walker = document.createTreeWalker(child, NodeFilter.SHOW_TEXT);
 
                     for (let text = walker.nextNode(); text; text = walker.nextNode()) {
@@ -320,23 +336,23 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                     continue;
                 }
 
-                const last = centre(lastNode, lastNode.length - 1);
+                const last = centre(lastNode, length(lastNode) - 1);
 
                 if (last.kind === "none") {
                     continue;
                 }
 
-                const onLine = (node: Text, offset: number) => {
+                const onLine = (node: Text | SVGSVGElement, offset: number) => {
                     const y = centre(node, offset);
 
                     return y.kind === "none" || Math.abs(y.y - last.y) < band;
                 };
-                let start = { index: nodes.length - 1, offset: lastNode.length - 1 };
+                let start = { index: nodes.length - 1, offset: length(lastNode) - 1 };
 
                 for (let nodeIndex = nodes.length - 1; nodeIndex >= 0; nodeIndex--) {
                     const node = nodes[nodeIndex];
 
-                    if (!node || !onLine(node, node.length - 1)) {
+                    if (!node || !onLine(node, length(node) - 1)) {
                         break;
                     }
 
@@ -346,7 +362,7 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                     }
 
                     // Lines only move down through the text: offset `low` is on an earlier line, `high` on this one.
-                    let [low, high] = [0, node.length - 1];
+                    let [low, high] = [0, length(node) - 1];
 
                     while (high - low > 1) {
                         const middle = Math.floor((low + high) / 2);
@@ -371,6 +387,12 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
 
         for (const { nodes, offset, raise, bullet } of moves) {
             for (const [index, node] of nodes.entries()) {
+                if (!(node instanceof Text)) {
+                    node.style.position = "relative";
+                    node.style.top = `${-raise}px`;
+                    continue;
+                }
+
                 const span = document.createElement("span");
 
                 span.style.position = "relative";
@@ -433,7 +455,10 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                 const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
 
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-                    if (!(node instanceof Text) || node.parentElement?.closest(".text-bullet")) {
+                    // shortcut: a keycap's <svg> text is not a character of its line, so a line ending in a keycap is
+                    // spread to the character before it, and a space after a paragraph's leading keycap keeps its
+                    // advance as a leading space; measure the <svg> when a deck justifies one.
+                    if (!(node instanceof Text) || node.parentElement?.closest(".text-bullet, svg")) {
                         continue;
                     }
 
@@ -888,6 +913,12 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                 const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
 
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                    // shortcut: a keycap's <svg> is not underlined or struck, in pdf-core either; draw its advance when a
+                    // deck decorates one.
+                    if (node.parentElement?.closest("svg")) {
+                        continue;
+                    }
+
                     range.selectNodeContents(node);
 
                     for (const rect of Array.from(range.getClientRects())) {

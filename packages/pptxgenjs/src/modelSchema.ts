@@ -530,6 +530,7 @@ const chart = z.strictObject({
     firstSeriesInFront: z.boolean().optional(),
     legendListsPoints: z.boolean().optional(),
     namesSingleDepthSlot: z.boolean().optional(),
+    bar3DClusteredSideBySide: z.boolean().optional(),
     categoriesOnTicks: z.boolean().optional(),
     legendListsAreasFirst: z.boolean().optional(),
     linesAcrossHorizontalBars: z.boolean().optional(),

@@ -412,6 +412,7 @@ export class PuppeteerSlide implements PptxSlide {
                   }
                 : {}),
             ...(target.bar3DNamesSingleSeries && normalized.type === "bar3D" ? { namesSingleDepthSlot: true } : {}),
+            ...(target.bar3DClusteredSideBySide && normalized.type === "bar3D" && normalized.grouping === "clustered" ? { bar3DClusteredSideBySide: true } : {}),
             // A bubble's value label prints its y value or, on some targets, its size (bubbleValueLabelShowsSize).
             ...(target.bubbleValueLabelShowsSize && normalized.type === "bubble" ? { dataLabels: { ...normalized.dataLabels, valueIsBubbleSize: true } } : {}),
             // A combo chart's legend may list its areas first (comboLegendListsAreasFirst), and a target may keep a combo's

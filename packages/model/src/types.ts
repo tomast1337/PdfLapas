@@ -746,6 +746,8 @@ export type NormalizedChart = {
     legendListsPoints?: boolean;
     /** Whether a bar3D chart with one unstacked series names it at the depth axis; absent: no depth label for it. */
     namesSingleDepthSlot?: boolean;
+    /** Whether a clustered bar3D chart stands its series side by side in each category, in one depth row; absent: one row per series. */
+    bar3DClusteredSideBySide?: boolean;
     /** Whether the categories sit on the tick marks, the first at the axis's start; absent: between them. */
     categoriesOnTicks?: boolean;
     /** Whether the legend lists a combo chart's area series before the others; absent: in series order. */

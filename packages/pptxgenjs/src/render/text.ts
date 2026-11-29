@@ -93,11 +93,18 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
     const contentCss: InlineStyle = new Map([["width", "100%"]]);
 
     if (text.direction === "stacked") {
-        // shortcut: upright characters in columns left to right, as PowerPoint stacks them; LibreOffice and pdf-core put one
-        // character per line (#654), which needs a RenderingTargetProfile flag.
+        // shortcut: upright characters in columns left to right; LibreOffice and pdf-core put one character per line
+        // (#654), which Chromium does not lay out.
         contentCss.set("writing-mode", "vertical-lr");
         contentCss.set("text-orientation", "upright");
         contentCss.set("height", "100%");
+    } else if (text.direction === "stackedColumns" || text.direction === "stackedColumnsRightToLeft") {
+        // Upright characters in columns, the first at the left (or right), each paragraph's `text-align` along its columns
+        // and the anchor across them from the first column's side (#654).
+        contentCss.set("writing-mode", text.direction === "stackedColumns" ? "vertical-lr" : "vertical-rl");
+        contentCss.set("text-orientation", "upright");
+        contentCss.set("height", "100%");
+        contentCss.set("align-content", text.verticalAlign === "top" ? "start" : text.verticalAlign === "bottom" ? "end" : "center");
     } else if (text.direction !== "horizontal") {
         // PowerPoint and LibreOffice turn the whole text area, so every glyph turns with it, East Asian ones too: `vert`
         // a quarter clockwise, its first line at the right; `vert270` a quarter counter-clockwise, read bottom to top,

@@ -69,8 +69,9 @@ impl TableLayout {
     }
 }
 
+/// Lines (or columns of stacked characters) run down the cell.
 fn is_vertical(text: &TextBox) -> bool {
-    text.direction.is_vertical()
+    text.direction.is_vertical() || text.direction.is_columns()
 }
 
 /// HTML's cell placement, which is also how PptxGenJS expands `colspan`/`rowspan` into

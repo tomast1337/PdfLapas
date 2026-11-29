@@ -2,7 +2,7 @@ import type PptxGenJS from "pptxgenjs";
 import { type FontBand, type FourSideMargin, type FontMetricsLookup, type FontMetricsResult, PPTX_DEFAULTS } from "#src/defaults";
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
 import { builtInFontMetrics } from "#src/fontMetrics";
-import type { NormalizedDecorationPiece, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand } from "@pdflapas/model";
+import type { NormalizedDecorationPiece, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
 import { inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
 import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, runPieces, wordAfter } from "./advanceGrid";
@@ -610,6 +610,9 @@ export function normalizeText(
 ): NormalizedTextBox {
     // Refused even when every run sets its own (each paragraph below checks the align it uses).
     paragraphAlign(options.align);
+    // `wordArtVert` text the target stacks in columns (RENDERING_TARGETS.stackedText).
+    const { stackedText } = RENDERING_TARGETS[target];
+    const stackColumns = stackedText.kind === "columns" && (options.vert === "wordArtVert" || options.vert === "wordArtVertRtl") ? stackedText : undefined;
     const records = new Map<object, RunRecord>();
     // PptxGenJS 4.0.1 genXmlTextBody STEP 4 keeps one mutable options record per run: the run's own options object, or
     // for a run without one, the `{}` addTextDefinition stores on it in a text box and the cell's own options in a table
@@ -944,7 +947,19 @@ export function normalizeText(
         // (RENDERING_TARGETS.fullSizeMark); a line feed ends its line in the run's own font.
         const lastPiece = paragraphPieces.at(-1);
         const markFontSize = group.endsParagraph && lastPiece && RENDERING_TARGETS[target].fullSizeMark ? runFontSize(pieceOptions(lastPiece)) : undefined;
-        const lineBox = paragraphLineBox({ runs, spacing }, target, fontMetrics, themeFontFace, markFontFace, markFontSize);
+        let lineBox: NormalizedTextParagraph["lineBox"];
+
+        if (stackColumns) {
+            // A column is `cellEm` of the paragraph's largest size wide, times its line spacing, or its exact spacing; its
+            // upright glyphs are centred across it.
+            const size = Math.max(0, ...runs.map(run => run.fontSize)) || pointsToPixels(PPTX_DEFAULTS.text.fontSizePt);
+            const width = spacing === undefined ? stackColumns.cellEm * size : "exact" in spacing ? spacing.exact : (stackColumns.cellEm * size * spacing.em) / PPTX_DEFAULTS.text.singleLineEm;
+
+            lineBox = { height: width, baseline: width / 2 };
+        } else {
+            lineBox = paragraphLineBox({ runs, spacing }, target, fontMetrics, themeFontFace, markFontFace, markFontSize);
+        }
+
         // A line feed ends its line in the run's own font: only the <a:p>'s last line holds the paragraph mark.
         const { markBaseline: _markBaseline, ...feedLineBox } = lineBox;
 
@@ -1079,6 +1094,54 @@ export function normalizeText(
     const lastIndex = paragraphs.length - 1;
     const spaced = addsParagraphSpacing ? paragraphs.map((paragraph, index) => ({ ...paragraph, spaceBefore: paragraph.spaceBefore + (paragraphs[index - 1]?.spaceAfter ?? 0), spaceAfter: index === lastIndex ? paragraph.spaceAfter : 0 })) : paragraphs;
 
+    // Stacked in columns, a character steps `cellEm` of its size down its column, and a renderer advances an upright
+    // glyph by its font's height (CSS without vertical metrics; winAscent + winDescent): the rest is added to its
+    // letter-spacing, which follows the glyph, and the first run's share to the top inset, as PowerPoint puts the room
+    // above the glyph (RENDERING_TARGETS.stackedText). The bottom inset gives it back, so the column keeps its room.
+    // shortcut: a face without known metrics keeps its own height, and runs of other faces or sizes below the first take
+    // the first's room above; measure them when a deck needs it.
+    const stacked: NormalizedTextParagraph[] = [];
+    let roomAbove: number | undefined;
+
+    for (const paragraph of spaced) {
+        if (!stackColumns) {
+            stacked.push(paragraph);
+            continue;
+        }
+
+        const runs: NormalizedTextRun[] = [];
+
+        for (const run of paragraph.runs) {
+            const found = fontMetrics(run.fontFace);
+            const extra = found.kind === "metrics" ? (stackColumns.cellEm - (found.metrics.winAscent + found.metrics.winDescent) / found.metrics.unitsPerEm) * run.fontSize : 0;
+            const words: (number | NormalizedWordPiece[])[] = [];
+
+            for (const word of run.wordCharacterSpacing ?? []) {
+                if (typeof word === "number") {
+                    words.push(word + extra);
+                } else {
+                    const pieces: NormalizedWordPiece[] = [];
+
+                    for (const piece of word) {
+                        pieces.push({ ...piece, spacing: piece.spacing + extra });
+                    }
+
+                    words.push(pieces);
+                }
+            }
+
+            roomAbove ??= extra;
+            runs.push({
+                ...run,
+                characterSpacing: run.characterSpacing + extra,
+                ...(run.wordCharacterSpacing ? { wordCharacterSpacing: words } : {}),
+                ...(run.spaceCharacterSpacing ? { spaceCharacterSpacing: run.spaceCharacterSpacing.map(spacing => spacing + extra) } : {}),
+            });
+        }
+
+        stacked.push({ ...paragraph, runs });
+    }
+
     const vert = options.vert ?? PPTX_DEFAULTS.text.textDirection;
     let direction: NormalizedTextBox["direction"] = "horizontal";
 
@@ -1086,6 +1149,8 @@ export function normalizeText(
         direction = "vertical";
     } else if (vert === "vert270") {
         direction = "vertical270";
+    } else if (stackColumns) {
+        direction = vert === "wordArtVertRtl" ? "stackedColumnsRightToLeft" : "stackedColumns";
     } else if (vert?.includes("wordArtVert")) {
         direction = "stacked";
     }
@@ -1115,10 +1180,13 @@ export function normalizeText(
         turned = [left, top, right, bottom];
     } else if (turnsInsets && direction === "vertical270") {
         turned = [right, bottom, left, top];
+    } else if (roomAbove !== undefined) {
+        // shortcut: a bottom inset smaller than the room keeps 0, so such a column ends that much lower.
+        turned = [top + roomAbove, right, Math.max(0, bottom - roomAbove), left];
     }
 
     return {
-        paragraphs: spaced,
+        paragraphs: stacked,
         margin: turned,
         // Unset: a text box's <a:bodyPr> gets anchor="ctr" from PptxGenJS 4.0.1; a cell's <a:tcPr> gets no anchor, which
         // OOXML reads as top. Only a cell `valign` of 0 reaches here unset (inheritedCellOptions fills the other falsy ones).

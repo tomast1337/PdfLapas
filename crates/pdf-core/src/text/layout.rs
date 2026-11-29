@@ -92,6 +92,8 @@ pub(crate) struct ParaLayout {
     /// This paragraph's line baselines in `BoxLayout::baselines`, below `y`.
     pub(crate) baselines: Range<usize>,
     pub(crate) marker: Option<BulletMarker>,
+    /// Stacked in columns: each column's width; 0 otherwise.
+    pub(crate) column: f32,
 }
 
 #[derive(Default)]
@@ -100,6 +102,9 @@ pub(crate) struct BoxLayout {
     pub(crate) paints: Vec<RunPaint>,
     /// Every paragraph's line baselines, one flat buffer so it keeps its capacity across boxes.
     pub(crate) baselines: Vec<f32>,
+    /// Stacked in columns: where each line (one character) starts across the box, its column's left side, beside
+    /// `baselines`; empty otherwise.
+    pub(crate) line_x: Vec<f32>,
     pub(crate) width: f32,
     pub(crate) height: f32,
 }
@@ -110,7 +115,8 @@ impl Renderer {
     /// `tolerance`. Fills `layout`, reusing its buffers.
     pub(crate) fn fit_text(&mut self, text: &TextBox, w: f32, h: f32, layout: &mut BoxLayout) {
         let [top, right, bottom, left] = text.margin;
-        let vertical = text.direction.is_vertical();
+        // Lines (or columns) run down the box, and stack across it.
+        let vertical = text.direction.is_vertical() || text.direction.is_columns();
         let (inner_w, inner_h) = if vertical {
             (h - top - bottom, w - left - right)
         } else {
@@ -149,15 +155,25 @@ impl Renderer {
         out.paras.clear();
         out.paints.clear();
         out.baselines.clear();
+        out.line_x.clear();
         let paints = &mut out.paints;
         let (mut y, mut width) = (0.0f32, 0.0f32);
-        let stacked = text.direction == TextDirection::Stacked;
+        let columns = text.direction.is_columns();
+        // Every character on a line of its own; in columns, each line is one character Columns::place puts in its column.
+        let stacked = text.direction == TextDirection::Stacked || columns;
         for (p, paragraph) in (0u32..).zip(&text.paragraphs) {
             let (indent, marker_x) = match &paragraph.bullet {
                 Some(b) => (b.indent, b.indent / (b.level as f32 + 1.0) * b.level as f32),
                 None => (paragraph.margin_left, 0.0),
             };
-            let max_w = if text.wrap { Some((inner_w - indent).max(1.0)) } else { None };
+            // In columns, each character is centred across its column, the paragraph's line height.
+            let max_w = if columns {
+                Some(paragraph.line_box.height * scale)
+            } else if text.wrap {
+                Some((inner_w - indent).max(1.0))
+            } else {
+                None
+            };
 
             // Runs -> one string plus one style span per run, zipped with `paragraph.runs`.
             // Empty paragraphs keep a line box: a single span styled by the first run.
@@ -225,6 +241,7 @@ impl Renderer {
                 families.push(self.run_family_stack(&run.font_face, &run.fallback_faces, run.language.as_deref()));
             }
             let alignment = match paragraph.align {
+                _ if columns => Alignment::Center,
                 ParagraphAlign::Left => Alignment::Left,
                 ParagraphAlign::Center => Alignment::Center,
                 ParagraphAlign::Right => Alignment::Right,
@@ -304,7 +321,8 @@ impl Renderer {
                         r.clone(),
                     );
                     builder.push(StyleProperty::Brush(Brush(index)), r.clone());
-                    if run.character_spacing != 0.0 {
+                    // In columns the spacing goes down the column (Columns::place), not across it.
+                    if run.character_spacing != 0.0 && !columns {
                         builder.push(StyleProperty::LetterSpacing(run.character_spacing), r.clone());
                     }
                     // Stacked text puts a line break between characters, and a word's spacing only moves line ends.
@@ -437,18 +455,46 @@ impl Renderer {
 
             // PowerPoint adds paragraph spacing (CSS would collapse adjacent margins).
             y += paragraph.space_before;
-            width = width.max(x + layout.width());
             let first = out.baselines.len();
-            let height = stack_lines(&layout, line_box, &mut out.baselines);
+            let height = if columns {
+                let placed = Columns {
+                    text: &s,
+                    spans: &self.span_ranges,
+                    runs: &paragraph.runs,
+                    width: line_box.height,
+                    room: inner_w,
+                    wrap: text.wrap,
+                    align: paragraph.align,
+                };
+                let (mut lines, mut lengths) = (std::mem::take(&mut self.column_lines), std::mem::take(&mut self.column_lengths));
+                let (across, longest) = placed.place(&layout, y, &mut out.baselines, &mut out.line_x, &mut lines, &mut lengths);
+                (self.column_lines, self.column_lengths) = (lines, lengths);
+                width = width.max(longest);
+                across
+            } else {
+                width = width.max(x + layout.width());
+                stack_lines(&layout, line_box, &mut out.baselines)
+            };
             out.paras.push(ParaLayout {
                 text: s,
                 layout,
-                x,
-                y,
+                x: if columns { 0.0 } else { x },
+                y: if columns { 0.0 } else { y },
                 baselines: first..out.baselines.len(),
                 marker,
+                column: if columns { line_box.height } else { 0.0 },
             });
             y += height + paragraph.space_after;
+        }
+        // Right to left: each column's left side mirrored across the columns' extent.
+        if text.direction == TextDirection::StackedColumnsRightToLeft {
+            for para in &out.paras {
+                if let Some(xs) = out.line_x.get_mut(para.baselines.clone()) {
+                    for x in xs {
+                        *x = y - *x - para.column;
+                    }
+                }
+            }
         }
         out.width = width;
         out.height = y;
@@ -504,6 +550,120 @@ fn break_first_line(layout: &mut Layout<Brush>, max_w: Option<f32>, narrower: f3
 fn stack_break(s: &mut String, stacked: bool) {
     if stacked && !s.is_empty() && !s.ends_with('\n') {
         s.push('\n');
+    }
+}
+
+/// A paragraph stacked in columns, as PowerPoint stacks `wordArtVert` text: each line of its layout is one upright
+/// character, which steps its font's height (ascent and descent, CSS's vertical advance without vertical metrics) plus
+/// its run's letter-spacing down its column. Words wrap to the next column when they would pass `room` (`wrap`), a word
+/// longer than a column is cut, a soft break starts a column, and trailing spaces hang; `align` places each column's
+/// characters along it (left at the top). Columns are `width` wide, from the left.
+struct Columns<'a> {
+    text: &'a str,
+    /// Each run's bytes of `text`, its line break included.
+    spans: &'a [Range<usize>],
+    runs: &'a [crate::model::Run],
+    width: f32,
+    room: f32,
+    wrap: bool,
+    align: ParagraphAlign,
+}
+
+/// One character of a column: its pitch down the column, its font's ascent, whether it is a space, and whether a
+/// soft break comes before it.
+#[derive(Clone, Copy)]
+pub(crate) struct ColumnLine {
+    pitch: f32,
+    ascent: f32,
+    blank: bool,
+    soft: bool,
+}
+
+impl Columns<'_> {
+    /// Pushes each line's baseline (below the box's top) and its column's left side (`across` from the box's left
+    /// plus the columns before it), using `lines` and `lengths` as scratch, and returns the width of the paragraph's
+    /// columns and its longest column.
+    fn place(
+        &self,
+        layout: &Layout<Brush>,
+        across: f32,
+        baselines: &mut Vec<f32>,
+        line_x: &mut Vec<f32>,
+        lines: &mut Vec<ColumnLine>,
+        lengths: &mut Vec<f32>,
+    ) -> (f32, f32) {
+        lines.clear();
+        lengths.clear();
+        for line in layout.lines() {
+            let range = line.text_range();
+            let run = self.spans.iter().position(|span| span.contains(&range.start));
+            let own = run.and_then(|i| self.runs.get(i));
+            // The face the character is drawn in: its ascent and descent.
+            let (ascent, descent) = line
+                .items()
+                .find_map(|item| match item {
+                    parley::PositionedLayoutItem::GlyphRun(glyphs) => Some((glyphs.run().font_metrics().ascent, glyphs.run().font_metrics().descent)),
+                    parley::PositionedLayoutItem::InlineBox(_) => None,
+                })
+                .unwrap_or_default();
+            lines.push(ColumnLine {
+                pitch: ascent + descent + own.map_or(0.0, |r| r.character_spacing),
+                ascent,
+                blank: self.text.get(range.clone()).is_none_or(|t| t.trim().is_empty()),
+                // The line feed starts the span of a run after a soft break, so its first character follows it.
+                soft: run.is_some_and(|i| i > 0)
+                    && own.is_some_and(|r| r.soft_break_before)
+                    && run.and_then(|i| self.spans.get(i)).is_some_and(|span| span.start + 1 == range.start),
+            });
+        }
+        let limit = if self.wrap { self.room + LAYOUT_UNIT } else { f32::INFINITY };
+        let first = baselines.len();
+        let (mut column, mut at, mut i) = (0usize, 0.0f32, 0usize);
+        while i < lines.len() {
+            // A token: a word, then the spaces after it, cut at a soft break.
+            let mut j = i;
+            while lines.get(j).is_some_and(|l| !l.blank && (j == i || !l.soft)) {
+                j += 1;
+            }
+            let mut k = j;
+            while lines.get(k).is_some_and(|l| l.blank && (k == i || !l.soft)) {
+                k += 1;
+            }
+            let word: f32 = lines.get(i..j).unwrap_or_default().iter().map(|l| l.pitch).sum();
+            let soft = lines.get(i).is_some_and(|l| l.soft);
+            if at > 0.0 && (soft || at + word > limit) {
+                (column, at) = (column + 1, 0.0);
+            }
+            for (t, line) in (i..k).zip(lines.get(i..k).unwrap_or_default()) {
+                // A word longer than a column is cut where it reaches the end; spaces hang past it.
+                if t < j && at > 0.0 && at + line.pitch > limit {
+                    (column, at) = (column + 1, 0.0);
+                }
+                baselines.push(at + line.ascent);
+                line_x.push(across + column as f32 * self.width);
+                if lengths.len() <= column {
+                    lengths.resize(column + 1, 0.0);
+                }
+                if let (false, Some(length)) = (line.blank, lengths.get_mut(column)) {
+                    *length = at + line.pitch;
+                }
+                at += line.pitch;
+            }
+            i = k;
+        }
+        // Each column along the box, as `text-align` places a vertical line.
+        let room = if self.wrap { self.room } else { lengths.iter().copied().fold(0.0, f32::max) };
+        for (b, x) in baselines.iter_mut().skip(first).zip(line_x.iter().skip(first)) {
+            let column = ((x - across) / self.width).round() as usize;
+            let slack = room - lengths.get(column).copied().unwrap_or(0.0);
+            *b += match self.align {
+                ParagraphAlign::Center => slack / 2.0,
+                ParagraphAlign::Right => slack,
+                ParagraphAlign::Left | ParagraphAlign::Justify => 0.0,
+            };
+        }
+        let columns = if lines.is_empty() { 0 } else { column + 1 };
+        (columns as f32 * self.width, lengths.iter().copied().fold(0.0, f32::max))
     }
 }
 

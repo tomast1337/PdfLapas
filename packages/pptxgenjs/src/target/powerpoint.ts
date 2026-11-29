@@ -412,6 +412,15 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * It keeps a `vert` or `vert270` text box's insets on the shape's sides, written or not (`turnsDefaultInsets` off, #690):
  * in its PDF export of synthetic 1.4 x 4.6in boxes (16pt Arial) without `margin`, the lines start 7.5pt from the left
  * and right sides (0.1in) and 3.5pt below the top (0.05in), and vertical table cells anchor as these boxes do.
+ * It stacks `wordArtVert` text in columns left to right (`stackedText`, #654), each upright character in a cell
+ * 1.305em tall, its glyph at the cell's foot, and each column 1.305em wide times the line spacing; words wrap to the
+ * next column, `align` places a column along the box and `valign` the columns across it (`wordArtVertRtl`: right to
+ * left). In its PDF export of synthetic boxes (Arial, 4.6in tall, default insets), characters step 15.64pt down a
+ * column at 12pt, 23.50pt at 18pt and 36.40pt at 27.96pt (1.303 to 1.306em), and 27.50pt at 18pt with
+ * `charSpacing: 4`; the first baseline sits 1.09em below the top inset (19.7pt at 18pt), columns step 23.5pt at 18pt
+ * (35.28pt with `lineSpacingMultiple: 1.5`, 30pt with `lineSpacing: 30`), so 13 characters fill a 4.5in column.
+ * shortcut: a paragraph's last column and the one after it step about 0.06em further (24.5pt at 18pt), which is not
+ * modelled; measured on Arial only, other faces and East Asian characters (21pt steps at 18pt) wait for a deck.
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,
@@ -419,6 +428,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     addsParagraphSpacing: true,
     spacesFirstParagraph: false,
     turnsDefaultInsets: false,
+    stackedText: { kind: "columns" as const, cellEm: 1.305 },
     spacedLineBaseline: 0.75,
     fontLineBaseline: true,
     emptyNumberedParagraph: "skipped",

@@ -180,8 +180,11 @@ const spacing = (value: number) => Math.round(value * SPACING_DIGITS) / SPACING_
  * that starts on the grid, as every paragraph's first line does, then wraps as PowerPoint's does, and a line is still
  * never laid out wider than the narrowest box on the grid PowerPoint keeps it in.
  * shortcut: a line that starts off the grid wraps as PowerPoint's only when its end is a LayoutUnit or more further
- * off the grid than its start (PowerPoint compares the two unrounded; 1/64 px orders no finer); measured lines start
- * on it. Lay lines out finer than a LayoutUnit if a deck shows one (#395).
+ * off the grid than its start (PowerPoint compares the two unrounded; 1/64 px orders no finer). In PowerPoint's PDF
+ * export of a synthetic ladder (Arial, 64 boxes whose second line starts 0.02 to 0.12pt off the grid), every second
+ * line breaks where its rounded advances and kern pairs against the floored box say, and Chromium's with it; no line
+ * ended within a LayoutUnit of a step but one exactly on it, which both keep. Lay lines out finer than a LayoutUnit
+ * if a deck shows one (#395).
  * Kerned, PowerPoint kerns each pair on its left glyph's advance, so a pair whose left glyph is the space before a
  * break leaves the line's width with that space, and one whose left glyph ends the line stays in it (target/
  * powerpoint.ts). Kerning is the `kern` table's (GlyphAdvances.kerning), the only one PowerPoint reads, and the

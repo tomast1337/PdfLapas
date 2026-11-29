@@ -97,10 +97,11 @@ export type NormalizedObjectStyle = {
 
 /**
  * How a text box's lines run (docs/HTML_PROFILE.md, Text): `vertical` and `vertical270` turn every glyph with the text
- * area; `stacked` puts upright characters one per line;
+ * area; `eastAsianVertical` (`eaVert`) and `mongolianVertical` (`mongolianVert`) turn Latin glyphs a quarter clockwise and
+ * keep East Asian ones upright, the first line at the right and at the left; `stacked` puts upright characters one per line;
  * `stackedColumns` and `stackedColumnsRightToLeft` stack upright characters in columns, left to right and right to left.
  */
-export type NormalizedTextDirection = "horizontal" | "vertical" | "vertical270" | "stacked" | "stackedColumns" | "stackedColumnsRightToLeft";
+export type NormalizedTextDirection = "horizontal" | "vertical" | "vertical270" | "eastAsianVertical" | "mongolianVertical" | "stacked" | "stackedColumns" | "stackedColumnsRightToLeft";
 
 /** A decoration band in em of the run's font size. */
 export type NormalizedUnderlineBand = {

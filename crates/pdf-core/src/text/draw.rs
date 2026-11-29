@@ -317,7 +317,9 @@ impl Renderer {
         let (ix, iy, iw, ih) = (x + left, y + top, w - left - right, h - top - bottom);
         // Local frame: u along the line, v along the block axis.
         let (frame, block) = match text.direction {
-            TextDirection::Vertical => (Transform::from_row(0.0, 1.0, -1.0, 0.0, ix + iw, iy), iw),
+            TextDirection::Vertical | TextDirection::EastAsianVertical | TextDirection::MongolianVertical => {
+                (Transform::from_row(0.0, 1.0, -1.0, 0.0, ix + iw, iy), iw)
+            }
             TextDirection::Vertical270 => (Transform::from_row(0.0, -1.0, 1.0, 0.0, ix, iy + ih), iw),
             TextDirection::Horizontal | TextDirection::Stacked => (Transform::from_translate(ix, iy), ih),
             // Columns stack across the box: the anchor moves them from the first column's side.
@@ -335,6 +337,17 @@ impl Renderer {
             VerticalAlign::Middle => (block - layout.height) / 2.0,
             VerticalAlign::Bottom => block - layout.height,
         };
+        // `mongolianVert` anchors from the left, the turned frame's far side.
+        let v0 = if text.direction == TextDirection::MongolianVertical {
+            block - layout.height - v0
+        } else {
+            v0
+        };
+        if matches!(text.direction, TextDirection::EastAsianVertical | TextDirection::MongolianVertical)
+            && text.paragraphs.iter().flat_map(|p| &p.runs).any(|run| run.text.chars().any(is_east_asian))
+        {
+            self.warn("East Asian characters in eaVert or mongolianVert text drawn turned a quarter clockwise, not upright");
+        }
         // Columns: the anchor moves them across (right to left, top is the right side), the lines stay at the top.
         let (u0, v0) = match text.direction {
             TextDirection::StackedColumns => (v0, 0.0),
@@ -689,6 +702,13 @@ impl Renderer {
         self.positioned = positioned;
         self.glyphs = glyphs;
     }
+}
+
+/// Han, kana, bopomofo, Hangul, the CJK symbols and compatibility blocks and the full- and half-width forms, as
+/// `isEastAsian` in normalize/fallback.ts: what `text-orientation: mixed` keeps upright.
+/// shortcut: the main blocks only, not UAX #50's full Vertical_Orientation table; take it when a deck needs more.
+fn is_east_asian(c: char) -> bool {
+    matches!(c, '\u{1100}'..='\u{11FF}' | '\u{2E80}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7AF}' | '\u{F900}'..='\u{FAFF}' | '\u{FE30}'..='\u{FE4F}' | '\u{FF00}'..='\u{FFEF}' | '\u{20000}'..='\u{3FFFF}')
 }
 
 #[cfg(test)]

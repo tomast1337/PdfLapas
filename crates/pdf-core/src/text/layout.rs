@@ -473,7 +473,14 @@ impl Renderer {
                 across
             } else {
                 width = width.max(x + layout.width());
-                stack_lines(&layout, line_box, &mut out.baselines)
+                let stacked = stack_lines(&layout, line_box, &mut out.baselines);
+                // Mirrored below: a line's slot from the other side, its baseline as far from the slot's over side.
+                if text.direction == TextDirection::MongolianVertical {
+                    for b in out.baselines.iter_mut().skip(first) {
+                        *b += line_box.height - 2.0 * line_box.baseline;
+                    }
+                }
+                stacked
             };
             out.paras.push(ParaLayout {
                 text: s,
@@ -485,6 +492,17 @@ impl Renderer {
                 column: if columns { line_box.height } else { 0.0 },
             });
             y += height + paragraph.space_after;
+        }
+        // `mongolianVert`: lines stack from the left, the turned frame's far side, so each slot is mirrored across the text.
+        if text.direction == TextDirection::MongolianVertical {
+            for para in &mut out.paras {
+                if let Some(baselines) = out.baselines.get_mut(para.baselines.clone()) {
+                    for b in baselines {
+                        *b = y - para.y - *b;
+                    }
+                }
+                para.y = 0.0;
+            }
         }
         // Right to left: each column's left side mirrored across the columns' extent.
         if text.direction == TextDirection::StackedColumnsRightToLeft {

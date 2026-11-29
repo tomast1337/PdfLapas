@@ -638,7 +638,7 @@ describe("Puppeteer print workarounds", () => {
     test("moves a turned box's paragraph sideways by the shift a horizontal one moves down", async () => {
         const shifts: string[] = [];
 
-        for (const vert of ["horz", "vert", "vert270", "wordArtVert"] as const) {
+        for (const vert of ["horz", "vert", "vert270", "eaVert", "mongolianVert", "wordArtVert"] as const) {
             const presentation = new PuppeteerGen();
 
             presentation.addSlide().addText("Text", { x: 1, y: 1, w: 4, h: 1, vert });
@@ -647,7 +647,7 @@ describe("Puppeteer print workarounds", () => {
             shifts.push(`${paragraph?.style.top ?? ""}|${paragraph?.style.left ?? ""}`);
         }
 
-        expect(shifts).toEqual(["9.624999999999996px|", "|-9.624999999999996px", "|9.624999999999996px", "|"]);
+        expect(shifts).toEqual(["9.624999999999996px|", "|-9.624999999999996px", "|9.624999999999996px", "|-9.624999999999996px", "|-9.624999999999996px", "|"]);
     });
 
     test("keeps data: URI payloads byte for byte while it skips them in the parse", async () => {

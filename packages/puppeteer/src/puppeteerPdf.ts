@@ -959,7 +959,9 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                 const size = parseFloat(run.style.fontSize);
                 const lines = run.dataset.printDecoration ?? "";
                 const direction = run.closest<HTMLElement>("[data-text-direction]")?.dataset.textDirection;
-                const turn: Turn = direction === "vertical270" ? "counterclockwise" : direction === "vertical" ? "clockwise" : "none";
+                // shortcut: an upright East Asian run in an `eastAsianVertical` or `mongolianVertical` box takes the turned band too,
+                // until a deck decorates one.
+                const turn: Turn = direction === "vertical270" ? "counterclockwise" : direction === "vertical" || direction === "eastAsianVertical" || direction === "mongolianVertical" ? "clockwise" : "none";
 
                 if (!svg || !probe || !(size > 0)) {
                     fail(run, "no font-size in px or no .text-content around it");

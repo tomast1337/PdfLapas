@@ -299,6 +299,11 @@ pub(crate) enum TextDirection {
     Horizontal,
     Vertical,
     Vertical270,
+    /// Lines down the box, the first at the right, Latin glyphs turned a quarter clockwise (PowerPoint's `eaVert`).
+    /// shortcut: East Asian glyphs turn too (reported), where Chromium and PowerPoint keep them upright.
+    EastAsianVertical,
+    /// As `EastAsianVertical` with the first line at the left (`mongolianVert`).
+    MongolianVertical,
     /// Upright characters one per line (LibreOffice's `wordArtVert`).
     Stacked,
     /// Upright characters in columns, left to right (PowerPoint's `wordArtVert`).
@@ -310,7 +315,7 @@ pub(crate) enum TextDirection {
 impl TextDirection {
     /// Lines run down the box (rotated 90 or 270 degrees).
     pub(crate) fn is_vertical(self) -> bool {
-        matches!(self, Self::Vertical | Self::Vertical270)
+        matches!(self, Self::Vertical | Self::Vertical270 | Self::EastAsianVertical | Self::MongolianVertical)
     }
 
     /// Upright characters stacked in columns.

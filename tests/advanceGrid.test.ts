@@ -782,8 +782,8 @@ describe("kerning from the kern table only on the PowerPoint target", () => {
             }
         }
 
-        // Without advances (a font that cannot be read) the face keeps the default: kerned from 12pt.
-        expect(run(12, "powerpoint", undefined)).not.toHaveProperty("kerning");
+        // Without advances (a font that cannot be read) and no `pairKerning: true`, the face is drawn unkerned (#607).
+        expect(run(12, "powerpoint", undefined)?.kerning).toBe(false);
     });
 
     test("writes font-kerning: none on a GPOS-only run at 12pt", async () => {

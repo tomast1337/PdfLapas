@@ -475,10 +475,12 @@ with a horizontal format 0 subtable; a face whose only pair kerning is an Apple-
 GPOS is drawn unkerned at every size, and so is a font with no `kern` table: PowerPoint never kerns from
 GPOS. PowerPoint
 kerns text from 12pt only in a face it kerns, and the PowerPoint target draws a face with
-`pairKerning: false` unkerned at every size. Left out, the face is kerned from 12pt. `readFontWinMetrics`
-(and so the default resolver) reads it from the font: true only for a version 0 `kern` table as above.
-`FONT_WIN_METRICS` sets it for Arial and Calibri. A face whose glyph advances are read
-(`resolveGlyphAdvances`) with no `kern` pairs is drawn unkerned too.
+`pairKerning: false` unkerned at every size. Left out, the face is kerned from 12pt only when its glyph
+advances are read (`resolveGlyphAdvances`) with `kern` pairs, and unkerned when they are not read, since
+most recent faces kern from GPOS alone. `readFontWinMetrics` (and so the default resolver) reads it from
+the font: true only for a version 0 `kern` table as above. `FONT_WIN_METRICS` sets it for Arial, Calibri,
+Times New Roman, Cambria (true) and Courier New (false). A face whose glyph advances are read with no
+`kern` pairs is drawn unkerned too.
 
 An entry may also carry `underline: { position, thickness }`: the underline band the PowerPoint target draws
 for the face, in place of the one in its `post` table. The PowerPoint target draws an underline from the

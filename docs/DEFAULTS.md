@@ -168,9 +168,11 @@ from GPOS. Measured against its PDF export of decks in GPOS-only faces: at
 12pt and above, 0 of 8,861 GPOS pairs applied. The PowerPoint target leaves a
 face unkerned when its metrics say `pairKerning: false` (the `fontMetrics`
 option, else `resolveFontMetrics`, which reads the installed font's `kern`
-table on Node, else `FONT_WIN_METRICS`, which says `true` for Arial and
-Calibri), or when its glyph advances are read (`resolveGlyphAdvances`) with
-no `kern` pairs; a face none of them knows is kerned from 12pt.
+table on Node, else `FONT_WIN_METRICS`, which says `true` for Arial, Calibri,
+Times New Roman and Cambria and `false` for Courier New), or when its glyph
+advances are read (`resolveGlyphAdvances`) with no `kern` pairs. A face whose
+advances are not read is kerned only when its metrics say `pairKerning: true`:
+most recent faces kern from GPOS alone, which PowerPoint ignores.
 
 PowerPoint lays text out with each glyph's advance width (its `hmtx` advance
 times the font size over `unitsPerEm`) rounded to the nearest 0.125pt, 1/576

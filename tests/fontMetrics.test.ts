@@ -469,14 +469,16 @@ describe("pair kerning on the PowerPoint target", () => {
     const run = (fontSize: number, target: "libreoffice" | "powerpoint", metrics: FontWinMetrics | undefined) =>
         normalizeText("AV", { fontFace: "My Brand Sans", fontSize }, target, () => (metrics === undefined ? { kind: "unknown" } : { kind: "metrics", metrics })).paragraphs[0]?.runs[0];
 
-    test("kerns from 12pt only a face whose pairKerning is not false; LibreOffice kerns every run", () => {
-        for (const metrics of [undefined, BRAND, { ...BRAND, pairKerning: true }]) {
-            expect(run(12, "powerpoint", metrics)).not.toHaveProperty("kerning");
-            expect(run(11, "powerpoint", metrics)?.kerning).toBe(false);
-        }
+    // Without its advances (a font that is not found or cannot be read), a face is kerned only when its metrics say
+    // `pairKerning: true`: PowerPoint does not kern from GPOS, the only kerning of most recent faces (#607).
+    test("kerns from 12pt only a face whose pairKerning is true when its advances are not read; LibreOffice kerns every run", () => {
+        expect(run(12, "powerpoint", { ...BRAND, pairKerning: true })).not.toHaveProperty("kerning");
+        expect(run(11, "powerpoint", { ...BRAND, pairKerning: true })?.kerning).toBe(false);
 
-        for (const fontSize of [11, 12, 18, 40]) {
-            expect(run(fontSize, "powerpoint", UNKERNED)?.kerning).toBe(false);
+        for (const metrics of [undefined, BRAND, UNKERNED]) {
+            for (const fontSize of [11, 12, 18, 40]) {
+                expect(run(fontSize, "powerpoint", metrics)?.kerning).toBe(false);
+            }
         }
 
         for (const fontSize of [11, 18]) {
@@ -503,7 +505,8 @@ describe("pair kerning on the PowerPoint target", () => {
 
         expect(await unkerned(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics, resolveGlyphAdvances: null }))).toEqual([true, false, true, true]);
         expect(await unkerned(new PuppeteerGenPowerPoint(undefined, { fontMetrics: { "My Brand Sans": { ...BRAND, pairKerning: true } }, resolveFontMetrics, resolveGlyphAdvances: null }))).toEqual([false, false, false, false]);
-        expect(await unkerned(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: null }))).toEqual([false, false, false, false]);
+        // A face nothing knows is unkerned too; Arial is kerned from FONT_WIN_METRICS (#607).
+        expect(await unkerned(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: null }))).toEqual([true, false, true, true]);
         expect(await unkerned(new PuppeteerGenLibreOffice(undefined, { resolveFontMetrics }))).toEqual([false, false, false, false]);
     });
 });

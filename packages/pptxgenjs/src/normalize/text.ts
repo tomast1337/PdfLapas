@@ -98,10 +98,10 @@ function inheritedOptions(parent: PptxGenJS.TextPropsOptions, child: PptxGenJS.T
 /**
  * Whether `target` kerns a run: PptxGenJS writes `kern="0"` with `charSpacing`, and inherits 12pt otherwise. PowerPoint
  * kerns only from a face's `kern` table, never from GPOS (target/powerpoint.ts): a face whose `pairKerning` is false, or
- * whose advances in the run's weight and style are read with no `kern` pairs, is drawn unkerned.
- * shortcut: a face whose advances are not read (its font is not readable) and whose `pairKerning` is not false is
- * kerned, so the renderers kern it from GPOS where PowerPoint may not; pass its advances or `pairKerning` when a deck
- * uses one. Whether to default to unkerned instead is #607.
+ * whose advances in the run's weight and style are read with no `kern` pairs, is drawn unkerned. A face whose advances
+ * are not read (its font is not found or not readable) is kerned only when its metrics say `pairKerning: true`
+ * (FONT_WIN_METRICS for the Office faces with a `kern` table): most recent faces kern from GPOS alone, which
+ * PowerPoint does not read, and the renderers would kern them from it (#607).
  */
 function kerned(options: PptxGenJS.TextPropsOptions, target: RenderingTarget, fontMetrics: FontMetricsLookup): boolean {
     if (!RENDERING_TARGETS[target].readsKern) {
@@ -115,14 +115,19 @@ function kerned(options: PptxGenJS.TextPropsOptions, target: RenderingTarget, fo
     const fontFace = options.fontFace ?? PPTX_DEFAULTS.text.fontFace;
 
     const metrics = fontMetrics(fontFace);
+    const pairKerning = metrics.kind === "metrics" ? metrics.metrics.pairKerning : undefined;
 
-    if (metrics.kind === "metrics" && metrics.metrics.pairKerning === false) {
+    if (pairKerning === false) {
         return false;
     }
 
     const advances = fontMetrics.glyphAdvances?.(fontFace, options.bold ?? PPTX_DEFAULTS.text.bold, options.italic ?? PPTX_DEFAULTS.text.italic);
 
-    return advances === undefined || advances.kind === "unknown" || Boolean(advances.advances.kerning?.size);
+    if (advances?.kind === "advances") {
+        return Boolean(advances.advances.kerning?.size);
+    }
+
+    return pairKerning === true;
 }
 
 /** A run's font size in px, before any superscript or subscript reduction. */

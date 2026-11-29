@@ -29,6 +29,8 @@ const EAST_ASIAN_FALLBACK = Object.freeze({
 });
 /** The face it draws an emoji in (`emojiFace`). */
 const EMOJI_FACE = "Segoe UI Emoji";
+/** The face it draws a Miscellaneous Symbols character in when the run's face lacks it (`miscSymbolFace`). */
+const MISC_SYMBOL_FACE = "Segoe UI Symbol";
 /** The marks measured hanging past a line's end, by language (`hangingMarks`). */
 const HANGING_MARKS = Object.freeze({ zh: "）》」”，、。：？！；』】〕),.;:!?]}", ja: "，。" });
 
@@ -325,7 +327,16 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * at a change of colour or weight and at a line break. ☺ ™ ↔ ♥ ♠ ‼ are laid out at the advances of the run's
  * face where it has them (Arial, Times New Roman, Courier New) and of Segoe UI Symbol where it lacks them (☺ ♥ ♠ in
  * Calibri), and drawn in the text colour; "2⃣", without U+FE0F, keeps 2 in the face and draws U+20E3 in Segoe UI
- * Symbol.
+ * Symbol, as does "*⃣". A third export (#403: "x☻x x☼x x♀x x♂x x♪x x♣x x♦x x↕x x⏏x x◀x x⬆x x⌨x" and "xa⃝x xa⃞x xa⃠x
+ * x2⃣x x#⃣x x*⃣x" at 24pt in Arial, Calibri, Segoe UI and Times New Roman) settles which: a Miscellaneous Symbols
+ * character (U+2600-U+26FF) the face lacks is laid out at Segoe UI Symbol's advance (☻ 1.000em, ♀ 0.551, ♣ 0.686 in
+ * Calibri and Segoe UI), not at Arial's (1.052, 0.750, 0.656), though Arial is the chain's first with it
+ * (`miscSymbolFace`); any other follows the chain: ↕ in Segoe UI at Arial's 0.500em, ⏏ ◀ ⬆ ⌨ in every face at Cambria
+ * Math's (0.998, 0.835, 0.586, 1.288em), not Segoe UI Symbol's, and U+25A0 in Calibri at Arial's. An enclosing mark the
+ * face lacks is drawn apart from its base in the chain's first that has it: U+20DD and U+20DE in Cambria Math (U+20DD
+ * in Calibri's own glyph, which has it), U+20E0 and U+20E3 in Segoe UI Symbol, each at no advance.
+ * shortcut: Segoe UI, which has U+20E3, draws "2⃣" as its 2 and its U+20E3 apart in that export, where both renderers
+ * compose its keycap glyph from the whole cluster; turn the composition off when a deck needs it.
  * A character followed by U+FE0F is drawn from the run's face when the face has it, ignoring the selector
  * (`selectsFaceText`, #588): in its PDF export of a synthetic deck (28pt Arial, Calibri, Segoe UI and Times New Roman
  * in black and in red text, and 60pt Arial), a keycap "1️⃣ #️⃣ *️⃣ 0️⃣" is an outlined box in the text colour, red in red
@@ -388,6 +399,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     fallbackFaces: FALLBACK_FACES,
     eastAsianFallback: EAST_ASIAN_FALLBACK,
     emojiFace: EMOJI_FACE,
+    miscSymbolFace: MISC_SYMBOL_FACE,
     selectsFaceText: true,
     genericFallback: undefined,
     nonBreakingHyphen: "hyphen-minus",

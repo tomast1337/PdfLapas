@@ -195,6 +195,12 @@ export type RenderingTargetProfile = {
     /** The face an emoji (Extended_Pictographic) the run's face lacks is drawn in, ahead of `fallbackFaces`; undefined: none. */
     readonly emojiFace: string | undefined;
     /**
+     * The face a character of the Miscellaneous Symbols block (U+2600-U+26FF: ☺ ♥ ♀ ♪) the run's face lacks is drawn
+     * in, ahead of `fallbackFaces`, where it has it, unless it is an emoji `emojiFace` takes; undefined: the chain's
+     * first that has it.
+     */
+    readonly miscSymbolFace: string | undefined;
+    /**
      * Whether a character the run's face maps is drawn from that face even when U+FE0F asks for emoji presentation
      * ("☺️" in Arial, the "1" of a keycap "1️⃣"): that U+FE0F is written as U+FE0E in the run text, so each renderer
      * draws the text glyph in the run's colour, not a colour emoji. A face whose characters are not known keeps

@@ -19,6 +19,10 @@ const PICTOGRAPHIC = /[\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
 const EMOJI_PRESENTATION = /^[\p{Emoji_Presentation}\p{Regional_Indicator}]/u;
 // A variation selector or keycap mark stays with its emoji, as a renderer draws them.
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// A character of the Miscellaneous Symbols block (☺ ♥ ♀ ♪), which PowerPoint draws in `miscSymbolFace` when the face lacks it.
+const MISC_SYMBOL = /^[\u2600-\u26FF]/u;
+// An enclosing mark (U+20E3 COMBINING ENCLOSING KEYCAP, U+20DD), which PowerPoint draws apart from its base without U+FE0F.
+const ENCLOSING_MARK = /^\p{Me}/u;
 
 /** Whether `character` is one PowerPoint draws from its East Asian faces when the run's face lacks it. */
 export function isEastAsian(character: string): boolean {
@@ -68,16 +72,17 @@ export function fallbackChain(fontFace: string, language: string, target: Render
  * next: the caller clears it between runs whose options differ, as PowerPoint starts over at a change of colour or
  * weight but carries the face into a run of identical options ("这"|"是" both Microsoft JhengHei). An emoji the run's
  * face lacks takes `emojiFace` when it has it and its default presentation is emoji (😀 ⭐ ✅, a flag); one whose
- * default is text (☺ ♥ ♠) follows the chain, and one the face has stays in the face: in the same export they are laid
- * out at the face's advances (☺ 1.021em in Arial and Times New Roman, 0.6em in Courier New) or, in Calibri, which lacks
- * ☺ ♥ ♠, at Segoe UI Symbol's (1, 0.685 and 0.685em), never at Segoe UI Emoji's 1.373em, and drawn black.
+ * default is text (☺ ♥ ♠) follows the chain, save that one of the Miscellaneous Symbols block takes `miscSymbolFace`
+ * when it has it, and one the face has stays in the face: in the same export they are laid out at the face's advances
+ * (☺ 1.021em in Arial and Times New Roman, 0.6em in Courier New) or, in Calibri, which lacks ☺ ♥ ♠, at Segoe UI
+ * Symbol's (1, 0.685 and 0.685em), not Arial's, though Arial is the chain's first with them, never at Segoe UI Emoji's
+ * 1.373em, and drawn black; ↕ and ⏏ follow the chain (target/powerpoint.ts). An enclosing mark the face lacks after a
+ * character it has, without U+FE0F ("2⃣", "a⃝"), is cut from that character and takes the chain: PowerPoint draws 2 in
+ * the face and U+20E3 in Segoe UI Symbol, at no advance, where a renderer given the whole cluster draws a face's
+ * composed keycap.
  * One stretch with the plain chain when every character takes the chain's first, or a face's characters are unknown.
  * shortcut: the held face goes on across a line break, where PowerPoint starts over (a wrapped "这是这是这是" starts
  * its second line's 是 in MS Gothic); the lines are the renderer's, so cut there when the profile states its breaks.
- * shortcut: "2⃣" (U+20E3 without U+FE0F) stays whole in the run's face, where PowerPoint draws U+20E3 in Segoe UI
- * Symbol; cut a combining mark the face lacks when a deck shows one.
- * shortcut: ☺ ♥ ♠ in Calibri take Arial, the chain's first with them, where PowerPoint takes Segoe UI Symbol; put it
- * first for text-default emoji when a deck needs the 0.02 to 0.24em.
  * A keycap with U+FE0F ("1️⃣") stays whole in the run's face; on a target with `selectsFaceText` its U+FE0F
  * becomes U+FE0E after this (normalize/text.ts), so a renderer draws the outline, not a colour emoji (#588).
  * With `genericFallback` (LibreOffice), no face's characters are looked up: `text` is cut around each emoji, whose
@@ -85,7 +90,7 @@ export function fallbackChain(fontFace: string, language: string, target: Render
  */
 export function fallbackSegments(text: string, fontFace: string, bold: boolean, italic: boolean, language: string, target: RenderingTarget, fontMetrics: FontMetricsLookup, hold: FallbackHold = { face: undefined }): FallbackSegment[] {
     const chain = fallbackChain(fontFace, language, target);
-    const { emojiFace, genericFallback } = RENDERING_TARGETS[target];
+    const { emojiFace, miscSymbolFace, genericFallback } = RENDERING_TARGETS[target];
     const lookup = fontMetrics.glyphAdvances;
     const heldBefore = hold.face;
 
@@ -143,17 +148,32 @@ export function fallbackSegments(text: string, fontFace: string, bold: boolean, 
     const segments: { text: string; first: string | undefined }[] = [];
     let held = heldBefore;
 
+    // Each grapheme, with an enclosing mark the face lacks after a character it has, without U+FE0F, cut off (`cut`).
+    const graphemes: { segment: string; cut: boolean }[] = [];
+
     for (const { segment } of GRAPHEMES.segment(text)) {
+        const codePoints = [...segment];
+        const markAt = segment.includes("\uFE0F") || !own.advances.has(segment.codePointAt(0) ?? 0) ? -1 : codePoints.findIndex(character => ENCLOSING_MARK.test(character) && !own.advances.has(character.codePointAt(0) ?? 0));
+
+        if (markAt > 0) {
+            graphemes.push({ segment: codePoints.slice(0, markAt).join(""), cut: false }, { segment: codePoints.slice(markAt).join(""), cut: true });
+        } else {
+            graphemes.push({ segment, cut: false });
+        }
+    }
+
+    for (const { segment, cut } of graphemes) {
         const codePoint = segment.codePointAt(0) ?? 0;
         const missing = !own.advances.has(codePoint);
         const natural = missing ? chain.find(face => has(face, codePoint)) : undefined;
         const emoji = missing && emojiFace !== undefined && EMOJI_PRESENTATION.test(segment) && has(emojiFace, codePoint);
+        const symbol = missing && !emoji && miscSymbolFace !== undefined && MISC_SYMBOL.test(segment) && has(miscSymbolFace, codePoint);
         const sticky = missing && !emoji && isEastAsian(segment);
-        const first = emoji ? emojiFace : sticky ? ((held && has(held, codePoint) ? held : eastAsian.find(face => has(face, codePoint))) ?? natural) : natural;
+        const first = emoji ? emojiFace : symbol ? miscSymbolFace : sticky ? ((held && has(held, codePoint) ? held : eastAsian.find(face => has(face, codePoint))) ?? natural) : natural;
 
         held = sticky ? first : undefined;
-        // The chain's own first needs no stretch of its own.
-        const key = first === natural ? undefined : first;
+        // The chain's own first needs no stretch of its own, save for a cut mark, which a renderer would draw with its base.
+        const key = first === natural && !cut ? undefined : first;
         const last = segments.at(-1);
 
         if (last && last.first === key) {

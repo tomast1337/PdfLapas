@@ -509,9 +509,11 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
         Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined });
         const { wordCharacterSpacing: _words, spaceCharacterSpacing: _spaces, ...glyph } = run;
         const sizePt = pixelsToPoints(run.fontSize);
-        const advance = advanceGridPt === undefined ? keycap.advance : (Math.round((keycap.advance * sizePt) / advanceGridPt) * advanceGridPt) / sizePt;
+        const { riseByBase, ...geometry } = keycap;
+        const advance = advanceGridPt === undefined ? geometry.advance : (Math.round((geometry.advance * sizePt) / advanceGridPt) * advanceGridPt) / sizePt;
+        const rise = riseByBase[stretch.charAt(0)] ?? geometry.base.rise;
 
-        runs.push({ ...glyph, characterSpacing: 0, keycap: { ...keycap, advance }, ...first });
+        runs.push({ ...glyph, characterSpacing: 0, keycap: { ...geometry, advance, base: { ...geometry.base, rise } }, ...first });
     }
 
     return runs;

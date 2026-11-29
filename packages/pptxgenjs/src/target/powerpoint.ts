@@ -52,12 +52,15 @@ const EMOJI_UNITS_PER_EM = 2048;
 /**
  * The keycap it draws (`keycap`): Segoe UI Emoji's outline glyph, a ring component and the base in Segoe UI Semibold.
  * The ring's outer square spans 256 to 2556 units across a 2812-unit advance and -431 to 1869 up, 144 thick; the base
- * is Segoe UI Semibold scaled 0.702 (its # and * fit within 0.5 unit at 0.7016 to 0.7026), centred, its baseline 230 up.
+ * is Segoe UI Semibold scaled 0.702 (its # and * fit within 0.5 unit at 0.7016 to 0.7026), centred, its baseline 230 up,
+ * except "*", whose baseline is 14 up: the emoji font centres the asterisk Semibold sets high. Read from all twelve
+ * keycaps (0-9, #, *) of a 28pt synthetic deck, every other base within 1 unit of that rule.
  */
 const KEYCAP = Object.freeze({
     advance: 2812 / EMOJI_UNITS_PER_EM,
     ring: Object.freeze({ left: 256 / EMOJI_UNITS_PER_EM, descent: 431 / EMOJI_UNITS_PER_EM, size: 2300 / EMOJI_UNITS_PER_EM, stroke: 144 / EMOJI_UNITS_PER_EM }),
     base: Object.freeze({ fontFace: "Segoe UI", fontWeight: 600, size: 0.702, rise: 230 / EMOJI_UNITS_PER_EM }),
+    riseByBase: Object.freeze({ "*": 14 / EMOJI_UNITS_PER_EM }),
 });
 /** The marks measured hanging past a line's end, by language (`hangingMarks`). */
 const HANGING_MARKS = Object.freeze({ zh: "）》」”，、。：？！；』】〕),.;:!?]}", ja: "，。" });
@@ -380,7 +383,7 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * is drawn as its two regional-indicator letters ("FR"), as both renderers draw it.
  * The selector is written as U+FE0E, which Chromium and pdf-core honour by drawing the text glyph.
  * shortcut: faces other than those measured take the Times New Roman faces; measure another face when a deck needs it.
- * Every keycap with U+FE0F (`1️⃣ #️⃣ *️⃣ 0️⃣`) is one glyph of Segoe UI Emoji's in the text colour, whatever the run's
+ * Every keycap with U+FE0F (`0️⃣`-`9️⃣`, `#️⃣`, `*️⃣`) is one glyph of Segoe UI Emoji's in the text colour, whatever the run's
  * face (`keycap`, #606): in its PDF export of a synthetic deck (keycaps between "x"s in Arial, Calibri, Times New
  * Roman and Segoe UI at 12 and 24pt, black and C00000), each is a composite of a square ring and the base, filled in
  * the text colour, laid out 1.375em wide at 24pt (33pt: 1.373em on the 0.125pt grid); its outlines, read from the

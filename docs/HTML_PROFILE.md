@@ -269,8 +269,12 @@ There is no media, notes or master element: the model has no such kinds.
 `center`, `flex-end`). Vertical text sets `writing-mode` on `.text-content`: `sideways-rl` for `vertical`
 (every glyph turned a quarter clockwise, the first line at the right), `sideways-lr` for `vertical270` (a quarter
 counter-clockwise, read bottom to top, the first line at the left), each with `align-content` (`start`, `center`,
-`end`) anchoring the lines across the box from the first line's side, and `vertical-lr` with `text-orientation:
-upright` for `stacked` (one character per line in LibreOffice and pdf-core). Stacked text in columns, PowerPoint's
+`end`) anchoring the lines across the box from the first line's side. `eastAsianVertical` (`eaVert`) is `vertical-rl`
+and `mongolianVertical` (`mongolianVert`) `vertical-lr`, the first line at the right and at the left, both with
+`align-content` from that side: Latin glyphs lie a quarter clockwise and East Asian ones stand upright
+(`text-orientation: mixed`, or `sideways` when the box holds no East Asian text, which keeps the alphabetic baseline;
+pdf-core draws East Asian glyphs turned and reports it). `vertical-lr` with `text-orientation:
+upright` is for `stacked` (one character per line in LibreOffice and pdf-core). Stacked text in columns, PowerPoint's
 `wordArtVert`, is `stackedColumns` (`vertical-lr`, the first column at the left) or `stackedColumnsRightToLeft`
 (`vertical-rl`, for `wordArtVertRtl`), both `text-orientation: upright` with `align-content` anchoring the columns
 across the box: a paragraph's `text-align` places each column's characters along it (`left` at the top), words wrap

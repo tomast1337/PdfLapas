@@ -85,7 +85,8 @@ root=$PWD
 # +126 B: a table past MAX_TABLE_GRID_CELLS reported and not drawn, as the PDFKit renderer does (#671: the grid check in draw_object), 1,067,179 -> 1,067,305 B measured; budget = that size.
 # +6,073 B: keycaps drawn as PowerPoint draws them (#606: the <svg class="keycap"> reader, its inline box and its ring and base drawing), 1,067,305 -> 1,073,378 B measured; budget = that size.
 # +596 B: PowerPoint's stacked text in columns (#654: text::layout::Columns and the column offsets in draw_layout), 1,073,378 -> 1,073,974 B measured; budget = that size.
-GZIP_BUDGET=1073974
+# +366 B: eaVert and mongolianVert text drawn vertically, its East Asian characters reported (#654: TextDirection::EastAsianVertical and MongolianVertical), 1,073,974 -> 1,074,340 B measured; budget = that size.
+GZIP_BUDGET=1074340
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

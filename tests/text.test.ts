@@ -1002,6 +1002,29 @@ describe("text DOM rendering", () => {
         expect([content?.style.writingMode, content?.style.textOrientation, content?.style.alignContent]).toEqual(["vertical-rl", "upright", "center"]);
     });
 
+    // #654: PowerPoint turns `eaVert` and `mongolianVert` Latin glyphs a quarter clockwise and keeps East Asian ones upright,
+    // the first line at the right and at the left (measured against its PDF export of synthetic decks, 18pt Arial).
+    test("lays eaVert and mongolianVert text out vertically, East Asian glyphs upright", () => {
+        expect(normalizeText("Text", { vert: "eaVert" }).direction).toBe("eastAsianVertical");
+        expect(normalizeText("Text", { vert: "mongolianVert" }, "powerpoint").direction).toBe("mongolianVertical");
+
+        const presentation = new PuppeteerGenPowerPoint();
+        const slide = presentation.addSlide();
+
+        slide.addText("Latin", { x: 1, y: 1, w: 1, h: 3, vert: "eaVert", valign: "middle" });
+        slide.addText("Latin 中文", { x: 3, y: 1, w: 1, h: 3, vert: "eaVert" });
+        slide.addText("Latin", { x: 5, y: 1, w: 1, h: 3, vert: "mongolianVert", valign: "bottom" });
+        const page = renderedPage(presentation);
+        const styles = [...page.querySelectorAll<HTMLElement>(".text-content")].map(content => [content.style.writingMode, content.style.textOrientation, content.style.alignContent]);
+
+        expect([...page.querySelectorAll<HTMLElement>(".slide-text")].map(box => box.dataset.textDirection)).toEqual(["eastAsianVertical", "eastAsianVertical", "mongolianVertical"]);
+        expect(styles).toEqual([
+            ["vertical-rl", "sideways", "center"],
+            ["vertical-rl", "", "center"],
+            ["vertical-lr", "sideways", "end"],
+        ]);
+    });
+
     // PptxGenJS 4.0.1 writes cy="0" without `h`; a box shorter than its insets centres the text area on its midline.
     test("defaults a text box to zero height and collapses its insets onto the midline", () => {
         const presentation = new PuppeteerGen();

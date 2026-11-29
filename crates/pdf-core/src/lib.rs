@@ -1290,6 +1290,28 @@ mod tests {
     }
 
     #[test]
+    fn mongolian_vertical_text_stacks_its_lines_from_the_far_side() {
+        // Two paragraphs, three lines of 36px slots, baselines 30px past each slot's over side.
+        let mut text = text_box(&[(&["ab", "c"], 36.0, 30.0), (&["d"], 36.0, 30.0)]);
+        text.direction = TextDirection::Vertical;
+        let Some(vertical) = laid_out(&text) else {
+            return eprintln!("Liberation Sans not installed: mongolian text not checked");
+        };
+        text.direction = TextDirection::MongolianVertical;
+        let Some(mongolian) = laid_out(&text) else { return };
+        let placed = |layout: &BoxLayout| -> Vec<f32> {
+            let mut out = Vec::new();
+            for para in &layout.paras {
+                out.extend(layout.baselines[para.baselines.clone()].iter().map(|b| para.y + b));
+            }
+            out
+        };
+        assert_eq!(placed(&vertical), [30.0, 66.0, 102.0]);
+        // The first line takes the far slot (72 to 108), each baseline still 30px past its slot's over side.
+        assert_eq!(placed(&mongolian), [102.0, 66.0, 30.0]);
+    }
+
+    #[test]
     fn stacked_columns_wrap_words_and_start_a_column_at_a_soft_break() {
         let mut text = text_box(&[(&["ab cd", "e"], 36.0, 18.0)]);
         text.direction = TextDirection::StackedColumns;

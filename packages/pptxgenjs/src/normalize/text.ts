@@ -1149,6 +1149,10 @@ export function normalizeText(
         direction = "vertical";
     } else if (vert === "vert270") {
         direction = "vertical270";
+    } else if (vert === "eaVert") {
+        direction = "eastAsianVertical";
+    } else if (vert === "mongolianVert") {
+        direction = "mongolianVertical";
     } else if (stackColumns) {
         direction = vert === "wordArtVertRtl" ? "stackedColumnsRightToLeft" : "stackedColumns";
     } else if (vert?.includes("wordArtVert")) {

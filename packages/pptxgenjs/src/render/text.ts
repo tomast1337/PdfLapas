@@ -1,6 +1,7 @@
 import type { NormalizedDecorationPiece, NormalizedShadow, NormalizedTextBox, NormalizedTextParagraph, NormalizedTextRun } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { isSpaces, isWord, runPieces } from "#src/normalize/advanceGrid";
+import { isEastAsian } from "#src/normalize/fallback";
 import { type InlineStyle, styleAttribute } from "./css";
 import { type Attribute, element, escapeText, type Html, voidElement } from "./markup";
 import { shadowInsetAttribute } from "./style";
@@ -103,6 +104,20 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
         // and the anchor across them from the first column's side (#654).
         contentCss.set("writing-mode", text.direction === "stackedColumns" ? "vertical-lr" : "vertical-rl");
         contentCss.set("text-orientation", "upright");
+        contentCss.set("height", "100%");
+        contentCss.set("align-content", text.verticalAlign === "top" ? "start" : text.verticalAlign === "bottom" ? "end" : "center");
+    } else if (text.direction === "eastAsianVertical" || text.direction === "mongolianVertical") {
+        // Latin glyphs a quarter clockwise and East Asian ones upright, as PowerPoint draws `eaVert` and `mongolianVert`;
+        // the first line at the right (`eaVert`) or at the left (`mongolianVert`), the anchor from its side (#654). Without
+        // East Asian text the glyphs all lie sideways on the alphabetic baseline, as in a `vert` box.
+        // shortcut: with East Asian text (`text-orientation: mixed`) Chromium sets the Latin glyphs on the central
+        // baseline, about 0.37em left of PowerPoint's at 18pt Arial; move it per run's font when a deck mixes them.
+        contentCss.set("writing-mode", text.direction === "eastAsianVertical" ? "vertical-rl" : "vertical-lr");
+
+        if (!text.paragraphs.some(paragraph => paragraph.runs.some(run => isEastAsian(run.text)))) {
+            contentCss.set("text-orientation", "sideways");
+        }
+
         contentCss.set("height", "100%");
         contentCss.set("align-content", text.verticalAlign === "top" ? "start" : text.verticalAlign === "bottom" ? "end" : "center");
     } else if (text.direction !== "horizontal") {

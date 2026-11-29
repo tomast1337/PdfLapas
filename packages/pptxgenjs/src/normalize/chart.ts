@@ -1393,7 +1393,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
                 steps.push({ upTo: months * fitted.daysPerMonth, slots: majorUnitSlots(start, slotCount, "days", months, "months") });
             }
 
-            automaticLabels = { plotBand: { ...fitted.plotBand }, labelHeightEm: fitted.labelHeightEm, turned90Length: fitted.turned90Length, levelLines: fitted.levelLines, steps };
+            automaticLabels = { plotBand: { ...fitted.plotBand }, labelHeightEm: fitted.labelHeightEm, turnedLength: { ...fitted.turnedLength }, levelLines: fitted.levelLines, steps };
         }
 
         dateSlots = {
@@ -1468,7 +1468,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         // Text categories the target turns and thins to fit the plot (#643); not measured on bar3D, horizontal bar or
         // data table charts, nor with catAxisLabelFrequency or catAxisLabelRotate set.
         ...(fittedCategories.kind === "fitted" && !dateSlots && TEXT_LABEL_FIT_TYPES.has(normalizedType) && barDirection !== "bar" && !options.showDataTable && options.catAxisLabelFrequency === undefined && !options.catAxisLabelRotate
-            ? { automaticLabels: { plotBand: { ...fittedCategories.plotBand }, turn45Em: fittedCategories.turn45Em, turn90Em: fittedCategories.turn90Em, turned90Length: fittedCategories.turned90Length } }
+            ? { automaticLabels: { plotBand: { ...fittedCategories.plotBand }, turn45Em: fittedCategories.turn45Em, turn90Em: fittedCategories.turn90Em, turnedLength: { ...fittedCategories.turnedLength } } }
             : {}),
         ...(labelFormatCode !== undefined ? { labelFormatCode } : {}),
         ...(dateSlots ? { dateSlots } : {}),

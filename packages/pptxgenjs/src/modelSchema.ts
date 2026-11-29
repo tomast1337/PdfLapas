@@ -28,6 +28,8 @@ const finite = z.number();
 const nonNegative = z.number().nonnegative();
 const pxValue = z.number().transform(px);
 const integerFrom = (minimum: number) => z.number().int().min(minimum);
+// NormalizedChartTurnedLabelLength.
+const turnedLabelLength = z.strictObject({ height: z.number().positive(), em: nonNegative, lineEm: nonNegative });
 // `as`: CSS_COLOR matched one of the forms CssColor lists.
 const cssColor = z
     .string()
@@ -436,7 +438,7 @@ const chart = z.strictObject({
         labelPosition: z.enum(["none", "low", "high", "nextTo"]),
         labelRotate: finite,
         labelSkip: integerFrom(1).optional(),
-        automaticLabels: z.strictObject({ plotBand: z.strictObject({ pt: finite, em: finite }), turn45Em: z.number().positive(), turn90Em: z.number().positive(), turned90Length: z.number().positive() }).optional(),
+        automaticLabels: z.strictObject({ plotBand: z.strictObject({ pt: finite, em: finite }), turn45Em: z.number().positive(), turn90Em: z.number().positive(), turnedLength: turnedLabelLength }).optional(),
         labelFormatCode: z.string().optional(),
         dateSlots: z
             .strictObject({
@@ -448,7 +450,7 @@ const chart = z.strictObject({
                     .strictObject({
                         plotBand: z.strictObject({ pt: finite, em: finite }),
                         labelHeightEm: z.number().positive(),
-                        turned90Length: z.number().positive(),
+                        turnedLength: turnedLabelLength,
                         levelLines: integerFrom(1),
                         steps: z.array(z.strictObject({ upTo: finite, slots: z.array(z.number().int().nonnegative()), crowded: z.strictObject({ spacingPt: nonNegative, labelPt: nonNegative }).optional() })).min(1),
                     })

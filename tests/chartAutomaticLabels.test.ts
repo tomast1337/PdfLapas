@@ -137,6 +137,72 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
         expect(normalizeChart("line", dailyData(30), { ...dailyOptions("d-mmm", 10, 3.1), catAxisMajorTimeUnit: "days" }, "powerpoint").categoryAxis.dateSlots?.automaticLabels).toBeUndefined();
     });
 
+    test("labels every k-th month or year slot, k the least whole step the slots' label height fits (#702)", () => {
+        // Measured against PowerPoint's PDF export of synthetic line charts (10pt Arial, 2.1in tall) of monthly mmm-yy
+        // points from January 2000 and yearly yyyy points from 1990: each row's base unit and count, then each width's
+        // angle and labels drawn. 24, 36 and 60 months on 2in are left out: PowerPoint labels every 4th, 6th and 9th
+        // month where the least step that fits is 3, 5 and 8.
+        const measuredSlots: ["months" | "years", number, string][] = [
+            ["months", 12, "2in 90 6, 3.1in 90 12, 5in 45 12, 8in 0 12"],
+            ["months", 24, "3.1in 90 12, 5in 90 24, 8in 45 24"],
+            ["months", 36, "3.1in 90 12, 5in 90 18, 8in 90 36"],
+            ["months", 60, "3.1in 90 12, 5in 90 20, 8in 90 30"],
+            ["years", 10, "2in 45 5, 3.1in 90 10, 5in 0 10, 8in 0 10"],
+            ["years", 20, "2in 90 7, 3.1in 90 10, 5in 90 20, 8in 0 20"],
+            ["years", 35, "2in 90 7, 3.1in 90 12, 5in 90 18, 8in 90 35"],
+        ];
+        const DAY_MS = 86_400_000;
+        const EXCEL_EPOCH = Date.UTC(1899, 11, 30);
+
+        for (const [unit, count, expectations] of measuredSlots) {
+            const labels: string[] = [];
+            const values: number[] = [];
+
+            for (let index = 0; index < count; index++) {
+                const time = unit === "months" ? Date.UTC(2000, index, 1) : Date.UTC(1990 + index, 0, 1);
+
+                labels.push(String((time - EXCEL_EPOCH) / DAY_MS));
+                values.push((index % 7) + 3);
+            }
+
+            for (const expectation of expectations.split(", ")) {
+                const [width = ""] = expectation.split(" ");
+                const presentation = new PuppeteerGenPowerPoint();
+                const drawn = new Set<string>();
+                const angles = new Set<number>();
+
+                presentation.addSlide().addChart("line", [{ name: "Lorem", labels, values }], {
+                    ...dailyOptions(unit === "months" ? "mmm-yy" : "yyyy", 10, Number.parseFloat(width)),
+                    catAxisBaseTimeUnit: unit,
+                });
+
+                for (const text of renderedPage(presentation).querySelectorAll(".slide-chart svg text")) {
+                    const content = (text.textContent ?? "").trim();
+
+                    if (!/^([A-Z][a-z]{2}-\d\d|(19|20)\d\d)$/.test(content)) {
+                        continue;
+                    }
+
+                    const matrix = MATRIX.exec(text.getAttribute("transform") ?? "");
+
+                    drawn.add(content);
+                    angles.add(matrix ? Math.abs(Math.round((Math.atan2(Number(matrix[2]), Number(matrix[1])) * 180) / Math.PI)) : 0);
+                }
+
+                expect(`${unit} ${count} ${width} ${[...angles].join("/")} ${drawn.size}`).toBe(`${unit} ${count} ${expectation}`);
+            }
+        }
+    });
+
+    test("keeps catAxisMajorTimeUnit months' monthly labels (#702)", () => {
+        // Measured against PowerPoint's PDF export of synthetic decks: 90 and 365 days at a major unit of months.
+        const months = { catAxisMajorTimeUnit: "months" } as const;
+
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 90, 3.1, months)).toBe("1M 0");
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 3.1, months)).toBe("1M 90");
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 6.5, months)).toBe("1M 0");
+    });
+
     test("keeps catAxisLabelRotate's angle and LibreOffice's labels", () => {
         // 90 days on 4in take weekly labels at 45°; catAxisLabelRotate turns them its own way.
         expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 90, 4)).toBe("7d 45");

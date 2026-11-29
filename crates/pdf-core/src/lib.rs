@@ -1387,6 +1387,59 @@ mod tests {
     }
 
     #[test]
+    fn a_keycap_is_its_advance_wide_between_tabs_that_still_reach_their_stops() {
+        use crate::model::{Keycap, TabAlign, TabStop};
+        // Tabs before and after the keycap's box, which parley keeps in text order among theirs.
+        let mut text = text_box(&[(&["a\t", "1", "\tEnd"], 36.0, 30.0)]);
+        let paragraph = &mut text.paragraphs[0];
+        for run in &mut paragraph.runs {
+            run.soft_break_before = false;
+        }
+        paragraph.runs[1].text = "1\u{FE0F}\u{20E3}".into();
+        paragraph.runs[1].keycap = Some(Keycap {
+            advance: 1.375,
+            left: 0.125,
+            descent: 0.2,
+            size: 1.1,
+            stroke: 0.07,
+            base_face: "Liberation Sans".into(),
+            base_weight: 600.0,
+            base_size: 0.702,
+            base_rise: 0.1,
+        });
+        paragraph.tab_stops = vec![
+            TabStop {
+                position: 150.0,
+                alignment: TabAlign::Left,
+            },
+            TabStop {
+                position: 400.0,
+                alignment: TabAlign::Right,
+            },
+        ];
+        let Some(layout) = laid_out(&text) else {
+            return eprintln!("Liberation Sans not installed: keycap layout not checked");
+        };
+        let para = &layout.paras[0];
+        let line = para.layout.lines().next().expect("one line");
+        let keycap = line
+            .items()
+            .find_map(|item| match item {
+                parley::PositionedLayoutItem::InlineBox(b) if b.id >= crate::text::layout::KEYCAP_BOX_ID => Some(b),
+                _ => None,
+            })
+            .expect("the keycap's box");
+        let close = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} != {b}");
+        close(keycap.x, 150.0);
+        close(keycap.width, 1.375 * 30.0);
+        let end = para.text.find("End").expect("End in text");
+        let last = parley::Cluster::from_byte_index(&para.layout, end + 2).expect("cluster in text");
+        close(last.visual_offset().expect("on a line") + last.advance(), 400.0);
+        // The keycap is not text the layout shapes.
+        assert!(!para.text.contains('1'));
+    }
+
+    #[test]
     fn a_16px_line_is_1_2em_tall_whatever_parleys_root_style() {
         // parley's root style has no family or size; its default strut once made this line 19.95px.
         let mut text = text_box(&[(&["Arial"], 19.2, 16.0)]);

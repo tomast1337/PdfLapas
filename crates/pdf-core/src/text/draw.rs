@@ -10,16 +10,16 @@ use krilla::paint::Stroke;
 use krilla::surface::Surface;
 use krilla::text::{Font, GlyphId, KrillaGlyph};
 use kurbo::{BezPath, Rect};
-use parley::{GlyphRun, Layout, Line, PositionedLayoutItem};
+use parley::{FontStyle, FontWeight, GlyphRun, Layout, Line, PositionedLayoutItem};
 
 use crate::Renderer;
 use crate::color::{Rgba, fill_of, unit};
 use crate::effect::Effect;
 use crate::effect::EffectSource;
 use crate::link::page_quad;
-use crate::model::{DecorationPiece, DecorationShape, TextBox, TextDirection, VerticalAlign, ZigzagLine};
+use crate::model::{Decoration, DecorationPiece, DecorationShape, Synthesis, TextBox, TextDirection, VerticalAlign, ZigzagLine};
 use crate::path::{rect_path, stroke_width, to_path};
-use crate::text::layout::{BoxLayout, Brush, BulletMarker, EMPTY_PARAGRAPH_TEXT, RunPaint, RunRef, TextStroke};
+use crate::text::layout::{BoxLayout, Brush, BulletMarker, EMPTY_PARAGRAPH_TEXT, KEYCAP_BOX_ID, KeycapPaint, RunPaint, RunRef, TextStroke};
 use crate::text::outline::glyph_outlines;
 
 /// Most distinct glows drawn under one text box.
@@ -414,12 +414,25 @@ impl Renderer {
         for (line, baseline) in layout.lines().zip(baselines) {
             let oy = oy + baseline - line.metrics().baseline;
             for item in line.items() {
-                let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
-                #[allow(clippy::expect_used)] // internal invariant, stated in the message
-                let paint = paints
-                    .get(glyph_run.style().brush.0 as usize)
-                    .expect("layout_text sets every brush to the index of the paint it pushes alongside");
-                self.draw_glyph_run(surface, &glyph_run, paint, text, (ox, oy));
+                match item {
+                    PositionedLayoutItem::GlyphRun(glyph_run) => {
+                        #[allow(clippy::expect_used)] // internal invariant, stated in the message
+                        let paint = paints
+                            .get(glyph_run.style().brush.0 as usize)
+                            .expect("layout_text sets every brush to the index of the paint it pushes alongside");
+                        self.draw_glyph_run(surface, &glyph_run, paint, text, (ox, oy));
+                    }
+                    PositionedLayoutItem::InlineBox(b) => {
+                        // A tab's box draws nothing; a keycap's names its run's paint.
+                        let paint = b.id.checked_sub(KEYCAP_BOX_ID).and_then(|i| paints.get(usize::try_from(i).ok()?));
+                        if let Some(paint) = paint
+                            && let Some(keycap) = &paint.keycap
+                        {
+                            // A box of no height sits with its bottom on the baseline.
+                            self.draw_keycap(surface, paint, keycap, (ox + b.x, oy + b.y + b.height - paint.baseline_offset));
+                        }
+                    }
+                }
             }
             // Decorations go along each run's whole part of the line, so a dash pattern or a wave does not restart where
             // parley splits the run.
@@ -431,6 +444,61 @@ impl Renderer {
             }
         }
         self.decoration_segments = segments;
+    }
+
+    /// A keycap starting at `x` on `baseline`: its ring stroked and its base character centred in it, in the run's colour,
+    /// as the `<svg class="keycap">` draws them (docs/HTML_PROFILE.md).
+    fn draw_keycap(&mut self, surface: &mut Surface, paint: &RunPaint, keycap: &KeycapPaint, (x, baseline): (f32, f32)) {
+        let KeycapPaint {
+            keycap: k,
+            font_size: em,
+            base,
+        } = keycap;
+        if paint.highlight.is_some() || paint.link.is_some() {
+            // shortcut: a keycap draws no highlight and has no link area; add them when a deck highlights or links one.
+            self.warn("a keycap's highlight and link are not drawn");
+        }
+        let (stroke, size) = (k.stroke * em, k.size * em);
+        let ring = rect_path(
+            x + k.left * em + stroke / 2.0,
+            baseline + k.descent * em - size + stroke / 2.0,
+            size - stroke,
+            size - stroke,
+            0.0,
+        );
+        if let (Some(line), Some(pdf)) = (stroke_of(paint.color, stroke), to_path(&ring))
+            && self.placed(surface, &ring, Some(&line))
+        {
+            self.effects.capture_stroke(surface.ctm(), &ring, &line);
+            surface.set_fill(None);
+            surface.set_stroke(Some(line));
+            surface.draw_path(&pdf);
+            surface.set_stroke(None);
+        }
+        let mut buffer = [0; 4];
+        let text: &str = base.encode_utf8(&mut buffer);
+        let layout = self.layout_line(text, &k.base_face, k.base_size * em, FontWeight::new(k.base_weight), FontStyle::Normal);
+        let base_paint = RunPaint {
+            color: paint.color,
+            highlight: None,
+            outline: None,
+            decoration: Decoration::default(),
+            baseline_offset: 0.0,
+            synthesis: Synthesis::default(),
+            link: None,
+            glow: None,
+            keycap: None,
+        };
+        // SVG's text-anchor middle: the base's advance centred on the ring.
+        let left = x + (k.left + k.size / 2.0) * em - layout.width() / 2.0;
+        self.draw_layout(
+            surface,
+            &layout,
+            text,
+            std::slice::from_ref(&base_paint),
+            (left, baseline - k.base_rise * em),
+            &[0.0],
+        );
     }
 
     /// One segment's underline or strike: its pieces around its band (the line's `band` for a line-band underline), the
@@ -780,6 +848,7 @@ mod tests {
             synthesis: Synthesis::default(),
             link: None,
             glow: None,
+            keycap: None,
         };
         let black = Rgba(0, 0, 0, 1.0);
         // 0 and 1 alike, 2 another colour, 3 like 2 but solid, 4 like 3 without the line band.

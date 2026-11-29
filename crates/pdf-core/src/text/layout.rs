@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use parley::setting::{FontFeature, Tag};
 use parley::{
-    Alignment, AlignmentOptions, BaseDirection, BreakReason, CHROMIUM_LINE_BREAK_OVERRIDE, FontStyle, FontWeight, Layout, OverflowWrap, StyleProperty,
-    TextWrapMode, WhiteSpaceCollapse, YieldData,
+    Alignment, AlignmentOptions, BaseDirection, BreakReason, CHROMIUM_LINE_BREAK_OVERRIDE, FontStyle, FontWeight, InlineBox, InlineBoxKind, Layout,
+    OverflowWrap, StyleProperty, TextWrapMode, VerticalAlign, WhiteSpaceCollapse, YieldData,
 };
 
 use krilla::paint::Stroke;
@@ -13,7 +13,7 @@ use krilla::paint::Stroke;
 use crate::Renderer;
 use crate::color::Rgba;
 use crate::effect::Effect;
-use crate::model::{Decoration, LineBox, ParagraphAlign, Synthesis, TextBox, TextDirection, TextFit};
+use crate::model::{Decoration, Keycap, LineBox, ParagraphAlign, Synthesis, TextBox, TextDirection, TextFit};
 use crate::text::tabs::{MAX_TAB_REBREAK_BYTES, TAB_PLACEHOLDER, TabRuler, place_tabs, tab_box};
 
 /// What an empty paragraph holds so it still lays out one line; its glyph is never drawn, so PDF text extraction does
@@ -23,6 +23,9 @@ pub(crate) const EMPTY_PARAGRAPH_TEXT: &str = "\u{200B}";
 /// Blink's `LayoutUnit`, the grid its line breaker measures on: 1/64 CSS px (`kFractionalBits` = 6 in
 /// third_party/blink/renderer/platform/geometry/layout_unit.h).
 const LAYOUT_UNIT: f32 = 1.0 / 64.0;
+
+/// A keycap's inline box id is this plus the index of its run's paint; a tab's is the tab's index, far below it.
+pub(crate) const KEYCAP_BOX_ID: u64 = 1 << 32;
 
 /// `font-kerning: none`: the OpenType `kern` feature off.
 const NO_KERNING: [FontFeature; 1] = [FontFeature::new(Tag::new(b"kern"), 0)];
@@ -41,6 +44,16 @@ pub(crate) struct RunPaint {
     pub(crate) link: Option<RunRef>,
     /// The glow drawn under the run's glyphs.
     pub(crate) glow: Option<Effect>,
+    /// The keycap a keycap run draws at its inline box (`KEYCAP_BOX_ID`).
+    pub(crate) keycap: Option<KeycapPaint>,
+}
+
+/// A keycap run's keycap, its font size in px (scaled) and its base character.
+#[derive(Clone)]
+pub(crate) struct KeycapPaint {
+    pub(crate) keycap: Keycap,
+    pub(crate) font_size: f32,
+    pub(crate) base: char,
 }
 
 /// A run of a `TextBox`: its paragraph's index and its index in that paragraph.
@@ -159,6 +172,13 @@ impl Renderer {
                 if run.soft_break_before && i > 0 {
                     s.push('\n');
                 }
+                // A keycap is an inline box of its advance, at an object replacement character as a tab is.
+                if run.keycap.is_some() {
+                    stack_break(&mut s, stacked);
+                    s.push(TAB_PLACEHOLDER);
+                    spans.push(start..s.len());
+                    continue;
+                }
                 for (i, part) in run.text.split('\t').enumerate() {
                     if i > 0 {
                         stack_break(&mut s, stacked);
@@ -254,7 +274,24 @@ impl Renderer {
                         synthesis: run.synthesis,
                         link: run.link.is_some().then_some(RunRef { paragraph: p, run: r }),
                         glow: run.glow.as_ref().and_then(Effect::glow),
+                        keycap: run.keycap.as_ref().map(|keycap| KeycapPaint {
+                            keycap: keycap.clone(),
+                            font_size: run.font_size * scale,
+                            base: run.text.chars().next().unwrap_or_default(),
+                        }),
                     });
+                    if let Some(keycap) = &run.keycap {
+                        builder.push_inline_box(InlineBox {
+                            id: KEYCAP_BOX_ID + u64::from(index),
+                            kind: InlineBoxKind::InFlow,
+                            index: range.end - TAB_PLACEHOLDER.len_utf8(),
+                            width: keycap.advance * run.font_size * scale,
+                            // The line box is the paragraph's (stack_lines); the keycap adds no height, as in Chromium.
+                            height: 0.0,
+                            baseline: None,
+                            vertical_align: VerticalAlign::default(),
+                        });
+                    }
                     let r = range.clone();
                     builder.push(StyleProperty::FontFamily(family.as_str().into()), r.clone());
                     builder.push(StyleProperty::FontSize(run.font_size * scale), r.clone());
@@ -382,6 +419,7 @@ impl Renderer {
                         synthesis: run.synthesis,
                         link: None,
                         glow: None,
+                        keycap: None,
                     });
                     mb.push_default(StyleProperty::FontFamily(family.as_str().into()));
                     mb.push_default(StyleProperty::FontSize(run.font_size * scale));

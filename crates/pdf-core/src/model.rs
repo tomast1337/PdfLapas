@@ -395,6 +395,25 @@ pub(crate) struct Run {
     // The run's `shadow` is not read: PptxGenJS writes no run shadow, only the object's (`style.shadow`).
     pub(crate) link: Option<Link>,
     pub(crate) soft_break_before: bool,
+    /// `NormalizedTextRun.keycap`: the run is one keycap, drawn as a ring around its base character (`text`'s
+    /// first character) instead of as text.
+    pub(crate) keycap: Option<Keycap>,
+}
+
+/// `NormalizedKeycap`, lengths in em of the run's `font_size`: a square ring of outer side `size` and `stroke`
+/// thick, `left` after the keycap's start and `descent` below the baseline, around the base character drawn in
+/// `base_face` at `base_weight` and `base_size`, centred on the ring with its baseline `base_rise` above the run's.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Keycap {
+    pub(crate) advance: f32,
+    pub(crate) left: f32,
+    pub(crate) descent: f32,
+    pub(crate) size: f32,
+    pub(crate) stroke: f32,
+    pub(crate) base_face: String,
+    pub(crate) base_weight: f32,
+    pub(crate) base_size: f32,
+    pub(crate) base_rise: f32,
 }
 
 /// Chromium's synthetic styles, read from its PDF output of a regular-only Liberation Sans at 9 to 72pt: bold
@@ -633,6 +652,7 @@ pub(crate) mod build {
             glow: None,
             link: None,
             soft_break_before: false,
+            keycap: None,
         }
     }
 

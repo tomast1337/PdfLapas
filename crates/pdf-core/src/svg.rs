@@ -262,6 +262,7 @@ impl Renderer {
             synthesis: Synthesis::default(),
             link: None,
             glow: None,
+            keycap: None,
         };
         if let Some(t) = text.transform {
             surface.push_transform(&transform_of(t));

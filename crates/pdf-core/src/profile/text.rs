@@ -7,8 +7,8 @@ use super::object::link;
 use super::style::{Style, font_families, integer, keyword, number, px, shadow, size_px, split_top_level};
 use crate::color::parse_color;
 use crate::model::{
-    Bullet, Decoration, DecorationPiece, DecorationShape, EmBand, LineBox, MAX_TEXT_FIT_STEPS, Outline, Paragraph, ParagraphAlign, Run, Shadow, ShadowKind,
-    Shrink, Synthesis, TabAlign, TabStop, TextBox, TextDirection, TextFit, VerticalAlign, WordSpacing, ZigzagLine,
+    Bullet, Decoration, DecorationPiece, DecorationShape, EmBand, Keycap, LineBox, MAX_TEXT_FIT_STEPS, Outline, Paragraph, ParagraphAlign, Run, Shadow,
+    ShadowKind, Shrink, Synthesis, TabAlign, TabStop, TextBox, TextDirection, TextFit, VerticalAlign, WordSpacing, ZigzagLine,
 };
 
 /// Attributes of the element that holds a text box.
@@ -109,6 +109,10 @@ const UNDERLINE_FROM_FONT: [(&str, &str); 3] = [
 ];
 /// CSS of a word span inside a run (`wordCharacterSpacing`).
 const WORD_CSS: &[&str] = &["letter-spacing"];
+const KEYCAP_SVG_ATTRS: &[&str] = &["viewBox"];
+const KEYCAP_SVG_CSS: &[&str] = &["width", "height", "margin"];
+const KEYCAP_RECT_ATTRS: &[&str] = &["x", "y", "width", "height", "fill", "stroke", "stroke-width"];
+const KEYCAP_TEXT_ATTRS: &[&str] = &["x", "y", "font-family", "font-weight", "font-size", "text-anchor", "fill"];
 /// What an empty run holds so it still owns a line box (`data-empty` marks it).
 const EMPTY_RUN_TEXT: &str = "\u{200B}";
 /// The no-break space after a bullet marker.
@@ -440,7 +444,7 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
         Some("hyphen") => Some(HYPHEN_NO_BREAK),
         Some(other) => return Err(format!("attribute 'data-non-breaking-hyphen': '{other}' is not hyphen-minus or hyphen")),
     };
-    let (content, word_spacing) = run_text(dom, element, hyphen)?;
+    let (content, word_spacing, keycap) = run_text(dom, element, hyphen)?;
     let mut families = font_families(style.require("font-family")?)
         .map_err(|e| format!("CSS property 'font-family': {e}"))?
         .into_iter();
@@ -541,12 +545,21 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
         glow: glow(element, &style)?,
         link: link(element)?,
         soft_break_before: element.has_attr("data-soft-break-before"),
+        keycap,
     })
 }
 
 /// A run's text and the byte range of each word wrapped in a `<span>` of its own `letter-spacing`
-/// (`wordCharacterSpacing`), with that spacing. A word span holds text only and has no other attribute or CSS.
-fn run_text(dom: &Dom<'_>, run: &Element<'_>, hyphen: Option<&str>) -> Result<(String, Vec<WordSpacing>), String> {
+/// (`wordCharacterSpacing`), with that spacing. A word span holds text only and has no other attribute or CSS. A run
+/// whose only child is a keycap `<svg>` is that keycap: its text is the base character, U+FE0F and U+20E3.
+fn run_text(dom: &Dom<'_>, run: &Element<'_>, hyphen: Option<&str>) -> Result<(String, Vec<WordSpacing>, Option<Keycap>), String> {
+    if let [Node::Element(id)] = run.children[..] {
+        let svg = dom.element(id)?;
+        if svg.name == "svg" {
+            let (keycap, base) = keycap(dom, svg).map_err(|e| format!("keycap: {e}"))?;
+            return Ok((format!("{base}\u{FE0F}\u{20E3}"), Vec::new(), Some(keycap)));
+        }
+    }
     let mut text = String::new();
     let mut words = Vec::new();
     let push = |text: &mut String, piece: &str| match hyphen {
@@ -573,7 +586,119 @@ fn run_text(dom: &Dom<'_>, run: &Element<'_>, hyphen: Option<&str>) -> Result<(S
             }
         }
     }
-    Ok((text, words))
+    Ok((text, words, None))
+}
+
+/// A keycap's `<svg class="keycap">` (HTML profile, Text): its geometry and base character. Every length the
+/// element states twice (the viewBox and the CSS size, the ring's corner and size) must agree.
+fn keycap(dom: &Dom<'_>, svg: &Element<'_>) -> Result<(Keycap, char), String> {
+    let em = |what: &str, value: &str| -> Result<f32, String> {
+        let length = value.strip_suffix("em").ok_or_else(|| format!("{what}: '{value}' is not a length in em"))?;
+        number(length).map_err(|e| format!("{what}: {e}"))
+    };
+    let numbers = |element: &Element<'_>, name: &str| -> Result<f32, String> { number_attr(element, name).map_err(|e| format!("<{}> {e}", element.name)) };
+    let attr_is = |element: &Element<'_>, name: &str, value: &str| -> Result<(), String> {
+        match element.attr(name)?.as_deref() {
+            Some(given) if given == value => Ok(()),
+            given => Err(format!("<{}> attribute '{name}' must be '{value}', found {given:?}", element.name)),
+        }
+    };
+    let agree = |what: &str, stated: f32, derived: f32| -> Result<(), String> {
+        // The HTML writes each length from the same f64 sums, so they agree to f32 rounding.
+        if (stated - derived).abs() <= 1e-5 * stated.abs().max(1.0) {
+            Ok(())
+        } else {
+            Err(format!("{what} is {stated}, the other lengths make it {derived}"))
+        }
+    };
+
+    if !svg.has_class("keycap") || svg.attr("class")?.as_deref() != Some("keycap") {
+        return Err("expected <svg class=\"keycap\"> as the run's only child".into());
+    }
+    let style = Style::of(svg)?;
+    allow(svg, &style, &[KEYCAP_SVG_ATTRS], &[KEYCAP_SVG_CSS])?;
+    let view_box = svg.attr("viewBox")?.ok_or("attribute 'viewBox' is missing")?;
+    let [x, y, advance, size] = match view_box.split_ascii_whitespace().map(number).collect::<Result<Vec<_>, _>>()?[..] {
+        [x, y, w, h] if w >= 0.0 && h > 0.0 => [x, y, w, h],
+        _ => return Err(format!("attribute 'viewBox': '{view_box}' is not '0 <-top> <advance> <size>'")),
+    };
+    let top = -y;
+    let descent = size - top;
+    agree("the viewBox's x", x, 0.0)?;
+    agree("CSS property 'width'", em("CSS property 'width'", style.require("width")?)?, advance)?;
+    agree("CSS property 'height'", em("CSS property 'height'", style.require("height")?)?, size)?;
+    let margin = style.require("margin")?;
+    match margin.split_ascii_whitespace().collect::<Vec<_>>()[..] {
+        [above, "0", below] => {
+            agree("the top margin", em("CSS property 'margin'", above)?, -top)?;
+            agree("the bottom margin", em("CSS property 'margin'", below)?, -descent)?;
+        }
+        _ => return Err(format!("CSS property 'margin': '{margin}' is not '<-top>em 0 <-descent>em'")),
+    }
+
+    let [rect, text] = dom.elements_of(&svg.children)?[..] else {
+        return Err("an <svg class=\"keycap\"> holds a <rect> and a <text>".into());
+    };
+    if rect.name != "rect" || text.name != "text" {
+        return Err(format!(
+            "an <svg class=\"keycap\"> holds a <rect> and a <text>, found <{}> and <{}>",
+            rect.name, text.name
+        ));
+    }
+    for (element, attrs) in [(rect, KEYCAP_RECT_ATTRS), (text, KEYCAP_TEXT_ATTRS)] {
+        let style = Style::of(element)?;
+        allow(element, &style, &[attrs], &[])?;
+        if element.has_attr("class") {
+            return Err(format!("<{}> attribute 'class' is not in the profile", element.name));
+        }
+    }
+    attr_is(rect, "fill", "none")?;
+    attr_is(rect, "stroke", "currentColor")?;
+    let stroke = numbers(rect, "stroke-width")?;
+    if !(stroke > 0.0 && stroke < size) {
+        return Err(format!("<rect> attribute 'stroke-width': {stroke} is not between 0 and the ring's size {size}"));
+    }
+    let left = numbers(rect, "x")? - stroke / 2.0;
+    agree("<rect> attribute 'y'", numbers(rect, "y")?, stroke / 2.0 - top)?;
+    agree("<rect> attribute 'width'", numbers(rect, "width")?, size - stroke)?;
+    agree("<rect> attribute 'height'", numbers(rect, "height")?, size - stroke)?;
+
+    attr_is(text, "text-anchor", "middle")?;
+    attr_is(text, "fill", "currentColor")?;
+    agree("<text> attribute 'x'", numbers(text, "x")?, left + size / 2.0)?;
+    let family = text.attr("font-family")?.ok_or("<text> attribute 'font-family' is missing")?;
+    let base_face = match font_families(&family).map_err(|e| format!("<text> attribute 'font-family': {e}"))?.as_slice() {
+        [face] => face.clone(),
+        _ => return Err(format!("<text> attribute 'font-family': '{family}' must name one family")),
+    };
+    let base_weight = numbers(text, "font-weight")?;
+    if !(1.0..=1000.0).contains(&base_weight) {
+        return Err(format!("<text> attribute 'font-weight': {base_weight} is not between 1 and 1000"));
+    }
+    let base_size = numbers(text, "font-size")?;
+    if base_size <= 0.0 {
+        return Err(format!("<text> attribute 'font-size': {base_size} is not positive"));
+    }
+    let content = dom.text_of(text)?;
+    let mut chars = content.chars();
+    let base = match (chars.next(), chars.next()) {
+        (Some(base @ ('0'..='9' | '#' | '*')), None) => base,
+        _ => return Err(format!("<text> must hold one of 0-9, # or *, found '{content}'")),
+    };
+
+    let keycap = Keycap {
+        advance,
+        left,
+        descent,
+        size,
+        stroke,
+        base_face,
+        base_weight,
+        base_size,
+        base_rise: -numbers(text, "y")?,
+    };
+
+    Ok((keycap, base))
 }
 
 /// `data-synthetic-bold` and `data-synthetic-italic`, each the browser's when omitted.
@@ -1037,6 +1162,57 @@ mod tests {
         ] {
             let error = text_object(&html).err().unwrap_or_default();
             assert!(error.starts_with("slide 1: object 'T': ") && error.contains(wants), "{wants}: {error}");
+        }
+    }
+
+    /// The keycap `toHtml()` writes for `1️⃣` on the PowerPoint target at 24pt Arial.
+    const KEYCAP: &str = r#"<svg class="keycap" viewBox="0 -0.91259765625 1.375 1.123046875" style="width: 1.375em; height: 1.123046875em; margin: -0.91259765625em 0 -0.21044921875em;"><rect x="0.16015625" y="-0.87744140625" width="1.052734375" height="1.052734375" fill="none" stroke="currentColor" stroke-width="0.0703125"></rect><text x="0.6865234375" y="-0.1123046875" font-family="&quot;Segoe UI&quot;" font-weight="600" font-size="0.702" text-anchor="middle" fill="currentColor">1</text></svg>"#;
+
+    fn keycap_run(svg: &str) -> Result<crate::model::Run, String> {
+        let html = format!(
+            r#"<div class="text-paragraph" data-line-baseline="16" style="{PARAGRAPH_STYLE}"><span class="text-run" style="{RUN_STYLE}">{svg}</span></div>"#
+        );
+        let mut text = text_object(&html)?.text.ok_or("no text")?;
+        text.paragraphs.pop().and_then(|mut p| p.runs.pop()).ok_or_else(|| "no run".into())
+    }
+
+    #[test]
+    fn reads_a_keycap_and_rejects_one_whose_lengths_disagree() {
+        let run = keycap_run(KEYCAP).unwrap();
+        assert_eq!(run.text, "1\u{FE0F}\u{20E3}");
+        assert_eq!(
+            run.keycap,
+            Some(crate::model::Keycap {
+                advance: 1.375,
+                left: 256.0 / 2048.0,
+                descent: 431.0 / 2048.0,
+                size: 2300.0 / 2048.0,
+                stroke: 144.0 / 2048.0,
+                base_face: "Segoe UI".into(),
+                base_weight: 600.0,
+                base_size: 0.702,
+                base_rise: 230.0 / 2048.0,
+            })
+        );
+        for (svg, wants) in [
+            (KEYCAP.replace(r#"class="keycap""#, r#"class="ring""#), "expected <svg class=\"keycap\">"),
+            (KEYCAP.replace("width: 1.375em", "width: 1.5em"), "CSS property 'width' is 1.5"),
+            (KEYCAP.replace("margin: -0.91259765625em 0", "margin: -0.9em 0"), "the top margin"),
+            (KEYCAP.replace(r#"y="-0.87744140625""#, r#"y="-0.8""#), "<rect> attribute 'y'"),
+            (KEYCAP.replace(r#"x="0.6865234375""#, r#"x="0.7""#), "<text> attribute 'x'"),
+            (KEYCAP.replace(r#"fill="none""#, r#"fill="red""#), "attribute 'fill' must be 'none'"),
+            (KEYCAP.replace(r#"font-weight="600""#, r#"font-weight="bold""#), "font-weight"),
+            (KEYCAP.replace(">1</text>", ">12</text>"), "one of 0-9, # or *"),
+            (KEYCAP.replace(">1</text>", ">a</text>"), "one of 0-9, # or *"),
+            (KEYCAP.replace("<rect ", r#"<rect onclick="x" "#), "attribute 'onclick'"),
+            (
+                KEYCAP.replace(r#"viewBox="0 -0.91259765625 1.375 1.123046875""#, r#"viewBox="0 -1 1.375""#),
+                "attribute 'viewBox'",
+            ),
+            (format!("x{KEYCAP}"), "unexpected <svg>"),
+        ] {
+            let error = keycap_run(&svg).err().unwrap_or_default();
+            assert!(error.contains(wants), "{wants}: {error}");
         }
     }
 

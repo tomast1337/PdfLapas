@@ -83,7 +83,8 @@ root=$PWD
 # +603 B: underlines and strikes past MAX_RENDER_DECORATION_PIECES per render reported, as the PDFKit renderer does (#671: piece_count and the per-render budget), 1,066,449 -> 1,067,052 B measured; budget = that size.
 # +127 B: a shrink rule past MAX_TEXT_FIT_STEPS refused with the PDFKit renderer's message (#671: the bound in profile/text.rs), 1,067,052 -> 1,067,179 B measured; budget = that size.
 # +126 B: a table past MAX_TABLE_GRID_CELLS reported and not drawn, as the PDFKit renderer does (#671: the grid check in draw_object), 1,067,179 -> 1,067,305 B measured; budget = that size.
-GZIP_BUDGET=1067305
+# +6,073 B: keycaps drawn as PowerPoint draws them (#606: the <svg class="keycap"> reader, its inline box and its ring and base drawing), 1,067,305 -> 1,073,378 B measured; budget = that size.
+GZIP_BUDGET=1073378
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

@@ -150,7 +150,11 @@ pub(crate) fn place_tabs(layout: &mut Layout<Brush>, text: &str, tabs: &[usize],
                     .map_or(segment, |(x, _)| x - start - current),
             };
             let width = (stop.position - pos - lead).max(0.0);
-            layout.edit_inline_box(tab, |b| b.width = width);
+            // parley keeps its boxes in text order, with keycaps' among the tabs'.
+            let at = layout.inline_boxes().position(|b| b.id == tab as u64);
+            if let Some(at) = at {
+                layout.edit_inline_box(at, |b| b.width = width);
+            }
             shift += width - current;
             unsettled = true;
             let overflows = ruler.max_w.is_some_and(|w| end_x + shift > w - OVERFLOW_SLACK);

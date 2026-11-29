@@ -1343,10 +1343,10 @@ describe("chart normalization and rendering", () => {
                 [5, 7, 10, 4],
             ]),
         ).toEqual(["0", "5", "10", "15", "20"]);
-        expect(ticks("powerpoint", { ...arial, h: 3 }, [[950, 970, 1000, 985]])).toEqual(["920", "930", "940", "950", "960", "970", "980", "990", "1000"]);
-        expect(ticks("powerpoint", { ...arial, h: 4.5 }, [[3, -2, 4, 7]])).toEqual(["-2", "-1", "0", "1", "2", "3", "4", "5", "6", "7"]);
-        // shortcut: this projection is longer than PowerPoint's on short charts (#541), so the fixture's chart, which
-        // PowerPoint's export steps 0..10 by 5 on an 83px axis, steps 0..8 by 2 here; fix with the projection.
+        expect(ticks("powerpoint", { ...arial, h: 3, barGrouping: "clustered" }, [[950, 970, 1000, 985]])).toEqual(["920", "930", "940", "950", "960", "970", "980", "990", "1000"]);
+        expect(ticks("powerpoint", { ...arial, h: 4.5, barGrouping: "clustered" }, [[3, -2, 4, 7]])).toEqual(["-2", "-1", "0", "1", "2", "3", "4", "5", "6", "7"]);
+        // shortcut: PowerPoint's export steps the fixture's chart 0..10 by 5 on a 115pt axis (12pt labels), where five
+        // labels fit; no length rule found gives it (target/powerpoint.ts), so it steps 0..8 by 2 here.
         expect(ticks("powerpoint")).toEqual(["0", "2", "4", "6", "8"]);
         // valAxisMajorUnit sets the step whatever the target.
         expect(ticks("powerpoint", { valAxisMajorUnit: 1 })).toEqual(["0", "1", "2", "3", "4", "5", "6", "7"]);
@@ -1438,6 +1438,53 @@ describe("chart normalization and rendering", () => {
         expect(depthLabels(categoricalData, { barGrouping: "clustered" }, "powerpoint")).toEqual([]);
         expect(depthLabels([categoricalData[0]!], { barGrouping: "clustered" }, "powerpoint")).toEqual([]);
         expect(depthLabels(categoricalData, { barGrouping: "clustered" })).toEqual(["First", "Second"]);
+    });
+
+    test("shapes a bar3D box like its plot area where the target does (bar3DBox)", () => {
+        // The value axis's drawn length in points, from its 0 label to its 10 label.
+        const axisLength = (grouping: "clustered" | "standard", w: number, series: number[][]): number => {
+            const presentation = new PuppeteerGen(undefined, { target: "powerpoint" });
+            const data = series.map((values, index) => ({ name: `S${index + 1}`, labels: ["Q1", "Q2", "Q3", "Q4"], values }));
+
+            presentation.addSlide().addChart("bar3D", data, {
+                x: 0.5,
+                y: 0.5,
+                w,
+                h: 3,
+                barGrouping: grouping,
+                showLegend: false,
+                valAxisLabelFontFace: "Arial",
+                catAxisLabelFontFace: "Arial",
+                valAxisMinVal: 0,
+                valAxisMaxVal: 10,
+                valAxisMajorUnit: 1,
+            });
+            const svg = renderedPage(presentation).querySelector(".slide-chart svg");
+            const y = (label: string): number =>
+                Number(
+                    Array.from(svg?.querySelectorAll("text[text-anchor='end']") ?? [])
+                        .find(text => text.textContent === label)
+                        ?.getAttribute("y"),
+                );
+
+            return ((y("0") - y("10")) * 72) / 96;
+        };
+
+        // PowerPoint's PDF export of synthetic 3in tall charts draws the axis 108.3pt long on a 4.2in single-series
+        // clustered chart, 94.2pt on a 6in two-series clustered one and 70.8pt on the 6in standard one; within 5pt here.
+        expect(axisLength("clustered", 4.2, [[3, 5, 4, 7]])).toBeCloseTo(108.3, -1);
+        expect(
+            axisLength("clustered", 6, [
+                [3, 5, 4, 7],
+                [2, 4, 6, 3],
+            ]),
+        ).toBeCloseTo(94.2, -1);
+        expect(
+            axisLength("standard", 6, [
+                [3, 5, 4, 7],
+                [2, 4, 6, 3],
+            ]),
+        ).toBeCloseTo(70.8, -1);
     });
 
     test("stands a clustered bar3D chart's series side by side in one depth row where the target does (bar3DClusteredSideBySide)", () => {

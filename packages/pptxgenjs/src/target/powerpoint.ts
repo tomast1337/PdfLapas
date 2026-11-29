@@ -441,14 +441,16 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // (#552).
     chartLegendListsPoints: true,
     topRightLegend: { kind: "above" as const, firstKeyCenterEm: 1.55, pitchEm: 1.725, bandBelowEm: 0.98 },
-    // PowerPoint's PDF export of 18 synthetic bar3D charts (#589, 10pt Arial, 3 to 4.5in tall) steps them by the padded
-    // scale below with no padding: 3, 5, 4, 7 and 2, 4, 6, 3 0..7 by 1 on 4.5in, 3, 9, 16, 12 0..20 by 5 on 3in, 950..1000
-    // 920..1000 by 10, 3, -2, 4, 7 -2..7 by 1. A step needs 1.25 label heights along this projection's axis: the value
-    // that matches 17 of the 18 charts (D01, 3, 5, 4, 7 0..8 by 2 on a 3in chart, takes 0..7 by 1), where 1.3 to 2.25
-    // miss 4 to 9.
-    // shortcut: this projection is longer than PowerPoint's on short charts and shorter on tall ones (#541), so the room
-    // is fitted to ours, not to PowerPoint's lengths (1.18 there); refit with the projection.
-    bar3DLabelHeightsPerStep: 1.25,
+    // PowerPoint's PDF export of 73 synthetic bar3D charts with an automatic scale (#589, #620, #643: one to three
+    // series, clustered and standard, 3 to 6in wide, 2 to 6in tall) steps them by the padded scale below with no
+    // padding, as many steps as leave room for every label: (steps + 1) x 1.06 label heights within the axis it draws
+    // (bar3DBox). That matches 71 of the 73 (was 59), and 68 of 69 on PowerPoint's own axis lengths, where counting
+    // steps instead of labels matches 66 at best. The misses: three series of 3, 5, 4, 7 on a 6 x 3in standard chart
+    // run 0..10 by 5 where five labels fit, and on 6 x 2.4in 0..10 by 10 where three do.
+    // shortcut: the chartBar3DAxis fixture's single-series standard chart (3.2 x 3in, 12pt labels, legend below) runs
+    // 0..10 by 5 on a 115pt axis, where five labels need 71pt; no length rule found gives it, so it steps 0..8 by 2 here.
+    bar3DLabelHeightsPerStep: 1.06,
+    bar3DStepRounding: -1,
     // PowerPoint's PDF export of 200 synthetic chart axes (#589, #616, #619: column, bar, line, area, scatter, bubble and
     // secondary value axes, 8 to 18pt Arial, 1.3 to 8in) and the 78 measured earlier (#527, #565, #602) takes one step
     // when it has room for it: 1.22 label heights a step along a vertical axis, counted between the rounded bounds (1.15
@@ -497,6 +499,14 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // stands the two series side by side in each category, touching, on a floor one row deep, and names no series at the
     // depth axis, one series or two; a standard chart gives each series a row and names it.
     bar3DClusteredSideBySide: true,
+    // Its export of the same decks draws the box as the plot area's shape: as tall over its category axis as the plot area over its width, 0.771 of
+    // that on a standard chart, the plot area the frame less 23.2pt and 1.72 value-label sizes on the left, 28.5pt on
+    // the right and 15pt and 0.84 category-label sizes in all above and below the text bands, the depth one row per
+    // series (one on a clustered chart), scaled to fit. On those insets our value axis is within 4.5pt of PowerPoint's
+    // on all 124 axes whose scale matches (1.3pt RMS), where a box that fills the plot area was 38pt RMS off.
+    // shortcut: a stacked chart's shape and a data table's band are not measured: a stacked box takes the clustered
+    // shape and the table LibreOffice's band; measure them when a deck draws one.
+    bar3DBox: { kind: "plotShape" as const, standardHeightRatio: 0.771, left: 23.2, leftEm: 1.72, right: 28.5, vertical: 15, verticalEm: 0.84 },
     // Its PDF export of a bubble chart with showValue (y 3, 6, 4, 8, sizes 4, 9, 6, 12) prints 3, 6, 4 and 8, and with
     // showSerName "Lorem, 3": the y value, as ECMA-376 21.2.2.189 `showVal` says (`showBubbleSize` is written 0, #565).
     bubbleValueLabelShowsSize: false,

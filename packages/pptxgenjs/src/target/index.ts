@@ -261,6 +261,11 @@ export type RenderingTargetProfile = {
      */
     readonly bar3DLabelHeightsPerStep: number;
     /**
+     * Added to the steps a bar3D axis's label heights fit: 0 fits the steps, -1 the labels, one more than the steps
+     * (`NormalizedChartValueAxis.automaticScale.labelHeightsRounding`).
+     */
+    readonly bar3DStepRounding: number;
+    /**
      * How a 2D chart's automatic value axis fits its steps to the drawn axis (#585): at most `floor(length / (perStep ×
      * label) + rounding)` steps, between 2 and `maxIncrements`, where `label` is the labels' height or the widest
      * label's width, on a vertical axis and on a horizontal one (a horizontal bar chart's,
@@ -305,6 +310,11 @@ export type RenderingTargetProfile = {
      * labels, or gives each series its own depth row (`NormalizedChart.bar3DClusteredSideBySide`).
      */
     readonly bar3DClusteredSideBySide: boolean;
+    /**
+     * How a bar3D box takes its height: free, so that the projected box fills its plot area, or shaped like a plot area
+     * inside fixed insets, which then holds it at its scale (`NormalizedChart.bar3DBox`).
+     */
+    readonly bar3DBox: { readonly kind: "fillsPlot" } | ({ readonly kind: "plotShape" } & Readonly<NonNullable<NormalizedChart["bar3DBox"]>>);
     /**
      * Whether a bubble chart's value label (`showValue`, `<c:showVal>`) prints the bubble's size, or its y value
      * (`NormalizedChartDataLabels.valueIsBubbleSize`).

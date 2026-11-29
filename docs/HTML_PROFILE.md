@@ -1140,6 +1140,7 @@ The chart's options drive ECharts or the 3D bar renderer; the HTML keeps only th
 | `NormalizedChartValueAxis.automaticScale.fixedMinimum`           | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartValueAxis.automaticScale.fixedMaximum`           | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartValueAxis.automaticScale.labelHeightsPerStep`    | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChartValueAxis.automaticScale.labelHeightsRounding`   | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartValueAxis.automaticScale.stepRoom`               | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartValueAxis.automaticScale.stepRoom.label`         | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartValueAxis.automaticScale.stepRoom.perStep`       | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
@@ -1175,6 +1176,13 @@ The chart's options drive ECharts or the 3D bar renderer; the HTML keeps only th
 | `NormalizedChart.legendListsPoints`                              | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.namesSingleDepthSlot`                           | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.bar3DClusteredSideBySide`                       | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChart.bar3DBox`                                       | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChart.bar3DBox.standardHeightRatio`                   | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChart.bar3DBox.left`                                  | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChart.bar3DBox.leftEm`                                | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChart.bar3DBox.right`                                 | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChart.bar3DBox.vertical`                              | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChart.bar3DBox.verticalEm`                            | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.categoriesOnTicks`                              | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.legendListsAreasFirst`                          | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.linesAcrossHorizontalBars`                      | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |

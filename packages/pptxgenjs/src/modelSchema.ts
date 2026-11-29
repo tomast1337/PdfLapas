@@ -225,7 +225,7 @@ const textBox = z.strictObject({
     verticalAlign: z.enum(["top", "middle", "bottom"]),
     wrap: z.boolean(),
     fit: z.enum(["none", "shrink", "resize"]),
-    direction: z.enum(["horizontal", "vertical", "vertical270", "stacked"]),
+    direction: z.enum(["horizontal", "vertical", "vertical270", "stacked", "stackedColumns", "stackedColumnsRightToLeft"]),
     rtl: z.boolean(),
 });
 

@@ -77,6 +77,12 @@ export type RenderingTargetProfile = {
      */
     readonly turnsDefaultInsets: boolean;
     /**
+     * How `wordArtVert` text stacks its upright characters: one per line (`characterPerLine`), or in columns
+     * (`columns`, the `stackedColumns` directions), each character `cellEm` of its font size down the column with its
+     * glyph at the cell's foot, and each column `cellEm` of the paragraph's largest size times the line spacing across.
+     */
+    readonly stackedText: { readonly kind: "characterPerLine" } | { readonly kind: "columns"; readonly cellEm: number };
+    /**
      * With explicit line spacing (`lineSpacing`, or a `lineSpacingMultiple` other than 1), each line's baseline below its
      * top as a fraction of the line height; undefined keeps `text.lineDescentEm` above its bottom.
      */

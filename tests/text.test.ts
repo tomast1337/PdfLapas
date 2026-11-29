@@ -965,6 +965,43 @@ describe("text DOM rendering", () => {
         ]);
     });
 
+    // #654: PowerPoint stacks `wordArtVert` text in columns, each character in a 1.305em cell with its glyph at the cell's
+    // foot (measured against its PDF export of synthetic decks: 23.50pt steps at 18pt Arial, columns 23.5pt apart).
+    test("stacks wordArtVert text in columns on the PowerPoint target, one character per line on LibreOffice", () => {
+        const options = { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", valign: "middle" } as const;
+        const powerPoint = normalizeText("Stacked", options, "powerpoint");
+        const run = powerPoint.paragraphs[0]?.runs[0];
+        // The cell less Arial's winAscent + winDescent (2288 of 2048 units), in px.
+        const room = (1.305 - 2288 / 2048) * 24;
+
+        expect(powerPoint.direction).toBe("stackedColumns");
+        expect(powerPoint.paragraphs[0]?.lineBox.height).toBeCloseTo(1.305 * 24, 6);
+        expect(run?.characterSpacing).toBeCloseTo(room, 6);
+        expect(powerPoint.margin[0]).toBeCloseTo(4.8 + room, 6);
+        expect(powerPoint.margin[2]).toBeCloseTo(4.8 - room, 6);
+        expect(normalizeText("Stacked", { ...options, lineSpacingMultiple: 1.5, charSpacing: 4 }, "powerpoint").paragraphs[0]).toMatchObject({
+            lineBox: { height: expect.closeTo(1.305 * 24 * 1.5, 6) },
+            runs: [{ characterSpacing: expect.closeTo((4 * 96) / 72 + room, 6) }],
+        });
+        expect(normalizeText("Stacked", { ...options, lineSpacing: 30 }, "powerpoint").paragraphs[0]?.lineBox.height).toBe(40);
+        expect(normalizeText("Stacked", { ...options, vert: "wordArtVertRtl" }, "powerpoint").direction).toBe("stackedColumnsRightToLeft");
+
+        const libreOffice = normalizeText("Stacked", options, "libreoffice");
+
+        expect(libreOffice.direction).toBe("stacked");
+        expect(libreOffice.paragraphs[0]?.runs[0]?.characterSpacing).toBe(0);
+        expect(libreOffice.margin.map(side => Number(side.toFixed(3)))).toEqual([4.8, 9.6, 4.8, 9.6]);
+
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText("Stacked", { ...options, x: 1, y: 1, w: 1, h: 3, vert: "wordArtVertRtl" });
+        const box = renderedPage(presentation).querySelector<HTMLElement>(".slide-text");
+        const content = box?.querySelector<HTMLElement>(".text-content");
+
+        expect(box?.dataset.textDirection).toBe("stackedColumnsRightToLeft");
+        expect([content?.style.writingMode, content?.style.textOrientation, content?.style.alignContent]).toEqual(["vertical-rl", "upright", "center"]);
+    });
+
     // PptxGenJS 4.0.1 writes cy="0" without `h`; a box shorter than its insets centres the text area on its midline.
     test("defaults a text box to zero height and collapses its insets onto the midline", () => {
         const presentation = new PuppeteerGen();
@@ -1015,7 +1052,7 @@ describe("text DOM rendering", () => {
         const cell = margins(new PuppeteerGenPowerPoint())[6];
 
         expect(margins(new PuppeteerGen())).toEqual([turned, turned, written, inset, physical, physical, cell ?? []]);
-        expect(margins(new PuppeteerGenPowerPoint()).slice(0, 5)).toEqual([physical, physical, written, inset, physical]);
+        expect(margins(new PuppeteerGenPowerPoint()).slice(0, 4)).toEqual([physical, physical, written, inset]);
     });
 
     // PptxGenJS writes no clip on a text body; PowerPoint and LibreOffice draw text past the box from its anchor.

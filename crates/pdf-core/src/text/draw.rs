@@ -320,6 +320,8 @@ impl Renderer {
             TextDirection::Vertical => (Transform::from_row(0.0, 1.0, -1.0, 0.0, ix + iw, iy), iw),
             TextDirection::Vertical270 => (Transform::from_row(0.0, -1.0, 1.0, 0.0, ix, iy + ih), iw),
             TextDirection::Horizontal | TextDirection::Stacked => (Transform::from_translate(ix, iy), ih),
+            // Columns stack across the box: the anchor moves them from the first column's side.
+            TextDirection::StackedColumns | TextDirection::StackedColumnsRightToLeft => (Transform::from_translate(ix, iy), iw),
         };
         // `.text-content` `transform: scaleX(-1)`: the frame mirrored about the text area's middle, x to 2cx - x.
         let frame = if text.mirrored {
@@ -333,15 +335,29 @@ impl Renderer {
             VerticalAlign::Middle => (block - layout.height) / 2.0,
             VerticalAlign::Bottom => block - layout.height,
         };
+        // Columns: the anchor moves them across (right to left, top is the right side), the lines stay at the top.
+        let (u0, v0) = match text.direction {
+            TextDirection::StackedColumns => (v0, 0.0),
+            TextDirection::StackedColumnsRightToLeft => (block - layout.height - v0, 0.0),
+            _ => (0.0, v0),
+        };
         let mut lines = |r: &mut Self, surface: &mut Surface| {
             surface.push_transform(&frame);
             for para in &layout.paras {
                 if let Some(BulletMarker { text, layout: marker, x }) = &para.marker {
                     let first = layout.baselines.get(para.baselines.start..para.baselines.start + 1).unwrap_or_default();
-                    r.draw_layout(surface, marker, text, &layout.paints, (*x, v0 + para.y), first);
+                    r.draw_layout(surface, marker, text, &layout.paints, (*x, v0 + para.y), (first, &[]));
                 }
                 let baselines = layout.baselines.get(para.baselines.clone()).unwrap_or_default();
-                r.draw_layout(surface, &para.layout, &para.text, &layout.paints, (para.x, v0 + para.y), baselines);
+                let across = layout.line_x.get(para.baselines.clone()).unwrap_or_default();
+                r.draw_layout(
+                    surface,
+                    &para.layout,
+                    &para.text,
+                    &layout.paints,
+                    (u0 + para.x, v0 + para.y),
+                    (baselines, across),
+                );
             }
             surface.pop();
             Ok(())
@@ -408,11 +424,13 @@ impl Renderer {
         text: &str,
         paints: &[RunPaint],
         (ox, oy): (f32, f32),
-        baselines: &[f32],
+        // Each line's baseline, and where a line stacked in columns starts across (BoxLayout::line_x; empty otherwise).
+        (baselines, across): (&[f32], &[f32]),
     ) {
         let mut segments = std::mem::take(&mut self.decoration_segments);
-        for (line, baseline) in layout.lines().zip(baselines) {
+        for (index, (line, baseline)) in layout.lines().zip(baselines).enumerate() {
             let oy = oy + baseline - line.metrics().baseline;
+            let ox = ox + across.get(index).copied().unwrap_or(0.0);
             for item in line.items() {
                 match item {
                     PositionedLayoutItem::GlyphRun(glyph_run) => {
@@ -497,7 +515,7 @@ impl Renderer {
             text,
             std::slice::from_ref(&base_paint),
             (left, baseline - k.base_rise * em),
-            &[0.0],
+            (&[0.0], &[]),
         );
     }
 

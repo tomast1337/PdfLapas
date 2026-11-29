@@ -759,13 +759,14 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
     // the glyphs lie turned a quarter clockwise, so a segment runs down its text's rects and its band lies left of the
     // baseline, where the glyphs' under side is; in a `vertical270` box they lie turned a quarter counter-clockwise, so
     // a segment runs up and its band lies right of the baseline, as pdf-core draws both in its turned frame.
-    // shortcut: stacked text (upright glyphs) keeps Chromium's decorations at the same em bands, until Chromium lays
-    // stacked text out one character per line as LibreOffice and pdf-core do (#654).
+    // shortcut: stacked text (upright glyphs, every `stacked*` direction) keeps Chromium's decorations at the same em
+    // bands: a line down each column, where PowerPoint strikes each character across and LibreOffice and pdf-core draw
+    // one character per line (#654).
     {
         const drawn: HTMLElement[] = [];
 
         for (const run of Array.from(document.querySelectorAll<HTMLElement>(".text-run[data-print-decoration]"))) {
-            if (run.closest<HTMLElement>("[data-text-direction]")?.dataset.textDirection !== "stacked") {
+            if (!run.closest<HTMLElement>("[data-text-direction]")?.dataset.textDirection?.startsWith("stacked")) {
                 drawn.push(run);
             } else {
                 run.style.textDecorationLine = run.dataset.printDecoration ?? "";

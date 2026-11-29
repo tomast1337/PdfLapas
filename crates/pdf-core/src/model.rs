@@ -299,13 +299,23 @@ pub(crate) enum TextDirection {
     Horizontal,
     Vertical,
     Vertical270,
+    /// Upright characters one per line (LibreOffice's `wordArtVert`).
     Stacked,
+    /// Upright characters in columns, left to right (PowerPoint's `wordArtVert`).
+    StackedColumns,
+    /// Upright characters in columns, right to left (PowerPoint's `wordArtVertRtl`).
+    StackedColumnsRightToLeft,
 }
 
 impl TextDirection {
     /// Lines run down the box (rotated 90 or 270 degrees).
     pub(crate) fn is_vertical(self) -> bool {
         matches!(self, Self::Vertical | Self::Vertical270)
+    }
+
+    /// Upright characters stacked in columns.
+    pub(crate) fn is_columns(self) -> bool {
+        matches!(self, Self::StackedColumns | Self::StackedColumnsRightToLeft)
     }
 }
 

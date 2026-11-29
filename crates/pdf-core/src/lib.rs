@@ -81,6 +81,9 @@ pub struct Renderer {
     span_ranges: Vec<Range<usize>>,
     span_families: Vec<String>,
     tab_indices: Vec<usize>,
+    /// Scratch for a paragraph stacked in columns (text::layout::Columns).
+    column_lines: Vec<crate::text::layout::ColumnLine>,
+    column_lengths: Vec<f32>,
     tab_clusters: Vec<crate::text::tabs::ClusterX>,
     glyph_ranges: Vec<Range<usize>>,
     positioned: Vec<parley::Glyph>,
@@ -121,6 +124,8 @@ impl Renderer {
             span_ranges: Vec::new(),
             span_families: Vec::new(),
             tab_indices: Vec::new(),
+            column_lines: Vec::new(),
+            column_lengths: Vec::new(),
             tab_clusters: Vec::new(),
             glyph_ranges: Vec::new(),
             positioned: Vec::new(),
@@ -1282,6 +1287,54 @@ mod tests {
         // A, b, the space (an empty line, as in LibreOffice), c, then the soft-broken d.
         assert_eq!(layout.baselines, [30.0, 66.0, 102.0, 138.0, 174.0]);
         assert_eq!(layout.paras[0].text, "A\nb\n \nc\nd");
+    }
+
+    #[test]
+    fn stacked_columns_wrap_words_and_start_a_column_at_a_soft_break() {
+        let mut text = text_box(&[(&["ab cd", "e"], 36.0, 18.0)]);
+        text.direction = TextDirection::StackedColumns;
+        let Some(probe) = laid_out(&text) else {
+            return eprintln!("Liberation Sans not installed: stacked columns not checked");
+        };
+        // Each character steps the face's ascent plus descent; the first baseline is its ascent.
+        let (ascent, pitch) = (probe.baselines[0], probe.baselines[1] - probe.baselines[0]);
+        assert!((pitch - 30.0 * (0.905 + 0.212)).abs() < 0.1, "pitch {pitch}");
+        // Room for three characters: "ab " (the space hangs), then "cd" in the next column, then "e" after its break.
+        let mut r = Renderer::new();
+        r.add_font(liberation_sans().expect("installed"));
+        let mut layout = BoxLayout::default();
+        r.fit_text(&text, 800.0, 3.5 * pitch, &mut layout);
+        let at = |k: f32| ascent + k * pitch;
+        let expected = [at(0.0), at(1.0), at(2.0), at(0.0), at(1.0), at(0.0)];
+        for (got, want) in layout.baselines.iter().zip(expected) {
+            assert!((got - want).abs() < 0.01, "{:?} vs {expected:?}", layout.baselines);
+        }
+        assert_eq!(layout.line_x, [0.0, 0.0, 0.0, 36.0, 36.0, 72.0]);
+        assert_eq!(layout.height, 108.0);
+        // Right to left, the first column is at the right.
+        text.direction = TextDirection::StackedColumnsRightToLeft;
+        r.fit_text(&text, 800.0, 3.5 * pitch, &mut layout);
+        assert_eq!(layout.line_x, [72.0, 72.0, 72.0, 36.0, 36.0, 0.0]);
+    }
+
+    #[test]
+    fn stacked_columns_cut_a_word_longer_than_a_column_and_align_along_it() {
+        let mut text = text_box(&[(&["abcde"], 36.0, 18.0)]);
+        text.direction = TextDirection::StackedColumns;
+        let Some(probe) = laid_out(&text) else {
+            return eprintln!("Liberation Sans not installed: stacked columns not checked");
+        };
+        let (ascent, pitch) = (probe.baselines[0], probe.baselines[1] - probe.baselines[0]);
+        let mut r = Renderer::new();
+        r.add_font(liberation_sans().expect("installed"));
+        let mut layout = BoxLayout::default();
+        text.paragraphs[0].align = model::ParagraphAlign::Right;
+        r.fit_text(&text, 800.0, 3.0 * pitch, &mut layout);
+        assert_eq!(layout.line_x, [0.0, 0.0, 0.0, 36.0, 36.0]);
+        // Right-aligned: the second column's two characters end at the column's foot.
+        let foot = |got: f32, want: f32| assert!((got - want).abs() < 0.01, "{:?}", layout.baselines);
+        foot(layout.baselines[3], ascent + pitch);
+        foot(layout.baselines[4], ascent + 2.0 * pitch);
     }
 
     #[test]

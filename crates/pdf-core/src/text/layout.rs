@@ -204,94 +204,134 @@ impl Renderer {
             for run in paragraph.runs.iter().take(spans.len()) {
                 families.push(self.run_family_stack(&run.font_face, &run.fallback_faces, run.language.as_deref()));
             }
-            let mut builder = self.layout_cx.ranged_builder(&mut self.fonts, &s, 1.0, false);
-            builder.set_base_direction(if paragraph.rtl { BaseDirection::Rtl } else { BaseDirection::Ltr });
-            // Break where Chromium does (PowerPoint agrees): after every space run, even before "." or a closing
-            // guillemet where UAX #14 LB13/LB15b forbid it, and by Blink's ASCII pair table, so no break around "/"
-            // inside "amet/consectetur" or a URL (text_break_iterator.cc, character_property_data_generator.cc).
-            // shortcut: Blink's fast table also covers pairs up to U+00FF (ICU on the two characters alone) and keeps
-            // U+2019 to its neighbours; here those pairs take ICU on the whole text, which can differ where a UAX #14
-            // rule reads past the pair. Port that table when a deck shows a difference.
-            builder.set_line_break_override(Some(CHROMIUM_LINE_BREAK_OVERRIDE));
-            builder.push_default(StyleProperty::WhiteSpaceCollapse(WhiteSpaceCollapse::Preserve));
-            builder.push_default(StyleProperty::OverflowWrap(OverflowWrap::BreakWord));
-            builder.push_default(StyleProperty::TextWrapMode(if text.wrap { TextWrapMode::Wrap } else { TextWrapMode::NoWrap }));
-            for (r, ((range, run), family)) in (0u32..).zip(spans.iter().zip(&paragraph.runs).zip(&families)) {
-                let index = paints.len() as u32;
-                paints.push(RunPaint {
-                    color: run.color,
-                    highlight: run.highlight,
-                    outline: run.outline.as_ref().map(|o| TextStroke {
-                        color: o.color,
-                        width: o.width,
-                        // krilla's default, which run outlines have always been drawn with.
-                        miter_limit: Stroke::default().miter_limit,
-                        under: false,
-                    }),
-                    decoration: run.decoration.clone(),
-                    baseline_offset: run.baseline_offset,
-                    synthesis: run.synthesis,
-                    link: run.link.is_some().then_some(RunRef { paragraph: p, run: r }),
-                    glow: run.glow.as_ref().and_then(Effect::glow),
-                });
-                let r = range.clone();
-                builder.push(StyleProperty::FontFamily(family.as_str().into()), r.clone());
-                builder.push(StyleProperty::FontSize(run.font_size * scale), r.clone());
-                builder.push(
-                    StyleProperty::FontWeight(if run.bold { FontWeight::BOLD } else { FontWeight::NORMAL }),
-                    r.clone(),
-                );
-                builder.push(
-                    StyleProperty::FontStyle(if run.italic { FontStyle::Italic } else { FontStyle::Normal }),
-                    r.clone(),
-                );
-                builder.push(StyleProperty::Brush(Brush(index)), r.clone());
-                if run.character_spacing != 0.0 {
-                    builder.push(StyleProperty::LetterSpacing(run.character_spacing), r.clone());
-                }
-                // Stacked text puts a line break between characters, and a word's spacing only moves line ends.
-                if !stacked {
-                    // The run's text starts after its soft break, and each tab before a word became TAB_PLACEHOLDER.
-                    let widened = |text: &str| text.len() + text.matches('\t').count() * (TAB_PLACEHOLDER.len_utf8() - 1);
-                    let start = r.end.saturating_sub(widened(&run.text));
-                    for (word, spacing) in &run.word_spacing {
-                        let at = start + run.text.get(..word.start).map_or(0, widened);
-                        builder.push(StyleProperty::LetterSpacing(*spacing), at..at + word.len());
-                    }
-                }
-                if !run.kerning {
-                    builder.push(StyleProperty::FontFeatures((&NO_KERNING).into()), r.clone());
-                }
-            }
-            // parley tries the run's own stack before the emoji family, so a text font that has
-            // U+2764 wins even with VS16. Force emoji presentation: base char + U+FE0F go to the emoji font.
-            // shortcut: covers only `X U+FE0F`; ZWJ/keycap sequences already resolve via parley's emoji path.
-            for (i, _) in s.match_indices('\u{FE0F}') {
-                if let Some((start, _)) = s[..i].char_indices().next_back() {
-                    builder.push(StyleProperty::FontFamily("\"Noto Color Emoji\"".into()), start..i + 3);
-                }
-            }
-            for (k, &index) in tabs.iter().enumerate() {
-                builder.push_inline_box(tab_box(k, index));
-            }
-            let mut layout: Layout<Brush> = builder.build(&s);
-            self.span_ranges = spans;
-            self.span_families = families;
             let alignment = match paragraph.align {
                 ParagraphAlign::Left => Alignment::Left,
                 ParagraphAlign::Center => Alignment::Center,
                 ParagraphAlign::Right => Alignment::Right,
                 ParagraphAlign::Justify => Alignment::Justify,
             };
-            // parley applies the alignment while breaking lines, so set it first.
-            layout.set_alignment(
-                alignment,
-                AlignmentOptions {
-                    align_when_overflowing: true,
-                    ..AlignmentOptions::default()
-                },
-            );
-            break_lines(&mut layout, max_w);
+            // A justified paragraph's leading spaces keep their advance, as PowerPoint draws them
+            // (docs/HTML_PROFILE.md, Justification): the bytes they take, when the paragraph has them.
+            // shortcut: horizontal left-to-right paragraphs without tabs (place_tabs breaks the lines again), as in
+            // the Puppeteer print step; the others widen them with the line.
+            let lead = if alignment == Alignment::Justify && horizontal && !paragraph.rtl && text.wrap && tabs.is_empty() {
+                s.len() - s.trim_start_matches([' ', '\u{a0}']).len()
+            } else {
+                0
+            };
+            let paints_start = paints.len();
+            // What the second pass takes off each leading space: what justification adds to every space of the
+            // first line, so they end at their advance and the line's other spaces share its slack.
+            let mut lead_spacing = 0.0f32;
+            let mut layout: Layout<Brush> = loop {
+                paints.truncate(paints_start);
+                let mut builder = self.layout_cx.ranged_builder(&mut self.fonts, &s, 1.0, false);
+                builder.set_base_direction(if paragraph.rtl { BaseDirection::Rtl } else { BaseDirection::Ltr });
+                // Break where Chromium does (PowerPoint agrees): after every space run, even before "." or a closing
+                // guillemet where UAX #14 LB13/LB15b forbid it, and by Blink's ASCII pair table, so no break around "/"
+                // inside "amet/consectetur" or a URL (text_break_iterator.cc, character_property_data_generator.cc).
+                // shortcut: Blink's fast table also covers pairs up to U+00FF (ICU on the two characters alone) and keeps
+                // U+2019 to its neighbours; here those pairs take ICU on the whole text, which can differ where a UAX #14
+                // rule reads past the pair. Port that table when a deck shows a difference.
+                builder.set_line_break_override(Some(CHROMIUM_LINE_BREAK_OVERRIDE));
+                builder.push_default(StyleProperty::WhiteSpaceCollapse(WhiteSpaceCollapse::Preserve));
+                builder.push_default(StyleProperty::OverflowWrap(OverflowWrap::BreakWord));
+                builder.push_default(StyleProperty::TextWrapMode(if text.wrap { TextWrapMode::Wrap } else { TextWrapMode::NoWrap }));
+                for (r, ((range, run), family)) in (0u32..).zip(spans.iter().zip(&paragraph.runs).zip(&families)) {
+                    let index = paints.len() as u32;
+                    paints.push(RunPaint {
+                        color: run.color,
+                        highlight: run.highlight,
+                        outline: run.outline.as_ref().map(|o| TextStroke {
+                            color: o.color,
+                            width: o.width,
+                            // krilla's default, which run outlines have always been drawn with.
+                            miter_limit: Stroke::default().miter_limit,
+                            under: false,
+                        }),
+                        decoration: run.decoration.clone(),
+                        baseline_offset: run.baseline_offset,
+                        synthesis: run.synthesis,
+                        link: run.link.is_some().then_some(RunRef { paragraph: p, run: r }),
+                        glow: run.glow.as_ref().and_then(Effect::glow),
+                    });
+                    let r = range.clone();
+                    builder.push(StyleProperty::FontFamily(family.as_str().into()), r.clone());
+                    builder.push(StyleProperty::FontSize(run.font_size * scale), r.clone());
+                    builder.push(
+                        StyleProperty::FontWeight(if run.bold { FontWeight::BOLD } else { FontWeight::NORMAL }),
+                        r.clone(),
+                    );
+                    builder.push(
+                        StyleProperty::FontStyle(if run.italic { FontStyle::Italic } else { FontStyle::Normal }),
+                        r.clone(),
+                    );
+                    builder.push(StyleProperty::Brush(Brush(index)), r.clone());
+                    if run.character_spacing != 0.0 {
+                        builder.push(StyleProperty::LetterSpacing(run.character_spacing), r.clone());
+                    }
+                    // Stacked text puts a line break between characters, and a word's spacing only moves line ends.
+                    if !stacked {
+                        // The run's text starts after its soft break, and each tab before a word became TAB_PLACEHOLDER.
+                        let widened = |text: &str| text.len() + text.matches('\t').count() * (TAB_PLACEHOLDER.len_utf8() - 1);
+                        let start = r.end.saturating_sub(widened(&run.text));
+                        for (word, spacing) in &run.word_spacing {
+                            let at = start + run.text.get(..word.start).map_or(0, widened);
+                            builder.push(StyleProperty::LetterSpacing(*spacing), at..at + word.len());
+                        }
+                    }
+                    if !run.kerning {
+                        builder.push(StyleProperty::FontFeatures((&NO_KERNING).into()), r.clone());
+                    }
+                }
+                // parley tries the run's own stack before the emoji family, so a text font that has
+                // U+2764 wins even with VS16. Force emoji presentation: base char + U+FE0F go to the emoji font.
+                // shortcut: covers only `X U+FE0F`; ZWJ/keycap sequences already resolve via parley's emoji path.
+                for (i, _) in s.match_indices('\u{FE0F}') {
+                    if let Some((start, _)) = s[..i].char_indices().next_back() {
+                        builder.push(StyleProperty::FontFamily("\"Noto Color Emoji\"".into()), start..i + 3);
+                    }
+                }
+                for (k, &index) in tabs.iter().enumerate() {
+                    builder.push_inline_box(tab_box(k, index));
+                }
+                if lead_spacing != 0.0 {
+                    builder.push(StyleProperty::WordSpacing(-lead_spacing), 0..lead);
+                }
+                let mut layout: Layout<Brush> = builder.build(&s);
+                // parley applies the alignment while breaking lines, so set it first.
+                layout.set_alignment(
+                    alignment,
+                    AlignmentOptions {
+                        align_when_overflowing: true,
+                        ..AlignmentOptions::default()
+                    },
+                );
+                let leads = s.get(..lead).map_or(0, |spaces| spaces.chars().count());
+                break_first_line(&mut layout, max_w, leads as f32 * lead_spacing, None);
+                if lead == 0 || lead_spacing != 0.0 {
+                    break layout;
+                }
+                let Some(line) = layout.lines().next() else { break layout };
+                let metrics = *line.metrics();
+                let slack = metrics.inline_max_coord - metrics.inline_min_coord - metrics.indent - metrics.advance + metrics.hanging_advance;
+                // parley justifies every line but the last and those ending in a break, at its spaces but the trailing ones.
+                let spaces = s
+                    .get(line.text_range())
+                    .map_or(0, |text| text.trim_end().chars().filter(|c| matches!(c, ' ' | '\u{a0}')).count());
+                if matches!(line.break_reason(), BreakReason::None | BreakReason::Explicit) || slack <= 0.0 {
+                    break layout;
+                }
+                if spaces > leads {
+                    lead_spacing = slack / (spaces - leads) as f32;
+                    continue;
+                }
+                // Only leading spaces: the line stays at its start, as one without a space does.
+                break_first_line(&mut layout, max_w, 0.0, Some(metrics.advance - metrics.hanging_advance));
+                break layout;
+            };
+            self.span_ranges = spans;
+            self.span_families = families;
             if !tabs.is_empty() {
                 if paragraph.rtl {
                     // shortcut: stops are measured from the left; mirror them for RTL paragraphs when a deck needs it.
@@ -387,19 +427,32 @@ impl Renderer {
 /// shortcut: Blink rounds up each inline item (style run) on its own, so a line of many runs can take
 /// up to one `LayoutUnit` per run less here; sum snapped run widths if a deck shows that.
 pub(crate) fn break_lines(layout: &mut Layout<Brush>, max_w: Option<f32>) {
+    break_first_line(layout, max_w, 0.0, None);
+}
+
+/// `break_lines` with the first line given `narrower` px less room (its leading spaces were narrowed by that
+/// much, which must not move its break) and, with `width`, aligned in that width instead of the box.
+fn break_first_line(layout: &mut Layout<Brush>, max_w: Option<f32>, narrower: f32, width: Option<f32>) {
     let Some(max_w) = max_w else {
         return layout.break_all_lines(None);
     };
     let fit = (max_w / LAYOUT_UNIT).floor() * LAYOUT_UNIT + LAYOUT_UNIT;
     let mut lines = layout.break_lines();
+    let mut first = true;
     lines.state_mut().set_layout_max_advance(fit);
-    lines.state_mut().set_line_max_advance(fit);
+    lines.state_mut().set_line_max_advance(fit - narrower);
     while let Some(data) = lines.break_next() {
         match data {
             // As `break_remaining` does: no box here is out of flow, but place one at zero size so the loop ends.
             YieldData::InlineBoxBreak(b) => lines.state_mut().append_inline_box_to_line(b.advance, 0.0, 0.0),
             // Align in the box, as Blink does, not in the box plus the fit slack.
-            _ => lines.set_prior_line_width(max_w),
+            _ => {
+                lines.set_prior_line_width(if first { width.unwrap_or(max_w) } else { max_w });
+                if first {
+                    first = false;
+                    lines.state_mut().set_line_max_advance(fit);
+                }
+            }
         }
     }
     lines.finish();

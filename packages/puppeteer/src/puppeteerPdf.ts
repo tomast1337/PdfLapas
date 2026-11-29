@@ -392,8 +392,9 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
     // has no `text-justify` for: its `auto` widens every Han character too. The paragraph is laid out left-aligned, which
     // moves no break, and each line that CSS justifies (not the last, not one ending in a soft break) gets the
     // `word-spacing` that takes its last character to the right edge, on spans around its text. A line without a space
-    // stays at its start, as `inter-word` says. The spacing must not move a break: a paragraph in which a line no longer
-    // fits after it (the line breaker sums widths its own way) goes back to left-aligned, every break where it was.
+    // stays at its start, as `inter-word` says, and the spaces a paragraph starts with stay outside the spans. The
+    // spacing must not move a break: a paragraph in which a line no longer fits after it (the line breaker sums widths
+    // its own way) goes back to left-aligned, every break where it was.
     // shortcut: horizontal left-to-right paragraphs only; an RTL or vertical one keeps Chromium's `auto`.
     {
         const INTER_WORD = /(?:^|; )text-justify: inter-word(?:;|$)/;
@@ -478,7 +479,15 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                         end--;
                     }
 
-                    const content = line.slice(0, end);
+                    // The paragraph's leading spaces separate no words: they keep their advance, and the line widens
+                    // from its first word on.
+                    let start = 0;
+
+                    while (index === 0 && start < end && SEPARATOR.test(line[start]?.text ?? "")) {
+                        start++;
+                    }
+
+                    const content = line.slice(start, end);
                     const spaces = content.filter(({ text }) => SEPARATOR.test(text)).length;
                     const right = content[content.length - 1]?.right;
 

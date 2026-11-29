@@ -301,6 +301,10 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * full-width punctuation, ends where the left-aligned one does (229.85 against 229.41pt, the 0.12pt size grid's drift),
  * one space on a Han line takes the whole 9.76pt of slack, and on lines of Han, Latin words and spaces, in SimSun,
  * Arial or both, the Han and Latin steps are the left-aligned ones and the spaces share the rest.
+ * The spaces a justified paragraph starts with keep their advance, with or without a bullet: in its PDF export of a
+ * synthetic deck (Arial 8, 10 and 14pt, 3in and 4in boxes, one or two leading spaces), the first word starts 2.33, 2.81
+ * and 4.01pt per space after the text start, about the spaces' own advance, while the line's other spaces widen by
+ * several pt.
  * It draws a character the run's face lacks in the first face of one chain that has it, whatever the run's face
  * (`fallbackFaces`): Arial, Cambria Math, Segoe UI Symbol, Yu Gothic, then PMingLiU and SimSun. Measured against its
  * PDF export of a synthetic deck (Arial, Calibri and Times New Roman at 14pt, one character class per line) and each

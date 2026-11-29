@@ -607,8 +607,8 @@ export type FontWinMetrics = {
     /**
      * Whether PowerPoint pair-kerns the face: from its `kern` table alone (version 0 with a horizontal format 0
      * subtable), never from GPOS. `false`: PowerPoint does not kern it at any size, as with a font whose pair kerning is
-     * GPOS alone or an Apple-format `kern` table (version 1.0). Omitted: kerned from `text.kernMinSizePt`, as for an
-     * unknown face.
+     * GPOS alone or an Apple-format `kern` table (version 1.0). Omitted: kerned from `text.kernMinSizePt` only when the
+     * face's glyph advances are read with `kern` pairs, unkerned when they are not read (#607).
      */
     readonly pairKerning?: boolean;
     /**
@@ -667,12 +667,13 @@ export type GlyphAdvanceLookup = (fontFace: string, bold: boolean, italic: boole
  * the face's installed font (`resolveFontMetrics`, on Node by default) come before these.
  * `pairKerning`: Arial and Calibri carry a version 0 `kern` table, which PowerPoint kerns from 12pt (measured against its
  * PDF export of synthetic decks: our kerned lines match its line widths within 0.4% at 11, 12 and 18pt); Liberation Sans
- * has one too. The other faces' `kern` tables were not checked in the Microsoft fonts, so they keep the default (kerned).
+ * has one too. Times New Roman (regular and bold) and Cambria carry one as well, and Courier New none (read from the
+ * Microsoft fonts), so a face whose font is not read is kerned as PowerPoint kerns it.
  */
 export const FONT_WIN_METRICS: FontMetricsTable = Object.freeze({
     arial: Object.freeze({ unitsPerEm: 2048, winAscent: 1854, winDescent: 434, pairKerning: true }),
-    "times new roman": Object.freeze({ unitsPerEm: 2048, winAscent: 1825, winDescent: 443 }),
-    "courier new": Object.freeze({ unitsPerEm: 2048, winAscent: 1705, winDescent: 615 }),
+    "times new roman": Object.freeze({ unitsPerEm: 2048, winAscent: 1825, winDescent: 443, pairKerning: true }),
+    "courier new": Object.freeze({ unitsPerEm: 2048, winAscent: 1705, winDescent: 615, pairKerning: false }),
     calibri: Object.freeze({ unitsPerEm: 2048, winAscent: 1950, winDescent: 550, pairKerning: true }),
-    cambria: Object.freeze({ unitsPerEm: 2048, winAscent: 1946, winDescent: 455 }),
+    cambria: Object.freeze({ unitsPerEm: 2048, winAscent: 1946, winDescent: 455, pairKerning: true }),
 });

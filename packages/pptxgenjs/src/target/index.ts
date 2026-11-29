@@ -307,6 +307,11 @@ export type RenderingTargetProfile = {
      */
     readonly bar3DNamesSingleSeries: boolean;
     /**
+     * Whether a clustered bar3D chart stands its series side by side in each category, in one depth row with no depth
+     * labels, or gives each series its own depth row (`NormalizedChart.bar3DClusteredSideBySide`).
+     */
+    readonly bar3DClusteredSideBySide: boolean;
+    /**
      * Whether a bubble chart's value label (`showValue`, `<c:showVal>`) prints the bubble's size, or its y value
      * (`NormalizedChartDataLabels.valueIsBubbleSize`).
      */

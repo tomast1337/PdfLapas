@@ -89,6 +89,9 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     const drawnCategory = (category: number): boolean => categorySlot(category) >= 0 && categorySlot(category) < categoryCount;
     const seriesCount = Math.max(1, chart.series.length);
     const stacked = chart.grouping === "stacked" || chart.grouping === "percentStacked";
+    // A clustered chart may stand its series side by side in one depth row, as PowerPoint draws it (bar3DClusteredSideBySide).
+    const sideBySide = chart.bar3DClusteredSideBySide === true;
+    const oneRow = stacked || sideBySide;
     // The same text bands as the 2D plot area (chart.ts chartGrid): the legend and the category labels below the box.
     const gap = height * PPTX_DEFAULTS.chart.plotAreaGapRatio;
     const lineEm = PPTX_DEFAULTS.text.singleLineEm;
@@ -144,7 +147,12 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     const rightBand = sideLegend && chart.legendPosition !== "l" ? legendColumnWidth : 0;
     // Fits the box into the plot area. The depth is fixed (one series slot per category slot); the height is automatic, as
     // in LibreOffice (chart2 BarChart::getPreferredDiagramAspectRatio leaves Y free), so it is chosen to fill the area.
-    const boxDepth = (stacked ? 1 : seriesCount) / categoryCount;
+    // gapWidth and gapDepth are percentages of the bar's width and depth (c:gapWidth, c:gapDepth); each category
+    // has one slot along the category axis and, unless stacked or side by side, each series one slot along the depth
+    // axis. Side by side, the series share the category's slot, touching, and the floor is one bar deep plus its gap
+    // (PowerPoint's two-series floor is 0.7 of its one-series floor, 2.5 / 3.5).
+    const halfWidth = 0.5 / ((sideBySide ? seriesCount : 1) + chart.barGapWidthPercent / 100) / categoryCount;
+    const boxDepth = sideBySide ? 2 * halfWidth * (1 + chart.barGapDepthPercent / 100) : (oneRow ? 1 : seriesCount) / categoryCount;
     // A manual layout (layoutTarget inner) is the plot area itself.
     const layout = chart.plotLayout;
     const area = layout ? { x: layout.x * width, y: layout.y * height, width: layout.w * width, height: layout.h * height } : { x: side + leftBand, y: top, width: width - 2 * side - leftBand - rightBand, height: height - top - bottom };
@@ -417,7 +425,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
             ["stroke-width", n(pointsToPixels(seriesGrid.gridLineWidth))],
             ["stroke-dasharray", seriesGrid.gridLineStyle === "dash" ? n(pointsToPixels(seriesGrid.gridLineWidth) * 4) : seriesGrid.gridLineStyle === "dot" ? n(pointsToPixels(seriesGrid.gridLineWidth)) : undefined],
         ];
-        const slots = stacked ? 1 : seriesCount;
+        const slots = oneRow ? 1 : seriesCount;
 
         for (let index = 0; index <= slots; index++) {
             const depth = index / slots;
@@ -432,8 +440,10 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     const seriesTicks = chart.seriesAxis?.ticks;
 
     if (seriesTicks && !chart.seriesAxis?.hidden && !stacked) {
-        for (let index = 0; index <= seriesCount; index++) {
-            const point = project(otherX, index / seriesCount, minimum);
+        const slots = oneRow ? 1 : seriesCount;
+
+        for (let index = 0; index <= slots; index++) {
+            const point = project(otherX, index / slots, minimum);
 
             grid.push(
                 element("line", [
@@ -548,14 +558,12 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         }
     }
 
-    // gapWidth and gapDepth are percentages of the bar's width and depth (c:gapWidth, c:gapDepth); each category
-    // has one slot along the category axis and, unless stacked, each series one slot along the depth axis.
-    const halfWidth = 0.5 / (1 + chart.barGapWidthPercent / 100) / categoryCount;
-    const depthSlot = stacked ? 1 : 1 / seriesCount;
+    const depthSlot = oneRow ? 1 : 1 / seriesCount;
     const depthThickness = depthSlot / (1 + chart.barGapDepthPercent / 100);
     // serAxisOrientation maxMin puts the first series at the back.
-    const slotDepth = (series: number): number => (stacked ? 0.5 : ((chart.seriesAxis?.reversed ? seriesCount - 1 - series : series) + 0.5) * depthSlot);
-    const barCenter = (bar: Bar): CameraPoint => project((categorySlot(bar.category) + 0.5) / categoryCount, slotDepth(bar.series), (bar.base + bar.value) / 2);
+    const slotDepth = (series: number): number => (oneRow ? 0.5 : ((chart.seriesAxis?.reversed ? seriesCount - 1 - series : series) + 0.5) * depthSlot);
+    const barX = (bar: Bar): number => (categorySlot(bar.category) + 0.5) / categoryCount + (sideBySide ? ((chart.categoryAxis.reversed ? seriesCount - 1 - bar.series : bar.series) - (seriesCount - 1) / 2) * 2 * halfWidth : 0);
+    const barCenter = (bar: Bar): CameraPoint => project(barX(bar), slotDepth(bar.series), (bar.base + bar.value) / 2);
     // Painter's order: the bar farthest from the camera first.
     const ordered: { bar: Bar; distance: number }[] = [];
 
@@ -568,7 +576,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     const barSvg: Html[] = [];
 
     for (const { bar } of ordered) {
-        const cx = (categorySlot(bar.category) + 0.5) / categoryCount;
+        const cx = barX(bar);
         const cz = slotDepth(bar.series);
         const x0 = cx - halfWidth;
         const x1 = cx + halfWidth;
@@ -681,7 +689,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         for (const { bar } of ordered) {
             const series = chart.series[bar.series];
             const value = series?.values[bar.category] ?? 0;
-            const anchor = project((categorySlot(bar.category) + 0.5) / categoryCount, slotDepth(bar.series), Math.max(minimum, Math.min(maximum, Math.max(bar.base, bar.value))));
+            const anchor = project(barX(bar), slotDepth(bar.series), Math.max(minimum, Math.min(maximum, Math.max(bar.base, bar.value))));
 
             dataLabelSvg.push(
                 element(
@@ -778,10 +786,11 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     }
 
     // LibreOffice 26.2.6 names the depth slots only when there are several: a single series or a stacked chart, whose
-    // series share one slot, gets no depth-axis label. A target may name a single unstacked series (namesSingleDepthSlot).
+    // series share one slot, gets no depth-axis label, nor does a side-by-side one. A target may name a single unstacked
+    // series (namesSingleDepthSlot).
     // A deleted depth axis (serAxisHidden) names none; its labels and title take the serAxis* styles.
     const seriesAxis = chart.seriesAxis;
-    const namesSlots = !stacked && !seriesAxis?.hidden && (chart.series.length > 1 || chart.namesSingleDepthSlot === true);
+    const namesSlots = !oneRow && !seriesAxis?.hidden && (chart.series.length > 1 || chart.namesSingleDepthSlot === true);
     const seriesLabelStyle: Attribute[] = seriesAxis
         ? [
               ["font-family", seriesAxis.labelFontFace],

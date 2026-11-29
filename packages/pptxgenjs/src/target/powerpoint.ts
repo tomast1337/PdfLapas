@@ -516,6 +516,10 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // The same export prints "Lorem" at the depth axis of both single-series charts, where LibreOffice prints none.
     // shortcut: a stacked bar3D's depth label is not measured on PowerPoint and keeps LibreOffice's none (#541).
     bar3DNamesSingleSeries: true,
+    // Its PDF export of synthetic clustered bar3D charts (`barGrouping: "clustered"`, one and two series, 3 to 6in, #643)
+    // stands the two series side by side in each category, touching, on a floor one row deep, and names no series at the
+    // depth axis, one series or two; a standard chart gives each series a row and names it.
+    bar3DClusteredSideBySide: true,
     // Its PDF export of a bubble chart with showValue (y 3, 6, 4, 8, sizes 4, 9, 6, 12) prints 3, 6, 4 and 8, and with
     // showSerName "Lorem, 3": the y value, as ECMA-376 21.2.2.189 `showVal` says (`showBubbleSize` is written 0, #565).
     bubbleValueLabelShowsSize: false,

@@ -266,6 +266,8 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     // Its PDF export draws a scatter and a bubble chart's y axis at x 3 for catAxisCrossesAt 3 (#591).
     bubbleCategoryCrossingShift: 0,
     bar3DNamesSingleSeries: false,
+    // Its PDF export of a clustered bar3D pair names "Series 1" and "Series 2" at the depth axis, a row each (#541).
+    bar3DClusteredSideBySide: false,
     bubbleValueLabelShowsSize: true,
     // Its PDF export of a bar and an area chart with showSerName and showValue prints "North; 7" (#477).
     dataLabelFieldSeparator: "; ",

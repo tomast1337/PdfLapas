@@ -1434,6 +1434,43 @@ describe("chart normalization and rendering", () => {
         // chart keeps LibreOffice's none, unmeasured on PowerPoint.
         expect(depthLabels([categoricalData[0]!], {}, "powerpoint")).toEqual(["First"]);
         expect(depthLabels(categoricalData, { barGrouping: "stacked" }, "powerpoint")).toEqual([]);
+        // Its export of clustered charts stands the series side by side and names none (bar3DClusteredSideBySide).
+        expect(depthLabels(categoricalData, { barGrouping: "clustered" }, "powerpoint")).toEqual([]);
+        expect(depthLabels([categoricalData[0]!], { barGrouping: "clustered" }, "powerpoint")).toEqual([]);
+        expect(depthLabels(categoricalData, { barGrouping: "clustered" })).toEqual(["First", "Second"]);
+    });
+
+    test("stands a clustered bar3D chart's series side by side in one depth row where the target does (bar3DClusteredSideBySide)", () => {
+        // Each bar's front face: its left x and its bottom y, per series, in the first category.
+        const fronts = (target: "libreoffice" | "powerpoint"): { x: number; y: number }[] => {
+            const presentation = new PuppeteerGen(undefined, { target });
+
+            presentation.addSlide().addChart("bar3D", categoricalData, { x: 0, y: 0, w: 6, h: 4, barGrouping: "clustered" });
+            const marks = renderedPage(presentation).querySelectorAll(".bar3d-mark[data-category='0']");
+            const out: { x: number; y: number }[] = [];
+
+            for (const series of ["0", "1"]) {
+                const points = Array.from(marks)
+                    .find(mark => mark.getAttribute("data-series") === series)
+                    ?.querySelector(".bar3d-front")
+                    ?.getAttribute("points")
+                    ?.split(" ")[0]
+                    ?.split(",")
+                    .map(Number) ?? [NaN, NaN];
+
+                out.push({ x: points[0] ?? NaN, y: points[1] ?? NaN });
+            }
+
+            return out;
+        };
+        const [first, second] = fronts("powerpoint");
+        const [rowFirst, rowSecond] = fronts("libreoffice");
+
+        // PowerPoint: the second series stands right of the first, on the same front edge (lower along the receding
+        // category axis); LibreOffice: behind it, up and to the right along the depth axis.
+        expect(second!.x - first!.x).toBeGreaterThan(5);
+        expect(second!.y).toBeGreaterThan(first!.y);
+        expect(rowSecond!.y).toBeLessThan(rowFirst!.y);
     });
 
     test("renders all six bar3D shapes as deterministic inline SVG", () => {

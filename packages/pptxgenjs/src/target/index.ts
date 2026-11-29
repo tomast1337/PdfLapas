@@ -217,9 +217,10 @@ export type RenderingTargetProfile = {
     readonly nonBreakingHyphen: "hyphen-minus" | "hyphen" | undefined;
     /**
      * How a keycap with U+FE0F (`0️⃣`-`9️⃣`, `#️⃣`, `*️⃣`) is drawn: cut into a run of its own, as this ring around its base
-     * in the text colour (`NormalizedTextRun.keycap`), its advance rounded to `advanceGridPt`; undefined, as text.
+     * in the text colour (`NormalizedTextRun.keycap`), its advance rounded to `advanceGridPt`, its base raised by
+     * `riseByBase` for the bases listed there and by `base.rise` for the others; undefined, as text.
      */
-    readonly keycap: NormalizedKeycap | undefined;
+    readonly keycap: (NormalizedKeycap & { readonly riseByBase: Readonly<Partial<Record<string, number>>> }) | undefined;
     /**
      * Whether it draws a picture's inner shadow (`<a:innerShdw>` in its `<p:spPr>`, which PptxGenJS writes for
      * `addImage` with `shadow: { type: "inner" }`), or leaves the picture without it.

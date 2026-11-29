@@ -813,6 +813,9 @@ describe("rendering targets", () => {
             characterSpacing: 0,
             keycap: { ring: { left: 256 / 2048, descent: 431 / 2048, size: 2300 / 2048, stroke: 144 / 2048 }, base: { fontFace: "Segoe UI", fontWeight: 600, size: 0.702, rise: 230 / 2048 } },
         });
+        // Segoe UI Emoji centres the "*" that Semibold sets high: its base sits 14 units up, not 230.
+        expect(powerpoint.map(run => run.keycap?.base.rise)).toEqual([undefined, 230 / 2048, undefined, 230 / 2048, undefined]);
+        expect(runs("*\uFE0F\u20E3", "powerpoint")[0]?.keycap?.base.rise).toBe(14 / 2048);
         expect(runs("x1\uFE0F\u20E3", "libreoffice").map(run => [run.text, run.keycap])).toEqual([["x1\uFE0F\u20E3", undefined]]);
 
         const presentation = new PuppeteerGenPowerPoint();

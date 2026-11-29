@@ -213,9 +213,9 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
         });
     }
 
-    test("cuts a 90° label longer than 0.43 of the chart's height to whole words and an ellipsis (#702)", () => {
-        // Measured against PowerPoint's PDF export of synthetic decks: on a 2.1in chart "Lorem ipsum 1" (66.1pt at 10pt
-        // Arial) is drawn "Lorem…" and "Lorem 1" whole; on 1.3in "03 January 2024" is "03…", on 3.5in whole.
+    test("cuts a turned label reaching below half the chart's height to whole words, else letters, and an ellipsis (#702)", () => {
+        // Measured against PowerPoint's PDF export of synthetic decks: a label turned θ reaches its length × sin θ and
+        // 1.117 sizes × cos θ down, at most half the chart's height less one size.
         const drawnTexts = (names: string[], extra: PptxGenJS.IChartOpts) => {
             const presentation = new PuppeteerGenPowerPoint();
             const texts: string[] = [];
@@ -228,22 +228,47 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
 
             return texts;
         };
-        const medium: string[] = [];
+        const long: string[] = [];
         const short: string[] = [];
-        const dates: string[] = [];
 
-        for (let index = 1; index <= 12; index++) {
-            medium.push(`Lorem ipsum ${index}`);
+        for (let index = 1; index <= 24; index++) {
+            long.push(`Lorem ipsum dolor ${index}`);
             short.push(`Lorem ${index}`);
-            dates.push(`${String(index).padStart(2, "0")} January 2024`);
         }
 
-        expect(drawnTexts(medium, {})).toContain("Lorem…");
-        expect(drawnTexts(medium, {}).some(text => text.startsWith("Lorem ipsum"))).toBe(false);
-        expect(drawnTexts(short, {})).toContain("Lorem 12");
-        expect(drawnTexts(dates, { h: 1.3 })).toContain("03…");
-        expect(drawnTexts(dates, { h: 3.5 })).toContain("03 January 2024");
-        expect(drawnTexts(medium, { catAxisLabelRotate: 90 })).toContain("Lorem ipsum 1");
+        const seven = { catAxisLabelFontSize: 7, valAxisLabelFontSize: 7 };
+
+        // 90°, 24 categories on 3.1in.
+        expect(drawnTexts(long, { ...seven, h: 1.3 })).toContain("Lorem…");
+        expect(drawnTexts(long, { ...seven, h: 1.7 })).toContain("Lorem ipsum…");
+        expect(drawnTexts(long, { ...seven, h: 2.1 })).toContain("Lorem ipsum dolor 1");
+        expect(drawnTexts(long, { h: 1.3 })).toContain("Lore…");
+        expect(drawnTexts(long, { h: 2.1 })).toContain("Lorem…");
+        expect(drawnTexts(long, { h: 2.8 })).toContain("Lorem ipsum…");
+        expect(drawnTexts(long, { h: 3.5 })).toContain("Lorem ipsum dolor 1");
+        expect(drawnTexts(short.slice(0, 12), {})).toContain("Lorem 12");
+        // 45°: 12 categories on 2in, 13 of 25 dates on 5in.
+        expect(drawnTexts(long.slice(0, 12), { w: 2, h: 1.7 })).toContain("Lorem…");
+        expect(drawnTexts(long.slice(0, 12), { w: 2, h: 2.1 })).toContain("Lorem ipsum…");
+
+        for (const [height, first] of [
+            [1.3, "01…"],
+            [1.7, "01 January…"],
+            [2.1, "01 January 2024"],
+        ] as const) {
+            const presentation = new PuppeteerGenPowerPoint();
+            const texts: string[] = [];
+
+            presentation.addSlide().addChart("line", dailyData(25), { ...dailyOptions("dd mmmm yyyy", 10, 5), h: height });
+
+            for (const text of renderedPage(presentation).querySelectorAll(".slide-chart svg text")) {
+                texts.push((text.textContent ?? "").trim());
+            }
+
+            expect(texts).toContain(first);
+        }
+
+        expect(drawnTexts(long, { catAxisLabelRotate: 90 })).toContain("Lorem ipsum dolor 1");
     });
 
     test("leaves catAxisLabelFrequency, catAxisLabelRotate and LibreOffice's labels as they are", () => {
@@ -253,7 +278,12 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
             names.push(`Lorem ${index}`);
         }
 
-        expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], {}, "powerpoint").categoryAxis.automaticLabels).toEqual({ plotBand: { pt: 17.5, em: 1.97 }, turn45Em: 1.665, turn90Em: 1.117, turned90Length: 0.43 });
+        expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], {}, "powerpoint").categoryAxis.automaticLabels).toEqual({
+            plotBand: { pt: 17.5, em: 1.97 },
+            turn45Em: 1.665,
+            turn90Em: 1.117,
+            turnedLength: { height: 0.5, em: 1, lineEm: 1.117 },
+        });
         expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], { catAxisLabelFrequency: "3" }, "powerpoint").categoryAxis.automaticLabels).toBeUndefined();
         expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], { barDir: "bar" }, "powerpoint").categoryAxis.automaticLabels).toBeUndefined();
         expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], {}, "libreoffice").categoryAxis.automaticLabels).toBeUndefined();

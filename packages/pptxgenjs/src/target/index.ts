@@ -1,4 +1,4 @@
-import type { NormalizedChart, NormalizedChartStepRoomLength, NormalizedDecorationPiece } from "@pdflapas/model";
+import type { NormalizedChart, NormalizedChartStepRoomLength, NormalizedChartTurnedLabelLength, NormalizedDecorationPiece } from "@pdflapas/model";
 import { LIBREOFFICE } from "./libreoffice";
 import { POWERPOINT } from "./powerpoint";
 
@@ -387,7 +387,15 @@ export type RenderingTargetProfile = {
      * How text categories without `catAxisLabelFrequency` or `catAxisLabelRotate` label their axis: level, each label,
      * or turned and thinned to fit the plot as the target does (`NormalizedChartCatAxis.automaticLabels`).
      */
-    readonly categoryAxisAutomaticLabels: { readonly kind: "asDrawn" } | { readonly kind: "fitted"; readonly plotBand: { readonly pt: number; readonly em: number }; readonly turn45Em: number; readonly turn90Em: number; readonly turned90Length: number };
+    readonly categoryAxisAutomaticLabels:
+        | { readonly kind: "asDrawn" }
+        | {
+              readonly kind: "fitted";
+              readonly plotBand: { readonly pt: number; readonly em: number };
+              readonly turn45Em: number;
+              readonly turn90Em: number;
+              readonly turnedLength: NormalizedChartTurnedLabelLength;
+          };
     /**
      * How a daily date axis without `catAxisMajorUnit` labels its slots: every slot, or the major unit and angle the
      * target fits to the plot (`dateSlots.automaticLabels`): `dayUnits` and `monthUnits` are the steps it may take, each
@@ -399,7 +407,7 @@ export type RenderingTargetProfile = {
               readonly kind: "fitted";
               readonly plotBand: { readonly pt: number; readonly em: number };
               readonly labelHeightEm: number;
-              readonly turned90Length: number;
+              readonly turnedLength: NormalizedChartTurnedLabelLength;
               readonly levelLines: number;
               readonly dayUnits: readonly { readonly days: number; readonly upTo: number; readonly crowded?: { readonly spacingPt: number; readonly labelPt: number } }[];
               readonly monthUnits: readonly number[];

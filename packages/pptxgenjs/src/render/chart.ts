@@ -920,10 +920,12 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         }
     }
 
-    // A fitted label turned 90° is drawn at most its target's share of the chart's height long; a longer one keeps the
-    // words that fit and an ellipsis (turned90Length, #702).
-    // shortcut: a first word too long alone is kept whole with the ellipsis; cut it when a deck measures one.
-    const turned90Length = automaticAngle === 90 ? ((dateSlotsModel?.automaticLabels ?? categoryAxisModel.automaticLabels)?.turned90Length ?? 0) * height : 0;
+    // A fitted label turned 45° or 90° reaches at most its target's share of the chart's height less some label sizes
+    // down; a longer one keeps the words that fit, else the first word's letters, and an ellipsis (turnedLength, #702).
+    const turnedLength = (dateSlotsModel?.automaticLabels ?? categoryAxisModel.automaticLabels)?.turnedLength;
+    const turnedSine = Math.sin((automaticAngle * Math.PI) / 180);
+    const longestTurned =
+        automaticAngle !== 0 && turnedLength && !categoryAxisModel.labelRotate ? (turnedLength.height * height - turnedLength.em * categoryLabelPx - turnedLength.lineEm * categoryLabelPx * Math.cos((automaticAngle * Math.PI) / 180)) / turnedSine : 0;
     const turnedLabelFont = `${categoryLabelPx}px ${categoryAxisModel.labelFontFace}`;
     // The category axis's labels and title (a scatter or bubble chart's x axis takes them too, as PptxGenJS writes its
     // c:valAx from the catAxis* options).
@@ -942,7 +944,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             // ECharts hides a first label that meets the next on any other interval, where PowerPoint draws both.
             ...(categoryAxisModel.labelSkip ? { interval: categoryAxisModel.labelSkip - 1 } : automaticSkip ? { interval: 0 } : {}),
             // catLabelFormatCode formats each numeric category (PptxGenJS writes them as a date axis's numbers).
-            ...(categoryLabelFormat || automaticSkip > 1 || turned90Length > 0
+            ...(categoryLabelFormat || automaticSkip > 1 || longestTurned > 0
                 ? {
                       formatter: (value: string, index: number) => {
                           const number = Number(value);
@@ -953,21 +955,36 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
 
                           const label = categoryLabelFormat && value.trim() !== "" && Number.isFinite(number) ? formatChartNumber(number, categoryLabelFormat) : value;
 
-                          if (turned90Length === 0 || format.getTextRect(label, turnedLabelFont).width <= turned90Length) {
+                          if (longestTurned === 0 || format.getTextRect(label, turnedLabelFont).width <= longestTurned) {
                               return label;
                           }
 
                           const words = label.split(" ");
-                          let kept = words[0] ?? "";
+                          let kept = "";
 
-                          for (let count = 2; count < words.length; count++) {
+                          for (let count = 1; count < words.length; count++) {
                               const longer = words.slice(0, count).join(" ");
 
-                              if (format.getTextRect(`${longer}…`, turnedLabelFont).width > turned90Length) {
+                              if (format.getTextRect(`${longer}…`, turnedLabelFont).width > longestTurned) {
                                   break;
                               }
 
                               kept = longer;
+                          }
+
+                          // A first word too long alone keeps the letters that fit, at least one.
+                          if (kept === "") {
+                              const first = words[0] ?? "";
+
+                              kept = first.slice(0, 1);
+
+                              for (let letters = 2; letters < first.length; letters++) {
+                                  if (format.getTextRect(`${first.slice(0, letters)}…`, turnedLabelFont).width > longestTurned) {
+                                      break;
+                                  }
+
+                                  kept = first.slice(0, letters);
+                              }
                           }
 
                           return `${kept}…`;

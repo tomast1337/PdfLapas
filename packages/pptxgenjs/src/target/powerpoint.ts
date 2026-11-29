@@ -31,6 +31,17 @@ const EAST_ASIAN_FALLBACK = Object.freeze({
 const EMOJI_FACE = "Segoe UI Emoji";
 /** The face it draws a Miscellaneous Symbols character in when the run's face lacks it (`miscSymbolFace`). */
 const MISC_SYMBOL_FACE = "Segoe UI Symbol";
+// How far down an automatic category label it turns may reach (`turnedLength`, #702), measured against its PDF export of
+// synthetic decks (Arial): a label turned θ reaches its length x sin θ plus a line (1.117 sizes) x cos θ down, at most half
+// the chart's height less one label size. A longer label keeps the words that fit, else the first word's letters, and an
+// ellipsis; the plot grows into the room. At 90° on 2.1in at 10pt "01 February…" (63.9pt) and "01 June 2024" (60.6pt)
+// stay, "Lorem ipsum 1" (66.1pt) becomes "Lorem…" and "01 March 2024" (66.7pt) "01 March…"; on 1.3in "Lorem…" becomes
+// "Lore…" and "03 January 2024" "03…". At 7pt "Lorem ipsum dolor 1" is "Lorem…" on 1.3in, "Lorem ipsum…" on 1.7in and
+// whole on 2.1in. At 45° on 10pt "Lorem ipsum dolor 1" is "Lorem…" on 1.3 and 1.7in and "Lorem ipsum…" on 2.1in, "01
+// January 2024" "01…", "01 January…" and whole; at 14pt "Lorem ipsum dolor 1" "Lo…", "Lore…", "Lorem…" (1.3 to 2.1in),
+// "Lorem ipsum…" (2.8in) and whole (3.5in). The 61 labels of #701 turned 90° keep to it too; 0.43 of the height alone
+// missed 1.3in at 10pt and every 45° label.
+const TURNED_LABEL_LENGTH = Object.freeze({ height: 0.5, em: 1, lineEm: 1.117 });
 /** The marks measured hanging past a line's end, by language (`hangingMarks`). */
 const HANGING_MARKS = Object.freeze({ zh: "）》」”，、。：？！；』】〕),.;:!?]}", ja: "，。" });
 
@@ -555,12 +566,8 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // least k whose spacing turns them 45° from 15.6 to 17.7pt up (17.8pt: 45°, 15.5pt: 90°), or 90° from 11.13 to
     // 11.21pt up (11.22pt: every label, 11.1pt: every 6th), 45° first: 48 categories on 2in every 6th at 90°, 12 on 2in
     // every other at 45°. All 56 match angle and labels drawn. This 45° spacing is tighter than a date axis's.
-    // A 90° label is drawn at most 0.43 of the chart's height long (#702): on 2.1in charts it keeps "01 February…"
-    // (63.9pt), "01 June 2024" (60.6pt) and "01-Feb-24" whole and cuts "Lorem ipsum 1" (66.1pt) to "Lorem…" and
-    // "01 March 2024" (66.7pt) to "01 March…", whole words and an ellipsis; on 1.3in it cuts "03 January 2024" to "03…",
-    // on 3.5in keeps it. The plot grows into the room the cut labels leave.
-    // shortcut: 10pt only; a 45° label PowerPoint cuts too (to "01…" on a 1.3in chart) is not measured.
-    categoryAxisAutomaticLabels: { kind: "fitted" as const, plotBand: { pt: 17.5, em: 1.97 }, turn45Em: 1.665, turn90Em: 1.117, turned90Length: 0.43 },
+    // A turned label is cut as TURNED_LABEL_LENGTH says.
+    categoryAxisAutomaticLabels: { kind: "fitted" as const, plotBand: { pt: 17.5, em: 1.97 }, turn45Em: 1.665, turn90Em: 1.117, turnedLength: TURNED_LABEL_LENGTH },
     // PowerPoint's PDF export of 177 synthetic daily line charts without catAxisMajorUnit (#643: 10 to 365 days, 2 to
     // 8in wide, 1.3 to 3.5in tall, 7 to 14pt Arial labels in d-mmm, dd-mmm-yy and dd mmmm yyyy) ticks and labels every
     // 1, 2 or 7 days or every 1, 2, 3, 6 or 12 months from the first date. Its plot is the chart's width less 37.2pt at
@@ -583,8 +590,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
         kind: "fitted" as const,
         plotBand: { pt: 17.5, em: 1.97 },
         labelHeightEm: 4 / 3,
-        // A 90° label is cut as a text category's is (categoryAxisAutomaticLabels).
-        turned90Length: 0.43,
+        turnedLength: TURNED_LABEL_LENGTH,
         levelLines: 2,
         dayUnits: [
             { days: 1, upTo: 1 },

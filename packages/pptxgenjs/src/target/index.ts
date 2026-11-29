@@ -1,4 +1,4 @@
-import type { NormalizedChart, NormalizedChartStepRoomLength, NormalizedChartTurnedLabelLength, NormalizedDecorationPiece } from "@pdflapas/model";
+import type { NormalizedChart, NormalizedChartSideLegendRoom, NormalizedChartStepRoomLength, NormalizedChartTurnedLabelLength, NormalizedDecorationPiece } from "@pdflapas/model";
 import { LIBREOFFICE } from "./libreoffice";
 import { POWERPOINT } from "./powerpoint";
 
@@ -392,6 +392,7 @@ export type RenderingTargetProfile = {
         | {
               readonly kind: "fitted";
               readonly plotBand: { readonly pt: number; readonly em: number };
+              readonly sideLegend: NormalizedChartSideLegendRoom;
               readonly turn45Em: number;
               readonly turn90Em: number;
               readonly turnedLength: NormalizedChartTurnedLabelLength;
@@ -408,6 +409,7 @@ export type RenderingTargetProfile = {
         | {
               readonly kind: "fitted";
               readonly plotBand: { readonly pt: number; readonly em: number };
+              readonly sideLegend: NormalizedChartSideLegendRoom;
               readonly labelHeightEm: number;
               readonly turnedLength: NormalizedChartTurnedLabelLength;
               readonly levelLines: number;

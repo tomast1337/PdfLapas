@@ -1263,6 +1263,9 @@ The chart's options drive ECharts or the 3D bar renderer; the HTML keeps only th
 | `NormalizedChartCatAxis.automaticLabels.plotBand`                | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartCatAxis.automaticLabels.plotBand.pt`             | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartCatAxis.automaticLabels.plotBand.em`             | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChartCatAxis.automaticLabels.sideLegend`              | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChartSideLegendRoom.keyPt`                            | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChartSideLegendRoom.lineKeyPt`                        | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartCatAxis.automaticLabels.turn45Em`                | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartCatAxis.automaticLabels.turn90Em`                | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartCatAxis.automaticLabels.turnedLength`            | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
@@ -1278,6 +1281,7 @@ The chart's options drive ECharts or the 3D bar renderer; the HTML keeps only th
 | `NormalizedChartAutomaticDateLabels.plotBand`                    | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartAutomaticDateLabels.plotBand.pt`                 | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartAutomaticDateLabels.plotBand.em`                 | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChartAutomaticDateLabels.sideLegend`                  | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartAutomaticDateLabels.labelHeightEm`               | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartAutomaticDateLabels.turnedLength`                | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartAutomaticDateLabels.levelLines`                  | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |

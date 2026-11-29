@@ -213,6 +213,39 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
         });
     }
 
+    // Measured against PowerPoint's PDF export of synthetic column charts at 7 and 14pt (Arial, 2.1in tall), as above (#702).
+    const measuredSizes: [number, keyof typeof CATEGORY_NAMES, number, string][] = [
+        [7, "s", 12, "2in 90 12, 3.1in 45 12, 5in 0 12, 8in 0 12"],
+        [7, "s", 24, "2in 90 12, 3.1in 90 24, 5in 45 24, 8in 0 24"],
+        [7, "s", 48, "2in 90 12, 3.1in 90 24, 5in 45 24, 8in 45 48"],
+        [7, "l", 12, "2in 90 12, 3.1in 45 12, 5in 0 12, 8in 0 12"],
+        [7, "l", 24, "2in 90 12, 3.1in 90 24, 5in 45 24, 8in 0 24"],
+        [7, "l", 48, "2in 90 12, 3.1in 90 24, 5in 45 24, 8in 45 48"],
+        [14, "s", 12, "2in 90 6, 3.1in 45 6, 5in 45 12, 8in 0 12"],
+        [14, "s", 24, "2in 90 6, 3.1in 45 8, 5in 45 12, 8in 45 24"],
+        [14, "s", 48, "2in 90 6, 3.1in 90 10, 5in 90 16, 8in 45 24"],
+        [14, "l", 12, "2in 90 6, 3.1in 45 6, 5in 45 12, 8in 0 12"],
+        [14, "l", 24, "2in 90 6, 3.1in 45 8, 5in 45 12, 8in 45 24"],
+        [14, "l", 48, "2in 90 6, 3.1in 90 10, 5in 90 16, 8in 45 24"],
+    ];
+
+    for (const [size, length, count, expectations] of measuredSizes) {
+        test(`${count} column categories of ${CATEGORY_NAMES[length]} n at ${size}pt`, () => {
+            const names: string[] = [];
+
+            for (let index = 1; index <= count; index++) {
+                names.push(`${CATEGORY_NAMES[length]} ${index}`);
+            }
+
+            for (const expectation of expectations.split(", ")) {
+                const [width = "", angle, drawn] = expectation.split(" ");
+                const sized = { catAxisLabelFontSize: size, valAxisLabelFontSize: size };
+
+                expect(`${width} ${drawnCategories(new PuppeteerGenPowerPoint(), "bar", names, Number.parseFloat(width), sized)}`).toBe(`${width} ${angle} ${drawn}`);
+            }
+        });
+    }
+
     test("cuts a turned label reaching below half the chart's height to whole words, else letters, and an ellipsis (#702)", () => {
         // Measured against PowerPoint's PDF export of synthetic decks: a label turned θ reaches its length × sin θ and
         // 1.117 sizes × cos θ down, at most half the chart's height less one size.
@@ -250,6 +283,7 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
         // 45°: 12 categories on 2in, 13 of 25 dates on 5in.
         expect(drawnTexts(long.slice(0, 12), { w: 2, h: 1.7 })).toContain("Lorem…");
         expect(drawnTexts(long.slice(0, 12), { w: 2, h: 2.1 })).toContain("Lorem ipsum…");
+        expect(drawnTexts(long, { ...seven, w: 5 })).toContain("Lorem ipsum dolor 1");
 
         for (const [height, first] of [
             [1.3, "01…"],
@@ -280,7 +314,7 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
 
         expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], {}, "powerpoint").categoryAxis.automaticLabels).toEqual({
             plotBand: { pt: 17.5, em: 1.97 },
-            turn45Em: 1.665,
+            turn45Em: 1.565,
             turn90Em: 1.117,
             turnedLength: { height: 0.5, em: 1, lineEm: 1.117 },
         });

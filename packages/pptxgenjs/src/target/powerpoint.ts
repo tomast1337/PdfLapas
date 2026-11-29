@@ -566,8 +566,11 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // least k whose spacing turns them 45° from 15.6 to 17.7pt up (17.8pt: 45°, 15.5pt: 90°), or 90° from 11.13 to
     // 11.21pt up (11.22pt: every label, 11.1pt: every 6th), 45° first: 48 categories on 2in every 6th at 90°, 12 on 2in
     // every other at 45°. All 56 match angle and labels drawn. This 45° spacing is tighter than a date axis's.
+    // Its export of 48 more at 7 and 14pt (#702: Lorem n and Lorem ipsum dolor n, 12 to 48 on 2 to 8in) turns them 45°
+    // from 1.55 to 1.58 label sizes (14pt: 22.1pt 45°, 19.7pt 90°; 7pt: 11.35pt 45°), inside the 10pt bound, while the
+    // 90° bound holds: 1.565 sizes match all 48 and the 56.
     // A turned label is cut as TURNED_LABEL_LENGTH says.
-    categoryAxisAutomaticLabels: { kind: "fitted" as const, plotBand: { pt: 17.5, em: 1.97 }, turn45Em: 1.665, turn90Em: 1.117, turnedLength: TURNED_LABEL_LENGTH },
+    categoryAxisAutomaticLabels: { kind: "fitted" as const, plotBand: { pt: 17.5, em: 1.97 }, turn45Em: 1.565, turn90Em: 1.117, turnedLength: TURNED_LABEL_LENGTH },
     // PowerPoint's PDF export of 177 synthetic daily line charts without catAxisMajorUnit (#643: 10 to 365 days, 2 to
     // 8in wide, 1.3 to 3.5in tall, 7 to 14pt Arial labels in d-mmm, dd-mmm-yy and dd mmmm yyyy) ticks and labels every
     // 1, 2 or 7 days or every 1, 2, 3, 6 or 12 months from the first date. Its plot is the chart's width less 37.2pt at

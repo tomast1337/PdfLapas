@@ -6,10 +6,10 @@ import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
 
 // Which of the measured characters each face maps, as their cmaps do (PMingLiU as SimSun, ⅐ in the Arial PowerPoint drew).
 const COVERAGE: Readonly<Record<string, string>> = {
-    Arial: " ax⅐©™☺1",
+    Arial: " ax⅐©™☺♥■↕12*",
     "Times New Roman": " ax⅐↉",
-    "Cambria Math": "⇒①",
-    "Segoe UI Symbol": "☆✓⭐😀①⇒🇯🇵",
+    "Cambria Math": "⇒①↕⏏\u20DD",
+    "Segoe UI Symbol": "☆✓⭐😀①⇒🇯🇵☺♥↕⏏\u20DD\u20E3",
     "Segoe UI Emoji": "✓⭐😀❤⇒🇯🇵☺1\uFE0F\u20E3",
     "MS Gothic": "是あア働込ｱ〜，☆①⇒❤",
     "Yu Gothic": "够是あア働込ｱ〜，↉☆①⇒",
@@ -135,15 +135,44 @@ describe("the PowerPoint target's fallback faces", () => {
     });
 
     // Measured in a second export (#403): ☺ ™ ↔ ♥ ♠ ‼ are laid out at the face's advances where it has them, and at
-    // Segoe UI Symbol's where it lacks them, never at Segoe UI Emoji's, and drawn black; so is 1️⃣.
+    // Segoe UI Symbol's where it lacks them (☺ ♥ in Calibri, ahead of Arial, the chain's first with them, which still
+    // draws Calibri's ■), never at Segoe UI Emoji's, and drawn black; so is 1️⃣. A third export: only the Miscellaneous
+    // Symbols block goes to Segoe UI Symbol; ↕ in Segoe UI is Arial's and ⏏ Cambria Math's, as the chain has them.
     test("keeps an emoji whose default presentation is text, and a keycap, out of Segoe UI Emoji", () => {
         expect(drawn("x☺©™x")).toEqual([["x☺©™x", "Arial"]]);
-        expect(drawn("x☺x", "Times New Roman")).toEqual([
+        expect(drawn("x☺♥■↕⏏x", "Times New Roman")).toEqual([
             ["x", "Times New Roman"],
-            ["☺", "Arial"],
+            ["☺♥", "Segoe UI Symbol"],
+            ["■↕", "Arial"],
+            ["⏏", "Cambria Math"],
             ["x", "Times New Roman"],
         ]);
         expect(fallbackSegments("x1\uFE0F\u20E3x", "Arial", false, false, "en-US", "powerpoint", FONTS)).toEqual([{ text: "x1\uFE0F\u20E3x", fallbackFaces: fallbackChain("Arial", "en-US", "powerpoint") }]);
+    });
+
+    // Measured in the second export (#403): "2⃣" without U+FE0F is 2 in the run's face and U+20E3 in Segoe UI Symbol at
+    // no advance, not the composed keycap a renderer draws from one face given the whole cluster; "*⃣" and "*︎⃣" too.
+    test("cuts an enclosing mark the face lacks from its base when there is no U+FE0F", () => {
+        const chain = fallbackChain("Arial", "en-US", "powerpoint");
+        const symbolFirst = ["Segoe UI Symbol", ...chain.filter(face => face !== "Segoe UI Symbol")];
+
+        expect(fallbackSegments("x2\u20E3x", "Arial", false, false, "en-US", "powerpoint", FONTS)).toEqual([
+            { text: "x2", fallbackFaces: chain },
+            { text: "\u20E3", fallbackFaces: symbolFirst },
+            { text: "x", fallbackFaces: chain },
+        ]);
+        expect(fallbackSegments("*\uFE0E\u20E3", "Arial", false, false, "en-US", "powerpoint", FONTS)).toEqual([
+            { text: "*\uFE0E", fallbackFaces: chain },
+            { text: "\u20E3", fallbackFaces: symbolFirst },
+        ]);
+        // U+20DD goes to Cambria Math, the chain's first with it, as PowerPoint draws it in Arial.
+        expect(fallbackSegments("a\u20DD", "Arial", false, false, "en-US", "powerpoint", FONTS)).toEqual([
+            { text: "a", fallbackFaces: chain },
+            { text: "\u20DD", fallbackFaces: chain },
+        ]);
+        // With U+FE0F, or after a character the face lacks, the keycap stays whole.
+        expect(fallbackSegments("2\uFE0F\u20E3", "Arial", false, false, "en-US", "powerpoint", FONTS)).toEqual([{ text: "2\uFE0F\u20E3", fallbackFaces: chain }]);
+        expect(fallbackSegments("2\u20E3", "Times New Roman", false, false, "en-US", "powerpoint", FONTS)).toEqual([{ text: "2\u20E3", fallbackFaces: fallbackChain("Times New Roman", "en-US", "powerpoint") }]);
     });
 
     // In its PDF export of a synthetic deck (#588), a character followed by U+FE0F is the face's own text glyph where

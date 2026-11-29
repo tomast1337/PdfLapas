@@ -233,6 +233,7 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     fallbackFaces: [],
     eastAsianFallback: { byFace: {}, otherFaces: [] },
     emojiFace: undefined,
+    miscSymbolFace: undefined,
     // Not measured: U+FE0F keeps the renderer's emoji presentation, as before the flag.
     selectsFaceText: false,
     genericFallback: GENERIC_FALLBACK,

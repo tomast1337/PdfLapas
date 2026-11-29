@@ -1,4 +1,4 @@
-import type { NormalizedChart, NormalizedChartSideLegendRoom, NormalizedChartStepRoomLength, NormalizedChartTurnedLabelLength, NormalizedDecorationPiece } from "@pdflapas/model";
+import type { NormalizedChart, NormalizedChartSideLegendRoom, NormalizedChartStepRoomLength, NormalizedChartTurnedLabelLength, NormalizedDecorationPiece, NormalizedKeycap } from "@pdflapas/model";
 import { LIBREOFFICE } from "./libreoffice";
 import { POWERPOINT } from "./powerpoint";
 
@@ -215,6 +215,11 @@ export type RenderingTargetProfile = {
      * any other character.
      */
     readonly nonBreakingHyphen: "hyphen-minus" | "hyphen" | undefined;
+    /**
+     * How a keycap with U+FE0F (`0️⃣`-`9️⃣`, `#️⃣`, `*️⃣`) is drawn: cut into a run of its own, as this ring around its base
+     * in the text colour (`NormalizedTextRun.keycap`), its advance rounded to `advanceGridPt`; undefined, as text.
+     */
+    readonly keycap: NormalizedKeycap | undefined;
     /**
      * Whether it draws a picture's inner shadow (`<a:innerShdw>` in its `<p:spPr>`, which PptxGenJS writes for
      * `addImage` with `shadow: { type: "inner" }`), or leaves the picture without it.

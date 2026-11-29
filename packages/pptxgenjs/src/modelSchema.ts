@@ -4,6 +4,7 @@ import { cloneComponentProps } from "#src/components/normalize";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { isSpaces, isWord, runPieces } from "#src/normalize/advanceGrid";
 import { RESOLVED_IMAGE } from "#src/normalize/image";
+import { KEYCAP } from "#src/normalize/text";
 
 /**
  * The checks on model JSON another producer built (#282). Each value that reaches CSS, an attribute or an SVG
@@ -143,6 +144,13 @@ const textRun = z
         syntheticBold: nonNegative.optional(),
         syntheticItalic: finite.optional(),
         nonBreakingHyphen: z.enum(["hyphen-minus", "hyphen"]).optional(),
+        keycap: z
+            .strictObject({
+                advance: nonNegative,
+                ring: z.strictObject({ left: finite, descent: finite, size: nonNegative, stroke: nonNegative }),
+                base: z.strictObject({ fontFace, fontWeight: z.number().int().min(1).max(1000), size: nonNegative, rise: finite }),
+            })
+            .optional(),
         highlight: cssColor.optional(),
         outline: z.strictObject({ color: cssColor, width: nonNegative }).optional(),
         glow: glow.optional(),
@@ -182,6 +190,10 @@ const textRun = z
     .refine(run => run.spaceCharacterSpacing === undefined || (run.wordCharacterSpacing !== undefined && run.spaceCharacterSpacing.length === runPieces(run.text).filter(isSpaces).length), {
         error: "spaceCharacterSpacing must hold one value per stretch of spaces in text (a tab ends one), and comes with wordCharacterSpacing",
         path: ["spaceCharacterSpacing"],
+    })
+    .refine(run => run.keycap === undefined || run.text.match(KEYCAP)?.[0] === run.text, {
+        error: "a run with keycap must hold one keycap and nothing else: 0-9, # or *, then U+FE0F and U+20E3",
+        path: ["keycap"],
     });
 
 const textBox = z.strictObject({

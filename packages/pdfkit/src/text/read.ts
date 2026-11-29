@@ -618,6 +618,14 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                     continue;
                 }
 
+                // shortcut: a keycap (<svg class="keycap">, the run's only child) draws its base character in the run's face,
+                // without its ring; draw the ring and the base's face when a PDFKit deck needs keycaps.
+                if (node.tagName === "svg" && hasClass(node, "keycap") && child.childNodes.length === 1) {
+                    report("a keycap is drawn as its base character, without its ring");
+                    pieces.push({ text: textContent(node), letterSpacing, word: false });
+                    continue;
+                }
+
                 const spanStyle = readStyle(node);
                 const spacing = px(take(spanStyle, "letter-spacing", ""));
 

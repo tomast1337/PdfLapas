@@ -180,6 +180,26 @@ describe("parseModel()", () => {
         expect(rejection(spaces, []).message).toContain("comes with wordCharacterSpacing");
     });
 
+    test("rejects a keycap on a run that is not one keycap with U+FE0F, and an invalid keycap", () => {
+        const keycap = { advance: 1.375, ring: { left: 0.125, descent: 0.21, size: 1.12, stroke: 0.07 }, base: { fontFace: "Segoe UI", fontWeight: 600, size: 0.702, rise: 0.11 } };
+        const run = ["slides", 0, "objects", 0, "text", "paragraphs", 0, "runs", 0] as const;
+
+        // The small model's run is "Hi".
+        expect(rejection([...run, "keycap"], keycap).issues[0]?.path).toBe("model.slides[0].objects[0].text.paragraphs[0].runs[0].keycap");
+        expect(rejection([...run, "keycap"], keycap).message).toContain("must hold one keycap and nothing else");
+        expect(rejection([...run, "keycap"], { ...keycap, base: { ...keycap.base, fontWeight: 1200 } }).message).toContain("runs[0].keycap.base.fontWeight");
+        expect(rejection([...run, "keycap"], { ...keycap, ring: { ...keycap.ring, size: -1 } }).message).toContain("runs[0].keycap.ring.size");
+        const model = smallModel() as { slides: { objects: { text: { paragraphs: { runs: Json[] }[] } }[] }[] };
+        const first = model.slides[0]?.objects[0]?.text.paragraphs[0]?.runs[0];
+
+        if (!first) {
+            throw new Error("the small model has no run");
+        }
+
+        Object.assign(first, { text: "#\uFE0F\u20E3", keycap });
+        expect(() => parseModel(model)).not.toThrow();
+    });
+
     test("writes a word cut at its kern pairs as a word span per piece, side by side", async () => {
         const model = smallModel() as { slides: { objects: { text: { paragraphs: { runs: Json[] }[] } }[] }[] };
         const run = model.slides[0]?.objects[0]?.text.paragraphs[0]?.runs[0];

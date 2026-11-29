@@ -47,6 +47,18 @@ const TURNED_LABEL_LENGTH = Object.freeze({ height: 0.5, em: 1, lineEm: 1.117 })
 // 64.3pt beside a line's key and 50.4pt beside a column's, at 3.1 and 5in, left or right: the name and 36pt or 22.1pt.
 // shortcut: one name at 10pt measured; measure wider names and other sizes when a deck needs them.
 const SIDE_LEGEND_ROOM = Object.freeze({ keyPt: 22.1, lineKeyPt: 36 });
+/** Segoe UI Emoji's units per em, in which its keycap glyph is measured (`keycap`). */
+const EMOJI_UNITS_PER_EM = 2048;
+/**
+ * The keycap it draws (`keycap`): Segoe UI Emoji's outline glyph, a ring component and the base in Segoe UI Semibold.
+ * The ring's outer square spans 256 to 2556 units across a 2812-unit advance and -431 to 1869 up, 144 thick; the base
+ * is Segoe UI Semibold scaled 0.702 (its # and * fit within 0.5 unit at 0.7016 to 0.7026), centred, its baseline 230 up.
+ */
+const KEYCAP = Object.freeze({
+    advance: 2812 / EMOJI_UNITS_PER_EM,
+    ring: Object.freeze({ left: 256 / EMOJI_UNITS_PER_EM, descent: 431 / EMOJI_UNITS_PER_EM, size: 2300 / EMOJI_UNITS_PER_EM, stroke: 144 / EMOJI_UNITS_PER_EM }),
+    base: Object.freeze({ fontFace: "Segoe UI", fontWeight: 600, size: 0.702, rise: 230 / EMOJI_UNITS_PER_EM }),
+});
 /** The marks measured hanging past a line's end, by language (`hangingMarks`). */
 const HANGING_MARKS = Object.freeze({ zh: "）》」”，、。：？！；』】〕),.;:!?]}", ja: "，。" });
 
@@ -368,6 +380,13 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * is drawn as its two regional-indicator letters ("FR"), as both renderers draw it.
  * The selector is written as U+FE0E, which Chromium and pdf-core honour by drawing the text glyph.
  * shortcut: faces other than those measured take the Times New Roman faces; measure another face when a deck needs it.
+ * Every keycap with U+FE0F (`1️⃣ #️⃣ *️⃣ 0️⃣`) is one glyph of Segoe UI Emoji's in the text colour, whatever the run's
+ * face (`keycap`, #606): in its PDF export of a synthetic deck (keycaps between "x"s in Arial, Calibri, Times New
+ * Roman and Segoe UI at 12 and 24pt, black and C00000), each is a composite of a square ring and the base, filled in
+ * the text colour, laid out 1.375em wide at 24pt (33pt: 1.373em on the 0.125pt grid); its outlines, read from the
+ * embedded font, are `KEYCAP`'s. Without U+FE0F a keycap stays text ("2⃣" above).
+ * shortcut: the keycap glyph's ascent and descent (Segoe UI Emoji's) are not counted in the line box; count them
+ * when a deck shows a line with a keycap taller than its runs' faces.
  * It draws U+2011 NON-BREAKING HYPHEN with the face's U+002D glyph (`nonBreakingHyphen`), even in Times New Roman,
  * which has a U+2011 glyph of its own: in the same export it is glyph 16 in Arial and Times New Roman, the one
  * U+002D maps to, and Calibri's hyphen.
@@ -423,6 +442,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     selectsFaceText: true,
     genericFallback: undefined,
     nonBreakingHyphen: "hyphen-minus",
+    keycap: KEYCAP,
     drawsPictureInnerShadow: true,
     drawsChartMarkerOutline: true,
     decoration: POWERPOINT_DECORATION,

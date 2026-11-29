@@ -238,6 +238,8 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     selectsFaceText: false,
     genericFallback: GENERIC_FALLBACK,
     nonBreakingHyphen: "hyphen",
+    // Not measured: a keycap stays text, as before the field.
+    keycap: undefined,
     drawsPictureInnerShadow: false,
     drawsChartMarkerOutline: false,
     decoration: LIBREOFFICE_DECORATION,

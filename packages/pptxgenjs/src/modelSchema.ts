@@ -30,6 +30,8 @@ const pxValue = z.number().transform(px);
 const integerFrom = (minimum: number) => z.number().int().min(minimum);
 // NormalizedChartTurnedLabelLength.
 const turnedLabelLength = z.strictObject({ height: z.number().positive(), em: nonNegative, lineEm: nonNegative });
+// NormalizedChartSideLegendRoom.
+const sideLegendRoom = z.strictObject({ keyPt: nonNegative, lineKeyPt: nonNegative });
 // `as`: CSS_COLOR matched one of the forms CssColor lists.
 const cssColor = z
     .string()
@@ -438,7 +440,7 @@ const chart = z.strictObject({
         labelPosition: z.enum(["none", "low", "high", "nextTo"]),
         labelRotate: finite,
         labelSkip: integerFrom(1).optional(),
-        automaticLabels: z.strictObject({ plotBand: z.strictObject({ pt: finite, em: finite }), turn45Em: z.number().positive(), turn90Em: z.number().positive(), turnedLength: turnedLabelLength }).optional(),
+        automaticLabels: z.strictObject({ plotBand: z.strictObject({ pt: finite, em: finite }), sideLegend: sideLegendRoom, turn45Em: z.number().positive(), turn90Em: z.number().positive(), turnedLength: turnedLabelLength }).optional(),
         labelFormatCode: z.string().optional(),
         dateSlots: z
             .strictObject({
@@ -449,6 +451,7 @@ const chart = z.strictObject({
                 automaticLabels: z
                     .strictObject({
                         plotBand: z.strictObject({ pt: finite, em: finite }),
+                        sideLegend: sideLegendRoom,
                         labelHeightEm: z.number().positive(),
                         turnedLength: turnedLabelLength,
                         levelLines: integerFrom(1),

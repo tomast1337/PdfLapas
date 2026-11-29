@@ -222,13 +222,14 @@ const drawnCategories = (presentation: PuppeteerGen, type: "bar" | "line", names
 
     presentation.addSlide().addChart(type, [{ name: "Lorem", labels: names, values }], { ...dailyOptions("General", 10, width), catLabelFormatCode: undefined, ...extra });
     // Each label's place: a wrapped label's lines share their name's.
+    const firstWord = names[0]?.split(" ")[0] ?? "";
     const drawn = new Set<string>();
     const angles = new Set<number>();
 
     for (const text of renderedPage(presentation).querySelectorAll(".slide-chart svg text")) {
         const content = (text.textContent ?? "").trim();
 
-        if (!content.startsWith("Lorem")) {
+        if (!content.startsWith(firstWord)) {
             continue;
         }
 
@@ -312,6 +313,25 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
         });
     }
 
+    test("narrows the plot by a side legend's name and PowerPoint's room for its key (#702)", () => {
+        // Measured against PowerPoint's PDF export of synthetic decks with a 10pt legend "Lorem" on the right or left.
+        const names: string[] = [];
+
+        for (let index = 1; index <= 24; index++) {
+            // Not "Lorem", so the legend entry is not counted as a label.
+            names.push(`Ipsum dolor ${index}`);
+        }
+
+        for (const legendPos of ["r", "l"] as const) {
+            const legend = { showLegend: true, legendPos, legendFontFace: "Arial", legendFontSize: 10 };
+
+            expect(drawnCategories(new PuppeteerGenPowerPoint(), "bar", names, 3.1, legend)).toBe("90 12");
+            expect(drawnCategories(new PuppeteerGenPowerPoint(), "bar", names, 5, legend)).toBe("90 24");
+            expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 60, 3.1, legend)).toBe("1M 0");
+            expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 60, 5, legend)).toBe("7d 45");
+        }
+    });
+
     test("cuts a turned label reaching below half the chart's height to whole words, else letters, and an ellipsis (#702)", () => {
         // Measured against PowerPoint's PDF export of synthetic decks: a label turned θ reaches its length × sin θ and
         // 1.117 sizes × cos θ down, at most half the chart's height less one size.
@@ -380,6 +400,7 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
 
         expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], {}, "powerpoint").categoryAxis.automaticLabels).toEqual({
             plotBand: { pt: 17.5, em: 1.97 },
+            sideLegend: { keyPt: 22.1, lineKeyPt: 36 },
             turn45Em: 1.565,
             turn90Em: 1.117,
             turnedLength: { height: 0.5, em: 1, lineEm: 1.117 },

@@ -559,6 +559,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
     // draws the theme's Calibri as Carlito) leaves the plot a few px smaller; measure the face's advances when charts
     // get them.
     let sideLegendBand = 0;
+    let sideLegendText = 0;
 
     if (chart.showLegend && verticalLegend) {
         // A legend without data of its own lists the series names (a scatter chart's y series).
@@ -570,6 +571,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         }
 
         sideLegendBand = 2 * inset + (hasLineKey ? LEGEND_LINE_KEY_WIDTH : keySize) + LEGEND_TEXT_GAP + widest;
+        sideLegendText = widest;
     }
 
     // A left legend moves the value axis gutter and the label bound by its band less one inset: LibreOffice keeps the
@@ -783,6 +785,9 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
     // at most levelLines lines (wrapped to that spacing on this plot), at 45° where the spacing x sin 45° holds a
     // label's height, else at 90°; a crowded step gives way to the next where that one's labels are level.
     const dateSlotsModel = categoryAxisModel.dateSlots;
+    // A side legend takes its widest name and the target's room for a key from its plot (sideLegend, #702).
+    const fittedLegend = (dateSlotsModel?.automaticLabels ?? categoryAxisModel.automaticLabels)?.sideLegend;
+    const fittedWidth = width - (sideLegendText > 0 && fittedLegend && (chart.legendPosition === "l" || rightLegendBand > 0) ? sideLegendText + pointsToPixels(hasLineKey ? fittedLegend.lineKeyPt : fittedLegend.keyPt) : 0);
     let dateLabels = dateSlotsModel?.labels;
     let automaticAngle = 0;
     let levelWrapWidth = 0;
@@ -791,7 +796,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         const automatic = dateSlotsModel.automaticLabels;
         const allLabels = dateSlotsModel.labels;
         const labelFont = `${categoryLabelPx}px ${categoryAxisModel.labelFontFace}`;
-        const slotWidth = Math.max(1, width - pointsToPixels(automatic.plotBand.pt) - automatic.plotBand.em * categoryLabelPx) / Math.max(1, allLabels.length);
+        const slotWidth = Math.max(1, fittedWidth - pointsToPixels(automatic.plotBand.pt) - automatic.plotBand.em * categoryLabelPx) / Math.max(1, allLabels.length);
         const labelHeight = automatic.labelHeightEm * categoryLabelPx;
         const crowding = labelHeight / slotWidth;
         // A step's closest spacing, its widest label on one line and wrapped, and the angle that spacing takes.
@@ -892,7 +897,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         const fit = categoryAxisModel.automaticLabels;
         const names = chart.series[0]?.labels ?? [];
         const labelFont = `${categoryLabelPx}px ${categoryAxisModel.labelFontFace}`;
-        const category = Math.max(1, width - pointsToPixels(fit.plotBand.pt) - fit.plotBand.em * categoryLabelPx) / Math.max(1, names.length);
+        const category = Math.max(1, fittedWidth - pointsToPixels(fit.plotBand.pt) - fit.plotBand.em * categoryLabelPx) / Math.max(1, names.length);
         let widestWord = 0;
         let widest = 0;
 

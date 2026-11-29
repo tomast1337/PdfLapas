@@ -42,6 +42,11 @@ const MISC_SYMBOL_FACE = "Segoe UI Symbol";
 // "Lorem ipsum…" (2.8in) and whole (3.5in). The 61 labels of #701 turned 90° keep to it too; 0.43 of the height alone
 // missed 1.3in at 10pt and every 45° label.
 const TURNED_LABEL_LENGTH = Object.freeze({ height: 0.5, em: 1, lineEm: 1.117 });
+// The room a right or left legend takes from the plot the automatic category labels fit to (`sideLegend`, #702): its
+// PDF export of synthetic line and column charts with a 10pt legend of one name, "Lorem" (28.3pt), narrows that plot by
+// 64.3pt beside a line's key and 50.4pt beside a column's, at 3.1 and 5in, left or right: the name and 36pt or 22.1pt.
+// shortcut: one name at 10pt measured; measure wider names and other sizes when a deck needs them.
+const SIDE_LEGEND_ROOM = Object.freeze({ keyPt: 22.1, lineKeyPt: 36 });
 /** The marks measured hanging past a line's end, by language (`hangingMarks`). */
 const HANGING_MARKS = Object.freeze({ zh: "）》」”，、。：？！；』】〕),.;:!?]}", ja: "，。" });
 
@@ -570,7 +575,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // from 1.55 to 1.58 label sizes (14pt: 22.1pt 45°, 19.7pt 90°; 7pt: 11.35pt 45°), inside the 10pt bound, while the
     // 90° bound holds: 1.565 sizes match all 48 and the 56.
     // A turned label is cut as TURNED_LABEL_LENGTH says.
-    categoryAxisAutomaticLabels: { kind: "fitted" as const, plotBand: { pt: 17.5, em: 1.97 }, turn45Em: 1.565, turn90Em: 1.117, turnedLength: TURNED_LABEL_LENGTH },
+    categoryAxisAutomaticLabels: { kind: "fitted" as const, plotBand: { pt: 17.5, em: 1.97 }, sideLegend: SIDE_LEGEND_ROOM, turn45Em: 1.565, turn90Em: 1.117, turnedLength: TURNED_LABEL_LENGTH },
     // PowerPoint's PDF export of 177 synthetic daily line charts without catAxisMajorUnit (#643: 10 to 365 days, 2 to
     // 8in wide, 1.3 to 3.5in tall, 7 to 14pt Arial labels in d-mmm, dd-mmm-yy and dd mmmm yyyy) ticks and labels every
     // 1, 2 or 7 days or every 1, 2, 3, 6 or 12 months from the first date. Its plot is the chart's width less 37.2pt at
@@ -597,6 +602,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     dateAxisAutomaticLabels: {
         kind: "fitted" as const,
         plotBand: { pt: 17.5, em: 1.97 },
+        sideLegend: SIDE_LEGEND_ROOM,
         labelHeightEm: 4 / 3,
         turnedLength: TURNED_LABEL_LENGTH,
         levelLines: 2,

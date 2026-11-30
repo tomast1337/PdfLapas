@@ -495,7 +495,13 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // label from the left, or 15.2pt past the category names (6.6pt before them, 8.6pt after) when they are wider: 40
     // axes on 1.1 to 12.5in wide bars (#620), 0..20 on 1.5 to 2in 0..40 by 20 and on 2.2in 0..30 by 10, 0..77 on 1.5 to
     // 2.4in 0..100 by 50 and on 1.1 to 1.4in 0..100 by 100. On that length all 40 take the largest step that leaves
-    // `length / 3.58 label heights + 0.5` steps between the rounded bounds; 3.56 to 3.59 fit.
+    // `length / 3.58 label heights + 0.5` steps between the rounded bounds; 3.56 to 3.59 fit. Across 76 horizontal
+    // axes (#598: 8 to 18pt, 1.1 to 12.5in) that keeps 71; no other room or rounding keeps more.
+    // shortcut: at 12 and 18pt PowerPoint needs about 3.8 label heights a step where 10pt needs at most 3.6, so 5
+    // axes there take a step one size too small (by 1 where it steps by 2); its laid-out length fits 6.6pt + 0.86 label
+    // sizes before the names, which changes none of them. Fit a size-dependent room when a deck needs it (#598).
+    // It never takes more than 11 steps: ranges of 12 to 15 step by 2 on a 228pt column axis at 8pt and on 12.5in
+    // bars, where steps of 1 have room; a range of 11 steps by 1 (#598).
     valueAxisStepRoom: {
         vertical: { label: "height" as const, perStep: 1.18, rounding: 0, length: { kind: "band" as const, pt: 13.9, em: 2.14 } },
         horizontal: { label: "height" as const, perStep: 3.58, rounding: 0.5, length: { kind: "laidOut" as const, edgePt: 11, namesPt: 15.2 } },
@@ -576,10 +582,11 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // Its PDF export of synthetic scatter and bubble charts scales the x axis as a horizontal value axis, by the room
     // and padded scale above (#616): 95..100 94..102 by 2, 0..100 0..150 by 50 and 1..5 0..6 by 2 on 4.4in charts,
     // 1..5 0..6 by 1 and 10..40 0..45 by 5 on 8.8in ones; 40 x axes measured, all match with 4.15 label heights a step
-    // along the plot's width before its labels, counted over the padded range.
+    // along the plot's width before its labels, counted over the padded range. Across 280 scatter and bubble axes
+    // (#643, 2 to 8.8in) that keeps 276.
     // shortcut: that width is 11pt longer than PowerPoint's laid-out axis on a 3.1in bubble chart, so x 0.4..3.6 steps
-    // by 1 (-1..5) where PowerPoint steps by 2 (-2..6, X04 in #631); lay the x axis out as a horizontal bar's (edgePt)
-    // and refit the room when a deck needs it (#620).
+    // by 1 (-1..5) where PowerPoint steps by 2 (-2..6, X04 in #631); the horizontal bar's laid-out length (edgePt) with
+    // any room from 3.4 to 4.15 keeps at most 275, so the 4 misses stay until a deck shows the rule (#643).
     scatterXAxisScale: { kind: "valueAxis" as const, room: { label: "height" as const, perStep: 4.15, rounding: 0 }, count: "range" as const },
     // PowerPoint's PDF export of a synthetic deck (#558: a 4.4 x 4.1in pie, 40/25/20/15, 12pt Arial values, no
     // dataLabelPosition) puts each label 162 to 168px from the center of a 182px ring, as LibreOffice's bestFit rule

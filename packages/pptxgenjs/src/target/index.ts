@@ -432,8 +432,9 @@ export type RenderingTargetProfile = {
      * `majorTimeUnits` (without `catAxisMajorUnit`) keeps a daily axis's steps in that unit: months, or for days the
      * `dayUnits` and then whole weeks from two, each up to its days. A horizontal bar chart's daily axis takes those day
      * and week steps along the plot's height, its label `horizontalBarLabelHeightEm` font sizes tall. A second value
-     * axis narrows the plot by its widest label and `secondaryAxisPt`. With `catAxisMajorTimeUnit` "days" on a plot's
-     * width, each day or week step of n days takes up to n / `daysUnitRoom`.
+     * axis narrows the plot by its widest label and `secondaryAxisPt`. A bar3D chart's daily axis takes the day and
+     * month steps along the floor's front edge, its label `bar3DLabelHeightEm` font sizes tall. With
+     * `catAxisMajorTimeUnit` "days" on a plot's width, each day or week step of n days takes up to n / `daysUnitRoom`.
      */
     readonly dateAxisAutomaticLabels:
         | { readonly kind: "everySlot" }
@@ -450,6 +451,7 @@ export type RenderingTargetProfile = {
               readonly slotBaseUnits: readonly ("months" | "years")[];
               readonly majorTimeUnits: readonly ("months" | "days")[];
               readonly horizontalBarLabelHeightEm: number;
+              readonly bar3DLabelHeightEm: number;
               readonly daysUnitRoom: number;
               readonly secondaryAxisPt: number;
           };

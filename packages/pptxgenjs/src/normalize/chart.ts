@@ -1386,11 +1386,13 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
 
         // A horizontal bar chart's daily axis runs up its height; it and catAxisMajorTimeUnit "days" step by days, then
         // whole weeks.
-        const alongHeight = barDirection === "bar" && !mixed;
+        const alongHeight = barDirection === "bar" && !mixed && normalizedType !== "bar3D";
+        // A bar3D chart's daily axis runs along the floor's front edge (#719).
+        const alongFloor = normalizedType === "bar3D";
         const weekSteps = majorTimeUnit === "days" || alongHeight;
         const fits = alongHeight ? daySteps && !majorTimeUnit : barDirection !== "bar" && (slotSteps || daySteps);
 
-        if (fitted.kind === "fitted" && dateFormat && fits && normalizedType !== "bar3D" && axisNumbers.catAxisMajorUnit === undefined) {
+        if (fitted.kind === "fitted" && dateFormat && fits && axisNumbers.catAxisMajorUnit === undefined) {
             const start = axisNumbers.catAxisMinVal ?? Math.min(...serials);
             const slotCount = layout.labelSerials.length;
             const steps: NormalizedChartAutomaticDateLabels["steps"] = [];
@@ -1434,8 +1436,8 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
                 plotBand: { ...fitted.plotBand },
                 sideLegend: { ...fitted.sideLegend },
                 secondaryAxisPt: fitted.secondaryAxisPt,
-                along: alongHeight ? "height" : "width",
-                labelHeightEm: alongHeight ? fitted.horizontalBarLabelHeightEm : fitted.labelHeightEm,
+                along: alongHeight ? "height" : alongFloor ? "floor" : "width",
+                labelHeightEm: alongHeight ? fitted.horizontalBarLabelHeightEm : alongFloor ? fitted.bar3DLabelHeightEm : fitted.labelHeightEm,
                 turnedLength: { ...fitted.turnedLength },
                 levelLines: fitted.levelLines,
                 steps,

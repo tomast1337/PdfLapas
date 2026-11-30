@@ -431,6 +431,8 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * baseline 1.166 times the largest winDescent part from the column's left side (bands 1.08 to 2.40pt from the left at
  * 18pt Arial against 1.22 to 2.54 modelled, 3.84 to 5.64pt at 28pt Calibri, 1.2 to 1.8pt at 12pt Times New Roman, both
  * directions); its strike goes across each character's horizontal advance at the character's baseline, spaces too.
+ * It does not shrink stacked columns (`shrinks` off): a `fit: "shrink"` box (a bare `<a:normAutofit/>`) draws them as
+ * one without it.
  * shortcut: the cell of an East Asian character is the run's face's, not the fallback face's PowerPoint draws it in
  * (#721); a column counts all of its paragraph's runs, not only the ones it holds.
  */
@@ -440,7 +442,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     addsParagraphSpacing: true,
     spacesFirstParagraph: false,
     turnsDefaultInsets: false,
-    stackedText: { kind: "columns" as const, fontHeightScale: 1.166 },
+    stackedText: { kind: "columns" as const, fontHeightScale: 1.166, shrinks: false },
     spacedLineBaseline: 0.75,
     fontLineBaseline: true,
     emptyNumberedParagraph: "skipped",

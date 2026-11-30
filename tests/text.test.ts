@@ -1002,6 +1002,9 @@ describe("text DOM rendering", () => {
             markBaseline: expect.closeTo((40 * 1950) / 2500, 6),
             cellRoom: expect.closeTo(room, 6),
         });
+        // #715: PowerPoint does not shrink stacked columns.
+        expect(normalizeText("Stacked", { ...options, fit: "shrink" }, "powerpoint").fit).toBe("none");
+        expect(normalizeText("Stacked", { ...options, fit: "shrink" }, "libreoffice").fit).toBe("shrink");
 
         // Calibri's line height (hhea, 2048 units) is shorter than its win height: the letter-spacing makes up the cell,
         // and the top inset the room between the line ascent (1536) and the cell less winDescent (550). The mark is in

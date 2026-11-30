@@ -81,9 +81,10 @@ export type RenderingTargetProfile = {
      * (`columns`, the `stackedColumns` directions), each character in a cell `fontHeightScale` times its face's winAscent
      * plus winDescent at its size down the column, its baseline the winDescent part above the cell's foot, and each
      * column as wide as `fontHeightScale` times its runs' largest winAscent and largest winDescent parts, times the line
-     * spacing; the paragraph's last column also holds the paragraph mark.
+     * spacing; the paragraph's last column also holds the paragraph mark. `shrinks`: whether shrink-to-fit
+     * (`<a:normAutofit/>`) shrinks the columns; without, they keep their size and overflow the box.
      */
-    readonly stackedText: { readonly kind: "characterPerLine" } | { readonly kind: "columns"; readonly fontHeightScale: number };
+    readonly stackedText: { readonly kind: "characterPerLine" } | { readonly kind: "columns"; readonly fontHeightScale: number; readonly shrinks: boolean };
     /**
      * With explicit line spacing (`lineSpacing`, or a `lineSpacingMultiple` other than 1), each line's baseline below its
      * top as a fraction of the line height; undefined keeps `text.lineDescentEm` above its bottom.

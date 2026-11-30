@@ -1198,6 +1198,11 @@ export function normalizeText(
         fit = PPTX_DEFAULTS.text.fit;
     }
 
+    // A target that lays stacked columns out at their size whatever the box (RENDERING_TARGETS.stackedText, #715).
+    if (fit === "shrink" && stackColumns && !stackColumns.shrinks) {
+        fit = "none";
+    }
+
     const valign = verticalAlign(options.valign, writing.cell ? "tableCell" : "textBox");
     const margin = textMarginPixels(options.margin, options.inset);
     const [top, right, bottom, left] = margin;

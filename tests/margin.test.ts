@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import PptxGenJSRuntime from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
+import { px } from "@pdflapas/model";
 import { mapSides, slideMarginInches, tableMarginInches, tableMarginPixels, tableMarginToCSS, textMarginPixels, textMarginToCSS } from "../packages/pptxgenjs/src/normalize/margin";
 import { normalizeTable } from "../packages/pptxgenjs/src/normalize/table";
 import { paginateTableRows } from "../packages/pptxgenjs/src/normalize/table/pagination";
@@ -200,8 +201,8 @@ describe("text margin convention (PptxGenJS 4.0.1 writes lIns, rIns, bIns, tIns 
     test("defaults to the Normal inset, then the deprecated inset in inches", () => {
         expect(PPTX_DEFAULTS.text.marginIn).toEqual([0.05, 0.1, 0.05, 0.1]);
         expect(textMarginToCSS()).toBe("4.8px 9.6px 4.8px 9.6px");
-        expect(textMarginPixels(undefined, 0.5)).toEqual([48, 48, 48, 48]);
-        expect(textMarginPixels(6, 0.5)).toEqual([8, 8, 8, 8]);
+        expect(textMarginPixels(undefined, 0.5)).toEqual([px(48), px(48), px(48), px(48)]);
+        expect(textMarginPixels(6, 0.5)).toEqual([px(8), px(8), px(8), px(8)]);
         expect(textMarginPixels(undefined, Number.NaN)).toEqual(textMarginPixels());
     });
 

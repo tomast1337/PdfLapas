@@ -1,11 +1,11 @@
 import { type FourSideMargin, PPTX_DEFAULTS } from "#src/defaults";
-import { inchesToPixels, pointsToInches, pointsToPixels } from "@pdflapas/model";
+import { inchesToPixels, type NormalizedTextBox, pointsToInches, pointsToPixels } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
 
 type Sides<T> = readonly [T, T, T, T];
 
 /** Converts each of four sides, keeping the four-side tuple type that `Array.map` loses. */
-export function mapSides<T>([first, second, third, fourth]: Sides<T>, convert: (value: T) => number): FourSideMargin {
+export function mapSides<T, U extends number = number>([first, second, third, fourth]: Sides<T>, convert: (value: T) => U): [U, U, U, U] {
     return [convert(first), convert(second), convert(third), convert(fourth)];
 }
 
@@ -15,7 +15,7 @@ export function mapSides<T>([first, second, third, fourth]: Sides<T>, convert: (
  * (`cellMargin[0] >= 1`) through inch2Emu, which reads a side above 100 as EMU. Unset is DEF_CELL_MARGIN_IN. Returned as
  * [top, right, bottom, left] with the matching converter applied.
  */
-function tableMargin(margin: number | Sides<number> | undefined, fromPoints: (points: number) => number, fromInches: (inches: number) => number): FourSideMargin {
+function tableMargin<U extends number>(margin: number | Sides<number> | undefined, fromPoints: (points: number) => U, fromInches: (inches: number) => U): [U, U, U, U] {
     const sides = margin === undefined ? PPTX_DEFAULTS.table.marginIn : typeof margin === "number" ? ([margin, margin, margin, margin] as const) : margin;
 
     return mapSides(sides, sides[0] >= 1 ? fromPoints : fromInches);
@@ -23,11 +23,11 @@ function tableMargin(margin: number | Sides<number> | undefined, fromPoints: (po
 
 /** Table cell margin in inches, [top, right, bottom, left]. */
 export function tableMarginInches(margin?: number | Sides<number>): FourSideMargin {
-    return tableMargin(margin, pointsToInches, inches => inches);
+    return tableMargin<number>(margin, pointsToInches, inches => inches);
 }
 
 /** Table cell margin in CSS pixels, [top, right, bottom, left]. */
-export function tableMarginPixels(margin?: number | Sides<number>): FourSideMargin {
+export function tableMarginPixels(margin?: number | Sides<number>): NormalizedTextBox["margin"] {
     return tableMargin(margin, pointsToPixels, inch2EmuToPixels);
 }
 
@@ -47,7 +47,7 @@ export function slideMarginInches(margin: number | Sides<number> = PPTX_DEFAULTS
  * `inset` (inches through inch2Emu, so EMU above 100; PptxGenJS 3.10) sets all four sides, else the Normal inset.
  * Returned in CSS pixels as [top, right, bottom, left].
  */
-export function textMarginPixels(margin?: number | Sides<number>, inset?: number): FourSideMargin {
+export function textMarginPixels(margin?: number | Sides<number>, inset?: number): NormalizedTextBox["margin"] {
     if (margin === undefined || margin === null) {
         if (typeof inset === "number" && !Number.isNaN(inset)) {
             return mapSides([inset, inset, inset, inset], inch2EmuToPixels);

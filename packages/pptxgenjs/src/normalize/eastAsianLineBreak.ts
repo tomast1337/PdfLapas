@@ -2,7 +2,7 @@
 // closing mark that hangs past the line's end (RENDERING_TARGETS.hangingMarks), and the breaks around punctuation
 // next to Han characters (RENDERING_TARGETS.breaksAroundHanPunctuation). Measurements in target/powerpoint.ts.
 import type { GlyphAdvancesResult } from "#src/defaults";
-import type { NormalizedTextRun } from "@pdflapas/model";
+import { type NormalizedTextRun, px } from "@pdflapas/model";
 
 /** U+3000 IDEOGRAPHIC SPACE: preserved white space that hangs at a line's end in Chromium and pdf-core (parley). */
 const IDEOGRAPHIC_SPACE = "　";
@@ -105,8 +105,8 @@ export function hangingMarkRuns(mark: NormalizedTextRun, font: GlyphAdvancesResu
     const laidOut = markAdvance + mark.characterSpacing;
 
     return [
-        { ...mark, characterSpacing: -markAdvance },
-        { ...mark, text: IDEOGRAPHIC_SPACE, characterSpacing: laidOut - spaceAdvance, softBreakBefore: false },
+        { ...mark, characterSpacing: px(-markAdvance) },
+        { ...mark, text: IDEOGRAPHIC_SPACE, characterSpacing: px(laidOut - spaceAdvance), softBreakBefore: false },
     ];
 }
 

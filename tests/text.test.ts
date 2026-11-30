@@ -10,7 +10,7 @@ import { normalizeText, paragraphLineBox } from "../packages/pptxgenjs/src/norma
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { presentationCSS } from "../packages/pptxgenjs/src/render/slide";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
-import { pointsToPixels } from "@pdflapas/model";
+import { pointsToPixels, px } from "@pdflapas/model";
 import type { FontMetricsLookup } from "../packages/pptxgenjs/src/defaults";
 
 describe("text normalization", () => {
@@ -99,7 +99,7 @@ describe("text normalization", () => {
         for (const target of ["libreoffice", "powerpoint"] as const) {
             const { paragraphs } = normalizeText(runs, { align: "justify", fontFace: "Arial" }, target);
 
-            expect(paragraphs.map(paragraph => paragraph.runs.map(run => [run.text, run.fontSize, run.bold]))).toEqual([
+            expect(paragraphs.map(paragraph => paragraph.runs.map((run): (string | number | boolean)[] => [run.text, run.fontSize, run.bold]))).toEqual([
                 [["Head line.", 64 / 3, true]],
                 [["", 64 / 3, true]],
                 [["Body text that wraps.", 32 / 3, false]],
@@ -108,7 +108,7 @@ describe("text normalization", () => {
                 [["", 32 / 3, false]],
             ]);
             // 1.2 x 8pt lines on every body paragraph, 1.2 x 16pt on the head and its empty paragraph.
-            expect(paragraphs.map(paragraph => paragraph.lineBox.height)).toEqual([25.6, 25.6, 12.8, 12.8, 12.8, 12.8].map(height => expect.closeTo(height) as unknown as number));
+            expect(paragraphs.map((paragraph): number => paragraph.lineBox.height)).toEqual([25.6, 25.6, 12.8, 12.8, 12.8, 12.8].map(height => expect.closeTo(height) as unknown as number));
         }
 
         // A lone tail before an align change keeps the run's font and its line box.
@@ -183,7 +183,7 @@ describe("text normalization", () => {
         expect((await slideXml(0.004)).match(written)?.[1]).toBe("0");
         const zero = normalizeText([{ text: "HH", options: { baseline: 0.004 } }], { fontSize: 20 }).paragraphs[0]!.runs[0]!;
 
-        expect([zero.baselineOffset, zero.fontSize]).toEqual([0, pointsToPixels(20)]);
+        expect([zero.baselineOffset, zero.fontSize]).toEqual([px(0), pointsToPixels(20)]);
     });
 
     // PptxGenJS writes <a:tab pos="inch2Emu(position || 1)" algn="alignment || l"/>; its master sets defTabSz 1in.
@@ -193,11 +193,11 @@ describe("text normalization", () => {
         }).paragraphs[0]!;
 
         expect(paragraph.tabStops).toEqual([
-            { position: 96, alignment: "left" },
-            { position: 192, alignment: "center" },
-            { position: 288, alignment: "decimal" },
+            { position: px(96), alignment: "left" },
+            { position: px(192), alignment: "center" },
+            { position: px(288), alignment: "decimal" },
         ]);
-        expect(paragraph.defaultTabStop).toBe(96);
+        expect(paragraph.defaultTabStop).toBe(px(96));
     });
 
     // PptxGenJS 4.0.1 writes [[" ", "Item"], ["Next"]] with a box align and [[" "], ["Item", "Next"]] without.
@@ -240,7 +240,7 @@ describe("text normalization", () => {
             { text: "Last", options: { paraSpaceAfter: 9 } },
         ]);
 
-        expect(text.paragraphs.map(paragraph => paragraph.spaceAfter)).toEqual([12, 0]);
+        expect(text.paragraphs.map(paragraph => paragraph.spaceAfter)).toEqual([px(12), px(0)]);
     });
 
     test("normalizes typography, spacing, directions, and the margin-order quirk", () => {
@@ -260,13 +260,13 @@ describe("text normalization", () => {
             rtlMode: true,
         });
 
-        expect(text.margin).toEqual([(4 * 96) / 72, (2 * 96) / 72, (3 * 96) / 72, (1 * 96) / 72]);
+        expect(text.margin).toEqual([px((4 * 96) / 72), px((2 * 96) / 72), px((3 * 96) / 72), px((1 * 96) / 72)]);
         expect(text.direction).toBe("stacked");
         expect(text.rtl).toBe(true);
-        expect(text.paragraphs[0]?.lineBox.height).toBe(32);
-        expect(text.paragraphs[0]?.spaceBefore).toBe(8);
+        expect(text.paragraphs[0]?.lineBox.height).toBe(px(32));
+        expect(text.paragraphs[0]?.spaceBefore).toBe(px(8));
         // The last paragraph's space after is left out of the text height (PowerPoint, LibreOffice).
-        expect(text.paragraphs[0]?.spaceAfter).toBe(0);
+        expect(text.paragraphs[0]?.spaceAfter).toBe(px(0));
         expect(text.paragraphs[0]?.runs[0]).toMatchObject({
             // baseline 20 (baseline="1000") wins over superscript: 1% of 24px, drawn at LibreOffice's 58%.
             fontSize: 24 * 0.58,
@@ -394,14 +394,14 @@ describe("text normalization", () => {
             const paragraph = normalizeText("item", textOptions).paragraphs[0];
 
             expect(xml).toContain(ooxml);
-            expect(paragraph?.marginLeft ?? "none").toBe(marginLeft ?? "none");
+            expect<number | string>(paragraph?.marginLeft ?? "none").toBe(marginLeft ?? "none");
         }
 
         // A run's own options decide, as they write its paragraph's <a:pPr>; a placeholder keeps no margin (shortcut).
         const runs = normalizeText([{ text: "a", options: { bullet: { type: "bullet" }, indentLevel: 1, breakLine: true } }, { text: "b" }]).paragraphs;
         const placeholder = normalizeText("item", { bullet: { type: "bullet" }, indentLevel: 1 }, undefined, undefined, undefined, undefined, { placeholderSpaceBeforeRatio: 0.2 }).paragraphs[0];
 
-        expect(runs.map(paragraph => paragraph.marginLeft)).toEqual([48, undefined]);
+        expect(runs.map(paragraph => paragraph.marginLeft)).toEqual([px(48), undefined]);
         expect(placeholder?.marginLeft).toBeUndefined();
     });
 
@@ -997,7 +997,7 @@ describe("text DOM rendering", () => {
             runs: [{ characterSpacing: expect.closeTo((4 * 96) / 72 + room, 6) }],
         });
         expect(normalizeText("Stacked", { ...options, lineSpacing: 30 }, "powerpoint").paragraphs[0]?.lineBox).toEqual({
-            height: 40,
+            height: px(40),
             baseline: expect.closeTo((40 * 1854) / 2288, 6),
             markBaseline: expect.closeTo((40 * 1950) / 2500, 6),
             cellRoom: expect.closeTo(room, 6),
@@ -1021,7 +1021,7 @@ describe("text DOM rendering", () => {
         const libreOffice = normalizeText("Stacked", options, "libreoffice");
 
         expect(libreOffice.direction).toBe("stacked");
-        expect(libreOffice.paragraphs[0]?.runs[0]?.characterSpacing).toBe(0);
+        expect(libreOffice.paragraphs[0]?.runs[0]?.characterSpacing).toBe(px(0));
         expect(libreOffice.margin.map(side => Number(side.toFixed(3)))).toEqual([4.8, 9.6, 4.8, 9.6]);
 
         const presentation = new PuppeteerGenPowerPoint();
@@ -1232,10 +1232,10 @@ describe("text DOM rendering", () => {
     // PptxGenJS 4.0.1 addTextDefinition: a numeric `inset` sets lIns/rIns/tIns/bIns in inches; the writer
     // then replaces all four with `margin` (points) when one is given, a zero margin included.
     test("reads the deprecated inset in inches unless a margin overrides it", () => {
-        expect(normalizeText("inset", { inset: 0.5 }).margin).toEqual([48, 48, 48, 48]);
-        expect(normalizeText("zero", { inset: 0 }).margin).toEqual([0, 0, 0, 0]);
-        expect(normalizeText("margin wins", { inset: 0.5, margin: 0 }).margin).toEqual([0, 0, 0, 0]);
-        expect(normalizeText("margin wins", { inset: 0.5, margin: [3, 6, 9, 12] }).margin).toEqual([16, 8, 12, 4]);
+        expect(normalizeText("inset", { inset: 0.5 }).margin).toEqual([px(48), px(48), px(48), px(48)]);
+        expect(normalizeText("zero", { inset: 0 }).margin).toEqual([px(0), px(0), px(0), px(0)]);
+        expect(normalizeText("margin wins", { inset: 0.5, margin: 0 }).margin).toEqual([px(0), px(0), px(0), px(0)]);
+        expect(normalizeText("margin wins", { inset: 0.5, margin: [3, 6, 9, 12] }).margin).toEqual([px(16), px(8), px(12), px(4)]);
         expect(normalizeText("default", {}).margin).toEqual(normalizeText("not a number", { inset: Number.NaN }).margin);
     });
 

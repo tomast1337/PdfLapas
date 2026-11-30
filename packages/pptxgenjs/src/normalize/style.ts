@@ -4,7 +4,7 @@ import type { CssColor, NormalizedFill, NormalizedLine, NormalizedShadow, Normal
 import { colorToCSS, TRANSPARENT } from "#src/color";
 import { UnsupportedFeatureError } from "#src/UnsupportedFeatureError";
 import { checkedSize } from "#src/normalize/size";
-import { degreesToRadians, millimetersToPixels, pointsToPixels } from "@pdflapas/model";
+import { degreesToRadians, millimetersToPixels, pointsToPixels, px } from "@pdflapas/model";
 
 type ColorValue = string | { color?: string; transparency?: number; alpha?: number; type?: string };
 
@@ -192,7 +192,7 @@ export type LineOutline = { kind: "straight"; length: number } | { kind: "other"
  */
 export function normalizeLine(value?: PptxGenJS.ShapeLineProps, outline: LineOutline = { kind: "other" }): NormalizedLine {
     if (!value || value.type === "none") {
-        return { visible: false, color: TRANSPARENT, width: 0, style: "solid" };
+        return { visible: false, color: TRANSPARENT, width: px(0), style: "solid" };
     }
 
     const dash = value.dashType ?? "solid";
@@ -256,7 +256,7 @@ export function innerShadowError(object: string): UnsupportedFeatureError {
  */
 export function normalizeShadow(value?: PptxGenJS.ShadowProps, transform: Pick<NormalizedTransform, "rotation" | "flipH" | "flipV"> = { rotation: 0, flipH: false, flipV: false }): NormalizedShadow {
     if (!value || value.type === "none") {
-        return { visible: false, color: TRANSPARENT, blur: 0, offsetX: 0, offsetY: 0, inset: false };
+        return { visible: false, color: TRANSPARENT, blur: px(0), offsetX: px(0), offsetY: px(0), inset: false };
     }
 
     // `||`, not `??`: PptxGenJS replaces 0 with the default too (see the defaults).
@@ -281,9 +281,9 @@ export function normalizeShadow(value?: PptxGenJS.ShadowProps, transform: Pick<N
     return {
         visible: true,
         color,
-        blur,
-        offsetX: !inner && transform.flipH ? -boxX : boxX,
-        offsetY: !inner && transform.flipV ? -boxY : boxY,
+        blur: px(blur),
+        offsetX: px(!inner && transform.flipH ? -boxX : boxX),
+        offsetY: px(!inner && transform.flipV ? -boxY : boxY),
         inset: inner,
     };
 }

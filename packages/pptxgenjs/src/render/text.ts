@@ -1,4 +1,5 @@
-import type { NormalizedDecorationPiece, NormalizedShadow, NormalizedTextBox, NormalizedTextParagraph, NormalizedTextRun } from "@pdflapas/model";
+import type { NormalizedDecorationPiece, NormalizedShadow, NormalizedTextBox, NormalizedTextParagraph, NormalizedTextRun, Px } from "@pdflapas/model";
+import { cssPx } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { BREAK_MARKER, isSpaces, isWord, runPieces } from "#src/normalize/advanceGrid";
 import { isEastAsian } from "#src/normalize/fallback";
@@ -37,7 +38,7 @@ function shadowCSS(shadow?: NormalizedShadow): { kind: "shadow"; css: string } |
         return { kind: "none" };
     }
 
-    return { kind: "shadow", css: `${shadow.offsetX}px ${shadow.offsetY}px ${shadow.blur}px ${shadow.color}` };
+    return { kind: "shadow", css: `${cssPx(shadow.offsetX)} ${cssPx(shadow.offsetY)} ${cssPx(shadow.blur)} ${shadow.color}` };
 }
 
 /** The face, then the run's fallback faces; the Puppeteer print step appends Chromium's own fallback list (docs/HTML_PROFILE.md). */
@@ -67,7 +68,7 @@ export function shrinkAttributes(): (readonly [name: string, value: string])[] {
 export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: boolean): { attributes: Attribute[]; content: Html } {
     const [top, right, bottom, left] = text.margin;
 
-    css.set("padding", `${top}px ${right}px ${bottom}px ${left}px`);
+    css.set("padding", `${cssPx(top)} ${cssPx(right)} ${cssPx(bottom)} ${cssPx(left)}`);
     css.set("align-items", alignItemsCSS(text.verticalAlign));
     css.set("white-space", text.wrap ? "pre-wrap" : "pre");
     css.set("overflow-wrap", text.wrap ? "break-word" : "normal");
@@ -143,18 +144,18 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
         if (bullet) {
             // Stacked in columns the marker reaches along the column, to where the first column's text starts, its
             // characters stepping their cells (`letter-spacing`); its no-break space overflows it and draws nothing.
-            const markerCss: InlineStyle = new Map([["display", "inline-block"], bullet.column ? ["inline-size", `${bullet.column.textStart}px`] : ["width", `${bullet.indent / (bullet.level + 1)}px`]]);
+            const markerCss: InlineStyle = new Map([["display", "inline-block"], bullet.column ? ["inline-size", cssPx(bullet.column.textStart)] : ["width", `${bullet.indent / (bullet.level + 1)}px`]]);
             const firstRun = paragraph.runs[0];
 
             if (firstRun) {
                 markerCss.set("font-family", fontFamilyCSS(firstRun.fontFace, firstRun.fallbackFaces));
-                markerCss.set("font-size", `${firstRun.drawnFontSize ?? firstRun.fontSize}px`);
+                markerCss.set("font-size", cssPx(firstRun.drawnFontSize ?? firstRun.fontSize));
                 markerCss.set("color", firstRun.color);
             }
 
             // On one line: the box's break-word would otherwise wrap the marker inside its inline-size.
             if (bullet.column) {
-                markerCss.set("letter-spacing", `${bullet.column.letterSpacing}px`);
+                markerCss.set("letter-spacing", cssPx(bullet.column.letterSpacing));
                 markerCss.set("white-space", "nowrap");
             }
 
@@ -170,7 +171,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             // The run's attributes after its link, in the order the profile writes them.
             const runCss: InlineStyle = new Map([
                 ["font-family", fontFamilyCSS(run.fontFace, run.fallbackFaces)],
-                ["font-size", `${run.drawnFontSize ?? run.fontSize}px`],
+                ["font-size", cssPx(run.drawnFontSize ?? run.fontSize)],
                 ["color", run.color],
                 ["font-weight", run.bold ? "bold" : "normal"],
                 ["font-style", run.italic ? "italic" : "normal"],
@@ -225,7 +226,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             }
 
             if (run.characterSpacing) {
-                runCss.set("letter-spacing", `${run.characterSpacing}px`);
+                runCss.set("letter-spacing", cssPx(run.characterSpacing));
             }
 
             if (run.kerning === false) {
@@ -237,7 +238,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             }
 
             if (run.outline) {
-                runCss.set("-webkit-text-stroke", `${run.outline.width}px ${run.outline.color}`);
+                runCss.set("-webkit-text-stroke", `${cssPx(run.outline.width)} ${run.outline.color}`);
             }
 
             const glow = shadowCSS(run.glow);
@@ -303,7 +304,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             } else if (!spacings) {
                 runContent = escapeText(run.text || EMPTY_RUN_TEXT);
             } else {
-                const span = (spacing: number, piece: string) => element("span", [styleAttribute(new Map([["letter-spacing", `${spacing}px`]]))], escapeText(piece));
+                const span = (spacing: Px, piece: string) => element("span", [styleAttribute(new Map([["letter-spacing", cssPx(spacing)]]))], escapeText(piece));
                 const pieces: Html[] = [];
                 let word = 0;
                 let spaces = 0;
@@ -406,24 +407,24 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             ["text-align", paragraph.align],
             ...(paragraph.textJustify ? ([["text-justify", paragraph.textJustify]] as const) : []),
             ["direction", paragraph.rtl ? "rtl" : "ltr"],
-            ["margin-top", `${paragraph.spaceBefore}px`],
-            ["margin-bottom", `${paragraph.spaceAfter}px`],
+            ["margin-top", cssPx(paragraph.spaceBefore)],
+            ["margin-bottom", cssPx(paragraph.spaceAfter)],
         ]);
 
         // The line box. The stylesheet's strut and the print step's baseline shift draw it (docs/HTML_PROFILE.md).
-        paragraphCss.set("line-height", `${lineBox.height}px`);
+        paragraphCss.set("line-height", cssPx(lineBox.height));
         // Default stops only: CSS has no explicit tab stops.
         // shortcut: Chromium has only `tab-size`, so the Puppeteer renderer ignores data-tab-stops (the WASM one draws
         // them); lay the stops out in the print step once a reference renderer shows them (LibreOffice drops the list).
-        paragraphCss.set("tab-size", `${paragraph.defaultTabStop}px`);
+        paragraphCss.set("tab-size", cssPx(paragraph.defaultTabStop));
 
         if (bullet) {
             // PptxGenJS writes marL = indent and indent = -levelIndent: wrapped lines hang under the first line's text.
             // Stacked in columns the indent runs along the column (#715).
-            paragraphCss.set(bullet.column ? "padding-inline-start" : "padding-left", `${bullet.indent}px`);
+            paragraphCss.set(bullet.column ? "padding-inline-start" : "padding-left", cssPx(bullet.indent));
             paragraphCss.set("text-indent", `${-bullet.indent / (bullet.level + 1)}px`);
         } else if (paragraph.marginLeft) {
-            paragraphCss.set("padding-left", `${paragraph.marginLeft}px`);
+            paragraphCss.set("padding-left", cssPx(paragraph.marginLeft));
         }
 
         paragraphs.push(

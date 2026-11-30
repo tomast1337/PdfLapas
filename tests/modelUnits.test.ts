@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { NormalizedGeometry, PageSize } from "@pdflapas/model";
+import type { NormalizedGeometry, NormalizedTextBox, NormalizedTextParagraph, NormalizedTextRun, PageSize } from "@pdflapas/model";
 import { cssPx, degreesToRadians, inches, inchesToPixels, inchesToPoints, millimetersToPixels, type Px, pixelsToInches, pixelsToPoints, pointsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
 
 describe("model unit helpers", () => {
@@ -43,5 +43,19 @@ describe("model unit helpers", () => {
         const geometry: NormalizedGeometry = { x: inchesToPixels(1), y: px(0), width: px(96) };
 
         expect<number[]>([fromPoints.x, fromNumber.x, pageInPixels.width, pageInNumbers.width, geometry.x]).toEqual([12, 12, 960, 10, 96]);
+    });
+
+    test("text sizes, spacing and insets take Px, not a Pt or a plain number (checked by typecheck)", () => {
+        // @ts-expect-error a font size in points is not a Px
+        const fontSize: NormalizedTextRun["fontSize"] = pt(12);
+        // @ts-expect-error a plain number is not a Px
+        const characterSpacing: NormalizedTextRun["characterSpacing"] = 1.5;
+        // @ts-expect-error a Pt is not a Px
+        const spaceBefore: NormalizedTextParagraph["spaceBefore"] = pt(6);
+        // @ts-expect-error plain numbers are not Px
+        const margin: NormalizedTextBox["margin"] = [4.8, 9.6, 4.8, 9.6];
+        const lineBox: NormalizedTextParagraph["lineBox"] = { height: pointsToPixels(14.4), baseline: px(15) };
+
+        expect<number[]>([fontSize, characterSpacing, spaceBefore, ...margin, lineBox.height]).toEqual([12, 1.5, 6, 4.8, 9.6, 4.8, 9.6, 19.2]);
     });
 });

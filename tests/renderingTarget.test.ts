@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import type PptxGenJS from "pptxgenjs";
+import { px } from "@pdflapas/model";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
@@ -114,7 +115,7 @@ describe("rendering targets", () => {
     // 45.6pt pitch (21.6 + 6 + 18), where collapsing CSS margins gave 39.6pt (21.6 + 18).
     test("the PowerPoint target adds a paragraph's space after to the next one's space before; LibreOffice keeps both", async () => {
         const spacing = (target?: Parameters<typeof normalizeText>[2]) =>
-            normalizeText("Para one\nPara two\nPara three", { fontSize: 18, paraSpaceBefore: 6, paraSpaceAfter: 18 }, target).paragraphs.map(({ spaceBefore, spaceAfter }) => [spaceBefore, spaceAfter]);
+            normalizeText("Para one\nPara two\nPara three", { fontSize: 18, paraSpaceBefore: 6, paraSpaceAfter: 18 }, target).paragraphs.map(({ spaceBefore, spaceAfter }): number[] => [spaceBefore, spaceAfter]);
 
         // The first paragraph's space before is dropped too (next test).
         expect(spacing("powerpoint")).toEqual([
@@ -143,7 +144,7 @@ describe("rendering targets", () => {
     // below the top inset, as without it, where PdfLapas drew it 29.95pt below; the next ones stay 33.6pt apart.
     test("the PowerPoint target drops the first paragraph's space before, whatever the anchor; LibreOffice keeps it", async () => {
         const before = (valign: "top" | "middle" | "bottom", target?: Parameters<typeof normalizeText>[2]) =>
-            normalizeText("Para one\nPara two\nPara three", { fontSize: 18, paraSpaceBefore: 12, valign }, target).paragraphs.map(paragraph => paragraph.spaceBefore);
+            normalizeText("Para one\nPara two\nPara three", { fontSize: 18, paraSpaceBefore: 12, valign }, target).paragraphs.map((paragraph): number => paragraph.spaceBefore);
 
         for (const valign of ["top", "middle", "bottom"] as const) {
             expect(before(valign, "powerpoint")).toEqual([0, 16, 16]);
@@ -157,7 +158,7 @@ describe("rendering targets", () => {
         const cell = (presentation: PuppeteerGen) => {
             presentation.addSlide().addTable([[{ text: "One\nTwo", options }]], { x: 1, y: 1, w: 3 });
 
-            return presentation.getModel().slides[0]?.objects.flatMap(object => (object.kind === "table" ? object.table.rows.flatMap(row => row.cells.flatMap(cell => cell.text.paragraphs.map(paragraph => paragraph.spaceBefore))) : []));
+            return presentation.getModel().slides[0]?.objects.flatMap(object => (object.kind === "table" ? object.table.rows.flatMap(row => row.cells.flatMap(cell => cell.text.paragraphs.map((paragraph): number => paragraph.spaceBefore))) : []));
         };
 
         expect(cell(new PuppeteerGenPowerPoint())).toEqual([0, 16]);
@@ -180,7 +181,7 @@ describe("rendering targets", () => {
     test("the PowerPoint target gives each paragraph an <a:p>'s line feeds make the first run's properties; LibreOffice the line's first run's", async () => {
         const runs = (): PptxGenJS.TextProps[] => [{ text: "One\n", options: { paraSpaceAfter: 9 } }, { text: "Two\n", options: { paraSpaceBefore: 6, lineSpacing: 30 } }, { text: "Three" }];
         const text = (target: Parameters<typeof normalizeText>[2]) => normalizeText(runs(), { fontSize: 12, fontFace: "Arial", align: "left" }, target).paragraphs;
-        const props = (target: Parameters<typeof normalizeText>[2]) => text(target).map(({ spaceBefore, spaceAfter, lineBox }) => [spaceBefore, spaceAfter, lineBox.height]);
+        const props = (target: Parameters<typeof normalizeText>[2]) => text(target).map(({ spaceBefore, spaceAfter, lineBox }): number[] => [spaceBefore, spaceAfter, lineBox.height]);
 
         expect(props("powerpoint")).toEqual([
             [0, 0, 19.2],
@@ -781,7 +782,7 @@ describe("rendering targets", () => {
         // LibreOffice draws it as U+2010 (RENDERING_TARGETS.libreoffice.nonBreakingHyphen).
         expect(run("lorem‑ipsum", "libreoffice")).toMatchObject({ text: "lorem‑ipsum", nonBreakingHyphen: "hyphen" });
         // The word ends where "lorem-ipsum"'s rounded advances do.
-        expect(run("lorem‑ipsum", "powerpoint")?.characterSpacing).toBe(run("lorem-ipsum", "powerpoint")?.characterSpacing ?? Number.NaN);
+        expect(run("lorem‑ipsum", "powerpoint")?.characterSpacing).toBe(run("lorem-ipsum", "powerpoint")?.characterSpacing ?? px(Number.NaN));
         const presentation = new PuppeteerGenPowerPoint();
 
         presentation.addSlide().addText("lorem‑ipsum", { x: 1, y: 1, w: 3, h: 1 });

@@ -1,5 +1,5 @@
 import { GENERATED_PRESET_SHAPES, GENERATED_TEXT_RECTS, type GeneratedPresetDefinition, type GeneratedPresetName } from "#src/generatedPresetShapes";
-import { degreesToRadians, type NormalizedShape } from "@pdflapas/model";
+import { degreesToRadians, type NormalizedShape, px } from "@pdflapas/model";
 
 export { GENERATED_PRESET_NAMES, type GeneratedPresetName } from "#src/generatedPresetShapes";
 
@@ -258,5 +258,5 @@ export function presetTextInsets(name: string, width: number, height: number, ad
     // `rect` is a four-tuple, and map keeps its length.
     const [left, top, right, bottom] = definition.rect.map(token => formulaValue(token, values)) as [number, number, number, number];
 
-    return [clean(top), clean(width - right), clean(height - bottom), clean(left)];
+    return [px(clean(top)), px(clean(width - right)), px(clean(height - bottom)), px(clean(left))];
 }

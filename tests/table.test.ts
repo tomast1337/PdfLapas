@@ -47,7 +47,7 @@ describe("table normalization", () => {
         expect(table.rows.map(row => row.height)).toEqual([48, 72].map(px));
         expect(table.rows[0]!.cells[0]!.colspan).toBe(2);
         expect(table.rows[0]!.cells[0]!.rowspan).toBe(2);
-        expect(table.rows[0]!.cells[0]!.text.margin).toEqual([9.600000000000001, 19.200000000000003, 28.799999999999997, 38.400000000000006]);
+        expect(table.rows[0]!.cells[0]!.text.margin).toEqual([px(9.600000000000001), px(19.200000000000003), px(28.799999999999997), px(38.400000000000006)]);
         expect<unknown>(table.rows[0]!.cells[0]!.borders.map(border => [border.visible, border.style, border.color, border.width])).toEqual([
             [true, "solid", "#FF0000", (2 * 96) / 72],
             [true, "dashed", "#00FF00", 96 / 72],
@@ -122,7 +122,7 @@ describe("table normalization", () => {
 
         expect(table.columns).toEqual([384].map(px));
         expect<string | undefined>(cell.fill?.color).toBe("#D9EAF7");
-        expect(cell.text.margin).toEqual([8, 8, 8, 8]);
+        expect(cell.text.margin).toEqual([px(8), px(8), px(8), px(8)]);
         expect(cell.text.verticalAlign).toBe("bottom");
         expect(cell.text.direction).toBe("vertical270");
         // PptxGenJS only inherits its selected table-cell option list; italic is

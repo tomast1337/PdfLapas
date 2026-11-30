@@ -1,5 +1,5 @@
 import type { NormalizedTable, NormalizedTableBorder, NormalizedTableCell } from "@pdflapas/model";
-import { cssPx } from "@pdflapas/model";
+import { cssPx, px } from "@pdflapas/model";
 import { type InlineStyle, styleAttribute } from "./css";
 import { type Attribute, element, type Html, voidElement } from "./markup";
 import { renderText } from "./text";
@@ -10,7 +10,7 @@ const BORDER_SIDES = ["top", "right", "bottom", "left"] as const;
 export const HIDDEN_BORDER_CSS = "0px none transparent";
 
 function borderCSS(border: NormalizedTableBorder): string {
-    return border.visible ? `${border.width}px ${border.style} ${border.color}` : HIDDEN_BORDER_CSS;
+    return border.visible ? `${cssPx(border.width)} ${border.style} ${border.color}` : HIDDEN_BORDER_CSS;
 }
 
 /** `fixed` when the row or the table sets a height, `auto` when the row sizes to its content. */
@@ -67,7 +67,7 @@ function renderCell(cell: NormalizedTableCell, rowHeight: RowHeight, slack: numb
         const [marginTop, marginRight, marginBottom, marginLeft] = cell.text.margin;
         const above = { top: 0, middle: slack / 2, bottom: slack }[cell.text.verticalAlign];
 
-        textBox = { ...cell.text, margin: [marginTop + above, marginRight, marginBottom + slack - above, marginLeft] };
+        textBox = { ...cell.text, margin: [px(marginTop + above), marginRight, px(marginBottom + slack - above), marginLeft] };
     }
 
     const text = renderText(textCss, textBox, false);

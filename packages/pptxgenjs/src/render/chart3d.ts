@@ -160,49 +160,92 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     const boxLeft = box ? pointsToPixels(box.left) + box.leftEm * pointsToPixels(chart.valueAxes[0]?.labelFontSize ?? chart.fontSize) : side;
     const boxRight = box ? pointsToPixels(box.right) : side;
     const boxVertical = box ? pointsToPixels(box.vertical) + box.verticalEm * categoryLabelPx : 0;
-    // A manual layout (layoutTarget inner) is the plot area itself.
+    // A manual layout (layoutTarget inner) is the plot area itself. turnedBand is the room turned date labels take
+    // below the box beyond the level labels' band.
     const layout = chart.plotLayout;
-    const area = layout
-        ? { x: layout.x * width, y: layout.y * height, width: layout.w * width, height: layout.h * height }
-        : { x: boxLeft + leftBand, y: top + boxVertical / 2, width: width - boxLeft - boxRight - leftBand - rightBand, height: height - top - bottom - boxVertical };
-    // The box keeps the shape it has without a data table, smaller above it, as PowerPoint draws it (#592).
-    const aspect = area.width / Math.max(1e-9, area.height + (layout ? 0 : tableBand));
-    let boxHeight: number;
+    const fitBox = (turnedBand: number) => {
+        const area = layout
+            ? { x: layout.x * width, y: layout.y * height, width: layout.w * width, height: layout.h * height }
+            : { x: boxLeft + leftBand, y: top + boxVertical / 2, width: width - boxLeft - boxRight - leftBand - rightBand, height: height - top - bottom - turnedBand - boxVertical };
+        // The box keeps the shape it has without a data table, smaller above it, as PowerPoint draws it (#592).
+        const aspect = area.width / Math.max(1e-9, area.height + (layout ? 0 : tableBand));
+        let boxHeight: number;
 
-    if (box) {
-        boxHeight = (chart.grouping === "standard" ? box.standardHeightRatio : 1) / aspect;
-    } else {
-        // The box's screen aspect falls as it grows taller: bisect the height on a log scale.
-        let low = Math.log(0.02);
-        let high = Math.log(50);
+        if (box) {
+            boxHeight = (chart.grouping === "standard" ? box.standardHeightRatio : 1) / aspect;
+        } else {
+            // The box's screen aspect falls as it grows taller: bisect the height on a log scale.
+            let low = Math.log(0.02);
+            let high = Math.log(50);
 
-        for (let step = 0; step < 40; step++) {
-            const middle = (low + high) / 2;
-            const bounds = boxBounds(view3D(chart, boxDepth, Math.exp(middle)));
+            for (let step = 0; step < 40; step++) {
+                const middle = (low + high) / 2;
+                const bounds = boxBounds(view3D(chart, boxDepth, Math.exp(middle)));
 
-            if (bounds.width / Math.max(1e-9, bounds.height) > aspect) {
-                low = middle;
-            } else {
-                high = middle;
+                if (bounds.width / Math.max(1e-9, bounds.height) > aspect) {
+                    low = middle;
+                } else {
+                    high = middle;
+                }
             }
+
+            boxHeight = Math.exp((low + high) / 2);
         }
 
-        boxHeight = Math.exp((low + high) / 2);
-    }
+        const view = view3D(chart, boxDepth, boxHeight);
+        const bounds = boxBounds(view);
+        const fitScale = Math.min(area.width / bounds.width, area.height / bounds.height);
+        const fitLeft = area.x + (area.width - bounds.width * fitScale) / 2 - bounds.left * fitScale;
+        const fitTop = area.y + (area.height - bounds.height * fitScale) / 2 - bounds.top * fitScale;
+        const camera = (x: number, y: number, z: number): CameraPoint => {
+            const point = view(x, y, z);
 
-    const view = view3D(chart, boxDepth, boxHeight);
-    const bounds = boxBounds(view);
-    const fitScale = Math.min(area.width / bounds.width, area.height / bounds.height);
-    const fitLeft = area.x + (area.width - bounds.width * fitScale) / 2 - bounds.left * fitScale;
-    const fitTop = area.y + (area.height - bounds.height * fitScale) / 2 - bounds.top * fitScale;
-    const camera = (x: number, y: number, z: number): CameraPoint => {
-        const point = view(x, y, z);
+            return { x: fitLeft + point.x * fitScale, y: fitTop + point.y * fitScale, distance: point.distance };
+        };
 
-        return { x: fitLeft + point.x * fitScale, y: fitTop + point.y * fitScale, distance: point.distance };
+        return { area, camera };
     };
     // The walls stand on the far sides of the floor, the faces drawn on a bar on the near ones.
     const backDepth = Math.cos(chart.rotationY3D * DEGREE) >= 0 ? 1 : 0;
     const frontDepth = 1 - backDepth;
+    // A date axis whose target fits its major unit to the floor (dateSlots.automaticLabels along "floor", #719): the
+    // step D = slots x label height / the front edge of the floor laid out for level labels reaches, as for a 2D plot's
+    // width; its labels level where the closest two are as far apart as the widest one is wide, at 45° where that
+    // spacing x sin 45° holds a label's height, else at 90°, the box then rising to make room for them.
+    let slotLabels = labels;
+    let automaticTurn = 0;
+    let turnedBand = 0;
+
+    if (dateSlots?.automaticLabels) {
+        const automatic = dateSlots.automaticLabels;
+        const levelCamera = fitBox(0).camera;
+        const left = levelCamera(0, 0, frontDepth);
+        const right = levelCamera(1, 0, frontDepth);
+        const slotWidth = Math.max(1, Math.hypot(right.x - left.x, right.y - left.y)) / Math.max(1, labels.length);
+        const labelHeight = automatic.labelHeightEm * categoryLabelPx;
+        const step = automatic.steps.find(candidate => labelHeight / slotWidth <= candidate.upTo) ?? automatic.steps[automatic.steps.length - 1];
+        const slots = step?.slots ?? [];
+        const labelled = new Set(slots);
+        let spacing = Infinity;
+        let widest = 0;
+
+        for (const [index, slot] of slots.entries()) {
+            const next = slots[index + 1];
+
+            if (next !== undefined) {
+                spacing = Math.min(spacing, (next - slot) * slotWidth);
+            }
+
+            widest = Math.max(widest, format.getTextRect(labels[slot] ?? "", `${categoryLabelPx}px ${chart.categoryAxis.labelFontFace}`).width);
+        }
+
+        slotLabels = labels.map((label, slot) => (labelled.has(slot) ? label : ""));
+        automaticTurn = chart.categoryAxis.labelRotate || spacing >= widest ? 0 : spacing * Math.SQRT1_2 >= labelHeight ? 45 : 90;
+        // A turned label hangs from 20px below the edge (the level baseline), its length x sin of its angle down.
+        turnedBand = automaticTurn && !labelsHigh && !layout ? Math.max(0, 20 + widest * Math.sin(automaticTurn * DEGREE) - categoryLabelBand) : 0;
+    }
+
+    const { area, camera } = fitBox(turnedBand);
     const sideX = Math.sin(chart.rotationY3D * DEGREE) >= 0 ? 0 : 1;
     const axis = chart.valueAxes[0];
     const labelFontSize = pointsToPixels(axis?.labelFontSize ?? chart.fontSize);
@@ -363,7 +406,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         const majorStarts: number[] = [];
 
         for (let index = 0; index <= categoryCount; index++) {
-            if (!dateSlots || index === categoryCount || labels[index] !== "") {
+            if (!dateSlots || index === categoryCount || slotLabels[index] !== "") {
                 majorStarts.push(index);
             }
         }
@@ -759,7 +802,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         }
 
         // A date axis labels only the slots its major unit names.
-        if (dateSlots && labels[index] === "") {
+        if (dateSlots && slotLabels[index] === "") {
             continue;
         }
 
@@ -769,9 +812,14 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         const text = labels[index] ?? String(index + 1);
         const number = Number(text);
         const label = categoryAxisModel.labelFormatCode && text.trim() !== "" && Number.isFinite(number) ? formatChartNumber(number, categoryAxisModel.labelFormatCode) : text;
-        const rotate: Attribute[] = categoryAxisModel.labelRotate ? [["transform", `rotate(${n(categoryAxisModel.labelRotate)} ${n(point.x)} ${n(point.y + 20)})`]] : [];
+        // A fitted date label turned 45° or 90° ends below its slot, rising to the right.
+        const rotate: Attribute[] = automaticTurn
+            ? [["transform", `rotate(${-automaticTurn} ${n(point.x)} ${n(point.y + 20)})`]]
+            : categoryAxisModel.labelRotate
+              ? [["transform", `rotate(${n(categoryAxisModel.labelRotate)} ${n(point.x)} ${n(point.y + 20)})`]]
+              : [];
 
-        if (dateSlots && !categoryAxisModel.labelRotate) {
+        if (dateSlots && !dateSlots.automaticLabels && !categoryAxisModel.labelRotate) {
             const halfWidth = format.getTextRect(label, `${categoryLabelPx}px ${categoryAxisModel.labelFontFace}`).width / 2;
 
             if (point.x - halfWidth < labelEnd && Math.abs(point.y - labelBaseline) < categoryLabelPx) {
@@ -783,7 +831,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         }
 
         categoryBottom = Math.max(categoryBottom, point.y + 20);
-        categoryLabels.push(element("text", [["x", n(point.x)], ["y", n(point.y + 20)], ["text-anchor", "middle"], ...rotate, ...categoryLabelStyle], escapeText(label)));
+        categoryLabels.push(element("text", [["x", n(point.x)], ["y", n(point.y + 20)], ["text-anchor", automaticTurn ? "end" : "middle"], ...rotate, ...categoryLabelStyle], escapeText(label)));
     }
 
     if (categoryAxisModel.showTitle && !categoryAxisModel.hidden) {

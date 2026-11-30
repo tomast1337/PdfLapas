@@ -7,6 +7,7 @@ import { renderedPage } from "./renderedPage";
 // 2024-01-01 as an Excel date serial.
 const FIRST_SERIAL = 45292;
 const MATRIX = /matrix\(([-\d.e]+)[ ,]+([-\d.e]+)/;
+const ROTATE = /rotate\(([-\d.e]+)/;
 
 const dailyData = (days: number): PptxGenJS.OptsChartData[] => {
     const labels: string[] = [];
@@ -34,7 +35,7 @@ const dailyOptions = (format: string, size: number, width: number): PptxGenJS.IC
 });
 
 /** The major unit and angle a daily line chart's labels are drawn at: "7d 45", "1M 0". */
-const drawnLabels = (presentation: PuppeteerGen, format: string, size: number, days: number, width: number, extra: PptxGenJS.IChartOpts = {}, type: "line" | "bar" = "line") => {
+const drawnLabels = (presentation: PuppeteerGen, format: string, size: number, days: number, width: number, extra: PptxGenJS.IChartOpts = {}, type: "line" | "bar" | "bar3D" = "line") => {
     presentation.addSlide().addChart(type, dailyData(days), { ...dailyOptions(format, size, width), ...extra });
     const object = presentation.getModel().slides[0]?.objects[0];
     const labels = object?.kind === "chart" ? (object.chart.categoryAxis.dateSlots?.labels ?? []) : [];
@@ -55,9 +56,11 @@ const drawnLabels = (presentation: PuppeteerGen, format: string, size: number, d
         }
 
         const matrix = MATRIX.exec(text.getAttribute("transform") ?? "");
+        // A bar3D chart's labels turn by rotate().
+        const rotate = ROTATE.exec(text.getAttribute("transform") ?? "");
 
         slots.push(slot);
-        angles.add(matrix ? Math.abs(Math.round((Math.atan2(Number(matrix[2]), Number(matrix[1])) * 180) / Math.PI)) : 0);
+        angles.add(matrix ? Math.abs(Math.round((Math.atan2(Number(matrix[2]), Number(matrix[1])) * 180) / Math.PI)) : rotate ? Math.abs(Number(rotate[1])) : 0);
     }
 
     // Each label once, left to right (a wrapped label's lines may come in any order).
@@ -229,6 +232,18 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
         expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 120, 4.7, days)).toBe("7d 90");
         expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 180, 3.3, days)).toBe("14d 90");
         expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 3, days)).toBe("35d 90");
+    });
+
+    test("fits a bar3D chart's daily labels to its floor's front edge (#719)", () => {
+        // Measured against PowerPoint's PDF export of synthetic decks: 14 to 180 days on 2.5 to 8in.
+        const bars = (days: number, width: number) => drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, days, width, {}, "bar3D");
+
+        expect(bars(14, 6.5)).toBe("1d 90");
+        expect(bars(30, 5)).toBe("2d 90");
+        expect(bars(60, 8)).toBe("7d 45");
+        expect(bars(120, 4)).toBe("1M 0");
+        // LibreOffice keeps every slot's label, left out where it runs into the one before.
+        expect(normalizeChart("bar3D", dailyData(30), dailyOptions("d-mmm", 10, 5), "libreoffice").categoryAxis.dateSlots?.automaticLabels).toBeUndefined();
     });
 
     test("fits a horizontal bar chart's daily labels to its plot's height (#702)", () => {

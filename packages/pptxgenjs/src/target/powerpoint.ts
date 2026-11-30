@@ -658,7 +658,14 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // value axis narrows the plot by its widest label and 4.15pt: 26.4pt for 1000 (22.2pt wide), and 15.2, 37.5 and
     // 20.8pt for 10, 100000 and 100 on 3.1 and 5in; 7 of 9 charts match step and angle (one turns its weekly labels 45°
     // here, 90° there; one labels a 60-day axis on 5in weekly here, with fewer labels there).
-    // shortcut: bar3D charts label every slot until a deck measures them. Daily axes over 12 months miss 3 of 12 (400 days on 3.1in 2-monthly at 45° there; 550 and 730 days
+    // A bar3D chart's daily axis takes the day steps and then months along its floor's front edge, D = slots x label
+    // height (1.24 of its size) / that edge, its labels turned as on a 2D plot, the box rising to make room for them
+    // (#719): 62 of 66 charts match the step (14 to 180 days, 2.5 to 8in, 2.1 and 3.5in tall, 8 to 14pt; 8 before),
+    // 48 the angle. The step misses: 14 days on 2.5in and 20 on 3.1in, weekly there; 90 days on 5in and 60 at 14pt,
+    // weekly there where this takes months.
+    // shortcut: PowerPoint turns a bar3D axis's labels 90° up to a spacing of about 1.7 label heights where this turns
+    // them 45° from 1.41 (9 of the 18 angle misses); fit a bar3D turn bound when a deck needs it (#719).
+    // shortcut: Daily axes over 12 months miss 3 of 12 (400 days on 3.1in 2-monthly at 45° there; 550 and 730 days
     // on 2in yearly and level there). At 45° PowerPoint's plot also ends 1.2 to 7.5pt left of this one's and starts
     // about 4.7pt right of it on 3.1 and 5in; no rule found yet (#702). With a second value axis it turns weekly labels
     // 90° where this turns them 45° (2 of 8 charts, 3.1 and 3.4in), all 8 at the same step; no rule found yet (#718).
@@ -679,6 +686,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
         slotBaseUnits: ["months", "years"] as const,
         majorTimeUnits: ["months", "days"] as const,
         horizontalBarLabelHeightEm: 1.117,
+        bar3DLabelHeightEm: 1.24,
         daysUnitRoom: 1.073,
         secondaryAxisPt: 4.15,
     },

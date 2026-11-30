@@ -644,13 +644,14 @@ export type NormalizedChartSeriesAxis = {
  * and the next step's labels are level. A turned label is cut as `turnedLength` says, and a side legend narrows the plot
  * as `sideLegend` says (`NormalizedChartCatAxis.automaticLabels`). A second value axis narrows it by its widest label
  * and `secondaryAxisPt` points. A horizontal bar chart's axis (`along` "height") divides the drawn plot's height by
- * the slots instead, its labels level.
+ * the slots instead, its labels level. A bar3D chart's axis (`along` "floor") divides the floor's front edge by the
+ * slots, its labels level where the closest two are as far apart as the widest one is wide, else at 45°.
  */
 export type NormalizedChartAutomaticDateLabels = {
     plotBand: { pt: number; em: number };
     sideLegend: NormalizedChartSideLegendRoom;
     secondaryAxisPt: number;
-    along: "width" | "height";
+    along: "width" | "height" | "floor";
     labelHeightEm: number;
     turnedLength: NormalizedChartTurnedLabelLength;
     levelLines: number;

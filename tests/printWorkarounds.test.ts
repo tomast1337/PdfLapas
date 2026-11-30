@@ -565,16 +565,18 @@ describe("Puppeteer print workarounds", () => {
         const layer = printed[1]?.querySelector<HTMLElement>(":scope > :last-child");
         const [share, fill] = layer?.querySelectorAll<HTMLElement>(":scope > div") ?? [];
 
-        expect(layer?.previousElementSibling?.className).toBe("text-content");
+        expect(layer?.previousElementSibling?.className).toBe("print-glyph-shadow");
+        expect(layer?.previousElementSibling?.previousElementSibling?.className).toBe("text-content");
         expect(layer?.getAttribute("style")).toBe("position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none;");
         expect(share?.style.right).toBe("100%");
         expect(share?.style.boxShadow).toBe(`${inchesToPixels(2) + Number(x)}px ${y}px ${blur}px rgba(0, 0, 0, 0.5)`);
         expect(fill?.style.backgroundColor).toBe("rgba(112, 173, 71, 0.5)");
 
-        // An opaque fill hides the glyphs' share; a run array casts the box's shadow as a string does.
+        // Under a fill the runs cast none: an opaque fill hides the glyphs' share, and the print step casts it under a
+        // translucent one (#724). A run array casts the box's shadow as a string does.
         expect(boxes).toEqual([
             { box: "cast", glyphs: [undefined] },
-            { box: "cast", glyphs: ["shadow"] },
+            { box: "cast", glyphs: [undefined] },
             { box: "none", glyphs: ["shadow"] },
             { box: "none", glyphs: ["shadow"] },
         ]);
@@ -585,9 +587,7 @@ describe("Puppeteer print workarounds", () => {
             return object?.kind === "text" ? object.text.paragraphs[0]?.runs[0]?.shadow : undefined;
         };
 
-        // Under the half-transparent fill the glyph shadow shows through it: half 70AD47, half the black shadow, at full
-        // strength over the fill's share of an opaque shadow.
-        expect(String(glyphShadow(1)?.color)).toBe("#385724");
+        expect(glyphShadow(1)).toBeUndefined();
         // The rotated array box's glyph shadow is cast in slide space, as the box's own.
         const boxShadow = model[3]?.style.shadow;
 
@@ -595,19 +595,67 @@ describe("Puppeteer print workarounds", () => {
         expect(glyphShadow(3) ?? "none").toEqual(boxShadow ?? "none");
     });
 
-    // Over the fill's share of a shadow of opacity s, a run's ghost at s * (1 - a) / (1 - s * a) in a * fill + (1 - a) *
-    // shadow gives the fill of alpha a over the glyph's share at opacity s, as WASM and PDFKit draw it (#639).
-    test("dims a translucent box's glyph shadow over the fill's share of a shadow below full opacity", () => {
+    // The glyphs' share of the box's shadow lies under the fill, tinted by it, and past it, plain (#724): a copy of the
+    // text behind the fill, in the shadow's color at s * (1 - a) / (1 - s * a), which over the fill's share of s * a
+    // gives s, blurred and moved by the shadow's offset. A shape's fill and shadow are its svg's.
+    test("casts a translucent box's glyph shadow from a copy of its text behind the fill", async () => {
         const presentation = new PuppeteerGenPowerPoint();
+        const slide = presentation.addSlide();
+        const shadow = (): PptxGenJS.ShadowProps => ({ type: "outer", blur: 6, offset: 12, angle: 90, color: "1F3864", opacity: 0.5 });
 
-        presentation.addSlide().addText("Half", { x: 4, y: 1, w: 2, h: 1, fill: { color: "70AD47", transparency: 50 }, shadow: { type: "outer", blur: 1, offset: 8, angle: 180, color: "000000", opacity: 0.5 } });
-        const object = presentation.getModel().slides[0]?.objects[0];
-        const shadow = object?.kind === "text" ? object.text.paragraphs[0]?.runs[0]?.shadow : undefined;
-        const [, color = "", alpha = ""] = String(shadow?.color).match(/^rgba\((\d+, \d+, \d+), ([^)]+)\)$/) ?? [];
+        slide.addText("Half", { x: 4, y: 1, w: 2, h: 1, fill: { color: "70AD47", transparency: 50 }, shadow: shadow() });
+        slide.addText("Shape", { x: 4, y: 3, w: 2, h: 1, shape: "ellipse", fill: { color: "70AD47", transparency: 50 }, shadow: shadow() });
+        slide.addText("Solid", { x: 1, y: 3, w: 2, h: 1, shape: "ellipse", fill: { color: "70AD47" }, shadow: shadow() });
+        const document = await printedPage(presentation);
+        const boxes = [...document.querySelectorAll<HTMLElement>(".slide-text")];
+        const offset = pointsToPixels(12);
+        // CSS takes a shadow's blur as twice the Gaussian's standard deviation, which blur() takes.
+        const deviation = pointsToPixels(6) / 2;
 
-        expect(color).toBe("56, 87, 36");
-        expect(Number(alpha)).toBeCloseTo((0.5 * 0.5) / (1 - 0.5 * 0.5), 2);
+        expect(boxes[2]?.querySelector(".print-glyph-shadow")).toBeNull();
+        for (const [index, box] of boxes.slice(0, 2).entries()) {
+            const ghost = box.querySelector<HTMLElement>(":scope > .print-glyph-shadow");
+            const filter = ghost?.querySelector("filter");
+            const [, x = "", y = ""] = ghost?.style.transform.match(/^translate\((\S+)px, (\S+)px\)$/) ?? [];
+
+            // Behind the shape's svg (z-index 0) or the plain box's fill layer, after it in the box.
+            expect(ghost?.style.zIndex).toBe("-1");
+            expect(index === 0 ? ghost?.nextElementSibling?.getAttribute("style") : ghost?.previousElementSibling?.className).toBe(
+                index === 0 ? "position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none;" : "text-content",
+            );
+            expect(Number(x)).toBeCloseTo(0, 9);
+            expect(Number(y)).toBeCloseTo(offset, 9);
+            expect(ghost?.style.filter).toBe(`url(#print-glyph-shadow-${index}) blur(${deviation}px)`);
+            expect(filter?.id).toBe(`print-glyph-shadow-${index}`);
+            expect(filter?.querySelector("feFlood")?.getAttribute("flood-color")).toBe("rgb(31, 56, 100)");
+            expect(Number(filter?.querySelector("feFlood")?.getAttribute("flood-opacity"))).toBeCloseTo((0.5 * 0.5) / (1 - 0.5 * 0.5), 9);
+            // Empty until the print stage copies the settled text in.
+            expect(ghost?.querySelector(".text-content")).toBeNull();
+        }
     });
+
+    // In Chromium the copy is filled after layout and prints as an image: every run's text is in the PDF once.
+    test.skipIf(Bun.which("pdftotext") === null)(
+        "prints a translucent box's glyph shadow without writing its text twice",
+        async () => {
+            const presentation = new PuppeteerGenPowerPoint();
+
+            presentation.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fill: { color: "4472C4", transparency: 30 }, shadow: { type: "outer", blur: 4, offset: 14, angle: 90, color: "000000", opacity: 1 } });
+            const directory = await mkdtemp(join(tmpdir(), "glyph-shadow-"));
+
+            try {
+                const file = join(directory, "deck.pdf");
+
+                await writeFile(file, await presentation.toPdf());
+                const text = Bun.spawnSync(["pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+
+                expect(text.match(/Lorem ipsum/g)?.length).toBe(1);
+            } finally {
+                await rm(directory, { recursive: true, force: true });
+            }
+        },
+        60_000,
+    );
 
     // addText rejects an inner shadow (tests/shape.test.ts): hand-written HTML can still write one on a text box or run,
     // where Chromium would draw it differently from the WASM renderer, or outside the glyphs.

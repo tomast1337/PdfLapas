@@ -639,11 +639,15 @@ export type NormalizedChartSeriesAxis = {
  * `levelLines` lines, at 45° where that spacing × sin 45° holds a label's height, else at 90°. A step with `crowded`
  * gives way to the next where its labels would turn, are closer than `spacingPt` and wider on one line than `labelPt`,
  * and the next step's labels are level. A turned label is cut as `turnedLength` says, and a side legend narrows the plot
- * as `sideLegend` says (`NormalizedChartCatAxis.automaticLabels`).
+ * as `sideLegend` says (`NormalizedChartCatAxis.automaticLabels`). A second value axis narrows it by its widest label
+ * and `secondaryAxisPt` points. A horizontal bar chart's axis (`along` "height") divides the drawn plot's height by
+ * the slots instead, its labels level.
  */
 export type NormalizedChartAutomaticDateLabels = {
     plotBand: { pt: number; em: number };
     sideLegend: NormalizedChartSideLegendRoom;
+    secondaryAxisPt: number;
+    along: "width" | "height";
     labelHeightEm: number;
     turnedLength: NormalizedChartTurnedLabelLength;
     levelLines: number;

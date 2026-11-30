@@ -704,7 +704,8 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
     // long in LibreOffice's room: 18pt labels on 0.3..0.9 step by 0.2 on an axis LibreOffice draws 110 to 120pt long,
     // where it steps by 0.5. Give that target the laid-out length (as PowerPoint's has, #620) when a deck needs it (#585).
     const plotWidth = layout ? layout.w * width : width - gridLeft - gridRight;
-    const valueAxisLength = horizontal ? plotWidth : layout ? layout.h * height : height - gridTop - gridBottom;
+    const plotHeight = layout ? layout.h * height : height - gridTop - gridBottom;
+    const valueAxisLength = horizontal ? plotWidth : plotHeight;
     const scaledValueAxes: NormalizedChartValueAxis[] = [];
     // How many steps a room fits along an axis of that length: the labels' height, or the widest label of the first
     // scale (minimum to maximum by its automatic interval) in the axis's format, per step.
@@ -796,7 +797,29 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         const automatic = dateSlotsModel.automaticLabels;
         const allLabels = dateSlotsModel.labels;
         const labelFont = `${categoryLabelPx}px ${categoryAxisModel.labelFontFace}`;
-        const slotWidth = Math.max(1, fittedWidth - pointsToPixels(automatic.plotBand.pt) - automatic.plotBand.em * categoryLabelPx) / Math.max(1, allLabels.length);
+        // A second value axis takes its widest label and the target's room for it from the plot.
+        const secondAxis = scaledValueAxes[1];
+        let secondAxisBand = 0;
+
+        if (secondAxis && automatic.along === "width") {
+            const secondFont = `${pointsToPixels(secondAxis.labelFontSize)}px ${secondAxis.labelFontFace}`;
+            const unit = secondAxis.majorUnit ?? 0;
+            let widest = 0;
+
+            for (let step = 0; unit > 0 && secondAxis.minimum + step * unit <= secondAxis.maximum + unit / 2; step++) {
+                const value = Number((secondAxis.minimum + step * unit).toPrecision(12));
+
+                widest = Math.max(widest, format.getTextRect(formatChartNumber(secondAxis.displayUnit ? value / secondAxis.displayUnit.divisor : value, secondAxis.labelFormatCode), secondFont).width);
+            }
+
+            secondAxisBand = widest + pointsToPixels(automatic.secondaryAxisPt);
+        }
+
+        // A horizontal bar chart's axis divides the drawn plot's height.
+        const slotWidth =
+            automatic.along === "height"
+                ? Math.max(1, plotHeight) / Math.max(1, allLabels.length)
+                : Math.max(1, fittedWidth - secondAxisBand - pointsToPixels(automatic.plotBand.pt) - automatic.plotBand.em * categoryLabelPx) / Math.max(1, allLabels.length);
         const labelHeight = automatic.labelHeightEm * categoryLabelPx;
         const crowding = labelHeight / slotWidth;
         // A step's closest spacing, its widest label on one line and wrapped, and the angle that spacing takes.
@@ -855,7 +878,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
                 widestWrapped = Math.max(widestWrapped, wrapped);
             }
 
-            const angle = spacing >= widestWrapped ? 0 : spacing * Math.SQRT1_2 >= labelHeight ? 45 : 90;
+            const angle = automatic.along === "height" || spacing >= widestWrapped ? 0 : spacing * Math.SQRT1_2 >= labelHeight ? 45 : 90;
 
             return { spacing, widest, angle };
         };
@@ -885,7 +908,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         // This plot is narrower than PowerPoint's, so a level label wraps to its spacing here.
         const drawnSpacing = (layout.spacing / slotWidth) * (plotWidth / Math.max(1, allLabels.length));
 
-        levelWrapWidth = !categoryAxisModel.labelRotate && layout.angle === 0 && layout.widest > drawnSpacing ? drawnSpacing : 0;
+        levelWrapWidth = automatic.along === "width" && !categoryAxisModel.labelRotate && layout.angle === 0 && layout.widest > drawnSpacing ? drawnSpacing : 0;
     }
 
     // Text categories whose target fits their labels to the plot (categoryAxis.automaticLabels, #643): every label level,

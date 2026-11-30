@@ -465,6 +465,8 @@ const chart = z.strictObject({
                     .strictObject({
                         plotBand: z.strictObject({ pt: finite, em: finite }),
                         sideLegend: sideLegendRoom,
+                        secondaryAxisPt: nonNegative,
+                        along: z.enum(["width", "height"]),
                         labelHeightEm: z.number().positive(),
                         turnedLength: turnedLabelLength,
                         levelLines: integerFrom(1),

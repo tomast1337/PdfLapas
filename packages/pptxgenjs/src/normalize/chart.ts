@@ -1384,7 +1384,13 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         const slotSteps = fitted.kind === "fitted" && fitted.slotBaseUnits.some(unit => unit === layout.baseUnit) && !majorTimeUnit;
         const daySteps = fitted.kind === "fitted" && layout.baseUnit === "days" && (!majorTimeUnit || fitted.majorTimeUnits.some(unit => unit === majorTimeUnit));
 
-        if (fitted.kind === "fitted" && dateFormat && (slotSteps || daySteps) && normalizedType !== "bar3D" && barDirection !== "bar" && axisNumbers.catAxisMajorUnit === undefined) {
+        // A horizontal bar chart's daily axis runs up its height; it and catAxisMajorTimeUnit "days" step by days, then
+        // whole weeks.
+        const alongHeight = barDirection === "bar" && !mixed;
+        const weekSteps = majorTimeUnit === "days" || alongHeight;
+        const fits = alongHeight ? daySteps && !majorTimeUnit : barDirection !== "bar" && (slotSteps || daySteps);
+
+        if (fitted.kind === "fitted" && dateFormat && fits && normalizedType !== "bar3D" && axisNumbers.catAxisMajorUnit === undefined) {
             const start = axisNumbers.catAxisMinVal ?? Math.min(...serials);
             const slotCount = layout.labelSerials.length;
             const steps: NormalizedChartAutomaticDateLabels["steps"] = [];
@@ -1403,15 +1409,29 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
             }
 
             // A major time unit of months keeps only the month steps.
-            for (const unit of daySteps && !majorTimeUnit ? fitted.dayUnits : []) {
+            for (const unit of daySteps && (!majorTimeUnit || weekSteps) ? fitted.dayUnits : []) {
                 steps.push({ upTo: unit.upTo, slots: majorUnitSlots(start, slotCount, "days", unit.days, "days"), ...(unit.crowded ? { crowded: { ...unit.crowded } } : {}) });
             }
 
-            for (const months of daySteps ? fitted.monthUnits : []) {
+            // Whole weeks from two, up to one that labels the first slot alone.
+            for (let days = 14; weekSteps && days < slotCount + 7; days += 7) {
+                steps.push({ upTo: days, slots: majorUnitSlots(start, slotCount, "days", days, "days") });
+            }
+
+            for (const months of daySteps && !weekSteps ? fitted.monthUnits : []) {
                 steps.push({ upTo: months * fitted.daysPerMonth, slots: majorUnitSlots(start, slotCount, "days", months, "months") });
             }
 
-            automaticLabels = { plotBand: { ...fitted.plotBand }, sideLegend: { ...fitted.sideLegend }, labelHeightEm: fitted.labelHeightEm, turnedLength: { ...fitted.turnedLength }, levelLines: fitted.levelLines, steps };
+            automaticLabels = {
+                plotBand: { ...fitted.plotBand },
+                sideLegend: { ...fitted.sideLegend },
+                secondaryAxisPt: fitted.secondaryAxisPt,
+                along: alongHeight ? "height" : "width",
+                labelHeightEm: alongHeight ? fitted.horizontalBarLabelHeightEm : fitted.labelHeightEm,
+                turnedLength: { ...fitted.turnedLength },
+                levelLines: fitted.levelLines,
+                steps,
+            };
         }
 
         dateSlots = {

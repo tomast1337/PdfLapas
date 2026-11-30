@@ -34,8 +34,8 @@ const dailyOptions = (format: string, size: number, width: number): PptxGenJS.IC
 });
 
 /** The major unit and angle a daily line chart's labels are drawn at: "7d 45", "1M 0". */
-const drawnLabels = (presentation: PuppeteerGen, format: string, size: number, days: number, width: number, extra: PptxGenJS.IChartOpts = {}) => {
-    presentation.addSlide().addChart("line", dailyData(days), { ...dailyOptions(format, size, width), ...extra });
+const drawnLabels = (presentation: PuppeteerGen, format: string, size: number, days: number, width: number, extra: PptxGenJS.IChartOpts = {}, type: "line" | "bar" = "line") => {
+    presentation.addSlide().addChart(type, dailyData(days), { ...dailyOptions(format, size, width), ...extra });
     const object = presentation.getModel().slides[0]?.objects[0];
     const labels = object?.kind === "chart" ? (object.chart.categoryAxis.dateSlots?.labels ?? []) : [];
     const slots: number[] = [];
@@ -63,7 +63,8 @@ const drawnLabels = (presentation: PuppeteerGen, format: string, size: number, d
     // Each label once, left to right (a wrapped label's lines may come in any order).
     const sorted = [...new Set(slots)].sort((a, b) => a - b);
     const step = (sorted[1] ?? 0) - (sorted[0] ?? 0);
-    const unit = step === 1 || step === 2 || step === 7 ? `${step}d` : `${Math.round(step / 30.44)}M`;
+    // Days and whole weeks up to six; a step of months is 29 to 31 slots a month.
+    const unit = step <= 2 || (step % 7 === 0 && step <= 42 && step !== 28) ? `${step}d` : `${Math.round(step / 30.44)}M`;
 
     return `${unit} ${[...angles].join("/")}`;
 };
@@ -134,7 +135,18 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
         expect(fitted?.steps[2]?.crowded).toEqual({ spacingPt: 29.1, labelPt: 40 });
         expect(normalizeChart("line", dailyData(30), dailyOptions("d-mmm", 10, 3.1), "libreoffice").categoryAxis.dateSlots?.automaticLabels).toBeUndefined();
         expect(normalizeChart("line", dailyData(30), { ...dailyOptions("d-mmm", 10, 3.1), catAxisMajorUnit: 3 }, "powerpoint").categoryAxis.dateSlots?.automaticLabels).toBeUndefined();
-        expect(normalizeChart("line", dailyData(30), { ...dailyOptions("d-mmm", 10, 3.1), catAxisMajorTimeUnit: "days" }, "powerpoint").categoryAxis.dateSlots?.automaticLabels).toBeUndefined();
+        // catAxisMajorTimeUnit days steps by days, then whole weeks from two (#702).
+        const days = normalizeChart("line", dailyData(30), { ...dailyOptions("d-mmm", 10, 3.1), catAxisMajorTimeUnit: "days" }, "powerpoint").categoryAxis.dateSlots?.automaticLabels;
+
+        expect(days?.steps.map(step => [step.upTo, step.slots.length])).toEqual([
+            [1, 30],
+            [2, 15],
+            [5, 5],
+            [14, 3],
+            [21, 2],
+            [28, 2],
+            [35, 1],
+        ]);
     });
 
     test("labels every k-th month or year slot, k the least whole step the slots' label height fits (#702)", () => {
@@ -201,6 +213,53 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
         expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 90, 3.1, months)).toBe("1M 0");
         expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 3.1, months)).toBe("1M 90");
         expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 6.5, months)).toBe("1M 0");
+    });
+
+    test("steps catAxisMajorTimeUnit days by days, then whole weeks (#702)", () => {
+        // Measured against PowerPoint's PDF export of synthetic decks: 60, 200 and 365 days at a major unit of days.
+        const days = { catAxisMajorTimeUnit: "days" } as const;
+
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 60, 2, days)).toBe("14d 45");
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 200, 2.5, days)).toBe("21d 90");
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 4, days)).toBe("21d 90");
+    });
+
+    test("fits a horizontal bar chart's daily labels to its plot's height (#702)", () => {
+        // Measured against PowerPoint's PDF export of synthetic decks: 30 to 180 days on 3.1in, 2.1 to 5in tall, level.
+        const bars = (days: number, height: number) => drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, days, 3.1, { barDir: "bar", h: height }, "bar");
+
+        expect(bars(30, 3.5)).toBe("2d 0");
+        expect(bars(60, 2.1)).toBe("14d 0");
+        expect(bars(90, 3.5)).toBe("7d 0");
+        expect(bars(180, 5)).toBe("14d 0");
+    });
+
+    test("narrows the fitted plot by a second value axis's labels (#702)", () => {
+        // Measured against PowerPoint's PDF export of a synthetic deck: 60 days on 3.1in with values to 1000 on a second
+        // axis take monthly labels, level (weekly at 45° without it).
+        const presentation = new PuppeteerGenPowerPoint();
+        const [lorem] = dailyData(60);
+        const ipsum = { ...lorem, name: "Ipsum", values: (lorem?.values ?? []).map(value => value * 100) };
+
+        presentation.addSlide().addChart(
+            [
+                { type: "line", data: lorem ? [lorem] : [], options: {} },
+                { type: "line", data: [ipsum], options: { secondaryValAxis: true, secondaryCatAxis: true } },
+            ],
+            // A combo chart takes its options second, where PptxGenJS's typings put data.
+            { ...dailyOptions("d-mmm", 10, 3.1), valAxes: [{}, { valGridLine: { style: "none" } }], catAxes: [{}, { catAxisHidden: true }] } as unknown as PptxGenJS.OptsChartData[],
+        );
+        const drawn: string[] = [];
+
+        for (const text of renderedPage(presentation).querySelectorAll(".slide-chart svg text")) {
+            const content = (text.textContent ?? "").trim();
+
+            if (/^\d+-[A-Z][a-z]{2}$/.test(content)) {
+                drawn.push(content);
+            }
+        }
+
+        expect(drawn).toEqual(["1-Jan", "1-Feb"]);
     });
 
     test("keeps catAxisLabelRotate's angle and LibreOffice's labels", () => {

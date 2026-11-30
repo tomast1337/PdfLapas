@@ -429,7 +429,10 @@ export type RenderingTargetProfile = {
      * target fits to the plot (`dateSlots.automaticLabels`): `dayUnits` and `monthUnits` are the steps it may take, each
      * up to its D bound (`monthUnits` up to their days, `daysPerMonth` each), and `crowded` the 7-day step's fallback.
      * A base unit in `slotBaseUnits` takes every k slots for the least k that reaches D; a `catAxisMajorTimeUnit` in
-     * `majorTimeUnits` (without `catAxisMajorUnit`) keeps a daily axis's steps in that unit.
+     * `majorTimeUnits` (without `catAxisMajorUnit`) keeps a daily axis's steps in that unit: months, or for days the
+     * `dayUnits` and then whole weeks from two, each up to its days. A horizontal bar chart's daily axis takes those day
+     * and week steps along the plot's height, its label `horizontalBarLabelHeightEm` font sizes tall. A second value
+     * axis narrows the plot by its widest label and `secondaryAxisPt`.
      */
     readonly dateAxisAutomaticLabels:
         | { readonly kind: "everySlot" }
@@ -444,7 +447,9 @@ export type RenderingTargetProfile = {
               readonly monthUnits: readonly number[];
               readonly daysPerMonth: number;
               readonly slotBaseUnits: readonly ("months" | "years")[];
-              readonly majorTimeUnits: readonly "months"[];
+              readonly majorTimeUnits: readonly ("months" | "days")[];
+              readonly horizontalBarLabelHeightEm: number;
+              readonly secondaryAxisPt: number;
           };
     /**
      * A data table's columns on a date axis: a time-line slot wide from the plot's left, the axis labels dropped, or the

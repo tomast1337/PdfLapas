@@ -9,7 +9,7 @@ import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { PRINT_ZOOM, printHtml } from "../packages/puppeteer/src/printWorkarounds";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
-import { inchesToPixels, inchesToPoints, MAX_ELEMENT_DEPTH, pixelsToInches } from "@pdflapas/model";
+import { inchesToPixels, inchesToPoints, MAX_ELEMENT_DEPTH, pixelsToInches, pointsToPixels } from "@pdflapas/model";
 
 /** The document Puppeteer prints, parsed for structural assertions. */
 async function printedPage(presentation: PuppeteerGen): Promise<Document> {
@@ -554,14 +554,22 @@ describe("Puppeteer print workarounds", () => {
         }));
         const half = printed[1]?.style;
 
-        // The half-transparent fill casts its share at half strength, laid inside the box under the fill too.
-        expect(half?.boxShadow).toContain("rgba(0, 0, 0, 0.5)");
-        expect(half?.backgroundColor).toBe("transparent");
-        expect(half?.backgroundImage).toBe("linear-gradient(rgba(112, 173, 71, 0.5), rgba(112, 173, 71, 0.5)), linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5))");
-        // Moved by the shadow's offset, as the last box-shadow states it.
-        const offsets = [...(printed[1]?.getAttribute("style") ?? "").matchAll(/box-shadow: (\S+px \S+px) /g)].map(([, offset]) => offset);
+        // The half-transparent fill casts its share at half strength, laid inside the box under the fill too (#639): a
+        // layer behind the runs, clipped to the box, holds a box one width to the left whose shadow falls back inside
+        // at the box's offset and blur, then the fill.
+        const [, x = "", y = "", blur = ""] = half?.boxShadow.match(/^(\S+)px (\S+)px (\S+)px rgba\(0, 0, 0, 0\.5\)$/) ?? [];
 
-        expect(printed[1]?.getAttribute("style")).toContain(`background-position: 0px 0px, ${offsets.at(-1)};`);
+        expect(Number(x)).toBeCloseTo(-pointsToPixels(8));
+        expect(half?.backgroundColor).toBe("transparent");
+        expect(half?.isolation).toBe("isolate");
+        const layer = printed[1]?.querySelector<HTMLElement>(":scope > :last-child");
+        const [share, fill] = layer?.querySelectorAll<HTMLElement>(":scope > div") ?? [];
+
+        expect(layer?.previousElementSibling?.className).toBe("text-content");
+        expect(layer?.getAttribute("style")).toBe("position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none;");
+        expect(share?.style.right).toBe("100%");
+        expect(share?.style.boxShadow).toBe(`${inchesToPixels(2) + Number(x)}px ${y}px ${blur}px rgba(0, 0, 0, 0.5)`);
+        expect(fill?.style.backgroundColor).toBe("rgba(112, 173, 71, 0.5)");
 
         // An opaque fill hides the glyphs' share; a run array casts the box's shadow as a string does.
         expect(boxes).toEqual([

@@ -602,6 +602,19 @@ const VERTICAL_TEXT_CASES = (["vert", "vert270"] as const).flatMap((vert, turn) 
     (["top", "middle", "bottom"] as const).map((valign, anchor) => ({ page: VERTICAL_TEXT_PAGE, name: `vertical-text-${vert}-${valign}`, vert, valign, x: 0.2 + (turn * 3 + anchor) * 1.6, y: 0.9, w: 1.4, h: 4.4 })),
 );
 
+/**
+ * populateTranslucentShadowFixture()'s boxes, on the last page: translucent fills over shadows with a large blur and an
+ * opacity below 1 (#639), so the share of the shadow seen through the fill is soft inside the box and the glyphs'
+ * share is dimmed by the fill. The crops take the box and its shadow.
+ */
+const TRANSLUCENT_SHADOW_PAGE = VERTICAL_TEXT_PAGE + 1;
+const TRANSLUCENT_SHADOW_CASES = [
+    { name: "translucent-shadow-soft", x: 0.6, y: 1, w: 4, h: 1.6, fill: { color: "70AD47", transparency: 50 }, shadow: { type: "outer", color: "000000", opacity: 0.6, blur: 12, offset: 8, angle: 45 } },
+    { name: "translucent-shadow-faint", x: 5.4, y: 1, w: 4, h: 1.6, fill: { color: "4472C4", transparency: 30 }, shadow: { type: "outer", color: "1F3864", opacity: 0.4, blur: 20, offset: 10, angle: 90 } },
+    { name: "translucent-shadow-thin-fill", x: 0.6, y: 3.3, w: 4, h: 1.6, fill: { color: "ED7D31", transparency: 75 }, shadow: { type: "outer", color: "000000", opacity: 0.8, blur: 8, offset: 6, angle: 135 } },
+    { name: "translucent-shadow-opaque-shadow", x: 5.4, y: 3.3, w: 4, h: 1.6, fill: { color: "FFC000", transparency: 50 }, shadow: { type: "outer", color: "000000", opacity: 1, blur: 16, offset: 8, angle: 45 } },
+] as const satisfies readonly { name: string; x: number; y: number; w: number; h: number; fill: PptxGenJS.ShapeFillProps; shadow: PptxGenJS.ShadowProps }[];
+
 export const PARITY_REGIONS = [
     ...CURVED_CASES,
     ...CIRCULAR_CASES,
@@ -643,6 +656,7 @@ export const PARITY_REGIONS = [
     { ...COLW_LENGTH_CASE, x: COLW_LENGTH_CASE.x - 0.15, y: COLW_LENGTH_CASE.y - 0.15, w: COLW_LENGTH_CASE.w + 0.3, h: COLW_LENGTH_CASE.h + 0.3 },
     ...MASTER_CASES,
     ...VERTICAL_TEXT_CASES.map(({ page, name, x, y, w, h }) => ({ page, name, x: x - 0.1, y: y - 0.1, w: w + 0.2, h: h + 0.2 })),
+    ...TRANSLUCENT_SHADOW_CASES.map(({ name, x, y, w, h }) => ({ page: TRANSLUCENT_SHADOW_PAGE, name, x: x - 0.3, y: y - 0.3, w: w + 0.7, h: h + 0.7 })),
 ].map(({ page, name, x, y, w, h }) => ({
     page,
     name,
@@ -2371,6 +2385,7 @@ export function populateParityFixture(presentation: Presentation): void {
     populateVerticalDecorationFixture(presentation);
     populateChartComboPercentFixture(presentation);
     populateVerticalTextFixture(presentation);
+    populateTranslucentShadowFixture(presentation);
 }
 
 /**
@@ -4028,4 +4043,18 @@ export function populateChartComboPercentFixture(presentation: Presentation): vo
         showLegend: true,
         legendPos: "b",
     });
+}
+
+/**
+ * A text box's shadow under a translucent fill (#639): PowerPoint casts it from everything the box draws, so the fill's
+ * share shows through the fill, soft at the shadow's blur, and the glyphs' share shows dimmed by the fill. A parity
+ * slide after the others (no page number moves).
+ */
+export function populateTranslucentShadowFixture(presentation: Presentation): void {
+    const slide = presentation.addSlide();
+
+    slide.addText("Shadows under translucent fills", { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 });
+    for (const { x, y, w, h, fill, shadow } of TRANSLUCENT_SHADOW_CASES) {
+        slide.addText("Lorem ipsum dolor", { x, y, w, h, fill: { ...fill }, shadow: { ...shadow }, fontFace: "Arial", fontSize: 28, bold: true, color: "17365D", align: "center", valign: "middle", margin: 4 });
+    }
 }

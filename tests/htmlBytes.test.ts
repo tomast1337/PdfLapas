@@ -13,7 +13,7 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
  * same PR, so the output change is visible in review; to see what changed, diff toHtml() against main.
  */
 const EXPECTED_SHA256: Record<string, string> = {
-    fixture: "9f6592dfdcd41032056bafa9bbb14f60724fec64d3be6775dfd86112cc8e3921",
+    fixture: "3c4d9c354e4731748dd898750359130645914485ee40d74e2eb5c6500efeedd0",
     "cross-runtime": "798182f82b52c487635c8b55eeb4f84ea1f3ea8f596f2f0d00a092b1a9fa9e3a",
     "wasm-text": "058a6e35a65d379eb40947b3ce9efc91363b985d3a61b739c243ee5bc8009e5c",
     "wasm-emoji": "5bf811cc1df11df761adc4a141badd8a8ac5af271b30af4141834160fc71eac1",

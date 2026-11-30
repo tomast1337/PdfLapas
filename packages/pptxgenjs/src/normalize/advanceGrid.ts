@@ -46,6 +46,15 @@ const LAYOUT_UNIT = 1 / LAYOUT_UNITS_PER_PX;
  * advances and at the print zoom's 1/8 LayoutUnit: 1/16 LayoutUnit.
  */
 const UNDER_LAYOUT_UNIT = LAYOUT_UNIT / 16;
+/**
+ * How much further under its width each piece of a word cut after each full-width character is laid out: one
+ * LayoutUnit at Chromium's print zoom (8, packages/puppeteer/src/printWorkarounds.ts `PRINT_ZOOM`), 1/512 px. Chromium
+ * rounds each span's width up to that unit, once per span: four Han characters at 8pt that fill their box exactly, one
+ * span each, came out a print-zoom unit wider than in one span, and the fourth broke onto a line of its own. Each
+ * piece then lands a unit under its LayoutUnit end, as the glyphs of one span did; the WASM renderer, which rounds up
+ * to whole LayoutUnits, still lands on it.
+ */
+const UNDER_PRINT_UNIT = LAYOUT_UNIT / 8;
 /** Float noise in a width that is a whole number of LayoutUnits, kept from flooring a whole one away. */
 const FLOAT_NOISE = 1e-9;
 /**
@@ -66,7 +75,7 @@ const FULL_WIDTH = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Scri
 const SPACING_DIGITS = 1e6;
 
 /** The break markers the PowerPoint target writes (normalize/eastAsianLineBreak.ts): no advance, no side of their own. */
-const BREAK_MARKER = /[​⁠]/u;
+export const BREAK_MARKER = /[​⁠]/u;
 
 /**
  * Whether `text` has a character that lines break around without a space (FULL_WIDTH) or a break marker. The target's
@@ -208,9 +217,11 @@ const spacing = (value: number) => Math.round(value * SPACING_DIGITS) / SPACING_
  * pair at the run edge with the others. With the sums floored at each run's end instead, the spans' letter-spacings
  * differed by a LayoutUnit, and the pair, counted in neither sum, went unkerned. A word does not go on from Han or full-width
  * marks into other characters or back (`fullWidthStretches`), nor into a mark that hangs (normalize/text.ts).
- * shortcut: a break inside a word (after a hyphen, or between Han characters, also at a run boundary) sees the word's
- * spacing spread evenly, its start up to a LayoutUnit before PowerPoint's; spread it by character when a deck shows
- * the difference.
+ * A word of Han and full-width marks is cut after each character, so a break between two of them starts the line where
+ * the rounded advances do, floored: spread evenly, the catch-up after a Latin word (its floored end) widened the
+ * broken line past the box in Chromium (#686).
+ * shortcut: a break inside a word after a hyphen sees the word's spacing spread evenly, its start up to a LayoutUnit
+ * before PowerPoint's; spread it by character when a deck shows the difference.
  * shortcut: FreeType sets Chromium's font size in 1/64 device px, truncated, so at the print zoom (8) its advances are
  * up to 1/(512 x size px) narrower than the font's (8pt: 0.044 px over a 720 px line, against the 1/6 px step); the
  * WASM renderer uses the exact size. Size the words for that truncation if a tie between steps flips in Chromium.
@@ -354,11 +365,13 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
             let start = laidOut;
             let roundedSum = 0;
             let pairs = 0;
+            // A word of full-width characters is cut after each one (below): each piece lays out a print-zoom LayoutUnit further under.
+            const under = characters.some(character => fallsBackFullWidth(character, font)) ? UNDER_LAYOUT_UNIT + UNDER_PRINT_UNIT : UNDER_LAYOUT_UNIT;
             // Ends the piece so far where the word's sums are now.
             const cut = () => {
                 const end = floorLayoutUnit(rounded + pairs + roundedSum);
 
-                wordPieces.push({ characters: count, spacing: spacing((end - start - UNDER_LAYOUT_UNIT - natural) / count) });
+                wordPieces.push({ characters: count, spacing: spacing((end - start - under - natural) / count) });
                 start = end;
                 natural = 0;
                 count = 0;
@@ -379,6 +392,10 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
                 if (pair !== 0 && !last) {
                     pairs += pair;
                     cut();
+                } else if (!last && fallsBackFullWidth(character, font)) {
+                    // A piece per full-width character, each ending at its own floored end: a break inside the word
+                    // then starts the line where PowerPoint's does, instead of a share of the word's catch-up.
+                    cut();
                 }
             }
 
@@ -386,7 +403,7 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
             const step = offStep(rounded);
             const end = step.kind === "on" ? floorLayoutUnit(rounded) : Math.max(floorLayoutUnit(rounded), step.step + PAST_STEP);
 
-            wordPieces.push({ characters: count, spacing: spacing((end - start - UNDER_LAYOUT_UNIT - natural) / count) });
+            wordPieces.push({ characters: count, spacing: spacing((end - start - under - natural) / count) });
             // A word that goes on into the next run leaves it the pieces past this run's characters.
             const { before, after: rest } = cutPieces(wordPieces, piece.length);
 

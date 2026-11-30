@@ -5,7 +5,7 @@ import type PptxGenJS from "pptxgenjs";
 import { createElement } from "react";
 import { z } from "zod";
 import { PuppeteerGen } from "../../packages/pptxgenjs/src/node";
-import { inchesToPixels, inches } from "@pdflapas/model";
+import { inchesToPixels, inches, pixelsToInches, px } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../../packages/pptxgenjs/src/defaults";
 import { registerReactComponent } from "../../packages/react/src/index";
 import { CROP_TARGET, TEXT_LINE_SNAP_CROP_THRESHOLDS } from "./thresholds";
@@ -336,7 +336,7 @@ const EXACT_FIT_CASE = {
     name: "text-exact-fit-inset",
     label: "line exactly as wide as the text area, 0.1in insets",
     text: "mmmm mmmm",
-    options: { x: 0.75, y: 3, w: (222.140625 + 2 * 9.6) / 96, h: 0.75, fontSize: 24, margin: 7.2, valign: "top" as const, fill: { color: "F2F2F2" } },
+    options: { x: 0.75, y: 3, w: pixelsToInches(px(222.140625 + 2 * 9.6)), h: 0.75, fontSize: 24, margin: 7.2, valign: "top" as const, fill: { color: "F2F2F2" } },
 };
 const TEXT_OPTION_SLIDES: readonly { title: string; cases: readonly TextOptionCase[] }[] = [
     {

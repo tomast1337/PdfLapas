@@ -9,7 +9,7 @@ import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { PRINT_ZOOM, printHtml } from "../packages/puppeteer/src/printWorkarounds";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
-import { inchesToPixels, inchesToPoints, MAX_ELEMENT_DEPTH, pixelsToInches, pointsToPixels, inches, pt, px } from "@pdflapas/model";
+import { inchesToPixels, inchesToPoints, MAX_ELEMENT_DEPTH, pixelsToInches, pointsToInches, pointsToPixels, inches, pt, px } from "@pdflapas/model";
 
 /** The document Puppeteer prints, parsed for structural assertions. */
 async function printedPage(presentation: PuppeteerGen): Promise<Document> {
@@ -257,19 +257,19 @@ describe("Puppeteer print workarounds", () => {
         }
 
         // Each fill's top, in PRINT_ZOOM device px from the page top, against the exact running sum of the row heights.
-        const expected = (x: number, inches: number[]) => {
+        const expected = (x: number, rowHeights: number[]) => {
             const tops: { x: number; y: number }[] = [];
             let above = 0;
 
-            for (const h of inches) {
-                tops.push({ x, y: Math.round((0.5 + above) * 96 * PRINT_ZOOM) });
+            for (const h of rowHeights) {
+                tops.push({ x, y: Math.round(inchesToPixels(inches(0.5 + above)) * PRINT_ZOOM) });
                 above += h;
             }
 
             return tops;
         };
 
-        expect(fills).toEqual([...expected(0.5 * 96 * PRINT_ZOOM, Array(12).fill(0.2667)), ...expected(5 * 96 * PRINT_ZOOM, heights)].map(({ x, y }) => ({ x, y: expect.closeTo(y, -0.5) as unknown as number })));
+        expect(fills).toEqual([...expected(inchesToPixels(inches(0.5)) * PRINT_ZOOM, Array(12).fill(0.2667)), ...expected(inchesToPixels(inches(5)) * PRINT_ZOOM, heights)].map(({ x, y }) => ({ x, y: expect.closeTo(y, -0.5) as unknown as number })));
     }, 60_000);
 
     test("measures the inset and offset from the border width Chromium lays out, floored to a whole print device px", async () => {
@@ -428,7 +428,7 @@ describe("Puppeteer print workarounds", () => {
             content.match(/\n([\d.]+) 0 0 \1 [\d.]+ ([\d.]+) cm\n(?:(?!Q\n).*\n)*?[\d.]+ ([\d.]+) [\d.]+ ([\d.]+) re\nf\n[\d.]+ ([\d.]+) [\d.]+ ([\d.]+) re\nf\n/) ?? [];
         const [, text = ""] = content.match(/\n1 0 0 -1 [\d.]+ ([\d.]+) Tm\n/) ?? [];
         const baseline = ((Number(text) * Number(scale)) / PRINT_ZOOM - Number(y)) / Number(scale);
-        const size = inchesToPixels(inches(24 / 72));
+        const size = inchesToPixels(pointsToInches(pt(24)));
 
         // Chromium paints the baseline at a whole print device px, 1 / PRINT_ZOOM CSS px: half of it, and float noise.
         expect(Math.abs(Number(underlineTop) - baseline - Number(offset) * size)).toBeLessThanOrEqual(0.5 / PRINT_ZOOM + 0.01);
@@ -452,7 +452,7 @@ describe("Puppeteer print workarounds", () => {
                 content.match(/\n0 -?[\d.]+ (-?[\d.]+) 0 (-?[\d.]+) [\d.]+ cm\n(?:(?!Q\n).*\n)*?-?[\d.]+ (-?[\d.]+) [\d.]+ ([\d.]+) re\nf\n-?[\d.]+ (-?[\d.]+) [\d.]+ ([\d.]+) re\nf\n/) ?? [];
             const [, textScale = "", textX = "", text = ""] = content.match(/\n0 -?[\d.]+ (-?[\d.]+) 0 (-?[\d.]+) -?[\d.]+ cm\n(?:(?!Q\n).*\n)*?1 0 0 -1 [\d.]+ ([\d.]+) Tm\n/) ?? [];
             const baseline = (Number(textX) + Number(textScale) * Number(text) - Number(x)) / Number(scale);
-            const size = inchesToPixels(inches(24 / 72));
+            const size = inchesToPixels(pointsToInches(pt(24)));
 
             expect(Math.sign(Number(scale))).toBe(vert === "vert" ? -1 : 1);
             expect(Math.abs(Number(underlineTop) - baseline - Number(offset) * size)).toBeLessThanOrEqual(0.5 / PRINT_ZOOM + 0.01);

@@ -4,6 +4,7 @@ import pptxgen from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
 import { inchesToPixels, pixelsToPoints, pointsToPixels, px, inches, pt } from "@pdflapas/model";
 import type { NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "../packages/model/src/index";
+import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -697,7 +698,7 @@ describe('the built-in "DEFAULT" master', () => {
         const zip = await JSZip.loadAsync((await reference.write({ outputType: "nodebuffer" })) as Buffer);
         const slideXml = await zip.file("ppt/slides/slide2.xml")?.async("string");
         const rels = await zip.file("ppt/slides/_rels/slide2.xml.rels")?.async("string");
-        const referenceY = Number(/<p:xfrm><a:off x="\d+" y="(\d+)"/.exec(slideXml ?? "")?.[1]) / 914400;
+        const referenceY = Number(/<p:xfrm><a:off x="\d+" y="(\d+)"/.exec(slideXml ?? "")?.[1]) / PPTX_DEFAULTS.units.emuPerInch;
         const pres = new PuppeteerGen();
 
         pres.addSlide({ masterName: "DEFAULT" }).addTable(rows, options);

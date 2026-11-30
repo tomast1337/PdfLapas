@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { inchesToPixels, pixelsToInches, pixelsToPoints, px } from "@pdflapas/model";
+import { inchesToPixels, millimetersToPixels, pixelsToInches, pixelsToPoints, pointsToPixels, pt, px } from "@pdflapas/model";
 import { inflateSync } from "node:zlib";
 import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
 import { renderedPage } from "./renderedPage";
@@ -49,13 +49,13 @@ describe("table normalization", () => {
         expect(table.rows[0]!.cells[0]!.rowspan).toBe(2);
         expect(table.rows[0]!.cells[0]!.text.margin).toEqual([px(9.600000000000001), px(19.200000000000003), px(28.799999999999997), px(38.400000000000006)]);
         expect<unknown>(table.rows[0]!.cells[0]!.borders.map(border => [border.visible, border.style, border.color, border.width])).toEqual([
-            [true, "solid", "#FF0000", (2 * 96) / 72],
-            [true, "dashed", "#00FF00", 96 / 72],
+            [true, "solid", "#FF0000", pointsToPixels(pt(2))],
+            [true, "dashed", "#00FF00", pointsToPixels(pt(1))],
             [false, "solid", "transparent", 0],
             [true, "solid", "#0000FF", 4],
         ]);
         // PptxGenJS writes "dash" as prstDash sysDash: 3 line widths on, 1 off.
-        expect(table.rows[0]!.cells[0]!.borders.map(border => border.dashArray)).toEqual([undefined, `${(3 * 96) / 72} ${96 / 72}`, undefined, undefined]);
+        expect(table.rows[0]!.cells[0]!.borders.map(border => border.dashArray)).toEqual([undefined, `${pointsToPixels(pt(3))} ${pointsToPixels(pt(1))}`, undefined, undefined]);
     });
 
     // PptxGenJS 4.0.1 writes <a:lnX> solid lines for a border without `type` and none for a missing side.
@@ -64,7 +64,7 @@ describe("table normalization", () => {
         const solid = [true, "solid", "#FF0000", 2];
 
         expect(sides({ color: "FF0000", pt: 1.5 })).toEqual([solid, solid, solid, solid]);
-        expect(sides([{ color: "FF0000", pt: 1.5 }, null, { type: "none" }, {}])).toEqual([solid, [false, "solid", "transparent", 0], [false, "solid", "transparent", 0], [true, "solid", "#666666", 96 / 72]]);
+        expect(sides([{ color: "FF0000", pt: 1.5 }, null, { type: "none" }, {}])).toEqual([solid, [false, "solid", "transparent", 0], [false, "solid", "transparent", 0], [true, "solid", "#666666", pointsToPixels(pt(1))]]);
         expect(sides(undefined)).toEqual(Array(4).fill([false, "solid", "transparent", 0]));
     });
 
@@ -339,7 +339,7 @@ describe("table rendering", () => {
 
     // LibreOffice's Cell::getMinimumHeight is GetTextHeight() + 1 (1/100 mm) plus the margins; PowerPoint adds nothing.
     test("makes a content-sized row 1/100 mm taller than its text and margins for LibreOffice, away from the anchor", () => {
-        const slack = 96 / 2540;
+        const slack = millimetersToPixels(0.01);
         const rows: PptxGenJS.TableRow[] = [[{ text: "top" }, { text: "middle", options: { valign: "middle" } }, { text: "bottom", options: { valign: "bottom" } }]];
         const paddings = (presentation: PuppeteerGen) => Array.from(renderedPage(presentation).querySelectorAll<HTMLElement>(".table-cell-text"), cell => [parseFloat(cell.style.paddingTop), parseFloat(cell.style.paddingBottom)]);
         const deck = (target: "libreoffice" | "powerpoint", options: PptxGenJS.TableProps) => {
@@ -460,8 +460,8 @@ describe("cells beyond the grid columns (#286)", () => {
         // Rows from the first row's top, which collapsed borders move by half a pixel.
         const first = tops[0] ?? Number.NaN;
 
-        expect(first / 96).toBeCloseTo(EXTRA_CELL_ROW_TOPS_IN[0], 1);
-        expect(tops.map(top => (top - first) / 96)).toEqual(EXTRA_CELL_ROW_TOPS_IN.map(inches => expect.closeTo(inches - EXTRA_CELL_ROW_TOPS_IN[0], 3)));
+        expect(pixelsToInches(px(first))).toBeCloseTo(EXTRA_CELL_ROW_TOPS_IN[0], 1);
+        expect(tops.map(top => pixelsToInches(px(top - first)))).toEqual(EXTRA_CELL_ROW_TOPS_IN.map(inches => expect.closeTo(inches - EXTRA_CELL_ROW_TOPS_IN[0], 3)));
     });
 });
 
@@ -508,7 +508,7 @@ describe("a merged cell's shortfall goes to its last row", () => {
         });
 
         // Row pitch, top to top: the tr boxes overlap by half the collapsed borders.
-        expect(tops.slice(1).map((top, index) => (top - (tops[index] ?? 0)) * 0.75)).toEqual([19.2, 24, 19.2].map(pt => expect.closeTo(pt, 1)));
+        expect(tops.slice(1).map((top, index) => pixelsToPoints(px(top - (tops[index] ?? 0))))).toEqual([19.2, 24, 19.2].map(pt => expect.closeTo(pt, 1)));
     });
 });
 

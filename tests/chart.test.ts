@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { format } from "echarts/core";
-import { inchesToPixels, pointsToPixels, inches, pt } from "@pdflapas/model";
+import { inchesToPixels, pixelsToPoints, pointsToPixels, inches, pt, px } from "@pdflapas/model";
 import { JSDOM } from "jsdom";
 import { renderedPage } from "./renderedPage";
 import type PptxGenJS from "pptxgenjs";
@@ -1467,7 +1467,7 @@ describe("chart normalization and rendering", () => {
                         ?.getAttribute("y"),
                 );
 
-            return ((y("0") - y("10")) * 72) / 96;
+            return pixelsToPoints(px(y("0") - y("10")));
         };
 
         // PowerPoint's PDF export of synthetic 3in tall charts draws the axis 108.3pt long on a 4.2in single-series
@@ -1644,7 +1644,7 @@ describe("chart normalization and rendering", () => {
             const keyY = Number(/translate\([-\d.]+ ([-\d.]+)\)/.exec(key?.getAttribute("transform") ?? "")?.[1]);
             const keySize = Math.round(pointsToPixels(pt(10)) * PPTX_DEFAULTS.chart.legendKeyFontRatio);
 
-            return { top: Math.min(...rows), bottom: hInches * 96 - Math.max(...rows), columnTop: Math.min(...columns), keyCenter: keyY + keySize / 2 };
+            return { top: Math.min(...rows), bottom: inchesToPixels(inches(hInches)) - Math.max(...rows), columnTop: Math.min(...columns), keyCenter: keyY + keySize / 2 };
         };
         const band = PPTX_DEFAULTS.chart.plotBand;
         const legendPx = pointsToPixels(pt(10));
@@ -1656,7 +1656,7 @@ describe("chart normalization and rendering", () => {
         const rowCenter = (legendPx * band.legendBandEm) / 2;
 
         for (const h of [2.6, 4.1]) {
-            const gap = h * 96 * PPTX_DEFAULTS.chart.plotAreaGapRatio;
+            const gap = inchesToPixels(inches(h)) * PPTX_DEFAULTS.chart.plotAreaGapRatio;
             const titleBand = gap + 24 * PPTX_DEFAULTS.chart.pieLayout.titleBandEm + pointsToPixels(pt(band.titleBandPt));
             const plain = chartPlot(h, {});
             const bottomLegend = chartPlot(h, { showLegend: true, legendPos: "b" });
@@ -1673,13 +1673,13 @@ describe("chart normalization and rendering", () => {
             // The legend entries are centered in their row: 6pt below the title band, or legendBottomPt above the bottom edge.
             expect(topLegend.keyCenter).toBeCloseTo(pointsToPixels(pt(band.legendBandPt)) + rowCenter, 1);
             expect(titled.keyCenter).toBeCloseTo(titleBand + pointsToPixels(pt(band.legendBandPt)) + rowCenter, 1);
-            expect(bottomLegend.keyCenter).toBeCloseTo(h * 96 - pointsToPixels(pt(band.legendBottomPt)) - rowCenter, 1);
+            expect(bottomLegend.keyCenter).toBeCloseTo(inchesToPixels(inches(h)) - pointsToPixels(pt(band.legendBottomPt)) - rowCenter, 1);
         }
 
         // Without outside ticks on the bottom axis there is no tick band.
         const noTicks = chartPlot(4.1, { barDir: "bar", valAxisMajorTickMark: "none" });
 
-        expect(Math.abs(noTicks.bottom - (4.1 * 96 * PPTX_DEFAULTS.chart.plotAreaGapRatio + labelBand - pointsToPixels(pt(band.tickLengthPt))))).toBeLessThanOrEqual(1);
+        expect(Math.abs(noTicks.bottom - (inchesToPixels(inches(4.1)) * PPTX_DEFAULTS.chart.plotAreaGapRatio + labelBand - pointsToPixels(pt(band.tickLengthPt))))).toBeLessThanOrEqual(1);
     });
 
     test("places a top-right legend as each target draws it: beside the plot in LibreOffice, above it in PowerPoint (#536)", () => {

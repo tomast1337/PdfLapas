@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import PptxGenJSRuntime from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
-import { px } from "@pdflapas/model";
+import { pointsToInches, pt, px } from "@pdflapas/model";
 import { mapSides, slideMarginInches, tableMarginInches, tableMarginPixels, tableMarginToCSS, textMarginPixels, textMarginToCSS } from "../packages/pptxgenjs/src/normalize/margin";
 import { normalizeTable } from "../packages/pptxgenjs/src/normalize/table";
 import { paginateTableRows } from "../packages/pptxgenjs/src/normalize/table/pagination";
@@ -48,8 +48,8 @@ describe("table cell margin convention (PptxGenJS 4.0.1 genXmlTextBody: cellMarg
 
     test.each([
         [0.99, 0.99, "95.04px"],
-        [1, 1 / 72, "1.333333px"],
-        [1.01, 1.01 / 72, "1.346667px"],
+        [1, pointsToInches(pt(1)), "1.333333px"],
+        [1.01, pointsToInches(pt(1.01)), "1.346667px"],
     ])("reads %p on all sides at the 1-point/1-inch boundary", (margin, inches, css) => {
         expect(tableMarginInches(margin)).toEqual([inches, inches, inches, inches]);
         expect(tableMarginToCSS(margin)).toBe(`${css} ${css} ${css} ${css}`);
@@ -62,7 +62,7 @@ describe("table cell margin convention (PptxGenJS 4.0.1 genXmlTextBody: cellMarg
         expect(tableMarginToCSS([0.05, 0.1, 0.05, 0.1])).toBe("4.8px 9.6px 4.8px 9.6px");
         expect(tableMarginToCSS(6)).toBe("8px 8px 8px 8px");
         expect(tableMarginInches([0.99, 3, 0.5, 2])).toEqual([0.99, 3, 0.5, 2]);
-        expect(tableMarginInches([1, 0.5, 72, 36])).toEqual([1 / 72, 0.5 / 72, 1, 0.5]);
+        expect(tableMarginInches([1, 0.5, 72, 36])).toEqual([pointsToInches(pt(1)), pointsToInches(pt(0.5)), 1, 0.5]);
     });
 
     test("paginates with the cell margin it draws", () => {

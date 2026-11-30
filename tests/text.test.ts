@@ -260,7 +260,7 @@ describe("text normalization", () => {
             rtlMode: true,
         });
 
-        expect(text.margin).toEqual([px((4 * 96) / 72), px((2 * 96) / 72), px((3 * 96) / 72), px((1 * 96) / 72)]);
+        expect(text.margin).toEqual([pointsToPixels(pt(4)), pointsToPixels(pt(2)), pointsToPixels(pt(3)), pointsToPixels(pt(1))]);
         expect(text.direction).toBe("stacked");
         expect(text.rtl).toBe(true);
         expect(text.paragraphs[0]?.lineBox.height).toBe(px(32));
@@ -994,7 +994,7 @@ describe("text DOM rendering", () => {
         expect(powerPoint.margin[2]).toBeCloseTo(4.8 - room, 6);
         expect(normalizeText("Stacked", { ...options, lineSpacingMultiple: 1.5, charSpacing: 4 }, "powerpoint").paragraphs[0]).toMatchObject({
             lineBox: { height: expect.closeTo(cell * 1.5, 6), markHeight: expect.closeTo(calibriCell * 1.5, 6) },
-            runs: [{ characterSpacing: expect.closeTo((4 * 96) / 72 + room, 6) }],
+            runs: [{ characterSpacing: expect.closeTo(pointsToPixels(pt(4)) + room, 6) }],
         });
         expect(normalizeText("Stacked", { ...options, lineSpacing: 30 }, "powerpoint").paragraphs[0]?.lineBox).toEqual({
             height: px(40),

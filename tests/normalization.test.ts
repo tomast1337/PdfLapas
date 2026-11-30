@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type PptxGenJS from "pptxgenjs";
-import { pointsToPixels, px, pt } from "@pdflapas/model";
+import { degreesToRadians, inches, inchesToPixels, millimetersToPixels, pointsToPixels, px, pt } from "@pdflapas/model";
 import { unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -169,7 +169,7 @@ describe("shared object normalization", () => {
         expect(arrowShaftStart("triangle", 3)).toBeCloseTo(8.4, 9);
         expect(arrowShaftStart("none", 3)).toBe(0);
         // Thin lines size heads from a 0.7mm line.
-        expect(arrowShaftStart("triangle", 1)).toBeCloseTo(((3 * 0.7 * 96) / 25.4) * (14 / 15), 9);
+        expect(arrowShaftStart("triangle", 1)).toBeCloseTo(millimetersToPixels(3 * 0.7) * (14 / 15), 9);
         const line = normalizeLine({ width: 2.25, dashType: "dash", beginArrowType: "oval", endArrowType: "triangle" });
         const parts = line.dashArray!.split(" ").map(Number);
 
@@ -213,7 +213,7 @@ describe("shared object normalization", () => {
         expect(Math.min(...arrow.map(([x]) => x!))).toBeCloseTo(-10.5, 9);
         expect(arrow[4]![1]! - arrow[5]![1]!).toBeCloseTo(3, 9);
         // Thin lines size heads from a 0.7mm line.
-        expect(points(arrowHeadPath("triangle", 1))[1]![0]).toBeCloseTo((-3 * 0.7 * 96) / 25.4, 9);
+        expect(points(arrowHeadPath("triangle", 1))[1]![0]).toBeCloseTo(-millimetersToPixels(3 * 0.7), 9);
         expect(() => arrowHeadPath("hook", 3)).toThrow("Unknown line arrow type 'hook'");
         const line = normalizeLine({ width: 2.25, beginArrowType: "oval", endArrowType: "triangle" });
 
@@ -246,7 +246,7 @@ describe("shared object normalization", () => {
         expect(() => normalizeLine({ width: 1e-9, dashType: "sysDot", endArrowType: "triangle" }, { kind: "straight", length: 96 })).toThrow(/needs more than 200000 dashes; make it wider, shorter or solid/);
         expect(() => normalizeLine({ width: 1, dashType: "sysDot", endArrowType: "triangle" }, { kind: "straight", length: 1e11 })).toThrow(RangeError);
         // A hairline dotted diagonal of the largest slide stays under it.
-        expect(normalizeLine({ width: 0.25, dashType: "sysDot", endArrowType: "triangle" }, { kind: "straight", length: Math.hypot(56, 56) * 96 }).dashArray).toBeDefined();
+        expect(normalizeLine({ width: 0.25, dashType: "sysDot", endArrowType: "triangle" }, { kind: "straight", length: inchesToPixels(inches(Math.hypot(56, 56))) }).dashArray).toBeDefined();
         // Without heads the pattern is not written out along the line, so a thin dashed line still draws.
         expect(normalizeLine({ width: 1e-9, dashType: "sysDot" }, { kind: "straight", length: 96 }).dashArray).toBeDefined();
     });
@@ -294,7 +294,7 @@ describe("shared object normalization", () => {
         const slide = (shadow: { offsetX: number; offsetY: number }, rotation: number, flipH = false, flipV = false) => {
             const x = flipH ? -shadow.offsetX : shadow.offsetX;
             const y = flipV ? -shadow.offsetY : shadow.offsetY;
-            const turn = (rotation * Math.PI) / 180;
+            const turn = degreesToRadians(rotation);
 
             return [x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn)];
         };
@@ -323,9 +323,9 @@ describe("shared object normalization", () => {
         for (const value of [{ type: "outer" as const }, { type: "outer" as const, blur: 0, offset: 0, angle: 0, opacity: 0 }]) {
             const shadow = normalizeShadow(value);
 
-            expect(shadow.blur).toBeCloseTo((8 * 96) / 72, 8);
+            expect(shadow.blur).toBeCloseTo(pointsToPixels(pt(8)), 8);
             expect(shadow.offsetX).toBeCloseTo(0, 8);
-            expect(shadow.offsetY).toBeCloseTo((-4 * 96) / 72, 8);
+            expect(shadow.offsetY).toBeCloseTo(-pointsToPixels(pt(4)), 8);
             expect<string>(shadow.color).toBe("rgba(0, 0, 0, 0.75)");
         }
     });

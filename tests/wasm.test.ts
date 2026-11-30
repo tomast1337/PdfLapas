@@ -17,7 +17,7 @@ import { completeProfileHtml, pptxHtmlDocument } from "../packages/pptxgenjs/src
 import { loadSystemFonts as browserLoadSystemFonts, type MissingFontBinding, type TextPdfBinding, WasmRenderer, type WasmSource } from "../packages/wasm/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import type { InitInput, Renderer } from "../packages/wasm/src/pdf_wasm.js";
-import { inchesToPoints, MAX_ELEMENT_DEPTH, MAX_TEXT_FIT_STEPS, pointsToPixels, pt } from "@pdflapas/model";
+import { inchesToPoints, MAX_ELEMENT_DEPTH, MAX_TEXT_FIT_STEPS, pixelsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
 import { HAND_WRITTEN_OBJECTS, handWrittenDocument } from "./handWrittenHtml";
 import { pdfContentStreams } from "./pdfContentStreams";
 import { boxFloorCases, boxFloorDeck } from "./boxFloorCases";
@@ -246,7 +246,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
         for (const [, from, to] of content.matchAll(/ ([\d.]+) m [\d.]+ ([\d.]+) l\n/g)) {
             if (from === to) {
-                lines.push(Number(from) / 96);
+                lines.push(pixelsToInches(px(Number(from))));
             }
         }
 
@@ -301,10 +301,10 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     test("breaks a line as wide as its box where Chromium does", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
         const cases: [string, PptxGenJS.TextPropsOptions][] = [
-            ["exact", { w: 222.140625 / 96, margin: 0 }],
-            ["0.1in insets", { w: (222.140625 + 19.2) / 96, margin: 7.2 }],
-            ["letter spacing", { w: (222.140625 + 9 * 0.4) / 96, margin: 0, charSpacing: 0.3 }],
-            ["a hair narrower", { w: (222.140625 - 0.04) / 96, margin: 0 }],
+            ["exact", { w: pixelsToInches(px(222.140625)), margin: 0 }],
+            ["0.1in insets", { w: pixelsToInches(px(222.140625 + 19.2)), margin: 7.2 }],
+            ["letter spacing", { w: pixelsToInches(px(222.140625 + 9 * 0.4)), margin: 0, charSpacing: 0.3 }],
+            ["a hair narrower", { w: pixelsToInches(px(222.140625 - 0.04)), margin: 0 }],
         ];
 
         for (const [name, options] of cases) {

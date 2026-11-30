@@ -501,6 +501,10 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // shortcut: at 12 and 18pt PowerPoint needs about 3.8 label heights a step where 10pt needs at most 3.6, so 5
     // axes there take a step one size too small (by 1 where it steps by 2); its laid-out length fits 6.6pt + 0.86 label
     // sizes before the names, which changes none of them. Fit a size-dependent room when a deck needs it (#598).
+    // 28 more bars (#717: 12, 14 and 18pt; one-letter, thousands and long names; 2.9 to 10in, each side of the 4- and
+    // 8-step bounds) keep 21 here: PowerPoint's own spans give 3.82 label heights a step + 0.7, but on this length that
+    // keeps 99 of 111 axes, as these values do, and the best room (3.82 + 0.6) 101, still missing six long-name bars
+    // that step finer there: their thresholds lie within 1pt of the length, so no room separates them.
     // It never takes more than 11 steps: ranges of 12 to 15 step by 2 on a 228pt column axis at 8pt and on 12.5in
     // bars, where steps of 1 have room; a range of 11 steps by 1 (#598).
     valueAxisStepRoom: {

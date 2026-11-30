@@ -2,10 +2,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pointsToPixels } from "@pdflapas/model";
+import { LAYOUT_UNITS_PER_PX, pointsToPixels } from "@pdflapas/model";
 import type { GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
 import { PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
-import { chromiumHanFallbackMeasured, installedAdvances } from "./installedFonts";
+import { installedAdvances } from "./installedFonts";
 import { advanceGridWordSpacing, fullWidthStretches, type GridCursor } from "../packages/pptxgenjs/src/normalize/advanceGrid";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
@@ -48,6 +48,46 @@ describe("Han next to Latin text on the advance grid", () => {
         // A character neither mapped nor full-width still counts 0.
         advanceGridWordSpacing("́", 10, LATIN, GRID, 0, false, cursor);
         expect(cursor.rounded).toBeCloseTo(pointsToPixels(30), 9);
+    });
+
+    test("cuts a Han word after each character, each piece ending at its rounded end floored to a LayoutUnit", () => {
+        // After a Latin word whose floored end is 0.0104px before its rounded end: the first piece takes that catch-up.
+        const start = 4458 / LAYOUT_UNITS_PER_PX;
+        const cursor: GridCursor = { rounded: 69 + 2 / 3, laidOut: start };
+        const spacing = advanceGridWordSpacing("将会执行", 10, LATIN, GRID, 0, false, cursor);
+        const em = pointsToPixels(10);
+        // Laid out 1/16 LayoutUnit under, and a LayoutUnit at the print zoom (1/512 px) more: Chromium rounds up each span.
+        const under = 1 / (16 * LAYOUT_UNITS_PER_PX) + 1 / (8 * LAYOUT_UNITS_PER_PX);
+        const ends: number[] = [];
+        let end = start;
+
+        expect(spacing.kind).toBe("grid");
+
+        const [pieces] = spacing.kind === "grid" ? spacing.spacing.words : [];
+
+        for (const piece of typeof pieces === "object" ? pieces : []) {
+            expect(piece.characters).toBe(1);
+            end += em + piece.spacing + under;
+            ends.push(Math.round(end * LAYOUT_UNITS_PER_PX));
+        }
+
+        const rounded: number[] = [];
+
+        for (let count = 1; count <= 4; count += 1) {
+            rounded.push(Math.floor((69 + 2 / 3 + count * em) * LAYOUT_UNITS_PER_PX + 1e-6));
+        }
+
+        expect(ends).toEqual(rounded);
+    });
+
+    test("keeps each break marker of a cut Han word in the piece before it", async () => {
+        const pres = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: LATIN }) });
+
+        pres.addSlide().addText("示例，然后继续", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 10 });
+        const { html } = await pres.toHtml();
+
+        expect(html).toContain(">例​</span>");
+        expect(html).toContain(">，​</span>");
     });
 
     test("does not go on with a word from digits into Han or a full-width mark in the next run, or back", () => {
@@ -111,7 +151,7 @@ describe("the measured boxes of Han next to digits, Latin words and ASCII parent
         return font;
     };
 
-    test.skipIf(!arial || !times || !pdftotext || !chromiumHanFallbackMeasured())(
+    test.skipIf(!arial || !times || !pdftotext)(
         "breaks each box where PowerPoint does, in Chromium",
         async () => {
             const pdf = await fullWidthFitDeck(new PuppeteerGenPowerPoint(), cases, fonts).toPdf();

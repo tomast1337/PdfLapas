@@ -158,7 +158,10 @@ export type NormalizedTextLink = {
     slide?: number;
 };
 
-/** A piece of a word (`NormalizedTextRun.wordCharacterSpacing`): its length in code points and its letter-spacing in px. */
+/**
+ * A piece of a word (`NormalizedTextRun.wordCharacterSpacing`): its length in code points and its letter-spacing in px.
+ * The length counts no break marker (U+200B, U+2060): a marker goes with the piece before it.
+ */
 export type NormalizedWordPiece = {
     characters: number;
     spacing: number;
@@ -190,7 +193,7 @@ export type NormalizedTextRun = {
      * The extra advance in px inside each word of `text`, in order, in place of `characterSpacing`, which then spaces
      * only its spaces and tabs: the PowerPoint target's advance grid word by word. A word is a stretch of `text`
      * without a space (U+0020) or tab. A word split at its kern pairs (PowerPoint kerns each pair on its own left
-     * glyph) has its pieces instead, in order, together covering the word. Omitted: `characterSpacing` spaces every
+     * glyph) or after each Han or full-width character has its pieces instead, in order, together covering the word. Omitted: `characterSpacing` spaces every
      * character.
      */
     wordCharacterSpacing?: readonly (number | readonly NormalizedWordPiece[])[];

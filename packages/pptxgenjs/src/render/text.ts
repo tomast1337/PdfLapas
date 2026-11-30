@@ -1,6 +1,6 @@
 import type { NormalizedDecorationPiece, NormalizedShadow, NormalizedTextBox, NormalizedTextParagraph, NormalizedTextRun } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "#src/defaults";
-import { isSpaces, isWord, runPieces } from "#src/normalize/advanceGrid";
+import { BREAK_MARKER, isSpaces, isWord, runPieces } from "#src/normalize/advanceGrid";
 import { isEastAsian } from "#src/normalize/fallback";
 import { type InlineStyle, styleAttribute } from "./css";
 import { type Attribute, element, escapeText, type Html, voidElement } from "./markup";
@@ -331,17 +331,32 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                         continue;
                     }
 
-                    // A word split at its kern pairs: a span per piece, side by side, so no break opportunity is added.
+                    // A word split at its kern pairs and full-width characters: a span per piece, side by side, so no
+                    // break opportunity is added. The pieces count no break marker (normalization adds them after the
+                    // grid): a marker stays with the character before it.
                     const characters = [...piece];
                     let at = 0;
+                    let counted = 0;
 
                     for (const wordPiece of spacing) {
-                        pieces.push(span(wordPiece.spacing, characters.slice(at, at + wordPiece.characters).join("")));
-                        at += wordPiece.characters;
+                        let end = at;
+                        let count = 0;
+
+                        while (end < characters.length && (count < wordPiece.characters || BREAK_MARKER.test(characters[end] ?? ""))) {
+                            if (!BREAK_MARKER.test(characters[end] ?? "")) {
+                                count += 1;
+                            }
+
+                            end += 1;
+                        }
+
+                        pieces.push(span(wordPiece.spacing, characters.slice(at, end).join("")));
+                        at = end;
+                        counted += wordPiece.characters;
                     }
 
                     if (at !== characters.length) {
-                        throw new Error(`A text run's word "${piece}" has pieces of ${at} characters in wordCharacterSpacing; give pieces that cover its ${characters.length}`);
+                        throw new Error(`A text run's word "${piece}" has pieces of ${counted} characters in wordCharacterSpacing; give pieces that cover its ${characters.filter(character => !BREAK_MARKER.test(character)).length}`);
                     }
                 }
 

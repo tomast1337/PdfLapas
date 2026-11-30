@@ -46,6 +46,8 @@ pub(crate) struct RunPaint {
     pub(crate) glow: Option<Effect>,
     /// The keycap a keycap run draws at its inline box (`KEYCAP_BOX_ID`).
     pub(crate) keycap: Option<KeycapPaint>,
+    /// East Asian glyphs stand upright on the turned line, their em box centred on it (`eaVert`, `mongolianVert`).
+    pub(crate) upright_east_asian: bool,
 }
 
 /// A keycap run's keycap, its font size in px (scaled) and its base character.
@@ -296,6 +298,7 @@ impl Renderer {
                             font_size: run.font_size * scale,
                             base: run.text.chars().next().unwrap_or_default(),
                         }),
+                        upright_east_asian: matches!(text.direction, TextDirection::EastAsianVertical | TextDirection::MongolianVertical),
                     });
                     if let Some(keycap) = &run.keycap {
                         builder.push_inline_box(InlineBox {
@@ -438,6 +441,7 @@ impl Renderer {
                         link: None,
                         glow: None,
                         keycap: None,
+                        upright_east_asian: false,
                     });
                     mb.push_default(StyleProperty::FontFamily(family.as_str().into()));
                     mb.push_default(StyleProperty::FontSize(run.font_size * scale));

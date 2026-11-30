@@ -648,9 +648,15 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // slots for the least k that reaches D (slots for days), turned as above: 25 match. The misses: 24, 36 and 60 months
     // on 2in, every 4th, 6th and 9th month where D gives 3, 5 and 8. With catAxisMajorTimeUnit "months" and no
     // catAxisMajorUnit it keeps the monthly steps: 6 of 6 (30 to 365 days, 3.1 and 6.5in).
-    // shortcut: catAxisMajorTimeUnit "days" (weekly or 5-weekly steps on 6 charts, no rule found), bar3D and horizontal
-    // bar charts label every slot, and a second value axis does not narrow the plot this measures, until a deck
-    // measures them. Daily axes over 12 months miss 3 of 12 (400 days on 3.1in 2-monthly at 45° there; 550 and 730 days
+    // With catAxisMajorTimeUnit "days" and no catAxisMajorUnit it takes the day steps above, then the fewest whole weeks
+    // (two or more) whose days reach D: 12 of 15 line charts (30 to 730 days, 2 to 6.5in: 14, 21, 28 and 42 days). The
+    // misses: 90 days on 3.1in, weekly there; 90 days on 6.5in and 365 days on 3.1in, a step longer there. A horizontal
+    // bar chart's daily axis takes the same day and week steps up its plot's height, D = slots x label height (1.117 of
+    // its size) / that height, its labels level: 11 of 11 (30 to 180 days, 2.1 to 5in tall: 2, 7 and 14 days). A second
+    // value axis narrows the plot by its widest label and 4.15pt: 26.4pt for 1000 (22.2pt wide), and 15.2, 37.5 and
+    // 20.8pt for 10, 100000 and 100 on 3.1 and 5in; 7 of 9 charts match step and angle (one turns its weekly labels 45°
+    // here, 90° there; one labels a 60-day axis on 5in weekly here, with fewer labels there).
+    // shortcut: bar3D charts label every slot until a deck measures them. Daily axes over 12 months miss 3 of 12 (400 days on 3.1in 2-monthly at 45° there; 550 and 730 days
     // on 2in yearly and level there). At 45° PowerPoint's plot also ends 1.2 to 7.5pt left of this one's and starts
     // about 4.7pt right of it on 3.1 and 5in; no rule found yet (#702).
     dateAxisAutomaticLabels: {
@@ -668,7 +674,9 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
         monthUnits: [1, 2, 3, 6, 12],
         daysPerMonth: 30.44,
         slotBaseUnits: ["months", "years"] as const,
-        majorTimeUnits: ["months"] as const,
+        majorTimeUnits: ["months", "days"] as const,
+        horizontalBarLabelHeightEm: 1.117,
+        secondaryAxisPt: 4.15,
     },
     // Its export of line and column charts on a time line with `showDataTable` (T01..T08, #593) keeps the axis labels and
     // shares the plot's width among one column per category, named by its date: five columns under eight monthly slots.

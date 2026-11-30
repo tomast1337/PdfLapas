@@ -369,9 +369,10 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * (`miscSymbolFace`); any other follows the chain: ↕ in Segoe UI at Arial's 0.500em, ⏏ ◀ ⬆ ⌨ in every face at Cambria
  * Math's (0.998, 0.835, 0.586, 1.288em), not Segoe UI Symbol's, and U+25A0 in Calibri at Arial's. An enclosing mark the
  * face lacks is drawn apart from its base in the chain's first that has it: U+20DD and U+20DE in Cambria Math (U+20DD
- * in Calibri's own glyph, which has it), U+20E0 and U+20E3 in Segoe UI Symbol, each at no advance.
- * shortcut: Segoe UI, which has U+20E3, draws "2⃣" as its 2 and its U+20E3 apart in that export, where both renderers
- * compose its keycap glyph from the whole cluster; turn the composition off when a deck needs it.
+ * in Calibri's own glyph, which has it), U+20E0 and U+20E3 in Segoe UI Symbol, each at no advance. One the face has
+ * is drawn apart from its base too, never composed with it: Segoe UI, whose `ccmp` joins 0-9 and # with U+20E3 into one
+ * keycap glyph, draws "2⃣" and "#⃣" as its 2 or # and then its U+20E3 at no advance (2 at 162.50pt, U+20E3 and the next
+ * x at 175.46pt), as it does "*⃣".
  * A character followed by U+FE0F is drawn from the run's face when the face has it, ignoring the selector
  * (`selectsFaceText`, #588): in its PDF export of a synthetic deck (28pt Arial, Calibri, Segoe UI and Times New Roman
  * in black and in red text, and 60pt Arial), a keycap "1️⃣ #️⃣ *️⃣ 0️⃣" is an outlined box in the text colour, red in red

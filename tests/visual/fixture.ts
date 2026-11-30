@@ -614,6 +614,18 @@ const TRANSLUCENT_SHADOW_CASES = [
     { name: "translucent-shadow-thin-fill", x: 0.6, y: 3.3, w: 4, h: 1.6, fill: { color: "ED7D31", transparency: 75 }, shadow: { type: "outer", color: "000000", opacity: 0.8, blur: 8, offset: 6, angle: 135 } },
     { name: "translucent-shadow-opaque-shadow", x: 5.4, y: 3.3, w: 4, h: 1.6, fill: { color: "FFC000", transparency: 50 }, shadow: { type: "outer", color: "000000", opacity: 1, blur: 16, offset: 8, angle: 45 } },
 ] as const satisfies readonly { name: string; x: number; y: number; w: number; h: number; fill: PptxGenJS.ShapeFillProps; shadow: PptxGenJS.ShadowProps }[];
+/**
+ * populateTranslucentShadowFixture()'s second slide (#724): glyphs whose shadow falls past the box, where the fill no
+ * longer tints it, and text in shapes with translucent fills, whose glyph shadows fall under the shape and past its
+ * curved edge. The crops take the box and its shadow.
+ */
+const TRANSLUCENT_SHADOW_EDGE_PAGE = TRANSLUCENT_SHADOW_PAGE + 1;
+const TRANSLUCENT_SHADOW_EDGE_CASES = [
+    { name: "translucent-shadow-past-edge", x: 0.6, y: 1, w: 4, h: 0.55, fill: { color: "4472C4", transparency: 30 }, shadow: { type: "outer", color: "000000", opacity: 1, blur: 3, offset: 16, angle: 90 } },
+    { name: "translucent-shadow-past-edge-soft", x: 5.4, y: 1, w: 4, h: 0.55, fill: { color: "70AD47", transparency: 50 }, shadow: { type: "outer", color: "000000", opacity: 0.6, blur: 6, offset: 18, angle: 45 } },
+    { name: "translucent-shadow-round-rect", x: 0.6, y: 3, w: 4, h: 0.7, shape: "roundRect", fill: { color: "ED7D31", transparency: 50 }, shadow: { type: "outer", color: "000000", opacity: 0.8, blur: 8, offset: 14, angle: 90 } },
+    { name: "translucent-shadow-ellipse", x: 5.4, y: 3, w: 3.6, h: 1.3, shape: "ellipse", fill: { color: "FFC000", transparency: 50 }, shadow: { type: "outer", color: "000000", opacity: 1, blur: 6, offset: 16, angle: 90 } },
+] as const satisfies readonly { name: string; x: number; y: number; w: number; h: number; shape?: "roundRect" | "ellipse"; fill: PptxGenJS.ShapeFillProps; shadow: PptxGenJS.ShadowProps }[];
 
 export const PARITY_REGIONS = [
     ...CURVED_CASES,
@@ -657,6 +669,7 @@ export const PARITY_REGIONS = [
     ...MASTER_CASES,
     ...VERTICAL_TEXT_CASES.map(({ page, name, x, y, w, h }) => ({ page, name, x: x - 0.1, y: y - 0.1, w: w + 0.2, h: h + 0.2 })),
     ...TRANSLUCENT_SHADOW_CASES.map(({ name, x, y, w, h }) => ({ page: TRANSLUCENT_SHADOW_PAGE, name, x: x - 0.3, y: y - 0.3, w: w + 0.7, h: h + 0.7 })),
+    ...TRANSLUCENT_SHADOW_EDGE_CASES.map(({ name, x, y, w, h }) => ({ page: TRANSLUCENT_SHADOW_EDGE_PAGE, name, x: x - 0.3, y: y - 0.3, w: w + 0.7, h: h + 0.7 })),
 ].map(({ page, name, x, y, w, h }) => ({
     page,
     name,
@@ -4047,8 +4060,8 @@ export function populateChartComboPercentFixture(presentation: Presentation): vo
 
 /**
  * A text box's shadow under a translucent fill (#639): PowerPoint casts it from everything the box draws, so the fill's
- * share shows through the fill, soft at the shadow's blur, and the glyphs' share shows dimmed by the fill. A parity
- * slide after the others (no page number moves).
+ * share shows through the fill, soft at the shadow's blur, and the glyphs' share shows dimmed by the fill, and plain
+ * past it (#724). Two parity slides after the others (no page number moves).
  */
 export function populateTranslucentShadowFixture(presentation: Presentation): void {
     const slide = presentation.addSlide();
@@ -4056,5 +4069,14 @@ export function populateTranslucentShadowFixture(presentation: Presentation): vo
     slide.addText("Shadows under translucent fills", { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 });
     for (const { x, y, w, h, fill, shadow } of TRANSLUCENT_SHADOW_CASES) {
         slide.addText("Lorem ipsum dolor", { x, y, w, h, fill: { ...fill }, shadow: { ...shadow }, fontFace: "Arial", fontSize: 28, bold: true, color: "17365D", align: "center", valign: "middle", margin: 4 });
+    }
+
+    const edges = presentation.addSlide();
+
+    edges.addText("Glyph shadows past translucent fills", { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 });
+    for (const { x, y, w, h, fill, shadow, ...rest } of TRANSLUCENT_SHADOW_EDGE_CASES) {
+        const shape = "shape" in rest ? { shape: rest.shape, ...(rest.shape === "roundRect" ? { rectRadius: 0.3 } : {}) } : {};
+
+        edges.addText("Lorem ipsum dolor", { x, y, w, h, ...shape, fill: { ...fill }, shadow: { ...shadow }, fontFace: "Arial", fontSize: 28, bold: true, color: "17365D", align: "center", valign: "middle", margin: 4 });
     }
 }

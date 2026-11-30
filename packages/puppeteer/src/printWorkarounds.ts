@@ -29,6 +29,8 @@ const OUTER_BOX_SHADOW = /(?:^|; )box-shadow: (?!inset )/;
 const BACKGROUND_COLOR = /(?:^|; )background-color: ([^;]+);/;
 // An outer shadow's offset, blur and color as render/style.ts applyObjectStyle writes them.
 const OUTER_BOX_SHADOW_VALUE = /(?:^|; )box-shadow: (?!inset )([^ ;]+)px ([^ ;]+)px ([^ ;]+)px ([^;]+);/;
+// A shape's outer shadow as render/shape.ts writes it on its svg.shape-svg.
+const DROP_SHADOW_VALUE = /(?:^|; )filter: drop-shadow\(([^ ;]+)px ([^ ;]+)px ([^ ;]+)px ([^;]+)\);/;
 // The colors colorToCSS writes: #RRGGBB, and rgba() whose alpha is a JavaScript number string.
 const HEX_COLOR = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i;
 const RGBA_COLOR = /^rgba\((\d+), (\d+), (\d+), ([^)]+)\)$/;
@@ -178,6 +180,8 @@ export function printHtml(html: string): string {
         return head;
     });
     const edits: SourceEdit[] = [];
+    // Numbers the glyph shadows' filters, in document order.
+    let glyphShadows = 0;
     const parsed = parseWithinDepth(defaultTreeAdapter, treeAdapter => parse(masked, { sourceCodeLocationInfo: true, treeAdapter }), "document");
 
     if (parsed.kind === "too-deep") {
@@ -318,33 +322,83 @@ export function printHtml(html: string): string {
             const fill = background?.match(RGBA_COLOR);
             let declarations = "";
 
-            // Translucent shadow: the profile casts a text box's shadow from what it draws, under it, so a fill of alpha a
-            // casts its share at a times the shadow's alpha, which also shows through the fill; Chromium casts the whole
-            // box at full strength and hides it under the box (#626). Scale it, and lay the fill and its share inside the
-            // box under the content: an isolated layer behind the runs, clipped to the box, holding a box one width to the
-            // left whose box-shadow, moved back by that width, falls inside at the shadow's offset and blur (#639).
-            if (shadow && fill) {
-                const [, x = "", y = "", blur = "", color = ""] = shadow;
+            // A shaped box's shadow and fill are its svg's: drop-shadow() and the first color a geometry fills with.
+            let shaped: Element | undefined;
+            let shapeFill: string | undefined;
+
+            for (const child of element.childNodes) {
+                if (isElement(child) && child.tagName === "svg" && hasClass(child, "shape-svg")) {
+                    shaped = child;
+                    break;
+                }
+            }
+
+            for (const geometry of shaped ? descendants(shaped) : []) {
+                const color = attribute(geometry, "fill");
+
+                if (color !== undefined && (HEX_COLOR.test(color) || RGBA_COLOR.test(color))) {
+                    shapeFill = color;
+                    break;
+                }
+            }
+
+            const cast = shaped ? attribute(shaped, "style")?.match(DROP_SHADOW_VALUE) : shadow;
+            const translucent = shaped ? shapeFill?.match(RGBA_COLOR) : fill;
+            let inserted = "";
+
+            if (cast && translucent) {
+                const [, x = "", y = "", blur = "", color = ""] = cast;
                 const hex = HEX_COLOR.exec(color);
                 const rgba = RGBA_COLOR.exec(color);
                 const channels = hex ? hex.slice(1, 4).map(channel => parseInt(channel, 16)) : rgba ? rgba.slice(1, 4).map(Number) : undefined;
 
                 if (!channels) {
-                    throw new Error(`Cannot print '${objectName(element)}': its box-shadow color ${JSON.stringify(color)} is neither #RRGGBB nor rgba(r, g, b, a) (PdfLapas HTML profile)`);
+                    throw new Error(`Cannot print '${objectName(element)}': its ${shaped ? "drop-shadow()" : "box-shadow"} color ${JSON.stringify(color)} is neither #RRGGBB nor rgba(r, g, b, a) (PdfLapas HTML profile)`);
                 }
 
+                const opacity = Number(rgba?.[4] ?? 1);
+                const alpha = Number(translucent[4]);
+
+                // Translucent shadow: the profile casts a text box's shadow from what it draws, under it, so a fill of alpha a
+                // casts its share at a times the shadow's opacity s, which also shows through the fill; Chromium casts the whole
+                // box at full strength and hides it under the box (#626). Scale it, and lay the fill and its share inside the
+                // box under the content: an isolated layer behind the runs, clipped to the box, holding a box one width to the
+                // left whose box-shadow, moved back by that width, falls inside at the shadow's offset and blur (#639). A
+                // shape's drop-shadow() already casts its fill's share so.
+                if (!shaped) {
+                    const share = `rgba(${channels.join(", ")}, ${opacity * alpha})`;
+                    const width = px(element, WIDTH, "width");
+
+                    inserted = `<div style="position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none;"><div style="position: absolute; top: 0px; right: 100%; width: 100%; height: 100%; box-shadow: ${width + Number(x)}px ${y}px ${blur}px ${share};"></div><div style="position: absolute; inset: 0; background-color: ${background};"></div></div>`;
+                    declarations += ` box-shadow: ${x}px ${y}px ${blur}px ${share}; background-color: transparent; isolation: isolate;`;
+                }
+
+                // Glyph shadow under a translucent fill: the glyphs' share of the shadow lies under the fill, which tints it,
+                // and past the fill, which does not (#724). An empty .print-glyph-shadow behind the fill, laid out as the box
+                // lays out its text, gets a copy of the settled text after layout (prepareForPrint), which its filter turns
+                // into the shadow's color, at s * (1 - a) / (1 - s * a), blurred and moved by the offset: over the fill's
+                // share of s * a that adds up to s, the glyph's share at the profile's opacity. A filtered layer prints as an
+                // image, so the copy writes no text into the PDF.
+                // shortcut: a glyph within a blur radius of the box's edge, or past it, casts a little light: the fill's share
+                // fades under its ghost, which keeps the opacity a full share needs (down to s * (1 - a) / (1 - s * a) for s
+                // past the edge); weigh the opacity by the share under each glyph if a deck needs that.
+                if (alpha < 1) {
+                    const id = `print-glyph-shadow-${glyphShadows++}`;
+                    const ghost = (opacity * (1 - alpha)) / (1 - opacity * alpha);
+                    const blurred = Number(blur) > 0 ? ` blur(${Number(blur) / 2}px)` : "";
+
+                    inserted = `<div class="print-glyph-shadow" style="position: absolute; inset: 0; z-index: -1; display: flex; align-items: inherit; justify-content: inherit; padding: inherit; box-sizing: border-box; pointer-events: none; transform: translate(${x}px, ${y}px); filter: url(#${id})${blurred};"><svg width="0" height="0" style="position: absolute;"><filter id="${id}" x="-100%" y="-100%" width="300%" height="300%" color-interpolation-filters="sRGB"><feFlood flood-color="rgb(${channels.join(", ")})" flood-opacity="${ghost}"></feFlood><feComposite in2="SourceAlpha" operator="in"></feComposite></filter></svg></div>${inserted}`;
+                }
+            }
+
+            if (inserted) {
                 const end = element.sourceCodeLocation?.endTag;
 
                 if (!end) {
                     throw new Error(`Cannot print '${objectName(element)}': its .slide-text must be written out with an end tag`);
                 }
 
-                const cast = `rgba(${channels.join(", ")}, ${Number(rgba?.[4] ?? 1) * Number(fill[4])})`;
-                const width = px(element, WIDTH, "width");
-                const layer = `<div style="position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none;"><div style="position: absolute; top: 0px; right: 100%; width: 100%; height: 100%; box-shadow: ${width + Number(x)}px ${y}px ${blur}px ${cast};"></div><div style="position: absolute; inset: 0; background-color: ${background};"></div></div>`;
-
-                declarations += ` box-shadow: ${x}px ${y}px ${blur}px ${cast}; background-color: transparent; isolation: isolate;`;
-                edits.push({ start: end.startOffset, end: end.startOffset, text: layer });
+                edits.push({ start: end.startOffset, end: end.startOffset, text: inserted });
             }
 
             if (!border || border[3] === "none") {

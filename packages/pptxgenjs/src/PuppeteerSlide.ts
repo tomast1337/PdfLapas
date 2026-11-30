@@ -659,27 +659,11 @@ export class PuppeteerSlide implements PptxSlide {
         const box = { ...textOptions, color: textOptions.color || this.color || PPTX_DEFAULTS.text.color };
         const color = this.color;
         // The box's shadow is cast by everything it draws, under it, so its glyphs' share lies under the fill, where
-        // Chromium paints the runs' text-shadow over it (#626). An opaque fill hides that share: the runs carry none. A
-        // translucent fill of alpha a shows it through. The object's shadow stays the box's; WASM and PDFKit draw it
-        // under the object and read no run's, and Puppeteer's print step lays the fill's share, at a times the shadow's
-        // opacity s, under the fill, where every glyph's ghost falls. Laid over that, the runs' shadow in
-        // a * fill + (1 - a) * shadow at opacity s * (1 - a) / (1 - s * a) gives what the profile draws there: the fill
-        // over the glyph's share at opacity s (#639).
-        // shortcut: within a blur radius of the box's edge, where the share fades, the ghosts come out a little light;
-        // mix against the faded share there if a deck needs that.
+        // Chromium would paint the runs' text-shadow over it (#626). Under a fill the runs carry none: the object's
+        // shadow stays the box's, which WASM and PDFKit draw under the object, and Puppeteer's print step casts the
+        // glyphs' share of it under the fill, where an opaque one hides it and a translucent one shows it (#639, #724).
         const fill = textStyle.fill?.visible === true ? cssColorParts(textStyle.fill.color) : ({ form: "transparent" } as const);
-        const shadowColor = textStyle.shadow?.visible === true ? cssColorParts(textStyle.shadow.color) : ({ form: "transparent" } as const);
-        let glyphShadow: { shadow?: PptxGenJS.ShadowProps } = {};
-
-        if (fill.form === "hex") {
-            glyphShadow = { shadow: undefined };
-        } else if (fill.form === "rgba" && shadowColor.form !== "transparent" && textOptions.shadow) {
-            const alpha = Number(fill.alpha);
-            const opacity = shadowColor.form === "rgba" ? Number(shadowColor.alpha) : 1;
-            const channels = shadowColor.channels.map((channel, index) => Math.round(alpha * (fill.channels[index] ?? channel) + (1 - alpha) * channel));
-
-            glyphShadow = { shadow: { ...textOptions.shadow, color: channels.map(channel => channel.toString(16).padStart(2, "0")).join(""), opacity: (opacity * (1 - alpha)) / (1 - opacity * alpha) } };
-        }
+        const glyphShadow: { shadow?: PptxGenJS.ShadowProps } = fill.form === "transparent" ? {} : { shadow: undefined };
 
         // Drawn in `fontFace` where the text sets none; a title placeholder's is drawn again when the head font changes
         // (toModel).

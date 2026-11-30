@@ -1158,6 +1158,26 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
         }
     }
 
+    // Copies each translucent box's settled text, and the decoration lines drawn after it, into the .print-glyph-shadow
+    // the print step wrote into the box, whose filter casts the glyphs' share of the box's shadow from it under the fill
+    // (docs/HTML_PROFILE.md, "Glyph shadow"). Last, so the copy has every move above; its links lead nowhere.
+    for (const shadow of Array.from(document.querySelectorAll<HTMLElement>(".print-glyph-shadow"))) {
+        const content = shadow.parentElement?.querySelector(":scope > .text-content");
+        let next = content ?? null;
+
+        while (next) {
+            if (next === content || (next instanceof SVGSVGElement && !next.classList.contains("shape-svg"))) {
+                shadow.append(next.cloneNode(true));
+            }
+
+            next = next.nextElementSibling;
+        }
+
+        for (const link of Array.from(shadow.querySelectorAll("a[href]"))) {
+            link.removeAttribute("href");
+        }
+    }
+
     // The names of the images that did not decode.
     const failed: string[] = [];
 

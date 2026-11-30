@@ -27,7 +27,7 @@ way:
   specified in `docs/HTML_PROFILE.md`.
 - Everything a renderer draws is in the HTML as well. A feature never exists only in the WASM backend.
 - The output is deterministic: the same deck gives byte-identical HTML (no random ids, timestamps or
-  absolute paths), so a diff shows only real changes. Chart SVG class names break this today (#66).
+  absolute paths), so a diff shows only real changes (`tests/htmlDeterminism.test.ts`).
 - Text stays text in the HTML (not paths or images), in reading order.
 
 The active rendering priorities are complete coverage for:

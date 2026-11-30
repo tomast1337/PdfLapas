@@ -16,6 +16,7 @@ type Parent = DefaultTreeAdapterTypes.ParentNode;
 const LINE_HEIGHT = /(?:^|; )line-height: ([^;]+)px;/;
 const LEFT = /(?:^|; )left: ([^;]+)px;/;
 const TOP = /(?:^|; )top: ([^;]+)px;/;
+const WIDTH = /(?:^|; )width: ([^;]+)px;/;
 const ROTATE = /rotate\(([^)]+)deg\)/;
 const BORDER_WIDTH = /(?:^|; )border-(top|right|bottom|left): ([^ ;]+)px /g;
 const ABSOLUTE = /(?:^|; )position: absolute;/;
@@ -319,12 +320,11 @@ export function printHtml(html: string): string {
 
             // Translucent shadow: the profile casts a text box's shadow from what it draws, under it, so a fill of alpha a
             // casts its share at a times the shadow's alpha, which also shows through the fill; Chromium casts the whole
-            // box at full strength and hides it under the box (#626). Scale it, and lay its share inside the box as a
-            // background layer under the fill, moved by the shadow's offset.
-            // shortcut: the layer inside the box has hard edges, not the shadow's blur; blur it if a deck needs that.
+            // box at full strength and hides it under the box (#626). Scale it, and lay the fill and its share inside the
+            // box under the content: an isolated layer behind the runs, clipped to the box, holding a box one width to the
+            // left whose box-shadow, moved back by that width, falls inside at the shadow's offset and blur (#639).
             if (shadow && fill) {
                 const [, x = "", y = "", blur = "", color = ""] = shadow;
-                const [, red = "", green = "", blue = "", alpha = ""] = fill;
                 const hex = HEX_COLOR.exec(color);
                 const rgba = RGBA_COLOR.exec(color);
                 const channels = hex ? hex.slice(1, 4).map(channel => parseInt(channel, 16)) : rgba ? rgba.slice(1, 4).map(Number) : undefined;
@@ -333,9 +333,18 @@ export function printHtml(html: string): string {
                     throw new Error(`Cannot print '${objectName(element)}': its box-shadow color ${JSON.stringify(color)} is neither #RRGGBB nor rgba(r, g, b, a) (PdfLapas HTML profile)`);
                 }
 
-                const cast = `rgba(${channels.join(", ")}, ${Number(rgba?.[4] ?? 1) * Number(alpha)})`;
+                const end = element.sourceCodeLocation?.endTag;
 
-                declarations += ` box-shadow: ${x}px ${y}px ${blur}px ${cast}; background-color: transparent; background-image: linear-gradient(rgba(${red}, ${green}, ${blue}, ${alpha}), rgba(${red}, ${green}, ${blue}, ${alpha})), linear-gradient(${cast}, ${cast}); background-origin: border-box; background-repeat: no-repeat; background-size: 100% 100%; background-position: 0px 0px, ${x}px ${y}px;`;
+                if (!end) {
+                    throw new Error(`Cannot print '${objectName(element)}': its .slide-text must be written out with an end tag`);
+                }
+
+                const cast = `rgba(${channels.join(", ")}, ${Number(rgba?.[4] ?? 1) * Number(fill[4])})`;
+                const width = px(element, WIDTH, "width");
+                const layer = `<div style="position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none;"><div style="position: absolute; top: 0px; right: 100%; width: 100%; height: 100%; box-shadow: ${width + Number(x)}px ${y}px ${blur}px ${cast};"></div><div style="position: absolute; inset: 0; background-color: ${background};"></div></div>`;
+
+                declarations += ` box-shadow: ${x}px ${y}px ${blur}px ${cast}; background-color: transparent; isolation: isolate;`;
+                edits.push({ start: end.startOffset, end: end.startOffset, text: layer });
             }
 
             if (!border || border[3] === "none") {

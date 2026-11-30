@@ -79,6 +79,9 @@ returns a `.pptx`:
   (`{ ...item }`) to give each box its own options. Boxes are read in call order, PptxGenJS's write
   order unless you add to a slide after a later one with an object both use. This is the one place
   PdfLapas replays a PptxGenJS write, kept on purpose because PowerPoint shows it (#645).
+- **Chart tick marks:** PptxGenJS types `"inside"` and `"outside"` for the `*TickMark` options, but
+  OOXML only knows `in` and `out`: those draw no tick (as in LibreOffice) and may keep PowerPoint
+  from opening the PPTX. Use `"in"` and `"out"` for the same ticks in every application (docs/DEFAULTS.md).
 - **Chart options shared between charts (intentional difference):** PptxGenJS 4.0.1 keeps the
   options object of each `addChart()`, writes its defaults onto it in place, and writes every chart
   from it only when it writes the file. So all charts given one object take its final state: a pie

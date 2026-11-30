@@ -449,6 +449,12 @@ contract includes:
   10pt), as Office and LibreOffice draw it; a line entry shows its line and marker.
 - Line cap/dash/width, marker shape/size/border, and smoothing.
 - Outside major tick marks on the category axis, which PptxGenJS writes on every chart but scatter.
+- Tick mark names: PptxGenJS 4.0.1 types `catAxisMajorTickMark`, `catAxisMinorTickMark`,
+  `valAxisMajorTickMark` and `valAxisMinorTickMark` as `"none" | "inside" | "outside" | "cross"` and
+  writes the value as given, but OOXML's `ST_TickMark` allows only `none`, `in`, `out` and `cross`.
+  LibreOffice 26.2.6 draws no tick for `"inside"` or `"outside"`, and PdfLapas follows it; PowerPoint
+  likely cannot open such a file (#630). The untyped `"in"` and `"out"` draw inner and outer ticks and
+  write valid OOXML.
 - Category axis: 12pt black Arial labels, no gridlines (`catGridLine` unset writes `style: none`; a
   set one is 1pt solid 888888 with flat caps unless given), and a hidden title "Axis Title" at
   Office's 10pt. A bottom title lowers the plot by two plot-area gaps and 1.71 title font sizes, as

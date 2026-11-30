@@ -31,7 +31,7 @@ describe("shape normalization", () => {
 
         expect(line.visible).toBe(true);
         expect<string>(line.color).toBe("#333333");
-        expect(line.width).toBe((2 * 96) / 72);
+        expect(line.width).toBe(px((2 * 96) / 72));
         expect(line.style).toBe("dashed");
         expect(line.beginArrow).toBe("triangle");
         expect(line.endArrow).toBe("oval");
@@ -160,7 +160,7 @@ describe("shape normalization", () => {
         // The spec's hexagon derives its corners from the short side and a vertical factor (vf), so they sit a hair off y = 0.
         expect((hexagon.geometry as { data: string }).data).toBe("M 0 40 L 20 0.000019 L 80 0.000019 L 100 40 L 80 79.999981 L 20 79.999981 Z");
         // The hexagon's ECMA-376 text rectangle (il, it, ir, ib), not the box minus its points.
-        expect(hexagon.textInsets).toEqual([12, 15, 12, 15]);
+        expect(hexagon.textInsets).toEqual([px(12), px(15), px(12), px(15)]);
         expect((normalizeShape("star5", {}, 100, 80, PAGE).geometry as { data: string }).data.match(/ L /g)).toHaveLength(9);
     });
 

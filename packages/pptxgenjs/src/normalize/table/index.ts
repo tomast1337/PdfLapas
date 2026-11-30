@@ -315,7 +315,7 @@ export function normalizeTable(
             // DEF_CELL_BORDER with `||`: `{ color, pt }` is a solid line.
             const borders = sides.map((side): NormalizedTableBorder => {
                 const type = side ? side.type || PPTX_DEFAULTS.border.whenProvidedType : PPTX_DEFAULTS.table.border.type;
-                const width = type === "none" ? 0 : pointsToPixels(checkedSize(side?.pt ?? PPTX_DEFAULTS.table.border.widthPt, "border.pt", PPTX_DEFAULTS.limits.lineWidthPt));
+                const width = type === "none" ? px(0) : pointsToPixels(checkedSize(side?.pt ?? PPTX_DEFAULTS.table.border.widthPt, "border.pt", PPTX_DEFAULTS.limits.lineWidthPt));
 
                 return {
                     visible: type !== "none",

@@ -60,7 +60,7 @@ export type NormalizedFill = {
 export type NormalizedLine = {
     visible: boolean;
     color: CssColor;
-    width: number;
+    width: Px;
     style: "solid" | "dashed" | "dotted";
     dashArray?: string;
     beginArrow?: "none" | "arrow" | "diamond" | "oval" | "stealth" | "triangle";
@@ -73,9 +73,9 @@ export type NormalizedLine = {
 export type NormalizedShadow = {
     visible: boolean;
     color: CssColor;
-    blur: number;
-    offsetX: number;
-    offsetY: number;
+    blur: Px;
+    offsetX: Px;
+    offsetY: Px;
     inset: boolean;
 };
 
@@ -164,7 +164,7 @@ export type NormalizedTextLink = {
  */
 export type NormalizedWordPiece = {
     characters: number;
-    spacing: number;
+    spacing: Px;
 };
 
 export type NormalizedTextRun = {
@@ -172,13 +172,13 @@ export type NormalizedTextRun = {
     fontFace: string;
     /** Faces a character `fontFace` lacks is drawn in, the first that has it, before the renderer's own fallback; omitted: only the renderer's. */
     fallbackFaces?: readonly string[];
-    fontSize: number;
+    fontSize: Px;
     /**
      * The size in px its glyphs are drawn at when a target draws them at another size than it lays them out at
      * (PowerPoint: `fontSize` on a 1/600 in grid); `wordCharacterSpacing` and `characterSpacing` already keep the
      * advances at `fontSize`'s. Omitted: `fontSize`.
      */
-    drawnFontSize?: number;
+    drawnFontSize?: Px;
     color: CssColor;
     bold: boolean;
     italic: boolean;
@@ -186,9 +186,9 @@ export type NormalizedTextRun = {
     /** What the run asked for; `fontSize` and `baselineOffset` already hold the resulting size and shift. */
     verticalAlign: "baseline" | "sub" | "super";
     /** Baseline shift in px, positive up. */
-    baselineOffset: number;
+    baselineOffset: Px;
     /** Extra advance after each character in px: `charSpacing`, plus on the PowerPoint target its advance grid's rounding. */
-    characterSpacing: number;
+    characterSpacing: Px;
     /**
      * The extra advance in px inside each word of `text`, in order, in place of `characterSpacing`, which then spaces
      * only its spaces and tabs: the PowerPoint target's advance grid word by word. A word is a stretch of `text`
@@ -196,14 +196,14 @@ export type NormalizedTextRun = {
      * glyph) or after each Han or full-width character has its pieces instead, in order, together covering the word. Omitted: `characterSpacing` spaces every
      * character.
      */
-    wordCharacterSpacing?: readonly (number | readonly NormalizedWordPiece[])[];
+    wordCharacterSpacing?: readonly (Px | readonly NormalizedWordPiece[])[];
     /**
      * The extra advance in px on each stretch of spaces between words of `text` (a tab ends one), in order, in place
      * of `characterSpacing`: the PowerPoint target's pairs kerned on a space (Arial's " T") and spaces ending off its grid,
      * with `wordCharacterSpacing`.
      * Omitted: `characterSpacing` spaces them.
      */
-    spaceCharacterSpacing?: readonly number[];
+    spaceCharacterSpacing?: readonly Px[];
     /** `false`: drawn without the font's pair kerning (PowerPoint: below the run's `kern` size, or kerned through its letter-spacing); omitted: kerned. */
     kerning?: false;
     /** On a bold run: the stroke width, as a fraction of `fontSize`, that emboldens a face with no bold; omitted: the renderer's own. */
@@ -221,7 +221,7 @@ export type NormalizedTextRun = {
      */
     keycap?: NormalizedKeycap;
     highlight?: CssColor;
-    outline?: { color: CssColor; width: number };
+    outline?: { color: CssColor; width: Px };
     glow?: NormalizedShadow;
     shadow?: NormalizedShadow;
     language: string;
@@ -242,7 +242,7 @@ export type NormalizedKeycap = {
 export type NormalizedTextBullet = {
     kind: "bullet" | "number";
     marker: string;
-    indent: number;
+    indent: Px;
     level: number;
     start: number;
     numberType?: string;
@@ -251,7 +251,7 @@ export type NormalizedTextBullet = {
      * step theirs, and the first column's text starts `textStart` px along the column after the marker's start (marL +
      * indent): the hanging indent, or the marker's cells where they reach further. Absent otherwise.
      */
-    column?: { letterSpacing: number; textStart: number };
+    column?: { letterSpacing: Px; textStart: Px };
 };
 
 export type NormalizedTextParagraph = {
@@ -268,23 +268,23 @@ export type NormalizedTextParagraph = {
      * mark; absent, it is `height` too. `baseline` is then the underline baseline from a column's right side, and
      * `cellRoom` how far each character's cell starts above its glyph's advance (the box's top padding holds it).
      */
-    lineBox: { height: number; baseline: number; markBaseline?: number; breakBaseline?: number; markHeight?: number; cellRoom?: number };
+    lineBox: { height: Px; baseline: Px; markBaseline?: Px; breakBaseline?: Px; markHeight?: Px; cellRoom?: Px };
     /** Adjacent spaces collapse to the larger (CSS margins); a producer that wants them added moves the space after here. */
-    spaceBefore: number;
+    spaceBefore: Px;
     /** 0 on a text box's last paragraph: PowerPoint and LibreOffice leave its space after out of the text height. */
-    spaceAfter: number;
+    spaceAfter: Px;
     /** Explicit stops, `position` in px from the text area's left edge, in increasing order. */
-    tabStops: ReadonlyArray<{ position: number; alignment: "left" | "right" | "center" | "decimal" }>;
+    tabStops: ReadonlyArray<{ position: Px; alignment: "left" | "right" | "center" | "decimal" }>;
     /** Spacing of the default stops after the last explicit one, in px. */
-    defaultTabStop: number;
+    defaultTabStop: Px;
     bullet?: NormalizedTextBullet;
     /** Without a bullet: where every line starts, in px from the text area's left edge; absent, 0. */
-    marginLeft?: number;
+    marginLeft?: Px;
 };
 
 export type NormalizedTextBox = {
     paragraphs: NormalizedTextParagraph[];
-    margin: [number, number, number, number];
+    margin: [Px, Px, Px, Px];
     verticalAlign: "top" | "middle" | "bottom";
     wrap: boolean;
     fit: "none" | "shrink" | "resize";
@@ -295,7 +295,7 @@ export type NormalizedTextBox = {
 export type NormalizedTableBorder = {
     visible: boolean;
     color: CssColor;
-    width: number;
+    width: Px;
     style: "solid" | "dashed";
     /** SVG stroke-dasharray in px for a dashed border, resolved from the DrawingML preset dash. */
     dashArray?: string;
@@ -369,7 +369,7 @@ export type NormalizedShape = {
     width: Px;
     height: Px;
     geometry: NormalizedShapeGeometry;
-    textInsets?: [number, number, number, number];
+    textInsets?: [Px, Px, Px, Px];
     link?: NormalizedShapeLink;
 };
 

@@ -28,6 +28,7 @@ const MODEL_FIX = "build the model with getModel() or match NormalizedPresentati
 const finite = z.number();
 const nonNegative = z.number().nonnegative();
 const pxValue = z.number().transform(px);
+const nonNegativePx = nonNegative.transform(px);
 const integerFrom = (minimum: number) => z.number().int().min(minimum);
 // NormalizedChartTurnedLabelLength.
 const turnedLabelLength = z.strictObject({ height: z.number().positive(), em: nonNegative, lineEm: nonNegative });
@@ -53,9 +54,11 @@ const href = z.string().refine(value => LINK_URL_SCHEME.test(value) || SLIDE_LIN
 const effectBlur = (field: string, limitPt: number) => {
     const limitPx = pointsToPixels(limitPt);
 
-    return nonNegative.max(limitPx, {
-        error: issue => `${field} is ${String(issue.input)} px, above the API limit of ${limitPt} pt (${limitPx} px): use at most ${limitPx} px`,
-    });
+    return nonNegative
+        .max(limitPx, {
+            error: issue => `${field} is ${String(issue.input)} px, above the API limit of ${limitPt} pt (${limitPx} px): use at most ${limitPx} px`,
+        })
+        .transform(px);
 };
 
 // A run's letter-spacing in px: the API's charSpacing (ST_TextPoint, ±4000 pt) plus what the advance grid and kerning
@@ -64,11 +67,12 @@ const effectBlur = (field: string, limitPt: number) => {
 const letterSpacingPx = pointsToPixels(PPTX_DEFAULTS.limits.charSpacingPt + PPTX_DEFAULTS.limits.fontSizePt);
 const letterSpacing = finite
     .min(-letterSpacingPx, { error: issue => `is ${String(issue.input)} px, past the API limit of -${letterSpacingPx} px: use at least -${letterSpacingPx} px` })
-    .max(letterSpacingPx, { error: issue => `is ${String(issue.input)} px, past the API limit of ${letterSpacingPx} px: use at most ${letterSpacingPx} px` });
+    .max(letterSpacingPx, { error: issue => `is ${String(issue.input)} px, past the API limit of ${letterSpacingPx} px: use at most ${letterSpacingPx} px` })
+    .transform(px);
 
-const shadow = z.strictObject({ visible: z.boolean(), color: cssColor, blur: effectBlur("shadow.blur", PPTX_DEFAULTS.limits.shadowBlurPt), offsetX: finite, offsetY: finite, inset: z.boolean() });
+const shadow = z.strictObject({ visible: z.boolean(), color: cssColor, blur: effectBlur("shadow.blur", PPTX_DEFAULTS.limits.shadowBlurPt), offsetX: pxValue, offsetY: pxValue, inset: z.boolean() });
 // The glow reuses NormalizedShadow and carries its size (the API's `glow.size`) in `blur`; its limit differs from a shadow's.
-const glow = z.strictObject({ visible: z.boolean(), color: cssColor, blur: effectBlur("glow.blur", PPTX_DEFAULTS.limits.glowSizePt), offsetX: finite, offsetY: finite, inset: z.boolean() });
+const glow = z.strictObject({ visible: z.boolean(), color: cssColor, blur: effectBlur("glow.blur", PPTX_DEFAULTS.limits.glowSizePt), offsetX: pxValue, offsetY: pxValue, inset: z.boolean() });
 const fill = z.strictObject({ visible: z.boolean(), color: cssColor });
 const arrow = z.enum(["none", "arrow", "diamond", "oval", "stealth", "triangle"]);
 const link = z.strictObject({ href, tooltip: z.string().optional(), slide: integerFrom(1).optional() });
@@ -81,7 +85,7 @@ const objectStyle = z.strictObject({
         .strictObject({
             visible: z.boolean(),
             color: cssColor,
-            width: nonNegative,
+            width: nonNegativePx,
             style: z.enum(["solid", "dashed", "dotted"]),
             dashArray: svgSyntax.optional(),
             beginArrow: arrow.optional(),
@@ -120,8 +124,8 @@ const textRun = z
         text: z.string(),
         fontFace,
         fallbackFaces: z.array(fontFace).optional(),
-        fontSize: nonNegative,
-        drawnFontSize: nonNegative.optional(),
+        fontSize: nonNegativePx,
+        drawnFontSize: nonNegativePx.optional(),
         color: cssColor,
         bold: z.boolean(),
         italic: z.boolean(),
@@ -136,7 +140,7 @@ const textRun = z
             strikeShape: decorationShape.optional(),
         }),
         verticalAlign: z.enum(["baseline", "sub", "super"]),
-        baselineOffset: finite,
+        baselineOffset: pxValue,
         characterSpacing: letterSpacing,
         wordCharacterSpacing: z.array(z.union([letterSpacing, z.array(z.strictObject({ characters: z.number().int().positive(), spacing: letterSpacing })).min(1)])).optional(),
         spaceCharacterSpacing: z.array(letterSpacing).optional(),
@@ -152,7 +156,7 @@ const textRun = z
             })
             .optional(),
         highlight: cssColor.optional(),
-        outline: z.strictObject({ color: cssColor, width: nonNegative }).optional(),
+        outline: z.strictObject({ color: cssColor, width: nonNegativePx }).optional(),
         glow: glow.optional(),
         shadow: shadow.optional(),
         language: z.string().regex(LANGUAGE, { error: "is not a language tag: write a BCP 47 tag such as en-US" }),
@@ -203,26 +207,26 @@ const textBox = z.strictObject({
             align: z.enum(["left", "center", "right", "justify"]),
             textJustify: z.literal("inter-word").optional(),
             rtl: z.boolean(),
-            lineBox: z.strictObject({ height: nonNegative, baseline: finite, markBaseline: finite.optional(), breakBaseline: finite.optional(), markHeight: nonNegative.optional(), cellRoom: finite.optional() }),
-            spaceBefore: finite,
-            spaceAfter: finite,
-            tabStops: z.array(z.strictObject({ position: finite, alignment: z.enum(["left", "right", "center", "decimal"]) })),
-            defaultTabStop: nonNegative,
+            lineBox: z.strictObject({ height: nonNegativePx, baseline: pxValue, markBaseline: pxValue.optional(), breakBaseline: pxValue.optional(), markHeight: nonNegativePx.optional(), cellRoom: pxValue.optional() }),
+            spaceBefore: pxValue,
+            spaceAfter: pxValue,
+            tabStops: z.array(z.strictObject({ position: pxValue, alignment: z.enum(["left", "right", "center", "decimal"]) })),
+            defaultTabStop: nonNegativePx,
             bullet: z
                 .strictObject({
                     kind: z.enum(["bullet", "number"]),
                     marker: z.string(),
-                    indent: finite,
+                    indent: pxValue,
                     level: integerFrom(0),
                     start: z.number().int(),
                     numberType: z.string().optional(),
-                    column: z.strictObject({ letterSpacing: finite, textStart: nonNegative }).optional(),
+                    column: z.strictObject({ letterSpacing: pxValue, textStart: nonNegativePx }).optional(),
                 })
                 .optional(),
-            marginLeft: nonNegative.optional(),
+            marginLeft: nonNegativePx.optional(),
         }),
     ),
-    margin: z.tuple([finite, finite, finite, finite]),
+    margin: z.tuple([pxValue, pxValue, pxValue, pxValue]),
     verticalAlign: z.enum(["top", "middle", "bottom"]),
     wrap: z.boolean(),
     fit: z.enum(["none", "shrink", "resize"]),
@@ -246,11 +250,11 @@ const shape = z.strictObject({
             outlineData: svgSyntax.optional(),
         }),
     ]),
-    textInsets: z.tuple([finite, finite, finite, finite]).optional(),
+    textInsets: z.tuple([pxValue, pxValue, pxValue, pxValue]).optional(),
     link: link.optional(),
 });
 
-const border = z.strictObject({ visible: z.boolean(), color: cssColor, width: nonNegative, style: z.enum(["solid", "dashed"]), dashArray: svgSyntax.optional() });
+const border = z.strictObject({ visible: z.boolean(), color: cssColor, width: nonNegativePx, style: z.enum(["solid", "dashed"]), dashArray: svgSyntax.optional() });
 const table = z.strictObject({
     width: pxValue,
     height: pxValue.optional(),

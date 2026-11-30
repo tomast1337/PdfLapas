@@ -1,9 +1,9 @@
 import type PptxGenJS from "pptxgenjs";
-import { type FontBand, type FourSideMargin, type FontMetricsLookup, type FontMetricsResult, PPTX_DEFAULTS } from "#src/defaults";
+import { type FontBand, type FontMetricsLookup, type FontMetricsResult, PPTX_DEFAULTS } from "#src/defaults";
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { NormalizedDecorationPiece, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
-import { inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels } from "@pdflapas/model";
+import { inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, type Px, px } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
 import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, runPieces, wordAfter } from "./advanceGrid";
 import { breakAroundHanPunctuation, hangingMarkRuns, hangingSegments, languageHangingMarks } from "./eastAsianLineBreak";
@@ -134,7 +134,7 @@ function kerned(options: PptxGenJS.TextPropsOptions, target: RenderingTarget, fo
 }
 
 /** A run's font size in px, before any superscript or subscript reduction. */
-function runFontSize(options: PptxGenJS.TextPropsOptions): number {
+function runFontSize(options: PptxGenJS.TextPropsOptions): Px {
     return pointsToPixels(checkedSize(options.fontSize ?? PPTX_DEFAULTS.text.fontSizePt, "fontSize", PPTX_DEFAULTS.limits.fontSizePt));
 }
 
@@ -293,7 +293,7 @@ export function normalizeTextRun(
     // which FreeType's 26.6 sizes hold exactly at any whole print zoom: 9.96pt (13.28px) is drawn at 13.28125px.
     const { pointsPerInch } = PPTX_DEFAULTS.units;
     const gridSizePt = glyphSizeGridPerInch === undefined || cursor.atRunSize === true || breaksWithoutSpaces(drawn) ? sizePt : (Math.round((sizePt * glyphSizeGridPerInch) / pointsPerInch) * pointsPerInch) / glyphSizeGridPerInch;
-    const drawnSizePx = Math.round(pointsToPixels(gridSizePt) * LAYOUT_UNITS_PER_PX) / LAYOUT_UNITS_PER_PX;
+    const drawnSizePx = px(Math.round(pointsToPixels(gridSizePt) * LAYOUT_UNITS_PER_PX) / LAYOUT_UNITS_PER_PX);
     const drawnSizePt = gridSizePt === sizePt ? sizePt : pixelsToPoints(drawnSizePx);
     let grid: GridSpacing = { kind: "natural" };
 
@@ -325,14 +325,14 @@ export function normalizeTextRun(
         text,
         fontFace,
         ...(fallbacks.length ? { fallbackFaces: fallbacks } : {}),
-        fontSize: escapement === undefined ? fontSize : fontSize * RENDERING_TARGETS[target].escapementSizeRatio,
+        fontSize: px(escapement === undefined ? fontSize : fontSize * RENDERING_TARGETS[target].escapementSizeRatio),
         ...(grid.kind === "grid" && drawnSizePt !== sizePt ? { drawnFontSize: drawnSizePx } : {}),
         color,
         bold,
         italic,
         decoration,
         verticalAlign: runVerticalAlign,
-        baselineOffset: escapement === undefined ? 0 : escapement * fontSize,
+        baselineOffset: px(escapement === undefined ? 0 : escapement * fontSize),
         ...spacing,
         // On the advance grid the letter-spacing carries the `kern` table's pairs (advanceGridWordSpacing), not GPOS.
         ...(grid.kind === "grid" || !kerned(options, target, fontMetrics) ? { kerning: false as const } : {}),
@@ -349,8 +349,8 @@ export function normalizeTextRun(
                       transparency: (1 - Math.min(1, Math.max(0, options.glow.opacity))) * 100,
                   }),
                   blur: pointsToPixels(checkedSize(options.glow.size ?? PPTX_DEFAULTS.text.glowWhenEnabled.sizePt, "glow.size", PPTX_DEFAULTS.limits.glowSizePt)),
-                  offsetX: 0,
-                  offsetY: 0,
+                  offsetX: px(0),
+                  offsetY: px(0),
                   inset: false,
               }
             : undefined,
@@ -513,7 +513,7 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
         const advance = advanceGridPt === undefined ? geometry.advance : (Math.round((geometry.advance * sizePt) / advanceGridPt) * advanceGridPt) / sizePt;
         const rise = riseByBase[stretch.charAt(0)] ?? geometry.base.rise;
 
-        runs.push({ ...glyph, characterSpacing: 0, keycap: { ...geometry, advance, base: { ...geometry.base, rise } }, ...first });
+        runs.push({ ...glyph, characterSpacing: px(0), keycap: { ...geometry, advance, base: { ...geometry.base, rise } }, ...first });
     }
 
     return runs;
@@ -962,7 +962,7 @@ export function normalizeText(
                 const cells = extents.ascent + extents.descent;
                 const height = spacing === undefined ? cells : "exact" in spacing ? spacing.exact : (cells * spacing.em) / PPTX_DEFAULTS.text.singleLineEm;
 
-                return { height, baseline: cells > 0 ? (height * extents.ascent) / cells : height / 2 };
+                return { height: px(height), baseline: px(cells > 0 ? (height * extents.ascent) / cells : height / 2) };
             };
             const own = column(stackedCellExtents(sized, fontMetrics, stackColumns.fontHeightScale));
             const lastRun = sized.at(-1);
@@ -1046,7 +1046,7 @@ export function normalizeText(
         // shortcut: with lines spaced closer than that the end would fall below the line, which was not measured, so it
         // stays at the line's bottom; measure it when a deck needs it.
         const largestSize = Math.max(0, ...runs.map(run => run.fontSize));
-        const lineEndOffset = !RENDERING_TARGETS[target].fontLineBaseline || !isSpaced(spacing, largestSize, target) ? 0 : Math.min(0, lineBox.baseline + singleLineExtents(runs, fontMetrics).descent - lineBox.height);
+        const lineEndOffset = px(!RENDERING_TARGETS[target].fontLineBaseline || !isSpaced(spacing, largestSize, target) ? 0 : Math.min(0, lineBox.baseline + singleLineExtents(runs, fontMetrics).descent - lineBox.height));
         // A paragraph PptxGenJS writes without a run gets no marker in PowerPoint or LibreOffice.
         const runlessGroup = group.pieces.every(piece => piece.noRun);
         const empty = runs.every(run => !run.text);
@@ -1074,7 +1074,7 @@ export function normalizeText(
         // shortcut: PowerPoint's dropped first space before was measured on top-anchored text boxes and on top-, middle-
         // and bottom-anchored filled placeholders (#495); text boxes at other anchors and table cells follow the same
         // rule until a measurement says otherwise.
-        const firstSpace = index === 0 && !spacesFirstParagraph ? { spaceBefore: 0 } : {};
+        const firstSpace = index === 0 && !spacesFirstParagraph ? { spaceBefore: px(0) } : {};
         // PowerPoint and LibreOffice leave the last paragraph's space after out of the text height, so it does not
         // lift middle- or bottom-anchored text (or grow a table row); the text ends where its last line does.
         const lastSpace = index === groups.length - 1 ? { spaceAfter: lineEndOffset } : {};
@@ -1105,7 +1105,9 @@ export function normalizeText(
     // CSS keeps only the larger of two adjacent margins; a target that adds them gets each space after moved onto
     // the next paragraph's space before, so the gap is their sum in every renderer. The last keeps its line end.
     const lastIndex = paragraphs.length - 1;
-    const spaced = addsParagraphSpacing ? paragraphs.map((paragraph, index) => ({ ...paragraph, spaceBefore: paragraph.spaceBefore + (paragraphs[index - 1]?.spaceAfter ?? 0), spaceAfter: index === lastIndex ? paragraph.spaceAfter : 0 })) : paragraphs;
+    const spaced = addsParagraphSpacing
+        ? paragraphs.map((paragraph, index) => ({ ...paragraph, spaceBefore: px(paragraph.spaceBefore + (paragraphs[index - 1]?.spaceAfter ?? 0)), spaceAfter: index === lastIndex ? paragraph.spaceAfter : px(0) }))
+        : paragraphs;
 
     // Stacked in columns, a character steps its cell down its column (`fontHeightScale` times its face's winAscent +
     // winDescent at its size), its baseline the winDescent above the cell's foot; a renderer advances an upright glyph by
@@ -1151,19 +1153,19 @@ export function normalizeText(
             if (bullet && runs.length === 0) {
                 const hanging = bullet.indent / (bullet.level + 1);
 
-                bullet = { ...bullet, column: { letterSpacing: extra, textStart: Math.max(hanging, [...bullet.marker].length * cell) } };
+                bullet = { ...bullet, column: { letterSpacing: px(extra), textStart: px(Math.max(hanging, [...bullet.marker].length * cell)) } };
             }
 
-            const words: (number | NormalizedWordPiece[])[] = [];
+            const words: (Px | NormalizedWordPiece[])[] = [];
 
             for (const word of run.wordCharacterSpacing ?? []) {
                 if (typeof word === "number") {
-                    words.push(word + extra);
+                    words.push(px(word + extra));
                 } else {
                     const pieces: NormalizedWordPiece[] = [];
 
                     for (const piece of word) {
-                        pieces.push({ ...piece, spacing: piece.spacing + extra });
+                        pieces.push({ ...piece, spacing: px(piece.spacing + extra) });
                     }
 
                     words.push(pieces);
@@ -1173,15 +1175,15 @@ export function normalizeText(
             roomAbove ??= room;
             runs.push({
                 ...run,
-                characterSpacing: run.characterSpacing + extra,
+                characterSpacing: px(run.characterSpacing + extra),
                 ...(run.wordCharacterSpacing ? { wordCharacterSpacing: words } : {}),
-                ...(run.spaceCharacterSpacing ? { spaceCharacterSpacing: run.spaceCharacterSpacing.map(spacing => spacing + extra) } : {}),
+                ...(run.spaceCharacterSpacing ? { spaceCharacterSpacing: run.spaceCharacterSpacing.map(spacing => px(spacing + extra)) } : {}),
             });
         }
 
         // The room the top padding holds above the first glyph: where each cell starts above its character's advance,
         // which a column's underline starts at (#713).
-        stacked.push({ ...paragraph, runs, ...(bullet ? { bullet } : {}), ...(roomAbove ? { lineBox: { ...paragraph.lineBox, cellRoom: roomAbove } } : {}) });
+        stacked.push({ ...paragraph, runs, ...(bullet ? { bullet } : {}), ...(roomAbove ? { lineBox: { ...paragraph.lineBox, cellRoom: px(roomAbove) } } : {}) });
     }
 
     const vert = options.vert ?? PPTX_DEFAULTS.text.textDirection;
@@ -1225,7 +1227,7 @@ export function normalizeText(
     // `vert` box, turned a quarter clockwise, and at its left in a `vert270` box (#690).
     // shortcut: text boxes in `vert` and `vert270` only; stacked text and table cells were not measured.
     const turnsInsets = options.margin == null && options.inset == null && !writing.cell && RENDERING_TARGETS[target].turnsDefaultInsets;
-    let turned: FourSideMargin = margin;
+    let turned: NormalizedTextBox["margin"] = margin;
 
     if (turnsInsets && direction === "vertical") {
         turned = [left, top, right, bottom];
@@ -1233,7 +1235,7 @@ export function normalizeText(
         turned = [right, bottom, left, top];
     } else if (roomAbove !== undefined) {
         // shortcut: a bottom inset smaller than the room keeps 0, so such a column ends that much lower.
-        turned = [top + roomAbove, right, Math.max(0, bottom - roomAbove), left];
+        turned = [px(top + roomAbove), right, px(Math.max(0, bottom - roomAbove)), left];
     }
 
     return {
@@ -1250,7 +1252,7 @@ export function normalizeText(
 }
 
 /** A paragraph's explicit line spacing: `exact` px (lineSpacing), or `em`, a multiple of its largest font size (lineSpacingMultiple). */
-export type LineSpacing = { readonly exact: number } | { readonly em: number };
+export type LineSpacing = { readonly exact: Px } | { readonly em: number };
 
 /** The runs that set a paragraph's line box, and its explicit spacing, if any. */
 type LineBoxInput = Pick<NormalizedTextParagraph, "runs"> & { readonly spacing?: LineSpacing };
@@ -1273,7 +1275,7 @@ export function paragraphLineBox(
     fontMetrics: FontMetricsLookup = builtInFontMetrics,
     themeFontFace: string = PPTX_DEFAULTS.theme.bodyFontFace,
     markFontFace: string = themeFontFace,
-    markFontSize?: number,
+    markFontSize?: Px,
 ): NormalizedTextParagraph["lineBox"] {
     // The line box before the baseline grid.
     // shortcut: one line box per paragraph, so a full-size mark sets the height of every line, not only the last; split
@@ -1285,7 +1287,7 @@ export function paragraphLineBox(
     let box: NormalizedTextParagraph["lineBox"];
 
     if (isSpaced(spacing, fontSize, target)) {
-        box = spacedLineBaseline !== undefined ? { ...single, baseline: spacedLineBaseline * single.height } : single;
+        box = spacedLineBaseline !== undefined ? { ...single, baseline: px(spacedLineBaseline * single.height) } : single;
     } else {
         const { runs } = paragraph;
         const last = runs.at(-1);
@@ -1301,7 +1303,7 @@ export function paragraphLineBox(
             // size before one; split it per line when the model gets a line box per line.
             const baseline = fontBaseline(runs, single.height, fontMetrics);
             const markBaseline = fontBaseline([...runs, { fontFace: markFontFace, fontSize: markFontSize ?? last.fontSize }], single.height, fontMetrics);
-            const breakSize = Math.max(0, ...runs.map((run, index) => (index > 0 && run.softBreakBefore ? (runs[index - 1]?.fontSize ?? 0) : 0)));
+            const breakSize = px(Math.max(0, ...runs.map((run, index) => (index > 0 && run.softBreakBefore ? (runs[index - 1]?.fontSize ?? 0) : 0))));
             const breakBaseline = breakSize ? fontBaseline([...runs, { fontFace: themeFontFace, fontSize: breakSize }], single.height, fontMetrics) : baseline;
 
             box = { ...single, baseline, ...(markBaseline !== baseline ? { markBaseline } : {}), ...(breakBaseline !== baseline ? { breakBaseline } : {}) };
@@ -1330,10 +1332,10 @@ export function paragraphLineBox(
             const { height, baseline, markBaseline, breakBaseline } = box;
 
             box = {
-                height: height + above + below,
-                baseline: baseline + above,
-                ...(markBaseline === undefined ? {} : { markBaseline: markBaseline + above }),
-                ...(breakBaseline === undefined ? {} : { breakBaseline: breakBaseline + above }),
+                height: px(height + above + below),
+                baseline: px(baseline + above),
+                ...(markBaseline === undefined ? {} : { markBaseline: px(markBaseline + above) }),
+                ...(breakBaseline === undefined ? {} : { breakBaseline: px(breakBaseline + above) }),
             };
         }
     }
@@ -1347,7 +1349,7 @@ export function paragraphLineBox(
 
     // One division of whole numbers, so the HTML writes 23.36, not 23.359999999999996.
     const { cssDpi } = PPTX_DEFAULTS.units;
-    const onGrid = (value: number) => (Math.round((value * baselineGridPerInch) / cssDpi) * cssDpi) / baselineGridPerInch;
+    const onGrid = (value: number) => px((Math.round((value * baselineGridPerInch) / cssDpi) * cssDpi) / baselineGridPerInch);
     const { height, baseline, markBaseline, breakBaseline } = box;
     const [line, mark, soft] = [onGrid(baseline), markBaseline === undefined ? undefined : onGrid(markBaseline), breakBaseline === undefined ? undefined : onGrid(breakBaseline)];
 
@@ -1359,10 +1361,10 @@ export function paragraphLineBox(
  * its font's winAscent : winDescent; the largest ascent is the baseline, scaled down with the largest descent when the
  * two overflow the line.
  */
-function fontBaseline(runs: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize">>, height: number, fontMetrics: FontMetricsLookup): number {
+function fontBaseline(runs: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize">>, height: number, fontMetrics: FontMetricsLookup): Px {
     const { ascent, descent } = singleLineExtents(runs, fontMetrics);
 
-    return ascent + descent > height ? (ascent * height) / (ascent + descent) : ascent;
+    return px(ascent + descent > height ? (ascent * height) / (ascent + descent) : ascent);
 }
 
 /**
@@ -1406,7 +1408,7 @@ function singleLineExtents(runs: ReadonlyArray<Pick<NormalizedTextRun, "fontFace
 
 /** The line box for a paragraph whose largest run is `fontSize` px: `height` px tall, or a single line. */
 export function lineBoxOf(fontSize: number, height = PPTX_DEFAULTS.text.singleLineEm * fontSize): NormalizedTextParagraph["lineBox"] {
-    return { height, baseline: height - PPTX_DEFAULTS.text.lineDescentEm * fontSize };
+    return { height: px(height), baseline: px(height - PPTX_DEFAULTS.text.lineDescentEm * fontSize) };
 }
 
 /** Steps closer than this to the grid count as on it: well under the 1e-3pt PptxGenJS's EMU keeps. */
@@ -1435,7 +1437,7 @@ export function floorTextWrapWidth(text: NormalizedTextBox, width: number, targe
         return text;
     }
 
-    return { ...text, margin: [top, right + remainder, bottom, left] };
+    return { ...text, margin: [top, px(right + remainder), bottom, left] };
 }
 
 /**
@@ -1450,5 +1452,5 @@ export function collapseTextMargins(text: NormalizedTextBox, height: number): No
         return text;
     }
 
-    return { ...text, margin: [height / 2, right, height / 2, left] };
+    return { ...text, margin: [px(height / 2), right, px(height / 2), left] };
 }

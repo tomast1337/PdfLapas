@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { NormalizedTextRun } from "@pdflapas/model";
+import { type NormalizedTextRun, px } from "@pdflapas/model";
 import { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { installedAdvances } from "./installedFonts";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
@@ -62,14 +62,14 @@ describe("East Asian line breaks on the PowerPoint target", () => {
         throw new Error("The deck has no text run.");
     }
 
-    const mark: NormalizedTextRun = { ...modelRun, characterSpacing: 0.25, softBreakBefore: true };
+    const mark: NormalizedTextRun = { ...modelRun, characterSpacing: px(0.25), softBreakBefore: true };
     const size = mark.fontSize;
 
     test("draws a hanging mark with no advance, then a U+3000 as wide as the mark was laid out", () => {
         // 1em from U+2000 without the face's advances; the advance grid spacing (0.25) stays in the pair's width.
         expect(hangingMarkRuns(mark, { kind: "unknown" })).toEqual([
-            { ...mark, characterSpacing: -size },
-            { ...mark, text: "\u3000", characterSpacing: 0.25, softBreakBefore: false },
+            { ...mark, characterSpacing: px(-size) },
+            { ...mark, text: "\u3000", characterSpacing: px(0.25), softBreakBefore: false },
         ]);
         // The face's advances when known: a half-width mark followed by a 1em U+3000.
         const font = {
@@ -81,8 +81,8 @@ describe("East Asian line breaks on the PowerPoint target", () => {
         };
 
         expect(hangingMarkRuns({ ...mark, text: ")" }, { kind: "advances", advances: font })).toEqual([
-            { ...mark, text: ")", characterSpacing: -size / 2 },
-            { ...mark, text: "\u3000", characterSpacing: 0.25 - size / 2, softBreakBefore: false },
+            { ...mark, text: ")", characterSpacing: px(-size / 2) },
+            { ...mark, text: "\u3000", characterSpacing: px(0.25 - size / 2), softBreakBefore: false },
         ]);
         // A narrow mark whose advance is not known is left as it is.
         expect(hangingMarkRuns({ ...mark, text: ")" }, { kind: "unknown" })).toEqual([{ ...mark, text: ")" }]);

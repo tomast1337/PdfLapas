@@ -1,5 +1,5 @@
 // The PowerPoint target's advance grid (RENDERING_TARGETS.advanceGridPt) as letter-spacing on each word of a run.
-import { LAYOUT_UNITS_PER_PX, type NormalizedWordPiece, pointsToPixels } from "@pdflapas/model";
+import { LAYOUT_UNITS_PER_PX, type NormalizedWordPiece, pointsToPixels, type Px, px } from "@pdflapas/model";
 import type { GlyphAdvances } from "#src/defaults";
 
 /**
@@ -7,9 +7,9 @@ import type { GlyphAdvances } from "#src/defaults";
  * one of them is kerned or ends off the grid, `spaces[i]` on its i-th stretch of spaces between words (tabs left out).
  */
 export type WordSpacing = {
-    readonly space: number;
-    readonly words: readonly (number | readonly NormalizedWordPiece[])[];
-    readonly spaces?: readonly number[];
+    readonly space: Px;
+    readonly words: readonly (Px | readonly NormalizedWordPiece[])[];
+    readonly spaces?: readonly Px[];
 };
 
 /** A run's letter-spacing on the advance grid, or `natural`: its natural advances, each character taking `charSpacing`. */
@@ -158,7 +158,7 @@ function cutPieces(pieces: readonly NormalizedWordPiece[], characters: number): 
 }
 
 /** A word's pieces as `WordSpacing.words` holds them: one number when it is not cut. */
-function wordEntry(pieces: readonly NormalizedWordPiece[]): number | readonly NormalizedWordPiece[] {
+function wordEntry(pieces: readonly NormalizedWordPiece[]): Px | readonly NormalizedWordPiece[] {
     const [piece, ...others] = pieces;
 
     return piece !== undefined && !others.length ? piece.spacing : pieces;
@@ -166,7 +166,7 @@ function wordEntry(pieces: readonly NormalizedWordPiece[]): number | readonly No
 
 const floorLayoutUnit = (width: number) => Math.floor(width * LAYOUT_UNITS_PER_PX + FLOAT_NOISE) / LAYOUT_UNITS_PER_PX;
 const ceilLayoutUnit = (width: number) => Math.ceil(width * LAYOUT_UNITS_PER_PX - FLOAT_NOISE) / LAYOUT_UNITS_PER_PX;
-const spacing = (value: number) => Math.round(value * SPACING_DIGITS) / SPACING_DIGITS;
+const spacing = (value: number): Px => px(Math.round(value * SPACING_DIGITS) / SPACING_DIGITS);
 
 /**
  * The letter-spacing that lays each word of `text` out as wide as PowerPoint does, `charSpacingPt` included: each
@@ -271,10 +271,10 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
     // Each space is laid out one LayoutUnit wider than its rounded advance, rounded up, and a little under that.
     const spaceWidth = ceilLayoutUnit(space.rounded + charSpacing) + LAYOUT_UNIT;
     const spaceSpacing = spaceWidth - UNDER_LAYOUT_UNIT - space.natural;
-    const words: (number | readonly NormalizedWordPiece[])[] = [];
+    const words: (Px | readonly NormalizedWordPiece[])[] = [];
     // `rounded`: PowerPoint's width of the paragraph so far; `laidOut`: the profile's, on whole LayoutUnits.
     let { rounded, laidOut } = cursor;
-    const spaces: number[] = [];
+    const spaces: Px[] = [];
     let ownSpaces = false;
     const pieces = runPieces(text).map(piece => [...piece]);
     const following = runPieces(after).map(piece => [...piece]);

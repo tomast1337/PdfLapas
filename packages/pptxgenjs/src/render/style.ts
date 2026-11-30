@@ -66,14 +66,14 @@ export function applyObjectStyle(css: InlineStyle, style: NormalizedObjectStyle)
 
     if (line?.visible) {
         css.set("border-color", line.color);
-        css.set("border-width", `${line.width}px`);
+        css.set("border-width", cssPx(line.width));
         css.set("border-style", line.style);
     } else {
         css.set("border-style", "none");
     }
 
     if (shadow?.visible) {
-        css.set("box-shadow", `${shadow.inset ? "inset " : ""}${shadow.offsetX}px ${shadow.offsetY}px ${shadow.blur}px ${shadow.color}`);
+        css.set("box-shadow", `${shadow.inset ? "inset " : ""}${cssPx(shadow.offsetX)} ${cssPx(shadow.offsetY)} ${cssPx(shadow.blur)} ${shadow.color}`);
     }
 
     // A box's line values that CSS borders cannot state: the dash pattern (only `dashed`) and the arrow types.

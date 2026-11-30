@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type PptxGenJS from "pptxgenjs";
+import { px } from "@pdflapas/model";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -78,6 +79,6 @@ describe("API option types (#674)", () => {
         const borders = table?.kind === "table" ? table.table.rows[0]?.cells[0]?.borders : undefined;
 
         expect(borders?.[0]?.width).toBeGreaterThan(0);
-        expect(borders?.slice(1).map(side => side.width)).toEqual([0, 0, 0]);
+        expect(borders?.slice(1).map(side => side.width)).toEqual([px(0), px(0), px(0)]);
     });
 });

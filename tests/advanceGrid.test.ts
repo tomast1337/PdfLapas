@@ -11,7 +11,7 @@ import { floorTextWrapWidth, normalizeText } from "../packages/pptxgenjs/src/nor
 import { installedAdvances } from "./installedFonts";
 import { pdfContentStreams } from "./pdfContentStreams";
 import { PRINT_ZOOM, printHtml } from "../packages/puppeteer/src/printWorkarounds";
-import { inchesToPixels, LAYOUT_UNITS_PER_PX, type NormalizedTextBox, type NormalizedWordPiece, pixelsToPoints, pointsToPixels } from "@pdflapas/model";
+import { inchesToPixels, LAYOUT_UNITS_PER_PX, type NormalizedTextBox, type NormalizedWordPiece, pixelsToPoints, pointsToPixels, type Px, px } from "@pdflapas/model";
 import { type BoxFloorCase, boxFloorCases, boxFloorDeck, contextFloorCases } from "./boxFloorCases";
 import { kernWrapCases, kernWrapDeck } from "./kernWrapCases";
 import { wrapLimitCases, wrapLimitDeck } from "./wrapLimitCases";
@@ -48,7 +48,7 @@ function wordSpacing(...args: Parameters<typeof advanceGridWordSpacing>): WordSp
 }
 
 /** The letter-spacing of a word that is not cut at a kern pair (`WordSpacing.words`). */
-function whole(spacing: number | readonly NormalizedWordPiece[] | undefined): number {
+function whole(spacing: Px | readonly NormalizedWordPiece[] | undefined): Px {
     if (typeof spacing !== "number") {
         throw new Error(`a word cut at its kern pairs or missing: ${JSON.stringify(spacing)}`);
     }
@@ -446,8 +446,8 @@ describe("advanceGridWordSpacing", () => {
         expect(pieces.map(piece => piece.characters)).toEqual([1, 1, 2]);
         const oo = pieces[2];
 
-        expect(split[0]?.words[0]).toEqual([...pieces.slice(0, 2), { characters: 1, spacing: oo?.spacing ?? Number.NaN }]);
-        expect(split[1]?.words[0]).toBe(oo?.spacing ?? Number.NaN);
+        expect(split[0]?.words[0]).toEqual([...pieces.slice(0, 2), { characters: 1, spacing: oo?.spacing ?? px(Number.NaN) }]);
+        expect(split[1]?.words[0]).toBe(oo?.spacing ?? px(Number.NaN));
     });
 
     test("spaces a stretch of spaces with no pair as the run, and leaves a tab's neighbours unkerned", () => {
@@ -460,7 +460,7 @@ describe("advanceGridWordSpacing", () => {
     test("starts the sums again after a tab, and leaves an unmapped character unrounded", () => {
         const spacing = wordSpacing("a\ta Z", 8, ARIAL, GRID, 0, false);
 
-        expect(spacing?.words[1]).toBe(spacing?.words[0] ?? Number.NaN);
+        expect(spacing?.words[1]).toBe(spacing?.words[0] ?? px(Number.NaN));
         // "Z" is not in ARIAL: no natural advance and no rounding, so it takes what the space's extra LayoutUnit left.
         expect(spacing?.words[2]).toBeCloseTo(-LAYOUT_UNIT - LAYOUT_UNIT / 16, 6);
     });
@@ -1127,27 +1127,27 @@ describe("a line in a box whose width inside the insets is off the 1/576 in grid
 });
 
 describe("floorTextWrapWidth", () => {
-    const box = (margin: [number, number, number, number], extra: Partial<NormalizedTextBox> = {}): NormalizedTextBox => ({ paragraphs: [], margin, verticalAlign: "top", wrap: true, fit: "none", direction: "horizontal", rtl: false, ...extra });
+    const box = (margin: NormalizedTextBox["margin"], extra: Partial<NormalizedTextBox> = {}): NormalizedTextBox => ({ paragraphs: [], margin, verticalAlign: "top", wrap: true, fit: "none", direction: "horizontal", rtl: false, ...extra });
     const step = pointsToPixels(GRID);
 
     test("moves the width's remainder past the 1/576 in grid into the right inset on the PowerPoint target", () => {
         // 7.2pt insets (0.1 in) leave 100 - 9.6 - 9.6 px, 484.8 steps: 0.8 of a step goes to the end inset.
-        const [top, right, bottom, left] = floorTextWrapWidth(box([0, 9.6, 0, 9.6]), 100, "powerpoint").margin;
+        const [top, right, bottom, left] = floorTextWrapWidth(box([px(0), px(9.6), px(0), px(9.6)]), 100, "powerpoint").margin;
 
         expect([top, right - 9.6, bottom, left].map(value => Number((value / step).toFixed(9)))).toEqual([0, 0.8, 0, 9.6 / step]);
         // Right-to-left text too: PowerPoint starts its left-aligned lines at the left inset whatever the remainder.
-        const rtl = floorTextWrapWidth(box([0, 9.6, 0, 9.6], { rtl: true }), 100, "powerpoint").margin;
+        const rtl = floorTextWrapWidth(box([px(0), px(9.6), px(0), px(9.6)], { rtl: true }), 100, "powerpoint").margin;
 
         expect(Number(((rtl[1] - 9.6) / step).toFixed(9))).toBe(0.8);
-        expect(rtl[3]).toBe(9.6);
+        expect(rtl[3]).toBe(px(9.6));
     });
     test("keeps a width on the grid, text that does not wrap or runs vertically, and the LibreOffice target", () => {
-        const inches = box([0, 0, 0, 0]);
+        const inches = box([px(0), px(0), px(0), px(0)]);
 
         expect(floorTextWrapWidth(inches, inchesToPixels(7.5), "powerpoint")).toBe(inches);
-        expect(floorTextWrapWidth(box([0, 9.6, 0, 9.6], { wrap: false }), 100, "powerpoint").margin).toEqual([0, 9.6, 0, 9.6]);
-        expect(floorTextWrapWidth(box([0, 9.6, 0, 9.6], { direction: "vertical" }), 100, "powerpoint").margin).toEqual([0, 9.6, 0, 9.6]);
-        expect(floorTextWrapWidth(box([0, 9.6, 0, 9.6]), 100, "libreoffice").margin).toEqual([0, 9.6, 0, 9.6]);
+        expect(floorTextWrapWidth(box([px(0), px(9.6), px(0), px(9.6)], { wrap: false }), 100, "powerpoint").margin).toEqual([px(0), px(9.6), px(0), px(9.6)]);
+        expect(floorTextWrapWidth(box([px(0), px(9.6), px(0), px(9.6)], { direction: "vertical" }), 100, "powerpoint").margin).toEqual([px(0), px(9.6), px(0), px(9.6)]);
+        expect(floorTextWrapWidth(box([px(0), px(9.6), px(0), px(9.6)]), 100, "libreoffice").margin).toEqual([px(0), px(9.6), px(0), px(9.6)]);
     });
 });
 

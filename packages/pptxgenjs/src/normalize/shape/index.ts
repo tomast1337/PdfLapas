@@ -78,6 +78,6 @@ export function normalizeShapeTextBox(text: NormalizedTextBox, shape: Normalized
 
     return {
         ...text,
-        margin: [marginTop + insetTop, marginRight + insetRight, marginBottom + insetBottom, marginLeft + insetLeft],
+        margin: [px(marginTop + insetTop), px(marginRight + insetRight), px(marginBottom + insetBottom), px(marginLeft + insetLeft)],
     };
 }

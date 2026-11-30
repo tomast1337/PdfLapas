@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import JSZip from "jszip";
 import pptxgen from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
-import { inchesToPixels, pixelsToPoints, pointsToPixels } from "@pdflapas/model";
+import { inchesToPixels, pixelsToPoints, pointsToPixels, px } from "@pdflapas/model";
 import type { NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "../packages/model/src/index";
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 
@@ -315,7 +315,7 @@ describe("addText and addImage({ placeholder })", () => {
         for (const object of explicit.getModel().slides[0]?.objects ?? []) {
             const [first, ...later] = object.kind === "text" ? object.text.paragraphs : [];
 
-            plainObjects.push(object.kind === "text" && first ? { ...object, text: { ...object.text, paragraphs: [{ ...first, spaceBefore: 0 }, ...later] } } : object);
+            plainObjects.push(object.kind === "text" && first ? { ...object, text: { ...object.text, paragraphs: [{ ...first, spaceBefore: px(0) }, ...later] } } : object);
         }
 
         return { filled: filled.getModel().slides[0]?.objects.slice(1) ?? [], plain: plainObjects, warnings: filled.warnings() };
@@ -515,7 +515,7 @@ describe("addText and addImage({ placeholder })", () => {
 
         expect(filled).toEqual(plain);
         // LibreOffice spaces the first paragraph of a plain text box only (editeng's ULSPACEFIRSTPARA), not a placeholder's.
-        expect(text?.kind === "text" ? text.text.paragraphs.map(paragraph => paragraph.spaceBefore) : []).toEqual([0, pointsToPixels(6.4)]);
+        expect(text?.kind === "text" ? text.text.paragraphs.map(paragraph => paragraph.spaceBefore) : []).toEqual([px(0), pointsToPixels(6.4)]);
     });
 
     test("each body placeholder paragraph PptxGenJS writes no spcBef for takes 20% of its own largest run", async () => {

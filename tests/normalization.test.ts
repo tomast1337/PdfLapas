@@ -265,7 +265,7 @@ describe("shared object normalization", () => {
         expect(shadow.visible).toBe(true);
         expect(shadow.offsetX).toBeCloseTo(0, 8);
         expect(shadow.offsetY).toBeCloseTo(8, 8);
-        expect(shadow.blur).toBe(4);
+        expect(shadow.blur).toBe(px(4));
         expect<string>(shadow.color).toBe("rgba(0, 0, 0, 0.5)");
     });
 

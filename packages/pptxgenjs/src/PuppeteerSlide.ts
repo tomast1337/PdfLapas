@@ -1,5 +1,6 @@
 import type PptxGenJS from "pptxgenjs";
 import type { CssColor, NormalizedChartSeries, NormalizedImage, NormalizedSlide, NormalizedSlideObject } from "@pdflapas/model";
+import { px } from "@pdflapas/model";
 import { cssColorParts } from "./color";
 import type { ChartExtensionInput, ChartExtensionOptions } from "./chart/types";
 import { normalizeComponent } from "./components/normalize";
@@ -687,7 +688,7 @@ export class PuppeteerSlide implements PptxSlide {
             // A filled placeholder has no space before its first paragraph: LibreOffice's editeng spaces a first paragraph
             // only in plain text boxes (EEControlBits::ULSPACEFIRSTPARA), and PowerPoint in none (spacesFirstParagraph).
             const [firstParagraph, ...laterParagraphs] = normalizedText.paragraphs;
-            const placedText = filled && firstParagraph ? { ...normalizedText, paragraphs: [{ ...firstParagraph, spaceBefore: 0 }, ...laterParagraphs] } : normalizedText;
+            const placedText = filled && firstParagraph ? { ...normalizedText, paragraphs: [{ ...firstParagraph, spaceBefore: px(0) }, ...laterParagraphs] } : normalizedText;
             const height = textStyle.geometry.height ?? 0;
             const width = textStyle.geometry.width ?? 0;
 

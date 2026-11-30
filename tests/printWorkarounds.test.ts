@@ -721,6 +721,22 @@ describe("Puppeteer print workarounds", () => {
         expect(shifts).toEqual(["9.624999999999996px|", "|-9.624999999999996px", "|9.624999999999996px", "|-9.624999999999996px", "|-9.624999999999996px", "|"]);
     });
 
+    // #714: with East Asian text PowerPoint centres each glyph's em box on the line, where Chromium's central baseline puts it.
+    test("keeps an eaVert or mongolianVert paragraph with East Asian text on the central baseline", async () => {
+        const shifts: string[] = [];
+
+        for (const vert of ["eaVert", "mongolianVert"] as const) {
+            const presentation = new PuppeteerGen();
+
+            presentation.addSlide().addText("Text \u65E5\u672C", { x: 1, y: 1, w: 4, h: 1, vert });
+            const paragraph = new JSDOM(printHtml((await presentation.toHtml()).html)).window.document.querySelector<HTMLElement>(".text-paragraph");
+
+            shifts.push(`${paragraph?.style.top ?? ""}|${paragraph?.style.left ?? ""}`);
+        }
+
+        expect(shifts).toEqual(["|", "|"]);
+    });
+
     test("keeps data: URI payloads byte for byte while it skips them in the parse", async () => {
         const presentation = new PuppeteerGen();
         const slide = presentation.addSlide();

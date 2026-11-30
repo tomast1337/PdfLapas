@@ -8,7 +8,7 @@ use krilla::geom::Quadrilateral;
 use krilla::geom::{Point, Transform};
 use krilla::paint::Stroke;
 use krilla::surface::Surface;
-use krilla::text::{Font, GlyphId, KrillaGlyph};
+use krilla::text::{Font, Glyph as _, GlyphId, KrillaGlyph};
 use kurbo::{BezPath, Rect};
 use parley::{FontStyle, FontWeight, GlyphRun, Layout, Line, PositionedLayoutItem};
 
@@ -343,11 +343,6 @@ impl Renderer {
         } else {
             v0
         };
-        if matches!(text.direction, TextDirection::EastAsianVertical | TextDirection::MongolianVertical)
-            && text.paragraphs.iter().flat_map(|p| &p.runs).any(|run| run.text.chars().any(is_east_asian))
-        {
-            self.warn("East Asian characters in eaVert or mongolianVert text drawn turned a quarter clockwise, not upright");
-        }
         // Columns: the anchor moves them across (right to left, top is the right side), the lines stay at the top.
         let (u0, v0) = match text.direction {
             TextDirection::StackedColumns => (v0, 0.0),
@@ -519,6 +514,7 @@ impl Renderer {
             link: None,
             glow: None,
             keycap: None,
+            upright_east_asian: false,
         };
         // SVG's text-anchor middle: the base's advance centred on the ring.
         let left = x + (k.left + k.size / 2.0) * em - layout.width() / 2.0;
@@ -670,29 +666,63 @@ impl Renderer {
         if skewed {
             surface.push_transform(&oblique(baseline, paint.synthesis.italic_shear));
         }
-        if let Some(outline) = paint.outline.filter(|o| o.under) {
-            surface.set_fill(None);
-            surface.set_stroke(outline_stroke(outline));
-            surface.draw_glyphs(origin, &glyphs, font.clone(), text, size, false);
+        // The outline under the glyphs, their fill and the outline over them.
+        let draw = |surface: &mut Surface, origin: Point, glyphs: &[KrillaGlyph]| {
+            if let Some(outline) = paint.outline.filter(|o| o.under) {
+                surface.set_fill(None);
+                surface.set_stroke(outline_stroke(outline));
+                surface.draw_glyphs(origin, glyphs, font.clone(), text, size, false);
+            }
+            surface.set_stroke(
+                synthesis
+                    .embolden()
+                    .then(|| stroke_of(paint.color, size * paint.synthesis.bold_stroke_em))
+                    .flatten(),
+            );
+            surface.set_fill(Some(fill_of(paint.color)));
+            surface.draw_glyphs(origin, glyphs, font.clone(), text, size, false);
+            if let Some(outline) = paint.outline.filter(|o| !o.under) {
+                surface.set_fill(None);
+                surface.set_stroke(outline_stroke(outline));
+                surface.draw_glyphs(origin, glyphs, font.clone(), text, size, false);
+            }
+        };
+        let east_asian = |glyph: &KrillaGlyph| text.get(glyph.text_range()).is_some_and(|t| t.chars().any(is_east_asian));
+        if paint.upright_east_asian && glyphs.iter().any(east_asian) {
+            // `eaVert` and `mongolianVert`: each East Asian glyph turned back upright, its em box (the face's ascent plus
+            // descent) from its pen along the line and centred across it, where PowerPoint draws it (#714); the others
+            // keep the line's turn. One glyph at a time, at its pen.
+            // shortcut: synthetic italic leans an upright glyph along the line, not across; fix when a deck shows one.
+            let metrics = run.font_metrics();
+            let height = (metrics.ascent + metrics.descent).max(f32::EPSILON);
+            let middle = baseline - (metrics.ascent - metrics.descent) / 2.0;
+            for (g, glyph) in positioned.iter().zip(&glyphs) {
+                let single = [KrillaGlyph::new(GlyphId::new(g.id), g.advance / size, 0.0, 0.0, 0.0, glyph.text_range(), None)];
+                let pen = ox + g.x;
+                if east_asian(glyph) {
+                    // Glyph x runs across the line (frame -v), glyph y along it (frame +u).
+                    surface.push_transform(&Transform::from_row(
+                        0.0,
+                        -1.0,
+                        1.0,
+                        0.0,
+                        pen + size * metrics.ascent / height,
+                        middle + g.advance / 2.0,
+                    ));
+                    draw(surface, Point::from_xy(0.0, 0.0), &single);
+                    surface.pop();
+                } else {
+                    draw(surface, Point::from_xy(pen, baseline + g.y - glyph_run.baseline()), &single);
+                }
+            }
+        } else {
+            draw(surface, origin, &glyphs);
         }
-        surface.set_stroke(
-            synthesis
-                .embolden()
-                .then(|| stroke_of(paint.color, size * paint.synthesis.bold_stroke_em))
-                .flatten(),
-        );
-        surface.set_fill(Some(fill_of(paint.color)));
-        surface.draw_glyphs(origin, &glyphs, font.clone(), text, size, false);
         if self.effects.capturing() {
             // Pen positions as krilla places them: x from the line start, y from the line's top.
             let at = positioned.iter().map(|g| (ox + g.x, oy + g.y - paint.baseline_offset, g.id));
             let outline = glyph_outlines(run.font(), size, at);
             self.effects.capture(surface.ctm(), &outline, paint.color.3, paint.glow.as_ref());
-        }
-        if let Some(outline) = paint.outline.filter(|o| !o.under) {
-            surface.set_fill(None);
-            surface.set_stroke(outline_stroke(outline));
-            surface.draw_glyphs(origin, &glyphs, font, text, size, false);
         }
         surface.set_stroke(None);
         if skewed {
@@ -887,6 +917,7 @@ mod tests {
             link: None,
             glow: None,
             keycap: None,
+            upright_east_asian: false,
         };
         let black = Rgba(0, 0, 0, 1.0);
         // 0 and 1 alike, 2 another colour, 3 like 2 but solid, 4 like 3 without the line band.

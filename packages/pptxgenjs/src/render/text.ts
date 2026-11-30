@@ -109,9 +109,9 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
     } else if (text.direction === "eastAsianVertical" || text.direction === "mongolianVertical") {
         // Latin glyphs a quarter clockwise and East Asian ones upright, as PowerPoint draws `eaVert` and `mongolianVert`;
         // the first line at the right (`eaVert`) or at the left (`mongolianVert`), the anchor from its side (#654). Without
-        // East Asian text the glyphs all lie sideways on the alphabetic baseline, as in a `vert` box.
-        // shortcut: with East Asian text (`text-orientation: mixed`) Chromium sets the Latin glyphs on the central
-        // baseline, about 0.37em left of PowerPoint's at 18pt Arial; move it per run's font when a deck mixes them.
+        // East Asian text the glyphs all lie sideways on the alphabetic baseline, as in a `vert` box. With it
+        // (`text-orientation: mixed`) every glyph's em box is centred on the line, the Latin ones' too, as PowerPoint draws
+        // them (18pt Arial: Latin baseline 0.35em off the line's middle, East Asian em boxes centred; #714).
         contentCss.set("writing-mode", text.direction === "eastAsianVertical" ? "vertical-rl" : "vertical-lr");
 
         if (!text.paragraphs.some(paragraph => paragraph.runs.some(run => isEastAsian(run.text)))) {

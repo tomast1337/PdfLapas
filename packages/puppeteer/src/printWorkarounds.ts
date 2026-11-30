@@ -18,6 +18,7 @@ const LEFT = /(?:^|; )left: ([^;]+)px;/;
 const TOP = /(?:^|; )top: ([^;]+)px;/;
 const WIDTH = /(?:^|; )width: ([^;]+)px;/;
 const ROTATE = /rotate\(([^)]+)deg\)/;
+const SIDEWAYS = /(?:^|; )text-orientation: sideways;/;
 const BORDER_WIDTH = /(?:^|; )border-(top|right|bottom|left): ([^ ;]+)px /g;
 const ABSOLUTE = /(?:^|; )position: absolute;/;
 // The separators of an SVG stroke-dasharray list: commas and/or whitespace.
@@ -289,12 +290,15 @@ export function printHtml(html: string): string {
             // (the strut baseline below); moving the paragraph puts it at data-line-baseline, where LibreOffice puts it. A
             // turned box's lines stack across the page, so the paragraph moves left (`vertical`, `eastAsianVertical` and
             // `mongolianVertical`, whose Latin glyphs turn clockwise) or right (`vertical270`) by the same amount (#654).
+            // With East Asian text (`text-orientation: mixed`) `eastAsianVertical` and `mongolianVertical` stay: Chromium
+            // centres each glyph's em box on the line, as PowerPoint does there (#714).
             // shortcut: stacked text keeps the centred baseline; its upright columns have no alphabetic baseline to move.
             const content = parentElement(element);
             const box = content && parentElement(content);
             const direction = box && attribute(box, "data-text-direction");
+            const sideways = content !== undefined && SIDEWAYS.test(attribute(content, "style") ?? "");
 
-            if (!content || !box || !hasClass(content, "text-content") || !(direction === "horizontal" || direction === "vertical" || direction === "vertical270" || direction === "eastAsianVertical" || direction === "mongolianVertical")) {
+            if (!content || !box || !hasClass(content, "text-content") || !(direction === "horizontal" || direction === "vertical" || direction === "vertical270" || ((direction === "eastAsianVertical" || direction === "mongolianVertical") && sideways))) {
                 continue;
             }
 

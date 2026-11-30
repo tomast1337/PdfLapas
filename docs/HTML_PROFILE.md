@@ -272,8 +272,8 @@ counter-clockwise, read bottom to top, the first line at the left), each with `a
 `end`) anchoring the lines across the box from the first line's side. `eastAsianVertical` (`eaVert`) is `vertical-rl`
 and `mongolianVertical` (`mongolianVert`) `vertical-lr`, the first line at the right and at the left, both with
 `align-content` from that side: Latin glyphs lie a quarter clockwise and East Asian ones stand upright
-(`text-orientation: mixed`, or `sideways` when the box holds no East Asian text, which keeps the alphabetic baseline;
-pdf-core draws East Asian glyphs turned and reports it). `vertical-lr` with `text-orientation:
+(`text-orientation: mixed`, which centres every glyph's em box on the line, or `sideways` when the box holds no East
+Asian text, which keeps the alphabetic baseline). `vertical-lr` with `text-orientation:
 upright` is for `stacked` (one character per line in LibreOffice and pdf-core). Stacked text in columns, PowerPoint's
 `wordArtVert`, is `stackedColumns` (`vertical-lr`, the first column at the left) or `stackedColumnsRightToLeft`
 (`vertical-rl`, for `wordArtVertRtl`), both `text-orientation: upright` with `align-content` anchoring the columns

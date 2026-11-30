@@ -263,6 +263,7 @@ impl Renderer {
             link: None,
             glow: None,
             keycap: None,
+            upright_east_asian: false,
         };
         if let Some(t) = text.transform {
             surface.push_transform(&transform_of(t));

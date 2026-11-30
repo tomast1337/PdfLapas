@@ -43,8 +43,8 @@ const PARAGRAPH_ATTRS: &[&str] = &[
     "data-bullet-start",
     "data-bullet-number-type",
 ];
-// With a bullet, `padding-left` and `text-indent` are its indent, derived from the values read here; without one,
-// `padding-left` is the paragraph's margin.
+// With a bullet, `padding-left` (`padding-inline-start` in stacked columns) and `text-indent` are its indent, derived
+// from the values read here; without one, `padding-left` is the paragraph's margin.
 const PARAGRAPH_CSS: &[&str] = &[
     "text-align",
     "text-justify",
@@ -54,6 +54,7 @@ const PARAGRAPH_CSS: &[&str] = &[
     "line-height",
     "tab-size",
     "padding-left",
+    "padding-inline-start",
     "text-indent",
 ];
 /// U+002D, which the face has, then U+2060 WORD JOINER: a U+2011 in a run with `data-non-breaking-hyphen="hyphen-minus"`.
@@ -61,7 +62,17 @@ const HYPHEN_MINUS_NO_BREAK: &str = "-\u{2060}";
 /// U+2010, from the first face that has it, then U+2060 WORD JOINER: a U+2011 in a run with
 /// `data-non-breaking-hyphen="hyphen"`.
 const HYPHEN_NO_BREAK: &str = "\u{2010}\u{2060}";
-const BULLET_CSS: &[&str] = &["display", "width", "font-family", "font-size", "color"];
+// `inline-size`, `letter-spacing` and `white-space` only in stacked columns, where the marker steps cells down its column.
+const BULLET_CSS: &[&str] = &[
+    "display",
+    "width",
+    "inline-size",
+    "font-family",
+    "font-size",
+    "color",
+    "letter-spacing",
+    "white-space",
+];
 const RUN_ATTRS: &[&str] = &[
     "lang",
     "href",
@@ -427,7 +438,8 @@ fn tab_stop(stop: &str) -> Result<TabStop, String> {
 }
 
 /// The marker is the `.text-bullet` text before its no-break space; indent and level are the
-/// paragraph's `data-bullet-*`.
+/// paragraph's `data-bullet-*`, and in stacked columns its `inline-size` and `letter-spacing` where the text starts after
+/// it and how far each of its characters' cells reaches past the glyph's advance.
 fn bullet(dom: &Dom<'_>, paragraph: &Element<'_>, marker: &Element<'_>) -> Result<Bullet, String> {
     let style = Style::of(marker)?;
     allow(marker, &style, &[], &[BULLET_CSS])?;
@@ -444,6 +456,8 @@ fn bullet(dom: &Dom<'_>, paragraph: &Element<'_>, marker: &Element<'_>) -> Resul
             .to_owned(),
         indent: number_attr(paragraph, "data-bullet-indent")?,
         level: integer(&level).map_err(|e| format!("attribute 'data-bullet-level': {e}"))?,
+        text_start: style.px("inline-size")?,
+        letter_spacing: style.px("letter-spacing")?.unwrap_or(0.0),
     })
 }
 
@@ -815,6 +829,16 @@ mod tests {
             );
         }
         assert!(content("width: 100%; align-content: space-between;").unwrap_err().contains("align-content"));
+    }
+
+    #[test]
+    fn reads_a_stacked_markers_text_start_and_letter_spacing() {
+        let html = format!(
+            r#"<div class="text-paragraph" data-line-baseline="16" data-bullet-level="0" data-bullet-type="number" data-bullet-indent="36" data-bullet-start="1" style="{PARAGRAPH_STYLE} padding-inline-start: 36px; text-indent: -36px;"><span class="text-bullet" style="display: inline-block; inline-size: 62.5px; letter-spacing: 4.45px; white-space: nowrap;">1.&nbsp;</span><span class="text-run" style="{RUN_STYLE}">a</span></div>"#
+        );
+        let text = text_object(&html).unwrap().text.expect("text");
+        let bullet = text.paragraphs[0].bullet.as_ref().expect("bullet");
+        assert_eq!((bullet.text_start, bullet.letter_spacing), (Some(62.5), 4.45));
     }
 
     #[test]

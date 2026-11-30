@@ -1382,6 +1382,54 @@ mod tests {
     }
 
     #[test]
+    fn a_stacked_bullet_steps_its_marker_down_the_column_before_the_text() {
+        // Level 1, marL 60px, hanging 30px: the marker from 30px, the text 50px after it (its inline-size), the next
+        // column at marL.
+        let mut text = text_box(&[(&["ab cd"], 36.0, 18.0)]);
+        text.direction = TextDirection::StackedColumns;
+        let Some(probe) = laid_out(&text) else {
+            return eprintln!("Liberation Sans not installed: stacked bullets not checked");
+        };
+        let (ascent, pitch) = (probe.baselines[0], probe.baselines[1] - probe.baselines[0]);
+        text.paragraphs[0].bullet = Some(Bullet {
+            marker: "1.".into(),
+            indent: 60.0,
+            level: 1,
+            text_start: Some(50.0),
+            letter_spacing: 2.0,
+        });
+        let mut r = Renderer::new();
+        r.add_font(liberation_sans().expect("installed"));
+        let mut layout = BoxLayout::default();
+        r.fit_text(&text, 800.0, 80.0 + 3.0 * pitch, &mut layout);
+        let near = |got: &[f32], want: &[f32]| {
+            assert!(
+                got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.01),
+                "{got:?} vs {want:?}"
+            )
+        };
+        let marker = layout.paras[0].marker.as_ref().expect("a marker");
+        near(&marker.baselines, &[30.0 + ascent, 30.0 + ascent + pitch + 2.0]);
+        assert_eq!(marker.across, [0.0, 0.0]);
+        // "ab " from 80px fills the first column's room of three cells; "cd" starts the next at 60px.
+        near(
+            &layout.baselines,
+            &[
+                80.0 + ascent,
+                80.0 + ascent + pitch,
+                80.0 + ascent + 2.0 * pitch,
+                60.0 + ascent,
+                60.0 + ascent + pitch,
+            ],
+        );
+        assert_eq!(layout.line_x, [0.0, 0.0, 0.0, 36.0, 36.0]);
+        // Right to left, the marker stays in the first column, at the right.
+        text.direction = TextDirection::StackedColumnsRightToLeft;
+        r.fit_text(&text, 800.0, 80.0 + 3.0 * pitch, &mut layout);
+        assert_eq!(layout.paras[0].marker.as_ref().expect("a marker").across, [36.0, 36.0]);
+    }
+
+    #[test]
     fn latin_text_in_a_missing_office_face_falls_back_to_liberation_sans_before_cjk() {
         let (Some(sans), Some(cjk)) = (liberation_sans(), noto_sans_cjk()) else {
             return eprintln!("Liberation Sans or Noto Sans CJK not installed: Latin fallback not checked");
@@ -1682,6 +1730,8 @@ mod tests {
             marker: "•".into(),
             indent: 20.0,
             level: 1,
+            text_start: None,
+            letter_spacing: 0.0,
         };
         let long = vec![run("Shrink this oversized text until it fits "), run("within the fixed box")];
         let shrink = vec![para(long, Some(bullet)), para(vec![run("")], None), para(vec![run("Tail")], None)];

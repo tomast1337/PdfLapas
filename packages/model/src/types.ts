@@ -246,6 +246,12 @@ export type NormalizedTextBullet = {
     level: number;
     start: number;
     numberType?: string;
+    /**
+     * Stacked in columns: `letterSpacing` (px) steps each marker character down its cell as the first run's characters
+     * step theirs, and the first column's text starts `textStart` px along the column after the marker's start (marL +
+     * indent): the hanging indent, or the marker's cells where they reach further. Absent otherwise.
+     */
+    column?: { letterSpacing: number; textStart: number };
 };
 
 export type NormalizedTextParagraph = {

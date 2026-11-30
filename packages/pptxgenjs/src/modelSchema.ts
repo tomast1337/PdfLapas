@@ -216,6 +216,7 @@ const textBox = z.strictObject({
                     level: integerFrom(0),
                     start: z.number().int(),
                     numberType: z.string().optional(),
+                    column: z.strictObject({ letterSpacing: finite, textStart: nonNegative }).optional(),
                 })
                 .optional(),
             marginLeft: nonNegative.optional(),

@@ -514,13 +514,14 @@ impl Renderer {
                     align: paragraph.align,
                 };
                 let (mut lines, mut lengths) = (std::mem::take(&mut self.column_lines), std::mem::take(&mut self.column_lengths));
-                let (across, longest) = placed.place(&layout, y, (&mut out.baselines, &mut out.line_x, &mut out.cells), &mut lines, &mut lengths);
+                let (across, longest, first_shift) = placed.place(&layout, y, (&mut out.baselines, &mut out.line_x, &mut out.cells), &mut lines, &mut lengths);
                 (self.column_lines, self.column_lengths) = (lines, lengths);
                 width = width.max(longest);
                 // The marker steps its cells from marL + indent down the paragraph's first column.
                 if let (Some(m), Some(b)) = (marker.as_mut(), &paragraph.bullet) {
                     let left = out.line_x.get(first).copied().unwrap_or(y);
-                    let mut at = marker_x;
+                    // It moves with its line, as `text-align` moves the marker's inline-block in Chromium.
+                    let mut at = marker_x + first_shift;
                     for line in m.layout.lines() {
                         let (ascent, descent) = line
                             .items()
@@ -679,7 +680,7 @@ pub(crate) struct ColumnLine {
 impl Columns<'_> {
     /// Pushes each line's baseline (below the box's top) and its column's left side (`across` from the box's left
     /// plus the columns before it), using `lines` and `lengths` as scratch, and returns the width of the paragraph's
-    /// columns and its longest column.
+    /// columns, its longest column and how far its alignment moves the first column along.
     fn place(
         &self,
         layout: &Layout<Brush>,
@@ -687,7 +688,7 @@ impl Columns<'_> {
         (baselines, line_x, cells): (&mut Vec<f32>, &mut Vec<f32>, &mut Vec<ColumnCell>),
         lines: &mut Vec<ColumnLine>,
         lengths: &mut Vec<f32>,
-    ) -> (f32, f32) {
+    ) -> (f32, f32, f32) {
         lines.clear();
         lengths.clear();
         for line in layout.lines() {
@@ -754,18 +755,21 @@ impl Columns<'_> {
         }
         // Each column along the box, as `text-align` places a vertical line.
         let room = if self.wrap { self.room } else { lengths.iter().copied().fold(0.0, f32::max) };
-        for (b, x) in baselines.iter_mut().skip(first).zip(line_x.iter().skip(first)) {
-            let column = ((x - across) / self.width).round() as usize;
+        let shift = |column: usize| {
             let slack = room - lengths.get(column).copied().unwrap_or(0.0);
-            *b += match self.align {
+            match self.align {
                 ParagraphAlign::Center => slack / 2.0,
                 ParagraphAlign::Right => slack,
                 ParagraphAlign::Left | ParagraphAlign::Justify => 0.0,
-            };
+            }
+        };
+        for (b, x) in baselines.iter_mut().skip(first).zip(line_x.iter().skip(first)) {
+            *b += shift(((x - across) / self.width).round() as usize);
         }
         if lines.is_empty() {
-            return (0.0, lengths.iter().copied().fold(0.0, f32::max));
+            return (0.0, lengths.iter().copied().fold(0.0, f32::max), 0.0);
         }
+        let first_shift = shift(0);
         // The last column is `mark` wide: its characters move to its middle.
         let last = across + column as f32 * self.width;
         for (x, cell) in line_x.iter_mut().skip(first).zip(cells.iter_mut().skip(first)) {
@@ -774,7 +778,7 @@ impl Columns<'_> {
                 cell.under = (self.mark + self.width) / 2.0 - self.mark_baseline;
             }
         }
-        (column as f32 * self.width + self.mark, lengths.iter().copied().fold(0.0, f32::max))
+        (column as f32 * self.width + self.mark, lengths.iter().copied().fold(0.0, f32::max), first_shift)
     }
 }
 

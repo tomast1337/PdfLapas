@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import PptxGenJSRuntime from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
-import { pointsToPixels } from "@pdflapas/model";
+import { pointsToPixels, pt } from "@pdflapas/model";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 
 const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -59,8 +59,8 @@ describe("a shadow object shared between objects (#633)", () => {
 
         expect(shared.getModel()).toEqual(copied.getModel());
         for (const object of shared.getModel().slides[0]?.objects ?? []) {
-            expect(object.style.shadow).toMatchObject({ visible: true, blur: pointsToPixels((first?.blurRad ?? 0) / EMU_PER_POINT) });
-            expect(object.style.shadow?.offsetX).toBeCloseTo(-pointsToPixels((first?.dist ?? 0) / EMU_PER_POINT));
+            expect(object.style.shadow).toMatchObject({ visible: true, blur: pointsToPixels(pt((first?.blurRad ?? 0) / EMU_PER_POINT)) });
+            expect(object.style.shadow?.offsetX).toBeCloseTo(-pointsToPixels(pt((first?.dist ?? 0) / EMU_PER_POINT)));
         }
 
         expect(shadow).toEqual(newShadow());

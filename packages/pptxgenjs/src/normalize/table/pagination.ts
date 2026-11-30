@@ -1,7 +1,7 @@
 import type PptxGenJS from "pptxgenjs";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import type { PageSize } from "#src/pageLayouts";
-import { pixelsToInches, pointsToInches } from "@pdflapas/model";
+import { pixelsToInches, pointsToInches, pt, px } from "@pdflapas/model";
 import { convertToInches } from "#src/units";
 import { slideMarginInches } from "#src/normalize/margin";
 import { addTableLeavesNoWidth, columnCount, normalizeTable, tableCell, tableRow } from "./index";
@@ -109,7 +109,7 @@ export function paginateTableRows(inputRows: PptxGenJS.TableRow[], options: Pptx
                 total += width;
             }
 
-            return columns.length ? pixelsToInches(total) : undefined;
+            return columns.length ? pixelsToInches(px(total)) : undefined;
         });
         // The lines getSlidesForTableRows counts for each cell; without a column width (a cell past the last column) it
         // never wraps.
@@ -196,7 +196,7 @@ export function paginateTableRows(inputRows: PptxGenJS.TableRow[], options: Pptx
 
         for (const cell of row) {
             const own = Array.isArray(cell.options?.margin) ? cell.options.margin : undefined;
-            const toInches = own && own[0] >= 1 ? pointsToInches : (value: number) => value;
+            const toInches = own && own[0] >= 1 ? (points: number) => pointsToInches(pt(points)) : (value: number) => value;
             const side = (index: 0 | 2, largest: number): number => {
                 const cellSide = toInches(own?.[index] ?? 0);
 

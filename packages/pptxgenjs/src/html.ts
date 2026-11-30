@@ -17,8 +17,14 @@ import { modelToHtml } from "./render/document";
 import { IMAGE_SOURCE_LIMITS, UnresolvedImageError } from "./normalize/image";
 import { TABLE_HTML_LIMITS } from "./normalize/table/htmlLimits";
 import { POWERPOINT_FACES } from "./target";
-import { inchesToPixels, percentageToPixels, pointsToPixels } from "@pdflapas/model";
+import { inches, inchesToPixels as inchesToPixelsOf, percentageToPixels as percentageToPixelsOf, pointsToPixels as pointsToPixelsOf, type Px, pt, px } from "@pdflapas/model";
 import { convertToPixels } from "./units";
+
+// The public conversions take the plain numbers a PptxGenJS caller holds (tests/publicApiTypes.ts); the model's take
+// brands, so a value inside the library cannot be converted from the wrong unit (#277).
+const inchesToPixels = (value: number): Px => inchesToPixelsOf(inches(value));
+const pointsToPixels = (points: number): Px => pointsToPixelsOf(pt(points));
+const percentageToPixels = (percentage: number, containerSize: number): Px => percentageToPixelsOf(percentage, px(containerSize));
 
 export {
     alignToCSS,

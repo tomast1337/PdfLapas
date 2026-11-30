@@ -1,6 +1,6 @@
 // One render: parses the profile HTML once, writes one PDFKit page per slide container and collects what the
 // renderer could not draw and the faces it had no font for.
-import { CSS_PX_PER_INCH, htmlDocument, inchesToPoints, MAX_ELEMENT_DEPTH, type MissingFont, PDF_PRODUCER, POINTS_PER_INCH, checkProfileVersion, PROFILE_META_PREFIX } from "@pdflapas/model";
+import { CSS_PX_PER_INCH, htmlDocument, inches, inchesToPoints, MAX_ELEMENT_DEPTH, type MissingFont, PDF_PRODUCER, POINTS_PER_INCH, checkProfileVersion, PROFILE_META_PREFIX } from "@pdflapas/model";
 import PDFDocument from "pdfkit";
 import { attribute, children, descendants, hasAttribute, hasClass, parseTree, textContent } from "./dom";
 import type { Face } from "./fonts";
@@ -40,7 +40,7 @@ export async function renderHtml(html: string, faces: readonly Face[]): Promise<
 
     checkProfileVersion(profile && hasAttribute(profile, "content") ? { kind: "content", content: attribute(profile, "content", "") } : { kind: "none" });
     const slides = body ? children(body).filter(element => hasClass(element, "slide-container")) : [];
-    const size = [inchesToPoints(pageSize.width), inchesToPoints(pageSize.height)];
+    const size = [inchesToPoints(inches(pageSize.width)), inchesToPoints(inches(pageSize.height))];
     // The document properties (docs/HTML_PROFILE.md "Document properties").
     let properties: PDFKit.DocumentInfo = {};
 

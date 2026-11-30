@@ -68,17 +68,17 @@ const close = <T>(values: number[]): T[] => values.map(value => expect.closeTo(v
 
 describe("getSmartParseNumber lengths (PptxGenJS 4.0.1): a number of 100 or more is EMU (#280)", () => {
     test("convertToPixels reads numbers, numeric strings, percentages and other strings as PptxGenJS does", () => {
-        expect(convertToPixels(1, 960)).toBe(px(96));
-        expect(convertToPixels(99.9, 960)).toBeCloseTo(9590.4, 6);
-        expect(convertToPixels(100, 960)).toBeCloseTo(100 / 9525, 9);
-        expect(convertToPixels(914400, 960)).toBe(px(96));
-        expect(convertToPixels("50%", 960)).toBe(px(480));
+        expect(convertToPixels(1, px(960))).toBe(px(96));
+        expect(convertToPixels(99.9, px(960))).toBeCloseTo(9590.4, 6);
+        expect(convertToPixels(100, px(960))).toBeCloseTo(100 / 9525, 9);
+        expect(convertToPixels(914400, px(960))).toBe(px(96));
+        expect(convertToPixels("50%", px(960))).toBe(px(480));
         // `as`: PptxGenJS accepts a numeric string at runtime (getSmartParseNumber, "FIRST"), although Coord omits it.
-        expect(convertToPixels("2" as `${number}%`, 960)).toBe(px(192));
-        expect(convertToPixels("914400" as `${number}%`, 960)).toBe(px(96));
+        expect(convertToPixels("2" as `${number}%`, px(960))).toBe(px(192));
+        expect(convertToPixels("914400" as `${number}%`, px(960))).toBe(px(96));
         // Neither a number nor a percentage: getSmartParseNumber's "LAST" default.
-        expect(convertToPixels("2in" as `${number}%`, 960)).toBe(px(0));
-        expect(convertToPixels(Number.NaN, 960)).toBe(px(0));
+        expect(convertToPixels("2in" as `${number}%`, px(960))).toBe(px(0));
+        expect(convertToPixels(Number.NaN, px(960))).toBe(px(0));
     });
 
     test.each([...SMART_VALUES])("places text, shapes, images and the slide number at x, y, w, h = %p as PptxGenJS does", async value => {

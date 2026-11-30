@@ -7,7 +7,7 @@ import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { paginateTableRows } from "../packages/pptxgenjs/src/normalize/table/pagination";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
-import { pixelsToInches, pointsToPixels } from "@pdflapas/model";
+import { pixelsToInches, pointsToPixels, pt } from "@pdflapas/model";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 const rows = (count: number): PptxGenJS.TableRow[] => Array.from({ length: count }, (_, index) => [{ text: `Row ${index + 1}` }, { text: `Value ${index + 1}` }]);
@@ -161,7 +161,7 @@ describe("table auto-pagination", () => {
             .slides.flatMap(slide => slide.objects.flatMap(object => (object.kind === "table" ? object.table.rows.flatMap(row => row.cells.flatMap(cell => cell.text.paragraphs.flatMap(paragraph => paragraph.runs.map(run => run.fontSize)))) : [])));
 
         expect(sizes.length).toBeGreaterThan(0);
-        expect(new Set(sizes)).toEqual(new Set([pointsToPixels(10)]));
+        expect(new Set(sizes)).toEqual(new Set([pointsToPixels(pt(10))]));
     });
 });
 

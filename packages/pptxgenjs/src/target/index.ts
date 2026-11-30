@@ -1,4 +1,4 @@
-import type { NormalizedChart, NormalizedChartSideLegendRoom, NormalizedChartStepRoomLength, NormalizedChartTurnedLabelLength, NormalizedDecorationPiece, NormalizedKeycap } from "@pdflapas/model";
+import type { NormalizedChart, NormalizedChartSideLegendRoom, NormalizedChartStepRoomLength, NormalizedChartTurnedLabelLength, NormalizedDecorationPiece, NormalizedKeycap, Pt } from "@pdflapas/model";
 import { LIBREOFFICE } from "./libreoffice";
 import { POWERPOINT } from "./powerpoint";
 
@@ -421,7 +421,7 @@ export type RenderingTargetProfile = {
         | { readonly kind: "asDrawn" }
         | {
               readonly kind: "fitted";
-              readonly plotBand: { readonly pt: number; readonly em: number };
+              readonly plotBand: { readonly pt: Pt; readonly em: number };
               readonly sideLegend: NormalizedChartSideLegendRoom;
               readonly turn45Em: number;
               readonly turn90Em: number;
@@ -443,12 +443,12 @@ export type RenderingTargetProfile = {
         | { readonly kind: "everySlot" }
         | {
               readonly kind: "fitted";
-              readonly plotBand: { readonly pt: number; readonly em: number };
+              readonly plotBand: { readonly pt: Pt; readonly em: number };
               readonly sideLegend: NormalizedChartSideLegendRoom;
               readonly labelHeightEm: number;
               readonly turnedLength: NormalizedChartTurnedLabelLength;
               readonly levelLines: number;
-              readonly dayUnits: readonly { readonly days: number; readonly upTo: number; readonly crowded?: { readonly spacingPt: number; readonly labelPt: number } }[];
+              readonly dayUnits: readonly { readonly days: number; readonly upTo: number; readonly crowded?: { readonly spacingPt: Pt; readonly labelPt: Pt } }[];
               readonly monthUnits: readonly number[];
               readonly daysPerMonth: number;
               readonly slotBaseUnits: readonly ("months" | "years")[];
@@ -456,7 +456,7 @@ export type RenderingTargetProfile = {
               readonly horizontalBarLabelHeightEm: number;
               readonly bar3DLabelHeightEm: number;
               readonly daysUnitRoom: number;
-              readonly secondaryAxisPt: number;
+              readonly secondaryAxisPt: Pt;
           };
     /**
      * A data table's columns on a date axis: a time-line slot wide from the plot's left, the axis labels dropped, or the

@@ -6,6 +6,7 @@ import { formatChartNumber, isSupportedChartNumberFormat } from "#src/chart/form
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, type RenderingTargetProfile } from "#src/target/index";
 import type { CssColor, NormalizedChart, NormalizedChartAutomaticDateLabels, NormalizedChartDataLabels, NormalizedChartSeries, NormalizedChartSeriesStyle, NormalizedChartType, NormalizedChartValueAxis } from "@pdflapas/model";
+import { pt } from "@pdflapas/model";
 import { checkedSize } from "./size";
 import { normalizeColor, normalizeFill } from "./style";
 
@@ -600,23 +601,23 @@ function normalizeValueAxis(
         title: axisOptions?.valAxisTitle ?? defaults.title,
         titleColor: normalizeColor(axisOptions?.valAxisTitleColor ?? defaults.titleColor),
         titleFontFace: axisOptions?.valAxisTitleFontFace ?? PPTX_DEFAULTS.chart.fontFace,
-        titleFontSize: positiveNumber(axisOptions?.valAxisTitleFontSize, "valAxisTitleFontSize", defaults.titleFontSizePt),
+        titleFontSize: pt(positiveNumber(axisOptions?.valAxisTitleFontSize, "valAxisTitleFontSize", defaults.titleFontSizePt)),
         titleRotate: axisOptions?.valAxisTitleRotate === undefined ? defaults.titleRotate : finiteNumber(axisOptions.valAxisTitleRotate, "valAxisTitleRotate", 0),
         labelColor: normalizeColor(axisOptions?.valAxisLabelColor ?? defaults.labelColor),
         labelFontFace: axisOptions?.valAxisLabelFontFace ?? PPTX_DEFAULTS.chart.fontFace,
-        labelFontSize: positiveNumber(axisOptions?.valAxisLabelFontSize, "valAxisLabelFontSize", defaults.labelFontSizePt),
+        labelFontSize: pt(positiveNumber(axisOptions?.valAxisLabelFontSize, "valAxisLabelFontSize", defaults.labelFontSizePt)),
         labelBold: axisOptions?.valAxisLabelFontBold ?? defaults.labelBold,
         labelItalic: axisOptions?.valAxisLabelFontItalic ?? defaults.labelItalic,
         labelRotate: finiteNumber(axisOptions?.valAxisLabelRotate, "valAxisLabelRotate", defaults.labelRotate),
         labelPosition: chartTypes.includes("scatter") ? defaults.labelPosition : (axisOptions?.valAxisLabelPos ?? (axisOptions?.barDir === "bar" ? defaults.barLabelPosition : defaults.labelPosition)),
         lineColor: normalizeColor(axisOptions?.valAxisLineColor ?? defaults.lineColor),
-        lineWidth: positiveNumber(axisOptions?.valAxisLineSize, "valAxisLineSize", defaults.lineWidthPt),
+        lineWidth: pt(positiveNumber(axisOptions?.valAxisLineSize, "valAxisLineSize", defaults.lineWidthPt)),
         lineStyle: axisOptions?.valAxisLineStyle ?? defaults.lineStyle,
         lineVisible: axisOptions?.valAxisLineShow ?? defaults.lineVisible,
         majorTickMark: tickMark(axisOptions?.valAxisMajorTickMark, "valAxisMajorTickMark", defaults.majorTickMark),
         minorTickMark: tickMark(axisOptions?.valAxisMinorTickMark, "valAxisMinorTickMark", defaults.minorTickMark),
         gridLineColor: normalizeColor(gridLine.color ?? PPTX_DEFAULTS.chart.gridLine.color),
-        gridLineWidth: positiveNumber(gridLine.size, "valGridLine.size", PPTX_DEFAULTS.chart.gridLine.widthPt),
+        gridLineWidth: pt(positiveNumber(gridLine.size, "valGridLine.size", PPTX_DEFAULTS.chart.gridLine.widthPt)),
         gridLineStyle: gridLine.style ?? PPTX_DEFAULTS.chart.gridLine.style,
         gridLineCap: gridLine.cap ?? PPTX_DEFAULTS.chart.gridLine.cap,
     };
@@ -633,11 +634,11 @@ function normalizeSeriesStyle(options: PptxGenJS.IChartOpts, dataBorder: Normali
         ...(dataBorder ? { dataBorder } : {}),
         lineSmooth,
         lineSymbol: options.lineDataSymbol ?? PPTX_DEFAULTS.chart.lineDataSymbol,
-        lineSymbolSize: checkedSize(options.lineDataSymbolSize ?? PPTX_DEFAULTS.chart.lineDataSymbolSize, "lineDataSymbolSize", PPTX_DEFAULTS.limits.chartMarkerSizePt),
+        lineSymbolSize: pt(checkedSize(options.lineDataSymbolSize ?? PPTX_DEFAULTS.chart.lineDataSymbolSize, "lineDataSymbolSize", PPTX_DEFAULTS.limits.chartMarkerSizePt)),
         // PptxGenJS: `<a:ln w="${lineDataSymbolLineSize}"><a:solidFill>${lineDataSymbolLineColor || seriesColor}`.
         ...(options.lineDataSymbolLineColor ? { lineSymbolLineColor: normalizeColor(options.lineDataSymbolLineColor) } : {}),
-        lineSymbolLineSize: checkedSize(lineSymbolLineSize, "lineDataSymbolLineSize", PPTX_DEFAULTS.limits.lineWidthPt),
-        lineSize: checkedSize(options.lineSize ?? PPTX_DEFAULTS.chart.lineSizePt, "lineSize", PPTX_DEFAULTS.limits.lineWidthPt),
+        lineSymbolLineSize: pt(checkedSize(lineSymbolLineSize, "lineDataSymbolLineSize", PPTX_DEFAULTS.limits.lineWidthPt)),
+        lineSize: pt(checkedSize(options.lineSize ?? PPTX_DEFAULTS.chart.lineSizePt, "lineSize", PPTX_DEFAULTS.limits.lineWidthPt)),
     };
 }
 
@@ -715,7 +716,7 @@ function normalizeDataLabels(type: NormalizedChartType, options: PptxGenJS.IChar
         percentFormat: formatCode,
         color: normalizeColor(options.dataLabelColor || PPTX_DEFAULTS.chart.dataLabelColor),
         fontFace: options.dataLabelFontFace || PPTX_DEFAULTS.chart.fontFace,
-        fontSize: checkedSize(options.dataLabelFontSize || PPTX_DEFAULTS.chart.dataLabelFontSizePt, "dataLabelFontSize", PPTX_DEFAULTS.limits.fontSizePt),
+        fontSize: pt(checkedSize(options.dataLabelFontSize || PPTX_DEFAULTS.chart.dataLabelFontSizePt, "dataLabelFontSize", PPTX_DEFAULTS.limits.fontSizePt)),
         bold: options.dataLabelFontBold ?? false,
         italic: options.dataLabelFontItalic ?? false,
         // PptxGenJS writes the `<c:dLbls>` fill in the series color on bar, line and area series only.
@@ -1051,7 +1052,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         options.dataBorder && DATA_BORDER_TYPES.has(normalizedType)
             ? {
                   color: normalizeColor(options.dataBorder.color || PPTX_DEFAULTS.chart.dataBorder.color),
-                  width: checkedSize(options.dataBorder.pt || PPTX_DEFAULTS.chart.dataBorder.widthPt, "dataBorder.pt", PPTX_DEFAULTS.limits.lineWidthPt),
+                  width: pt(checkedSize(options.dataBorder.pt || PPTX_DEFAULTS.chart.dataBorder.widthPt, "dataBorder.pt", PPTX_DEFAULTS.limits.lineWidthPt)),
               }
             : undefined;
     // A combo chart's lines are smoothed as its first line type says, where the target reads it so (#594).
@@ -1095,7 +1096,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
             const style = ownStyle
                 ? normalizeSeriesStyle(
                       { ...options, ...chart.options },
-                      typeBorder ? { color: normalizeColor(typeBorder.color ?? ""), width: checkedSize(typeBorder.pt, "dataBorder.pt", PPTX_DEFAULTS.limits.lineWidthPt) } : chartStyle.dataBorder,
+                      typeBorder ? { color: normalizeColor(typeBorder.color ?? ""), width: pt(checkedSize(typeBorder.pt, "dataBorder.pt", PPTX_DEFAULTS.limits.lineWidthPt)) } : chartStyle.dataBorder,
                       typeLineSymbolLineSize === undefined ? chartStyle.lineSymbolLineSize : typeLineSymbolLineSize / PPTX_DEFAULTS.units.emuPerPoint,
                       profile.comboLineSmoothFromFirstLineType ? lineSmooth : (chart.options?.lineSmooth ?? options.lineSmooth ?? PPTX_DEFAULTS.chart.lineSmooth),
                   )
@@ -1481,11 +1482,11 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
             title: source.catAxisTitle || catDefaults.title,
             titleColor: normalizeColor(source.catAxisTitleColor || catDefaults.titleColor),
             titleFontFace: source.catAxisTitleFontFace || PPTX_DEFAULTS.chart.fontFace,
-            titleFontSize: positiveNumber(source.catAxisTitleFontSize, "catAxisTitleFontSize", catDefaults.titleFontSizePt),
+            titleFontSize: pt(positiveNumber(source.catAxisTitleFontSize, "catAxisTitleFontSize", catDefaults.titleFontSizePt)),
             titleRotate: source.catAxisTitleRotate === undefined ? undefined : finiteNumber(source.catAxisTitleRotate, "catAxisTitleRotate", 0),
             labelColor: normalizeColor(source.catAxisLabelColor || catDefaults.labelColor),
             labelFontFace: source.catAxisLabelFontFace || PPTX_DEFAULTS.chart.fontFace,
-            labelFontSize: positiveNumber(source.catAxisLabelFontSize, "catAxisLabelFontSize", catDefaults.labelFontSizePt),
+            labelFontSize: pt(positiveNumber(source.catAxisLabelFontSize, "catAxisLabelFontSize", catDefaults.labelFontSizePt)),
             labelBold: source.catAxisLabelFontBold ?? catDefaults.labelBold,
             labelItalic: source.catAxisLabelFontItalic ?? catDefaults.labelItalic,
             hidden: source.catAxisHidden ?? catDefaults.hidden,
@@ -1523,13 +1524,13 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         ...(Object.keys(xScale).length > 0 ? { xScale } : {}),
         ...(reversed ? { reversed: true } : {}),
         lineColor: normalizeColor(options.catAxisLineColor || catDefaults.lineColor),
-        lineWidth: positiveNumber(options.catAxisLineSize || undefined, "catAxisLineSize", catDefaults.lineWidthPt),
+        lineWidth: pt(positiveNumber(options.catAxisLineSize || undefined, "catAxisLineSize", catDefaults.lineWidthPt)),
         lineStyle: options.catAxisLineStyle ?? catDefaults.lineStyle,
         // PptxGenJS writes `<c:minorTickMark val="none"/>` on a scatter chart's axes, as its major ones.
         minorTickMark: normalizedType === "scatter" || bar3DCategoryTicksUndrawn ? "none" : catMinorTickMark,
         ...(valueAxisCrossing ? { valueAxisCrossing } : {}),
         gridLineColor: normalizeColor(catGridLine?.color ?? PPTX_DEFAULTS.chart.gridLine.color),
-        gridLineWidth: positiveNumber(catGridLine?.size, "catGridLine.size", PPTX_DEFAULTS.chart.gridLine.widthPt),
+        gridLineWidth: pt(positiveNumber(catGridLine?.size, "catGridLine.size", PPTX_DEFAULTS.chart.gridLine.widthPt)),
         gridLineStyle: catGridLine ? (catGridLine.style ?? PPTX_DEFAULTS.chart.gridLine.style) : catDefaults.gridLineStyle,
         gridLineCap: catGridLine?.cap ?? PPTX_DEFAULTS.chart.gridLine.cap,
     };
@@ -1626,22 +1627,22 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
                   reversed: serOrientation === "maxMin",
                   ...(seriesLabelSkip ? { labelSkip: seriesLabelSkip } : {}),
                   gridLineColor: normalizeColor(serGridLine.color ?? PPTX_DEFAULTS.chart.gridLine.color),
-                  gridLineWidth: positiveNumber(serGridLine.size, "serGridLine.size", PPTX_DEFAULTS.chart.gridLine.widthPt),
+                  gridLineWidth: pt(positiveNumber(serGridLine.size, "serGridLine.size", PPTX_DEFAULTS.chart.gridLine.widthPt)),
                   gridLineStyle: serGridLine.style ?? PPTX_DEFAULTS.chart.gridLine.style,
                   gridLineCap: serGridLine.cap ?? PPTX_DEFAULTS.chart.gridLine.cap,
                   // PptxGenJS writes an outside major tick always; it is drawn in the axis line, which serAxisLineShow false
                   // leaves without fill.
-                  ...(profile.drawsBar3DSeriesTicks && (options.serAxisLineShow ?? true) ? { ticks: { color: normalizeColor(options.serAxisLineColor || serDefaults.lineColor), width: serDefaults.lineWidthPt } } : {}),
+                  ...(profile.drawsBar3DSeriesTicks && (options.serAxisLineShow ?? true) ? { ticks: { color: normalizeColor(options.serAxisLineColor || serDefaults.lineColor), width: pt(serDefaults.lineWidthPt) } } : {}),
                   labelColor: normalizeColor(options.serAxisLabelColor || serDefaults.labelColor),
                   labelFontFace: options.serAxisLabelFontFace || PPTX_DEFAULTS.chart.fontFace,
-                  labelFontSize: positiveNumber(options.serAxisLabelFontSize, "serAxisLabelFontSize", serDefaults.labelFontSizePt),
+                  labelFontSize: pt(positiveNumber(options.serAxisLabelFontSize, "serAxisLabelFontSize", serDefaults.labelFontSizePt)),
                   labelBold: options.serAxisLabelFontBold ?? false,
                   labelItalic: options.serAxisLabelFontItalic ?? false,
                   showTitle: options.showSerAxisTitle ?? false,
                   title: options.serAxisTitle || serDefaults.title,
                   titleColor: normalizeColor(options.serAxisTitleColor || serDefaults.titleColor),
                   titleFontFace: options.serAxisTitleFontFace || PPTX_DEFAULTS.chart.fontFace,
-                  titleFontSize: positiveNumber(options.serAxisTitleFontSize, "serAxisTitleFontSize", serDefaults.titleFontSizePt),
+                  titleFontSize: pt(positiveNumber(options.serAxisTitleFontSize, "serAxisTitleFontSize", serDefaults.titleFontSizePt)),
                   ...(options.serAxisTitleRotate !== undefined ? { titleRotate: finiteNumber(options.serAxisTitleRotate, "serAxisTitleRotate", 0) } : {}),
               }
             : undefined;
@@ -1670,10 +1671,10 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
                   // shortcut: the theme's minor font (+mn-lt) is the default theme's; a presentation theme's body face is
                   // not passed to charts yet, pass it when a deck sets one with a data table.
                   fontFace: PPTX_DEFAULTS.theme.bodyFontFace,
-                  fontSize: checkedSize(options.dataTableFontSize || tableDefaults.fontSizePt, "dataTableFontSize", PPTX_DEFAULTS.limits.fontSizePt),
+                  fontSize: pt(checkedSize(options.dataTableFontSize || tableDefaults.fontSizePt, "dataTableFontSize", PPTX_DEFAULTS.limits.fontSizePt)),
                   color: normalizeColor(tableDefaults.color),
                   borderColor: normalizeColor(tableDefaults.borderColor),
-                  borderWidth: tableDefaults.borderWidthPt,
+                  borderWidth: pt(tableDefaults.borderWidthPt),
               }
             : undefined;
     // `<c:overlap val="${stacked ? 100 : barOverlapPct || 0}"/>` on a bar chart; a stack is one bar already.
@@ -1694,7 +1695,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         fill: normalizeFill(plotFill?.color ? plotFill : undefined),
         borderVisible: plotBorder !== undefined,
         borderColor: normalizeColor(plotBorder?.color || PPTX_DEFAULTS.chart.border.color),
-        borderWidth: checkedSize(plotBorder?.pt || PPTX_DEFAULTS.chart.border.widthPt, "plotArea.border.pt", PPTX_DEFAULTS.limits.lineWidthPt),
+        borderWidth: pt(checkedSize(plotBorder?.pt || PPTX_DEFAULTS.chart.border.widthPt, "plotArea.border.pt", PPTX_DEFAULTS.limits.lineWidthPt)),
     };
     // Each value that is not a number in 0..1 is dropped (with PptxGenJS's warning), then `|| default`: a 0 width or
     // height becomes the full frame, as PptxGenJS writes it.
@@ -1732,16 +1733,16 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         // PptxGenJS 4.0.1 reads no chart-level `fontFace` or `fontSize`: every chart text has its own option,
         // `|| 'Arial'` and `|| 12` (the category-axis labels: `catAxisLabelFontSize || 12`).
         fontFace: PPTX_DEFAULTS.chart.fontFace,
-        fontSize: PPTX_DEFAULTS.chart.fontSizePt,
+        fontSize: pt(PPTX_DEFAULTS.chart.fontSizePt),
         titleFontFace: options.titleFontFace ?? PPTX_DEFAULTS.chart.fontFace,
-        titleFontSize: checkedSize(options.titleFontSize ?? PPTX_DEFAULTS.chart.titleFontSizePt, "titleFontSize", PPTX_DEFAULTS.limits.fontSizePt),
+        titleFontSize: pt(checkedSize(options.titleFontSize ?? PPTX_DEFAULTS.chart.titleFontSizePt, "titleFontSize", PPTX_DEFAULTS.limits.fontSizePt)),
         titleBold: options.titleBold ?? false,
         titleColor: normalizeColor(options.titleColor ?? PPTX_DEFAULTS.text.color),
         ...(titlePosition ? { titlePosition } : {}),
         ...(options.titleRotate ? { titleRotate: finiteNumber(options.titleRotate, "titleRotate", 0) } : {}),
         // PptxGenJS never applies fontFace/fontSize to the legend.
         legendFontFace: options.legendFontFace ?? PPTX_DEFAULTS.theme.bodyFontFace,
-        legendFontSize: checkedSize(options.legendFontSize ?? PPTX_DEFAULTS.chart.legendFontSizePt, "legendFontSize", PPTX_DEFAULTS.limits.fontSizePt),
+        legendFontSize: pt(checkedSize(options.legendFontSize ?? PPTX_DEFAULTS.chart.legendFontSizePt, "legendFontSize", PPTX_DEFAULTS.limits.fontSizePt)),
         legendColor: normalizeColor(options.legendColor ?? PPTX_DEFAULTS.text.color),
         // Bar options.
         barDirection,
@@ -1776,7 +1777,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         altText: options.altText ?? "",
         grouping: normalizedGrouping,
         gridLineColor: normalizeColor(PPTX_DEFAULTS.chart.gridLine.color),
-        gridLineWidth: PPTX_DEFAULTS.chart.gridLine.widthPt,
+        gridLineWidth: pt(PPTX_DEFAULTS.chart.gridLine.widthPt),
         axisLineVisible: options.catAxisLineShow ?? PPTX_DEFAULTS.chart.categoryAxisLineVisible,
         // PptxGenJS 4.0.1 writes `<c:majorTickMark val="none"/>` and `<c:minorTickMark val="none"/>` on both scatter
         // axes, whatever catAxisMajorTickMark or valAxisMajorTickMark say.

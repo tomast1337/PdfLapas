@@ -2,19 +2,19 @@ import { describe, expect, test } from "bun:test";
 import type { NormalizedFill } from "../packages/model/src/types";
 import { alignToCSS, valignToCSS } from "../packages/pptxgenjs/src/alignment";
 import { colorToCSS } from "../packages/pptxgenjs/src/color";
-import { inchesToPixels, percentageToPixels, pointsToPixels, px } from "@pdflapas/model";
+import { inchesToPixels, percentageToPixels, pointsToPixels, px, inches, pt } from "@pdflapas/model";
 import { convertToPixels } from "../packages/pptxgenjs/src/units";
 
 describe("measurement conversion", () => {
     test("converts inches and points at 96 DPI", () => {
-        expect(inchesToPixels(1)).toBe(px(96));
-        expect(pointsToPixels(72)).toBe(px(96));
+        expect(inchesToPixels(inches(1))).toBe(px(96));
+        expect(pointsToPixels(pt(72))).toBe(px(96));
     });
 
     test("converts percentage coordinates relative to the slide", () => {
-        expect(percentageToPixels(25, 960)).toBe(px(240));
-        expect(convertToPixels("25%", 960)).toBe(px(240));
-        expect(convertToPixels(2.5, 960)).toBe(px(240));
+        expect(percentageToPixels(25, px(960))).toBe(px(240));
+        expect(convertToPixels("25%", px(960))).toBe(px(240));
+        expect(convertToPixels(2.5, px(960))).toBe(px(240));
     });
 });
 

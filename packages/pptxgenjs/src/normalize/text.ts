@@ -3,7 +3,7 @@ import { type FontBand, type FontMetricsLookup, type FontMetricsResult, PPTX_DEF
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { NormalizedDecorationPiece, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
-import { inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, type Px, px } from "@pdflapas/model";
+import { inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
 import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, runPieces, wordAfter } from "./advanceGrid";
 import { breakAroundHanPunctuation, hangingMarkRuns, hangingSegments, languageHangingMarks } from "./eastAsianLineBreak";
@@ -135,7 +135,7 @@ function kerned(options: PptxGenJS.TextPropsOptions, target: RenderingTarget, fo
 
 /** A run's font size in px, before any superscript or subscript reduction. */
 function runFontSize(options: PptxGenJS.TextPropsOptions): Px {
-    return pointsToPixels(checkedSize(options.fontSize ?? PPTX_DEFAULTS.text.fontSizePt, "fontSize", PPTX_DEFAULTS.limits.fontSizePt));
+    return pointsToPixels(pt(checkedSize(options.fontSize ?? PPTX_DEFAULTS.text.fontSizePt, "fontSize", PPTX_DEFAULTS.limits.fontSizePt)));
 }
 
 /**
@@ -293,7 +293,7 @@ export function normalizeTextRun(
     // which FreeType's 26.6 sizes hold exactly at any whole print zoom: 9.96pt (13.28px) is drawn at 13.28125px.
     const { pointsPerInch } = PPTX_DEFAULTS.units;
     const gridSizePt = glyphSizeGridPerInch === undefined || cursor.atRunSize === true || breaksWithoutSpaces(drawn) ? sizePt : (Math.round((sizePt * glyphSizeGridPerInch) / pointsPerInch) * pointsPerInch) / glyphSizeGridPerInch;
-    const drawnSizePx = px(Math.round(pointsToPixels(gridSizePt) * LAYOUT_UNITS_PER_PX) / LAYOUT_UNITS_PER_PX);
+    const drawnSizePx = px(Math.round(pointsToPixels(pt(gridSizePt)) * LAYOUT_UNITS_PER_PX) / LAYOUT_UNITS_PER_PX);
     const drawnSizePt = gridSizePt === sizePt ? sizePt : pixelsToPoints(drawnSizePx);
     let grid: GridSpacing = { kind: "natural" };
 
@@ -307,7 +307,7 @@ export function normalizeTextRun(
     let spacing: Pick<NormalizedTextRun, "characterSpacing" | "wordCharacterSpacing" | "spaceCharacterSpacing">;
 
     if (grid.kind === "natural") {
-        spacing = { characterSpacing: pointsToPixels(charSpacing) };
+        spacing = { characterSpacing: pointsToPixels(pt(charSpacing)) };
     } else {
         const gridSpacing = grid.spacing;
         const [word, ...others] = gridSpacing.words;
@@ -340,7 +340,7 @@ export function normalizeTextRun(
         ...(italic && syntheticItalicShear !== undefined ? { syntheticItalic: syntheticItalicShear } : {}),
         ...(nonBreakingHyphen && text.includes(NON_BREAKING_HYPHEN) ? { nonBreakingHyphen } : {}),
         highlight: options.highlight ? normalizeColor(options.highlight) : undefined,
-        outline: options.outline ? { color: normalizeColor(options.outline.color), width: pointsToPixels(checkedSize(options.outline.size || PPTX_DEFAULTS.text.outlineSizePt, "outline.size", PPTX_DEFAULTS.limits.lineWidthPt)) } : undefined,
+        outline: options.outline ? { color: normalizeColor(options.outline.color), width: pointsToPixels(pt(checkedSize(options.outline.size || PPTX_DEFAULTS.text.outlineSizePt, "outline.size", PPTX_DEFAULTS.limits.lineWidthPt))) } : undefined,
         glow: options.glow
             ? {
                   visible: true,
@@ -348,7 +348,7 @@ export function normalizeTextRun(
                       color: options.glow.color ?? PPTX_DEFAULTS.text.glowWhenEnabled.color,
                       transparency: (1 - Math.min(1, Math.max(0, options.glow.opacity))) * 100,
                   }),
-                  blur: pointsToPixels(checkedSize(options.glow.size ?? PPTX_DEFAULTS.text.glowWhenEnabled.sizePt, "glow.size", PPTX_DEFAULTS.limits.glowSizePt)),
+                  blur: pointsToPixels(pt(checkedSize(options.glow.size ?? PPTX_DEFAULTS.text.glowWhenEnabled.sizePt, "glow.size", PPTX_DEFAULTS.limits.glowSizePt))),
                   offsetX: px(0),
                   offsetY: px(0),
                   inset: false,
@@ -785,7 +785,7 @@ export function normalizeText(
         const first = inheritedOptions(options, RENDERING_TARGETS[target].lineFeedParagraph === "paragraph" ? group.paragraph : paragraphPieces[0]?.options);
         // PptxGenJS writes lineSpacing as <a:spcPts> (exact points) and else lineSpacingMultiple as <a:spcPct> (of the single
         // line, 1.2x the font size); a 0 writes neither.
-        const spacing: LineSpacing | undefined = first.lineSpacing ? { exact: pointsToPixels(spacingPoints(first.lineSpacing, target)) } : first.lineSpacingMultiple ? { em: PPTX_DEFAULTS.text.singleLineEm * first.lineSpacingMultiple } : undefined;
+        const spacing: LineSpacing | undefined = first.lineSpacing ? { exact: pointsToPixels(pt(spacingPoints(first.lineSpacing, target))) } : first.lineSpacingMultiple ? { em: PPTX_DEFAULTS.text.singleLineEm * first.lineSpacingMultiple } : undefined;
         // An <a:p> PptxGenJS writes without a run holds only its <a:endParaRPr>, and PowerPoint and LibreOffice draw it one
         // line at the size written there, not the size of the empty run it came from: measured against PowerPoint's PDF
         // export of synthetic decks and LibreOffice's, "A\n\nZ" at 12pt in an 8pt text box or table cell puts Z 24pt below
@@ -957,7 +957,7 @@ export function normalizeText(
             // column's over side (its right), which PowerPoint's underline hangs below, on the column's left (#713).
             // shortcut: every column counts all of the paragraph's runs, not only the ones it holds; split it per column
             // when the model gets a line box per line.
-            const sized = runs.length > 0 ? runs : [{ fontFace: markFontFace, fontSize: pointsToPixels(PPTX_DEFAULTS.text.fontSizePt) }];
+            const sized = runs.length > 0 ? runs : [{ fontFace: markFontFace, fontSize: pointsToPixels(pt(PPTX_DEFAULTS.text.fontSizePt)) }];
             const column = (extents: { ascent: number; descent: number }) => {
                 const cells = extents.ascent + extents.descent;
                 const height = spacing === undefined ? cells : "exact" in spacing ? spacing.exact : (cells * spacing.em) / PPTX_DEFAULTS.text.singleLineEm;
@@ -1034,7 +1034,7 @@ export function normalizeText(
                 marker = String.fromCodePoint(parseInt(code, 16));
             }
 
-            bullet = { kind, marker, indent: pointsToPixels(indentPt * (level + 1)), level, start, numberType };
+            bullet = { kind, marker, indent: pointsToPixels(pt(indentPt * (level + 1))), level, start, numberType };
         }
 
         // Where the text ends below its last line's bottom, in px, when this paragraph is the last: 0 except with explicit
@@ -1045,7 +1045,7 @@ export function normalizeText(
         // 12pt (9.72 + 2.28).
         // shortcut: with lines spaced closer than that the end would fall below the line, which was not measured, so it
         // stays at the line's bottom; measure it when a deck needs it.
-        const largestSize = Math.max(0, ...runs.map(run => run.fontSize));
+        const largestSize = px(Math.max(0, ...runs.map(run => run.fontSize)));
         const lineEndOffset = px(!RENDERING_TARGETS[target].fontLineBaseline || !isSpaced(spacing, largestSize, target) ? 0 : Math.min(0, lineBox.baseline + singleLineExtents(runs, fontMetrics).descent - lineBox.height));
         // A paragraph PptxGenJS writes without a run gets no marker in PowerPoint or LibreOffice.
         const runlessGroup = group.pieces.every(piece => piece.noRun);
@@ -1085,10 +1085,10 @@ export function normalizeText(
             ...(align === "justify" && RENDERING_TARGETS[target].justifiesAtSpaces ? { textJustify: "inter-word" as const } : {}),
             rtl: first.rtlMode ?? PPTX_DEFAULTS.text.rtlMode,
             lineBox: group.endsParagraph ? lineBox : feedLineBox,
-            spaceBefore: pointsToPixels(spaceBeforePoints),
-            spaceAfter: pointsToPixels(spacingPoints(first.paraSpaceAfter ?? 0, target)),
+            spaceBefore: pointsToPixels(pt(spaceBeforePoints)),
+            spaceAfter: pointsToPixels(pt(spacingPoints(first.paraSpaceAfter ?? 0, target))),
             tabStops,
-            defaultTabStop: inchesToPixels(PPTX_DEFAULTS.text.defaultTabStopIn),
+            defaultTabStop: inchesToPixels(inches(PPTX_DEFAULTS.text.defaultTabStopIn)),
             ...(bullet && !runlessGroup ? { bullet } : {}),
             // A paragraph without a marL takes its level's from the master's otherStyle (a table cell's from
             // defaultTextStyle, the same values): measured against PowerPoint's PDF export and LibreOffice's of a
@@ -1096,7 +1096,7 @@ export function normalizeText(
             // and 1in at level 2 in both (#531).
             // shortcut: a placeholder's paragraph takes its master bodyStyle's or titleStyle's level instead, which was
             // not measured beyond PowerPoint drawing no bullet there; it keeps no margin until a deck needs it.
-            ...(!writesMargin && level > 0 && writing.placeholderSpaceBeforeRatio === undefined ? { marginLeft: inchesToPixels(PPTX_DEFAULTS.text.levelMarginIn * level) } : {}),
+            ...(!writesMargin && level > 0 && writing.placeholderSpaceBeforeRatio === undefined ? { marginLeft: inchesToPixels(inches(PPTX_DEFAULTS.text.levelMarginIn * level)) } : {}),
             ...firstSpace,
             ...lastSpace,
         });
@@ -1280,7 +1280,7 @@ export function paragraphLineBox(
     // The line box before the baseline grid.
     // shortcut: one line box per paragraph, so a full-size mark sets the height of every line, not only the last; split
     // it per line when the model gets a line box per line.
-    const fontSize = Math.max(...paragraph.runs.map(run => run.fontSize), markFontSize ?? 0) || pointsToPixels(PPTX_DEFAULTS.text.fontSizePt);
+    const fontSize = Math.max(...paragraph.runs.map(run => run.fontSize), markFontSize ?? 0) || pointsToPixels(pt(PPTX_DEFAULTS.text.fontSizePt));
     const { spacing } = paragraph;
     const single = lineBoxOf(fontSize, spacing === undefined ? undefined : "exact" in spacing ? spacing.exact : spacing.em * fontSize);
     const { spacedLineBaseline, fontLineBaseline } = RENDERING_TARGETS[target];
@@ -1428,7 +1428,7 @@ export function floorTextWrapWidth(text: NormalizedTextBox, width: number, targe
     }
 
     const [top, right, bottom, left] = text.margin;
-    const step = pointsToPixels(grid);
+    const step = pointsToPixels(pt(grid));
     const inner = width - left - right;
     // A width on the grid in inches comes back a hair under it in px; it is on the grid.
     const remainder = inner - Math.floor(inner / step + WRAP_GRID_EPSILON) * step;

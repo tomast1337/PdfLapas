@@ -3,7 +3,7 @@ import PptxGenJSRuntime from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
 import type { NormalizedTextBox } from "@pdflapas/model";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
-import { pointsToPixels } from "@pdflapas/model";
+import { pointsToPixels, pt } from "@pdflapas/model";
 
 /** The calls a deck makes, run on PptxGenJS and on PuppeteerGen alike. */
 type Deck = (pres: PptxGenJS | PuppeteerGen) => void;
@@ -77,7 +77,7 @@ function modelParagraphs(deck: Deck): Paragraph[] {
             return [];
         }),
     );
-    const px = pointsToPixels(1);
+    const px = pointsToPixels(pt(1));
 
     return boxes.flatMap(box =>
         box.paragraphs.map(paragraph => ({
@@ -297,6 +297,6 @@ describe("run options shared between boxes take what PptxGenJS 4.0.1 wrote onto 
             return pres.getModel().slides[0]?.objects[0];
         });
 
-        expect(sizes.map(object => (object?.kind === "text" ? object.text.paragraphs[0]?.runs[0]?.fontSize : undefined))).toEqual([pointsToPixels(20), pointsToPixels(8)]);
+        expect(sizes.map(object => (object?.kind === "text" ? object.text.paragraphs[0]?.runs[0]?.fontSize : undefined))).toEqual([pointsToPixels(pt(20)), pointsToPixels(pt(8))]);
     });
 });

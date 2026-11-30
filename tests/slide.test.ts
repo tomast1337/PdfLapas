@@ -3,10 +3,10 @@ import pptxgen from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
 import type { NormalizedSlide, NormalizedSlideObject } from "../packages/model/src/index";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
-import { inchesToPixels, pointsToPixels } from "@pdflapas/model";
+import { inches, inchesToPixels, pointsToPixels, pt } from "@pdflapas/model";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-const pt = pointsToPixels;
+const pointsPx = (points: number) => pointsToPixels(pt(points));
 
 function slideNumberOf(slide: NormalizedSlide | undefined): Extract<NormalizedSlideObject, { kind: "text" }> {
     const object = slide?.objects.at(-1);
@@ -43,9 +43,9 @@ describe("slide.slideNumber", () => {
         expect(number.text.paragraphs.map(p => p.runs.map(r => r.text).join(""))).toEqual(["2"]);
         expect(number.style.geometry).toMatchObject({ x: 96, y: 192, width: (800000 / 914400) * 96, height: (300000 / 914400) * 96 });
         // No font, size or color anywhere: the master's 18pt body text, left and top.
-        expect(number.text).toMatchObject({ verticalAlign: "top", margin: [0.05, 0.1, 0.05, 0.1].map(inchesToPixels) });
+        expect(number.text).toMatchObject({ verticalAlign: "top", margin: [0.05, 0.1, 0.05, 0.1].map(side => inchesToPixels(inches(side))) });
         expect(number.text.paragraphs[0]).toMatchObject({ align: "left" });
-        expect(number.text.paragraphs[0]?.runs[0]).toMatchObject({ fontFace: "Calibri", fontSize: pt(18), color: "#000000", bold: false });
+        expect(number.text.paragraphs[0]?.runs[0]).toMatchObject({ fontFace: "Calibri", fontSize: pointsPx(18), color: "#000000", bold: false });
         expect(pres.getModel().slides[0]?.objects).toEqual([]);
     });
 
@@ -59,15 +59,15 @@ describe("slide.slideNumber", () => {
         sized.slideNumber = { x: 1, y: 1, fontSize: 40 };
         master.slideNumber = { x: 1, y: 1, fontFace: "Arial", fontSize: 20, color: "FF0000", bold: true, valign: "bottom", margin: [1, 2, 3, 4] };
         const [plainNumber, sizedNumber, masterNumber] = pres.getModel().slides.map(slideNumberOf);
-        const inherited = { verticalAlign: "bottom", margin: [pt(1), pt(2), pt(3), pt(4)] };
+        const inherited = { verticalAlign: "bottom", margin: [pointsPx(1), pointsPx(2), pointsPx(3), pointsPx(4)] };
 
         expect(plainNumber?.text).toMatchObject(inherited);
         expect(plainNumber?.text.paragraphs[0]).toMatchObject({ align: "center" });
-        expect(plainNumber?.text.paragraphs[0]?.runs[0]).toMatchObject({ fontFace: "Arial", fontSize: pt(20), color: "#FF0000", bold: false });
+        expect(plainNumber?.text.paragraphs[0]?.runs[0]).toMatchObject({ fontFace: "Arial", fontSize: pointsPx(20), color: "#FF0000", bold: false });
         // A size of its own writes the run size, so the master's no longer applies; color and font still do.
-        expect(sizedNumber?.text.paragraphs[0]?.runs[0]).toMatchObject({ fontFace: "Arial", fontSize: pt(40), color: "#FF0000" });
+        expect(sizedNumber?.text.paragraphs[0]?.runs[0]).toMatchObject({ fontFace: "Arial", fontSize: pointsPx(40), color: "#FF0000" });
         expect(masterNumber?.text).toMatchObject(inherited);
-        expect(masterNumber?.text.paragraphs[0]?.runs[0]).toMatchObject({ bold: true, fontSize: pt(20) });
+        expect(masterNumber?.text.paragraphs[0]?.runs[0]).toMatchObject({ bold: true, fontSize: pointsPx(20) });
     });
 
     test("a font or color without a size gives PptxGenJS's 12pt, and a number margin applies to every side", () => {
@@ -77,9 +77,9 @@ describe("slide.slideNumber", () => {
         slide.slideNumber = { x: 0, y: 0, color: "00FF00", margin: 5, align: "justify" };
         const number = slideNumberOf(pres.getModel().slides[0]);
 
-        expect(number.text.margin).toEqual([pt(5), pt(5), pt(5), pt(5)]);
+        expect(number.text.margin).toEqual([pointsPx(5), pointsPx(5), pointsPx(5), pointsPx(5)]);
         expect(number.text.paragraphs[0]).toMatchObject({ align: "left" });
-        expect(number.text.paragraphs[0]?.runs[0]).toMatchObject({ fontSize: pt(12), color: "#00FF00" });
+        expect(number.text.paragraphs[0]?.runs[0]).toMatchObject({ fontSize: pointsPx(12), color: "#00FF00" });
     });
 });
 

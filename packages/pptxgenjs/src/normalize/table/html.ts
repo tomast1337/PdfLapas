@@ -2,7 +2,7 @@ import type PptxGenJS from "pptxgenjs";
 import type { FourSideMargin } from "#src/defaults";
 import type { PageSize } from "#src/pageLayouts";
 import { HEX_COLOR } from "#src/color";
-import { inchesToPixels, pointsToPixels } from "@pdflapas/model";
+import { inches, inchesToPixels, pointsToPixels, pt } from "@pdflapas/model";
 import { mapSides, slideMarginInches } from "#src/normalize/margin";
 import { checkTableHtmlLimits, type TableHtmlLimits } from "./htmlLimits";
 
@@ -34,11 +34,11 @@ function cssPixels(value: string | null | undefined, relativeTo: number): number
     }
 
     if (source.endsWith("in")) {
-        return inchesToPixels(amount);
+        return inchesToPixels(inches(amount));
     }
 
     if (source.endsWith("pt")) {
-        return pointsToPixels(amount);
+        return pointsToPixels(pt(amount));
     }
 
     return amount;
@@ -122,7 +122,7 @@ export function normalizeHtmlTable(element: HTMLTableElement, options: PptxGenJS
     const slideMargin = slideMarginInches(options.slideMargin);
     const outerWidth = typeof options.w === "number" ? options.w : pageSize.width;
     const usableWidth = outerWidth - slideMargin[1] - slideMargin[3];
-    const tableWidthPx = cssPixels(element.style.width, inchesToPixels(usableWidth)) || inchesToPixels(usableWidth);
+    const tableWidthPx = cssPixels(element.style.width, inchesToPixels(inches(usableWidth))) || inchesToPixels(inches(usableWidth));
     const firstRow = element.querySelector("tr");
     const firstCells = firstRow ? Array.from(firstRow.cells) : [];
     const measured: number[] = [];

@@ -1,7 +1,7 @@
 import type { ComponentRegistry } from "#src/components/registry";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { tableMarginToCSS, textMarginToCSS } from "#src/normalize/margin";
-import { cssPx, type DataUri, HTML_PROFILE_VERSION, inchesToPixels, type NormalizedPresentation, type NormalizedSlide, type NormalizedSlideObject, pointsToPixels } from "@pdflapas/model";
+import { cssPx, type DataUri, HTML_PROFILE_VERSION, inchesToPixels, type NormalizedPresentation, type NormalizedSlide, type NormalizedSlideObject, pointsToPixels, pt } from "@pdflapas/model";
 import { normalizeColor } from "#src/normalize/style";
 import type { PageSize } from "#src/pageLayouts";
 import { renderChart, renderChartExtension } from "./chart";
@@ -231,7 +231,7 @@ body {
     justify-content: flex-start;
     color: var(--slide-text-color, ${normalizeColor(PPTX_DEFAULTS.text.color)});
     font-family: ${PPTX_DEFAULTS.text.fontFace}, Arial, Helvetica, sans-serif;
-    font-size: ${pointsToPixels(PPTX_DEFAULTS.text.fontSizePt)}px;
+    font-size: ${pointsToPixels(pt(PPTX_DEFAULTS.text.fontSizePt))}px;
     padding: ${textMarginToCSS()};
     /* PptxGenJS writes no clip: PowerPoint and LibreOffice draw text past its box, and a shape's outline and
        line heads past the geometry. */
@@ -300,7 +300,7 @@ body {
     width: 100%;
     height: 100%;
     color: ${normalizeColor(PPTX_DEFAULTS.table.color)};
-    font-size: ${pointsToPixels(PPTX_DEFAULTS.table.fontSizePt)}px;
+    font-size: ${pointsToPixels(pt(PPTX_DEFAULTS.table.fontSizePt))}px;
 }
 
 .slide-table td,

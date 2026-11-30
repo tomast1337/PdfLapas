@@ -1,7 +1,7 @@
 import type PptxGenJS from "pptxgenjs";
 import type { NormalizedShape, NormalizedTextBox } from "@pdflapas/model";
 import type { PageSize } from "#src/pageLayouts";
-import { inchesToPixels, px } from "@pdflapas/model";
+import { inches, inchesToPixels, px } from "@pdflapas/model";
 import { innerShadowError } from "#src/normalize/style";
 import { GENERATED_PRESET_NAMES, type GeneratedPresetName, generatedPresetGeometry, isGeneratedPreset, presetTextInsets } from "#src/normalize/generatedPreset";
 import { normalizeHyperlink } from "#src/normalize/link";
@@ -17,7 +17,7 @@ const BASIC_GEOMETRY = {
     rect: () => ({ kind: "rect", radius: px(0) }),
     roundRect: (width, height, options) => {
         // PptxGenJS 4.0.1 writes the `adj` guide only for a truthy rectRadius; 0 keeps the preset's 1/6 corner.
-        const radius = !options.rectRadius ? Math.min(width, height) / 6 : Math.min(Math.min(width, height) / 2, inchesToPixels(Math.max(0, options.rectRadius)));
+        const radius = !options.rectRadius ? Math.min(width, height) / 6 : Math.min(Math.min(width, height) / 2, inchesToPixels(inches(Math.max(0, options.rectRadius))));
 
         return { kind: "rect", radius: px(radius) };
     },
@@ -63,7 +63,7 @@ export function normalizeShape(shapeName: CustomShapeName, options: PptxGenJS.Sh
 
     const drawn = geometry(width, height, options, pageSize);
     // The roundRect corner is the only adjustment PdfLapas reads (rectRadius in inches, as the `adj` PptxGenJS writes).
-    const corner: Record<string, number> = shapeName === "roundRect" && options.rectRadius ? { adj: (inchesToPixels(options.rectRadius) * OOXML_PERCENT) / Math.min(width, height) } : {};
+    const corner: Record<string, number> = shapeName === "roundRect" && options.rectRadius ? { adj: (inchesToPixels(inches(options.rectRadius)) * OOXML_PERCENT) / Math.min(width, height) } : {};
 
     return { name: shapeName, width: px(width), height: px(height), geometry: drawn, textInsets: presetTextInsets(shapeName, width, height, corner), link };
 }

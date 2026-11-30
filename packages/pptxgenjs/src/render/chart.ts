@@ -9,7 +9,7 @@ import { PPTX_DEFAULTS } from "#src/defaults";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { ChartExtensionInput } from "#src/chart/types";
 import type { NormalizedChart, NormalizedChartValueAxis, NormalizedObjectStyle } from "@pdflapas/model";
-import { MAX_ELEMENT_DEPTH, pointsToPixels } from "@pdflapas/model";
+import { MAX_ELEMENT_DEPTH, pointsToPixels, type Pt, pt } from "@pdflapas/model";
 import { renderBar3DSvg } from "./chart3d";
 import { type InlineStyle, styleAttribute } from "./css";
 import { attributeName, descendants, firstElementChild, getAttribute, parseMarkup, SVG_NAMESPACE, serializeOuter, setAttribute } from "./fragment";
@@ -63,7 +63,7 @@ const TITLE_PADDING = 5;
 /** ECharts' default radar.radius ("50%"), the share of half the frame's shorter side the radar's circle takes. */
 const RADAR_RADIUS_RATIO = 0.5;
 
-function tickOption(mark: NormalizedChart["valueAxes"][number]["majorTickMark"], color: string, width: number) {
+function tickOption(mark: NormalizedChart["valueAxes"][number]["majorTickMark"], color: string, width: Pt) {
     return {
         show: mark !== "none",
         inside: mark === "inside",
@@ -359,7 +359,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
     const plotBand = PPTX_DEFAULTS.chart.plotBand;
     const pieLayout = PPTX_DEFAULTS.chart.pieLayout;
     const legendPx = pointsToPixels(chart.legendFontSize);
-    const legendBand = legendPx * plotBand.legendBandEm + pointsToPixels(plotBand.legendBandPt);
+    const legendBand = legendPx * plotBand.legendBandEm + pointsToPixels(pt(plotBand.legendBandPt));
     const legendRowInset = (legendPx * (plotBand.legendBandEm - 1)) / 2;
     // A turned title (titleRotate) takes its turned box's height, as LibreOffice 26.2 lowers the plot under it.
     const titleTurn = ((chart.titleRotate ?? 0) * Math.PI) / 180;
@@ -367,7 +367,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
     const titleTextWidth = chart.showTitle && chart.titleRotate ? format.getTextRect(chart.title, `${titleTextPx}px ${chart.titleFontFace}`).width : 0;
     const titleTurnedWidth = Math.abs(Math.cos(titleTurn)) * titleTextWidth + Math.abs(Math.sin(titleTurn)) * titleTextPx;
     const titleTurnedHeight = chart.titleRotate ? Math.abs(Math.sin(titleTurn)) * titleTextWidth + Math.abs(Math.cos(titleTurn)) * titleTextPx : titleTextPx;
-    const titleBand = chart.showTitle ? gap + titleTurnedHeight - titleTextPx + titleTextPx * pieLayout.titleBandEm + pointsToPixels(plotBand.titleBandPt) : 0;
+    const titleBand = chart.showTitle ? gap + titleTurnedHeight - titleTextPx + titleTextPx * pieLayout.titleBandEm + pointsToPixels(pt(plotBand.titleBandPt)) : 0;
     // A vertical legend's entries come every pitch: ECharts puts them a text line and itemGap apart, and centers
     // the first half a text line below the legend's top (padding 0).
     const verticalLegendLayout = PPTX_DEFAULTS.chart.verticalLegend;
@@ -378,13 +378,13 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
 
     switch (chart.legendPosition) {
         case "b":
-            legendPlacement = { left: "center", bottom: pointsToPixels(plotBand.legendBottomPt) + legendRowInset, orient: "horizontal", padding: 0 };
+            legendPlacement = { left: "center", bottom: pointsToPixels(pt(plotBand.legendBottomPt)) + legendRowInset, orient: "horizontal", padding: 0 };
             break;
         case "l":
             legendPlacement = { left: 0, top: "middle", orient: "vertical", itemGap: legendItemGap };
             break;
         case "t":
-            legendPlacement = { left: "center", top: titleBand + pointsToPixels(plotBand.legendBandPt) + legendRowInset, orient: "horizontal", padding: 0 };
+            legendPlacement = { left: "center", top: titleBand + pointsToPixels(pt(plotBand.legendBandPt)) + legendRowInset, orient: "horizontal", padding: 0 };
             break;
         case "tr":
             // A band above the plot area (below a title's), at the chart's right edge; or the chart's top corner, beside it.
@@ -550,9 +550,9 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
     const bottomTickMark = horizontal ? chart.valueAxes[0]?.majorTickMark : chart.categoryMajorTickMark;
     // The bottom axis's labels sit below its outside ticks and the label spacing, centered in a line of labelLineEm
     // label font sizes; ECharts measures axisLabel.margin from the axis line to the label's font box.
-    const bottomLabelMargin = (bottomTickMark === "outside" || bottomTickMark === "cross" ? pointsToPixels(plotBand.tickLengthPt) : 0) + pointsToPixels(plotBand.labelSpacingPt) + (bottomLabelPx * (plotBand.labelLineEm - 1)) / 2;
+    const bottomLabelMargin = (bottomTickMark === "outside" || bottomTickMark === "cross" ? pointsToPixels(pt(plotBand.tickLengthPt)) : 0) + pointsToPixels(pt(plotBand.labelSpacingPt)) + (bottomLabelPx * (plotBand.labelLineEm - 1)) / 2;
     const lineEm = PPTX_DEFAULTS.text.singleLineEm;
-    const inset = pointsToPixels(pieLayout.insetPt);
+    const inset = pointsToPixels(pt(pieLayout.insetPt));
     // A left or right legend's band beside the plot area, as LibreOffice reserves it on every chart type (#468, #517):
     // its widest entry (key, gap and text) and an inset on each side.
     // shortcut: zrender measures the entries with its Arial-like width table, so a narrower legend face (LibreOffice
@@ -712,7 +712,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
     const stepRoomIncrements = (
         room: NonNullable<NonNullable<NormalizedChartValueAxis["automaticScale"]>["stepRoom"]>,
         length: number,
-        axis: { minimum: number; maximum: number; labelFontSize: number; labelFontFace: string; labelFormatCode: string; divisor: number },
+        axis: { minimum: number; maximum: number; labelFontSize: Pt; labelFontFace: string; labelFormatCode: string; divisor: number },
     ) => {
         const labelPx = pointsToPixels(axis.labelFontSize);
         let labelSize = 0;
@@ -1085,7 +1085,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         };
 
         // The ring's box: the plot area the title and legend leave, less the inset (PPTX_DEFAULTS.chart.pieLayout).
-        let top: number = chart.showTitle ? gap + pointsToPixels(chart.titleFontSize) * pieLayout.titleBandEm + pointsToPixels(pieLayout.titleBandPt) : inset;
+        let top: number = chart.showTitle ? gap + pointsToPixels(chart.titleFontSize) * pieLayout.titleBandEm + pointsToPixels(pt(pieLayout.titleBandPt)) : inset;
         let bottom: number = inset;
         let left: number = inset;
         let right: number = inset;
@@ -1126,7 +1126,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
             const pieLabel = PPTX_DEFAULTS.chart.pieLabel;
             // A bestFit label that does not fit in its slice goes outside it, as an outEnd one.
             const outside = labels.position !== "inEnd";
-            const offset = pointsToPixels(pieLabel.offsetPt) * (outside ? 1 : -1);
+            const offset = pointsToPixels(pt(pieLabel.offsetPt)) * (outside ? 1 : -1);
             const labelPx = pointsToPixels(labels.fontSize);
             const lineHeight = labelPx * pieLabel.lineEm;
             const font = `${labels.italic ? "italic " : ""}${labels.bold ? "bold " : ""}${labelPx}px ${labels.fontFace}`;

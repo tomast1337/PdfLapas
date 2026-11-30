@@ -1,6 +1,6 @@
 import type PptxGenJS from "pptxgenjs";
 import type { CssColor, NormalizedChartSeries, NormalizedImage, NormalizedSlide, NormalizedSlideObject } from "@pdflapas/model";
-import { px } from "@pdflapas/model";
+import { pt, px } from "@pdflapas/model";
 import { cssColorParts } from "./color";
 import type { ChartExtensionInput, ChartExtensionOptions } from "./chart/types";
 import { normalizeComponent } from "./components/normalize";
@@ -321,7 +321,7 @@ export class PuppeteerSlide implements PptxSlide {
         // A point whose <c:dPt> has no fill keeps its series fill where the target draws it so (chartPointKeepsSeriesFill);
         // a combo chart type's own marker outline goes where the chart's does (drawsChartMarkerOutline).
         for (const { automaticPointFill, ...entry } of normalized.series) {
-            const item = entry.style && !target.drawsChartMarkerOutline ? { ...entry, style: { ...entry.style, lineSymbolLineSize: 0 } } : entry;
+            const item = entry.style && !target.drawsChartMarkerOutline ? { ...entry, style: { ...entry.style, lineSymbolLineSize: pt(0) } } : entry;
 
             series.push(target.chartPointKeepsSeriesFill || !automaticPointFill ? item : { ...item, automaticPointFill });
         }
@@ -332,7 +332,7 @@ export class PuppeteerSlide implements PptxSlide {
             ...normalized,
             series,
             topRightLegend: target.topRightLegend,
-            ...(target.drawsChartMarkerOutline ? {} : { lineSymbolLineSize: 0 }),
+            ...(target.drawsChartMarkerOutline ? {} : { lineSymbolLineSize: pt(0) }),
             // A combo chart's unstacked area group overlaps the same way (#538).
             ...(target.firstAreaSeriesInFront && ((normalized.type === "area" && normalized.grouping === "standard") || (normalized.type === "mixed" && normalized.series.some(item => item.type === "area" && !item.stack)))
                 ? { firstSeriesInFront: true }

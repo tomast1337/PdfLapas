@@ -5,6 +5,7 @@ import {
     type HtmlPresentationDocument,
     type ImagePixelLimits,
     imagePixelLimits,
+    inches,
     inchesToPixels,
     MAX_TEXT_FIT_STEPS,
     type MissingFont,
@@ -72,8 +73,8 @@ export class PuppeteerPdfRenderer implements PresentationRenderer {
                 const { html, pageSize } = document;
 
                 await page.setViewport({
-                    width: Math.round(inchesToPixels(pageSize.width)),
-                    height: Math.round(inchesToPixels(pageSize.height)),
+                    width: Math.round(inchesToPixels(inches(pageSize.width))),
+                    height: Math.round(inchesToPixels(inches(pageSize.height))),
                 });
                 // Images are inlined by resolveDocumentImages; prepareForPrint waits for fonts and decoding.
                 // The print workarounds are in the document before anything measures it: its text shrinking scales them.

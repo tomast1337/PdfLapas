@@ -5,7 +5,7 @@ import { automaticAxisInterval, type AxisScale, bar3DAxisScale, paddedAxisScale 
 import { pointLabelText, showsPointLabel } from "#src/chart/dataLabel";
 import { formatChartNumber } from "#src/chart/format";
 import type { NormalizedChart } from "@pdflapas/model";
-import { pointsToPixels } from "@pdflapas/model";
+import { pointsToPixels, pt } from "@pdflapas/model";
 import { LEGEND_TEXT_GAP, TICK_LENGTH } from "./chart";
 import { type Attribute, element, escapeText, type Html } from "./markup";
 
@@ -654,7 +654,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         // A point's own outline (its `<c:dPt>` `<a:ln>`, no width), or the series' dataBorder.
         const pointOutline = series?.pointLineColors?.[bar.category];
         const outline = pointOutline ?? chart.dataBorder?.color;
-        const outlineWidth = pointOutline || !chart.dataBorder ? PPTX_DEFAULTS.chart.pointLineWidthPt : chart.dataBorder.width;
+        const outlineWidth = pointOutline || !chart.dataBorder ? pt(PPTX_DEFAULTS.chart.pointLineWidthPt) : chart.dataBorder.width;
         const topColor = shade(color, PPTX_DEFAULTS.chart.bar3DLighting.topLighten);
         const sideColor = shade(color, -PPTX_DEFAULTS.chart.bar3DLighting.sideDarken);
         const opacity = n(chart.colorOpacity);
@@ -940,7 +940,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
                     ["height", n(keySize)],
                     ["fill", fill],
                     ["stroke", stroke],
-                    ["stroke-width", stroke ? n(pointsToPixels(PPTX_DEFAULTS.chart.pointLineWidthPt)) : undefined],
+                    ["stroke-width", stroke ? n(pointsToPixels(pt(PPTX_DEFAULTS.chart.pointLineWidthPt))) : undefined],
                 ]),
                 element("text", [["class", "bar3d-legend"], ["x", n(x - 17)], ["y", n(y)], ...legendFont], escapeText(name)),
             );

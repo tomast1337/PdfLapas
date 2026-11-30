@@ -4,7 +4,7 @@ import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget } fro
 import type { NormalizedTable, NormalizedTableBorder, NormalizedTableRow } from "@pdflapas/model";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { PageSize } from "#src/pageLayouts";
-import { type Px, inchesToPixels, millimetersToPixels, pointsToPixels, px } from "@pdflapas/model";
+import { type Px, inches, inchesToPixels, millimetersToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
 import { convertToPixels, emuToPixels, inch2EmuToPixels, smartParseEmu } from "#src/units";
 import { tableMarginPixels } from "#src/normalize/margin";
 import { TRANSPARENT } from "#src/color";
@@ -37,7 +37,7 @@ export function columnCount(rows: PptxGenJS.TableRow[]): number {
  */
 function addTableSize(value: PptxGenJS.Coord, pageInches: number): { emu: number; pixels: number } {
     const emu = smartParseEmu(value, pageInches * PPTX_DEFAULTS.units.emuPerInch);
-    const pixels = emu && emu < PPTX_DEFAULTS.table.emuReadAsInchesBelow ? inchesToPixels(emu) : convertToPixels(value, inchesToPixels(pageInches));
+    const pixels = emu && emu < PPTX_DEFAULTS.table.emuReadAsInchesBelow ? inchesToPixels(inches(emu)) : convertToPixels(value, inchesToPixels(inches(pageInches)));
 
     return { emu, pixels };
 }
@@ -52,7 +52,7 @@ function widthBesideColW(w: PptxGenJS.Coord | undefined): number {
         return emuToPixels(1);
     }
 
-    return w < PPTX_DEFAULTS.table.emuReadAsInchesBelow ? inchesToPixels(w) : emuToPixels(w);
+    return w < PPTX_DEFAULTS.table.emuReadAsInchesBelow ? inchesToPixels(inches(w)) : emuToPixels(w);
 }
 
 /** Scalar `colW`, or a single-item one over several columns: PptxGenJS 4.0.1 gives every column that width. */
@@ -210,7 +210,7 @@ export function normalizeTable(
 
     // The table width and its column widths.
     if (addTableLeavesNoWidth(count, options)) {
-        sized = evenly(inchesToPixels(count));
+        sized = evenly(inchesToPixels(inches(count)));
     } else {
         // PptxGenJS 4.0.1 sets `w` to the floored total for scalar/single-item colW, which addTableDefinition (step 4) reads
         // as inches below 20 and as EMU from 20 on: colW 7 over 3 columns is a 21 EMU table, colW 914400 an inch a column.
@@ -219,7 +219,7 @@ export function normalizeTable(
         if (repeated.kind === "repeated") {
             const total = Math.floor(repeated.width * count);
 
-            sized = evenly(total < PPTX_DEFAULTS.table.emuReadAsInchesBelow ? inchesToPixels(total) : emuToPixels(total));
+            sized = evenly(total < PPTX_DEFAULTS.table.emuReadAsInchesBelow ? inchesToPixels(inches(total)) : emuToPixels(total));
         } else if (Array.isArray(options.colW) && options.colW.length === count) {
             // genXmlTable (step 2) writes each width through inch2Emu (100 is inches, 914400 EMU) and shares `w` for one
             // that is not a number.
@@ -240,7 +240,7 @@ export function normalizeTable(
             sized = evenly(widthBesideColW(options.w));
         } else {
             // Without `colW`, a falsy `w` (unset or 0) is the slide width less the default margins, floored to the inch.
-            sized = evenly(options.w ? addTableSize(options.w, pageSize.width).pixels : inchesToPixels(Math.floor(pageSize.width - PPTX_DEFAULTS.slide.marginIn * 2)));
+            sized = evenly(options.w ? addTableSize(options.w, pageSize.width).pixels : inchesToPixels(inches(Math.floor(pageSize.width - PPTX_DEFAULTS.slide.marginIn * 2))));
         }
     }
 
@@ -256,7 +256,7 @@ export function normalizeTable(
         // The height genXmlTable (step 4 A) shares among the rows: `h` as addTableDefinition leaves it, through inch2Emu,
         // which reads 100 EMU or less as inches. So `h: 100` is a 100 EMU frame but 100 inches of rows.
         const { emu, pixels } = addTableSize(h, pageSize.height);
-        const rowsHeight = emu >= PPTX_DEFAULTS.table.emuReadAsInchesBelow && emu <= PPTX_DEFAULTS.units.inchesBelow ? inchesToPixels(emu) : pixels;
+        const rowsHeight = emu >= PPTX_DEFAULTS.table.emuReadAsInchesBelow && emu <= PPTX_DEFAULTS.units.inchesBelow ? inchesToPixels(inches(emu)) : pixels;
 
         heightFromTable = px(rowsHeight / Math.max(1, tableRows.length));
     }
@@ -315,7 +315,7 @@ export function normalizeTable(
             // DEF_CELL_BORDER with `||`: `{ color, pt }` is a solid line.
             const borders = sides.map((side): NormalizedTableBorder => {
                 const type = side ? side.type || PPTX_DEFAULTS.border.whenProvidedType : PPTX_DEFAULTS.table.border.type;
-                const width = type === "none" ? px(0) : pointsToPixels(checkedSize(side?.pt ?? PPTX_DEFAULTS.table.border.widthPt, "border.pt", PPTX_DEFAULTS.limits.lineWidthPt));
+                const width = type === "none" ? px(0) : pointsToPixels(pt(checkedSize(side?.pt ?? PPTX_DEFAULTS.table.border.widthPt, "border.pt", PPTX_DEFAULTS.limits.lineWidthPt)));
 
                 return {
                     visible: type !== "none",

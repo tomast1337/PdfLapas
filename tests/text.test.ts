@@ -10,7 +10,7 @@ import { normalizeText, paragraphLineBox } from "../packages/pptxgenjs/src/norma
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { presentationCSS } from "../packages/pptxgenjs/src/render/slide";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
-import { pointsToPixels, px } from "@pdflapas/model";
+import { pointsToPixels, px, pt } from "@pdflapas/model";
 import type { FontMetricsLookup } from "../packages/pptxgenjs/src/defaults";
 
 describe("text normalization", () => {
@@ -75,7 +75,7 @@ describe("text normalization", () => {
             for (const target of ["libreoffice", "powerpoint"] as const) {
                 const lineBox = normalizeText("Text", { fontSize: 18, ...options }, target).paragraphs[0]?.lineBox;
 
-                expect({ options, target, height: lineBox?.height }).toEqual({ options, target, height: expect.closeTo(pointsToPixels(heights[target]), 9) });
+                expect({ options, target, height: lineBox?.height }).toEqual({ options, target, height: expect.closeTo(pointsToPixels(pt(heights[target])), 9) });
                 // Explicit spacing puts the baseline 0.2em above the line bottom (or the target's spacedLineBaseline).
                 expect(lineBox?.markBaseline).toBeUndefined();
             }
@@ -172,7 +172,7 @@ describe("text normalization", () => {
                 for (const target of ["libreoffice", "powerpoint"] as const) {
                     const run = normalizeText([{ text: "HH", options: { baseline } }], { fontSize }, target).paragraphs[0]!.runs[0]!;
 
-                    expect({ baseline, fontSize, target, offset: run.baselineOffset }).toEqual({ baseline, fontSize, target, offset: expect.closeTo(fraction * pointsToPixels(fontSize), 9) });
+                    expect({ baseline, fontSize, target, offset: run.baselineOffset }).toEqual({ baseline, fontSize, target, offset: expect.closeTo(fraction * pointsToPixels(pt(fontSize)), 9) });
                     // The same size a superscript has on the target.
                     expect(run.fontSize).toBe(normalizeText([{ text: "HH", options: { superscript: true } }], { fontSize }, target).paragraphs[0]!.runs[0]!.fontSize);
                 }
@@ -183,7 +183,7 @@ describe("text normalization", () => {
         expect((await slideXml(0.004)).match(written)?.[1]).toBe("0");
         const zero = normalizeText([{ text: "HH", options: { baseline: 0.004 } }], { fontSize: 20 }).paragraphs[0]!.runs[0]!;
 
-        expect([zero.baselineOffset, zero.fontSize]).toEqual([px(0), pointsToPixels(20)]);
+        expect([zero.baselineOffset, zero.fontSize]).toEqual([px(0), pointsToPixels(pt(20))]);
     });
 
     // PptxGenJS writes <a:tab pos="inch2Emu(position || 1)" algn="alignment || l"/>; its master sets defTabSz 1in.
@@ -313,7 +313,7 @@ describe("text normalization", () => {
         expect(bullet({ type: "number", startAt: 0 })).toMatchObject({ marker: "1.", start: 1 });
         expect(bullet({ type: "number", style: "" })).toMatchObject({ marker: "1.", numberType: "arabicPeriod" });
         expect(bullet({ characterCode: "", code: "25BA" })).toMatchObject({ marker: "►" });
-        expect(bullet({ indent: 0 })?.indent).toBe(pointsToPixels(PPTX_DEFAULTS.bullet.indentPt));
+        expect(bullet({ indent: 0 })?.indent).toBe(pointsToPixels(pt(PPTX_DEFAULTS.bullet.indentPt)));
     });
 
     // PptxGenJS 4.0.1 writes `<a:buAutoNum>` when `bullet.type.toString().toLowerCase() === 'number'` (#501) and never
@@ -336,7 +336,7 @@ describe("text normalization", () => {
             const bullet = normalizeText("item", { bullet: config as PptxGenJS.TextPropsOptions["bullet"] }).paragraphs[0]?.bullet;
 
             expect(xml).toContain(`<a:pPr marL="342900" indent="-342900"><a:buSzPct val="100000"/>${ooxml}`);
-            expect(bullet).toMatchObject({ kind, indent: pointsToPixels(PPTX_DEFAULTS.bullet.indentPt) });
+            expect(bullet).toMatchObject({ kind, indent: pointsToPixels(pt(PPTX_DEFAULTS.bullet.indentPt)) });
         }
     });
 
@@ -1468,7 +1468,7 @@ describe("options PptxGenJS 4.0.1 has written once", () => {
         expect(normalizeText("Text", { fontSize: 12, ...unset }).paragraphs[0]).toEqual(single!);
         expect(normalizeText([{ text: "Text", options: unset }], { fontSize: 12 }).paragraphs[0]).toEqual(single!);
         // A null run value inherits the box's, as PptxGenJS's `run.lineSpacing || box.lineSpacing` does.
-        expect(normalizeText([{ text: "Text", options: unset }], { fontSize: 12, lineSpacing: 20 }).paragraphs[0]?.lineBox.height).toBeCloseTo(pointsToPixels(20));
+        expect(normalizeText([{ text: "Text", options: unset }], { fontSize: 12, lineSpacing: 20 }).paragraphs[0]?.lineBox.height).toBeCloseTo(pointsToPixels(pt(20)));
         for (const target of ["libreoffice", "powerpoint"] as const) {
             expect(normalizeText("Text", { fontSize: 12, ...unset }, target).paragraphs[0]?.lineBox).toEqual(normalizeText("Text", { fontSize: 12 }, target).paragraphs[0]!.lineBox);
         }
@@ -1508,9 +1508,9 @@ describe("paragraphs without a run", () => {
             for (const target of ["libreoffice", "powerpoint"] as const) {
                 const empty = normalizeText(structuredClone(runs), options, target).paragraphs.find(paragraph => paragraph.runs.every(run => !run.text));
 
-                expect({ name, target, size: empty?.runs[0]?.fontSize }).toEqual({ name, target, size: pointsToPixels(size) });
+                expect({ name, target, size: empty?.runs[0]?.fontSize }).toEqual({ name, target, size: pointsToPixels(pt(size)) });
                 // One single line of that size: 1.2x, the line box the HTML writes as line-height.
-                expect(empty?.lineBox.height).toBeCloseTo(pointsToPixels(1.2 * size), 9);
+                expect(empty?.lineBox.height).toBeCloseTo(pointsToPixels(pt(1.2 * size)), 9);
             }
         }
     });
@@ -1521,7 +1521,7 @@ describe("paragraphs without a run", () => {
 
             return text?.paragraphs.map(paragraph => paragraph.lineBox.height);
         };
-        const lines = (...points: number[]) => points.map(size => expect.closeTo(pointsToPixels(1.2 * size), 9));
+        const lines = (...points: number[]) => points.map(size => expect.closeTo(pointsToPixels(pt(1.2 * size)), 9));
 
         // A table fontSize reaches the cell's <a:endParaRPr>; autoPage rebuilds the runs and keeps it.
         expect(cell([{ text: "Heading\n\nBody", options: { fontSize: 12 } }], { fontSize: 8 })).toEqual(lines(12, 8, 12));

@@ -7,7 +7,7 @@ import { normalizeHtmlTable } from "../packages/pptxgenjs/src/normalize/table/ht
 import { createNodeDocument, PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
-import { type NormalizedTextRun, pointsToPixels } from "@pdflapas/model";
+import { type NormalizedTextRun, pointsToPixels, pt } from "@pdflapas/model";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 
@@ -250,5 +250,5 @@ test("tableToSlides draws a jsdom cell without a font size at the deck's default
         }
     }
 
-    expect(sizes).toEqual([pointsToPixels(PPTX_DEFAULTS.table.unsizedRunFontSizePt), pointsToPixels(10)]);
+    expect(sizes).toEqual([pointsToPixels(pt(PPTX_DEFAULTS.table.unsizedRunFontSizePt)), pointsToPixels(pt(10))]);
 });

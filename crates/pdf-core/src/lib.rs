@@ -1340,6 +1340,28 @@ mod tests {
     }
 
     #[test]
+    fn a_paragraphs_last_stacked_column_is_as_wide_as_its_mark_says() {
+        // "ab cd" in two columns of 36px, the last 40px wide (data-mark-line-height), then "e" in its own paragraph.
+        let mut text = text_box(&[(&["ab cd"], 36.0, 18.0), (&["e"], 36.0, 18.0)]);
+        text.paragraphs[0].line_box.mark_height = 40.0;
+        text.direction = TextDirection::StackedColumns;
+        let Some(probe) = laid_out(&text) else {
+            return eprintln!("Liberation Sans not installed: stacked columns not checked");
+        };
+        let pitch = probe.baselines[1] - probe.baselines[0];
+        let mut r = Renderer::new();
+        r.add_font(liberation_sans().expect("installed"));
+        let mut layout = BoxLayout::default();
+        r.fit_text(&text, 800.0, 3.5 * pitch, &mut layout);
+        // The last column's characters centred in its 40px: 2px further across; the next paragraph after its 76px.
+        assert_eq!(layout.line_x, [0.0, 0.0, 0.0, 38.0, 38.0, 76.0]);
+        assert_eq!(layout.height, 112.0);
+        text.direction = TextDirection::StackedColumnsRightToLeft;
+        r.fit_text(&text, 800.0, 3.5 * pitch, &mut layout);
+        assert_eq!(layout.line_x, [76.0, 76.0, 76.0, 38.0, 38.0, 0.0]);
+    }
+
+    #[test]
     fn stacked_columns_cut_a_word_longer_than_a_column_and_align_along_it() {
         let mut text = text_box(&[(&["abcde"], 36.0, 18.0)]);
         text.direction = TextDirection::StackedColumns;

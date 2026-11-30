@@ -87,7 +87,8 @@ root=$PWD
 # +596 B: PowerPoint's stacked text in columns (#654: text::layout::Columns and the column offsets in draw_layout), 1,073,378 -> 1,073,974 B measured; budget = that size.
 # +366 B: eaVert and mongolianVert text drawn vertically, its East Asian characters reported (#654: TextDirection::EastAsianVertical and MongolianVertical), 1,073,974 -> 1,074,340 B measured; budget = that size.
 # +248 B: eaVert and mongolianVert East Asian glyphs drawn upright, their em box centred on the line, as PowerPoint draws them (#714: RunPaint::upright_east_asian and the turned glyph transform in draw_glyphs), 1,074,340 -> 1,074,588 B measured; budget = that size.
-GZIP_BUDGET=1074588
+# +1,207 B: stacked columns sized, widened for the paragraph mark and decorated as PowerPoint draws them (#712, #713: data-mark-line-height and data-cell-room, Columns::place's last column and ColumnCell, draw_column_underlines), 1,074,588 -> 1,075,795 B measured; budget = that size.
+GZIP_BUDGET=1075795
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

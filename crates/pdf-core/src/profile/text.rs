@@ -34,6 +34,8 @@ const PARAGRAPH_ATTRS: &[&str] = &[
     "data-line-baseline",
     "data-mark-baseline",
     "data-break-baseline",
+    "data-mark-line-height",
+    "data-cell-room",
     "data-tab-stops",
     "data-bullet-level",
     "data-bullet-type",
@@ -250,6 +252,7 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
         one_of("CSS property 'text-justify'", justify, &["inter-word"])?;
     }
     let baseline = number_attr(element, "data-line-baseline")?;
+    let height = style.require_px("line-height")?;
     let line_baseline = |name: &str| match element.attr(name)? {
         Some(value) => number(&value).map_err(|e| format!("attribute '{name}': {e}")),
         None => Ok(baseline),
@@ -268,10 +271,20 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
         )?,
         rtl: one_of("CSS property 'direction'", style.require("direction")?, &["ltr", "rtl"])? == "rtl",
         line_box: LineBox {
-            height: style.require_px("line-height")?,
+            height,
             baseline,
             mark_baseline: line_baseline("data-mark-baseline")?,
             break_baseline: line_baseline("data-break-baseline")?,
+            mark_height: match element.attr("data-mark-line-height")? {
+                Some(value) => number(&value)
+                    .and_then(|v| if v >= 0.0 { Ok(v) } else { Err(format!("'{value}' is negative")) })
+                    .map_err(|e| format!("attribute 'data-mark-line-height': {e}"))?,
+                None => height,
+            },
+            cell_room: match element.attr("data-cell-room")? {
+                Some(value) => number(&value).map_err(|e| format!("attribute 'data-cell-room': {e}"))?,
+                None => 0.0,
+            },
         },
         space_before: style.require_px("margin-top")?,
         space_after: style.require_px("margin-bottom")?,

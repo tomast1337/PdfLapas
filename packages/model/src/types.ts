@@ -257,9 +257,12 @@ export type NormalizedTextParagraph = {
     /**
      * Each line's height and its baseline's distance below the line top, in px (a font-independent line box, as the
      * target draws it). `markBaseline` replaces `baseline` on the paragraph's last line and `breakBaseline` on a line
-     * that ends in a soft break (`softBreakBefore` on the next run); absent, those lines use `baseline` too.
+     * that ends in a soft break (`softBreakBefore` on the next run); absent, those lines use `baseline` too. In stacked
+     * columns `height` is a column's width and `markHeight` the paragraph's last column's, which also holds the paragraph
+     * mark; absent, it is `height` too. `baseline` is then the underline baseline from a column's right side, and
+     * `cellRoom` how far each character's cell starts above its glyph's advance (the box's top padding holds it).
      */
-    lineBox: { height: number; baseline: number; markBaseline?: number; breakBaseline?: number };
+    lineBox: { height: number; baseline: number; markBaseline?: number; breakBaseline?: number; markHeight?: number; cellRoom?: number };
     /** Adjacent spaces collapse to the larger (CSS margins); a producer that wants them added moves the space after here. */
     spaceBefore: number;
     /** 0 on a text box's last paragraph: PowerPoint and LibreOffice leave its space after out of the text height. */

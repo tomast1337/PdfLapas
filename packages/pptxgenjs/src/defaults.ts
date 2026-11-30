@@ -618,6 +618,14 @@ export type FontWinMetrics = {
      * Omitted: the `post` band. `readFontWinMetrics` never sets it.
      */
     readonly underline?: FontBand;
+    /**
+     * The face's line ascent and descent in font units, both not negative: hhea ascender and minus descender, or OS/2
+     * sTypoAscender and minus sTypoDescender when its fsSelection sets USE_TYPO_METRICS. A browser and pdf-core advance an
+     * upright glyph of a face without vertical metrics by their sum, and put its baseline `ascent` below the advance's
+     * start, which stacked text in columns is placed over (RenderingTargetProfile.stackedText). Omitted: winAscent and
+     * winDescent, which `readFontWinMetrics` leaves it for.
+     */
+    readonly line?: { readonly ascent: number; readonly descent: number };
 };
 /** Font metrics keyed by lower-case face name. */
 export type FontMetricsTable = Readonly<Record<string, FontWinMetrics>>;
@@ -674,6 +682,6 @@ export const FONT_WIN_METRICS: FontMetricsTable = Object.freeze({
     arial: Object.freeze({ unitsPerEm: 2048, winAscent: 1854, winDescent: 434, pairKerning: true }),
     "times new roman": Object.freeze({ unitsPerEm: 2048, winAscent: 1825, winDescent: 443, pairKerning: true }),
     "courier new": Object.freeze({ unitsPerEm: 2048, winAscent: 1705, winDescent: 615, pairKerning: false }),
-    calibri: Object.freeze({ unitsPerEm: 2048, winAscent: 1950, winDescent: 550, pairKerning: true }),
+    calibri: Object.freeze({ unitsPerEm: 2048, winAscent: 1950, winDescent: 550, pairKerning: true, line: Object.freeze({ ascent: 1536, descent: 512 }) }),
     cambria: Object.freeze({ unitsPerEm: 2048, winAscent: 1946, winDescent: 455, pairKerning: true }),
 });

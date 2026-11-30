@@ -414,14 +414,25 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * in its PDF export of synthetic 1.4 x 4.6in boxes (16pt Arial) without `margin`, the lines start 7.5pt from the left
  * and right sides (0.1in) and 3.5pt below the top (0.05in), and vertical table cells anchor as these boxes do.
  * It stacks `wordArtVert` text in columns left to right (`stackedText`, #654), each upright character in a cell
- * 1.305em tall, its glyph at the cell's foot, and each column 1.305em wide times the line spacing; words wrap to the
- * next column, `align` places a column along the box and `valign` the columns across it (`wordArtVertRtl`: right to
- * left). In its PDF export of synthetic boxes (Arial, 4.6in tall, default insets), characters step 15.64pt down a
- * column at 12pt, 23.50pt at 18pt and 36.40pt at 27.96pt (1.303 to 1.306em), and 27.50pt at 18pt with
- * `charSpacing: 4`; the first baseline sits 1.09em below the top inset (19.7pt at 18pt), columns step 23.5pt at 18pt
- * (35.28pt with `lineSpacingMultiple: 1.5`, 30pt with `lineSpacing: 30`), so 13 characters fill a 4.5in column.
- * shortcut: a paragraph's last column and the one after it step about 0.06em further (24.5pt at 18pt), which is not
- * modelled; measured on Arial only, other faces and East Asian characters (21pt steps at 18pt) wait for a deck.
+ * 1.166 times its face's winAscent + winDescent at its size, its baseline winDescent above the cell's foot, and each
+ * column 1.166 times its runs' largest winAscent and largest winDescent parts wide, times the line spacing; words wrap to
+ * the next column, `align` places a column along the box and `valign` the columns across it (`wordArtVertRtl`: right to
+ * left). In its PDF export of synthetic boxes (4.6in tall, default insets) characters step 1.303 to 1.306em in Arial
+ * (15.64pt at 12pt, 23.50pt at 18pt, 36.40pt at 27.96pt), 1.418 to 1.424em in Calibri and 1.287 to 1.292em in Times New
+ * Roman, 1.168, 1.164 and 1.165 times their win heights (1.117, 1.221, 1.107em), and East Asian characters drawn in a
+ * 1em-tall fallback face step 1.164 to 1.167em; 27.50pt at 18pt Arial with `charSpacing: 4`. The first baseline sits the
+ * cell less winDescent below the top inset (19.70pt at 18pt Arial against 19.65 modelled, 20.78 against 20.80 in
+ * Calibri, 19.34 against 19.36 in Times New Roman). Columns step 23.5pt at 18pt Arial (35.28pt with
+ * `lineSpacingMultiple: 1.5`, 30pt with `lineSpacing: 30`), and a paragraph's last column is as wide as its runs and its
+ * mark (the theme face, Calibri, at the last run's size) reach, so the step into and out of it is half the two widths
+ * (24.59, 24.47 and 24.62pt at 18pt Arial against 24.55 modelled, 24.35 to 24.50 in Times New Roman against 24.45);
+ * glyphs stay centred across it. A character's underline runs down its column from the cell top of its run's first
+ * character there to the cell foot of its last that is not a space, on the column's left, its band the face's below a
+ * baseline 1.166 times the largest winDescent part from the column's left side (bands 1.08 to 2.40pt from the left at
+ * 18pt Arial against 1.22 to 2.54 modelled, 3.84 to 5.64pt at 28pt Calibri, 1.2 to 1.8pt at 12pt Times New Roman, both
+ * directions); its strike goes across each character's horizontal advance at the character's baseline, spaces too.
+ * shortcut: the cell of an East Asian character is the run's face's, not the fallback face's PowerPoint draws it in
+ * (#721); a column counts all of its paragraph's runs, not only the ones it holds.
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,
@@ -429,7 +440,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     addsParagraphSpacing: true,
     spacesFirstParagraph: false,
     turnsDefaultInsets: false,
-    stackedText: { kind: "columns" as const, cellEm: 1.305 },
+    stackedText: { kind: "columns" as const, fontHeightScale: 1.166 },
     spacedLineBaseline: 0.75,
     fontLineBaseline: true,
     emptyNumberedParagraph: "skipped",

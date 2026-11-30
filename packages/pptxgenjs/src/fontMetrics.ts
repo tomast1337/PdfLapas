@@ -22,6 +22,15 @@ const FONT_WIN_METRICS_SCHEMA = z
         winDescent: integer(0, "a non-negative integer (OS/2 usWinDescent)"),
         pairKerning: z.boolean({ error: "must be a boolean (whether PowerPoint pair-kerns the font)" }).optional(),
         underline: FONT_BAND_SCHEMA.optional(),
+        line: z
+            .strictObject(
+                {
+                    ascent: integer(0, "a non-negative integer (hhea ascender, or OS/2 sTypoAscender with USE_TYPO_METRICS)"),
+                    descent: integer(0, "a non-negative integer (minus hhea descender, or minus OS/2 sTypoDescender with USE_TYPO_METRICS)"),
+                },
+                { error: "must be { ascent, descent } in font units" },
+            )
+            .optional(),
     })
     .refine(metrics => metrics.winAscent + metrics.winDescent > 0, { error: "winAscent + winDescent must be greater than 0" });
 
@@ -219,6 +228,13 @@ const UNICODE_CODE_POINTS = 0x110000;
 const UNICODE_CMAPS: readonly number[] = [(3 << 16) | 10, (0 << 16) | 6, (0 << 16) | 4, (3 << 16) | 1, (0 << 16) | 3, (0 << 16) | 2, (0 << 16) | 1, (0 << 16) | 0];
 const OS2_WIN_ASCENT = 74;
 const OS2_WIN_DESCENT = 76;
+// OS/2 uint16 fsSelection (bit 7 USE_TYPO_METRICS), int16 sTypoAscender and sTypoDescender; hhea int16 ascender and descender.
+const OS2_FS_SELECTION = 62;
+const USE_TYPO_METRICS = 1 << 7;
+const OS2_TYPO_ASCENDER = 68;
+const OS2_TYPO_DESCENDER = 70;
+const HHEA_ASCENDER = 4;
+const HHEA_DESCENDER = 6;
 // OS/2 int16 yStrikeoutSize and yStrikeoutPosition; post int16 underlinePosition and underlineThickness (FWORDs).
 const OS2_STRIKEOUT_SIZE = 26;
 const OS2_STRIKEOUT_POSITION = 28;
@@ -280,7 +296,13 @@ export function readFontWinMetrics(bytes: Uint8Array, faceIndex = 0): FontWinMet
         }
     }
 
-    const metrics = { unitsPerEm, winAscent, winDescent, pairKerning };
+    // The line ascent and descent a browser lays an upright glyph out with (FontWinMetrics.line), kept where they differ
+    // from the win ones.
+    const typo = tables.has("OS/2") && (field("OS/2", OS2_FS_SELECTION, "fsSelection") & USE_TYPO_METRICS) !== 0;
+    const lineAscent = typo ? int16(field("OS/2", OS2_TYPO_ASCENDER, "sTypoAscender")) : tables.has("hhea") ? int16(field("hhea", HHEA_ASCENDER, "ascender")) : winAscent;
+    const lineDescent = -(typo ? int16(field("OS/2", OS2_TYPO_DESCENDER, "sTypoDescender")) : tables.has("hhea") ? int16(field("hhea", HHEA_DESCENDER, "descender")) : -winDescent);
+    const line = lineAscent >= 0 && lineDescent >= 0 && (lineAscent !== winAscent || lineDescent !== winDescent) ? { line: Object.freeze({ ascent: lineAscent, descent: lineDescent }) } : {};
+    const metrics = { unitsPerEm, winAscent, winDescent, pairKerning, ...line };
 
     if (metrics.unitsPerEm === 0) {
         throw new FontFileError("head.unitsPerEm is 0");

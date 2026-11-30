@@ -364,13 +364,18 @@ pub(crate) enum TabAlign {
 
 /// `NormalizedTextParagraph.lineBox`: every line is `height` px tall with its baseline `baseline` px below its top,
 /// except the last line, whose baseline is `mark_baseline`, and a line ending in a soft break, `break_baseline`
-/// (`baseline` when the HTML gives none).
+/// (`baseline` when the HTML gives none). In stacked columns `height` is a column's width and `mark_height` the
+/// paragraph's last column's (`data-mark-line-height`, `height` when the HTML gives none).
 #[derive(Clone, Copy)]
 pub(crate) struct LineBox {
     pub(crate) height: f32,
     pub(crate) baseline: f32,
     pub(crate) mark_baseline: f32,
     pub(crate) break_baseline: f32,
+    pub(crate) mark_height: f32,
+    /// Stacked in columns: how far each character's cell starts above its glyph's advance (`data-cell-room`, 0 when
+    /// the HTML gives none).
+    pub(crate) cell_room: f32,
 }
 
 pub(crate) struct Bullet {
@@ -682,6 +687,8 @@ pub(crate) mod build {
                 baseline,
                 mark_baseline: baseline,
                 break_baseline: baseline,
+                mark_height: height,
+                cell_room: 0.0,
             },
             space_before: 0.0,
             space_after: 0.0,

@@ -189,6 +189,25 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
         image.style.transform = `scale(${targetWidth / image.naturalWidth}, ${targetHeight / image.naturalHeight})`;
     }
 
+    // A paragraph whose last line holds the mark at another height (data-mark-line-height, stacked columns): an empty span
+    // of that line height at its end, which grows the last column about its central baseline, as PowerPoint widens it.
+    // shortcut: the span keeps its line height when a shrink box scales the paragraph's; PowerPoint does not shrink
+    // stacked text (#715), so only hand-written HTML combines them.
+    for (const paragraph of Array.from(document.querySelectorAll<HTMLElement>(".text-paragraph[data-mark-line-height]"))) {
+        const height = parseFloat(paragraph.dataset.markLineHeight ?? "");
+
+        if (!(height >= 0)) {
+            const name = paragraph.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed text box";
+
+            throw new Error(`Cannot print '${name}': data-mark-line-height must be a non-negative number (px), got ${JSON.stringify(paragraph.dataset.markLineHeight)} (PdfLapas HTML profile)`);
+        }
+
+        const strut = document.createElement("span");
+
+        strut.style.lineHeight = `${height}px`;
+        paragraph.append(strut);
+    }
+
     // The horizontal paragraphs whose last line (data-mark-baseline) or lines ending in a soft break
     // (data-break-baseline) sit higher in their line box than data-line-baseline, where the print step put every line,
     // with those raises as fractions of the line height: read before the text shrinking below scales the line height.
@@ -758,15 +777,20 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
     // with the box. Read after the text has settled: shrinking, raises and justification move it. In a `vertical` box
     // the glyphs lie turned a quarter clockwise, so a segment runs down its text's rects and its band lies left of the
     // baseline, where the glyphs' under side is; in a `vertical270` box they lie turned a quarter counter-clockwise, so
-    // a segment runs up and its band lies right of the baseline, as pdf-core draws both in its turned frame.
-    // shortcut: stacked text (upright glyphs, every `stacked*` direction) keeps Chromium's decorations at the same em
-    // bands: a line down each column, where PowerPoint strikes each character across and LibreOffice and pdf-core draw
-    // one character per line (#654).
+    // a segment runs up and its band lies right of the baseline, as pdf-core draws both in its turned frame. Stacked in
+    // columns (#713), a run's underline runs down each column from its first character to its last that is not a space
+    // (its spaces too when the next run goes on in the column),
+    // its band left of the column's baseline (data-line-baseline from the column's right side; the paragraph's last
+    // column's: data-mark-line-height and data-mark-baseline), and its strike goes across each character's horizontal
+    // advance at the character's own baseline, as PowerPoint draws them.
+    // A character's cell starts data-cell-room above its advance, the room the top padding holds above the first glyph.
+    // shortcut: `stacked` text (one character per line) keeps Chromium's decorations at the same em bands, a line down
+    // the column, where LibreOffice and pdf-core decorate each character (#654).
     {
         const drawn: HTMLElement[] = [];
 
         for (const run of Array.from(document.querySelectorAll<HTMLElement>(".text-run[data-print-decoration]"))) {
-            if (!run.closest<HTMLElement>("[data-text-direction]")?.dataset.textDirection?.startsWith("stacked")) {
+            if (run.closest<HTMLElement>("[data-text-direction]")?.dataset.textDirection !== "stacked") {
                 drawn.push(run);
             } else {
                 run.style.textDecorationLine = run.dataset.printDecoration ?? "";
@@ -798,7 +822,9 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
             // over it. Along the line from start to end, across it from top, the glyphs' over side, down height. A
             // clockwise line's across axis points left, so its top is minus the rects' right edge, and its along axis points
             // down; a counter-clockwise one's across axis points right and its along axis up.
-            type Segment = { start: number; end: number; top: number; height: number; band: Band; joined: boolean };
+            // `across`, in a stacked column: the band's baseline from the segment's middle across, in CSS px, in place of the
+            // run's probe baseline.
+            type Segment = { start: number; end: number; top: number; height: number; band: Band; joined: boolean; across?: number };
             type Decoration = { pieces: Piece[]; color: string; segments: Segment[] };
             // How a run's glyphs lie: upright, or turned a quarter clockwise (`vertical`) or counter-clockwise (`vertical270`).
             type Turn = "none" | "clockwise" | "counterclockwise";
@@ -946,6 +972,110 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                 return found;
             };
 
+            // Stacked in columns: a character's horizontal advance in its run's font, CSS px.
+            const measure = document.createElement("canvas").getContext("2d");
+            /** A stacked run's underline segments: its words' rects merged per column, each with its column's baseline. */
+            const columnSegments = (run: HTMLElement, band: Band): Segment[] => {
+                const found: Segment[] = [];
+                const paragraph = run.closest<HTMLElement>(".text-paragraph");
+
+                if (!paragraph) {
+                    return found;
+                }
+
+                const height = parseFloat(paragraph.style.lineHeight);
+                const baseline = parseFloat(paragraph.dataset.lineBaseline ?? "");
+                const markHeight = parseFloat(paragraph.dataset.markLineHeight ?? paragraph.style.lineHeight);
+                const markBaseline = parseFloat(paragraph.dataset.markBaseline ?? paragraph.dataset.lineBaseline ?? "");
+                // The cells start this far above the advances, client px.
+                const room = parseFloat(paragraph.dataset.cellRoom ?? "0") * zoom;
+
+                if (!(height > 0) || !Number.isFinite(baseline) || !(markHeight > 0) || !Number.isFinite(markBaseline) || !Number.isFinite(room)) {
+                    fail(run, "a stacked .text-paragraph without a px line-height and numeric data-line-baseline, data-mark-line-height, data-mark-baseline and data-cell-room");
+                }
+
+                // The paragraph's last column: where its last rect lies across.
+                range.selectNodeContents(paragraph);
+                const lastRect = Array.from(range.getClientRects()).at(-1);
+                const lastMiddle = lastRect ? (lastRect.left + lastRect.right) / 2 : NaN;
+
+                // The run's last rect and the next run's first: trailing spaces count when that run goes on in the column.
+                range.selectNodeContents(run);
+                const runEnd = Array.from(range.getClientRects()).at(-1);
+                const runs = Array.from(paragraph.querySelectorAll<HTMLElement>(".text-run"));
+                const next = runs[runs.indexOf(run) + 1];
+
+                if (next) {
+                    range.selectNodeContents(next);
+                }
+
+                const nextStart = next ? range.getClientRects()[0] : undefined;
+                const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                    for (const word of (node.textContent ?? "").matchAll(/\S+/g)) {
+                        range.setStart(node, word.index);
+                        range.setEnd(node, word.index + word[0].length);
+
+                        for (const rect of Array.from(range.getClientRects())) {
+                            const middle = (rect.left + rect.right) / 2;
+                            const last = found.at(-1);
+
+                            if (!(rect.bottom > rect.top)) {
+                                continue;
+                            }
+
+                            if (last && Math.abs(-(last.top + last.height / 2) - middle) < rect.width / 2) {
+                                last.start = Math.min(last.start, rect.top - room);
+                                last.end = Math.max(last.end, rect.bottom - room);
+                            } else {
+                                const final = Math.abs(middle - lastMiddle) < (height * zoom) / 2;
+
+                                found.push({ start: rect.top - room, end: rect.bottom - room, top: -rect.right, height: rect.width, band, joined: false, across: final ? markBaseline - markHeight / 2 : baseline - height / 2 });
+                            }
+                        }
+                    }
+                }
+
+                const last = found.at(-1);
+
+                if (last && runEnd && nextStart && Math.abs((runEnd.left + runEnd.right) / 2 - (nextStart.left + nextStart.right) / 2) < nextStart.width / 2 && Math.abs(-(last.top + last.height / 2) - (runEnd.left + runEnd.right) / 2) < runEnd.width / 2) {
+                    last.end = Math.max(last.end, runEnd.bottom - room);
+                }
+
+                return found;
+            };
+            /** A stacked run's strike segments: one per character, across its horizontal advance about its middle. */
+            const characterSegments = (run: HTMLElement, band: Band): Segment[] => {
+                const found: Segment[] = [];
+                const style = getComputedStyle(run);
+                const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+
+                if (measure) {
+                    measure.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                }
+
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                    let offset = 0;
+
+                    for (const character of node.textContent ?? "") {
+                        range.setStart(node, offset);
+                        range.setEnd(node, offset + character.length);
+                        offset += character.length;
+                        const rect = range.getClientRects()[0];
+                        const advance = (measure?.measureText(character).width ?? 0) * zoom;
+
+                        if (rect && advance > 0) {
+                            const middle = (rect.left + rect.right) / 2;
+
+                            found.push({ start: middle - advance / 2, end: middle + advance / 2, top: rect.top, height: rect.width, band, joined: false });
+                        }
+                    }
+                }
+
+                return found;
+            };
+
             const placed: Placed[] = [];
             // The underline segments of data-underline-line-band runs, per paragraph, each with its baseline in client px
             // and its shape and colour.
@@ -959,6 +1089,7 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                 const size = parseFloat(run.style.fontSize);
                 const lines = run.dataset.printDecoration ?? "";
                 const direction = run.closest<HTMLElement>("[data-text-direction]")?.dataset.textDirection;
+                const columns = direction === "stackedColumns" || direction === "stackedColumnsRightToLeft";
                 // shortcut: an upright East Asian run in an `eastAsianVertical` or `mongolianVertical` box takes the turned band too,
                 // until a deck decorates one.
                 const turn: Turn = direction === "vertical270" ? "counterclockwise" : direction === "vertical" || direction === "eastAsianVertical" || direction === "mongolianVertical" ? "clockwise" : "none";
@@ -974,10 +1105,11 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                 if (lines.includes("underline")) {
                     const offset = em(run, run.style.textUnderlineOffset, "text-underline-offset");
                     const thickness = em(run, run.style.textDecorationThickness, "text-decoration-thickness");
-                    const found = segments(run, band(offset, thickness), turn);
+                    const found = columns ? columnSegments(run, band(offset, thickness)) : segments(run, band(offset, thickness), turn);
                     const paragraph = run.closest(".text-paragraph");
 
-                    if (paragraph && run.hasAttribute("data-underline-line-band")) {
+                    // shortcut: stacked columns draw each run's own band; share a column's when a deck shows one.
+                    if (paragraph && run.hasAttribute("data-underline-line-band") && !columns) {
                         const look = `${run.getAttribute("data-underline") ?? ""}|${style.textDecorationColor}`;
                         const entries = lineBands.get(paragraph) ?? [];
 
@@ -995,10 +1127,19 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                     const written = run.dataset.strikeBand ?? "";
                     const [, offset = "", thickness = ""] = written.match(STRIKE_BAND) ?? fail(run, `data-strike-band="${written}", which is not '<offset>em <thickness>em'`);
 
-                    decorations.push({ pieces: pieces(run, "data-strike"), color: style.color, segments: segments(run, band(Number(offset), Number(thickness)), turn) });
+                    const strikeBand = band(Number(offset), Number(thickness));
+                    const strike = { pieces: pieces(run, "data-strike"), color: style.color, segments: columns ? characterSegments(run, strikeBand) : segments(run, strikeBand, turn) };
+
+                    // Across each upright character, unturned.
+                    if (columns) {
+                        placed.push({ run, svg, origin: svg.getBoundingClientRect(), turn: "none", baseline: probe.baseline, decorations: [strike] });
+                    } else {
+                        decorations.push(strike);
+                    }
                 }
 
-                placed.push({ run, svg, origin: svg.getBoundingClientRect(), turn, baseline: probe.baseline, decorations });
+                // A stacked run's underline runs down its columns: turned a quarter clockwise, as a `vertical` run's.
+                placed.push({ run, svg, origin: svg.getBoundingClientRect(), turn: columns ? "clockwise" : turn, baseline: probe.baseline, decorations });
             }
 
             flat.remove();
@@ -1078,7 +1219,7 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                         // The segment in the SVG's CSS px, P its band's top and t its thickness.
                         const start = (segment.start - originStart) / zoom;
                         const end = (segment.end - originStart) / zoom;
-                        const p = (segment.top + segment.height * baseline - originTop) / zoom + segment.band.offset;
+                        const p = (segment.across === undefined ? (segment.top + segment.height * baseline - originTop) / zoom : (segment.top + segment.height / 2 - originTop) / zoom + segment.across) + segment.band.offset;
                         const t = segment.band.thickness;
 
                         for (const piece of drawnPieces) {

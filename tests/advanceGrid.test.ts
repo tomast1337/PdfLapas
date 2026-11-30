@@ -11,7 +11,7 @@ import { floorTextWrapWidth, normalizeText } from "../packages/pptxgenjs/src/nor
 import { installedAdvances } from "./installedFonts";
 import { pdfContentStreams } from "./pdfContentStreams";
 import { PRINT_ZOOM, printHtml } from "../packages/puppeteer/src/printWorkarounds";
-import { inchesToPixels, LAYOUT_UNITS_PER_PX, type NormalizedTextBox, type NormalizedWordPiece, pixelsToPoints, pointsToPixels, type Px, px, inches, pt } from "@pdflapas/model";
+import { inchesToPixels, LAYOUT_UNITS_PER_PX, type NormalizedTextBox, type NormalizedWordPiece, pixelsToPoints, POINTS_PER_INCH, pointsToPixels, type Px, px, inches, pt } from "@pdflapas/model";
 import { type BoxFloorCase, boxFloorCases, boxFloorDeck, contextFloorCases } from "./boxFloorCases";
 import { kernWrapCases, kernWrapDeck } from "./kernWrapCases";
 import { wrapLimitCases, wrapLimitDeck } from "./wrapLimitCases";
@@ -24,7 +24,7 @@ afterAll(closeBrowser);
 const GRID = RENDERING_TARGETS.powerpoint.advanceGridPt;
 /** The size the PowerPoint target draws `sizePt`'s glyphs at: the nearest 0.12pt, on whole LayoutUnits off it (normalizeTextRun). */
 const drawnAt = (sizePt: number) => {
-    const gridPt = Math.round((sizePt * 600) / 72) * (72 / 600);
+    const gridPt = Math.round((sizePt * 600) / POINTS_PER_INCH) * (POINTS_PER_INCH / 600);
 
     return gridPt === sizePt ? sizePt : pixelsToPoints(px(Math.round(pointsToPixels(pt(gridPt)) * LAYOUT_UNITS_PER_PX) / LAYOUT_UNITS_PER_PX));
 };

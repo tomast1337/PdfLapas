@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { inches, px } from "@pdflapas/model";
 import type { NormalizedSlideObject } from "@pdflapas/model";
 import pptxgen from "pptxgenjs";
+import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { PAGE_SIZES, pageSize } from "../packages/pptxgenjs/src/pageLayouts";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 
@@ -52,8 +53,8 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
         pres.layout = layout;
         expect(pres.layout).toBe(layout);
         expect(pres.presLayout).toEqual(reference.presLayout);
-        expect(pres.getModel().pageSize.width * 914400).toBeCloseTo(reference.presLayout.width, -1);
-        expect(pres.getModel().pageSize.height * 914400).toBeCloseTo(reference.presLayout.height, -1);
+        expect(pres.getModel().pageSize.width * PPTX_DEFAULTS.units.emuPerInch).toBeCloseTo(reference.presLayout.width, -1);
+        expect(pres.getModel().pageSize.height * PPTX_DEFAULTS.units.emuPerInch).toBeCloseTo(reference.presLayout.height, -1);
     });
 
     test("LAYOUT_16x9 is the default page, so assigning it leaves the HTML unchanged", async () => {

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import type PptxGenJS from "pptxgenjs";
-import { px } from "@pdflapas/model";
+import { inches, inchesToPixels, pixelsToPoints, pointsToPixels, pt as points, px } from "@pdflapas/model";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
@@ -218,7 +218,7 @@ describe("rendering targets", () => {
         const box = (options: Parameters<typeof normalizeText>[1], target?: Parameters<typeof normalizeText>[2]) => {
             const { height, baseline } = normalizeText("Line", options, target).paragraphs[0]!.lineBox;
 
-            return [height, baseline].map(px => Math.round(px * 0.75 * 1000) / 1000);
+            return [height, baseline].map(value => Math.round(pixelsToPoints(px(value)) * 1000) / 1000);
         };
         const cases: [Parameters<typeof normalizeText>[1], number, number, number][] = [
             // options, H (pt), PowerPoint baseline (0.75 H on the grid), LibreOffice baseline (H - 0.2em)
@@ -269,7 +269,7 @@ describe("rendering targets", () => {
             [2.6, 3],
             [5.5, 6],
         ];
-        const pt = (px: number | undefined) => (px === undefined ? undefined : Math.round(px * 0.75 * 1000) / 1000);
+        const pt = (value: number | undefined) => (value === undefined ? undefined : Math.round(pixelsToPoints(px(value)) * 1000) / 1000);
         const gap = (options: PptxGenJS.TextPropsOptions, target: "libreoffice" | "powerpoint") => pt(normalizeText("One\nTwo", { fontSize: 12, ...options }, target).paragraphs[1]?.spaceBefore);
 
         for (const [points, powerPoint] of measured) {
@@ -323,7 +323,7 @@ describe("rendering targets", () => {
         const end = (options: Parameters<typeof normalizeText>[1], target: "powerpoint" | "libreoffice") => {
             const { lineBox, spaceAfter } = normalizeText("Line", { fontFace: "Arial", ...options }, target).paragraphs[0]!;
 
-            return [lineBox.baseline, lineBox.height + spaceAfter].map(px => Math.round(px * 0.75 * 100) / 100);
+            return [lineBox.baseline, lineBox.height + spaceAfter].map(value => Math.round(pixelsToPoints(px(value)) * 100) / 100);
         };
         const cases: [Parameters<typeof normalizeText>[1], number[], number[]][] = [
             // options, PowerPoint [baseline, end] (pt), LibreOffice [baseline, end]
@@ -347,7 +347,7 @@ describe("rendering targets", () => {
         const box = (input: Input, options: Options, target: "libreoffice" | "powerpoint") => {
             const { height, baseline } = normalizeText(input, options, target).paragraphs[0]!.lineBox;
 
-            return [height, baseline].map(px => Math.round(px * 0.75 * 1000) / 1000);
+            return [height, baseline].map(value => Math.round(pixelsToPoints(px(value)) * 1000) / 1000);
         };
         const cases: [Input, Options, number, number][] = [
             // input, options, H (pt), PowerPoint baseline (pt)
@@ -408,7 +408,7 @@ describe("rendering targets", () => {
     test("the PowerPoint target counts the paragraph mark on the last line and a soft break on its line, in the theme font at the run's size", () => {
         type Input = Parameters<typeof normalizeText>[0];
         type Options = Parameters<typeof normalizeText>[1];
-        const pt = (px: number | undefined) => (px === undefined ? undefined : Math.round(px * 0.75 * 1000) / 1000);
+        const pt = (value: number | undefined) => (value === undefined ? undefined : Math.round(pixelsToPoints(px(value)) * 1000) / 1000);
         const boxes = (input: Input, options: Options, target: "libreoffice" | "powerpoint" = "powerpoint", themeFontFace?: string) =>
             normalizeText(input, options, target, undefined, themeFontFace).paragraphs.map(({ lineBox }) => [pt(lineBox.baseline), pt(lineBox.markBaseline), pt(lineBox.breakBaseline)]);
 
@@ -476,7 +476,7 @@ describe("rendering targets", () => {
     // 30.36pt below "Label two" (14.4 + 1 + 14.4 + 1, the empty paragraph after the line feed a full 12pt line).
     test("the PowerPoint target draws super- and subscripts at 2/3 of their size, counted so in the line, and keeps the paragraph mark at full size", async () => {
         type Input = Parameters<typeof normalizeText>[0];
-        const pt = (px: number) => Math.round(px * 0.75 * 1000) / 1000;
+        const pt = (value: number) => Math.round(pixelsToPoints(px(value)) * 1000) / 1000;
         /** The baseline of each paragraph's last line below the text top, in pt. */
         const baselines = (input: Input, target: "libreoffice" | "powerpoint") => {
             let top = 0;
@@ -496,7 +496,7 @@ describe("rendering targets", () => {
             [12, 8],
         ] as const) {
             expect(pt(escaped("powerpoint", fontSize, { superscript: true }).fontSize)).toBe(powerPoint);
-            expect(pt(escaped("libreoffice", fontSize, { superscript: true }).fontSize)).toBe(pt(fontSize * 0.58 * (4 / 3)));
+            expect(pt(escaped("libreoffice", fontSize, { superscript: true }).fontSize)).toBe(pt(pointsToPixels(points(fontSize * 0.58))));
         }
 
         // The offset is of the full size on both targets: 0.3 x 24pt up, 0.4 x 24pt down (PptxGenJS's baseline="-40000").
@@ -539,7 +539,7 @@ describe("rendering targets", () => {
         const tail = normalizeText(labels, { fontFace: "Arial", fontSize: 12 }, "powerpoint").paragraphs[2]!;
 
         expect([pt(tail.lineBox.height), pt(tail.runs[0]!.fontSize)]).toEqual([14.4, 8]);
-        expect(pt(normalizeText(labels, { fontFace: "Arial", fontSize: 12 }, "libreoffice").paragraphs[2]!.lineBox.height)).toBe(pt(12 * 0.58 * 1.2 * (4 / 3)));
+        expect(pt(normalizeText(labels, { fontFace: "Arial", fontSize: 12 }, "libreoffice").paragraphs[2]!.lineBox.height)).toBe(pt(pointsToPixels(points(12 * 0.58 * 1.2))));
 
         const html = async (presentation: PuppeteerGen) => {
             presentation.addSlide().addText(alone, { x: 1, y: 1, w: 3, h: 2, fontFace: "Arial", fontSize: 12, margin: 0, valign: "top" });
@@ -559,7 +559,7 @@ describe("rendering targets", () => {
     // PDF export (Arial 20 and 40pt, middle-anchored) keeps the line for every one of them.
     test("LibreOffice grows a line where a raised or lowered run sticks out of it, PowerPoint does not", async () => {
         type Input = Parameters<typeof normalizeText>[0];
-        const pt = (px: number) => px * 0.75;
+        const pt = (value: number): number => pixelsToPoints(px(value));
         const lineBox = (x: PptxGenJS.TextPropsOptions, target: "libreoffice" | "powerpoint", options: PptxGenJS.TextPropsOptions = {}) => {
             const input: Input = [{ text: "H" }, { text: "x", options: x }, { text: "H" }];
 
@@ -652,7 +652,7 @@ describe("rendering targets", () => {
         const lastLine = (fontSize: number, target: "libreoffice" | "powerpoint", markFontFace?: string) => {
             const { baseline, markBaseline = baseline } = normalizeText("Hxg", { fontFace: "Arial", fontSize }, target, undefined, undefined, markFontFace).paragraphs[0]!.lineBox;
 
-            return Math.round(markBaseline * 0.75 * 1000) / 1000;
+            return Math.round(pixelsToPoints(px(markBaseline)) * 1000) / 1000;
         };
 
         for (const [size, box, cell] of measured) {
@@ -1049,7 +1049,7 @@ describe("rendering targets in Chromium", () => {
         for (const [index, { fontSize, w }] of KERNING_CASES.map(({ options }) => options).entries()) {
             const kerned = unwrapped[index]!;
             // shortcut: the box widths are tuned for Liberation Sans (Arial's metric twin); with another fallback, skip the wrap check.
-            const tuned = kerned.width < w * 96 && kerned.advances > w * 96;
+            const tuned = kerned.width < inchesToPixels(inches(w)) && kerned.advances > inchesToPixels(inches(w));
 
             if (!tuned) {
                 continue;

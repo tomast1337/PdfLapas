@@ -3,6 +3,7 @@ import pptxgen from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
 import type { NormalizedSlide, NormalizedSlideObject } from "../packages/model/src/index";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { emuToPixels } from "../packages/pptxgenjs/src/units";
 import { inches, inchesToPixels, pointsToPixels, pt } from "@pdflapas/model";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -41,7 +42,7 @@ describe("slide.slideNumber", () => {
         const number = slideNumberOf(pres.getModel().slides[1]);
 
         expect(number.text.paragraphs.map(p => p.runs.map(r => r.text).join(""))).toEqual(["2"]);
-        expect(number.style.geometry).toMatchObject({ x: 96, y: 192, width: (800000 / 914400) * 96, height: (300000 / 914400) * 96 });
+        expect(number.style.geometry).toMatchObject({ x: 96, y: 192, width: emuToPixels(800000), height: emuToPixels(300000) });
         // No font, size or color anywhere: the master's 18pt body text, left and top.
         expect(number.text).toMatchObject({ verticalAlign: "top", margin: [0.05, 0.1, 0.05, 0.1].map(side => inchesToPixels(inches(side))) });
         expect(number.text.paragraphs[0]).toMatchObject({ align: "left" });

@@ -1,6 +1,7 @@
 import { access, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { CSS_PX_PER_INCH } from "@pdflapas/model";
 
 const PACKAGES = ["model", "puppeteer", "pptxgenjs", "wasm", "pdfkit", "react", "native"];
 
@@ -281,7 +282,7 @@ try {
 const powerPoint = new PuppeteerGenPowerPoint();
 powerPoint.addSlide().addText("Installed font", { x: 1, y: 1, w: 3, h: 1, fontFace: "Liberation Sans", fontSize: 18 });
 const baseline = Number((await powerPoint.toHtml()).html.match(/data-line-baseline="([^"]*)"/)?.[1]);
-const grid = 96 / 600; // CSS px per inch over PowerPoint baseline grid steps per inch
+const grid = ${CSS_PX_PER_INCH} / 600; // CSS px per inch over PowerPoint baseline grid steps per inch
 const onGrid = (px) => Math.round(px / grid) * grid;
 if (Math.abs(baseline - onGrid(liberationSans ? (28.8 * 1854) / 2288 : 24)) > 1e-3) {
     throw new Error(\`Packed package PowerPoint target placed the Liberation Sans baseline at \${baseline} (installed: \${liberationSans}) under Node.js\`);

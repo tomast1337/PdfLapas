@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inches, inchesToPoints, pointsToInches, pt } from "@pdflapas/model";
 import { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { installedAdvances } from "./installedFonts";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
@@ -76,7 +77,7 @@ describe("the measured justified boxes, in both renderers", () => {
         for (const { runs } of CASES) {
             presentation.addSlide().addText(
                 runs.map(({ text, face }) => ({ text, options: { fontFace: face, fontSize: SIZE_PT } })),
-                { x: 1, y: 0.5, w: BOX_PT / 72, h: 2, margin: 0, valign: "top", align: "justify", fontSize: SIZE_PT },
+                { x: 1, y: 0.5, w: pointsToInches(pt(BOX_PT)), h: 2, margin: 0, valign: "top", align: "justify", fontSize: SIZE_PT },
             );
         }
 
@@ -99,8 +100,9 @@ describe("the measured justified boxes, in both renderers", () => {
                     const words = Array.from(page.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g), ([, xMin = "", yMin = "", xMax = "", yMax = "", text = ""]) => ({
                         text: text.replace(INVISIBLE, ""),
                         raw: text,
-                        left: Number(xMin) - 72,
-                        right: Number(xMax) - 72,
+                        // From the box's left edge, 1in in (pdftotext reports points).
+                        left: Number(xMin) - inchesToPoints(inches(1)),
+                        right: Number(xMax) - inchesToPoints(inches(1)),
                         middle: (Number(yMin) + Number(yMax)) / 2,
                     })).filter(({ text }) => text);
                     // A word is on the line before while its middle is within a quarter of the 12pt line pitch: faces differ in height.

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { pointsToPixels, pt } from "@pdflapas/model";
 import { renderedPage } from "./renderedPage";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
@@ -67,7 +68,7 @@ describe("PuppeteerGen DOM rendering", () => {
 
         expect(geometry?.getAttribute("fill")).toBe("rgba(68, 114, 196, 0.8)");
         expect(geometry?.getAttribute("stroke")).toBe("#112233");
-        expect(geometry?.getAttribute("stroke-width")).toBe(String((2 * 96) / 72));
+        expect(geometry?.getAttribute("stroke-width")).toBe(String(pointsToPixels(pt(2))));
     });
 
     test("uses the deprecated shapeName alias as the object name", () => {

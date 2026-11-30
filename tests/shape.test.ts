@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type CssColor, px } from "@pdflapas/model";
+import { type CssColor, inches, inchesToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
 import type PptxGenJS from "pptxgenjs";
 import pptxgen from "pptxgenjs";
 import { colorToCSS, TRANSPARENT } from "../packages/pptxgenjs/src/color";
@@ -31,7 +31,7 @@ describe("shape normalization", () => {
 
         expect(line.visible).toBe(true);
         expect<string>(line.color).toBe("#333333");
-        expect(line.width).toBe(px((2 * 96) / 72));
+        expect(line.width).toBe(pointsToPixels(pt(2)));
         expect(line.style).toBe("dashed");
         expect(line.beginArrow).toBe("triangle");
         expect(line.endArrow).toBe("oval");
@@ -49,15 +49,14 @@ describe("shape normalization", () => {
 
             return object?.style.line;
         };
-        const ptToPx = (pt: number) => (pt * 96) / 72;
 
-        expect(lineOf({ shape: "line", line: { color: "FF0000" }, ...deprecated })).toMatchObject({ visible: true, color: "#FF0000", width: ptToPx(4), style: "dashed", beginArrow: "triangle", endArrow: "oval" });
-        expect(lineOf({ shape: "line", line: "00FF00" as unknown as PptxGenJS.ShapeLineProps })).toMatchObject({ visible: true, color: "#00FF00", width: ptToPx(1) });
+        expect(lineOf({ shape: "line", line: { color: "FF0000" }, ...deprecated })).toMatchObject({ visible: true, color: "#FF0000", width: pointsToPixels(pt(4)), style: "dashed", beginArrow: "triangle", endArrow: "oval" });
+        expect(lineOf({ shape: "line", line: "00FF00" as unknown as PptxGenJS.ShapeLineProps })).toMatchObject({ visible: true, color: "#00FF00", width: pointsToPixels(pt(1)) });
 
         for (const shape of [undefined, "rect", "roundRect"] as const) {
-            expect(lineOf({ shape, line: { color: "FF0000", width: 2 }, ...deprecated })).toMatchObject({ visible: true, color: "#FF0000", width: ptToPx(2), style: "solid", beginArrow: "none", endArrow: "none" });
-            expect(lineOf({ shape, line: { color: "FF0000" } })).toMatchObject({ visible: true, width: ptToPx(PPTX_DEFAULTS.text.hairlineWidthPt) });
-            expect(lineOf({ shape, line: { color: "FF0000", width: 0 } })).toMatchObject({ visible: true, width: ptToPx(PPTX_DEFAULTS.text.hairlineWidthPt) });
+            expect(lineOf({ shape, line: { color: "FF0000", width: 2 }, ...deprecated })).toMatchObject({ visible: true, color: "#FF0000", width: pointsToPixels(pt(2)), style: "solid", beginArrow: "none", endArrow: "none" });
+            expect(lineOf({ shape, line: { color: "FF0000" } })).toMatchObject({ visible: true, width: pointsToPixels(pt(PPTX_DEFAULTS.text.hairlineWidthPt)) });
+            expect(lineOf({ shape, line: { color: "FF0000", width: 0 } })).toMatchObject({ visible: true, width: pointsToPixels(pt(PPTX_DEFAULTS.text.hairlineWidthPt)) });
             expect(lineOf({ shape, line: "FF0000" as unknown as PptxGenJS.ShapeLineProps, ...deprecated })).toMatchObject({ visible: false });
             expect(lineOf({ shape, ...deprecated })).toMatchObject({ visible: false });
         }
@@ -532,17 +531,17 @@ describe("SVG shape rendering", () => {
         const shapes = renderedPage(presentation).querySelectorAll<HTMLElement>(".slide-shape");
 
         expect(shapes[0]?.querySelector("rect")?.getAttribute("rx")).toBe("9.600000000000001");
-        expect(shapes[0]?.querySelector(".shape-geometry")?.getAttribute("stroke-dasharray")).toBe(`${(4 * 2 * 96) / 72} ${(3 * 2 * 96) / 72}`);
+        expect(shapes[0]?.querySelector(".shape-geometry")?.getAttribute("stroke-dasharray")).toBe(`${pointsToPixels(pt(4 * 2))} ${pointsToPixels(pt(3 * 2))}`);
         expect(shapes[1]?.querySelector("ellipse")).not.toBeNull();
         expect(shapes[2]?.querySelector("svg")?.getAttribute("height")).toBe("1");
-        expect(shapes[2]?.querySelector("svg")?.getAttribute("viewBox")).toBe(`0 0 ${4 * 96} 1`);
+        expect(shapes[2]?.querySelector("svg")?.getAttribute("viewBox")).toBe(`0 0 ${inchesToPixels(inches(4))} 1`);
         // Markers draw the model's head outlines in user space; orient reverses the begin head.
         const marker = (end: "start" | "end") => renderedPage(presentation).getElementById(shapes[2]?.querySelector(".shape-geometry")?.getAttribute(`marker-${end}`)?.slice(5, -1) ?? "");
 
         expect(marker("end")?.getAttribute("markerUnits")).toBe("userSpaceOnUse");
         expect(marker("end")?.getAttribute("orient")).toBe("auto-start-reverse");
-        expect(marker("end")?.querySelector("path")?.getAttribute("d")).toBe(arrowHeadPath("triangle", (2 * 96) / 72));
-        expect(marker("start")?.querySelector("path")?.getAttribute("d")).toBe(arrowHeadPath("oval", (2 * 96) / 72));
+        expect(marker("end")?.querySelector("path")?.getAttribute("d")).toBe(arrowHeadPath("triangle", pointsToPixels(pt(2))));
+        expect(marker("start")?.querySelector("path")?.getAttribute("d")).toBe(arrowHeadPath("oval", pointsToPixels(pt(2))));
         // Ids come from the outline, not the object name, which repeats across slides: url(#id) takes the first match.
         const objectName = shapes[2]?.dataset.objectName;
 
@@ -552,7 +551,7 @@ describe("SVG shape rendering", () => {
         expect(repeated?.dataset.objectName).toBe(String(objectName));
         const repeatedEnd = repeated?.querySelector(".shape-geometry")?.getAttribute("marker-end")?.slice(5, -1) ?? "";
 
-        expect(renderedPage(presentation).getElementById(repeatedEnd)?.querySelector("path")?.getAttribute("d")).toBe(arrowHeadPath("diamond", (2 * 96) / 72));
+        expect(renderedPage(presentation).getElementById(repeatedEnd)?.querySelector("path")?.getAttribute("d")).toBe(arrowHeadPath("diamond", pointsToPixels(pt(2))));
         // The model's gap-first pattern "0 3.9 12 9 ..." is written verbatim; the Puppeteer print step redraws it.
         const dashed = shapes[3]?.querySelector(".shape-geometry");
 

@@ -382,6 +382,11 @@ pub(crate) struct Bullet {
     pub(crate) marker: String,
     pub(crate) indent: f32,
     pub(crate) level: u32,
+    /// Stacked in columns: how far along the first column its text starts after the marker's start (`inline-size`);
+    /// absent, the hanging indent.
+    pub(crate) text_start: Option<f32>,
+    /// Stacked in columns: what each marker character's cell adds to its glyph's advance down the column.
+    pub(crate) letter_spacing: f32,
 }
 
 /// A byte range of a run's text and its letter spacing in px.

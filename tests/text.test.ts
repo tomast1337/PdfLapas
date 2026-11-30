@@ -1034,6 +1034,34 @@ describe("text DOM rendering", () => {
         expect([content?.style.writingMode, content?.style.textOrientation, content?.style.alignContent]).toEqual(["vertical-rl", "upright", "center"]);
     });
 
+    // #715: PowerPoint steps a stacked bullet's marker down the column from marL + indent, in the first run's cells, and
+    // starts the text at marL or right after the marker, whichever is further (measured against its PDF export of a
+    // synthetic deck, 18pt Arial: "•" and a level 1 "–" from 0 and 27pt, their text at 27 and 54pt; "1." in two 23.5pt
+    // cells, its text at 46.9pt).
+    test("indents a stacked bullet along its column and steps its marker in cells", () => {
+        const options = { fontFace: "Arial", fontSize: 18, vert: "wordArtVert" } as const;
+        const cell = (1.166 * 2288 * 24) / 2048;
+        const room = cell - (2288 * 24) / 2048;
+        const bullet = (text: string, more: PptxGenJS.TextPropsOptions, target: "powerpoint" | "libreoffice" = "powerpoint") => normalizeText(text, { ...options, ...more }, target).paragraphs[0]?.bullet;
+
+        expect(bullet("Lorem", { bullet: true })).toMatchObject({ indent: 36, level: 0, column: { letterSpacing: expect.closeTo(room, 6), textStart: 36 } });
+        expect(bullet("Lorem", { bullet: { type: "number" } })?.column?.textStart).toBeCloseTo(2 * cell, 6);
+        expect(bullet("Lorem", { bullet: { code: "2013" }, indentLevel: 1 })).toMatchObject({ indent: 72, level: 1, column: { textStart: 36 } });
+        expect(bullet("Lorem", { bullet: true }, "libreoffice")?.column).toBeUndefined();
+        expect(normalizeText("Lorem", { ...options, bullet: true, vert: "horz" }, "powerpoint").paragraphs[0]?.bullet?.column).toBeUndefined();
+
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText("Lorem", { ...options, x: 1, y: 1, w: 1, h: 3, bullet: { type: "number" } });
+        const paragraph = renderedPage(presentation).querySelector<HTMLElement>(".text-paragraph");
+        const marker = paragraph?.querySelector<HTMLElement>(".text-bullet");
+
+        expect([paragraph?.style.paddingLeft, paragraph?.style.paddingInlineStart, paragraph?.style.textIndent]).toEqual(["", "36px", "-36px"]);
+        expect(parseFloat(marker?.style.inlineSize ?? "")).toBeCloseTo(2 * cell, 4);
+        expect(parseFloat(marker?.style.letterSpacing ?? "")).toBeCloseTo(room, 4);
+        expect([marker?.style.width, marker?.style.whiteSpace]).toEqual(["", "nowrap"]);
+    });
+
     // #654: PowerPoint turns `eaVert` and `mongolianVert` Latin glyphs a quarter clockwise and keeps East Asian ones upright,
     // the first line at the right and at the left (measured against its PDF export of synthetic decks, 18pt Arial).
     test("lays eaVert and mongolianVert text out vertically, East Asian glyphs upright", () => {

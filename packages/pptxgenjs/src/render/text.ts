@@ -141,16 +141,21 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
 
         // The bullet marker, in the first run's font.
         if (bullet) {
-            const markerCss: InlineStyle = new Map([
-                ["display", "inline-block"],
-                ["width", `${bullet.indent / (bullet.level + 1)}px`],
-            ]);
+            // Stacked in columns the marker reaches along the column, to where the first column's text starts, its
+            // characters stepping their cells (`letter-spacing`); its no-break space overflows it and draws nothing.
+            const markerCss: InlineStyle = new Map([["display", "inline-block"], bullet.column ? ["inline-size", `${bullet.column.textStart}px`] : ["width", `${bullet.indent / (bullet.level + 1)}px`]]);
             const firstRun = paragraph.runs[0];
 
             if (firstRun) {
                 markerCss.set("font-family", fontFamilyCSS(firstRun.fontFace, firstRun.fallbackFaces));
                 markerCss.set("font-size", `${firstRun.drawnFontSize ?? firstRun.fontSize}px`);
                 markerCss.set("color", firstRun.color);
+            }
+
+            // On one line: the box's break-word would otherwise wrap the marker inside its inline-size.
+            if (bullet.column) {
+                markerCss.set("letter-spacing", `${bullet.column.letterSpacing}px`);
+                markerCss.set("white-space", "nowrap");
             }
 
             content.push(element("span", [["class", "text-bullet"], styleAttribute(markerCss)], escapeText(`${bullet.marker}${BULLET_GAP}`)));
@@ -414,7 +419,8 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
 
         if (bullet) {
             // PptxGenJS writes marL = indent and indent = -levelIndent: wrapped lines hang under the first line's text.
-            paragraphCss.set("padding-left", `${bullet.indent}px`);
+            // Stacked in columns the indent runs along the column (#715).
+            paragraphCss.set(bullet.column ? "padding-inline-start" : "padding-left", `${bullet.indent}px`);
             paragraphCss.set("text-indent", `${-bullet.indent / (bullet.level + 1)}px`);
         } else if (paragraph.marginLeft) {
             paragraphCss.set("padding-left", `${paragraph.marginLeft}px`);

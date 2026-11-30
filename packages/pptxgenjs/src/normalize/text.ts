@@ -1125,18 +1125,33 @@ export function normalizeText(
         }
 
         const runs: NormalizedTextRun[] = [];
+        let bullet = paragraph.bullet;
 
         for (const run of paragraph.runs) {
             const found = fontMetrics(run.fontFace);
             let extra = 0;
             let room = 0;
+            let cell = 0;
 
             if (found.kind === "metrics") {
                 const { unitsPerEm, winAscent, winDescent, line = { ascent: winAscent, descent: winDescent } } = found.metrics;
-                const cell = (stackColumns.fontHeightScale * (winAscent + winDescent) * run.fontSize) / unitsPerEm;
 
+                cell = (stackColumns.fontHeightScale * (winAscent + winDescent) * run.fontSize) / unitsPerEm;
                 extra = cell - ((line.ascent + line.descent) * run.fontSize) / unitsPerEm;
                 room = cell - ((winDescent + line.ascent) * run.fontSize) / unitsPerEm;
+            }
+
+            // The marker, in the first run's face and size, steps the same cells from marL + indent along the first column;
+            // the text follows at marL, or right after the marker's last cell where that reaches further. Measured against
+            // PowerPoint's PDF export of a synthetic deck (18pt Arial, 23.5pt cells, 27pt hanging indent): "•" and a
+            // level 1 "–" one cell from 0 and 27pt, their text at 27 and 54pt; "1." two cells, its text right after them
+            // at 46.9pt, with no gap or tab stop (#715).
+            // shortcut: a face without known metrics keeps the hanging indent, and a run's own character spacing does not
+            // reach the marker; measure them when a deck needs it.
+            if (bullet && runs.length === 0) {
+                const hanging = bullet.indent / (bullet.level + 1);
+
+                bullet = { ...bullet, column: { letterSpacing: extra, textStart: Math.max(hanging, [...bullet.marker].length * cell) } };
             }
 
             const words: (number | NormalizedWordPiece[])[] = [];
@@ -1166,7 +1181,7 @@ export function normalizeText(
 
         // The room the top padding holds above the first glyph: where each cell starts above its character's advance,
         // which a column's underline starts at (#713).
-        stacked.push({ ...paragraph, runs, ...(roomAbove ? { lineBox: { ...paragraph.lineBox, cellRoom: roomAbove } } : {}) });
+        stacked.push({ ...paragraph, runs, ...(bullet ? { bullet } : {}), ...(roomAbove ? { lineBox: { ...paragraph.lineBox, cellRoom: roomAbove } } : {}) });
     }
 
     const vert = options.vert ?? PPTX_DEFAULTS.text.textDirection;

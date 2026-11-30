@@ -354,9 +354,20 @@ impl Renderer {
         let mut lines = |r: &mut Self, surface: &mut Surface| {
             surface.push_transform(&frame);
             for para in &layout.paras {
-                if let Some(BulletMarker { text, layout: marker, x }) = &para.marker {
-                    let first = layout.baselines.get(para.baselines.start..para.baselines.start + 1).unwrap_or_default();
-                    r.draw_layout(surface, marker, text, &layout.paints, (*x, v0 + para.y), (first, &[]));
+                if let Some(BulletMarker {
+                    text,
+                    layout: marker,
+                    x,
+                    baselines,
+                    across,
+                }) = &para.marker
+                {
+                    if across.is_empty() {
+                        let first = layout.baselines.get(para.baselines.start..para.baselines.start + 1).unwrap_or_default();
+                        r.draw_layout(surface, marker, text, &layout.paints, (*x, v0 + para.y), (first, &[]));
+                    } else {
+                        r.draw_layout(surface, marker, text, &layout.paints, (u0, v0), (baselines, across));
+                    }
                 }
                 let baselines = layout.baselines.get(para.baselines.clone()).unwrap_or_default();
                 let across = layout.line_x.get(para.baselines.clone()).unwrap_or_default();

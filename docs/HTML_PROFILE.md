@@ -292,7 +292,12 @@ each paragraph states it as `data-cell-room` (px a cell starts above its charact
 `data-line-baseline` (and `data-mark-baseline` for the last column) is the underline baseline from the column's right
 side: a run's underline runs down each column from the cell top of its first character there to the cell foot of its
 last one that is not a space, its band below that baseline (toward the column's left), and its strike goes across each
-character's horizontal advance at that character's own baseline, spaces included, as PowerPoint draws them. Renderers read the direction from `data-text-direction`; the CSS is Chromium's layout of it. A box flipped one way only
+character's horizontal advance at that character's own baseline, spaces included, as PowerPoint draws them. A bulleted
+paragraph in columns indents along them: `padding-inline-start` (in place of `padding-left`) is marL and `text-indent`
+the hanging indent, so the marker starts marL + indent down the first column and the other columns at marL; the marker
+is `inline-size` long (in place of `width`), where the first column's text starts after it (the hanging indent, or the
+marker's cells where they reach further), its characters stepping the first run's cells with their `letter-spacing`,
+on one line (`white-space: nowrap`), as PowerPoint draws them. Renderers read the direction from `data-text-direction`; the CSS is Chromium's layout of it. A box flipped one way only
 (`flipH` or `flipV`, not both) sets `transform: scaleX(-1)` on `.text-content`, which mirrors the text back
 about the middle of its text area: PowerPoint and LibreOffice flip the shape and the text area but never
 mirror glyphs, so `flipH` text reads as unflipped and `flipV` text is turned 180 degrees. With `fit: resize` the
@@ -957,6 +962,9 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextBullet.level`                      | profile | `data-bullet-level`.                                                                                                          |
 | `NormalizedTextBullet.start`                      | profile | `data-bullet-start`; the marker text is already numbered from it.                                                             |
 | `NormalizedTextBullet.numberType`                 | profile | `data-bullet-number-type`, the PptxGenJS name (`arabicPeriod`, `romanLcParenR`, …), omitted when unset.                       |
+| `NormalizedTextBullet.column`                     | profile | Stacked in columns: the two values below; omitted otherwise.                                                                  |
+| `NormalizedTextBullet.column.letterSpacing`       | profile | `letter-spacing` on a stacked marker (px), omitted when absent.                                                               |
+| `NormalizedTextBullet.column.textStart`           | profile | `inline-size` on a stacked marker (px), with `padding-inline-start` on the paragraph.                                         |
 | `NormalizedTextRun.text`                          | profile | Run text content. An empty run holds U+200B and has `data-empty`; the PowerPoint target's U+2060 is in the model text.        |
 | `NormalizedTextRun.fontFace`                      | profile | `font-family`: its first CSS string (unescape `\\` and `\"`); bare names are a [workaround](#renderer-workarounds).           |
 | `NormalizedTextRun.fallbackFaces`                 | profile | The CSS strings after the face in `font-family` (each target's chain), omitted when none.                                     |

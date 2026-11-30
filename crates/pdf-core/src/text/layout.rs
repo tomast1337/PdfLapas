@@ -71,6 +71,10 @@ pub(crate) struct BulletMarker {
     pub(crate) layout: Layout<Brush>,
     /// Its start, from the paragraph's left edge.
     pub(crate) x: f32,
+    /// Stacked in columns: each character's baseline down the first column and that column's left side (as
+    /// `BoxLayout::baselines` and `line_x`); empty otherwise.
+    pub(crate) baselines: Vec<f32>,
+    pub(crate) across: Vec<f32>,
 }
 
 /// A stroke around the glyphs: a run's outline, or a chart label's halo drawn `under` its fill
@@ -442,11 +446,17 @@ impl Renderer {
                     0.0
                 };
 
-            let marker = match (&paragraph.bullet, first) {
+            let mut marker = match (&paragraph.bullet, first) {
                 (Some(b), Some(run)) => {
                     // The span.text-bullet sits outside the run, so it has no `lang` in Chromium either.
                     let family = self.run_family_stack(&run.font_face, &run.fallback_faces, None);
-                    let mut mb = self.layout_cx.ranged_builder(&mut self.fonts, &b.marker, 1.0, false);
+                    // In columns one character per line, as the paragraph's.
+                    let mut marker_text = String::new();
+                    for c in b.marker.chars() {
+                        stack_break(&mut marker_text, columns);
+                        marker_text.push(c);
+                    }
+                    let mut mb = self.layout_cx.ranged_builder(&mut self.fonts, &marker_text, 1.0, false);
                     let index = paints.len() as u32;
                     paints.push(RunPaint {
                         color: run.color,
@@ -463,12 +473,20 @@ impl Renderer {
                     mb.push_default(StyleProperty::FontFamily(family.as_str().into()));
                     mb.push_default(StyleProperty::FontSize(run.font_size * scale));
                     mb.push_default(StyleProperty::Brush(Brush(index)));
-                    let mut ml: Layout<Brush> = mb.build(&b.marker);
-                    ml.break_all_lines(None);
+                    let mut ml: Layout<Brush> = mb.build(&marker_text);
+                    if columns {
+                        // Centred across its column, as the paragraph's characters.
+                        ml.set_alignment(Alignment::Center, AlignmentOptions::default());
+                        break_lines(&mut ml, max_w);
+                    } else {
+                        ml.break_all_lines(None);
+                    }
                     Some(BulletMarker {
-                        text: b.marker.clone(),
+                        text: marker_text,
                         layout: ml,
                         x: marker_x,
+                        baselines: Vec::new(),
+                        across: Vec::new(),
                     })
                 }
                 _ => None,
@@ -487,6 +505,11 @@ impl Renderer {
                     baseline: line_box.baseline,
                     mark_baseline: mark_baseline * scale,
                     room: inner_w,
+                    // The first column's text after its marker, the others at marL (data-bullet-indent).
+                    starts: match &paragraph.bullet {
+                        Some(b) => (marker_x + b.text_start.unwrap_or(b.indent / (b.level as f32 + 1.0)), b.indent),
+                        None => (0.0, 0.0),
+                    },
                     wrap: text.wrap,
                     align: paragraph.align,
                 };
@@ -494,6 +517,25 @@ impl Renderer {
                 let (across, longest) = placed.place(&layout, y, (&mut out.baselines, &mut out.line_x, &mut out.cells), &mut lines, &mut lengths);
                 (self.column_lines, self.column_lengths) = (lines, lengths);
                 width = width.max(longest);
+                // The marker steps its cells from marL + indent down the paragraph's first column.
+                if let (Some(m), Some(b)) = (marker.as_mut(), &paragraph.bullet) {
+                    let left = out.line_x.get(first).copied().unwrap_or(y);
+                    let mut at = marker_x;
+                    for line in m.layout.lines() {
+                        let (ascent, descent) = line
+                            .items()
+                            .find_map(|item| match item {
+                                parley::PositionedLayoutItem::GlyphRun(glyphs) => {
+                                    Some((glyphs.run().font_metrics().ascent, glyphs.run().font_metrics().descent))
+                                }
+                                parley::PositionedLayoutItem::InlineBox(_) => None,
+                            })
+                            .unwrap_or_default();
+                        m.baselines.push(at + ascent);
+                        m.across.push(left);
+                        at += ascent + descent + b.letter_spacing;
+                    }
+                }
                 across
             } else {
                 width = width.max(x + layout.width());
@@ -531,9 +573,14 @@ impl Renderer {
         }
         // Right to left: each column's left side mirrored across the columns' extent.
         if text.direction == TextDirection::StackedColumnsRightToLeft {
-            for para in &out.paras {
+            for para in &mut out.paras {
                 if let Some(xs) = out.line_x.get_mut(para.baselines.clone()) {
                     for x in xs {
+                        *x = y - *x - para.column;
+                    }
+                }
+                if let Some(marker) = &mut para.marker {
+                    for x in &mut marker.across {
                         *x = y - *x - para.column;
                     }
                 }
@@ -613,6 +660,8 @@ struct Columns<'a> {
     baseline: f32,
     mark_baseline: f32,
     room: f32,
+    /// Where the text starts along the first column and along the others (a bullet's marker and marL; #715).
+    starts: (f32, f32),
     wrap: bool,
     align: ParagraphAlign,
 }
@@ -663,7 +712,8 @@ impl Columns<'_> {
                     && run.and_then(|i| self.spans.get(i)).is_some_and(|span| span.start + 1 == range.start),
             });
         }
-        let limit = if self.wrap { self.room + LAYOUT_UNIT } else { f32::INFINITY };
+        let start = |column: usize| if column == 0 { self.starts.0 } else { self.starts.1 };
+        let limit = |column: usize| if self.wrap { self.room - start(column) + LAYOUT_UNIT } else { f32::INFINITY };
         let first = baselines.len();
         let (mut column, mut at, mut i) = (0usize, 0.0f32, 0usize);
         while i < lines.len() {
@@ -678,15 +728,15 @@ impl Columns<'_> {
             }
             let word: f32 = lines.get(i..j).unwrap_or_default().iter().map(|l| l.pitch).sum();
             let soft = lines.get(i).is_some_and(|l| l.soft);
-            if at > 0.0 && (soft || at + word > limit) {
+            if at > 0.0 && (soft || at + word > limit(column)) {
                 (column, at) = (column + 1, 0.0);
             }
             for (t, line) in (i..k).zip(lines.get(i..k).unwrap_or_default()) {
                 // A word longer than a column is cut where it reaches the end; spaces hang past it.
-                if t < j && at > 0.0 && at + line.pitch > limit {
+                if t < j && at > 0.0 && at + line.pitch > limit(column) {
                     (column, at) = (column + 1, 0.0);
                 }
-                baselines.push(at + line.ascent);
+                baselines.push(start(column) + at + line.ascent);
                 line_x.push(across + column as f32 * self.width);
                 cells.push(ColumnCell {
                     pitch: line.pitch,
@@ -696,7 +746,7 @@ impl Columns<'_> {
                     lengths.resize(column + 1, 0.0);
                 }
                 if let (false, Some(length)) = (line.blank, lengths.get_mut(column)) {
-                    *length = at + line.pitch;
+                    *length = start(column) + at + line.pitch;
                 }
                 at += line.pitch;
             }

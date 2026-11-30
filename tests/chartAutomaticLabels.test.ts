@@ -138,14 +138,15 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
         // catAxisMajorTimeUnit days steps by days, then whole weeks from two (#702).
         const days = normalizeChart("line", dailyData(30), { ...dailyOptions("d-mmm", 10, 3.1), catAxisMajorTimeUnit: "days" }, "powerpoint").categoryAxis.dateSlots?.automaticLabels;
 
-        expect(days?.steps.map(step => [step.upTo, step.slots.length])).toEqual([
-            [1, 30],
-            [2, 15],
-            [5, 5],
-            [14, 3],
-            [21, 2],
-            [28, 2],
-            [35, 1],
+        // Each step of n days up to n / 1.073 (#718).
+        expect(days?.steps.map(step => [Number(step.upTo.toFixed(2)), step.slots.length, step.crowded])).toEqual([
+            [0.93, 30, undefined],
+            [1.86, 15, undefined],
+            [6.52, 5, undefined],
+            [13.05, 3, undefined],
+            [19.57, 2, undefined],
+            [26.1, 2, undefined],
+            [32.62, 1, undefined],
         ]);
     });
 
@@ -222,6 +223,12 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
         expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 60, 2, days)).toBe("14d 45");
         expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 200, 2.5, days)).toBe("21d 90");
         expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 4, days)).toBe("21d 90");
+        // The least step of n days that reaches D x 1.073, without the weekly fallback (#718): weekly where the 7-day
+        // step's bound of 5 took two weeks, and five weeks where four do not reach it.
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 60, 2.6, days)).toBe("7d 90");
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 120, 4.7, days)).toBe("7d 90");
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 180, 3.3, days)).toBe("14d 90");
+        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 3, days)).toBe("35d 90");
     });
 
     test("fits a horizontal bar chart's daily labels to its plot's height (#702)", () => {

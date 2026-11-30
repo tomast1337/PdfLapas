@@ -1408,14 +1408,22 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
                 }
             }
 
+            // catAxisMajorTimeUnit "days" on a plot's width takes the least step of n days that reaches D x
+            // daysUnitRoom, without the weekly fallback (#718).
+            const daysUnit = majorTimeUnit === "days" && !alongHeight;
+
             // A major time unit of months keeps only the month steps.
             for (const unit of daySteps && (!majorTimeUnit || weekSteps) ? fitted.dayUnits : []) {
-                steps.push({ upTo: unit.upTo, slots: majorUnitSlots(start, slotCount, "days", unit.days, "days"), ...(unit.crowded ? { crowded: { ...unit.crowded } } : {}) });
+                steps.push(
+                    daysUnit
+                        ? { upTo: unit.days / fitted.daysUnitRoom, slots: majorUnitSlots(start, slotCount, "days", unit.days, "days") }
+                        : { upTo: unit.upTo, slots: majorUnitSlots(start, slotCount, "days", unit.days, "days"), ...(unit.crowded ? { crowded: { ...unit.crowded } } : {}) },
+                );
             }
 
             // Whole weeks from two, up to one that labels the first slot alone.
             for (let days = 14; weekSteps && days < slotCount + 7; days += 7) {
-                steps.push({ upTo: days, slots: majorUnitSlots(start, slotCount, "days", days, "days") });
+                steps.push({ upTo: daysUnit ? days / fitted.daysUnitRoom : days, slots: majorUnitSlots(start, slotCount, "days", days, "days") });
             }
 
             for (const months of daySteps && !weekSteps ? fitted.monthUnits : []) {

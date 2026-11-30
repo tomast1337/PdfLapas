@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type PptxGenJS from "pptxgenjs";
-import { pointsToPixels, px } from "@pdflapas/model";
+import { pointsToPixels, px, pt } from "@pdflapas/model";
 import { unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -136,8 +136,8 @@ describe("shared object normalization", () => {
     });
 
     test("an outline or glow without a size takes PptxGenJS's 0.75pt and 8pt", () => {
-        expect(normalizeTextRun("a", { outline: { color: "FF0000" } as PptxGenJS.TextPropsOptions["outline"] }).outline?.width).toBe(pointsToPixels(0.75));
-        expect(normalizeTextRun("a", { glow: { opacity: 1 } as PptxGenJS.TextGlowProps }).glow?.blur).toBe(pointsToPixels(8));
+        expect(normalizeTextRun("a", { outline: { color: "FF0000" } as PptxGenJS.TextPropsOptions["outline"] }).outline?.width).toBe(pointsToPixels(pt(0.75)));
+        expect(normalizeTextRun("a", { glow: { opacity: 1 } as PptxGenJS.TextGlowProps }).glow?.blur).toBe(pointsToPixels(pt(8)));
     });
 
     // PptxGenJS 4.0.1 copies only width, dashType and the arrow types from a line object (addShapeDefinition,

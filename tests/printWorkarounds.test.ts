@@ -9,7 +9,7 @@ import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { PRINT_ZOOM, printHtml } from "../packages/puppeteer/src/printWorkarounds";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
-import { inchesToPixels, inchesToPoints, MAX_ELEMENT_DEPTH, pixelsToInches, pointsToPixels } from "@pdflapas/model";
+import { inchesToPixels, inchesToPoints, MAX_ELEMENT_DEPTH, pixelsToInches, pointsToPixels, inches, pt, px } from "@pdflapas/model";
 
 /** The document Puppeteer prints, parsed for structural assertions. */
 async function printedPage(presentation: PuppeteerGen): Promise<Document> {
@@ -63,7 +63,7 @@ describe("Puppeteer print workarounds", () => {
         }
 
         // Printed less intended, in pt: Chromium paints a baseline at a whole device px, 0.09375pt, so half of it at most.
-        const errors = boxes.map(({ y }, index) => inchesToPoints(pixelsToInches((printed[index] ?? NaN) / PRINT_ZOOM - inchesToPixels(y) - (baselines[index] ?? NaN))));
+        const errors = boxes.map(({ y }, index) => inchesToPoints(pixelsToInches(px((printed[index] ?? NaN) / PRINT_ZOOM - inchesToPixels(inches(y)) - (baselines[index] ?? NaN)))));
 
         for (const error of errors) {
             expect(Math.abs(error)).toBeLessThanOrEqual(0.05);
@@ -96,7 +96,7 @@ describe("Puppeteer print workarounds", () => {
         // The SVG's `scale 0 0 scale x y cm`, then (no nested q) its stroked path in CSS px.
         const [, scale, x, y, length] = content.match(/\n([\d.]+) 0 0 \1 ([\d.]+) ([\d.]+) cm\n[^q]*?\n0 0 m\n0 ([\d.]+) l\nS\n/) ?? [];
 
-        expect([Number(x) / Number(scale), Number(y) / Number(scale), Number(length)].map(value => value.toFixed(3))).toEqual([inchesToPixels(3.13), inchesToPixels(1.07), inchesToPixels(2)].map(value => value.toFixed(3)));
+        expect([Number(x) / Number(scale), Number(y) / Number(scale), Number(length)].map(value => value.toFixed(3))).toEqual([inchesToPixels(inches(3.13)), inchesToPixels(inches(1.07)), inchesToPixels(inches(2))].map(value => value.toFixed(3)));
     }, 60_000);
 
     // A cell has no autofit (PptxGenJS writes a bare <a:bodyPr/>), so hand-written cell shrink fails, as in WASM (#197).
@@ -428,7 +428,7 @@ describe("Puppeteer print workarounds", () => {
             content.match(/\n([\d.]+) 0 0 \1 [\d.]+ ([\d.]+) cm\n(?:(?!Q\n).*\n)*?[\d.]+ ([\d.]+) [\d.]+ ([\d.]+) re\nf\n[\d.]+ ([\d.]+) [\d.]+ ([\d.]+) re\nf\n/) ?? [];
         const [, text = ""] = content.match(/\n1 0 0 -1 [\d.]+ ([\d.]+) Tm\n/) ?? [];
         const baseline = ((Number(text) * Number(scale)) / PRINT_ZOOM - Number(y)) / Number(scale);
-        const size = inchesToPixels(24 / 72);
+        const size = inchesToPixels(inches(24 / 72));
 
         // Chromium paints the baseline at a whole print device px, 1 / PRINT_ZOOM CSS px: half of it, and float noise.
         expect(Math.abs(Number(underlineTop) - baseline - Number(offset) * size)).toBeLessThanOrEqual(0.5 / PRINT_ZOOM + 0.01);
@@ -452,7 +452,7 @@ describe("Puppeteer print workarounds", () => {
                 content.match(/\n0 -?[\d.]+ (-?[\d.]+) 0 (-?[\d.]+) [\d.]+ cm\n(?:(?!Q\n).*\n)*?-?[\d.]+ (-?[\d.]+) [\d.]+ ([\d.]+) re\nf\n-?[\d.]+ (-?[\d.]+) [\d.]+ ([\d.]+) re\nf\n/) ?? [];
             const [, textScale = "", textX = "", text = ""] = content.match(/\n0 -?[\d.]+ (-?[\d.]+) 0 (-?[\d.]+) -?[\d.]+ cm\n(?:(?!Q\n).*\n)*?1 0 0 -1 [\d.]+ ([\d.]+) Tm\n/) ?? [];
             const baseline = (Number(textX) + Number(textScale) * Number(text) - Number(x)) / Number(scale);
-            const size = inchesToPixels(24 / 72);
+            const size = inchesToPixels(inches(24 / 72));
 
             expect(Math.sign(Number(scale))).toBe(vert === "vert" ? -1 : 1);
             expect(Math.abs(Number(underlineTop) - baseline - Number(offset) * size)).toBeLessThanOrEqual(0.5 / PRINT_ZOOM + 0.01);
@@ -559,7 +559,7 @@ describe("Puppeteer print workarounds", () => {
         // at the box's offset and blur, then the fill.
         const [, x = "", y = "", blur = ""] = half?.boxShadow.match(/^(\S+)px (\S+)px (\S+)px rgba\(0, 0, 0, 0\.5\)$/) ?? [];
 
-        expect(Number(x)).toBeCloseTo(-pointsToPixels(8));
+        expect(Number(x)).toBeCloseTo(-pointsToPixels(pt(8)));
         expect(half?.backgroundColor).toBe("transparent");
         expect(half?.isolation).toBe("isolate");
         const layer = printed[1]?.querySelector<HTMLElement>(":scope > :last-child");
@@ -569,7 +569,7 @@ describe("Puppeteer print workarounds", () => {
         expect(layer?.previousElementSibling?.previousElementSibling?.className).toBe("text-content");
         expect(layer?.getAttribute("style")).toBe("position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none;");
         expect(share?.style.right).toBe("100%");
-        expect(share?.style.boxShadow).toBe(`${inchesToPixels(2) + Number(x)}px ${y}px ${blur}px rgba(0, 0, 0, 0.5)`);
+        expect(share?.style.boxShadow).toBe(`${inchesToPixels(inches(2)) + Number(x)}px ${y}px ${blur}px rgba(0, 0, 0, 0.5)`);
         expect(fill?.style.backgroundColor).toBe("rgba(112, 173, 71, 0.5)");
 
         // Under a fill the runs cast none: an opaque fill hides the glyphs' share, and the print step casts it under a
@@ -608,9 +608,9 @@ describe("Puppeteer print workarounds", () => {
         slide.addText("Solid", { x: 1, y: 3, w: 2, h: 1, shape: "ellipse", fill: { color: "70AD47" }, shadow: shadow() });
         const document = await printedPage(presentation);
         const boxes = [...document.querySelectorAll<HTMLElement>(".slide-text")];
-        const offset = pointsToPixels(12);
+        const offset = pointsToPixels(pt(12));
         // CSS takes a shadow's blur as twice the Gaussian's standard deviation, which blur() takes.
-        const deviation = pointsToPixels(6) / 2;
+        const deviation = pointsToPixels(pt(6)) / 2;
 
         expect(boxes[2]?.querySelector(".print-glyph-shadow")).toBeNull();
         for (const [index, box] of boxes.slice(0, 2).entries()) {

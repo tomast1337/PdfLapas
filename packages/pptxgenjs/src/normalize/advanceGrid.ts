@@ -1,5 +1,5 @@
 // The PowerPoint target's advance grid (RENDERING_TARGETS.advanceGridPt) as letter-spacing on each word of a run.
-import { LAYOUT_UNITS_PER_PX, type NormalizedWordPiece, pointsToPixels, type Px, px } from "@pdflapas/model";
+import { LAYOUT_UNITS_PER_PX, type NormalizedWordPiece, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
 import type { GlyphAdvances } from "#src/defaults";
 
 /**
@@ -240,9 +240,9 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
         return { kind: "natural" };
     }
 
-    const sizePx = pointsToPixels(sizePt);
-    const gridPx = pointsToPixels(gridPt);
-    const charSpacing = pointsToPixels(charSpacingPt);
+    const sizePx = pointsToPixels(pt(sizePt));
+    const gridPx = pointsToPixels(pt(gridPt));
+    const charSpacing = pointsToPixels(pt(charSpacingPt));
     // The grid step at or below `width`, floored to a LayoutUnit, when `width` is off the grid.
     const offStep = (width: number): { kind: "off"; step: number } | { kind: "on" } => {
         const step = Math.floor(width / gridPx + FLOAT_NOISE) * gridPx;
@@ -255,7 +255,7 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
         const units = font.advances.get(character.codePointAt(0) ?? 0);
         const em = units === undefined ? (FULL_WIDTH.test(character) ? 1 : 0) : units / font.unitsPerEm;
 
-        return { natural: pointsToPixels(em * drawnSizePt), rounded: Math.round((em * sizePt) / gridPt) * gridPx };
+        return { natural: pointsToPixels(pt(em * drawnSizePt)), rounded: Math.round((em * sizePt) / gridPt) * gridPx };
     };
     // Pair kerning of `left` then `right` in px, unrounded; none unkerned, or without a character on either side.
     const kern = (left: string | undefined, right: string | undefined) => {
@@ -265,7 +265,7 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
 
         const units = font.kerning?.get(left.codePointAt(0) ?? 0)?.get(right.codePointAt(0) ?? 0) ?? 0;
 
-        return pointsToPixels((units * sizePt) / font.unitsPerEm);
+        return pointsToPixels(pt((units * sizePt) / font.unitsPerEm));
     };
     const space = advance(" ");
     // Each space is laid out one LayoutUnit wider than its rounded advance, rounded up, and a little under that.

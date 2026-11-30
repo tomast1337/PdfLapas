@@ -1,5 +1,5 @@
 import { type FourSideMargin, PPTX_DEFAULTS } from "#src/defaults";
-import { inchesToPixels, type NormalizedTextBox, pointsToInches, pointsToPixels } from "@pdflapas/model";
+import { inches, inchesToPixels, type NormalizedTextBox, pointsToInches, pointsToPixels, pt } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
 
 type Sides<T> = readonly [T, T, T, T];
@@ -23,12 +23,16 @@ function tableMargin<U extends number>(margin: number | Sides<number> | undefine
 
 /** Table cell margin in inches, [top, right, bottom, left]. */
 export function tableMarginInches(margin?: number | Sides<number>): FourSideMargin {
-    return tableMargin<number>(margin, pointsToInches, inches => inches);
+    return tableMargin<number>(
+        margin,
+        points => pointsToInches(pt(points)),
+        side => side,
+    );
 }
 
 /** Table cell margin in CSS pixels, [top, right, bottom, left]. */
 export function tableMarginPixels(margin?: number | Sides<number>): NormalizedTextBox["margin"] {
-    return tableMargin(margin, pointsToPixels, inch2EmuToPixels);
+    return tableMargin(margin, points => pointsToPixels(pt(points)), inch2EmuToPixels);
 }
 
 /**
@@ -53,16 +57,16 @@ export function textMarginPixels(margin?: number | Sides<number>, inset?: number
             return mapSides([inset, inset, inset, inset], inch2EmuToPixels);
         }
 
-        return mapSides(PPTX_DEFAULTS.text.marginIn, inchesToPixels);
+        return mapSides(PPTX_DEFAULTS.text.marginIn, side => inchesToPixels(inches(side)));
     }
 
     if (typeof margin === "number") {
-        return mapSides([margin, margin, margin, margin], pointsToPixels);
+        return mapSides([margin, margin, margin, margin], points => pointsToPixels(pt(points)));
     }
 
     const [left, right, bottom, top] = margin;
 
-    return mapSides([top, right, bottom, left], pointsToPixels);
+    return mapSides([top, right, bottom, left], points => pointsToPixels(pt(points)));
 }
 
 function padding([top, right, bottom, left]: FourSideMargin): string {

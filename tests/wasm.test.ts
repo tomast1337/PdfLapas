@@ -17,7 +17,7 @@ import { completeProfileHtml, pptxHtmlDocument } from "../packages/pptxgenjs/src
 import { loadSystemFonts as browserLoadSystemFonts, type MissingFontBinding, type TextPdfBinding, WasmRenderer, type WasmSource } from "../packages/wasm/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import type { InitInput, Renderer } from "../packages/wasm/src/pdf_wasm.js";
-import { inchesToPoints, MAX_ELEMENT_DEPTH, MAX_TEXT_FIT_STEPS, pointsToPixels } from "@pdflapas/model";
+import { inchesToPoints, MAX_ELEMENT_DEPTH, MAX_TEXT_FIT_STEPS, pointsToPixels, pt } from "@pdflapas/model";
 import { HAND_WRITTEN_OBJECTS, handWrittenDocument } from "./handWrittenHtml";
 import { pdfContentStreams } from "./pdfContentStreams";
 import { boxFloorCases, boxFloorDeck } from "./boxFloorCases";
@@ -572,7 +572,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             [new PuppeteerGenPowerPoint(PAGE), 0],
             // LibreOffice: the 11.6pt run reaches 0.2 x 11.6 + 10pt below its line's baseline, 8.32pt past the 20pt
             // line's 4pt; the middle-anchored line moves up by half of that.
-            [new PuppeteerGenLibreOffice(PAGE), pointsToPixels((0.2 * 11.6 + 10 - 4) / 2)],
+            [new PuppeteerGenLibreOffice(PAGE), pointsToPixels(pt((0.2 * 11.6 + 10 - 4) / 2))],
         ] as const) {
             // Each text object's baseline in CSS px from the page top, in drawing order, from both renderers' PDFs.
             const options = { y: 0.4, w: 4, h: 2.2, fontFace: "Arial", fontSize: 20, valign: "middle" } as const;
@@ -585,7 +585,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             // Chromium draws in 1/PRINT_ZOOM CSS px from the page top; WASM in CSS px from a `cm` origin in pt from the bottom.
             const chromium = chromiumContents.flatMap(content => [...content.matchAll(/\n1 0 0 -1 [\d.]+ ([\d.]+) Tm\n/g)].map(([, y]) => Number(y) / PRINT_ZOOM));
             const wasm = pdfContentStreams(await renderer.render(await pres.toHtml())).flatMap(content =>
-                [...content.matchAll(/ -0\.75 [\d.]+ ([\d.]+) cm[^\n]*\nBT [^\n]*? 1 0 0 -1 [\d.]+ ([\d.]+) Tm/g)].map(([, origin, y]) => pointsToPixels(pageTopPt - Number(origin)) + Number(y)),
+                [...content.matchAll(/ -0\.75 [\d.]+ ([\d.]+) cm[^\n]*\nBT [^\n]*? 1 0 0 -1 [\d.]+ ([\d.]+) Tm/g)].map(([, origin, y]) => pointsToPixels(pt(pageTopPt - Number(origin))) + Number(y)),
             );
 
             // Plain box, then the box with the lowered run: each draws its two runs.

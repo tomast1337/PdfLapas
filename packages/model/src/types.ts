@@ -1,4 +1,4 @@
-import type { Inches, Px } from "./units";
+import type { Inches, Pt, Px } from "./units";
 
 declare const color: unique symbol;
 
@@ -409,13 +409,13 @@ export type NormalizedChartSeries = {
 /** How a series is filled, outlined and lined, with the same meaning as the chart's fields of the same names. */
 export type NormalizedChartSeriesStyle = {
     colorOpacity: number;
-    dataBorder?: { color: CssColor; width: number };
+    dataBorder?: { color: CssColor; width: Pt };
     lineSmooth: boolean;
     lineSymbol: "circle" | "dash" | "diamond" | "dot" | "none" | "square" | "triangle";
-    lineSymbolSize: number;
+    lineSymbolSize: Pt;
     lineSymbolLineColor?: CssColor;
-    lineSymbolLineSize: number;
-    lineSize: number;
+    lineSymbolLineSize: Pt;
+    lineSize: Pt;
 };
 
 /**
@@ -434,18 +434,18 @@ export type NormalizedChartValueAxis = {
     title: string;
     titleColor: CssColor;
     titleFontFace: string;
-    titleFontSize: number;
+    titleFontSize: Pt;
     titleRotate?: number;
     labelColor: CssColor;
     labelFontFace: string;
-    labelFontSize: number;
+    labelFontSize: Pt;
     labelBold: boolean;
     labelItalic: boolean;
     labelRotate: number;
     labelPosition: "none" | "low" | "high" | "nextTo";
     labelFormatCode: string;
     lineColor: CssColor;
-    lineWidth: number;
+    lineWidth: Pt;
     lineStyle: "solid" | "dash" | "dot";
     lineVisible: boolean;
     majorTickMark: "none" | "inside" | "outside" | "cross";
@@ -485,7 +485,7 @@ export type NormalizedChartValueAxis = {
     /** What each label is divided by, and the unit's name printed by the axis when set (`<c:dispUnits>`); absent: none. */
     displayUnit?: { divisor: number; label?: string };
     gridLineColor: CssColor;
-    gridLineWidth: number;
+    gridLineWidth: Pt;
     gridLineStyle: "solid" | "dash" | "dot" | "none";
     gridLineCap: "flat" | "round" | "square";
 };
@@ -508,7 +508,7 @@ export type NormalizedChartDataLabels = {
     percentFormat: string;
     color: CssColor;
     fontFace: string;
-    fontSize: number;
+    fontSize: Pt;
     bold: boolean;
     italic: boolean;
     /** Whether each label is drawn on its series' color (`<c:dLbls><c:spPr>`); absent: on nothing. */
@@ -525,11 +525,11 @@ export type NormalizedChartSecondaryCatAxis = {
     title: string;
     titleColor: CssColor;
     titleFontFace: string;
-    titleFontSize: number;
+    titleFontSize: Pt;
     titleRotate?: number;
     labelColor: CssColor;
     labelFontFace: string;
-    labelFontSize: number;
+    labelFontSize: Pt;
     labelBold: boolean;
     labelItalic: boolean;
     /** Whether the axis is deleted (`<c:delete>`): no labels or title. */
@@ -545,11 +545,11 @@ export type NormalizedChartCatAxis = {
     title: string;
     titleColor: CssColor;
     titleFontFace: string;
-    titleFontSize: number;
+    titleFontSize: Pt;
     titleRotate?: number;
     labelColor: CssColor;
     labelFontFace: string;
-    labelFontSize: number;
+    labelFontSize: Pt;
     labelBold: boolean;
     labelItalic: boolean;
     /** Whether the axis is deleted (`<c:delete>`): no line, ticks, labels or title; its gridlines stay. */
@@ -568,7 +568,7 @@ export type NormalizedChartCatAxis = {
      * its widest name and `sideLegend.keyPt` points, `lineKeyPt` where it shows a line's key. Absent: each label level,
      * as drawn.
      */
-    automaticLabels?: { plotBand: { pt: number; em: number }; sideLegend: NormalizedChartSideLegendRoom; turn45Em: number; turn90Em: number; turnedLength: NormalizedChartTurnedLabelLength };
+    automaticLabels?: { plotBand: { pt: Pt; em: number }; sideLegend: NormalizedChartSideLegendRoom; turn45Em: number; turn90Em: number; turnedLength: NormalizedChartTurnedLabelLength };
     /** The number format of numeric categories (`catLabelFormatCode`); absent: the labels as text. */
     labelFormatCode?: string;
     /**
@@ -590,8 +590,7 @@ export type NormalizedChartCatAxis = {
     /** Whether the categories run from the last (`<c:orientation val="maxMin"/>`); absent: from the first. */
     reversed?: boolean;
     lineColor: CssColor;
-    /** Points. */
-    lineWidth: number;
+    lineWidth: Pt;
     lineStyle: "solid" | "dash" | "dot";
     minorTickMark: "none" | "inside" | "outside" | "cross";
     /**
@@ -601,7 +600,7 @@ export type NormalizedChartCatAxis = {
      */
     valueAxisCrossing?: { kind: "max" } | { kind: "category"; index: number } | { kind: "value"; value: number };
     gridLineColor: CssColor;
-    gridLineWidth: number;
+    gridLineWidth: Pt;
     gridLineStyle: "solid" | "dash" | "dot" | "none";
     gridLineCap: "flat" | "round" | "square";
 };
@@ -615,24 +614,24 @@ export type NormalizedChartSeriesAxis = {
     labelSkip?: number;
     /** The gridlines at the series slots' edges across the floor and up the side wall (`serGridLine`). */
     gridLineColor: CssColor;
-    gridLineWidth: number;
+    gridLineWidth: Pt;
     gridLineStyle: "solid" | "dash" | "dot" | "none";
     gridLineCap: "flat" | "round" | "square";
     /**
      * The outside tick marks at each series slot's edge beside the names (`<c:majorTickMark val="out"/>`, which PptxGenJS
      * always writes), in the axis line's color and width; absent where none are drawn.
      */
-    ticks?: { color: CssColor; width: number };
+    ticks?: { color: CssColor; width: Pt };
     labelColor: CssColor;
     labelFontFace: string;
-    labelFontSize: number;
+    labelFontSize: Pt;
     labelBold: boolean;
     labelItalic: boolean;
     showTitle: boolean;
     title: string;
     titleColor: CssColor;
     titleFontFace: string;
-    titleFontSize: number;
+    titleFontSize: Pt;
     titleRotate?: number;
 };
 
@@ -657,14 +656,14 @@ export type NormalizedChartSeriesAxis = {
  * slots, its labels level where the closest two are as far apart as the widest one is wide, else at 45°.
  */
 export type NormalizedChartAutomaticDateLabels = {
-    plotBand: { pt: number; em: number };
+    plotBand: { pt: Pt; em: number };
     sideLegend: NormalizedChartSideLegendRoom;
-    secondaryAxisPt: number;
+    secondaryAxisPt: Pt;
     along: "width" | "height" | "floor";
     labelHeightEm: number;
     turnedLength: NormalizedChartTurnedLabelLength;
     levelLines: number;
-    steps: { upTo: number; slots: number[]; crowded?: { spacingPt: number; labelPt: number } }[];
+    steps: { upTo: number; slots: number[]; crowded?: { spacingPt: Pt; labelPt: Pt } }[];
 };
 
 /**
@@ -675,9 +674,9 @@ export type NormalizedChartAutomaticDateLabels = {
 export type NormalizedChartTurnedLabelLength = { height: number; em: number; lineEm: number };
 
 /** The room a left or right legend takes beside its names: `keyPt` points, `lineKeyPt` with a line's key. */
-export type NormalizedChartSideLegendRoom = { keyPt: number; lineKeyPt: number };
+export type NormalizedChartSideLegendRoom = { keyPt: Pt; lineKeyPt: Pt };
 
-export type NormalizedChartStepRoomLength = { kind: "laidOut"; edgePt: number; namesPt: number } | { kind: "band"; pt: number; em: number };
+export type NormalizedChartStepRoomLength = { kind: "laidOut"; edgePt: Pt; namesPt: Pt } | { kind: "band"; pt: Pt; em: number };
 
 /**
  * The data table under a chart's plot area (`<c:dTable>`): a row of category names, then one row per series with its
@@ -697,11 +696,10 @@ export type NormalizedChartDataTable = {
     /** Whether each series name has its legend key. */
     keys: boolean;
     fontFace: string;
-    fontSize: number;
+    fontSize: Pt;
     color: CssColor;
     borderColor: CssColor;
-    /** Points. */
-    borderWidth: number;
+    borderWidth: Pt;
 };
 
 export type NormalizedChart = {
@@ -720,9 +718,9 @@ export type NormalizedChart = {
     showTitle: boolean;
     title: string;
     fontFace: string;
-    fontSize: number;
+    fontSize: Pt;
     titleFontFace: string;
-    titleFontSize: number;
+    titleFontSize: Pt;
     titleBold: boolean;
     titleColor: CssColor;
     /** The title's top left corner as fractions of the chart frame (a manual layout); absent: centered at the top. */
@@ -730,7 +728,7 @@ export type NormalizedChart = {
     /** Degrees clockwise; absent: horizontal. */
     titleRotate?: number;
     legendFontFace: string;
-    legendFontSize: number;
+    legendFontSize: Pt;
     legendColor: CssColor;
     barDirection: "bar" | "col";
     grouping: "clustered" | "stacked" | "percentStacked" | "standard";
@@ -744,7 +742,7 @@ export type NormalizedChart = {
     rotationX3D: number;
     rotationY3D: number;
     gridLineColor: CssColor;
-    gridLineWidth: number;
+    gridLineWidth: Pt;
     axisLineVisible: boolean;
     categoryMajorTickMark: "none" | "inside" | "outside" | "cross";
     valueAxisMinimum: number;
@@ -758,18 +756,18 @@ export type NormalizedChart = {
     /** Absent: no data table. */
     dataTable?: NormalizedChartDataTable;
     /** The outline of each bar, area, slice or bubble (`dataBorder`), its width in points; absent: none. */
-    dataBorder?: { color: CssColor; width: number };
+    dataBorder?: { color: CssColor; width: Pt };
     doughnutHoleSize: number;
     firstSliceAngle: number;
     radarStyle: "standard" | "marker" | "filled";
     lineSmooth: boolean;
     lineSymbol: "circle" | "dash" | "diamond" | "dot" | "none" | "square" | "triangle";
-    lineSymbolSize: number;
+    lineSymbolSize: Pt;
     /** The marker outline's color; absent: the series color. */
     lineSymbolLineColor?: CssColor;
     /** The marker outline's width in points; 0 draws none. */
-    lineSymbolLineSize: number;
-    lineSize: number;
+    lineSymbolLineSize: Pt;
+    lineSize: Pt;
     dataLabels: NormalizedChartDataLabels;
     plotArea: NormalizedChartPlotArea;
     /** The inner plot rectangle as fractions of the chart frame; absent for the automatic layout. */
@@ -794,7 +792,7 @@ export type NormalizedChart = {
      * sizes, `right` points, and `vertical` points plus `verticalEm` category-label sizes above and below the text
      * bands, half each side; absent: the box's height fills the plot area.
      */
-    bar3DBox?: { standardHeightRatio: number; left: number; leftEm: number; right: number; vertical: number; verticalEm: number };
+    bar3DBox?: { standardHeightRatio: number; left: Pt; leftEm: number; right: Pt; vertical: Pt; verticalEm: number };
     /** Whether the categories sit on the tick marks, the first at the axis's start; absent: between them. */
     categoriesOnTicks?: boolean;
     /** Whether the legend lists a combo chart's area series before the others; absent: in series order. */
@@ -820,8 +818,7 @@ export type NormalizedChartPlotArea = {
     fill: NormalizedFill;
     borderVisible: boolean;
     borderColor: CssColor;
-    /** Points. */
-    borderWidth: number;
+    borderWidth: Pt;
 };
 
 export type NormalizedChartLayout = { x: number; y: number; w: number; h: number };

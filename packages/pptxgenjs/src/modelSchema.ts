@@ -1,4 +1,4 @@
-import { type CssColor, type DataUri, inches, LINK_URL_SCHEME, type NormalizedPresentation, pointsToPixels, px } from "@pdflapas/model";
+import { type CssColor, type DataUri, inches, LINK_URL_SCHEME, type NormalizedPresentation, pointsToPixels, pt, px } from "@pdflapas/model";
 import { z } from "zod";
 import { cloneComponentProps } from "#src/components/normalize";
 import { PPTX_DEFAULTS } from "#src/defaults";
@@ -29,11 +29,13 @@ const finite = z.number();
 const nonNegative = z.number().nonnegative();
 const pxValue = z.number().transform(px);
 const nonNegativePx = nonNegative.transform(px);
+const ptValue = z.number().transform(pt);
+const nonNegativePt = nonNegative.transform(pt);
 const integerFrom = (minimum: number) => z.number().int().min(minimum);
 // NormalizedChartTurnedLabelLength.
 const turnedLabelLength = z.strictObject({ height: z.number().positive(), em: nonNegative, lineEm: nonNegative });
 // NormalizedChartSideLegendRoom.
-const sideLegendRoom = z.strictObject({ keyPt: nonNegative, lineKeyPt: nonNegative });
+const sideLegendRoom = z.strictObject({ keyPt: nonNegativePt, lineKeyPt: nonNegativePt });
 // `as`: CSS_COLOR matched one of the forms CssColor lists.
 const cssColor = z
     .string()
@@ -52,7 +54,7 @@ const href = z.string().refine(value => LINK_URL_SCHEME.test(value) || SLIDE_LIN
 // checks them in points (checkedSize): 100 pt for a shadow and 150 pt for a glow. Model JSON from another producer is
 // held to the same limit, so a value the API could never write cannot cost a renderer seconds of work.
 const effectBlur = (field: string, limitPt: number) => {
-    const limitPx = pointsToPixels(limitPt);
+    const limitPx = pointsToPixels(pt(limitPt));
 
     return nonNegative
         .max(limitPx, {
@@ -64,7 +66,7 @@ const effectBlur = (field: string, limitPt: number) => {
 // A run's letter-spacing in px: the API's charSpacing (ST_TextPoint, ±4000 pt) plus what the advance grid and kerning
 // add to it, less than a glyph's advance and so than the largest font size. Past it is no deck the API writes, and with
 // a dashed underline it cost the renderers a path per dash (#448).
-const letterSpacingPx = pointsToPixels(PPTX_DEFAULTS.limits.charSpacingPt + PPTX_DEFAULTS.limits.fontSizePt);
+const letterSpacingPx = pointsToPixels(pt(PPTX_DEFAULTS.limits.charSpacingPt + PPTX_DEFAULTS.limits.fontSizePt));
 const letterSpacing = finite
     .min(-letterSpacingPx, { error: issue => `is ${String(issue.input)} px, past the API limit of -${letterSpacingPx} px: use at least -${letterSpacingPx} px` })
     .max(letterSpacingPx, { error: issue => `is ${String(issue.input)} px, past the API limit of ${letterSpacingPx} px: use at most ${letterSpacingPx} px` })
@@ -292,18 +294,18 @@ const valueAxis = z.strictObject({
     title: z.string(),
     titleColor: cssColor,
     titleFontFace: fontFace,
-    titleFontSize: nonNegative,
+    titleFontSize: nonNegativePt,
     titleRotate: finite.optional(),
     labelColor: cssColor,
     labelFontFace: fontFace,
-    labelFontSize: nonNegative,
+    labelFontSize: nonNegativePt,
     labelBold: z.boolean(),
     labelItalic: z.boolean(),
     labelRotate: finite,
     labelPosition: z.enum(["none", "low", "high", "nextTo"]),
     labelFormatCode: z.string(),
     lineColor: cssColor,
-    lineWidth: nonNegative,
+    lineWidth: nonNegativePt,
     lineStyle: z.enum(["solid", "dash", "dot"]),
     lineVisible: z.boolean(),
     majorTickMark: tickMark,
@@ -324,7 +326,7 @@ const valueAxis = z.strictObject({
                     perStep: z.number().positive(),
                     rounding: finite,
                     maxIncrements: z.number().int().min(2),
-                    length: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("laidOut"), edgePt: finite, namesPt: finite }), z.strictObject({ kind: z.literal("band"), pt: finite, em: finite })]).optional(),
+                    length: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("laidOut"), edgePt: ptValue, namesPt: ptValue }), z.strictObject({ kind: z.literal("band"), pt: ptValue, em: finite })]).optional(),
                 })
                 .optional(),
             padding: z.strictObject({ ratio: z.number().min(0), maxSteps: z.number().int().min(1), dropsHalfRange: z.boolean(), bubbleRoom: z.number().min(0), count: z.enum(["bounds", "range"]) }).optional(),
@@ -334,7 +336,7 @@ const valueAxis = z.strictObject({
     categoryAxisCrossing: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("min") }), z.strictObject({ kind: z.literal("max") }), z.strictObject({ kind: z.literal("value"), value: finite })]).optional(),
     displayUnit: z.strictObject({ divisor: z.number().positive(), label: z.string().optional() }).optional(),
     gridLineColor: cssColor,
-    gridLineWidth: nonNegative,
+    gridLineWidth: nonNegativePt,
     gridLineStyle: z.enum(["solid", "dash", "dot", "none"]),
     gridLineCap: z.enum(["flat", "round", "square"]),
 });
@@ -350,7 +352,7 @@ const dataLabels = z.strictObject({
     percentFormat: z.string(),
     color: cssColor,
     fontFace,
-    fontSize: nonNegative,
+    fontSize: nonNegativePt,
     bold: z.boolean(),
     italic: z.boolean(),
     seriesColorBackground: z.boolean().optional(),
@@ -376,13 +378,13 @@ const chart = z.strictObject({
             style: z
                 .strictObject({
                     colorOpacity: z.number().min(0).max(1),
-                    dataBorder: z.strictObject({ color: cssColor, width: nonNegative }).optional(),
+                    dataBorder: z.strictObject({ color: cssColor, width: nonNegativePt }).optional(),
                     lineSmooth: z.boolean(),
                     lineSymbol: z.enum(["circle", "dash", "diamond", "dot", "none", "square", "triangle"]),
-                    lineSymbolSize: nonNegative,
+                    lineSymbolSize: nonNegativePt,
                     lineSymbolLineColor: cssColor.optional(),
-                    lineSymbolLineSize: nonNegative,
-                    lineSize: nonNegative,
+                    lineSymbolLineSize: nonNegativePt,
+                    lineSize: nonNegativePt,
                 })
                 .optional(),
             markerFill: cssColor.optional(),
@@ -396,15 +398,15 @@ const chart = z.strictObject({
     showTitle: z.boolean(),
     title: z.string(),
     fontFace,
-    fontSize: nonNegative,
+    fontSize: nonNegativePt,
     titleFontFace: fontFace,
-    titleFontSize: nonNegative,
+    titleFontSize: nonNegativePt,
     titleBold: z.boolean(),
     titleColor: cssColor,
     titlePosition: z.strictObject({ x: finite, y: finite }).optional(),
     titleRotate: finite.optional(),
     legendFontFace: fontFace,
-    legendFontSize: nonNegative,
+    legendFontSize: nonNegativePt,
     legendColor: cssColor,
     barDirection: z.enum(["bar", "col"]),
     grouping: z.enum(["clustered", "stacked", "percentStacked", "standard"]),
@@ -417,7 +419,7 @@ const chart = z.strictObject({
     rotationX3D: finite,
     rotationY3D: finite,
     gridLineColor: cssColor,
-    gridLineWidth: nonNegative,
+    gridLineWidth: nonNegativePt,
     axisLineVisible: z.boolean(),
     categoryMajorTickMark: tickMark,
     valueAxisMinimum: finite,
@@ -429,11 +431,11 @@ const chart = z.strictObject({
             title: z.string(),
             titleColor: cssColor,
             titleFontFace: fontFace,
-            titleFontSize: nonNegative,
+            titleFontSize: nonNegativePt,
             titleRotate: finite.optional(),
             labelColor: cssColor,
             labelFontFace: fontFace,
-            labelFontSize: nonNegative,
+            labelFontSize: nonNegativePt,
             labelBold: z.boolean(),
             labelItalic: z.boolean(),
             hidden: z.boolean(),
@@ -447,18 +449,18 @@ const chart = z.strictObject({
         title: z.string(),
         titleColor: cssColor,
         titleFontFace: fontFace,
-        titleFontSize: nonNegative,
+        titleFontSize: nonNegativePt,
         titleRotate: finite.optional(),
         labelColor: cssColor,
         labelFontFace: fontFace,
-        labelFontSize: nonNegative,
+        labelFontSize: nonNegativePt,
         labelBold: z.boolean(),
         labelItalic: z.boolean(),
         hidden: z.boolean(),
         labelPosition: z.enum(["none", "low", "high", "nextTo"]),
         labelRotate: finite,
         labelSkip: integerFrom(1).optional(),
-        automaticLabels: z.strictObject({ plotBand: z.strictObject({ pt: finite, em: finite }), sideLegend: sideLegendRoom, turn45Em: z.number().positive(), turn90Em: z.number().positive(), turnedLength: turnedLabelLength }).optional(),
+        automaticLabels: z.strictObject({ plotBand: z.strictObject({ pt: ptValue, em: finite }), sideLegend: sideLegendRoom, turn45Em: z.number().positive(), turn90Em: z.number().positive(), turnedLength: turnedLabelLength }).optional(),
         labelFormatCode: z.string().optional(),
         dateSlots: z
             .strictObject({
@@ -468,14 +470,14 @@ const chart = z.strictObject({
                 minorTicks: z.array(finite).optional(),
                 automaticLabels: z
                     .strictObject({
-                        plotBand: z.strictObject({ pt: finite, em: finite }),
+                        plotBand: z.strictObject({ pt: ptValue, em: finite }),
                         sideLegend: sideLegendRoom,
-                        secondaryAxisPt: nonNegative,
+                        secondaryAxisPt: nonNegativePt,
                         along: z.enum(["width", "height", "floor"]),
                         labelHeightEm: z.number().positive(),
                         turnedLength: turnedLabelLength,
                         levelLines: integerFrom(1),
-                        steps: z.array(z.strictObject({ upTo: finite, slots: z.array(z.number().int().nonnegative()), crowded: z.strictObject({ spacingPt: nonNegative, labelPt: nonNegative }).optional() })).min(1),
+                        steps: z.array(z.strictObject({ upTo: finite, slots: z.array(z.number().int().nonnegative()), crowded: z.strictObject({ spacingPt: nonNegativePt, labelPt: nonNegativePt }).optional() })).min(1),
                     })
                     .optional(),
             })
@@ -492,12 +494,12 @@ const chart = z.strictObject({
             .optional(),
         reversed: z.boolean().optional(),
         lineColor: cssColor,
-        lineWidth: nonNegative,
+        lineWidth: nonNegativePt,
         lineStyle: z.enum(["solid", "dash", "dot"]),
         minorTickMark: tickMark,
         valueAxisCrossing: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("max") }), z.strictObject({ kind: z.literal("category"), index: integerFrom(0) }), z.strictObject({ kind: z.literal("value"), value: finite })]).optional(),
         gridLineColor: cssColor,
-        gridLineWidth: nonNegative,
+        gridLineWidth: nonNegativePt,
         gridLineStyle: z.enum(["solid", "dash", "dot", "none"]),
         gridLineCap: z.enum(["flat", "round", "square"]),
     }),
@@ -507,20 +509,20 @@ const chart = z.strictObject({
             reversed: z.boolean(),
             labelSkip: integerFrom(2).optional(),
             gridLineColor: cssColor,
-            gridLineWidth: nonNegative,
+            gridLineWidth: nonNegativePt,
             gridLineStyle: z.enum(["solid", "dash", "dot", "none"]),
             gridLineCap: z.enum(["flat", "round", "square"]),
-            ticks: z.strictObject({ color: cssColor, width: nonNegative }).optional(),
+            ticks: z.strictObject({ color: cssColor, width: nonNegativePt }).optional(),
             labelColor: cssColor,
             labelFontFace: fontFace,
-            labelFontSize: nonNegative,
+            labelFontSize: nonNegativePt,
             labelBold: z.boolean(),
             labelItalic: z.boolean(),
             showTitle: z.boolean(),
             title: z.string(),
             titleColor: cssColor,
             titleFontFace: fontFace,
-            titleFontSize: nonNegative,
+            titleFontSize: nonNegativePt,
             titleRotate: finite.optional(),
         })
         .optional(),
@@ -533,34 +535,34 @@ const chart = z.strictObject({
             outline: z.boolean(),
             keys: z.boolean(),
             fontFace,
-            fontSize: nonNegative,
+            fontSize: nonNegativePt,
             color: cssColor,
             borderColor: cssColor,
-            borderWidth: nonNegative,
+            borderWidth: nonNegativePt,
         })
         .optional(),
-    dataBorder: z.strictObject({ color: cssColor, width: nonNegative }).optional(),
+    dataBorder: z.strictObject({ color: cssColor, width: nonNegativePt }).optional(),
     doughnutHoleSize: finite,
     firstSliceAngle: finite,
     radarStyle: z.enum(["standard", "marker", "filled"]),
     lineSmooth: z.boolean(),
     lineSymbol: z.enum(["circle", "dash", "diamond", "dot", "none", "square", "triangle"]),
-    lineSymbolSize: nonNegative,
+    lineSymbolSize: nonNegativePt,
     lineSymbolLineColor: cssColor.optional(),
     firstSeriesInFront: z.boolean().optional(),
     legendListsPoints: z.boolean().optional(),
     namesSingleDepthSlot: z.boolean().optional(),
     bar3DClusteredSideBySide: z.boolean().optional(),
-    bar3DBox: z.strictObject({ standardHeightRatio: nonNegative, left: nonNegative, leftEm: nonNegative, right: nonNegative, vertical: nonNegative, verticalEm: nonNegative }).optional(),
+    bar3DBox: z.strictObject({ standardHeightRatio: nonNegative, left: nonNegativePt, leftEm: nonNegative, right: nonNegativePt, vertical: nonNegativePt, verticalEm: nonNegative }).optional(),
     categoriesOnTicks: z.boolean().optional(),
     legendListsAreasFirst: z.boolean().optional(),
     linesAcrossHorizontalBars: z.boolean().optional(),
     outsidePieLabelWidth: z.strictObject({ room: nonNegative, plotWidth: nonNegative }).optional(),
     bestFitLabelsShrinkPie: z.boolean().optional(),
-    lineSymbolLineSize: nonNegative,
-    lineSize: nonNegative,
+    lineSymbolLineSize: nonNegativePt,
+    lineSize: nonNegativePt,
     dataLabels,
-    plotArea: z.strictObject({ fill, borderVisible: z.boolean(), borderColor: cssColor, borderWidth: nonNegative }),
+    plotArea: z.strictObject({ fill, borderVisible: z.boolean(), borderColor: cssColor, borderWidth: nonNegativePt }),
     plotLayout: z.strictObject({ x: nonNegative, y: nonNegative, w: nonNegative, h: nonNegative }).optional(),
     altText: z.string(),
 });

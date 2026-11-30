@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LAYOUT_UNITS_PER_PX, pointsToPixels } from "@pdflapas/model";
+import { LAYOUT_UNITS_PER_PX, pointsToPixels, pt } from "@pdflapas/model";
 import type { GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
 import { PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { installedAdvances } from "./installedFonts";
@@ -44,10 +44,10 @@ describe("Han next to Latin text on the advance grid", () => {
         const cursor: GridCursor = { rounded: 0, laidOut: 0 };
 
         advanceGridWordSpacing("示例，", 10, LATIN, GRID, 0, false, cursor);
-        expect(cursor.rounded).toBeCloseTo(pointsToPixels(30), 9);
+        expect(cursor.rounded).toBeCloseTo(pointsToPixels(pt(30)), 9);
         // A character neither mapped nor full-width still counts 0.
         advanceGridWordSpacing("́", 10, LATIN, GRID, 0, false, cursor);
-        expect(cursor.rounded).toBeCloseTo(pointsToPixels(30), 9);
+        expect(cursor.rounded).toBeCloseTo(pointsToPixels(pt(30)), 9);
     });
 
     test("cuts a Han word after each character, each piece ending at its rounded end floored to a LayoutUnit", () => {
@@ -55,7 +55,7 @@ describe("Han next to Latin text on the advance grid", () => {
         const start = 4458 / LAYOUT_UNITS_PER_PX;
         const cursor: GridCursor = { rounded: 69 + 2 / 3, laidOut: start };
         const spacing = advanceGridWordSpacing("将会执行", 10, LATIN, GRID, 0, false, cursor);
-        const em = pointsToPixels(10);
+        const em = pointsToPixels(pt(10));
         // Laid out 1/16 LayoutUnit under, and a LayoutUnit at the print zoom (1/512 px) more: Chromium rounds up each span.
         const under = 1 / (16 * LAYOUT_UNITS_PER_PX) + 1 / (8 * LAYOUT_UNITS_PER_PX);
         const ends: number[] = [];

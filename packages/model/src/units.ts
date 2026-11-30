@@ -20,46 +20,45 @@ export const px = (value: number): Px => value as Px;
 export const pt = (value: number): Pt => value as Pt;
 export const inches = (value: number): Inches => value as Inches;
 
-// The conversions take plain numbers and return brands, so callers holding unbranded model fields compile unchanged.
-// shortcut: parameters stay `number` until the model fields are branded (#277 sections 2-4), then they take brands.
+// The conversions take a brand and return another, so a value in one unit cannot be converted as if it were in another.
 
 /** Converts inches to CSS pixels. */
-export function inchesToPixels(value: number): Px {
+export function inchesToPixels(value: Inches): Px {
     return px(value * CSS_PX_PER_INCH);
 }
 
 /** Converts CSS pixels to inches. */
-export function pixelsToInches(pixels: number): Inches {
+export function pixelsToInches(pixels: Px): Inches {
     return inches(pixels / CSS_PX_PER_INCH);
 }
 
 /** Converts inches to points. */
-export function inchesToPoints(value: number): Pt {
+export function inchesToPoints(value: Inches): Pt {
     return pt(value * POINTS_PER_INCH);
 }
 
 /** Converts points to inches. */
-export function pointsToInches(points: number): Inches {
+export function pointsToInches(points: Pt): Inches {
     return inches(points / POINTS_PER_INCH);
 }
 
 /** Converts points to CSS pixels. */
-export function pointsToPixels(points: number): Px {
+export function pointsToPixels(points: Pt): Px {
     return px(points * (CSS_PX_PER_INCH / POINTS_PER_INCH));
 }
 
 /** Converts CSS pixels to points. */
-export function pixelsToPoints(pixels: number): Pt {
+export function pixelsToPoints(pixels: Px): Pt {
     return pt(pixels * (POINTS_PER_INCH / CSS_PX_PER_INCH));
 }
 
 /** Converts millimetres to CSS pixels. */
 export function millimetersToPixels(millimeters: number): Px {
-    return inchesToPixels(millimeters / MILLIMETERS_PER_INCH);
+    return inchesToPixels(inches(millimeters / MILLIMETERS_PER_INCH));
 }
 
 /** Converts a percentage to pixels of a container `containerSize` pixels long. */
-export function percentageToPixels(percentage: number, containerSize: number): Px {
+export function percentageToPixels(percentage: number, containerSize: Px): Px {
     return px((percentage / 100) * containerSize);
 }
 

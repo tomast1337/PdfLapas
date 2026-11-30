@@ -1,9 +1,9 @@
-import { type Px, inchesToPixels, percentageToPixels } from "@pdflapas/model";
+import { type Px, inches, inchesToPixels, percentageToPixels, px } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "#src/defaults";
 
 /** Converts EMU (914400 per inch) to CSS pixels. */
 export function emuToPixels(emu: number): Px {
-    return inchesToPixels(emu / PPTX_DEFAULTS.units.emuPerInch);
+    return inchesToPixels(inches(emu / PPTX_DEFAULTS.units.emuPerInch));
 }
 
 /**
@@ -38,7 +38,7 @@ export function smartParseEmu(value: unknown, containerEmu: number): number {
 export function convertToPixels(value: number | `${number}%` | undefined, containerSize: number): Px {
     const { unit, amount } = smartParse(value);
 
-    return unit === "in" ? inchesToPixels(amount) : unit === "emu" ? emuToPixels(amount) : percentageToPixels(amount, containerSize);
+    return unit === "in" ? inchesToPixels(inches(amount)) : unit === "emu" ? emuToPixels(amount) : percentageToPixels(amount, px(containerSize));
 }
 
 /** convertToPixels, in inches; `containerSize` is in inches. */
@@ -57,5 +57,5 @@ export function inch2EmuToPixels(value: number | string): Px {
         return emuToPixels(value);
     }
 
-    return inchesToPixels(typeof value === "string" ? Number(value.replace(/in*/gi, "")) : value);
+    return inchesToPixels(inches(typeof value === "string" ? Number(value.replace(/in*/gi, "")) : value));
 }

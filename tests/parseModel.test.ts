@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pointsToPixels } from "@pdflapas/model";
+import { pointsToPixels, pt } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { InvalidModelError, parseModel } from "../packages/pptxgenjs/src/modelSchema";
 import { createNodeDocument, PuppeteerGen } from "../packages/pptxgenjs/src/node";
@@ -113,8 +113,8 @@ describe("parseModel()", () => {
     });
 
     test("rejects a shadow blur or glow size over the API limit and accepts it at the limit", () => {
-        const shadowBlur = pointsToPixels(PPTX_DEFAULTS.limits.shadowBlurPt);
-        const glowSize = pointsToPixels(PPTX_DEFAULTS.limits.glowSizePt);
+        const shadowBlur = pointsToPixels(pt(PPTX_DEFAULTS.limits.shadowBlurPt));
+        const glowSize = pointsToPixels(pt(PPTX_DEFAULTS.limits.glowSizePt));
         // The NormalizedShadow both effects use; a glow carries its size (the API's `glow.size`) in `blur`.
         const effect = (blur: number) => ({ visible: true, color: "#000000", blur, offsetX: 0, offsetY: 0, inset: false });
 
@@ -151,7 +151,7 @@ describe("parseModel()", () => {
     // #448: characterSpacing 1e8 px with a dashed underline cost the PDFKit renderer 30 s and 17 GB.
     test("rejects a letter-spacing past what the API's ±4000 pt charSpacing reaches and accepts it within", () => {
         const run = ["slides", 0, "objects", 0, "text", "paragraphs", 0, "runs", 0] as const;
-        const limit = pointsToPixels(PPTX_DEFAULTS.limits.charSpacingPt + PPTX_DEFAULTS.limits.fontSizePt);
+        const limit = pointsToPixels(pt(PPTX_DEFAULTS.limits.charSpacingPt + PPTX_DEFAULTS.limits.fontSizePt));
 
         expect(rejection([...run, "characterSpacing"], 1e8).message).toContain(`runs[0].characterSpacing: is 100000000 px, past the API limit of ${limit} px`);
         expect(rejection([...run, "characterSpacing"], -limit - 1).issues[0]?.path).toBe("model.slides[0].objects[0].text.paragraphs[0].runs[0].characterSpacing");

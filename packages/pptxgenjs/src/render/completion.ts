@@ -6,7 +6,7 @@
  * Pure and browser-safe: parse5 finds what is missing, and each missing value is spliced into the original
  * string, so a document that already states everything (every `toHtml()` result) comes back byte-identical.
  */
-import { applySourceEdits, htmlDocument, type HtmlPresentationDocument, inchesToPixels, MAX_ELEMENT_DEPTH, parseWithinDepth, pointsToPixels, checkProfileVersion, PROFILE_META_PREFIX, type SourceEdit } from "@pdflapas/model";
+import { applySourceEdits, htmlDocument, type HtmlPresentationDocument, inches, inchesToPixels, MAX_ELEMENT_DEPTH, parseWithinDepth, pointsToPixels, pt, checkProfileVersion, PROFILE_META_PREFIX, type SourceEdit } from "@pdflapas/model";
 import { type DefaultTreeAdapterTypes, defaultTreeAdapter, parse } from "parse5";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { normalizeColor } from "#src/normalize/style";
@@ -30,7 +30,7 @@ type Defaults = {
 };
 
 const px = (value: number) => `${value}px`;
-const padding = (margin: readonly number[]) => margin.map(inches => px(inchesToPixels(inches))).join(" ");
+const padding = (margin: readonly number[]) => margin.map(side => px(inchesToPixels(inches(side)))).join(" ");
 // Both text boxes and table cells wrap (PPTX_DEFAULTS.text.wrap) and fit "none", horizontally.
 const textBox = (margin: readonly number[], verticalAlign: "top" | "middle"): Defaults => ({
     css: [
@@ -47,7 +47,7 @@ const textBox = (margin: readonly number[], verticalAlign: "top" | "middle"): De
 const run = (fontSizePt: number, color: string): Defaults => ({
     css: [
         ["font-family", fontFamilyCSS(PPTX_DEFAULTS.text.fontFace)],
-        ["font-size", px(pointsToPixels(fontSizePt))],
+        ["font-size", px(pointsToPixels(pt(fontSizePt)))],
         ["color", normalizeColor(color)],
         ["font-weight", "normal"],
         ["font-style", "normal"],
@@ -66,7 +66,7 @@ const DEFAULTS = {
             ["direction", "ltr"],
             ["margin-top", "0px"],
             ["margin-bottom", "0px"],
-            ["tab-size", px(inchesToPixels(PPTX_DEFAULTS.text.defaultTabStopIn))],
+            ["tab-size", px(inchesToPixels(inches(PPTX_DEFAULTS.text.defaultTabStopIn)))],
         ],
         attributes: [],
     },
@@ -268,7 +268,7 @@ function completeElement(element: Element, context: TextContext, slide: number):
     // The line box from the paragraph's largest run, as normalization computes it (`paragraphLineBox`).
     if (hasClass(element, "text-paragraph")) {
         const style = styleOf(element);
-        const defaultSize = pointsToPixels(context === "cell" ? PPTX_DEFAULTS.table.fontSizePt : PPTX_DEFAULTS.text.fontSizePt);
+        const defaultSize = pointsToPixels(pt(context === "cell" ? PPTX_DEFAULTS.table.fontSizePt : PPTX_DEFAULTS.text.fontSizePt));
         const sizes: number[] = [];
 
         for (const child of element.childNodes) {

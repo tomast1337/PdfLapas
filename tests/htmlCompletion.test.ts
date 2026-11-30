@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parse } from "parse5";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { completeProfileHtml } from "../packages/pptxgenjs/src/render/completion";
-import { MAX_ELEMENT_DEPTH, pointsToPixels } from "@pdflapas/model";
+import { MAX_ELEMENT_DEPTH, pointsToPixels, pt } from "@pdflapas/model";
 import { HAND_WRITTEN_OBJECTS, handWrittenDocument } from "./handWrittenHtml";
 
 /** The `style` and attributes of the first element matching `selector` (a class name or a tag), from a parse. */
@@ -59,7 +59,7 @@ describe("completeProfileHtml()", () => {
     });
 
     test("uses the table defaults inside a cell, and the hyperlink color on a linked run", () => {
-        const cellSize = `${pointsToPixels(PPTX_DEFAULTS.table.fontSizePt)}px`;
+        const cellSize = `${pointsToPixels(pt(PPTX_DEFAULTS.table.fontSizePt))}px`;
 
         expect(find(completed, "td")).toMatchObject({
             // padding: 0px keeps the stylesheet's `.slide-table td` padding off the cell (#291).

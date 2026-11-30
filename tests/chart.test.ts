@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { format } from "echarts/core";
-import { inchesToPixels, pointsToPixels } from "@pdflapas/model";
+import { inchesToPixels, pointsToPixels, inches, pt } from "@pdflapas/model";
 import { JSDOM } from "jsdom";
 import { renderedPage } from "./renderedPage";
 import type PptxGenJS from "pptxgenjs";
@@ -73,10 +73,10 @@ describe("chart normalization and rendering", () => {
         // `fontSize: 31` is byte-identical to chart XML without.
         const chart = normalizeChart("bar", categoricalData, { fontSize: 31, showTitle: true, title: "T", showValAxisTitle: true, valAxisTitle: "V" });
 
-        expect([chart.fontSize, chart.titleFontSize, chart.valueAxes[0]?.titleFontSize, chart.valueAxes[0]?.labelFontSize, chart.legendFontSize]).toEqual([12, 18, 10, 12, 10]);
+        expect([chart.fontSize, chart.titleFontSize, chart.valueAxes[0]?.titleFontSize, chart.valueAxes[0]?.labelFontSize, chart.legendFontSize]).toEqual([pt(12), pt(18), pt(10), pt(12), pt(10)]);
         const axes = normalizeChart("bar", categoricalData, { fontSize: 31, valAxisLabelFontSize: 9, titleFontSize: 20 });
 
-        expect([axes.valueAxes[0]?.labelFontSize, axes.titleFontSize]).toEqual([9, 20]);
+        expect([axes.valueAxes[0]?.labelFontSize, axes.titleFontSize]).toEqual([pt(9), pt(20)]);
     });
 
     test("legend ignores chart fontFace/fontSize like PptxGenJS and defaults to 10pt body font", () => {
@@ -84,12 +84,12 @@ describe("chart normalization and rendering", () => {
         const inherited = normalizeChart("bar", categoricalData, { showLegend: true, fontFace: "Arial", fontSize: 20 });
 
         expect(inherited.legendFontFace).toBe("Calibri");
-        expect(inherited.legendFontSize).toBe(10);
+        expect(inherited.legendFontSize).toBe(pt(10));
 
         const explicit = normalizeChart("bar", categoricalData, { showLegend: true, legendFontFace: "Georgia", legendFontSize: 14 });
 
         expect(explicit.legendFontFace).toBe("Georgia");
-        expect(explicit.legendFontSize).toBe(14);
+        expect(explicit.legendFontSize).toBe(pt(14));
     });
 
     test("renders supported charts as inline SVG and remains chainable", () => {
@@ -128,8 +128,8 @@ describe("chart normalization and rendering", () => {
 
         slide.addChart("bar", [{ name: "S", labels: names, values: [82400, 115200, 91200] }], { ...options, x: 0.4, barDir: "col", valAxisMaxVal: 120000, valAxisMajorUnit: 20000 });
         slide.addChart("bar", [{ name: "S", labels: names, values: [123600, 66100, 77400] }], { ...options, x: 5.2, barDir: "bar", valAxisMaxVal: 150000, valAxisMajorUnit: 50000 });
-        const width = inchesToPixels(4.4);
-        const gap = inchesToPixels(4.1) * PPTX_DEFAULTS.chart.plotAreaGapRatio;
+        const width = inchesToPixels(inches(4.4));
+        const gap = inchesToPixels(inches(4.1)) * PPTX_DEFAULTS.chart.plotAreaGapRatio;
         const extents: Record<string, { left: number; right: number }> = {};
 
         for (const svg of renderedPage(presentation).querySelectorAll(".slide-chart svg")) {
@@ -185,12 +185,12 @@ describe("chart normalization and rendering", () => {
 
             return { numbers, model: presentation.getModel().slides[0]?.objects[0] };
         };
-        const width = inchesToPixels(4.4);
-        const height = inchesToPixels(4.1);
+        const width = inchesToPixels(inches(4.4));
+        const height = inchesToPixels(inches(4.1));
         const layout = PPTX_DEFAULTS.chart.pieLayout;
-        const inset = pointsToPixels(layout.insetPt);
+        const inset = pointsToPixels(pt(layout.insetPt));
         // A bottom legend: two insets and 1.05 legend font sizes below the ring, an inset above it.
-        const radius = (height - inset - (2 * inset + pointsToPixels(10) * layout.legendBandEm)) / 2;
+        const radius = (height - inset - (2 * inset + pointsToPixels(pt(10)) * layout.legendBandEm)) / 2;
         const pie = ring(new PuppeteerGen(), "pie", { showLegend: true, legendPos: "b" }).numbers;
 
         // ECharts starts the slice at the arc's top (M cx top), then its radius (A r r).
@@ -200,7 +200,7 @@ describe("chart normalization and rendering", () => {
 
         // A title band: 2% of the height, 1.7 title font sizes and 14pt.
         const titled = ring(new PuppeteerGen(), "pie", { showTitle: true, title: "T" }).numbers;
-        const titleBand = height * PPTX_DEFAULTS.chart.plotAreaGapRatio + pointsToPixels(18) * layout.titleBandEm + pointsToPixels(layout.titleBandPt);
+        const titleBand = height * PPTX_DEFAULTS.chart.plotAreaGapRatio + pointsToPixels(pt(18)) * layout.titleBandEm + pointsToPixels(pt(layout.titleBandPt));
 
         expect(titled[1]).toBeCloseTo(titleBand, 1);
         expect(titled[2]).toBeCloseTo((height - titleBand - inset) / 2, 1);
@@ -257,7 +257,7 @@ describe("chart normalization and rendering", () => {
             percentFormat: "#,##0",
             color: "#000000" as typeof bar.dataLabels.color,
             fontFace: "Arial",
-            fontSize: 12,
+            fontSize: pt(12),
             bold: false,
             italic: false,
         });
@@ -277,7 +277,7 @@ describe("chart normalization and rendering", () => {
         expect([styled.dataLabels.color, styled.dataLabels.fontFace, styled.dataLabels.fontSize, styled.dataLabels.bold, styled.dataLabels.italic, styled.dataLabels.valueFormat]).toEqual([
             "#C00000" as typeof styled.dataLabels.color,
             "Courier New",
-            9,
+            pt(9),
             true,
             true,
             "0.0%",
@@ -399,7 +399,7 @@ describe("chart normalization and rendering", () => {
 
             return { anchor: text?.getAttribute("text-anchor"), x, y };
         };
-        const offset = pointsToPixels(PPTX_DEFAULTS.chart.pieLabel.offsetPt);
+        const offset = pointsToPixels(pt(PPTX_DEFAULTS.chart.pieLabel.offsetPt));
         const outside = label(0, "20");
         const inside = label(1, "20");
 
@@ -614,22 +614,22 @@ describe("chart normalization and rendering", () => {
             title: "Axis Title",
             titleColor: "#000000" as typeof chart.categoryAxis.titleColor,
             titleFontFace: "Arial",
-            titleFontSize: 10,
+            titleFontSize: pt(10),
             titleRotate: undefined,
             labelColor: "#000000" as typeof chart.categoryAxis.labelColor,
             labelFontFace: "Arial",
-            labelFontSize: 12,
+            labelFontSize: pt(12),
             labelBold: false,
             labelItalic: false,
             hidden: false,
             labelPosition: "low",
             labelRotate: 0,
             lineColor: "#888888" as typeof chart.categoryAxis.lineColor,
-            lineWidth: 1,
+            lineWidth: pt(1),
             lineStyle: "solid",
             minorTickMark: "none",
             gridLineColor: "#888888" as typeof chart.categoryAxis.gridLineColor,
-            gridLineWidth: 1,
+            gridLineWidth: pt(1),
             gridLineStyle: "none",
             gridLineCap: "flat",
         });
@@ -698,7 +698,7 @@ describe("chart normalization and rendering", () => {
         const text = (svg: Element | undefined, content: string) => Array.from(svg?.querySelectorAll("text") ?? []).find(element => element.textContent === content);
 
         expect(text(styled, "A")?.getAttribute("fill")).toBe("#C00000");
-        expect(text(styled, "A")?.getAttribute("style")).toContain(`${pointsToPixels(14)}px`);
+        expect(text(styled, "A")?.getAttribute("style")).toContain(`${pointsToPixels(pt(14))}px`);
         expect(text(styled, "Quarter")?.getAttribute("fill")).toBe("#17365D");
         expect(text(plain, "Axis Title")).toBeUndefined();
         // The category labels sit higher, above the title's band.
@@ -726,7 +726,7 @@ describe("chart normalization and rendering", () => {
         const plain = normalizeChart("bar", categoricalData);
 
         // No plotArea: <a:noFill/> and <a:ln><a:noFill/></a:ln>; no layout: <c:layout/> (automatic).
-        expect(plain.plotArea).toEqual({ fill: { visible: false, color: "transparent" as typeof plain.plotArea.borderColor }, borderVisible: false, borderColor: "#363636" as typeof plain.plotArea.borderColor, borderWidth: 1 });
+        expect(plain.plotArea).toEqual({ fill: { visible: false, color: "transparent" as typeof plain.plotArea.borderColor }, borderVisible: false, borderColor: "#363636" as typeof plain.plotArea.borderColor, borderWidth: pt(1) });
         expect(plain.plotLayout).toBeUndefined();
 
         const styled = normalizeChart("line", categoricalData, { plotArea: { fill: { color: "DEEBF7", transparency: 50 }, border: { pt: 2, color: "7F7F7F" } }, layout: { x: 0.15, y: 0.1, w: 0.8, h: 0.6 } });
@@ -781,8 +781,8 @@ describe("chart normalization and rendering", () => {
 
         expect(plot?.getAttribute("stroke")).toBe("#7F7F7F");
         // The rectangle is the layout fractions of the 4in x 3in frame: from (0.25w, 0.1h), 0.5w wide and 0.6h high.
-        const width = inchesToPixels(4);
-        const height = inchesToPixels(3);
+        const width = inchesToPixels(inches(4));
+        const height = inchesToPixels(inches(3));
 
         expect(plot?.getAttribute("d")).toBe(`M${0.25 * width} ${0.1 * height}l${0.5 * width} 0l0 ${+(0.6 * height).toFixed(2)}l-${0.5 * width} 0Z`);
     });
@@ -880,7 +880,7 @@ describe("chart normalization and rendering", () => {
         const lineStyle = styled.series[2]?.style;
 
         expect<unknown[]>([lineStyle?.lineSize, lineStyle?.lineSmooth, lineStyle?.lineSymbol, lineStyle?.lineSymbolSize, lineStyle?.lineSymbolLineColor]).toEqual([4, true, "square", 9, "#FF0000"]);
-        expect([styled.lineSize, styled.series[0]?.style]).toEqual([1, undefined]);
+        expect([styled.lineSize, styled.series[0]?.style]).toEqual([pt(1), undefined]);
         expect([styled.barGapWidthPercent, styled.barOverlapPercent]).toEqual([80, 20]);
         // A false secondaryCatAxis is the default.
         expect(() => normalizeChart(combo({}, { secondaryCatAxis: false }), [], {})).not.toThrow();
@@ -903,8 +903,8 @@ describe("chart normalization and rendering", () => {
         expect(twoLines.series.map(series => [series.style?.lineSize, series.style?.lineSymbol, series.style?.lineSmooth])).toEqual([
             [undefined, undefined, undefined],
             [undefined, undefined, undefined],
-            [1, "circle", true],
-            [5, "square", true],
+            [pt(1), "circle", true],
+            [pt(5), "square", true],
         ]);
         expect(twoLines.lineSmooth).toBe(true);
         // PowerPoint's PDF export smooths each line type as its own lineSmooth says (comboLineSmoothFromFirstLineType).
@@ -934,7 +934,7 @@ describe("chart normalization and rendering", () => {
 
         expect(own.colorOpacity).toBe(1);
         expect(own.series[0]?.style).toMatchObject({ colorOpacity: 0.4, dataBorder: { color: "#FF0000", width: 2 } });
-        expect(own.series[2]?.style?.lineSymbolLineSize).toBe(1);
+        expect(own.series[2]?.style?.lineSymbolLineSize).toBe(pt(1));
 
         // A single-series bar type's own invertedColors fill its negative points.
         const inverted = normalizeChart(
@@ -1642,22 +1642,22 @@ describe("chart normalization and rendering", () => {
             // The first legend key's center.
             const key = svg?.querySelector('path[ecmeta_ssr_type="legend"][d^="M0 0"]');
             const keyY = Number(/translate\([-\d.]+ ([-\d.]+)\)/.exec(key?.getAttribute("transform") ?? "")?.[1]);
-            const keySize = Math.round(pointsToPixels(10) * PPTX_DEFAULTS.chart.legendKeyFontRatio);
+            const keySize = Math.round(pointsToPixels(pt(10)) * PPTX_DEFAULTS.chart.legendKeyFontRatio);
 
             return { top: Math.min(...rows), bottom: hInches * 96 - Math.max(...rows), columnTop: Math.min(...columns), keyCenter: keyY + keySize / 2 };
         };
         const band = PPTX_DEFAULTS.chart.plotBand;
-        const legendPx = pointsToPixels(10);
+        const legendPx = pointsToPixels(pt(10));
         // LibreOffice 26.2's bands (#528): the bottom axis's 1.5mm ticks, 1mm label spacing and label line; a top or
         // bottom legend's row of 1.58 legend font sizes and 6pt; a title's gap, 1.7 title font sizes and 4.25pt; half the
         // 12pt value label above a column chart. Within 1px: zrender snaps lines to half pixels.
-        const labelBand = pointsToPixels(band.tickLengthPt) + pointsToPixels(band.labelSpacingPt) + 16 * band.labelLineEm;
-        const legendBand = legendPx * band.legendBandEm + pointsToPixels(band.legendBandPt);
+        const labelBand = pointsToPixels(pt(band.tickLengthPt)) + pointsToPixels(pt(band.labelSpacingPt)) + 16 * band.labelLineEm;
+        const legendBand = legendPx * band.legendBandEm + pointsToPixels(pt(band.legendBandPt));
         const rowCenter = (legendPx * band.legendBandEm) / 2;
 
         for (const h of [2.6, 4.1]) {
             const gap = h * 96 * PPTX_DEFAULTS.chart.plotAreaGapRatio;
-            const titleBand = gap + 24 * PPTX_DEFAULTS.chart.pieLayout.titleBandEm + pointsToPixels(band.titleBandPt);
+            const titleBand = gap + 24 * PPTX_DEFAULTS.chart.pieLayout.titleBandEm + pointsToPixels(pt(band.titleBandPt));
             const plain = chartPlot(h, {});
             const bottomLegend = chartPlot(h, { showLegend: true, legendPos: "b" });
             const topLegend = chartPlot(h, { showLegend: true, legendPos: "t" });
@@ -1671,15 +1671,15 @@ describe("chart normalization and rendering", () => {
             // A horizontal bar chart's top is a category band: no value label above it.
             expect(Math.abs(chartPlot(h, { barDir: "bar" }).columnTop - gap)).toBeLessThanOrEqual(1);
             // The legend entries are centered in their row: 6pt below the title band, or legendBottomPt above the bottom edge.
-            expect(topLegend.keyCenter).toBeCloseTo(pointsToPixels(band.legendBandPt) + rowCenter, 1);
-            expect(titled.keyCenter).toBeCloseTo(titleBand + pointsToPixels(band.legendBandPt) + rowCenter, 1);
-            expect(bottomLegend.keyCenter).toBeCloseTo(h * 96 - pointsToPixels(band.legendBottomPt) - rowCenter, 1);
+            expect(topLegend.keyCenter).toBeCloseTo(pointsToPixels(pt(band.legendBandPt)) + rowCenter, 1);
+            expect(titled.keyCenter).toBeCloseTo(titleBand + pointsToPixels(pt(band.legendBandPt)) + rowCenter, 1);
+            expect(bottomLegend.keyCenter).toBeCloseTo(h * 96 - pointsToPixels(pt(band.legendBottomPt)) - rowCenter, 1);
         }
 
         // Without outside ticks on the bottom axis there is no tick band.
         const noTicks = chartPlot(4.1, { barDir: "bar", valAxisMajorTickMark: "none" });
 
-        expect(Math.abs(noTicks.bottom - (4.1 * 96 * PPTX_DEFAULTS.chart.plotAreaGapRatio + labelBand - pointsToPixels(band.tickLengthPt)))).toBeLessThanOrEqual(1);
+        expect(Math.abs(noTicks.bottom - (4.1 * 96 * PPTX_DEFAULTS.chart.plotAreaGapRatio + labelBand - pointsToPixels(pt(band.tickLengthPt))))).toBeLessThanOrEqual(1);
     });
 
     test("places a top-right legend as each target draws it: beside the plot in LibreOffice, above it in PowerPoint (#536)", () => {
@@ -1710,7 +1710,7 @@ describe("chart normalization and rendering", () => {
 
             return { top: Math.min(...rows), right: Math.max(...ends), keys };
         };
-        const legendPx = pointsToPixels(10);
+        const legendPx = pointsToPixels(pt(10));
         const keySize = Math.round(legendPx * PPTX_DEFAULTS.chart.legendKeyFontRatio);
         // LibreOffice 26.2: in the chart's top corner, the first key centered 0.83 legend font sizes down, one entry every
         // 1.43; the plot keeps its top and its side band.
@@ -1742,7 +1742,7 @@ describe("chart normalization and rendering", () => {
     });
 
     test("reserves a side legend's band beside the plot area, as LibreOffice narrows it (#517)", () => {
-        const width = inchesToPixels(4.4);
+        const width = inchesToPixels(inches(4.4));
         // The gridlines' horizontal extent: the plot area's left and right edges.
         const plot = (type: "bar" | "line", options: PptxGenJS.IChartOpts) => {
             const presentation = new PuppeteerGen();
@@ -1761,8 +1761,8 @@ describe("chart normalization and rendering", () => {
             return { left: Math.min(...xs), right: Math.max(...xs) };
         };
         // Two insets (9.75pt), the key, its 5px gap and the widest entry, measured as ECharts lays the legend out.
-        const legendPx = pointsToPixels(PPTX_DEFAULTS.chart.legendFontSizePt);
-        const inset = pointsToPixels(PPTX_DEFAULTS.chart.pieLayout.insetPt);
+        const legendPx = pointsToPixels(pt(PPTX_DEFAULTS.chart.legendFontSizePt));
+        const inset = pointsToPixels(pt(PPTX_DEFAULTS.chart.pieLayout.insetPt));
         const widest = format.getTextRect("Second", `${legendPx}px ${PPTX_DEFAULTS.theme.bodyFontFace}`).width;
         const band = 2 * inset + Math.round(legendPx * PPTX_DEFAULTS.chart.legendKeyFontRatio) + 5 + widest;
         const bottom = plot("bar", { legendPos: "b" });
@@ -1791,20 +1791,20 @@ describe("chart normalization and rendering", () => {
         };
         const lineMarkers = markers("line", {}, "powerpoint");
         // The default 6pt circle: a unit circle scaled to a 4px radius (8px across).
-        const scale = pointsToPixels(PPTX_DEFAULTS.chart.lineDataSymbolSize) / 2;
+        const scale = pointsToPixels(pt(PPTX_DEFAULTS.chart.lineDataSymbolSize)) / 2;
 
         expect(lineMarkers).toHaveLength(6);
         expect(lineMarkers[0]?.getAttribute("transform")).toStartWith(`matrix(${scale},0,0,${scale},`);
         // PptxGenJS: `<a:ln w="${lineDataSymbolLineSize || 0.75}"><a:solidFill>${lineDataSymbolLineColor || seriesColor}`.
         expect(lineMarkers[0]?.getAttribute("stroke")).toBe(lineMarkers[0]?.getAttribute("fill") ?? "fill");
         // ECharts writes the stroke inside the scaled transform.
-        expect(Number(lineMarkers[0]?.getAttribute("stroke-width")) * scale).toBe(pointsToPixels(PPTX_DEFAULTS.chart.lineDataSymbolLineSizePt));
-        expect(normalizeChart("line", categoricalData, { lineDataSymbolLineSize: 0 }).lineSymbolLineSize).toBe(PPTX_DEFAULTS.chart.lineDataSymbolLineSizePt);
+        expect(Number(lineMarkers[0]?.getAttribute("stroke-width")) * scale).toBe(pointsToPixels(pt(PPTX_DEFAULTS.chart.lineDataSymbolLineSizePt)));
+        expect(normalizeChart("line", categoricalData, { lineDataSymbolLineSize: 0 }).lineSymbolLineSize).toBe(pt(PPTX_DEFAULTS.chart.lineDataSymbolLineSizePt));
 
         const outlined = markers("line", { lineDataSymbolLineColor: "000000", lineDataSymbolLineSize: 1.5 }, "powerpoint");
 
         expect(outlined[0]?.getAttribute("stroke")).toBe("#000000");
-        expect(Number(outlined[0]?.getAttribute("stroke-width")) * scale).toBe(pointsToPixels(1.5));
+        expect(Number(outlined[0]?.getAttribute("stroke-width")) * scale).toBe(pointsToPixels(pt(1.5)));
         expect(markers("scatter", { lineDataSymbolLineColor: "000000" }, "powerpoint")[0]?.getAttribute("stroke")).toBe("#000000");
         expect(markers("radar", { radarStyle: "marker", lineDataSymbolLineColor: "000000" }, "powerpoint")[0]?.getAttribute("stroke")).toBe("#000000");
         // LibreOffice draws no marker outline (drawsChartMarkerOutline).
@@ -1892,8 +1892,8 @@ describe("chart normalization and rendering", () => {
 
         expect(lines).toHaveLength(2);
         expect(lines[0]?.getAttribute("d")).toMatch(/^M[\d.]+ [\d.]+(L[\d.]+ [\d.]+){3}$/);
-        expect(Number(lines[0]?.getAttribute("stroke-width"))).toBe(pointsToPixels(PPTX_DEFAULTS.chart.lineSizePt));
-        expect(Number(seriesLines({ lineSize: 4 })[0]?.getAttribute("stroke-width"))).toBe(pointsToPixels(4));
+        expect(Number(lines[0]?.getAttribute("stroke-width"))).toBe(pointsToPixels(pt(PPTX_DEFAULTS.chart.lineSizePt)));
+        expect(Number(seriesLines({ lineSize: 4 })[0]?.getAttribute("stroke-width"))).toBe(pointsToPixels(pt(4)));
         expect(seriesLines({ lineSmooth: true })[0]?.getAttribute("d")).toContain("C");
         // Without markers the lines remain.
         expect(seriesLines({ lineDataSymbol: "none" })).toHaveLength(2);
@@ -2597,11 +2597,11 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
         // Office runs the categories clockwise from the top: Q2 is right of the center.
         const q2 = Array.from(styled?.querySelectorAll("text") ?? []).find(text => text.textContent === "Q2");
 
-        expect(Number(q2?.getAttribute("transform")?.match(/translate\(([\d.]+)/)?.[1])).toBeGreaterThan(inchesToPixels(4) / 2);
+        expect(Number(q2?.getAttribute("transform")?.match(/translate\(([\d.]+)/)?.[1])).toBeGreaterThan(inchesToPixels(inches(4)) / 2);
         // The layout box's center.
         const q1 = Array.from(placed?.querySelectorAll("text") ?? []).find(text => text.textContent === "Q1");
 
-        expect(Number(q1?.getAttribute("transform")?.match(/translate\(([\d.]+)/)?.[1])).toBeCloseTo(inchesToPixels(4) / 4, 0);
+        expect(Number(q1?.getAttribute("transform")?.match(/translate\(([\d.]+)/)?.[1])).toBeCloseTo(inchesToPixels(inches(4)) / 4, 0);
     });
 
     test("rejects radar value and category options LibreOffice does not draw, naming them", () => {
@@ -2635,7 +2635,7 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
         expect(high?.querySelectorAll('polyline:not(.bar3d-frame)[stroke="#888888"]')).toHaveLength(0);
         const zero = Array.from(high?.querySelectorAll("text") ?? []).find(text => text.textContent === "0");
 
-        expect(Number(zero?.getAttribute("x"))).toBeGreaterThan(inchesToPixels(4) / 2);
+        expect(Number(zero?.getAttribute("x"))).toBeGreaterThan(inchesToPixels(inches(4)) / 2);
         // LibreOffice draws no axis line or tick marks on a 3D wall (drawsBar3DValueAxisLine off): accepted, drawn as none.
         expect(normalizeChart("bar3D", quarters, { valAxisLineColor: "FF0000", valAxisLineSize: 3, valAxisMinorTickMark: OUT }).valueAxes[0]).toMatchObject({ lineVisible: false, majorTickMark: "none", minorTickMark: "none" });
         expect(() => normalizeChart("bar3D", quarters, { valAxisLogScaleBase: 10 })).toThrow("valAxisLogScaleBase[bar3D]");
@@ -2658,7 +2658,7 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
         expect(category?.querySelector(".bar3d-category-title")?.textContent).toBe("Quarter");
         // A line at each of the five category boundaries.
         expect(category?.querySelectorAll(".bar3d-category-grid")).toHaveLength(5);
-        expect(Number(legend?.querySelector(".bar3d-legend")?.getAttribute("x"))).toBeGreaterThan(inchesToPixels(4) * 0.75);
+        expect(Number(legend?.querySelector(".bar3d-legend")?.getAttribute("x"))).toBeGreaterThan(inchesToPixels(inches(4)) * 0.75);
         // Every category label within the layout's left half.
         expect(
             Math.max(
@@ -2670,7 +2670,7 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
                     ),
                 ),
             ),
-        ).toBeLessThan(inchesToPixels(4) / 2);
+        ).toBeLessThan(inchesToPixels(inches(4)) / 2);
     });
 
     test("reverses a value axis for valAxisOrientation maxMin and validates the value", () => {
@@ -2728,7 +2728,7 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
             }
         }
 
-        expect(right).toBeLessThanOrEqual(inchesToPixels(4) / 2 + 1);
+        expect(right).toBeLessThanOrEqual(inchesToPixels(inches(4)) / 2 + 1);
     });
 });
 

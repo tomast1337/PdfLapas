@@ -1,3 +1,4 @@
+import { pt } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import type { DecorationRules, RenderingTargetProfile, UnderlineShape } from "./index";
 
@@ -46,7 +47,7 @@ const TURNED_LABEL_LENGTH = Object.freeze({ height: 0.5, em: 1, lineEm: 1.117 })
 // PDF export of synthetic line and column charts with a 10pt legend of one name, "Lorem" (28.3pt), narrows that plot by
 // 64.3pt beside a line's key and 50.4pt beside a column's, at 3.1 and 5in, left or right: the name and 36pt or 22.1pt.
 // shortcut: one name at 10pt measured; measure wider names and other sizes when a deck needs them.
-const SIDE_LEGEND_ROOM = Object.freeze({ keyPt: 22.1, lineKeyPt: 36 });
+const SIDE_LEGEND_ROOM = Object.freeze({ keyPt: pt(22.1), lineKeyPt: pt(36) });
 /** Segoe UI Emoji's units per em, in which its keycap glyph is measured (`keycap`). */
 const EMOJI_UNITS_PER_EM = 2048;
 /**
@@ -521,8 +522,8 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // It never takes more than 11 steps: ranges of 12 to 15 step by 2 on a 228pt column axis at 8pt and on 12.5in
     // bars, where steps of 1 have room; a range of 11 steps by 1 (#598).
     valueAxisStepRoom: {
-        vertical: { label: "height" as const, perStep: 1.18, rounding: 0, length: { kind: "band" as const, pt: 13.9, em: 2.14 } },
-        horizontal: { label: "height" as const, perStep: 3.58, rounding: 0.5, length: { kind: "laidOut" as const, edgePt: 11, namesPt: 15.2 } },
+        vertical: { label: "height" as const, perStep: 1.18, rounding: 0, length: { kind: "band" as const, pt: pt(13.9), em: 2.14 } },
+        horizontal: { label: "height" as const, perStep: 3.58, rounding: 0.5, length: { kind: "laidOut" as const, edgePt: pt(11), namesPt: pt(15.2) } },
         maxIncrements: 11,
     },
     // The same 277 axes follow Excel's automatic scale: a minimum under 5/6 of the maximum (or its mirror below 0)
@@ -563,7 +564,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // on all 124 axes whose scale matches (1.3pt RMS), where a box that fills the plot area was 38pt RMS off.
     // shortcut: a stacked chart's shape and a data table's band are not measured: a stacked box takes the clustered
     // shape and the table LibreOffice's band; measure them when a deck draws one.
-    bar3DBox: { kind: "plotShape" as const, standardHeightRatio: 0.771, left: 23.2, leftEm: 1.72, right: 28.5, vertical: 15, verticalEm: 0.84 },
+    bar3DBox: { kind: "plotShape" as const, standardHeightRatio: 0.771, left: pt(23.2), leftEm: 1.72, right: pt(28.5), vertical: pt(15), verticalEm: 0.84 },
     // Its PDF export of a bubble chart with showValue (y 3, 6, 4, 8, sizes 4, 9, 6, 12) prints 3, 6, 4 and 8, and with
     // showSerName "Lorem, 3": the y value, as ECMA-376 21.2.2.189 `showVal` says (`showBubbleSize` is written 0, #565).
     bubbleValueLabelShowsSize: false,
@@ -647,7 +648,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // from 1.55 to 1.58 label sizes (14pt: 22.1pt 45°, 19.7pt 90°; 7pt: 11.35pt 45°), inside the 10pt bound, while the
     // 90° bound holds: 1.565 sizes match all 48 and the 56.
     // A turned label is cut as TURNED_LABEL_LENGTH says.
-    categoryAxisAutomaticLabels: { kind: "fitted" as const, plotBand: { pt: 17.5, em: 1.97 }, sideLegend: SIDE_LEGEND_ROOM, turn45Em: 1.565, turn90Em: 1.117, turnedLength: TURNED_LABEL_LENGTH },
+    categoryAxisAutomaticLabels: { kind: "fitted" as const, plotBand: { pt: pt(17.5), em: 1.97 }, sideLegend: SIDE_LEGEND_ROOM, turn45Em: 1.565, turn90Em: 1.117, turnedLength: TURNED_LABEL_LENGTH },
     // PowerPoint's PDF export of 177 synthetic daily line charts without catAxisMajorUnit (#643: 10 to 365 days, 2 to
     // 8in wide, 1.3 to 3.5in tall, 7 to 14pt Arial labels in d-mmm, dd-mmm-yy and dd mmmm yyyy) ticks and labels every
     // 1, 2 or 7 days or every 1, 2, 3, 6 or 12 months from the first date. Its plot is the chart's width less 37.2pt at
@@ -688,7 +689,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // 90° where this turns them 45° (2 of 8 charts, 3.1 and 3.4in), all 8 at the same step; no rule found yet (#718).
     dateAxisAutomaticLabels: {
         kind: "fitted" as const,
-        plotBand: { pt: 17.5, em: 1.97 },
+        plotBand: { pt: pt(17.5), em: 1.97 },
         sideLegend: SIDE_LEGEND_ROOM,
         labelHeightEm: 4 / 3,
         turnedLength: TURNED_LABEL_LENGTH,
@@ -696,7 +697,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
         dayUnits: [
             { days: 1, upTo: 1 },
             { days: 2, upTo: 2 },
-            { days: 7, upTo: 5, crowded: { spacingPt: 29.1, labelPt: 40 } },
+            { days: 7, upTo: 5, crowded: { spacingPt: pt(29.1), labelPt: pt(40) } },
         ],
         monthUnits: [1, 2, 3, 6, 12],
         daysPerMonth: 30.44,
@@ -705,7 +706,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
         horizontalBarLabelHeightEm: 1.117,
         bar3DLabelHeightEm: 1.24,
         daysUnitRoom: 1.073,
-        secondaryAxisPt: 4.15,
+        secondaryAxisPt: pt(4.15),
     },
     // Its export of line and column charts on a time line with `showDataTable` (T01..T08, #593) keeps the axis labels and
     // shares the plot's width among one column per category, named by its date: five columns under eight monthly slots.

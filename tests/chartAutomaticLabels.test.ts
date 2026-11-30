@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type PptxGenJS from "pptxgenjs";
+import { pt } from "@pdflapas/model";
 import { normalizeChart } from "../packages/pptxgenjs/src/normalize/chart";
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { renderedPage } from "./renderedPage";
@@ -135,7 +136,7 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
             [182.64, 1],
             [365.28, 1],
         ]);
-        expect(fitted?.steps[2]?.crowded).toEqual({ spacingPt: 29.1, labelPt: 40 });
+        expect(fitted?.steps[2]?.crowded).toEqual({ spacingPt: pt(29.1), labelPt: pt(40) });
         expect(normalizeChart("line", dailyData(30), dailyOptions("d-mmm", 10, 3.1), "libreoffice").categoryAxis.dateSlots?.automaticLabels).toBeUndefined();
         expect(normalizeChart("line", dailyData(30), { ...dailyOptions("d-mmm", 10, 3.1), catAxisMajorUnit: 3 }, "powerpoint").categoryAxis.dateSlots?.automaticLabels).toBeUndefined();
         // catAxisMajorTimeUnit days steps by days, then whole weeks from two (#702).
@@ -480,8 +481,8 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
         }
 
         expect(normalizeChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], {}, "powerpoint").categoryAxis.automaticLabels).toEqual({
-            plotBand: { pt: 17.5, em: 1.97 },
-            sideLegend: { keyPt: 22.1, lineKeyPt: 36 },
+            plotBand: { pt: pt(17.5), em: 1.97 },
+            sideLegend: { keyPt: pt(22.1), lineKeyPt: pt(36) },
             turn45Em: 1.565,
             turn90Em: 1.117,
             turnedLength: { height: 0.5, em: 1, lineEm: 1.117 },

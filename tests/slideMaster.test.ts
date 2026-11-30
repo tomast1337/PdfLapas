@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import JSZip from "jszip";
 import pptxgen from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
-import { inchesToPixels, pixelsToPoints, pointsToPixels, px } from "@pdflapas/model";
+import { inchesToPixels, pixelsToPoints, pointsToPixels, px, inches, pt } from "@pdflapas/model";
 import type { NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "../packages/model/src/index";
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 
@@ -84,7 +84,7 @@ describe("defineSlideMaster", () => {
         expect(textOf(slide, 1)).toBe("Header");
         expect(textOf(slide, 4)).toBe("Body");
         expect(textOf(slide, 5)).toBe("1");
-        expect(slide?.objects[0]?.style.geometry).toMatchObject({ x: 0, y: 0, width: inchesToPixels(10), height: inchesToPixels(0.6) });
+        expect(slide?.objects[0]?.style.geometry).toMatchObject({ x: 0, y: 0, width: inchesToPixels(inches(10)), height: inchesToPixels(inches(0.6)) });
         expect(warn).not.toHaveBeenCalled();
     });
 
@@ -155,10 +155,10 @@ describe("defineSlideMaster", () => {
         own.slideNumber = { x: 1, y: 5 };
         const slides = pres.getModel().slides;
 
-        expect(slides[0]?.objects.at(-1)?.style.geometry).toMatchObject({ x: inchesToPixels(9), y: inchesToPixels(5.2) });
+        expect(slides[0]?.objects.at(-1)?.style.geometry).toMatchObject({ x: inchesToPixels(inches(9)), y: inchesToPixels(inches(5.2)) });
         expect(slides[1]?.objects).toEqual([]);
         // A slide's own number inherits what it leaves out (here color and size) from the master's.
-        expect(slides[2]?.objects.at(-1)?.style.geometry).toMatchObject({ x: inchesToPixels(1), y: inchesToPixels(5) });
+        expect(slides[2]?.objects.at(-1)?.style.geometry).toMatchObject({ x: inchesToPixels(inches(1)), y: inchesToPixels(inches(5)) });
         expect(firstRunOf(slides[2], -1)).toMatchObject({ text: "3", color: firstRunOf(slides[0], -1).color, fontSize: firstRunOf(slides[0], -1).fontSize });
     });
 
@@ -253,7 +253,7 @@ describe("a master's margin", () => {
 
         expect(slides.length).toBeGreaterThan(1);
         expect(paintOrder(slides[1])[0]).toBe("text:Text 0");
-        expect(slides[1]?.objects.at(-1)?.style.geometry.y).toBe(inchesToPixels(1.5));
+        expect(slides[1]?.objects.at(-1)?.style.geometry.y).toBe(inchesToPixels(inches(1.5)));
     });
 
     test("replaces tableToSlides' slideMargin, and every page is added on the master", () => {
@@ -443,7 +443,7 @@ describe("addText and addImage({ placeholder })", () => {
         const margins = pres.getModel().slides.map(slide => (slide.objects[1]?.kind === "text" ? slide.objects[1].text.margin : undefined));
 
         expect(margins).toEqual([margins[0], margins[0]]);
-        expect(margins[0]?.[0]).toBeCloseTo(inchesToPixels(0.5));
+        expect(margins[0]?.[0]).toBeCloseTo(inchesToPixels(inches(0.5)));
     });
 
     test("a placeholder fill without a margin takes the last margin an earlier slide's fill wrote, over any inset, as PptxGenJS writes it at write time", async () => {
@@ -515,7 +515,7 @@ describe("addText and addImage({ placeholder })", () => {
 
         expect(filled).toEqual(plain);
         // LibreOffice spaces the first paragraph of a plain text box only (editeng's ULSPACEFIRSTPARA), not a placeholder's.
-        expect(text?.kind === "text" ? text.text.paragraphs.map(paragraph => paragraph.spaceBefore) : []).toEqual([px(0), pointsToPixels(6.4)]);
+        expect(text?.kind === "text" ? text.text.paragraphs.map(paragraph => paragraph.spaceBefore) : []).toEqual([px(0), pointsToPixels(pt(6.4))]);
     });
 
     test("each body placeholder paragraph PptxGenJS writes no spcBef for takes 20% of its own largest run", async () => {
@@ -587,7 +587,7 @@ describe("addText and addImage({ placeholder })", () => {
         }
 
         for (const object of pres.getModel().slides[0]?.objects ?? []) {
-            expect(object).toMatchObject({ kind: "text", text: { paragraphs: [{ align: "left", runs: [{ fontSize: pointsToPixels(32) }] }, { spaceBefore: pointsToPixels(6.4) }] } });
+            expect(object).toMatchObject({ kind: "text", text: { paragraphs: [{ align: "left", runs: [{ fontSize: pointsToPixels(pt(32)) }] }, { spaceBefore: pointsToPixels(pt(6.4)) }] } });
         }
     });
 
@@ -670,7 +670,7 @@ describe('the built-in "DEFAULT" master', () => {
         const slides = pres.getModel().slides;
 
         expect(slides[0]?.objects).toEqual([]);
-        expect(slides[2]?.objects.at(-1)?.style.geometry).toMatchObject({ x: inchesToPixels(9), y: inchesToPixels(5.2) });
+        expect(slides[2]?.objects.at(-1)?.style.geometry).toMatchObject({ x: inchesToPixels(inches(9)), y: inchesToPixels(inches(5.2)) });
         expect(firstRunOf(slides[2], -1).text).toBe("3");
         expect(slides[3]?.objects).toEqual([]);
         // Two number elements: the slide whose setter wrote the props and the DEFAULT slide added after it.
@@ -709,6 +709,6 @@ describe('the built-in "DEFAULT" master', () => {
         expect(slides.length).toBe(Object.keys(zip.files).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name)).length);
         expect(slides.length).toBeLessThan(plainSlideCount(1.5));
         expect(referenceY).toBe(0.5);
-        expect(slides[1]?.objects.at(-1)?.style.geometry.y).toBe(inchesToPixels(referenceY));
+        expect(slides[1]?.objects.at(-1)?.style.geometry.y).toBe(inchesToPixels(inches(referenceY)));
     });
 });

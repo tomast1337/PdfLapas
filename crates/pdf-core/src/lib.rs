@@ -1423,6 +1423,14 @@ mod tests {
             ],
         );
         assert_eq!(layout.line_x, [0.0, 0.0, 0.0, 36.0, 36.0]);
+        // Centred, the marker moves with its column's text, as PowerPoint draws it: "ab" leaves two of the first
+        // column's four cells (its space hangs), so both move one cell.
+        text.paragraphs[0].align = model::ParagraphAlign::Center;
+        r.fit_text(&text, 800.0, 80.0 + 4.0 * pitch, &mut layout);
+        let marker = layout.paras[0].marker.as_ref().expect("a marker");
+        near(&marker.baselines, &[30.0 + ascent + pitch, 30.0 + ascent + 2.0 * pitch + 2.0]);
+        near(&layout.baselines[..1], &[80.0 + ascent + pitch]);
+        text.paragraphs[0].align = model::ParagraphAlign::Left;
         // Right to left, the marker stays in the first column, at the right.
         text.direction = TextDirection::StackedColumnsRightToLeft;
         r.fit_text(&text, 800.0, 80.0 + 3.0 * pitch, &mut layout);

@@ -950,12 +950,25 @@ export function normalizeText(
         let lineBox: NormalizedTextParagraph["lineBox"];
 
         if (stackColumns) {
-            // A column is `cellEm` of the paragraph's largest size wide, times its line spacing, or its exact spacing; its
-            // upright glyphs are centred across it.
-            const size = Math.max(0, ...runs.map(run => run.fontSize)) || pointsToPixels(PPTX_DEFAULTS.text.fontSizePt);
-            const width = spacing === undefined ? stackColumns.cellEm * size : "exact" in spacing ? spacing.exact : (stackColumns.cellEm * size * spacing.em) / PPTX_DEFAULTS.text.singleLineEm;
+            // A column is as wide as its runs' cells reach across it, the largest ascent part plus the largest descent part
+            // (stackedCellExtents), times the line spacing multiple, or the exact spacing; upright glyphs are centred
+            // across it. The paragraph's last column also holds the mark, in `markFontFace` at the last run's size, as
+            // PowerPoint widens it (`markHeight`, #712). The baseline is where the cells' ascent parts end, from the
+            // column's over side (its right), which PowerPoint's underline hangs below, on the column's left (#713).
+            // shortcut: every column counts all of the paragraph's runs, not only the ones it holds; split it per column
+            // when the model gets a line box per line.
+            const sized = runs.length > 0 ? runs : [{ fontFace: markFontFace, fontSize: pointsToPixels(PPTX_DEFAULTS.text.fontSizePt) }];
+            const column = (extents: { ascent: number; descent: number }) => {
+                const cells = extents.ascent + extents.descent;
+                const height = spacing === undefined ? cells : "exact" in spacing ? spacing.exact : (cells * spacing.em) / PPTX_DEFAULTS.text.singleLineEm;
 
-            lineBox = { height: width, baseline: width / 2 };
+                return { height, baseline: cells > 0 ? (height * extents.ascent) / cells : height / 2 };
+            };
+            const own = column(stackedCellExtents(sized, fontMetrics, stackColumns.fontHeightScale));
+            const lastRun = sized.at(-1);
+            const mark = group.endsParagraph && lastRun ? column(stackedCellExtents([...sized, { fontFace: markFontFace, fontSize: markFontSize ?? lastRun.fontSize }], fontMetrics, stackColumns.fontHeightScale)) : own;
+
+            lineBox = { ...own, ...(mark.height !== own.height ? { markHeight: mark.height } : {}), ...(mark.baseline !== own.baseline ? { markBaseline: mark.baseline } : {}) };
         } else {
             lineBox = paragraphLineBox({ runs, spacing }, target, fontMetrics, themeFontFace, markFontFace, markFontSize);
         }
@@ -1094,12 +1107,14 @@ export function normalizeText(
     const lastIndex = paragraphs.length - 1;
     const spaced = addsParagraphSpacing ? paragraphs.map((paragraph, index) => ({ ...paragraph, spaceBefore: paragraph.spaceBefore + (paragraphs[index - 1]?.spaceAfter ?? 0), spaceAfter: index === lastIndex ? paragraph.spaceAfter : 0 })) : paragraphs;
 
-    // Stacked in columns, a character steps `cellEm` of its size down its column, and a renderer advances an upright
-    // glyph by its font's height (CSS without vertical metrics; winAscent + winDescent): the rest is added to its
-    // letter-spacing, which follows the glyph, and the first run's share to the top inset, as PowerPoint puts the room
-    // above the glyph (RENDERING_TARGETS.stackedText). The bottom inset gives it back, so the column keeps its room.
-    // shortcut: a face without known metrics keeps its own height, and runs of other faces or sizes below the first take
-    // the first's room above; measure them when a deck needs it.
+    // Stacked in columns, a character steps its cell down its column (`fontHeightScale` times its face's winAscent +
+    // winDescent at its size), its baseline the winDescent above the cell's foot; a renderer advances an upright glyph by
+    // the face's line ascent plus descent (FontWinMetrics.line) with its baseline the line ascent below the advance's
+    // start. The cell less that advance is added to its letter-spacing, which follows the glyph, and the first run's room
+    // between where the two put the baseline to the top inset (RENDERING_TARGETS.stackedText). The bottom inset gives it
+    // back, so the column keeps its room.
+    // shortcut: a face without known metrics keeps its own advance, and runs of other faces or sizes below the first take
+    // the first's room above (2.2pt off for 12pt under 24pt Arial); measure them when a deck needs it.
     const stacked: NormalizedTextParagraph[] = [];
     let roomAbove: number | undefined;
 
@@ -1113,7 +1128,17 @@ export function normalizeText(
 
         for (const run of paragraph.runs) {
             const found = fontMetrics(run.fontFace);
-            const extra = found.kind === "metrics" ? (stackColumns.cellEm - (found.metrics.winAscent + found.metrics.winDescent) / found.metrics.unitsPerEm) * run.fontSize : 0;
+            let extra = 0;
+            let room = 0;
+
+            if (found.kind === "metrics") {
+                const { unitsPerEm, winAscent, winDescent, line = { ascent: winAscent, descent: winDescent } } = found.metrics;
+                const cell = (stackColumns.fontHeightScale * (winAscent + winDescent) * run.fontSize) / unitsPerEm;
+
+                extra = cell - ((line.ascent + line.descent) * run.fontSize) / unitsPerEm;
+                room = cell - ((winDescent + line.ascent) * run.fontSize) / unitsPerEm;
+            }
+
             const words: (number | NormalizedWordPiece[])[] = [];
 
             for (const word of run.wordCharacterSpacing ?? []) {
@@ -1130,7 +1155,7 @@ export function normalizeText(
                 }
             }
 
-            roomAbove ??= extra;
+            roomAbove ??= room;
             runs.push({
                 ...run,
                 characterSpacing: run.characterSpacing + extra,
@@ -1139,7 +1164,9 @@ export function normalizeText(
             });
         }
 
-        stacked.push({ ...paragraph, runs });
+        // The room the top padding holds above the first glyph: where each cell starts above its character's advance,
+        // which a column's underline starts at (#713).
+        stacked.push({ ...paragraph, runs, ...(roomAbove ? { lineBox: { ...paragraph.lineBox, cellRoom: roomAbove } } : {}) });
     }
 
     const vert = options.vert ?? PPTX_DEFAULTS.text.textDirection;
@@ -1316,6 +1343,27 @@ function fontBaseline(runs: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "
     const { ascent, descent } = singleLineExtents(runs, fontMetrics);
 
     return ascent + descent > height ? (ascent * height) / (ascent + descent) : ascent;
+}
+
+/**
+ * The largest parts of `runs`' stacked cells above and below their baselines, across a column: `fontHeightScale` times
+ * each run's winAscent and winDescent at its size (RenderingTargetProfile.stackedText); a face without known metrics
+ * takes the font-independent single line (`text.singleLineEm`, `text.lineDescentEm` of it below).
+ */
+function stackedCellExtents(runs: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize">>, fontMetrics: FontMetricsLookup, fontHeightScale: number): { ascent: number; descent: number } {
+    const { singleLineEm, lineDescentEm } = PPTX_DEFAULTS.text;
+    let ascent = 0;
+    let descent = 0;
+
+    for (const run of runs) {
+        const found = fontMetrics(run.fontFace);
+        const [above, below] = found.kind === "metrics" ? [found.metrics.winAscent / found.metrics.unitsPerEm, found.metrics.winDescent / found.metrics.unitsPerEm] : [singleLineEm - lineDescentEm, lineDescentEm];
+
+        ascent = Math.max(ascent, fontHeightScale * above * run.fontSize);
+        descent = Math.max(descent, fontHeightScale * below * run.fontSize);
+    }
+
+    return { ascent, descent };
 }
 
 /** The largest single-spaced ascent and descent of `runs`: each reaches 1.2x its size, split by its font's winAscent : winDescent. */

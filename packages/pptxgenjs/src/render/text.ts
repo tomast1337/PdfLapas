@@ -428,6 +428,8 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     ["data-line-baseline", String(lineBox.baseline)],
                     ["data-mark-baseline", lineBox.markBaseline === undefined ? undefined : String(lineBox.markBaseline)],
                     ["data-break-baseline", lineBox.breakBaseline === undefined ? undefined : String(lineBox.breakBaseline)],
+                    ["data-mark-line-height", lineBox.markHeight === undefined ? undefined : String(lineBox.markHeight)],
+                    ["data-cell-room", lineBox.cellRoom === undefined ? undefined : String(lineBox.cellRoom)],
                     ["data-tab-stops", paragraph.tabStops.length ? paragraph.tabStops.map(stop => `${stop.position}:${stop.alignment}`).join(",") : undefined],
                     ["data-bullet-level", bullet ? String(bullet.level) : undefined],
                     ["data-bullet-type", bullet?.kind],

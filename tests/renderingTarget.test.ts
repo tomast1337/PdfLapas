@@ -340,7 +340,7 @@ describe("rendering targets", () => {
 
     test("with single spacing the PowerPoint target puts the baseline at the fonts' winAscent share of the line; LibreOffice at 1em", async () => {
         expect(FONT_WIN_METRICS.arial).toEqual({ unitsPerEm: 2048, winAscent: 1854, winDescent: 434, pairKerning: true });
-        expect(FONT_WIN_METRICS.calibri).toEqual({ unitsPerEm: 2048, winAscent: 1950, winDescent: 550, pairKerning: true });
+        expect(FONT_WIN_METRICS.calibri).toEqual({ unitsPerEm: 2048, winAscent: 1950, winDescent: 550, pairKerning: true, line: { ascent: 1536, descent: 512 } });
         type Input = Parameters<typeof normalizeText>[0];
         type Options = Parameters<typeof normalizeText>[1];
         const box = (input: Input, options: Options, target: "libreoffice" | "powerpoint") => {

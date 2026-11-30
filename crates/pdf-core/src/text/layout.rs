@@ -96,6 +96,16 @@ pub(crate) struct ParaLayout {
     pub(crate) marker: Option<BulletMarker>,
     /// Stacked in columns: each column's width; 0 otherwise.
     pub(crate) column: f32,
+    /// Stacked in columns: how far each character's cell starts above its glyph's advance.
+    pub(crate) cell_room: f32,
+}
+
+/// A character stacked in a column: its pitch down the column and where its column's underline baseline lies, from
+/// its `line_x` (the column's over side, at its right, less the line box's baseline).
+#[derive(Clone, Copy)]
+pub(crate) struct ColumnCell {
+    pub(crate) pitch: f32,
+    pub(crate) under: f32,
 }
 
 #[derive(Default)]
@@ -107,6 +117,8 @@ pub(crate) struct BoxLayout {
     /// Stacked in columns: where each line (one character) starts across the box, its column's left side, beside
     /// `baselines`; empty otherwise.
     pub(crate) line_x: Vec<f32>,
+    /// Stacked in columns: each line's cell, beside `baselines`; empty otherwise.
+    pub(crate) cells: Vec<ColumnCell>,
     pub(crate) width: f32,
     pub(crate) height: f32,
 }
@@ -158,6 +170,7 @@ impl Renderer {
         out.paints.clear();
         out.baselines.clear();
         out.line_x.clear();
+        out.cells.clear();
         let paints = &mut out.paints;
         let (mut y, mut width) = (0.0f32, 0.0f32);
         let columns = text.direction.is_columns();
@@ -227,6 +240,8 @@ impl Renderer {
                 baseline,
                 mark_baseline,
                 break_baseline,
+                mark_height,
+                cell_room,
             } = paragraph.line_box;
             // shortcut: vertical text keeps one baseline on every line, as in the Puppeteer print step (stacked text
             // breaks after every character); give it the mark and break baselines once vertical text is measured.
@@ -236,6 +251,8 @@ impl Renderer {
                 baseline: baseline * scale,
                 mark_baseline: if horizontal { mark_baseline } else { baseline } * scale,
                 break_baseline: if horizontal { break_baseline } else { baseline } * scale,
+                mark_height: mark_height * scale,
+                cell_room: cell_room * scale,
             };
             let mut families = std::mem::take(&mut self.span_families);
             families.clear();
@@ -466,12 +483,15 @@ impl Renderer {
                     spans: &self.span_ranges,
                     runs: &paragraph.runs,
                     width: line_box.height,
+                    mark: line_box.mark_height,
+                    baseline: line_box.baseline,
+                    mark_baseline: mark_baseline * scale,
                     room: inner_w,
                     wrap: text.wrap,
                     align: paragraph.align,
                 };
                 let (mut lines, mut lengths) = (std::mem::take(&mut self.column_lines), std::mem::take(&mut self.column_lengths));
-                let (across, longest) = placed.place(&layout, y, &mut out.baselines, &mut out.line_x, &mut lines, &mut lengths);
+                let (across, longest) = placed.place(&layout, y, (&mut out.baselines, &mut out.line_x, &mut out.cells), &mut lines, &mut lengths);
                 (self.column_lines, self.column_lengths) = (lines, lengths);
                 width = width.max(longest);
                 across
@@ -494,6 +514,7 @@ impl Renderer {
                 baselines: first..out.baselines.len(),
                 marker,
                 column: if columns { line_box.height } else { 0.0 },
+                cell_room: line_box.cell_room,
             });
             y += height + paragraph.space_after;
         }
@@ -579,13 +600,18 @@ fn stack_break(s: &mut String, stacked: bool) {
 /// character, which steps its font's height (ascent and descent, CSS's vertical advance without vertical metrics) plus
 /// its run's letter-spacing down its column. Words wrap to the next column when they would pass `room` (`wrap`), a word
 /// longer than a column is cut, a soft break starts a column, and trailing spaces hang; `align` places each column's
-/// characters along it (left at the top). Columns are `width` wide, from the left.
+/// characters along it (left at the top). Columns are `width` wide, from the left, but the last, which holds the
+/// paragraph mark and is `mark` wide, its characters centred across it.
 struct Columns<'a> {
     text: &'a str,
     /// Each run's bytes of `text`, its line break included.
     spans: &'a [Range<usize>],
     runs: &'a [crate::model::Run],
     width: f32,
+    mark: f32,
+    /// The underline baseline below a column's over side, and the last column's.
+    baseline: f32,
+    mark_baseline: f32,
     room: f32,
     wrap: bool,
     align: ParagraphAlign,
@@ -609,8 +635,7 @@ impl Columns<'_> {
         &self,
         layout: &Layout<Brush>,
         across: f32,
-        baselines: &mut Vec<f32>,
-        line_x: &mut Vec<f32>,
+        (baselines, line_x, cells): (&mut Vec<f32>, &mut Vec<f32>, &mut Vec<ColumnCell>),
         lines: &mut Vec<ColumnLine>,
         lengths: &mut Vec<f32>,
     ) -> (f32, f32) {
@@ -663,6 +688,10 @@ impl Columns<'_> {
                 }
                 baselines.push(at + line.ascent);
                 line_x.push(across + column as f32 * self.width);
+                cells.push(ColumnCell {
+                    pitch: line.pitch,
+                    under: self.width - self.baseline,
+                });
                 if lengths.len() <= column {
                     lengths.resize(column + 1, 0.0);
                 }
@@ -684,8 +713,18 @@ impl Columns<'_> {
                 ParagraphAlign::Left | ParagraphAlign::Justify => 0.0,
             };
         }
-        let columns = if lines.is_empty() { 0 } else { column + 1 };
-        (columns as f32 * self.width, lengths.iter().copied().fold(0.0, f32::max))
+        if lines.is_empty() {
+            return (0.0, lengths.iter().copied().fold(0.0, f32::max));
+        }
+        // The last column is `mark` wide: its characters move to its middle.
+        let last = across + column as f32 * self.width;
+        for (x, cell) in line_x.iter_mut().skip(first).zip(cells.iter_mut().skip(first)) {
+            if *x == last {
+                *x += (self.mark - self.width) / 2.0;
+                cell.under = (self.mark + self.width) / 2.0 - self.mark_baseline;
+            }
+        }
+        (column as f32 * self.width + self.mark, lengths.iter().copied().fold(0.0, f32::max))
     }
 }
 

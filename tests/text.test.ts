@@ -965,25 +965,54 @@ describe("text DOM rendering", () => {
         ]);
     });
 
-    // #654: PowerPoint stacks `wordArtVert` text in columns, each character in a 1.305em cell with its glyph at the cell's
-    // foot (measured against its PDF export of synthetic decks: 23.50pt steps at 18pt Arial, columns 23.5pt apart).
+    // #654, #712: PowerPoint stacks `wordArtVert` text in columns, each character in a cell 1.166 times its face's win
+    // height with its glyph's baseline the winDescent part above the cell's foot, and widens a paragraph's last column to
+    // hold the mark in the theme face (measured against its PDF export of synthetic decks: 23.50pt steps at 18pt Arial,
+    // 25.6pt in Calibri, columns 23.5pt apart and 24.55pt into the last one).
     test("stacks wordArtVert text in columns on the PowerPoint target, one character per line on LibreOffice", () => {
         const options = { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", valign: "middle" } as const;
         const powerPoint = normalizeText("Stacked", options, "powerpoint");
         const run = powerPoint.paragraphs[0]?.runs[0];
-        // The cell less Arial's winAscent + winDescent (2288 of 2048 units), in px.
-        const room = (1.305 - 2288 / 2048) * 24;
+        // Arial's cell (winAscent + winDescent 2288 of 2048 units, which is also its line height) and Calibri's (2500),
+        // in px at 18pt; Arial's room above its glyph is what its cell adds.
+        const cell = (1.166 * 2288 * 24) / 2048;
+        const calibriCell = (1.166 * 2500 * 24) / 2048;
+        const room = cell - (2288 * 24) / 2048;
 
         expect(powerPoint.direction).toBe("stackedColumns");
-        expect(powerPoint.paragraphs[0]?.lineBox.height).toBeCloseTo(1.305 * 24, 6);
+        // The column's baseline is where its cells' ascent parts end, from its right: 1854 of Arial's 2288 units, and in
+        // the last column Calibri's 1950 of its own and the mark's largest parts (1950 + 550).
+        expect(powerPoint.paragraphs[0]?.lineBox).toEqual({
+            height: expect.closeTo(cell, 6),
+            baseline: expect.closeTo((cell * 1854) / 2288, 6),
+            markHeight: expect.closeTo(calibriCell, 6),
+            markBaseline: expect.closeTo((calibriCell * 1950) / 2500, 6),
+            cellRoom: expect.closeTo(room, 6),
+        });
         expect(run?.characterSpacing).toBeCloseTo(room, 6);
         expect(powerPoint.margin[0]).toBeCloseTo(4.8 + room, 6);
         expect(powerPoint.margin[2]).toBeCloseTo(4.8 - room, 6);
         expect(normalizeText("Stacked", { ...options, lineSpacingMultiple: 1.5, charSpacing: 4 }, "powerpoint").paragraphs[0]).toMatchObject({
-            lineBox: { height: expect.closeTo(1.305 * 24 * 1.5, 6) },
+            lineBox: { height: expect.closeTo(cell * 1.5, 6), markHeight: expect.closeTo(calibriCell * 1.5, 6) },
             runs: [{ characterSpacing: expect.closeTo((4 * 96) / 72 + room, 6) }],
         });
-        expect(normalizeText("Stacked", { ...options, lineSpacing: 30 }, "powerpoint").paragraphs[0]?.lineBox.height).toBe(40);
+        expect(normalizeText("Stacked", { ...options, lineSpacing: 30 }, "powerpoint").paragraphs[0]?.lineBox).toEqual({
+            height: 40,
+            baseline: expect.closeTo((40 * 1854) / 2288, 6),
+            markBaseline: expect.closeTo((40 * 1950) / 2500, 6),
+            cellRoom: expect.closeTo(room, 6),
+        });
+
+        // Calibri's line height (hhea, 2048 units) is shorter than its win height: the letter-spacing makes up the cell,
+        // and the top inset the room between the line ascent (1536) and the cell less winDescent (550). The mark is in
+        // the run's face, so the last column is as wide as the others.
+        const calibri = normalizeText("Stacked", { ...options, fontFace: "Calibri" }, "powerpoint");
+
+        const calibriRoom = calibriCell - (2086 * 24) / 2048;
+
+        expect(calibri.paragraphs[0]?.lineBox).toEqual({ height: expect.closeTo(calibriCell, 6), baseline: expect.closeTo((calibriCell * 1950) / 2500, 6), cellRoom: expect.closeTo(calibriRoom, 6) });
+        expect(calibri.paragraphs[0]?.runs[0]?.characterSpacing).toBeCloseTo(calibriCell - 24, 6);
+        expect(calibri.margin[0]).toBeCloseTo(4.8 + calibriRoom, 6);
         expect(normalizeText("Stacked", { ...options, vert: "wordArtVertRtl" }, "powerpoint").direction).toBe("stackedColumnsRightToLeft");
 
         const libreOffice = normalizeText("Stacked", options, "libreoffice");

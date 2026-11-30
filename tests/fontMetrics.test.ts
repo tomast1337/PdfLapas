@@ -15,8 +15,19 @@ const NO_WARNINGS = (): void => {};
  * `kern` as its kern table when given, an empty GPOS table with `gpos`, and `version` as its sfnt version (TrueType's
  * 0x00010000, or OpenType CFF's OTTO).
  */
-function sfnt({ unitsPerEm = 1000, winAscent = 950, winDescent = 250, os2Length = 78, base = 0, kern = undefined as Uint8Array | undefined, gpos = false, version = 0x00010000 } = {}): Uint8Array {
-    const tables = [{ tag: "OS/2", length: os2Length }, { tag: "head", length: 54 }, ...(kern ? [{ tag: "kern", length: kern.length }] : []), ...(gpos ? [{ tag: "GPOS", length: 10 }] : [])];
+function sfnt({
+    unitsPerEm = 1000,
+    winAscent = 950,
+    winDescent = 250,
+    os2Length = 78,
+    base = 0,
+    kern = undefined as Uint8Array | undefined,
+    gpos = false,
+    version = 0x00010000,
+    hhea = undefined as readonly [number, number] | undefined,
+    typo = undefined as readonly [number, number] | undefined,
+} = {}): Uint8Array {
+    const tables = [{ tag: "OS/2", length: os2Length }, { tag: "head", length: 54 }, ...(kern ? [{ tag: "kern", length: kern.length }] : []), ...(gpos ? [{ tag: "GPOS", length: 10 }] : []), ...(hhea ? [{ tag: "hhea", length: 36 }] : [])];
     const directory = 12 + 16 * tables.length;
     let tableBytes = 0;
 
@@ -47,6 +58,16 @@ function sfnt({ unitsPerEm = 1000, winAscent = 950, winDescent = 250, os2Length 
         } else if (table.tag === "OS/2" && os2Length >= 78) {
             view.setUint16(offset + 74, winAscent);
             view.setUint16(offset + 76, winDescent);
+
+            // fsSelection USE_TYPO_METRICS, sTypoAscender, sTypoDescender.
+            if (typo) {
+                view.setUint16(offset + 62, 1 << 7);
+                view.setInt16(offset + 68, typo[0]);
+                view.setInt16(offset + 70, typo[1]);
+            }
+        } else if (table.tag === "hhea" && hhea) {
+            view.setInt16(offset + 4, hhea[0]);
+            view.setInt16(offset + 6, hhea[1]);
         }
 
         offset += table.length;
@@ -266,6 +287,15 @@ describe("readFontWinMetrics", () => {
         padded.set(sfnt(), 8);
         expect(readFontWinMetrics(padded.subarray(8))).toEqual(unkerned);
         expect(readFontWinMetrics(ttc(base => sfnt({ base })))).toEqual(unkerned);
+    });
+
+    // #712: a browser advances an upright glyph by these, which the PowerPoint target stacks its cells over.
+    test("reads the line ascent and descent from hhea, or OS/2 typo with USE_TYPO_METRICS, where they differ from win", () => {
+        expect(readFontWinMetrics(sfnt({ hhea: [950, -250] })).line).toBeUndefined();
+        expect(readFontWinMetrics(sfnt({ hhea: [750, -250] })).line).toEqual({ ascent: 750, descent: 250 });
+        expect(readFontWinMetrics(sfnt({ hhea: [750, -250], typo: [800, -200] })).line).toEqual({ ascent: 800, descent: 200 });
+        // Calibri's: hhea 1536 and -512 under win 1950 and 550.
+        expect(FONT_WIN_METRICS.calibri?.line).toEqual({ ascent: 1536, descent: 512 });
     });
 
     test("reports pair kerning only for a version 0 kern table with a horizontal format 0 subtable holding pairs", () => {

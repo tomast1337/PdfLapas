@@ -19,7 +19,9 @@ use crate::effect::EffectSource;
 use crate::link::page_quad;
 use crate::model::{Decoration, DecorationPiece, DecorationShape, Synthesis, TextBox, TextDirection, VerticalAlign, ZigzagLine};
 use crate::path::{rect_path, stroke_width, to_path};
-use crate::text::layout::{BoxLayout, Brush, BulletMarker, EMPTY_PARAGRAPH_TEXT, KEYCAP_BOX_ID, KeycapPaint, RunPaint, RunRef, TextStroke};
+use crate::text::layout::{
+    BoxLayout, Brush, BulletMarker, ColumnCell, EMPTY_PARAGRAPH_TEXT, KEYCAP_BOX_ID, KeycapPaint, ParaLayout, RunPaint, RunRef, TextStroke,
+};
 use crate::text::outline::glyph_outlines;
 
 /// Most distinct glows drawn under one text box.
@@ -366,6 +368,9 @@ impl Renderer {
                     (u0 + para.x, v0 + para.y),
                     (baselines, across),
                 );
+                if let Some(cells) = layout.cells.get(para.baselines.clone()).filter(|cells| !cells.is_empty()) {
+                    r.draw_column_underlines(surface, para, &layout.paints, (baselines, across, cells), (u0 + para.x, v0 + para.y));
+                }
             }
             surface.pop();
             Ok(())
@@ -463,6 +468,10 @@ impl Renderer {
             // Decorations go along each run's whole part of the line, so a dash pattern or a wave does not restart where
             // parley splits the run.
             line_segments(&line, paints, (ox, oy), &mut segments);
+            // Stacked in columns, a character's strike goes across it and its underline down its column (draw_column_underlines).
+            if !across.is_empty() {
+                segments.retain(|segment| segment.strike);
+            }
             let band = line_band(&segments, paints);
             join_line_band(&mut segments, paints);
             for segment in &segments {
@@ -470,6 +479,80 @@ impl Renderer {
             }
         }
         self.decoration_segments = segments;
+    }
+
+    /// The underlines of a paragraph stacked in columns, as PowerPoint draws them (#713): one band down each column per
+    /// run, from its first character's cell to the end of its last one that is not a space, or of its spaces too when
+    /// another run's character follows them in the column, on the column's under
+    /// side (its left) at the run's band below the column's underline baseline, in the run's shape and colour. A
+    /// character's cell starts `cell_room` above its glyph's advance.
+    fn draw_column_underlines(
+        &mut self,
+        surface: &mut Surface,
+        para: &ParaLayout,
+        paints: &[RunPaint],
+        (baselines, across, cells): (&[f32], &[f32], &[ColumnCell]),
+        (ox, oy): (f32, f32),
+    ) {
+        // The band being drawn, its column's underline baseline across the box, and where its trailing spaces end.
+        let mut open: Option<(Segment, f32)> = None;
+        let mut spaces = 0.0f32;
+        for (line, ((&baseline, &x), cell)) in para.layout.lines().zip(baselines.iter().zip(across).zip(cells)) {
+            let Some(glyph_run) = line.items().find_map(|item| match item {
+                PositionedLayoutItem::GlyphRun(glyph_run) => Some(glyph_run),
+                PositionedLayoutItem::InlineBox(_) => None,
+            }) else {
+                continue;
+            };
+            let index = glyph_run.style().brush.0 as usize;
+            let underlined = paints.get(index).is_some_and(|paint| paint.decoration.underline.is_some());
+            let blank = para.text.get(line.text_range()).is_none_or(|t| t.trim().is_empty());
+            let metrics = glyph_run.run().font_metrics();
+            let top = oy + baseline - metrics.ascent - para.cell_room;
+            let column = ox + x + cell.under;
+            // Another run or column ends the band, past its trailing spaces when the column goes on.
+            if let Some((mut segment, at)) = open.take_if(|(segment, at)| segment.paint != index || *at != column) {
+                if at == column {
+                    segment.end = segment.end.max(spaces);
+                }
+                self.draw_column_band(surface, paints, &segment, at);
+            }
+            if !underlined {
+                continue;
+            }
+            if blank {
+                spaces = top + cell.pitch;
+                continue;
+            }
+            match &mut open {
+                Some((segment, _)) => segment.end = top + cell.pitch,
+                None => {
+                    let segment = Segment {
+                        paint: index,
+                        strike: false,
+                        start: top,
+                        end: top + cell.pitch,
+                        baseline: 0.0,
+                        face: Band {
+                            offset: metrics.underline_offset,
+                            size: metrics.underline_size,
+                        },
+                        font_size: glyph_run.run().font_size(),
+                    };
+                    open = Some((segment, column));
+                }
+            }
+        }
+        if let Some((segment, at)) = open {
+            self.draw_column_band(surface, paints, &segment, at);
+        }
+    }
+
+    /// `segment` down the page, its baseline at `at` across it and its band to the left, the under side of a column.
+    fn draw_column_band(&mut self, surface: &mut Surface, paints: &[RunPaint], segment: &Segment, at: f32) {
+        surface.push_transform(&Transform::from_row(0.0, 1.0, -1.0, 0.0, at, 0.0));
+        self.draw_decoration(surface, paints, segment, None);
+        surface.pop();
     }
 
     /// A keycap starting at `x` on `baseline`: its ring stroked and its base character centred in it, in the run's colour,

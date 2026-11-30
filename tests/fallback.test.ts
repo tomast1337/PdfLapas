@@ -9,7 +9,7 @@ const COVERAGE: Readonly<Record<string, string>> = {
     Arial: " ax⅐©™☺♥■↕12*",
     "Times New Roman": " ax⅐↉",
     "Cambria Math": "⇒①↕⏏\u20DD",
-    "Segoe UI Symbol": "☆✓⭐😀①⇒🇯🇵☺♥↕⏏\u20DD\u20E3",
+    "Segoe UI Symbol": "☆✓⭐😀①⇒🇯🇵☺♥↕⏏\u20DD\u20E3x2#",
     "Segoe UI Emoji": "✓⭐😀❤⇒🇯🇵☺1\uFE0F\u20E3",
     "MS Gothic": "是あア働込ｱ〜，☆①⇒❤",
     "Yu Gothic": "够是あア働込ｱ〜，↉☆①⇒",
@@ -173,6 +173,19 @@ describe("the PowerPoint target's fallback faces", () => {
         // With U+FE0F, or after a character the face lacks, the keycap stays whole.
         expect(fallbackSegments("2\uFE0F\u20E3", "Arial", false, false, "en-US", "powerpoint", FONTS)).toEqual([{ text: "2\uFE0F\u20E3", fallbackFaces: chain }]);
         expect(fallbackSegments("2\u20E3", "Times New Roman", false, false, "en-US", "powerpoint", FONTS)).toEqual([{ text: "2\u20E3", fallbackFaces: fallbackChain("Times New Roman", "en-US", "powerpoint") }]);
+    });
+
+    // Measured in the third export (#403): Segoe UI, which has U+20E3 and joins "2⃣" and "#⃣" into one keycap glyph
+    // (`ccmp`), draws 2 or # and then its own U+20E3 at no advance, as it draws "*⃣".
+    test("cuts an enclosing mark the face has from its base, in a stretch of its own", () => {
+        const chain = fallbackChain("Segoe UI Symbol", "en-US", "powerpoint");
+
+        expect(fallbackSegments("x2\u20E3x#\u20E3\u20E3", "Segoe UI Symbol", false, false, "en-US", "powerpoint", FONTS)).toEqual([
+            { text: "x2", fallbackFaces: chain },
+            { text: "\u20E3", fallbackFaces: chain },
+            { text: "x#", fallbackFaces: chain },
+            { text: "\u20E3\u20E3", fallbackFaces: chain },
+        ]);
     });
 
     // In its PDF export of a synthetic deck (#588), a character followed by U+FE0F is the face's own text glyph where

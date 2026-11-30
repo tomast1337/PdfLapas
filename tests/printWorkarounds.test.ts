@@ -585,13 +585,28 @@ describe("Puppeteer print workarounds", () => {
             return object?.kind === "text" ? object.text.paragraphs[0]?.runs[0]?.shadow : undefined;
         };
 
-        // Under the half-transparent fill the glyph shadow shows through it: half 70AD47, half the black shadow.
+        // Under the half-transparent fill the glyph shadow shows through it: half 70AD47, half the black shadow, at full
+        // strength over the fill's share of an opaque shadow.
         expect(String(glyphShadow(1)?.color)).toBe("#385724");
         // The rotated array box's glyph shadow is cast in slide space, as the box's own.
         const boxShadow = model[3]?.style.shadow;
 
         expect(boxShadow).toBeDefined();
         expect(glyphShadow(3) ?? "none").toEqual(boxShadow ?? "none");
+    });
+
+    // Over the fill's share of a shadow of opacity s, a run's ghost at s * (1 - a) / (1 - s * a) in a * fill + (1 - a) *
+    // shadow gives the fill of alpha a over the glyph's share at opacity s, as WASM and PDFKit draw it (#639).
+    test("dims a translucent box's glyph shadow over the fill's share of a shadow below full opacity", () => {
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText("Half", { x: 4, y: 1, w: 2, h: 1, fill: { color: "70AD47", transparency: 50 }, shadow: { type: "outer", blur: 1, offset: 8, angle: 180, color: "000000", opacity: 0.5 } });
+        const object = presentation.getModel().slides[0]?.objects[0];
+        const shadow = object?.kind === "text" ? object.text.paragraphs[0]?.runs[0]?.shadow : undefined;
+        const [, color = "", alpha = ""] = String(shadow?.color).match(/^rgba\((\d+, \d+, \d+), ([^)]+)\)$/) ?? [];
+
+        expect(color).toBe("56, 87, 36");
+        expect(Number(alpha)).toBeCloseTo((0.5 * 0.5) / (1 - 0.5 * 0.5), 2);
     });
 
     // addText rejects an inner shadow (tests/shape.test.ts): hand-written HTML can still write one on a text box or run,

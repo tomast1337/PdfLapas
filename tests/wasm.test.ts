@@ -429,6 +429,108 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         }
     });
 
+    // #741, measured against PowerPoint's PDF export of a synthetic deck: in a `vert` box PowerPoint steps "A", a keycap
+    // and "B" at 18pt Arial 25.2, 37.2 and 61.94pt from the box's top: the keycap 24.72pt (2812/2048 em) along the line.
+    // Stacked, the keycap takes a cell of its own (its pitch in PowerPoint's ink stacking is #740).
+    test("steps a keycap its advance down a vertical line and a cell down a stacked column, its base in its ring, in Chromium and in WASM", async () => {
+        const pdftotext = Bun.which("pdftotext");
+
+        if (!pdftotext) {
+            return console.warn("pdftotext (poppler-utils) not installed: vertical keycaps not compared");
+        }
+
+        const pres = new PuppeteerGenPowerPoint(PAGE);
+        const box = { y: 0.5, w: 1, h: 4, fontFace: "Arial", fontSize: 18, margin: 0, valign: "top" } as const;
+
+        pres.addSlide()
+            .addText("1\uFE0F\u20E3A2\uFE0F\u20E3B", { ...box, x: 0.5, vert: "vert" })
+            .addText("1\uFE0F\u20E3A2\uFE0F\u20E3B", { ...box, x: 3, vert: "wordArtVert" });
+        const dir = await mkdtemp(join(tmpdir(), "vertical-keycap-"));
+
+        try {
+            const words = async (pdf: Uint8Array) => {
+                const file = join(dir, "deck.pdf");
+
+                await writeFile(file, pdf);
+                const bbox = Bun.spawnSync([pdftotext, "-bbox", file, "-"]).stdout.toString();
+
+                return [...bbox.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map(([, left, top, right, bottom, text]) => ({
+                    text,
+                    left: Number(left),
+                    top: Number(top),
+                    right: Number(right),
+                    bottom: Number(bottom),
+                }));
+            };
+            const renderer = await createWasmRenderer({ fonts: systemFonts });
+            const chromium = await words(await pres.toPdf());
+            const wasm = await words(await renderer.render(await pres.toHtml()));
+
+            for (const drawn of [chromium, wasm]) {
+                const vertical: typeof drawn = [];
+                const stacked: typeof drawn = [];
+
+                for (const word of drawn) {
+                    (word.left < 216 ? vertical : stacked).push(word);
+                }
+
+                // Down the line by position: pdftotext's reading order of one-glyph words in a column varies with the fonts installed.
+                vertical.sort((above, below) => above.top - below.top);
+                stacked.sort((above, below) => above.top - below.top);
+
+                expect(vertical.map(word => word.text)).toEqual(["1", "A", "2", "B"]);
+                expect(stacked.map(word => word.text)).toEqual(["1", "A", "2", "B"]);
+                const [one, a, two, b] = vertical;
+                const middle = (word?: { top: number; bottom: number }) => ((word?.top ?? 0) + (word?.bottom ?? 0)) / 2;
+
+                // From the box's top (36pt): the keycap 24.75pt (on the 0.125pt grid), Arial's "A" 12pt, the next keycap,
+                // each base centred on its ring, 1406/2048 em (12.36pt) along it.
+                expect((a?.top ?? 0) - 36).toBeCloseTo(24.75, 0);
+                expect((b?.top ?? 0) - (a?.top ?? 0)).toBeCloseTo(12 + 24.75, 0);
+                expect(middle(one) - 36).toBeCloseTo(12.36, 0);
+                expect(middle(two) - (a?.top ?? 0) - 12).toBeCloseTo(12.36, 0);
+                // The bases lie on the line, across it where its letters lie.
+                expect((one?.left ?? 0) > (a?.left ?? 0) && (one?.right ?? 0) < (a?.right ?? 0)).toBe(true);
+
+                // Stacked: the first keycap in the box, each glyph after the one before, the bases centred in the column.
+                const [first, ...rest] = stacked;
+
+                expect(first?.top ?? 0).toBeGreaterThan(36);
+                let previous = first;
+
+                for (const word of rest) {
+                    expect(word.top).toBeGreaterThan(previous?.bottom ?? 0);
+                    expect((word.left + word.right) / 2).toBeCloseTo(((first?.left ?? 0) + (first?.right ?? 0)) / 2, -0.5);
+                    previous = word;
+                }
+            }
+
+            // Both renderers step the letters alike: along a vertical line from the glyph's origin (its box's top), down a
+            // stacked column at the baseline (about its box's bottom). The bases' faces differ where Segoe UI is missing.
+            // Keyed by box and letter, as pdftotext's reading order differs between the renderers' PDFs.
+            const letters = (drawn: typeof chromium) => {
+                const at = new Map<string, number>();
+
+                for (const word of drawn) {
+                    if (word.text === "A" || word.text === "B") {
+                        at.set(`${word.left < 216 ? "vertical" : "stacked"} ${word.text}`, word.left < 216 ? word.top : word.bottom);
+                    }
+                }
+
+                return at;
+            };
+            const chromiumLetters = letters(chromium);
+            const wasmLetters = letters(wasm);
+
+            expect([...wasmLetters.keys()].sort()).toEqual([...chromiumLetters.keys()].sort());
+            for (const [key, at] of chromiumLetters) {
+                expect(wasmLetters.get(key) ?? 0).toBeCloseTo(at, 0);
+            }
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
     // Chromium takes the fallback face for a character the run's face lacks from fontconfig, by the run's lang:
     // Noto Sans CJK SC for zh-CN, TC for zh-TW, KR for ko, JP for ja and any lang without a rule (#289). Liberation Sans,
     // Arial's alias, has the issue's modifier letters, so neither backend falls back for them. U+2011 is left out: see

@@ -500,6 +500,7 @@ impl Renderer {
                     text: &s,
                     spans: &self.span_ranges,
                     runs: &paragraph.runs,
+                    scale,
                     width: line_box.height,
                     mark: line_box.mark_height,
                     baseline: line_box.baseline,
@@ -655,6 +656,8 @@ struct Columns<'a> {
     /// Each run's bytes of `text`, its line break included.
     spans: &'a [Range<usize>],
     runs: &'a [crate::model::Run],
+    /// The box's fit scale, which each run's font size takes.
+    scale: f32,
     width: f32,
     mark: f32,
     /// The underline baseline below a column's over side, and the last column's.
@@ -695,14 +698,18 @@ impl Columns<'_> {
             let range = line.text_range();
             let run = self.spans.iter().position(|span| span.contains(&range.start));
             let own = run.and_then(|i| self.runs.get(i));
-            // The face the character is drawn in: its ascent and descent.
-            let (ascent, descent) = line
-                .items()
-                .find_map(|item| match item {
-                    parley::PositionedLayoutItem::GlyphRun(glyphs) => Some((glyphs.run().font_metrics().ascent, glyphs.run().font_metrics().descent)),
-                    parley::PositionedLayoutItem::InlineBox(_) => None,
-                })
-                .unwrap_or_default();
+            // The face the character is drawn in: its ascent and descent; a keycap's ring, as Chromium steps its upright
+            // <svg> (HTML profile, Keycaps).
+            let (ascent, descent) = match own.and_then(|r| r.keycap.as_ref().map(|keycap| (keycap, r.font_size * self.scale))) {
+                Some((keycap, em)) => ((keycap.size - keycap.descent) * em, keycap.descent * em),
+                None => line
+                    .items()
+                    .find_map(|item| match item {
+                        parley::PositionedLayoutItem::GlyphRun(glyphs) => Some((glyphs.run().font_metrics().ascent, glyphs.run().font_metrics().descent)),
+                        parley::PositionedLayoutItem::InlineBox(_) => None,
+                    })
+                    .unwrap_or_default(),
+            };
             lines.push(ColumnLine {
                 pitch: ascent + descent + own.map_or(0.0, |r| r.character_spacing),
                 ascent,

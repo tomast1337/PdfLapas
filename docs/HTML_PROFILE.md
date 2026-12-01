@@ -389,10 +389,25 @@ font's 2812/2048 em, rounded to the [advance grid](#text)); its ring's outer squ
 `stroke` thick, starts `left` after the keycap and ends `descent` below the baseline; the base character, the
 `<text>`'s only content, is centred on the ring with its baseline `rise` above the run's, in one
 `font-family`, a numeric `font-weight` and a `font-size` in em. The margins leave the element no height, so
-the line box is the text's, as PowerPoint's is. The run's text content is the base character; the class
+the line box is the text's, as PowerPoint's is. In vertical text the `<svg>` also gets `writing-mode: horizontal-tb`
+(its `<text>` would otherwise run down the line) and other margins (#741):
+
+- On a turned line (`vertical`, `vertical270`, `eastAsianVertical` and `mongolianVertical`), where PowerPoint keeps the
+  keycap whole, `transform: rotate(90deg)` (`rotate(-90deg)` in `vertical270`) turns it with the Latin glyphs. Its margins
+  are `<a>em <right>em <a>em <left>em`: `a` = (`advance` − `size`) / 2 on each side along the line, so it advances
+  `advance`, and across it `under` = `size`/2 − `descent` − `advance`/2 on the side under the glyphs (left when turned
+  clockwise) and −`advance` − `under` over them, so the ring's middle lies as far over the baseline as on a horizontal
+  line and the element adds no width. With East Asian text, where Chromium centres each glyph's em box on the line,
+  `under` is −`advance`/2, which centres the `<svg>`.
+- Upright in a stacked column (`stacked`, `stackedColumns`, `stackedColumnsRightToLeft`), its margins are
+  `0 <-advance/2>em <letter-spacing>px <-advance/2>em` and it has `letter-spacing: 0`: the ring's `size` down the column
+  then the run's `letter-spacing` (the cell's room), as a character steps its cell, centred across the column. PowerPoint
+  stacks a box with a keycap by glyph ink instead (#740).
+
+The run's text content is the base character; the class
 means the base, U+FE0F and U+20E3. A reader requires the run's only child to be this element, exactly these
 attributes and CSS properties, and every length the element states twice (the viewBox and the CSS size, the
-ring's corner and size, the `<text>`'s x) to agree. Chromium draws the SVG; the WASM renderer draws the ring
+ring's corner and size, the `<text>`'s x, the margins and a stacked keycap's run `letter-spacing`) to agree. Chromium draws the SVG; the WASM renderer draws the ring
 and the base at the same places; PDFKit draws only the base character in the run's face and reports it.
 The LibreOffice target writes no keycap: its run keeps the sequence as text.
 

@@ -1,0 +1,308 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { canonicalJson } from "../packages/diff/src/value";
+import { diffDecks, myersDiff, pairInOrder, type DeckChange, type TextOp } from "../packages/diff/src/index";
+import type { NormalizedPresentation } from "../packages/model/src/types";
+import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
+import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+
+const RED = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const GRAY = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+type SlideBuilder = (slide: PuppeteerSlide) => void;
+
+const title =
+    (text: string): SlideBuilder =>
+    slide => {
+        slide.addText(text, { x: 0.5, y: 0.5, w: 9, h: 1, fontFace: "Arial", fontSize: 28 });
+    };
+
+/** A synthetic deck: one slide per builder, Arial text. */
+function deck(slides: readonly SlideBuilder[]): NormalizedPresentation {
+    const pres = new PuppeteerGen();
+
+    for (const build of slides) {
+        build(pres.addSlide());
+    }
+
+    return pres.getModel();
+}
+
+const BASE: readonly SlideBuilder[] = [title("Lorem ipsum dolor"), title("Sit amet consectetur"), title("Adipiscing elit sed"), title("Do eiusmod tempor")];
+
+function edits(ops: readonly TextOp[]): string[] {
+    const found: string[] = [];
+
+    for (const op of ops) {
+        if (op.op !== "equal") {
+            found.push(`${op.op === "insert" ? "+" : "-"}${op.kind === "text" ? op.text : op.kind}`);
+        }
+    }
+
+    return found;
+}
+
+describe("myersDiff", () => {
+    test("finds the shortest edit script of the paper's example, deletions before insertions", () => {
+        const steps = myersDiff([..."ABCABBA"], [..."CBABAC"]);
+        let edits = 0;
+        let rebuilt = "";
+
+        for (const step of steps) {
+            if (step.kind === "equal") {
+                rebuilt += "ABCABBA"[step.a];
+            } else if (step.kind === "insert") {
+                rebuilt += "CBABAC"[step.b];
+                edits++;
+            } else {
+                edits++;
+            }
+        }
+
+        expect(edits).toBe(5);
+        expect(rebuilt).toBe("CBABAC");
+        expect(myersDiff([], [])).toEqual([]);
+        expect(myersDiff(["x"], [])).toEqual([{ kind: "delete", a: 0 }]);
+        expect(myersDiff([], ["x"])).toEqual([{ kind: "insert", b: 0 }]);
+        expect(myersDiff(["a", "b"], ["a", "c"])).toEqual([
+            { kind: "equal", a: 0, b: 0 },
+            { kind: "delete", a: 1 },
+            { kind: "insert", b: 1 },
+        ]);
+    });
+
+    test("pairInOrder pairs kept elements, then changed ones in order inside each stretch", () => {
+        expect(pairInOrder(["a", "b", "c"], ["a", "x", "c", "d"])).toEqual([
+            [0, 0],
+            [1, 1],
+            [2, 2],
+        ]);
+    });
+});
+
+describe("diffDecks", () => {
+    test("identical decks, built twice, give no changes", () => {
+        expect(diffDecks(deck(BASE), deck(BASE))).toEqual([]);
+    });
+
+    test("a slide inserted in the middle is one insertion, not every later slide changed", () => {
+        expect(diffDecks(deck(BASE), deck([BASE[0]!, BASE[1]!, title("Incididunt ut labore"), BASE[2]!, BASE[3]!]))).toEqual([{ kind: "slideAdded", slide: 2 }]);
+    });
+
+    test("a slide rewritten in place pairs by position between its unchanged neighbours", () => {
+        const changes = diffDecks(deck(BASE), deck([BASE[0]!, title("Magna aliqua"), BASE[2]!, BASE[3]!]));
+
+        expect(changes.length).toBe(1);
+        expect(changes[0]).toMatchObject({ kind: "textChanged", slide: { a: 1, b: 1 }, object: { a: 0, b: 0 } });
+    });
+
+    test("a removed slide and a moved slide", () => {
+        expect(diffDecks(deck(BASE), deck([BASE[0]!, BASE[2]!, BASE[3]!]))).toEqual([{ kind: "slideRemoved", slide: 1 }]);
+        expect(diffDecks(deck(BASE), deck([BASE[0]!, BASE[2]!, BASE[1]!, BASE[3]!]))).toEqual([{ kind: "slideMoved", slide: { a: 1, b: 2 } }]);
+    });
+
+    test("an edited slide pairs with its earlier version by its words, and a word changed inside a styled run keeps the run's formatting", () => {
+        const runs =
+            (word: string): SlideBuilder =>
+            slide => {
+                slide.addText(
+                    [
+                        { text: "Lorem ", options: { fontFace: "Arial" } },
+                        { text: `${word} dolor sit`, options: { fontFace: "Arial", bold: true, color: "C00000" } },
+                        { text: " amet consectetur", options: { fontFace: "Arial" } },
+                    ],
+                    { x: 1, y: 1, w: 8, h: 2 },
+                );
+            };
+        const changes = diffDecks(deck([BASE[0]!, runs("ipsum")]), deck([BASE[0]!, runs("magna")]));
+
+        expect(changes.length).toBe(1);
+        const change = changes[0];
+
+        if (change?.kind !== "textChanged") {
+            throw new Error(`expected a text change, got ${JSON.stringify(change)}`);
+        }
+
+        expect(change.slide).toEqual({ a: 1, b: 1 });
+        expect(change.object).toMatchObject({ a: 0, b: 0, kind: "text" });
+        expect(edits(change.ops)).toEqual(["-ipsum", "+magna"]);
+        // Equal text around the edit merges per run, and every piece carries its run's formatting.
+        const pieces: string[] = [];
+
+        for (const op of change.ops) {
+            if (op.kind === "text") {
+                pieces.push(`${op.op} ${JSON.stringify(op.text)} ${op.format.bold ? "bold" : "plain"} ${op.format.color}`);
+            }
+        }
+
+        expect(pieces).toEqual(['equal "Lorem " plain #000000', 'delete "ipsum" bold #C00000', 'insert "magna" bold #C00000', 'equal " dolor sit" bold #C00000', 'equal " amet consectetur" plain #000000']);
+    });
+
+    test("a changed space is its own token, and paragraph breaks are operations", () => {
+        const one =
+            (text: string): SlideBuilder =>
+            slide => {
+                slide.addText(text, { x: 1, y: 1, w: 8, h: 2, fontFace: "Arial" });
+            };
+        const spaced = diffDecks(deck([one("Lorem ipsum dolor sit amet")]), deck([one("Lorem  ipsum dolor sit amet")]));
+
+        expect(spaced.length).toBe(1);
+        expect(spaced[0]?.kind === "textChanged" ? edits(spaced[0].ops) : []).toEqual(["- ", "+  "]);
+        const split = diffDecks(deck([one("Lorem ipsum dolor sit amet")]), deck([one("Lorem ipsum\ndolor sit amet")]));
+
+        expect(split[0]?.kind === "textChanged" ? edits(split[0].ops) : []).toEqual(["- ", "+paragraphBreak"]);
+    });
+
+    test("objects added, removed, moved and resized, and a style change with its path", () => {
+        const shapes =
+            (options: { x: number; w: number; fill: string; extra: boolean }): SlideBuilder =>
+            slide => {
+                slide.addShape("rect", { x: options.x, y: 1, w: options.w, h: 1, fill: { color: options.fill }, objectName: "Box" });
+                if (options.extra) {
+                    slide.addText("Lorem ipsum", { x: 5, y: 3, w: 3, h: 1, fontFace: "Arial", objectName: "Note" });
+                }
+            };
+        const before = deck([shapes({ x: 1, w: 2, fill: "FF0000", extra: true })]);
+
+        expect(diffDecks(before, deck([shapes({ x: 1, w: 2, fill: "FF0000", extra: false })]))).toEqual([{ kind: "objectRemoved", slide: { a: 0, b: 0 }, object: 1, objectKind: "text", name: "Note" }]);
+        expect(diffDecks(deck([shapes({ x: 1, w: 2, fill: "FF0000", extra: false })]), before)).toEqual([{ kind: "objectAdded", slide: { a: 0, b: 0 }, object: 1, objectKind: "text", name: "Note" }]);
+        const box = { a: 0, b: 0, kind: "shape", name: "Box" } as const;
+
+        expect(diffDecks(before, deck([shapes({ x: 2, w: 3, fill: "00FF00", extra: true })]))).toEqual([
+            { kind: "objectMoved", slide: { a: 0, b: 0 }, object: box, before: { x: 96, y: 96 }, after: { x: 192, y: 96 } },
+            { kind: "objectResized", slide: { a: 0, b: 0 }, object: box, before: { width: 192, height: 96 }, after: { width: 288, height: 96 } },
+            { kind: "styleChanged", slide: { a: 0, b: 0 }, object: box, path: "style.fill.color", before: "#FF0000", after: "#00FF00" },
+        ]);
+    });
+
+    test("an image changed in place is reported by content hash", () => {
+        const image =
+            (data: string): SlideBuilder =>
+            slide => {
+                slide.addImage({ data, x: 1, y: 1, w: 2, h: 2 });
+            };
+        const changes = diffDecks(deck([image(RED)]), deck([image(GRAY)]));
+
+        expect(changes.length).toBe(1);
+        expect(changes[0]).toMatchObject({ kind: "imageChanged", slide: { a: 0, b: 0 }, object: { a: 0, b: 0, kind: "image" } });
+        if (changes[0]?.kind === "imageChanged") {
+            expect(changes[0].before).toMatch(/^[0-9a-f]{14}$/);
+            expect(changes[0].before).not.toBe(changes[0].after);
+        }
+    });
+
+    test("an edited table cell names its row and column, then what changed inside it", () => {
+        const table =
+            (cell: string, fill: string): SlideBuilder =>
+            slide => {
+                slide.addTable(
+                    [
+                        [{ text: "Lorem" }, { text: "Ipsum" }],
+                        [{ text: "Dolor" }, { text: cell, options: { fill: { color: fill } } }],
+                    ],
+                    { x: 1, y: 1, w: 6, fontFace: "Arial" },
+                );
+            };
+        const changes = diffDecks(deck([table("Sit amet", "FFFFFF")]), deck([table("Sit consectetur", "EEEEEE")]));
+
+        expect(changes.length).toBe(1);
+        const change = changes[0];
+
+        if (change?.kind !== "tableCellChanged") {
+            throw new Error(`expected a cell change, got ${JSON.stringify(change)}`);
+        }
+
+        expect([change.row, change.column]).toEqual([1, 1]);
+        expect(change.changes[0]?.kind === "textChanged" ? edits(change.changes[0].ops) : []).toEqual(["-amet", "+consectetur"]);
+        expect(change.changes.slice(1)).toEqual([{ kind: "styleChanged", path: "fill.color", before: "#FFFFFF", after: "#EEEEEE" }]);
+    });
+
+    test("slide and deck properties are style changes without an object", () => {
+        const before = deck(BASE);
+        const after = deck([
+            slide => {
+                slide.background = { color: "EEEEEE" };
+                BASE[0]!(slide);
+            },
+            ...BASE.slice(1),
+        ]);
+
+        expect(diffDecks(before, after)).toEqual([{ kind: "styleChanged", slide: { a: 0, b: 0 }, path: "background", before: "#FFFFFF", after: "#EEEEEE" }]);
+        expect(diffDecks(before, { ...before, metadata: { title: "Lorem" } })).toEqual([{ kind: "styleChanged", path: "metadata.title", after: "Lorem" }]);
+    });
+
+    test("is deterministic, ignores key order, and leaves its inputs as they were", () => {
+        const before = deck(BASE);
+        const after = deck([BASE[1]!, title("Lorem ipsum magna"), BASE[3]!, title("Incididunt ut labore")]);
+        const snapshot = JSON.stringify([before, after]);
+        const first = diffDecks(before, after);
+        // The same decks with every object's keys written in reverse order, as another producer might.
+        const reversed = (value: unknown): unknown => {
+            if (Array.isArray(value)) {
+                return value.map(reversed);
+            }
+
+            if (typeof value === "object" && value !== null) {
+                const out: Record<string, unknown> = {};
+
+                for (const key of Object.keys(value).reverse()) {
+                    out[key] = reversed((value as Record<string, unknown>)[key]);
+                }
+
+                return out;
+            }
+
+            return value;
+        };
+
+        expect(first.length).toBeGreaterThan(0);
+        expect(diffDecks(before, after)).toEqual(first);
+        expect(canonicalJson(diffDecks(reversed(before) as NormalizedPresentation, reversed(after) as NormalizedPresentation))).toBe(canonicalJson(first));
+        expect(JSON.stringify([before, after])).toBe(snapshot);
+        const kinds: DeckChange["kind"][] = [];
+
+        for (const change of first) {
+            kinds.push(change.kind);
+        }
+
+        expect(kinds).toEqual(["slideRemoved", "slideMoved", "textChanged", "slideAdded"]);
+    });
+});
+
+describe("bun run diff:decks", () => {
+    const script = resolve(import.meta.dir, "../scripts/diff-decks.ts");
+
+    test("exits 0 for identical decks, 1 with a summary or JSON for changed ones, 2 on invalid input", async () => {
+        const directory = await mkdtemp(join(tmpdir(), "diff-decks-"));
+
+        try {
+            const before = join(directory, "before.json");
+            const after = join(directory, "after.json");
+            const invalid = join(directory, "invalid.json");
+
+            await writeFile(before, JSON.stringify(deck(BASE)));
+            await writeFile(after, JSON.stringify(deck([BASE[0]!, title("Incididunt ut labore"), ...BASE.slice(1)])));
+            await writeFile(invalid, JSON.stringify({ ...deck(BASE), slides: [{ background: "red" }] }));
+            const run = (...args: string[]) => {
+                const child = Bun.spawnSync([process.execPath, script, ...args], { stdout: "pipe", stderr: "pipe" });
+
+                return { exitCode: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
+            };
+
+            expect(run(before, before)).toEqual({ exitCode: 0, stdout: "The decks are identical.\n", stderr: "" });
+            expect(run(before, after)).toEqual({ exitCode: 1, stdout: "slide 2: added\n1 change\n", stderr: "" });
+            expect(JSON.parse(run(before, after, "--json").stdout)).toEqual([{ kind: "slideAdded", slide: 1 }]);
+            const failed = run(before, invalid);
+
+            expect(failed.exitCode).toBe(2);
+            expect(failed.stderr).toContain("model JSON is not a valid presentation model");
+            expect(run(before).exitCode).toBe(2);
+            expect(run(before, after, "--yaml").exitCode).toBe(2);
+            expect(run(before, join(directory, "missing.json")).exitCode).toBe(2);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, 30_000);
+});

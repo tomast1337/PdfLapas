@@ -15,6 +15,7 @@ PuppeteerGen is a library that implements the PptxGenJS interface to generate PD
 - [Custom Layouts](#custom-layouts)
 - [API Reference](#api-reference)
 - [Running PdfLapas on a server](#running-pdflapas-on-a-server)
+- [Diffing two versions of a deck](#diffing-two-versions-of-a-deck)
 
 ## Installation
 
@@ -1006,6 +1007,53 @@ that compare against PowerPoint's measured line breaks and need a Microsoft face
 Calibri, SimSun or Microsoft JhengHei, in `tests/eastAsianLineBreak.test.ts`, `tests/eastAsianJustify.test.ts`,
 `tests/fullWidthFit.test.ts` and `tests/advanceGrid.test.ts`) skip where it is not installed, so they run only
 on a machine that has it.
+
+## Diffing two versions of a deck
+
+`@pdflapas/diff` lists what changed between two versions of a deck, from their models (`getModel()`), the
+first step of a blackline (#729). It depends only on `@pdflapas/model` and runs in a browser as well.
+
+```typescript
+import { diffDecks } from "@pdflapas/diff";
+
+for (const change of diffDecks(lastQuarter.getModel(), thisQuarter.getModel())) {
+    console.log(change.kind); // "slideAdded", "textChanged", "tableCellChanged", ...
+}
+```
+
+Each change is a tagged union entry that names its slide (`{ a, b }`: 0-based indices in each deck) and object:
+slides added, removed or moved; objects added, removed, moved or resized; `textChanged` with word-level `insert`,
+`delete` and `equal` operations, each text piece keeping its run's formatting; `styleChanged` with a property path
+(`style.fill.color`) and the value before and after; `imageChanged` with a content hash before and after; and
+`tableCellChanged` with the row, the column and the text and style changes inside the cell.
+
+Slides and objects pair by content first (identical, then the same content restyled, then sharing at least half of
+their words), position second (the same frame, then the same place between unchanged neighbours), so a slide
+inserted in the middle is one insertion. The same decks always give the same list, and identical decks an empty one.
+The text diff is Myers' algorithm on words, with whitespace as its own token. A word whose formatting changed is
+deleted in its old formatting and inserted in its new one.
+
+Known limits: a heavily rewritten slide or object that moved may pair badly and show as removed and added; table
+cells pair by row and column, so an inserted row reports the cells of every row after it.
+
+From the command line, on model JSON written with `JSON.stringify(pres.getModel())`:
+
+```bash
+bun run diff:decks before.json after.json         # one line per change, slides 1-based
+bun run diff:decks before.json after.json --json  # the diffDecks() list, indices 0-based
+```
+
+It checks each file with `parseModel()` first and exits 0 when the decks are identical, 1 when they differ and 2
+on a usage error or a file that is not a valid model:
+
+```text
+slide 1: text "Body" text -"ipsum" +"magna"
+slide 2: added
+slide 3 (was 2): shape "Box" moved (96, 96) -> (144, 96) px
+slide 3 (was 2): shape "Box": style.fill.color "#FF0000" -> "#00AA00"
+slide 3 (was 2): table "Figures" cell (row 2, column 2) text -"amet" +"consectetur"
+5 changes
+```
 
 ## Tips and Best Practices
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { NormalizedChart, NormalizedChartPlotArea, NormalizedChartValueAxis, NormalizedGeometry, NormalizedTextBox, NormalizedTextParagraph, NormalizedTextRun, PageSize } from "@pdflapas/model";
-import { cssPx, degreesToRadians, inches, inchesToPixels, inchesToPoints, millimetersToPixels, type Px, pixelsToInches, pixelsToPoints, pointsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
+import { cssPx, degreesToRadians, inches, inchesToPixels, inchesToPoints, millimetersToPixels, type Px, pixelsToInches, pixelsToPoints, pointsToInches, pointsToPixels, pt, px, radiansToDegrees } from "@pdflapas/model";
 
 describe("model unit helpers", () => {
     test("convert between inches, points, millimetres and CSS pixels at 96 px and 72 pt per inch", () => {
@@ -12,6 +12,7 @@ describe("model unit helpers", () => {
         expect(pointsToInches(pt(36))).toBe(inches(0.5));
         expect(inchesToPoints(inches(2))).toBe(pt(144));
         expect(degreesToRadians(180)).toBe(Math.PI);
+        expect(radiansToDegrees(Math.PI)).toBe(180);
     });
 
     test("cssPx writes a pixel length as a CSS value", () => {

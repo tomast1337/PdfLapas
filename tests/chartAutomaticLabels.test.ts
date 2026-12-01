@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type PptxGenJS from "pptxgenjs";
-import { pt } from "@pdflapas/model";
+import { pt, radiansToDegrees } from "@pdflapas/model";
 import { normalizeChart } from "../packages/pptxgenjs/src/normalize/chart";
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { renderedPage } from "./renderedPage";
@@ -61,7 +61,7 @@ const drawnLabels = (presentation: PuppeteerGen, format: string, size: number, d
         const rotate = ROTATE.exec(text.getAttribute("transform") ?? "");
 
         slots.push(slot);
-        angles.add(matrix ? Math.abs(Math.round((Math.atan2(Number(matrix[2]), Number(matrix[1])) * 180) / Math.PI)) : rotate ? Math.abs(Number(rotate[1])) : 0);
+        angles.add(matrix ? Math.abs(Math.round(radiansToDegrees(Math.atan2(Number(matrix[2]), Number(matrix[1]))))) : rotate ? Math.abs(Number(rotate[1])) : 0);
     }
 
     // Each label once, left to right (a wrapped label's lines may come in any order).
@@ -203,7 +203,7 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
                     const matrix = MATRIX.exec(text.getAttribute("transform") ?? "");
 
                     drawn.add(content);
-                    angles.add(matrix ? Math.abs(Math.round((Math.atan2(Number(matrix[2]), Number(matrix[1])) * 180) / Math.PI)) : 0);
+                    angles.add(matrix ? Math.abs(Math.round(radiansToDegrees(Math.atan2(Number(matrix[2]), Number(matrix[1]))))) : 0);
                 }
 
                 expect(`${unit} ${count} ${width} ${[...angles].join("/")} ${drawn.size}`).toBe(`${unit} ${count} ${expectation}`);
@@ -319,7 +319,7 @@ const drawnCategories = (presentation: PuppeteerGen, type: "bar" | "line", names
         const matrix = MATRIX.exec(transform);
 
         drawn.add(transform);
-        angles.add(matrix ? Math.abs(Math.round((Math.atan2(Number(matrix[2]), Number(matrix[1])) * 180) / Math.PI)) : 0);
+        angles.add(matrix ? Math.abs(Math.round(radiansToDegrees(Math.atan2(Number(matrix[2]), Number(matrix[1]))))) : 0);
     }
 
     return `${[...angles].join("/")} ${drawn.size}`;

@@ -1,5 +1,5 @@
 import { GENERATED_PRESET_SHAPES, GENERATED_TEXT_RECTS, type GeneratedPresetDefinition, type GeneratedPresetName } from "#src/generatedPresetShapes";
-import { degreesToRadians, type NormalizedShape, px } from "@pdflapas/model";
+import { degreesToRadians, type NormalizedShape, px, radiansToDegrees } from "@pdflapas/model";
 
 export { GENERATED_PRESET_NAMES, type GeneratedPresetName } from "#src/generatedPresetShapes";
 
@@ -106,7 +106,7 @@ function evaluate(formula: string, values: Record<string, number>): number {
         case "abs":
             return Math.abs(x);
         case "at2":
-            return ((Math.atan2(y, x) * 180) / Math.PI) * ANGLE;
+            return radiansToDegrees(Math.atan2(y, x)) * ANGLE;
         case "cat2":
             return x * Math.cos(Math.atan2(z, y));
         case "cos":

@@ -8,12 +8,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { NormalizedTextRun } from "@pdflapas/model";
+import { type NormalizedTextRun, pixelsToPoints, POINTS_PER_INCH, pointsToPixels, pt, px } from "@pdflapas/model";
 import { PuppeteerGenPowerPoint, readFontWinMetrics, readGlyphAdvances } from "../packages/pptxgenjs/src/index";
 import type { GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
 import { type InkCarry, takeInkSlot } from "../packages/pptxgenjs/src/normalize/inkCarry";
-import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
+import { normalizeText, type TextInput } from "../packages/pptxgenjs/src/normalize/text";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
@@ -38,7 +38,7 @@ const ARIAL_INK: GlyphAdvances = {
 };
 const lookup = fontMetricsLookup(undefined, null, () => ({ kind: "advances", advances: ARIAL_INK }), NO_WARNINGS);
 const BOX: PptxGenJS.TextPropsOptions = { fontFace: "Arial", fontSize: 18, vert: "wordArtVert" };
-const stack = (text: string, options: PptxGenJS.TextPropsOptions = {}, fonts = lookup, byInk = true) => normalizeText(text, { ...BOX, ...options }, "powerpoint", fonts, undefined, undefined, { byInk });
+const stack = (text: TextInput, options: PptxGenJS.TextPropsOptions = {}, fonts = lookup, byInk = true) => normalizeText(text, { ...BOX, ...options }, "powerpoint", fonts, undefined, undefined, { byInk });
 const texts = (runs: readonly NormalizedTextRun[] = []) => runs.map(run => run.text);
 
 describe("stacked by glyph ink (#740)", () => {
@@ -89,11 +89,16 @@ describe("stacked by glyph ink (#740)", () => {
         expect(runs[0]?.keycap?.base).toMatchObject({ fontFace: "Segoe UI" });
         expect(runs[1]?.keycap).toEqual({ advance: runs[0]?.keycap?.advance ?? 0, ring: { left: ((runs[0]?.keycap?.advance ?? 0) - 1434 / 2048) / 2, descent: 0, size: 1434 / 2048, stroke: 124 / 2048 } });
         expect(runs[1]?.softBreakBefore).toBe(false);
-        // No cell room: the first box starts at the top inset. The paragraph's last column reaches the emoji's win ascent
-        // and the mark's (Calibri's) win descent: 28.28pt at 18pt, 28.2 measured.
+        // No cell room: the first box starts at the top inset. Each run's cell across its column: the keycap's its emoji's
+        // (27.9pt at 18pt), Arial's 23.5pt, which every column reaches, and the mark's Calibri 25.6pt. The column is the
+        // widest, 27.9pt, 28.2 measured (the emoji's win ascent and the mark's win descent, the shortcut in normalize).
         expect(paragraph?.lineBox.cellRoom).toBeUndefined();
+        expect(runs[0]?.columnCell?.height).toBeCloseTo(1.166 * (2210 + 514) * em, 9);
+        expect(runs[0]?.columnCell?.baseline).toBeCloseTo(1.166 * 2210 * em, 9);
+        expect(runs[1]?.columnCell?.height).toBeCloseTo(1.166 * (2210 + 514) * em, 9);
+        expect(runs[2]?.columnCell?.height).toBeCloseTo(1.166 * 2288 * em, 9);
         expect(paragraph?.lineBox.height).toBeCloseTo(1.166 * 2288 * em, 9);
-        expect(paragraph?.lineBox.markHeight).toBeCloseTo(1.166 * (2210 + 550) * em, 9);
+        expect(paragraph?.lineBox.markHeight).toBeCloseTo(1.166 * (1950 + 550) * em, 9);
     });
 
     test("leaves bold Arial and Times New Roman their own room below, and `charSpacing` after a keycap's emoji and square", () => {
@@ -184,6 +189,42 @@ describe("stacked by glyph ink (#740)", () => {
         ]);
     });
 
+    test("gives each run its own cell across a column, the narrowest the paragraph's line height and the mark's its own", () => {
+        const box = stack(
+            [
+                { text: "Lo ", options: { fontSize: 12 } },
+                { text: "rem", options: { fontSize: 28 } },
+            ],
+            {},
+            lookup,
+            false,
+        );
+        const paragraph = box.paragraphs[0];
+        const [small, large] = paragraph?.runs ?? [];
+        const cell = (size: number) => 1.166 * (2288 / 2048) * pointsToPixels(pt(size));
+
+        // Arial's win height 2288 units: 15.63pt at 12pt and 36.47pt at 28pt, measured 15.63 and 36.5 (#740).
+        expect(small?.columnCell?.height).toBeCloseTo(cell(12), 9);
+        expect(small?.columnCell?.baseline).toBeCloseTo((cell(12) * 1854) / 2288, 9);
+        expect(large?.columnCell?.height).toBeCloseTo(cell(28), 9);
+        expect(paragraph?.lineBox.height).toBeCloseTo(cell(12), 9);
+        // The mark, Calibri at the last run's size.
+        expect(paragraph?.lineBox.markHeight).toBeCloseTo(1.166 * (2500 / 2048) * pointsToPixels(pt(28)), 9);
+    });
+
+    test("writes a stacked run's cell as its line-height and data-line-baseline", async () => {
+        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
+
+        presentation.addSlide().addText([{ text: "Lo", options: { fontSize: 12 } }], { x: 1, y: 1, w: 1, h: 3, ...BOX });
+        const model = presentation.getModel().slides[0]?.objects[0];
+        const cell = model?.kind === "text" ? model.text.paragraphs[0]?.runs[0]?.columnCell : undefined;
+        const html = (await presentation.toHtml()).html;
+
+        expect(cell).toBeDefined();
+        expect(html).toContain(`line-height: ${cell?.height}px;`);
+        expect(html).toContain(`data-line-baseline="${cell?.baseline}"`);
+    });
+
     test("writes the keycap's emoji and its square as two <svg>s, the square's a ring alone", async () => {
         const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
 
@@ -269,6 +310,78 @@ describe("stacked by glyph ink (#740)", () => {
                 expect((carriedO?.bottom ?? 0) - (carriedL?.bottom ?? 0)).toBeCloseTo(step("L", "o") + 4, 0);
                 expect((carriedM?.bottom ?? 0) - (carriedO?.bottom ?? 0)).toBeCloseTo(step("o", "m", 1) + 8, 0);
             }
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    test.skipIf(!existsSync(liberationSans) || !pdftotext)("makes each column as wide as the cells it holds in Chromium and in WASM", async () => {
+        const bytes = readFileSync(liberationSans);
+        const presentation = new PuppeteerGenPowerPoint(undefined, {
+            fontMetrics: { "Liberation Sans": readFontWinMetrics(bytes) },
+            resolveGlyphAdvances: () => ({ kind: "unknown" }),
+        });
+        const slide = presentation.addSlide();
+        const box = { y: 0.5, w: 2, h: 2, margin: 0, valign: "top", ...BOX, fontFace: "Liberation Sans" } as const;
+
+        // "Lo " at 12pt then "rem" at 28pt, which wraps to the next column; then the space in the 28pt run.
+        slide.addText(
+            [
+                { text: "Lo ", options: { fontSize: 12 } },
+                { text: "rem", options: { fontSize: 28 } },
+            ],
+            { ...box, x: 1 },
+        );
+        slide.addText(
+            [
+                { text: "Lo", options: { fontSize: 12 } },
+                { text: " rem", options: { fontSize: 28 } },
+            ],
+            { ...box, x: 4 },
+        );
+        const objects = presentation.getModel().slides[0]?.objects ?? [];
+        // Each box's columns from the model, in pt: the first holds "Lo" and the space, the second "rem" and the mark.
+        const widths: [number, number][] = [];
+
+        for (const [index, object] of objects.entries()) {
+            const paragraph = object.kind === "text" ? object.text.paragraphs[0] : undefined;
+            const [small, large] = paragraph?.runs ?? [];
+            const space = index === 0 ? small : large;
+            const points = (value = 0) => pixelsToPoints(px(value));
+
+            widths.push([Math.max(points(small?.columnCell?.height), points(space?.columnCell?.height)), Math.max(points(large?.columnCell?.height), points(paragraph?.lineBox.markHeight ?? paragraph?.lineBox.height))]);
+        }
+
+        const dir = await mkdtemp(join(tmpdir(), "stacked-columns-"));
+
+        try {
+            const centres = async (pdf: Uint8Array) => {
+                const file = join(dir, "deck.pdf");
+
+                await writeFile(file, pdf);
+                const bbox = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"]).stdout.toString();
+                const found = new Map<string, number>();
+
+                for (const [, left, right, text] of bbox.matchAll(/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)<\/word>/g)) {
+                    found.set(`${text}${Number(left) < 4 * POINTS_PER_INCH ? 1 : 2}`, (Number(left) + Number(right)) / 2);
+                }
+
+                return found;
+            };
+            const renderer = await createWasmRenderer({ fonts: await loadSystemFonts({ match: /^(?:LiberationSans-Regular|DejaVuSans)\.ttf$/i }) });
+
+            for (const found of [await centres(await presentation.toPdf()), await centres(await renderer.render(await presentation.toHtml()))]) {
+                for (const [index, [first, second]] of widths.entries()) {
+                    const left = (index === 0 ? 1 : 4) * POINTS_PER_INCH;
+
+                    // The 12pt run's column is 15.6pt wide in the first box and the space's 36.5pt in the second.
+                    expect((found.get(`L${index + 1}`) ?? 0) - left).toBeCloseTo(first / 2, 0);
+                    expect((found.get(`r${index + 1}`) ?? 0) - left).toBeCloseTo(first + second / 2, 0);
+                }
+            }
+
+            expect(widths[0]?.[0]).toBeCloseTo(15.6, 1);
+            expect(widths[1]?.[0]).toBeCloseTo(36.5, 1);
         } finally {
             await rm(dir, { recursive: true, force: true });
         }

@@ -961,28 +961,46 @@ export function normalizeText(
         let lineBox: NormalizedTextParagraph["lineBox"];
 
         if (stackColumns) {
-            // A column is as wide as its runs' cells reach across it, the largest ascent part plus the largest descent part
-            // (stackedCellExtents), times the line spacing multiple, or the exact spacing; upright glyphs are centred
-            // across it. The paragraph's last column also holds the mark, in `markFontFace` at the last run's size, as
-            // PowerPoint widens it (`markHeight`, #712). The baseline is where the cells' ascent parts end, from the
-            // column's over side (its right), which PowerPoint's underline hangs below, on the column's left (#713).
-            // Stacked by ink (StackedInk), a keycap widens the column that holds it to its emoji's cell (27.9pt at 18pt
-            // against Arial's 23.5pt), which the model has for the last column alone: it widens that one, the only
-            // column of a box whose text fits one.
-            // shortcut: every column counts all of the paragraph's runs, not only the ones it holds, and a keycap in an
-            // earlier column widens the last instead (in PowerPoint's PDF export of synthetic decks, columns of a 12pt
-            // run before a 28pt one 9pt too wide each, and "ABCD" 2.3pt off its column's middle when the keycap's square
-            // goes on to the next); split it per column when the model gets a line box per line.
-            const sized = runs.length > 0 ? runs : [{ fontFace: markFontFace, fontSize: pointsToPixels(pt(PPTX_DEFAULTS.text.fontSizePt)) }];
-            const column = (extents: { ascent: number; descent: number }) => {
+            // A column is as wide as the cells of the runs it holds reach across it, the largest ascent part plus the
+            // largest descent part (stackedCellExtents), times the line spacing multiple, or the exact spacing; upright
+            // glyphs are centred across it. Each run states its own cell (`columnCell`), a renderer takes the widest in
+            // each column, a trailing space's too, and the paragraph's last column also holds the mark, in
+            // `markFontFace` at the last run's size, as PowerPoint widens it (`markHeight`, #712). Stacked by ink
+            // (StackedInk), a keycap's cell is its emoji's (27.9pt at 18pt against Arial's 23.5pt). Measured against
+            // PowerPoint's PDF export of synthetic decks (#740): a 12pt run's columns before a 28pt run's are 18.6pt (the
+            // keycap's) and 36.5pt (its trailing space is the 28pt run's) wide, not 36.5pt each. The baseline is where
+            // the cells' ascent parts end, from the column's over side (its right), which PowerPoint's underline hangs
+            // below, on the column's left (#713).
+            // shortcut: a column takes the widest cell's width and baseline, not the largest ascent and descent parts of
+            // different runs, as Chromium centres each run's line box; they differ only where a smaller run's face
+            // reaches further above or below, unmeasured.
+            const cellOf = (cellRuns: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize" | "keycap">>) => {
+                const extents = stackedCellExtents(cellRuns, fontMetrics, { ...stackColumns, ink: byInk ? stackColumns.ink : undefined });
                 const cells = extents.ascent + extents.descent;
                 const height = spacing === undefined ? cells : "exact" in spacing ? spacing.exact : (cells * spacing.em) / PPTX_DEFAULTS.text.singleLineEm;
 
                 return { height: px(height), baseline: px(cells > 0 ? (height * extents.ascent) / cells : height / 2) };
             };
-            const own = column(stackedCellExtents(sized, fontMetrics, { ...stackColumns, ink: undefined }));
-            const lastRun = sized.at(-1);
-            const mark = group.endsParagraph && lastRun ? column(stackedCellExtents([...sized, { fontFace: markFontFace, fontSize: markFontSize ?? lastRun.fontSize }], fontMetrics, stackColumns)) : own;
+            const celled: NormalizedTextRun[] = [];
+
+            for (const run of runs) {
+                celled.push({ ...run, columnCell: cellOf([run]) });
+            }
+
+            runs = celled;
+            const markSize = markFontSize ?? runs.at(-1)?.fontSize ?? pointsToPixels(pt(PPTX_DEFAULTS.text.fontSizePt));
+            const markCell = cellOf([{ fontFace: markFontFace, fontSize: markSize }]);
+            // The narrowest cell, the line height every column reaches; a paragraph without runs, the mark's.
+            let own = celled[0]?.columnCell ?? markCell;
+
+            for (const run of celled) {
+                if (run.columnCell && run.columnCell.height < own.height) {
+                    own = run.columnCell;
+                }
+            }
+
+            // A line feed ends its line in the run's own font: only the <a:p>'s last line holds the paragraph mark.
+            const mark = group.endsParagraph ? markCell : own;
 
             lineBox = { ...own, ...(mark.height !== own.height ? { markHeight: mark.height } : {}), ...(mark.baseline !== own.baseline ? { markBaseline: mark.baseline } : {}) };
         } else {

@@ -280,12 +280,13 @@ upright` is for `stacked` (one character per line in LibreOffice and pdf-core). 
 across the box: a paragraph's `text-align` places each column's characters along it (`left` at the top), words wrap
 whole to the next column and a word longer than a column is cut. Each character steps its face's line height (the
 upright advance without vertical metrics: hhea ascender minus descender, or the OS/2 typo ones with USE_TYPO_METRICS)
-plus its run's `letter-spacing` down the column, its baseline the line ascender below the advance's start, and a
-column is as wide as its paragraph's `line-height`, the paragraph's last one as `data-mark-line-height` when present
-(it holds the paragraph mark), its characters centred across it. Normalization writes the target's cell into those
-values (`RenderingTargetProfile.stackedText`): in PowerPoint a character's cell is 1.166 times its face's
-`winAscent + winDescent` at its size, the line height is 1.166 times the runs' largest winAscent and winDescent parts
-(times the line spacing multiple, or the exact spacing), and the mark's line height counts the mark too; the
+plus its run's `letter-spacing` down the column, its baseline the line ascender below the advance's start. A run's
+`line-height` is its cell across a column, and a column is as wide as the widest cell among the runs it holds, a
+hanging space's too, the paragraph's last one also as `data-mark-line-height` when present (it holds the paragraph
+mark), its characters centred across it; the paragraph's `line-height` is the narrowest run's, which every column
+reaches. Normalization writes the target's cell into those values (`RenderingTargetProfile.stackedText`): in PowerPoint
+a character's cell is 1.166 times its face's `winAscent + winDescent` at its size (times the line spacing multiple, or
+the exact spacing), and the mark's is the mark face's at the last run's size; the
 letter-spacing gains the cell less the line height, and the top `padding` gains the first run's room between the cell
 less winDescent and the line ascender, which the bottom gives back, as PowerPoint puts the room above each glyph;
 each paragraph states it as `data-cell-room` (px a cell starts above its character's advance). A box whose text
@@ -294,10 +295,9 @@ PowerPoint stacks by glyph ink instead (#740), which normalization writes as run
 selector after it, if any): each one's `letter-spacing` makes its advance its face's room above (0.166 times its win
 height), its glyph's ink (glyf yMax to yMin; none for a space) and the room below, and its `position: relative; top`
 moves the glyph down the advance so its ink starts below the room above; a keycap is two runs, its emoji's `<svg>` and
-its U+20E3's, a square without a base (Keycaps). Such a box has no `data-cell-room`, and its paragraph's last column is
-as wide as the keycap emoji's cell. In columns
-`data-line-baseline` (and `data-mark-baseline` for the last column) is the underline baseline from the column's right
-side: a run's underline runs down each column from the cell top of its first character there to the cell foot of its
+its U+20E3's, a square without a base (Keycaps). Such a box has no `data-cell-room`, and a keycap's cell is its emoji's.
+In columns a run's `data-line-baseline` (the paragraph's `data-mark-baseline` for the last column when the mark's cell
+is the wider) is the underline baseline from the right side of its cell: a run's underline runs down each column from the cell top of its first character there to the cell foot of its
 last one that is not a space, its band below that baseline (toward the column's left), and its strike goes across each
 character's horizontal advance at that character's own baseline, spaces included, as PowerPoint draws them. A bulleted
 paragraph in columns indents along them: `padding-inline-start` (in place of `padding-left`) is marL and `text-indent`
@@ -979,7 +979,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextParagraph.lineBox.baseline`        | profile | `data-line-baseline` on the paragraph (px from the line top), verbatim; the target decides it (`spacedLineBaseline`).         |
 | `NormalizedTextParagraph.lineBox.markBaseline`    | profile | `data-mark-baseline` on the paragraph (px from the last line's top), verbatim; omitted when absent.                           |
 | `NormalizedTextParagraph.lineBox.breakBaseline`   | profile | `data-break-baseline` on the paragraph (px from the top of a line ending in a soft break), verbatim; omitted when absent.     |
-| `NormalizedTextParagraph.lineBox.markHeight`      | profile | `data-mark-line-height` on the paragraph (px, the width of a stacked paragraph's last column), verbatim; omitted when absent. |
+| `NormalizedTextParagraph.lineBox.markHeight`      | profile | `data-mark-line-height` on the paragraph (px, the mark's cell across its last stacked column), verbatim; omitted when absent. |
 | `NormalizedTextParagraph.lineBox.cellRoom`        | profile | `data-cell-room` on the paragraph (px a stacked cell starts above its character's advance), verbatim; omitted when absent.    |
 | `NormalizedTextParagraph.spaceBefore`             | profile | `margin-top`; the PowerPoint target adds the previous paragraph's space after, and has `0px` on the first paragraph.          |
 | `NormalizedTextParagraph.spaceAfter`              | profile | `margin-bottom`; `0px` on a box's last paragraph (PowerPoint: on all, but below 0 where spaced text ends early).              |
@@ -1057,6 +1057,9 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextLink.slide`                        | profile | `data-slide`.                                                                                                                 |
 | `NormalizedTextRun.softBreakBefore`               | profile | `data-soft-break-before` on the run; a `<br>` before it unless it is the first run.                                           |
 | `NormalizedTextRun.keycap`                        | profile | The run's only child, an `<svg class="keycap">` whose geometry is the keycap's ([Text](#text)), omitted for text.             |
+| `NormalizedTextRun.columnCell`                    | profile | `line-height: <height>px` and `data-line-baseline` on a run in stacked columns, verbatim; omitted when absent.                |
+| `NormalizedTextRun.columnCell.height`             | profile | `line-height: <height>px` on the run (px, its cell across a stacked column), verbatim.                                        |
+| `NormalizedTextRun.columnCell.baseline`           | profile | `data-line-baseline` on the run (px from the right side of its cell), verbatim.                                               |
 | `NormalizedKeycap.advance`                        | profile | The viewBox's width, and the `<svg>`'s `width` in em.                                                                         |
 | `NormalizedKeycap.ring`                           | profile | The `<rect>`.                                                                                                                 |
 | `NormalizedKeycap.ring.left`                      | profile | The `<rect>`'s `x` less half its `stroke-width`.                                                                              |

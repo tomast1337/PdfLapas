@@ -221,6 +221,12 @@ export type NormalizedTextRun = {
      * keycap is two runs, its base and U+FE0F, then its U+20E3 alone, a square with no base (NormalizedKeycap.base).
      */
     keycap?: NormalizedKeycap;
+    /**
+     * In stacked columns: the run's cells across a column, in px, `height` wide with its underline baseline `baseline`
+     * from the column's right side. A column is as wide as the widest cell among the runs it holds, its trailing spaces'
+     * too (and the paragraph's last column the mark's, `lineBox.markHeight`), with that cell's baseline (#740).
+     */
+    columnCell?: { height: Px; baseline: Px };
     highlight?: CssColor;
     outline?: { color: CssColor; width: Px };
     glow?: NormalizedShadow;
@@ -268,9 +274,11 @@ export type NormalizedTextParagraph = {
      * Each line's height and its baseline's distance below the line top, in px (a font-independent line box, as the
      * target draws it). `markBaseline` replaces `baseline` on the paragraph's last line and `breakBaseline` on a line
      * that ends in a soft break (`softBreakBefore` on the next run); absent, those lines use `baseline` too. In stacked
-     * columns `height` is a column's width and `markHeight` the paragraph's last column's, which also holds the paragraph
-     * mark; absent, it is `height` too. `baseline` is then the underline baseline from a column's right side, and
-     * `cellRoom` how far each character's cell starts above its glyph's advance (the box's top padding holds it).
+     * columns each run's `columnCell` sizes the columns that hold it: `height` and `baseline` are the narrowest of those
+     * cells, which every column reaches, and `markHeight` and `markBaseline` the paragraph mark's cell, which its last
+     * column also holds; absent, they are `height` and `baseline`. `baseline` is the underline baseline from a column's
+     * right side, and `cellRoom` how far each character's cell starts above its glyph's advance (the box's top padding
+     * holds it).
      */
     lineBox: { height: Px; baseline: Px; markBaseline?: Px; breakBaseline?: Px; markHeight?: Px; cellRoom?: Px };
     /** Adjacent spaces collapse to the larger (CSS margins); a producer that wants them added moves the space after here. */

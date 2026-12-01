@@ -423,6 +423,16 @@ pub(crate) struct Run {
     /// `NormalizedTextRun.keycap`: the run is one keycap, drawn as a ring around its base character (`text`'s
     /// first character) instead of as text.
     pub(crate) keycap: Option<Keycap>,
+    /// Stacked in columns: the run's cell across a column (`NormalizedTextRun.columnCell`, the run's `line-height` and
+    /// `data-line-baseline`); a column is as wide as the widest cell among the runs it holds. None: the paragraph's.
+    pub(crate) column_cell: Option<ColumnCellBox>,
+}
+
+/// A run's cell across a stacked column: `height` wide, its underline baseline `baseline` from the column's right side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ColumnCellBox {
+    pub(crate) height: f32,
+    pub(crate) baseline: f32,
 }
 
 /// `NormalizedKeycap`, lengths in em of the run's `font_size`: a square ring of outer side `size` and `stroke`
@@ -686,6 +696,7 @@ pub(crate) mod build {
             link: None,
             soft_break_before: false,
             keycap: None,
+            column_cell: None,
         }
     }
 

@@ -7,8 +7,8 @@ use super::object::link;
 use super::style::{Style, font_families, integer, keyword, number, px, shadow, size_px, split_top_level};
 use crate::color::parse_color;
 use crate::model::{
-    Bullet, Decoration, DecorationPiece, DecorationShape, EmBand, Keycap, KeycapBase, LineBox, MAX_TEXT_FIT_STEPS, Outline, Paragraph, ParagraphAlign, Run,
-    Shadow, ShadowKind, Shrink, Synthesis, TabAlign, TabStop, TextBox, TextDirection, TextFit, VerticalAlign, WordSpacing, ZigzagLine,
+    Bullet, ColumnCellBox, Decoration, DecorationPiece, DecorationShape, EmBand, Keycap, KeycapBase, LineBox, MAX_TEXT_FIT_STEPS, Outline, Paragraph,
+    ParagraphAlign, Run, Shadow, ShadowKind, Shrink, Synthesis, TabAlign, TabStop, TextBox, TextDirection, TextFit, VerticalAlign, WordSpacing, ZigzagLine,
 };
 
 /// Attributes of the element that holds a text box.
@@ -92,6 +92,7 @@ const RUN_ATTRS: &[&str] = &[
     "data-shadow-inset",
     "data-empty",
     "data-soft-break-before",
+    "data-line-baseline",
 ];
 const RUN_CSS: &[&str] = &[
     "font-family",
@@ -113,6 +114,7 @@ const RUN_CSS: &[&str] = &[
     "background-color",
     "-webkit-text-stroke",
     "text-shadow",
+    "line-height",
 ];
 /// The value each underline geometry property takes without an em band: the face's `post` band, over the descenders.
 const UNDERLINE_FROM_FONT: [(&str, &str); 3] = [
@@ -578,6 +580,15 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
         link: link(element)?,
         soft_break_before: element.has_attr("data-soft-break-before"),
         keycap,
+        // Stacked in columns: the run's cell across a column, its line height and baseline given together.
+        column_cell: match (style.px("line-height")?, element.attr("data-line-baseline")?) {
+            (Some(height), Some(_)) if height >= 0.0 => Some(ColumnCellBox {
+                height,
+                baseline: number_attr(element, "data-line-baseline")?,
+            }),
+            (None, None) => None,
+            _ => return Err("a run's line-height must be a non-negative px value given with data-line-baseline, its cell across a stacked column".into()),
+        },
     })
 }
 

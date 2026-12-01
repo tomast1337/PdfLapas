@@ -453,7 +453,9 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * and right sides (0.1in) and 3.5pt below the top (0.05in), and vertical table cells anchor as these boxes do.
  * It stacks `wordArtVert` text in columns left to right (`stackedText`, #654), each upright character in a cell
  * 1.166 times its face's winAscent + winDescent at its size, its baseline winDescent above the cell's foot, and each
- * column 1.166 times its runs' largest winAscent and largest winDescent parts wide, times the line spacing; words wrap to
+ * column as wide as the widest cell of the runs it holds, its hanging spaces' too, times the line spacing (a 12pt run's
+ * columns before a 28pt run's 18.6pt, the keycap's, and 36.5pt, its trailing space the 28pt run's; 15.63pt for 12pt
+ * columns after a 28pt one, against 18.6, 36.5 and 15.63 modelled); words wrap to
  * the next column, `align` places a column along the box and `valign` the columns across it (`wordArtVertRtl`: right to
  * left). In its PDF export of synthetic boxes (4.6in tall, default insets) characters step 1.303 to 1.306em in Arial
  * (15.64pt at 12pt, 23.50pt at 18pt, 36.40pt at 27.96pt), 1.418 to 1.424em in Calibri and 1.287 to 1.292em in Times New
@@ -475,7 +477,8 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * (`stackedText.ink`, STACKED_INK, #740): each character its face's room above, its ink and the room below, a keycap's
  * emoji and its U+20E3 a glyph each, in columns as wide as the emoji's cell where it is.
  * shortcut: the cell of an East Asian character is the run's face's, not the fallback face's PowerPoint draws it in
- * (#721); a column counts all of its paragraph's runs, not only the ones it holds.
+ * (#721); a column takes its widest cell's width, not its runs' largest ascent and descent parts (28.2pt measured where
+ * an emoji's and the mark's meet, 27.9 modelled).
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,

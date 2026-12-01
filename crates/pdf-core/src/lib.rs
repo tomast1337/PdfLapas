@@ -1389,6 +1389,53 @@ mod tests {
     }
 
     #[test]
+    fn a_stacked_column_adds_its_cells_largest_parts_above_and_below_the_baseline() {
+        // "ab" in 20px cells 15px above the baseline, "cd" in 20px cells 5px above it, one column: 15px above and
+        // 15px below, 30px wide, as PowerPoint adds them (#746); the widest cell alone would be 20px.
+        let mut text = text_box(&[(&["ab", "cd"], 20.0, 15.0)]);
+        let cells = [(20.0, 15.0), (20.0, 5.0)];
+        for (run, (height, baseline)) in text.paragraphs[0].runs.iter_mut().zip(cells) {
+            run.soft_break_before = false;
+            run.column_cell = Some(model::ColumnCellBox { height, baseline });
+        }
+        text.direction = TextDirection::StackedColumns;
+        let Some(probe) = laid_out(&text) else {
+            return eprintln!("Liberation Sans not installed: stacked columns not checked");
+        };
+        let pitch = probe.baselines[1] - probe.baselines[0];
+        let mut r = Renderer::new();
+        r.add_font(liberation_sans().expect("installed"));
+        let mut layout = BoxLayout::default();
+        r.fit_text(&text, 800.0, 5.0 * pitch, &mut layout);
+        // Characters laid out in 20px frames (the widest cell), each centred on the 30px column.
+        assert_eq!(layout.line_x, [5.0, 5.0, 5.0, 5.0]);
+        assert_eq!(layout.height, 30.0);
+        // The column's underline baseline 15px from its right side, from the frame's left: (30 + 20) / 2 - 15.
+        assert_eq!(layout.cells.iter().map(|c| c.under).collect::<Vec<_>>(), [10.0, 10.0, 10.0, 10.0]);
+    }
+
+    #[test]
+    fn a_stacked_character_steps_its_words_letter_spacing() {
+        // "ab cd" with "ab" spaced 4px (its word's span) and the rest 1px (the run's), as Chromium spaces them down the
+        // column.
+        let mut text = text_box(&[(&["ab cd"], 36.0, 18.0)]);
+        text.direction = TextDirection::StackedColumns;
+        let Some(probe) = laid_out(&text) else {
+            return eprintln!("Liberation Sans not installed: stacked columns not checked");
+        };
+        let pitch = probe.baselines[1] - probe.baselines[0];
+        if let Some(run) = text.paragraphs[0].runs.first_mut() {
+            run.character_spacing = 1.0;
+            run.word_spacing = vec![(0..2, 4.0)];
+        }
+        let Some(layout) = laid_out(&text) else { return };
+        let steps: Vec<f32> = layout.baselines.windows(2).map(|w| w[1] - w[0] - pitch).collect();
+        for (got, want) in steps.iter().zip([4.0, 4.0, 1.0, 1.0]) {
+            assert!((got - want).abs() < 0.01, "{steps:?}");
+        }
+    }
+
+    #[test]
     fn stacked_columns_cut_a_word_longer_than_a_column_and_align_along_it() {
         let mut text = text_box(&[(&["abcde"], 36.0, 18.0)]);
         text.direction = TextDirection::StackedColumns;

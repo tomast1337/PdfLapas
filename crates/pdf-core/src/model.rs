@@ -440,7 +440,8 @@ pub(crate) struct Run {
     /// first character) instead of as text.
     pub(crate) keycap: Option<Keycap>,
     /// Stacked in columns: the run's cell across a column (`NormalizedTextRun.columnCell`, the run's `line-height` and
-    /// `data-line-baseline`); a column is as wide as the widest cell among the runs it holds. None: the paragraph's.
+    /// `data-line-baseline`); a column is as wide as the largest part above the baseline plus the largest part below it
+    /// of the cells of the runs it holds (#746). None: the paragraph's.
     pub(crate) column_cell: Option<ColumnCellBox>,
 }
 

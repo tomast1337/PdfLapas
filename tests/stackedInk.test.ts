@@ -212,6 +212,50 @@ describe("stacked by glyph ink (#740)", () => {
         expect(paragraph?.lineBox.markHeight).toBeCloseTo(1.166 * (2500 / 2048) * pointsToPixels(pt(28)), 9);
     });
 
+    test("moves a run of another size down its cells by its own room past the box's first run's (#712)", () => {
+        const box = stack(
+            [
+                { text: "Lo", options: { fontSize: 12 } },
+                { text: "rem", options: { fontSize: 28 } },
+            ],
+            {},
+            lookup,
+            false,
+        );
+        const [small, large] = box.paragraphs[0]?.runs ?? [];
+        // A cell less winDescent less the line ascent (Arial's hhea and win alike): 0.166 of its win height.
+        const room = (size: number) => ((0.166 * 2288) / 2048) * pointsToPixels(pt(size));
+
+        expect(small?.baselineOffset).toBe(px(0));
+        expect(large?.baselineOffset).toBeCloseTo(room(12) - room(28), 9);
+        expect(box.paragraphs[0]?.lineBox.cellRoom).toBeCloseTo(room(12), 9);
+    });
+
+    test("steps an East Asian character the cell of the fallback face it is drawn in (#712)", () => {
+        const coverage: Readonly<Record<string, string>> = { Arial: " Lo", "MS Gothic": "あア" };
+        const fonts = fontMetricsLookup(
+            { "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, line: { ascent: 220, descent: 36 } } },
+            null,
+            (face: string) => {
+                const characters = coverage[face];
+
+                return characters === undefined ? { kind: "unknown" } : { kind: "advances", advances: { unitsPerEm: 1000, advances: new Map([...characters].map(character => [codePoint(character), 1000])) } };
+            },
+            NO_WARNINGS,
+        );
+        const runs = stack("Loあア", {}, fonts, false).paragraphs[0]?.runs ?? [];
+        const japanese = runs.find(run => run.text === "あア");
+        const cell = 1.166 * 24;
+
+        expect(texts(runs)).toEqual(["Lo", "あア"]);
+        expect(japanese?.fallbackFaces).toContain("MS Gothic");
+        // MS Gothic's win height is 1em: a 28.0px cell at 18pt, its 24px advance and 4.0px letter-spacing, not Arial's.
+        expect(japanese?.columnCell?.height).toBeCloseTo(cell, 9);
+        expect(japanese?.columnCell?.baseline).toBeCloseTo((cell * 220) / 256, 9);
+        expect(japanese?.characterSpacing).toBeCloseTo(cell - 24, 3);
+        expect(runs[0]?.columnCell?.height).toBeCloseTo(1.166 * (2288 / 2048) * 24, 9);
+    });
+
     test("writes a stacked run's cell as its line-height and data-line-baseline", async () => {
         const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
 
@@ -382,6 +426,44 @@ describe("stacked by glyph ink (#740)", () => {
 
             expect(widths[0]?.[0]).toBeCloseTo(15.6, 1);
             expect(widths[1]?.[0]).toBeCloseTo(36.5, 1);
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    test.skipIf(!existsSync(liberationSans) || !pdftotext)("adds a column's largest parts above and below the baseline in Chromium and in WASM (#746)", async () => {
+        const presentation = new PuppeteerGenPowerPoint(undefined, {
+            fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) },
+            resolveGlyphAdvances: () => ({ kind: "unknown" }),
+        });
+
+        // A keycap's column: its emoji's cell reaches furthest above the baseline and the mark's (Calibri) below.
+        presentation.addSlide().addText(KEYCAP, { x: 1, y: 0.5, w: 2, h: 2, margin: 0, valign: "top", ...BOX, fontFace: "Liberation Sans" });
+        const object = presentation.getModel().slides[0]?.objects[0];
+        const paragraph = object?.kind === "text" ? object.text.paragraphs[0] : undefined;
+        const emoji = paragraph?.runs[0]?.columnCell;
+        const points = (value = 0) => pixelsToPoints(px(value));
+        const above = Math.max(points(emoji?.baseline), points(paragraph?.lineBox.markBaseline));
+        const below = Math.max(points((emoji?.height ?? 0) - (emoji?.baseline ?? 0)), points((paragraph?.lineBox.markHeight ?? 0) - (paragraph?.lineBox.markBaseline ?? 0)));
+        const dir = await mkdtemp(join(tmpdir(), "stacked-parts-"));
+
+        try {
+            const renderer = await createWasmRenderer({ fonts: await loadSystemFonts({ match: /^(?:LiberationSans-Regular|DejaVuSans)\.ttf$/i }) });
+
+            for (const pdf of [await presentation.toPdf(), await renderer.render(await presentation.toHtml())]) {
+                const file = join(dir, "deck.pdf");
+
+                await writeFile(file, pdf);
+                const bbox = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"]).stdout.toString();
+                const [, left, right] = /<word xMin="([\d.]+)" yMin="[\d.]+" xMax="([\d.]+)" yMax="[\d.]+">1/.exec(bbox) ?? [];
+
+                // The keycap centred on the 28.3pt column, not on its emoji's 27.9pt cell.
+                expect((Number(left) + Number(right)) / 2 - POINTS_PER_INCH).toBeCloseTo((above + below) / 2, 1);
+            }
+
+            // PowerPoint draws this column 28.2pt wide at 18pt Arial.
+            expect(above + below).toBeCloseTo(28.3, 1);
+            expect(points(emoji?.height)).toBeCloseTo(27.9, 1);
         } finally {
             await rm(dir, { recursive: true, force: true });
         }

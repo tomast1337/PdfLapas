@@ -40,6 +40,8 @@ export const KEYCAP_MARK = "\u20E3";
 const SELECTED_CHARACTER = /.[\uFE0E\uFE0F]?/gsu;
 /** U+FE0E VARIATION SELECTOR-15: text presentation. */
 const TEXT_PRESENTATION = "\uFE0E";
+/** A character that is not a space: the one whose face a stacked run's cells are in (stackedFace). */
+const NOT_SPACE = /\S/u;
 /** U+2011 NON-BREAKING HYPHEN (RENDERING_TARGETS.nonBreakingHyphen). */
 const NON_BREAKING_HYPHEN = "‑";
 const UNDERLINE_TYPE_NAMES: ReadonlySet<string> = new Set(UNDERLINE_TYPES);
@@ -973,17 +975,16 @@ export function normalizeText(
         if (stackColumns) {
             // A column is as wide as the cells of the runs it holds reach across it, the largest ascent part plus the
             // largest descent part (stackedCellExtents), times the line spacing multiple, or the exact spacing; upright
-            // glyphs are centred across it. Each run states its own cell (`columnCell`), a renderer takes the widest in
-            // each column, a trailing space's too, and the paragraph's last column also holds the mark, in
-            // `markFontFace` at the last run's size, as PowerPoint widens it (`markHeight`, #712). Stacked by ink
+            // glyphs are centred across it. Each run states its own cell (`columnCell`) in the face it is drawn in
+            // (stackedFace); a renderer adds the largest part above the baseline and the largest below of the cells in each
+            // column, a trailing space's too, and the paragraph's last column also holds the mark, in `markFontFace` at the
+            // last run's size, as PowerPoint widens it (`markHeight`, #712, #746). Stacked by ink
             // (StackedInk), a keycap's cell is its emoji's (27.9pt at 18pt against Arial's 23.5pt). Measured against
             // PowerPoint's PDF export of synthetic decks (#740): a 12pt run's columns before a 28pt run's are 18.6pt (the
             // keycap's) and 36.5pt (its trailing space is the 28pt run's) wide, not 36.5pt each. The baseline is where
             // the cells' ascent parts end, from the column's over side (its right), which PowerPoint's underline hangs
-            // below, on the column's left (#713).
-            // shortcut: a column takes the widest cell's width and baseline, not the largest ascent and descent parts of
-            // different runs, as Chromium centres each run's line box; they differ only where a smaller run's face
-            // reaches further above or below, unmeasured.
+            // below, on the column's left (#713). Where an emoji's cell and the mark's meet, PowerPoint's last column is
+            // 28.2pt: the emoji's part above plus the mark's part below, not the wider cell's 27.9pt (#746).
             const cellOf = (cellRuns: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize" | "keycap">>) => {
                 const extents = stackedCellExtents(cellRuns, fontMetrics, { ...stackColumns, ink: byInk ? stackColumns.ink : undefined });
                 const cells = extents.ascent + extents.descent;
@@ -994,7 +995,7 @@ export function normalizeText(
             const celled: NormalizedTextRun[] = [];
 
             for (const run of runs) {
-                celled.push({ ...run, columnCell: cellOf([run]) });
+                celled.push({ ...run, columnCell: cellOf([run.keycap ? run : { ...run, fontFace: stackedFace(run, fontMetrics) }]) });
             }
 
             runs = celled;
@@ -1244,10 +1245,13 @@ export function normalizeText(
     // winDescent at its size), its baseline the winDescent above the cell's foot; a renderer advances an upright glyph by
     // the face's line ascent plus descent (FontWinMetrics.line) with its baseline the line ascent below the advance's
     // start. The cell less that advance is added to its letter-spacing, which follows the glyph, and the first run's room
-    // between where the two put the baseline to the top inset (RENDERING_TARGETS.stackedText). The bottom inset gives it
-    // back, so the column keeps its room.
-    // shortcut: a face without known metrics keeps its own advance, and runs of other faces or sizes below the first take
-    // the first's room above (2.2pt off for 12pt under 24pt Arial); measure them when a deck needs it.
+    // between where the two put the baseline to the top inset (RENDERING_TARGETS.stackedText); a run of another face or
+    // size moves its glyphs down by its own room past that one. The bottom inset gives it back, so the column keeps its
+    // room. The face is the one the run is drawn in (stackedFace): an East Asian character an Arial run lacks steps MS
+    // Gothic's cell. Measured against PowerPoint's PDF export of synthetic decks (#712): a 28pt run after a 12pt one
+    // puts its first baseline 55.7pt down the column (52.8pt with the first run's room), and 12 Japanese characters in an
+    // 18pt Arial run step MS Gothic's 21.0pt cell (end 277.3pt, 281.3pt in Arial's).
+    // shortcut: a face without known metrics keeps its own advance and the first run's room; measure it when a deck needs it.
     const stacked: NormalizedTextParagraph[] = [];
     let roomAbove: number | undefined;
 
@@ -1261,9 +1265,9 @@ export function normalizeText(
         let bullet = paragraph.bullet;
 
         for (const run of paragraph.runs) {
-            const found = fontMetrics(run.fontFace);
+            const found = fontMetrics(stackedFace(run, fontMetrics));
             let extra = 0;
-            let room = 0;
+            let room: number | undefined;
             let cell = 0;
 
             if (found.kind === "metrics") {
@@ -1303,9 +1307,14 @@ export function normalizeText(
                 }
             }
 
-            roomAbove ??= room;
+            roomAbove ??= room ?? 0;
+            // The run's own room past the box's first run's, which the top padding holds: its glyphs move down the column by
+            // it, so each one's baseline is its cell less winDescent below the cell's top, as PowerPoint puts it (#712).
+            const shift = room === undefined ? 0 : room - roomAbove;
+
             runs.push({
                 ...run,
+                ...(shift ? { baselineOffset: px(run.baselineOffset - shift) } : {}),
                 characterSpacing: px(run.characterSpacing + extra),
                 ...(run.wordCharacterSpacing ? { wordCharacterSpacing: words } : {}),
                 ...(run.spaceCharacterSpacing ? { spaceCharacterSpacing: run.spaceCharacterSpacing.map(spacing => px(spacing + extra)) } : {}),
@@ -1496,6 +1505,41 @@ function fontBaseline(runs: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "
     const { ascent, descent } = singleLineExtents(runs, fontMetrics);
 
     return px(ascent + descent > height ? (ascent * height) / (ascent + descent) : ascent);
+}
+
+/**
+ * The face a stacked run's cells are in: the first of its face and its fallback faces (already in the order a renderer
+ * tries them, fallbackSegments) that has its first character that is not a space, as PowerPoint steps a character in
+ * the face it draws it in (#712). Its own face when that face's characters are unknown; a fallback face whose characters
+ * are unknown is passed over.
+ * shortcut: a run whose characters are drawn in two faces takes its first character's; fallbackSegments cuts a run where
+ * the face changes from the chain's first, so only characters of the run's face and of that first face share a run.
+ */
+function stackedFace(run: Pick<NormalizedTextRun, "text" | "fontFace" | "fallbackFaces" | "bold" | "italic">, fontMetrics: FontMetricsLookup): string {
+    const codePoint = NOT_SPACE.exec(run.text)?.[0].codePointAt(0);
+    const lookup = fontMetrics.glyphAdvances;
+
+    if (codePoint === undefined || lookup === undefined) {
+        return run.fontFace;
+    }
+
+    for (const [index, face] of [run.fontFace, ...(run.fallbackFaces ?? [])].entries()) {
+        const found = lookup(face, run.bold, run.italic);
+
+        if (found.kind !== "advances") {
+            if (index === 0) {
+                return run.fontFace;
+            }
+
+            continue;
+        }
+
+        if (found.advances.advances.has(codePoint)) {
+            return face;
+        }
+    }
+
+    return run.fontFace;
 }
 
 /**

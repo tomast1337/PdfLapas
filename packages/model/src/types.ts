@@ -223,8 +223,9 @@ export type NormalizedTextRun = {
     keycap?: NormalizedKeycap;
     /**
      * In stacked columns: the run's cells across a column, in px, `height` wide with its underline baseline `baseline`
-     * from the column's right side. A column is as wide as the widest cell among the runs it holds, its trailing spaces'
-     * too (and the paragraph's last column the mark's, `lineBox.markHeight`), with that cell's baseline (#740).
+     * from the column's right side. A column is as wide as the largest `baseline` plus the largest `height - baseline`
+     * of the runs it holds, its trailing spaces' too (and the paragraph's last column the mark's, `lineBox.markHeight`),
+     * with that baseline (#740, #746).
      */
     columnCell?: { height: Px; baseline: Px };
     highlight?: CssColor;

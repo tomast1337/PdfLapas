@@ -723,9 +723,10 @@ fn stack_break(s: &mut String, stacked: bool) {
 /// character, which steps its font's height (ascent and descent, CSS's vertical advance without vertical metrics) plus
 /// its run's letter-spacing down its column. Words wrap to the next column when they would pass `room` (`wrap`), a word
 /// longer than a column is cut, a soft break starts a column, and trailing spaces hang; `align` places each column's
-/// characters along it (left at the top). Columns stand side by side from the left, each as wide as the widest cell of
-/// the runs it holds, its hanging spaces' too (`Run::column_cell`, else `cell`), and the last as the mark's (`mark`)
-/// when that is wider; characters are laid out centred across `reference` and move to their column's middle.
+/// characters along it (left at the top). Columns stand side by side from the left, each as wide as the largest part
+/// above the baseline plus the largest part below it of the cells of the runs it holds, its hanging spaces' too
+/// (`Run::column_cell`, else `cell`), and the last of the mark's (`mark`) too (#746); characters are laid out centred
+/// across `reference` and move to their column's middle.
 struct Columns<'a> {
     text: &'a str,
     /// Each run's bytes of `text`, its line break included.
@@ -757,12 +758,14 @@ pub(crate) struct ColumnLine {
     column: usize,
 }
 
-/// A column: how far along it its last character that is not a space ends, and its width and underline baseline.
+/// A column: how far along it its last character that is not a space ends, its width and underline baseline (from
+/// its right side), and the largest part of its cells below that baseline.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ColumnExtent {
     length: f32,
     width: f32,
     baseline: f32,
+    descent: f32,
 }
 
 impl Columns<'_> {
@@ -779,10 +782,27 @@ impl Columns<'_> {
     ) -> (f32, f32, f32) {
         lines.clear();
         columns.clear();
+        // The run of the line before and where the next character is looked for in its text.
+        let mut cursor = (usize::MAX, 0usize);
         for line in layout.lines() {
             let range = line.text_range();
             let run = self.spans.iter().position(|span| span.contains(&range.start));
             let own = run.and_then(|i| self.runs.get(i));
+            // The letter-spacing of the character's word (`Run::word_spacing`), else the run's, as Chromium spaces the
+            // word's span down the column.
+            let mut spacing = own.map_or(0.0, |r| r.character_spacing);
+            if let (Some(i), Some(r)) = (run, own) {
+                if cursor.0 != i {
+                    cursor = (i, 0);
+                }
+                let character = self.text.get(range.clone()).and_then(|t| t.chars().find(|c| *c != '\n'));
+                if let Some((c, at)) = character.and_then(|c| Some((c, cursor.1 + r.text.get(cursor.1..)?.find(c)?))) {
+                    cursor.1 = at + c.len_utf8();
+                    if let Some((_, own_spacing)) = r.word_spacing.iter().find(|(word, _)| word.contains(&at)) {
+                        spacing = *own_spacing;
+                    }
+                }
+            }
             // The face the character is drawn in: its ascent and descent; a keycap's ring, as Chromium steps its upright
             // <svg> (HTML profile, Keycaps).
             let (ascent, descent) = match own.and_then(|r| r.keycap.as_ref().map(|keycap| (keycap, r.font_size * self.scale))) {
@@ -796,7 +816,7 @@ impl Columns<'_> {
                     .unwrap_or_default(),
             };
             lines.push(ColumnLine {
-                pitch: ascent + descent + own.map_or(0.0, |r| r.character_spacing),
+                pitch: ascent + descent + spacing,
                 ascent,
                 cell: own
                     .and_then(|r| r.column_cell)
@@ -842,10 +862,9 @@ impl Columns<'_> {
                     if !line.blank {
                         extent.length = start(column) + at + line.pitch;
                     }
-                    // The widest cell, its baseline with it.
-                    if line.cell.0 > extent.width {
-                        (extent.width, extent.baseline) = line.cell;
-                    }
+                    // The largest part of its cells above their baselines and the largest below, as PowerPoint adds them (#746).
+                    extent.baseline = extent.baseline.max(line.cell.1);
+                    extent.descent = extent.descent.max(line.cell.0 - line.cell.1);
                 }
                 at += line.pitch;
             }
@@ -856,8 +875,12 @@ impl Columns<'_> {
             return (0.0, longest, 0.0);
         }
         // The last column also holds the paragraph mark.
-        if let Some(last) = columns.last_mut().filter(|last| self.mark.0 > last.width) {
-            (last.width, last.baseline) = self.mark;
+        if let Some(last) = columns.last_mut() {
+            last.baseline = last.baseline.max(self.mark.1);
+            last.descent = last.descent.max(self.mark.0 - self.mark.1);
+        }
+        for extent in columns.iter_mut() {
+            extent.width = extent.baseline + extent.descent;
         }
         // Each column along the box, as `text-align` places a vertical line.
         let room = if self.wrap { self.room } else { longest };

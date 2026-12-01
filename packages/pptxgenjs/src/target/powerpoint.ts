@@ -459,7 +459,8 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * and right sides (0.1in) and 3.5pt below the top (0.05in), and vertical table cells anchor as these boxes do.
  * It stacks `wordArtVert` text in columns left to right (`stackedText`, #654), each upright character in a cell
  * 1.166 times its face's winAscent + winDescent at its size, its baseline winDescent above the cell's foot, and each
- * column as wide as the widest cell of the runs it holds, its hanging spaces' too, times the line spacing (a 12pt run's
+ * column as wide as the largest part above the baseline plus the largest below of the cells of the runs it holds, its
+ * hanging spaces' too, times the line spacing (a 12pt run's
  * columns before a 28pt run's 18.6pt, the keycap's, and 36.5pt, its trailing space the 28pt run's; 15.63pt for 12pt
  * columns after a 28pt one, against 18.6, 36.5 and 15.63 modelled); words wrap to
  * the next column, `align` places a column along the box and `valign` the columns across it (`wordArtVertRtl`: right to
@@ -485,10 +486,14 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * insets (57.6pt) start 7.4pt left of the inset centred and 14.9pt left anchored at the bottom.
  * A box whose text holds U+FE0F or U+20E3, and a box that takes its slot later, is stacked by glyph ink instead
  * (`stackedText.ink`, STACKED_INK, #740): each character its face's room above, its ink and the room below, a keycap's
- * emoji and its U+20E3 a glyph each, in columns as wide as the emoji's cell where it is.
- * shortcut: the cell of an East Asian character is the run's face's, not the fallback face's PowerPoint draws it in
- * (#721); a column takes its widest cell's width, not its runs' largest ascent and descent parts (28.2pt measured where
- * an emoji's and the mark's meet, 27.9 modelled).
+ * emoji and its U+20E3 a glyph each, in columns as wide as the emoji's cell where it is: the emoji's part above and the
+ * mark's part below where they meet (28.2pt at 18pt Arial, 28.3 modelled, #746).
+ * A character steps the cell of the face it is drawn in, a fallback face's for one the run's face lacks: 12 Japanese
+ * characters in an 18pt Arial or Calibri run step MS Gothic's 21.0pt cells (#712), and a run of another size or face
+ * than the box's first puts its baselines its own cell less winDescent below its cells' tops (a 28pt run after a 12pt
+ * one: its first baseline 55.7pt down the column, 55.7 modelled).
+ * shortcut: Yu Gothic, Times New Roman's East Asian fallback, steps 31.6pt at 18pt, more than its win height gives
+ * (27.0pt), unmodelled; measure its cell when a deck needs it.
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,

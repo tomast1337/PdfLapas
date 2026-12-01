@@ -1,7 +1,7 @@
-// Where a wordArtVert box breaks a column next to an atomic inline. PowerPoint keeps a keycap in its word (#744), as
-// any word cut only where it reaches the column's end (measured against its PDF export of synthetic decks); Chromium
-// starts a column around an atomic inline (the keycap's <svg>), which the Puppeteer print step takes out of line
-// breaking.
+// Where a wordArtVert box breaks a column next to an atomic inline. PowerPoint keeps a keycap in its word (#744) and
+// cuts a paragraph's first word after its bullet's marker where it reaches the column's end (#749), as any word longer
+// than its column (measured against its PDF export of synthetic decks); Chromium starts a column around an atomic
+// inline (the keycap's <svg>, the marker's inline-block), which the Puppeteer print step takes out of line breaking.
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -20,7 +20,7 @@ const box = { x: 1, y: 0.5, w: 1, fontFace: "Liberation Sans", fontSize: 18, ver
 type Glyph = { text: string; x: number };
 
 /** A deck of one slide in Liberation Sans, the box `text` and `options` on it, and its HTML. */
-async function stackedBox(text: string, options: { h: number }) {
+async function stackedBox(text: string, options: { h: number; bullet?: boolean }) {
     const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) } });
 
     presentation.addSlide().addText(text, { ...box, ...options });
@@ -87,5 +87,20 @@ test.skipIf(!existsSync(liberationSans) || !pdftotext)("keeps a stacked keycap i
         }
 
         expect(column(glyphs, "e") - column(glyphs, "L")).toBeGreaterThan(15);
+    }
+});
+
+test.skipIf(!existsSync(liberationSans) || !pdftotext)("breaks a bulleted stacked paragraph's first word inside the first column in Chromium and in WASM", async () => {
+    // 2in tall: the marker and "Lore" fill the first column and "m" goes on in the second, where Chromium moved "Lorem"
+    // whole to the second column.
+    const deck = await stackedBox("Lorem ipsum dolor", { h: 2, bullet: true });
+
+    // The HTML keeps the marker's inline-block: only the print step changes how Chromium breaks after it.
+    expect(deck.html.html).toContain('<span class="text-bullet" style="display: inline-block;');
+
+    for (const glyphs of await renderedGlyphs(deck)) {
+        for (const letter of ["L", "o", "r", "e"]) {
+            expect(Math.abs(column(glyphs, letter) - column(glyphs, "•"))).toBeLessThan(4);
+        }
     }
 });

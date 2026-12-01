@@ -471,8 +471,12 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * baseline 1.166 times the largest winDescent part from the column's left side (bands 1.08 to 2.40pt from the left at
  * 18pt Arial against 1.22 to 2.54 modelled, 3.84 to 5.64pt at 28pt Calibri, 1.2 to 1.8pt at 12pt Times New Roman, both
  * directions); its strike goes across each character's horizontal advance at the character's baseline, spaces too.
- * It does not shrink stacked columns (`shrinks` off): a `fit: "shrink"` box (a bare `<a:normAutofit/>`) draws them as
- * one without it.
+ * It does not autofit stacked columns (`autofits` off): a `fit: "shrink"` box (a bare `<a:normAutofit/>`) and a
+ * `fit: "resize"` box (`<a:spAutoFit/>`) draw them as one without fit, at its stored size, the columns wrapping at its
+ * height and overflowing it across (in its PDF export of a synthetic deck, 267 glyphs of 18pt Arial and Calibri boxes,
+ * 0.3 to 4.4in tall, valign, align and `wordArtVertRtl`, land within 0.01pt of the same boxes without fit, #715).
+ * Columns wider than the box overflow it from the anchor: 3 columns of 18pt Arial (72.6pt) in a 1in box with default
+ * insets (57.6pt) start 7.4pt left of the inset centred and 14.9pt left anchored at the bottom.
  * A box whose text holds U+FE0F or U+20E3, and a box that takes its slot later, is stacked by glyph ink instead
  * (`stackedText.ink`, STACKED_INK, #740): each character its face's room above, its ink and the room below, a keycap's
  * emoji and its U+20E3 a glyph each, in columns as wide as the emoji's cell where it is.
@@ -486,7 +490,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     addsParagraphSpacing: true,
     spacesFirstParagraph: false,
     turnsDefaultInsets: false,
-    stackedText: { kind: "columns" as const, fontHeightScale: 1.166, shrinks: false, ink: STACKED_INK },
+    stackedText: { kind: "columns" as const, fontHeightScale: 1.166, autofits: false, ink: STACKED_INK },
     spacedLineBaseline: 0.75,
     fontLineBaseline: true,
     emptyNumberedParagraph: "skipped",

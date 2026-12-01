@@ -100,12 +100,13 @@ export type RenderingTargetProfile = {
      * (`columns`, the `stackedColumns` directions), each character in a cell `fontHeightScale` times its face's winAscent
      * plus winDescent at its size down the column, its baseline the winDescent part above the cell's foot, and each
      * column as wide as `fontHeightScale` times its runs' largest winAscent and largest winDescent parts, times the line
-     * spacing; the paragraph's last column also holds the paragraph mark. `shrinks`: whether shrink-to-fit
-     * (`<a:normAutofit/>`) shrinks the columns; without, they keep their size and overflow the box.
+     * spacing; the paragraph's last column also holds the paragraph mark. `autofits`: whether autofit changes
+     * the columns, shrink-to-fit (`<a:normAutofit/>`) shrinking them and resize (`<a:spAutoFit/>`) growing the box to
+     * them; without, they keep their size and overflow the box as without fit.
      * `ink`: how it stacks a box whose text holds U+FE0F or U+20E3 instead, and the boxes after it that take its
      * slot (StackedInk); undefined, in cells as any other.
      */
-    readonly stackedText: { readonly kind: "characterPerLine" } | { readonly kind: "columns"; readonly fontHeightScale: number; readonly shrinks: boolean; readonly ink: StackedInk | undefined };
+    readonly stackedText: { readonly kind: "characterPerLine" } | { readonly kind: "columns"; readonly fontHeightScale: number; readonly autofits: boolean; readonly ink: StackedInk | undefined };
     /**
      * With explicit line spacing (`lineSpacing`, or a `lineSpacingMultiple` other than 1), each line's baseline below its
      * top as a fraction of the line height; undefined keeps `text.lineDescentEm` above its bottom.

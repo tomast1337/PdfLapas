@@ -277,7 +277,8 @@ Asian text, which keeps the alphabetic baseline). `vertical-lr` with `text-orien
 upright` is for `stacked` (one character per line in LibreOffice and pdf-core). Stacked text in columns, PowerPoint's
 `wordArtVert`, is `stackedColumns` (`vertical-lr`, the first column at the left) or `stackedColumnsRightToLeft`
 (`vertical-rl`, for `wordArtVertRtl`), both `text-orientation: upright` with `align-content` anchoring the columns
-across the box: a paragraph's `text-align` places each column's characters along it (`left` at the top), words wrap
+across the box (`start`, `unsafe center`, `unsafe end`: columns wider than the box overflow it from the anchor, as
+PowerPoint draws them, where a block container's `align-content` keeps them at the start): a paragraph's `text-align` places each column's characters along it (`left` at the top), words wrap
 whole to the next column and a word longer than a column is cut. Each character steps its face's line height (the
 upright advance without vertical metrics: hhea ascender minus descender, or the OS/2 typo ones with USE_TYPO_METRICS)
 plus its run's `letter-spacing` down the column, its baseline the line ascender below the advance's start. A run's

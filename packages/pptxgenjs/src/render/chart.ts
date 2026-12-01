@@ -9,7 +9,7 @@ import { PPTX_DEFAULTS } from "#src/defaults";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { ChartExtensionInput } from "#src/chart/types";
 import type { NormalizedChart, NormalizedChartValueAxis, NormalizedObjectStyle } from "@pdflapas/model";
-import { MAX_ELEMENT_DEPTH, pointsToPixels, type Pt, pt } from "@pdflapas/model";
+import { MAX_ELEMENT_DEPTH, pointsToPixels, type Pt, pt, radiansToDegrees } from "@pdflapas/model";
 import { renderBar3DSvg } from "./chart3d";
 import { type InlineStyle, styleAttribute } from "./css";
 import { attributeName, descendants, firstElementChild, getAttribute, parseMarkup, SVG_NAMESPACE, serializeOuter, setAttribute } from "./fragment";
@@ -1215,7 +1215,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
                     [halfWidth, -halfHeight],
                     [halfWidth, halfHeight],
                 ] as const) {
-                    const cornerDegrees = (Math.atan2(distance * slice.sin + dy, distance * slice.cos + dx) * 180) / Math.PI;
+                    const cornerDegrees = radiansToDegrees(Math.atan2(distance * slice.sin + dy, distance * slice.cos + dx));
                     const fromStart = (((cornerDegrees - slice.degrees + slice.spanDegrees / 2) % 360) + 360) % 360;
 
                     if (fromStart > slice.spanDegrees) {

@@ -71,3 +71,8 @@ export function cssPx(value: Px): string {
 export function degreesToRadians(degrees: number): number {
     return (degrees * Math.PI) / 180;
 }
+
+/** Converts radians to degrees. */
+export function radiansToDegrees(radians: number): number {
+    return (radians * 180) / Math.PI;
+}

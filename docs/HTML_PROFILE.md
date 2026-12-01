@@ -282,9 +282,10 @@ PowerPoint draws them, where a block container's `align-content` keeps them at t
 whole to the next column and a word longer than a column is cut. Each character steps its face's line height (the
 upright advance without vertical metrics: hhea ascender minus descender, or the OS/2 typo ones with USE_TYPO_METRICS)
 plus its run's `letter-spacing` down the column, its baseline the line ascender below the advance's start. A run's
-`line-height` is its cell across a column, and a column is as wide as the widest cell among the runs it holds, a
-hanging space's too, the paragraph's last one also as `data-mark-line-height` when present (it holds the paragraph
-mark), its characters centred across it; the paragraph's `line-height` is the narrowest run's, which every column
+`line-height` is its cell across a column, `data-line-baseline` its part right of the baseline, and a column is as
+wide as the largest of those parts plus the largest part left of it among the runs it holds, a hanging space's too, the
+paragraph's last one also `data-mark-line-height` and `data-mark-baseline` when present (it holds the paragraph mark),
+its characters centred across it; the paragraph's `line-height` is the narrowest run's, which every column
 reaches. Normalization writes the target's cell into those values (`RenderingTargetProfile.stackedText`): in PowerPoint
 a character's cell is 1.166 times its face's `winAscent + winDescent` at its size (times the line spacing multiple, or
 the exact spacing), and the mark's is the mark face's at the last run's size; the
@@ -300,7 +301,10 @@ its U+20E3's, a square without a base (Keycaps). Such a box has no `data-cell-ro
 In columns a run's `data-line-baseline` (the paragraph's `data-mark-baseline` for the last column when the mark's cell
 is the wider) is the underline baseline from the right side of its cell: a run's underline runs down each column from the cell top of its first character there to the cell foot of its
 last one that is not a space, its band below that baseline (toward the column's left), and its strike goes across each
-character's horizontal advance at that character's own baseline, spaces included, as PowerPoint draws them. A bulleted
+character's horizontal advance at that character's own baseline, spaces included, as PowerPoint draws them. A run's
+`position: relative; top` moves its glyphs down their cells, not the cells: normalization writes a run of another size
+or face than the box's first one down by its own room past the first run's (`data-cell-room`), and the underline keeps
+to the cells. A bulleted
 paragraph in columns indents along them: `padding-inline-start` (in place of `padding-left`) is marL and `text-indent`
 the hanging indent, so the marker starts marL + indent down the first column and the other columns at marL; the marker
 is `inline-size` long (in place of `width`), where the first column's text starts after it (the hanging indent, or the

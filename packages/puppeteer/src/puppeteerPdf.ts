@@ -357,6 +357,125 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
         }
     }
 
+    // Widens each stacked column to the largest part of its runs' cells above their baselines plus the largest part below
+    // (a run's data-line-baseline from the right side of its cell, its line-height; the paragraph's last column holds the
+    // mark's too, data-mark-line-height and data-mark-baseline), as PowerPoint adds them (#746). Chromium centres each
+    // run's line box on the column, so a column is only as wide as its widest cell; where the cells it holds split
+    // differently, an empty span of the sum's line height after the column's first character widens it about its
+    // central baseline, as pdf-core lays it out. Cells that all split alike add up to the widest, so those paragraphs are
+    // not read.
+    {
+        const range = document.createRange();
+        const paragraphs = Array.from(document.querySelectorAll<HTMLElement>('.slide-text[data-text-direction="stackedColumns"] .text-paragraph, .slide-text[data-text-direction="stackedColumnsRightToLeft"] .text-paragraph'));
+        // All reads first, so the struts below do not lay the document out again for each column.
+        const struts: { at: { node: Text; offset: number } | { node: Element }; height: number }[] = [];
+        const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+        for (const paragraph of paragraphs) {
+            const runs = Array.from(paragraph.querySelectorAll<HTMLElement>(".text-run[data-line-baseline]"));
+            const markHeight = parseFloat(paragraph.dataset.markLineHeight ?? paragraph.style.lineHeight);
+            const markBaseline = parseFloat(paragraph.dataset.markBaseline ?? paragraph.dataset.lineBaseline ?? "");
+            const cells: { run: HTMLElement; height: number; baseline: number }[] = [];
+
+            for (const run of runs) {
+                cells.push({ run, height: parseFloat(run.style.lineHeight), baseline: parseFloat(run.dataset.lineBaseline ?? "") });
+            }
+
+            const ratio = (height: number, baseline: number) => (height > 0 ? baseline / height : 0);
+            const first = cells[0];
+
+            if (!first || !Number.isFinite(markHeight) || !Number.isFinite(markBaseline)) {
+                continue;
+            }
+
+            let alike = Math.abs(ratio(markHeight, markBaseline) - ratio(first.height, first.baseline)) < 1e-6;
+
+            for (const { height, baseline } of cells) {
+                alike &&= Number.isFinite(height) && Number.isFinite(baseline) && Math.abs(ratio(height, baseline) - ratio(first.height, first.baseline)) < 1e-6;
+            }
+
+            if (alike) {
+                continue;
+            }
+
+            // Each column by the middle of its runs' rects across the box, in order: its largest parts above and below the
+            // baseline, its widest cell, and where its strut goes: after its first grapheme, so a cluster is not split, or
+            // after a keycap's <svg> that starts it.
+            const columns: { middle: number; above: number; below: number; widest: number; at?: { node: Text; offset: number } | { node: Element } }[] = [];
+            const columnAt = (rect: DOMRect) => columns.find(found => Math.abs(found.middle - (rect.left + rect.right) / 2) < 1);
+
+            for (const { run, height, baseline } of cells) {
+                range.selectNodeContents(run);
+
+                for (const rect of Array.from(range.getClientRects())) {
+                    if (!(rect.width > 0)) {
+                        continue;
+                    }
+
+                    const column = columnAt(rect) ?? { middle: (rect.left + rect.right) / 2, above: 0, below: 0, widest: 0 };
+
+                    if (!columns.includes(column)) {
+                        columns.push(column);
+                    }
+
+                    column.above = Math.max(column.above, baseline);
+                    column.below = Math.max(column.below, height - baseline);
+                    column.widest = Math.max(column.widest, height);
+                }
+
+                for (const svg of Array.from(run.querySelectorAll(":scope > svg"))) {
+                    const column = columnAt(svg.getBoundingClientRect());
+
+                    if (column && !column.at) {
+                        column.at = { node: svg };
+                    }
+                }
+
+                const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                    if (node.parentElement?.closest("svg")) {
+                        continue;
+                    }
+
+                    for (const { index, segment } of graphemes.segment(node.textContent ?? "")) {
+                        range.setStart(node, index);
+                        range.setEnd(node, index + segment.length);
+                        const rect = range.getClientRects()[0];
+                        const column = rect && rect.width > 0 ? columnAt(rect) : undefined;
+
+                        // `as`: a SHOW_TEXT walker yields only Text nodes.
+                        if (column && !column.at) {
+                            column.at = { node: node as Text, offset: index + segment.length };
+                        }
+                    }
+                }
+            }
+
+            const last = columns.at(-1);
+
+            if (last) {
+                last.above = Math.max(last.above, markBaseline);
+                last.below = Math.max(last.below, markHeight - markBaseline);
+                last.widest = Math.max(last.widest, markHeight);
+            }
+
+            for (const { above, below, widest, at } of columns) {
+                if (at && above + below > widest + 1e-3) {
+                    struts.push({ at, height: above + below });
+                }
+            }
+        }
+
+        // Last first, so splitting a text node keeps the offsets of the struts before it in that node.
+        for (const { at, height } of struts.toReversed()) {
+            const strut = document.createElement("span");
+
+            strut.style.lineHeight = `${height}px`;
+            at.node.parentNode?.insertBefore(strut, "offset" in at ? at.node.splitText(at.offset) : at.node.nextSibling);
+        }
+    }
+
     // Draws the characters a line starts with in the faces data-line-start-faces gives for that line start (docs/HTML_PROFILE.md,
     // Text): which characters start a line is known only after layout. They go in spans whose font-family puts the face
     // first; a changed face can move a later break, so the line starts are read again until the spans are the ones they
@@ -1242,7 +1361,9 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 const markHeight = parseFloat(paragraph.dataset.markLineHeight ?? paragraph.style.lineHeight);
                 const markBaseline = parseFloat(paragraph.dataset.markBaseline ?? paragraph.dataset.lineBaseline ?? "");
                 // The cells start this far above the advances, client px.
-                const room = parseFloat(paragraph.dataset.cellRoom ?? "0") * zoom;
+                // Less the run's own shift down its column (its relative `top`, from its baseline offset), which moves its
+                // glyphs in their cells but not the cells, as pdf-core lays them out.
+                const room = (parseFloat(paragraph.dataset.cellRoom ?? "0") + (parseFloat(run.style.top) || 0)) * zoom;
 
                 if (!(height > 0) || !Number.isFinite(baseline) || !(markHeight > 0) || !Number.isFinite(markBaseline) || !Number.isFinite(room)) {
                     fail(run, "a stacked .text-paragraph without a px line-height and numeric data-line-baseline, data-mark-line-height, data-mark-baseline and data-cell-room");

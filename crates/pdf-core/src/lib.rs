@@ -1559,6 +1559,7 @@ mod tests {
             base_weight: 600.0,
             base_size: 0.702,
             base_rise: 0.1,
+            mark: None,
         });
         paragraph.tab_stops = vec![
             TabStop {

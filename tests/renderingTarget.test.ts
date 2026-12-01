@@ -861,8 +861,9 @@ describe("rendering targets", () => {
         // With East Asian text Chromium centres every glyph's em box on the line, the keycap's too.
         expect(await svgStyle("A1\uFE0F\u20E3\u6F22B", "eaVert")).toEqual([turned("0.1259765625em -0.6875em 0.1259765625em -0.6875em", 90)]);
 
+        // In cells: without the face's glyph ink, which stacks the box by ink (tests/stackedInk.test.ts).
         for (const vert of ["wordArtVert", "wordArtVertRtl"] as const) {
-            const presentation = new PuppeteerGenPowerPoint();
+            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "unknown" }) });
 
             presentation.addSlide().addText("A1\uFE0F\u20E3B", { x: 1, y: 1, w: 1, h: 3, fontFace: "Arial", fontSize: 24, vert });
             const html = (await presentation.toHtml()).html;

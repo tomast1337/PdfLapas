@@ -207,6 +207,11 @@ const TABLE_DIRECTORY_SIZE = 12;
 const TABLE_RECORD_SIZE = 16;
 const HEAD_UNITS_PER_EM = 18;
 const HHEA_NUMBER_OF_H_METRICS = 34;
+// head int16 indexToLocFormat (0: loca holds uint16 offsets / 2, 1: uint32 offsets); a glyf glyph's header is int16
+// numberOfContours, xMin, yMin, xMax, yMax.
+const HEAD_INDEX_TO_LOC_FORMAT = 50;
+const GLYF_Y_MIN = 4;
+const GLYF_Y_MAX = 8;
 const MAXP_NUM_GLYPHS = 4;
 // hmtx: a uint16 advanceWidth and an int16 lsb per long metric; glyphs past numberOfHMetrics take the last advance.
 const HMTX_RECORD_SIZE = 4;
@@ -394,6 +399,7 @@ const GLYPH_ADVANCES_SCHEMA = z.strictObject({
     kerning: z.map(CODE_POINT, z.map(CODE_POINT, z.number().finite(), { error: KERNING_ERROR }), { error: KERNING_ERROR }).optional(),
     underline: FONT_BAND_SCHEMA.optional(),
     strikeout: FONT_BAND_SCHEMA.optional(),
+    ink: z.map(CODE_POINT, z.tuple([z.number().finite(), z.number().finite()]), { error: "must be a Map from code point to the glyph's [yMin, yMax] in font units" }).optional(),
 });
 const GLYPH_ADVANCES_RESULT_SCHEMA = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("advances"), advances: GLYPH_ADVANCES_SCHEMA }), z.strictObject({ kind: z.literal("unknown") }), UNREADABLE_SCHEMA], {
     error: RESULT_ERROR("advances"),
@@ -407,7 +413,8 @@ const GLYPH_ADVANCES_RESULT_SCHEMA = z.discriminatedUnion("kind", [z.strictObjec
  * PowerPoint kerns a run from 12pt with, keyed as PowerPoint kerns it: a glyph that several code points map is kerned
  * only as the last of them, and as the space; it is left out without one. `underline` (post underlinePosition and
  * underlineThickness) and `strikeout` (OS/2 yStrikeoutPosition and yStrikeoutSize) are the face's decoration bands,
- * left out without the table or a positive thickness. A TrueType collection (.ttc) gives the face at
+ * left out without the table or a positive thickness. `ink` holds each character's glyph ink (glyf yMin and yMax),
+ * for the PowerPoint target's ink stacking (StackedInk), left out without glyf outlines. A TrueType collection (.ttc) gives the face at
  * `faceIndex`; WOFF and WOFF2 are not read. Browser-safe: bytes in.
  */
 export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvances {
@@ -440,6 +447,9 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvanc
         }
     }
 
+    // The glyphs' ink, read only from TrueType outlines (glyf and loca).
+    const ink = tables.has("glyf") && tables.has("loca") ? new Map<number, readonly [number, number]>() : undefined;
+    const longOffsets = ink !== undefined && field("head", HEAD_INDEX_TO_LOC_FORMAT, "indexToLocFormat") !== 0;
     let mapped = 0;
     const addGlyph = (codePoint: number, glyph: number): void => {
         if (++mapped > UNICODE_CODE_POINTS) {
@@ -453,6 +463,17 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvanc
 
         advances.set(codePoint, field("hmtx", HMTX_RECORD_SIZE * Math.min(glyph, longMetrics - 1), `glyph ${glyph}'s advanceWidth`));
         characters.set(glyph, [...(characters.get(glyph) ?? []), codePoint]);
+
+        if (ink) {
+            // Its glyf entry from loca; an empty one draws no ink.
+            const [start, end] = longOffsets
+                ? [field32("loca", 4 * glyph, `glyph ${glyph}'s offset`), field32("loca", 4 * glyph + 4, `glyph ${glyph + 1}'s offset`)]
+                : [2 * field("loca", 2 * glyph, `glyph ${glyph}'s offset`), 2 * field("loca", 2 * glyph + 2, `glyph ${glyph + 1}'s offset`)];
+
+            if (end > start) {
+                ink.set(codePoint, [int16(field("glyf", start + GLYF_Y_MIN, `glyph ${glyph}'s yMin`)), int16(field("glyf", start + GLYF_Y_MAX, `glyph ${glyph}'s yMax`))]);
+            }
+        }
     };
 
     for (const encoding of UNICODE_CMAPS) {
@@ -590,5 +611,6 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvanc
         ...(kerning.size ? { kerning } : {}),
         ...(underline && underline.thickness > 0 ? { underline } : {}),
         ...(strikeout && strikeout.thickness > 0 ? { strikeout } : {}),
+        ...(ink ? { ink } : {}),
     });
 }

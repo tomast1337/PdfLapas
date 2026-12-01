@@ -592,6 +592,35 @@ describe("readGlyphAdvances", () => {
 
         expect(advances.unitsPerEm).toBe(2048);
         expect([..." ai"].map(character => advances.advances.get(character.codePointAt(0) ?? 0))).toEqual([569, 1139, 455]);
+        // Its glyph ink (fontTools' glyf bounds), the space without any.
+        expect([..."Ap "].map(character => advances.ink?.get(character.codePointAt(0) ?? 0))).toEqual([[0, 1409], [-425, 1101], undefined]);
+    });
+
+    // #740: the PowerPoint target stacks a box with a keycap by glyph ink, each glyph's glyf yMin and yMax.
+    test("reads each character's glyph ink from glyf through loca, an empty glyph with none, and none without glyf", () => {
+        // A (glyph 1) -20..700, B (glyph 2) empty, C (glyph 3) 0..1466: short loca offsets in halves of a byte offset.
+        const glyf = words(1, 0, -20, 500, 700, 1, 0, 0, 400, 1466);
+        const loca = words(0, 0, 5, 5, 10);
+        const ink = (extra: { tag: string; bytes: Uint8Array }[]) => readGlyphAdvances(sfnt({ cmap: CMAP_FORMAT_4, advances: [500, 600, 700, 800], glyphs: 4, extra })).ink;
+        const inked = ink([
+            { tag: "glyf", bytes: glyf },
+            { tag: "loca", bytes: loca },
+        ]);
+
+        expect(inked).toEqual(
+            new Map<number, readonly [number, number]>([
+                [65, [-20, 700]],
+                [67, [0, 1466]],
+            ]),
+        );
+        expect(ink([{ tag: "glyf", bytes: glyf }])).toBeUndefined();
+        // A loca too short for B's end (glyph 3's offset) names the entry.
+        expect(() =>
+            ink([
+                { tag: "glyf", bytes: glyf },
+                { tag: "loca", bytes: words(0, 0, 5) },
+            ]),
+        ).toThrow("too short for glyph 3's offset");
     });
 });
 

@@ -91,7 +91,8 @@ root=$PWD
 # +529 B: bullets in stacked columns laid out as PowerPoint draws them (#715: the marker's cells down the first column, Bullet::text_start and letter_spacing, Columns::starts), 1,075,795 -> 1,076,324 B measured; budget = that size.
 # +243 B: a stacked bullet's marker moved with its centred or right-aligned first column, as PowerPoint draws it (#715: Columns::place returns the first column's shift), 1,076,324 -> 1,076,567 B measured; budget = that size.
 # +998 B: keycaps in vertical text, turned with a vertical line's glyphs or stepping their ring down a stacked column (#741: the keycap reader's turned and stacked forms, Columns::place's keycap pitch), 1,076,567 -> 1,077,565 B measured; budget = that size.
-GZIP_BUDGET=1077565
+# +1,132 B: keycaps stacked by glyph ink with their U+20E3 square below the ring, as PowerPoint draws a stacked box with a keycap (#740: KeycapMark, the keycap reader's mark <rect>, its pitch in Columns::place and its square in draw_keycap), 1,077,565 -> 1,078,697 B measured; budget = that size.
+GZIP_BUDGET=1078697
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

@@ -277,8 +277,23 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                 // A keycap: an inline <svg> in em of the run's font size, y 0 on the baseline, its ring and base in the
                 // run's colour; its margins leave it no height across its line, so the line box stays the text's, and its
                 // advance along it (docs/HTML_PROFILE.md).
-                const { advance, ring, base } = run.keycap;
+                const { advance, ring, base, mark } = run.keycap;
                 const top = ring.size - ring.descent;
+                // Down a stacked column the mark's square follows the ring, centred on the advance, and the <svg> reaches its foot.
+                const height = mark ? ring.size + mark.gap + mark.size : ring.size;
+                const markRect = mark
+                    ? [
+                          element("rect", [
+                              ["x", String((advance - mark.size + mark.stroke) / 2)],
+                              ["y", String(ring.descent + mark.gap + mark.stroke / 2)],
+                              ["width", String(mark.size - mark.stroke)],
+                              ["height", String(mark.size - mark.stroke)],
+                              ["fill", "none"],
+                              ["stroke", "currentColor"],
+                              ["stroke-width", String(mark.stroke)],
+                          ]),
+                      ]
+                    : [];
                 const inset = ring.stroke / 2;
                 const rect = element("rect", [
                     ["x", String(ring.left + inset)],
@@ -304,7 +319,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                 );
                 const svgCss: InlineStyle = new Map([
                     ["width", `${advance}em`],
-                    ["height", `${ring.size}em`],
+                    ["height", `${height}em`],
                 ]);
 
                 if (keycapTurn) {
@@ -328,8 +343,11 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     // Upright in its column: the ring's size down the column and the run's letter-spacing after it, as a
                     // character's cell, centred across the column without widening it; the <svg> is horizontal inside and
                     // its <text> takes no letter-spacing.
-                    // shortcut: the keycap's pitch is its ring's size, not PowerPoint's: PowerPoint stacks a box with a
-                    // keycap by glyph ink (#740); give the keycap that pitch with the ink stacking mode.
+                    // Stacked by ink, its mark's square below the ring and its run's baseline shift put the two glyphs
+                    // where their boxes are (NormalizedKeycap.mark, #740).
+                    // shortcut: Chromium may start a column after the <svg>, an atomic inline, where PowerPoint and
+                    // pdf-core keep a keycap with the word it starts ("1️⃣Lorem" cut where it reaches the column's end);
+                    // join them when a deck wraps such a word.
                     svgCss.set("margin", `0 ${-advance / 2}em ${cssPx(run.characterSpacing)} ${-advance / 2}em`);
                     svgCss.set("writing-mode", "horizontal-tb");
                     svgCss.set("letter-spacing", "0");
@@ -337,7 +355,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     svgCss.set("margin", `${-top}em 0 ${-ring.descent}em`);
                 }
 
-                runContent = element("svg", [["class", "keycap"], ["viewBox", `0 ${-top} ${advance} ${ring.size}`], styleAttribute(svgCss)], [rect, baseText]);
+                runContent = element("svg", [["class", "keycap"], ["viewBox", `0 ${-top} ${advance} ${height}`], styleAttribute(svgCss)], [rect, baseText, ...markRect]);
             } else if (!spacings) {
                 runContent = escapeText(run.text || EMPTY_RUN_TEXT);
             } else {

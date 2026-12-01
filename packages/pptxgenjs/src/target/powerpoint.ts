@@ -63,6 +63,26 @@ const KEYCAP = Object.freeze({
     base: Object.freeze({ fontFace: "Segoe UI", fontWeight: 600, size: 0.702, rise: 230 / EMOJI_UNITS_PER_EM }),
     riseByBase: Object.freeze({ "*": 14 / EMOJI_UNITS_PER_EM }),
 });
+/**
+ * How it stacks a box whose text holds a keycap (`stackedText.ink`, #740), in 2048ths of an em: Arial and Calibri leave
+ * 369 below a glyph's ink, Segoe UI Emoji and Segoe UI Symbol (winAscent 2210, winDescent 514) 305, and its U+20E3 is
+ * Segoe UI Symbol's square, 1434 wide and tall, 124 thick. Measured against its PDF export of synthetic decks (Arial and
+ * Calibri, 10 to 28pt, 1in wide 4.4in tall boxes with "1️⃣Lorem ipsum" and the like, the glyph outlines read from the
+ * fonts it embeds): between two characters, from one's ink foot to the next one's ink top, 748 (737 to 765) in Arial and
+ * 784 in Calibri, the room above (380, 415: 0.166 of the win heights) and below; Arial to the emoji 821, Calibri to it
+ * 825, the emoji to its square 756, the square to Arial 691 and to Calibri 721 (452 + 305, 452 + 369 and so on, within
+ * 15 units); a space adds its face's room above and below; `charSpacing` adds after each step; a column holds a glyph
+ * while its ink foot plus the room below is inside the box: of five columns ending 119.5 to 125.5pt down, the two
+ * shorter wrap "ABCDEFGH1️⃣" before its E, whose foot is modelled at 123.3pt, and the three from 123pt keep it.
+ * shortcut: bold Arial steps 815 units, not 748 (0.5pt per character at 18pt), and an emoji other than a keycap (☺️,
+ * ❤️), drawn as a picture, does not stack by ink; measure them when a deck needs it.
+ */
+const STACKED_INK = Object.freeze({
+    textBelow: 369 / EMOJI_UNITS_PER_EM,
+    emoji: Object.freeze({ winAscent: 2210 / EMOJI_UNITS_PER_EM, winDescent: 514 / EMOJI_UNITS_PER_EM }),
+    emojiBelow: 305 / EMOJI_UNITS_PER_EM,
+    mark: Object.freeze({ size: 1434 / EMOJI_UNITS_PER_EM, stroke: 124 / EMOJI_UNITS_PER_EM }),
+});
 /** The marks measured hanging past a line's end, by language (`hangingMarks`). */
 const HANGING_MARKS = Object.freeze({ zh: "）》」”，、。：？！；』】〕),.;:!?]}", ja: "，。" });
 
@@ -434,6 +454,9 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * directions); its strike goes across each character's horizontal advance at the character's baseline, spaces too.
  * It does not shrink stacked columns (`shrinks` off): a `fit: "shrink"` box (a bare `<a:normAutofit/>`) draws them as
  * one without it.
+ * A box whose text holds a keycap with U+FE0F is stacked by glyph ink instead (`stackedText.ink`, STACKED_INK, #740):
+ * each character its face's room above, its ink and the room below, the keycap's emoji and its U+20E3 a glyph each, in
+ * columns as wide as the emoji's cell where it is.
  * shortcut: the cell of an East Asian character is the run's face's, not the fallback face's PowerPoint draws it in
  * (#721); a column counts all of its paragraph's runs, not only the ones it holds.
  */
@@ -443,7 +466,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     addsParagraphSpacing: true,
     spacesFirstParagraph: false,
     turnsDefaultInsets: false,
-    stackedText: { kind: "columns" as const, fontHeightScale: 1.166, shrinks: false },
+    stackedText: { kind: "columns" as const, fontHeightScale: 1.166, shrinks: false, ink: STACKED_INK },
     spacedLineBaseline: 0.75,
     fontLineBaseline: true,
     emptyNumberedParagraph: "skipped",

@@ -55,6 +55,21 @@ export type GenericFallback = {
 };
 
 /**
+ * Stacked columns by glyph ink, in em of each glyph's size: every character is a box of its face's room above
+ * (`fontHeightScale` - 1 times its winAscent + winDescent), its glyph's ink (glyf yMax down to yMin; none for a space)
+ * and `textBelow`, and the boxes follow each other down the column from the top inset; a column holds a box while its
+ * foot is inside the box. A keycap is two such boxes: its emoji, the ring, in a face of `emoji`'s win metrics (which
+ * also widen its column) with `emojiBelow` under it, and its U+20E3, a square outline `mark` wide and tall, with the
+ * same room above and below.
+ */
+export type StackedInk = {
+    readonly textBelow: number;
+    readonly emoji: { readonly winAscent: number; readonly winDescent: number };
+    readonly emojiBelow: number;
+    readonly mark: { readonly size: number; readonly stroke: number };
+};
+
+/**
  * A rendering target: the application whose drawing of the PptxGenJS file the PDF matches, where applications differ.
  * Each quirk is a flag here; normalization reads the flags and never a target's name. Each target's values, and the
  * measurements behind them, live in its own file beside this one.
@@ -83,8 +98,9 @@ export type RenderingTargetProfile = {
      * column as wide as `fontHeightScale` times its runs' largest winAscent and largest winDescent parts, times the line
      * spacing; the paragraph's last column also holds the paragraph mark. `shrinks`: whether shrink-to-fit
      * (`<a:normAutofit/>`) shrinks the columns; without, they keep their size and overflow the box.
+     * `ink`: how it stacks a box whose text holds a keycap instead (StackedInk); undefined, in cells as any other.
      */
-    readonly stackedText: { readonly kind: "characterPerLine" } | { readonly kind: "columns"; readonly fontHeightScale: number; readonly shrinks: boolean };
+    readonly stackedText: { readonly kind: "characterPerLine" } | { readonly kind: "columns"; readonly fontHeightScale: number; readonly shrinks: boolean; readonly ink: StackedInk | undefined };
     /**
      * With explicit line spacing (`lineSpacing`, or a `lineSpacingMultiple` other than 1), each line's baseline below its
      * top as a fraction of the line height; undefined keeps `text.lineDescentEm` above its bottom.

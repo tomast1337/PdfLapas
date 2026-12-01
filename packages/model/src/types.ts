@@ -237,6 +237,12 @@ export type NormalizedKeycap = {
     ring: { left: number; descent: number; size: number; stroke: number };
     /** The base character drawn in `fontFace` at `fontWeight` (CSS), `size` em, centred on the ring, its baseline `rise` above the run's. */
     base: { fontFace: string; fontWeight: number; size: number; rise: number };
+    /**
+     * A second square outline below the ring, its own glyph's step down a stacked column (the PowerPoint target's ink
+     * stacking, #740): `gap` below the ring's bottom, `size` wide and tall outside, `stroke` thick, centred on the
+     * keycap's advance; omitted: the ring alone.
+     */
+    mark?: { gap: number; size: number; stroke: number };
 };
 
 export type NormalizedTextBullet = {

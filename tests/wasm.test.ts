@@ -431,7 +431,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
     // #741, measured against PowerPoint's PDF export of a synthetic deck: in a `vert` box PowerPoint steps "A", a keycap
     // and "B" at 18pt Arial 25.2, 37.2 and 61.94pt from the box's top: the keycap 24.72pt (2812/2048 em) along the line.
-    // Stacked, the keycap takes a cell of its own (its pitch in PowerPoint's ink stacking is #740).
+    // Stacked, the keycap takes a cell of its own, or with the face's glyph ink its emoji's and its square's boxes (#740).
     test("steps a keycap its advance down a vertical line and a cell down a stacked column, its base in its ring, in Chromium and in WASM", async () => {
         const pdftotext = Bun.which("pdftotext");
 

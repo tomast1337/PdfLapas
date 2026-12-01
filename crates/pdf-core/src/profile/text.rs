@@ -7,8 +7,8 @@ use super::object::link;
 use super::style::{Style, font_families, integer, keyword, number, px, shadow, size_px, split_top_level};
 use crate::color::parse_color;
 use crate::model::{
-    Bullet, Decoration, DecorationPiece, DecorationShape, EmBand, Keycap, LineBox, MAX_TEXT_FIT_STEPS, Outline, Paragraph, ParagraphAlign, Run, Shadow,
-    ShadowKind, Shrink, Synthesis, TabAlign, TabStop, TextBox, TextDirection, TextFit, VerticalAlign, WordSpacing, ZigzagLine,
+    Bullet, Decoration, DecorationPiece, DecorationShape, EmBand, Keycap, KeycapMark, LineBox, MAX_TEXT_FIT_STEPS, Outline, Paragraph, ParagraphAlign, Run,
+    Shadow, ShadowKind, Shrink, Synthesis, TabAlign, TabStop, TextBox, TextDirection, TextFit, VerticalAlign, WordSpacing, ZigzagLine,
 };
 
 /// Attributes of the element that holds a text box.
@@ -652,29 +652,79 @@ fn keycap(dom: &Dom<'_>, svg: &Element<'_>, letter_spacing: f32) -> Result<(Keyc
     let style = Style::of(svg)?;
     allow(svg, &style, &[KEYCAP_SVG_ATTRS], &[KEYCAP_SVG_CSS])?;
     let view_box = svg.attr("viewBox")?.ok_or("attribute 'viewBox' is missing")?;
-    let [x, y, advance, size] = match view_box.split_ascii_whitespace().map(number).collect::<Result<Vec<_>, _>>()?[..] {
+    let [x, y, advance, height] = match view_box.split_ascii_whitespace().map(number).collect::<Result<Vec<_>, _>>()?[..] {
         [x, y, w, h] if w >= 0.0 && h > 0.0 => [x, y, w, h],
-        _ => return Err(format!("attribute 'viewBox': '{view_box}' is not '0 <-top> <advance> <size>'")),
+        _ => return Err(format!("attribute 'viewBox': '{view_box}' is not '0 <-top> <advance> <height>'")),
     };
+    let children = dom.elements_of(&svg.children)?;
+    let (rect, text, mark_rect) = match children[..] {
+        [rect, text] => (rect, text, None),
+        [rect, text, mark] => (rect, text, Some(mark)),
+        _ => return Err("an <svg class=\"keycap\"> holds a <rect>, a <text> and, stacked by ink, a second <rect>".into()),
+    };
+    if rect.name != "rect" || text.name != "text" || mark_rect.is_some_and(|mark| mark.name != "rect") {
+        return Err(format!(
+            "an <svg class=\"keycap\"> holds a <rect>, a <text> and, stacked by ink, a second <rect>, found <{}>, <{}>{}",
+            rect.name,
+            text.name,
+            mark_rect.map_or(String::new(), |mark| format!(" and <{}>", mark.name))
+        ));
+    }
+    for (element, attrs) in [(Some(rect), KEYCAP_RECT_ATTRS), (Some(text), KEYCAP_TEXT_ATTRS), (mark_rect, KEYCAP_RECT_ATTRS)] {
+        let Some(element) = element else { continue };
+        let style = Style::of(element)?;
+        allow(element, &style, &[attrs], &[])?;
+        if element.has_attr("class") {
+            return Err(format!("<{}> attribute 'class' is not in the profile", element.name));
+        }
+    }
+    attr_is(rect, "fill", "none")?;
+    attr_is(rect, "stroke", "currentColor")?;
+    let stroke = numbers(rect, "stroke-width")?;
+    // The ring's size: the viewBox's height, or with a mark, the ring's outline (the viewBox then reaches the mark's foot).
+    let size = if mark_rect.is_some() { numbers(rect, "width")? + stroke } else { height };
     let top = -y;
     let descent = size - top;
+    // The mark: its square's outer side, its stroke and its gap below the ring, the viewBox ending at its foot.
+    let mark = match mark_rect {
+        None => None,
+        Some(mark) => {
+            attr_is(mark, "fill", "none")?;
+            attr_is(mark, "stroke", "currentColor")?;
+            let stroke = numbers(mark, "stroke-width")?;
+            let side = numbers(mark, "width")? + stroke;
+            if !(stroke > 0.0 && stroke < side) {
+                return Err(format!(
+                    "the mark's <rect> attribute 'stroke-width': {stroke} is not between 0 and its size {side}"
+                ));
+            }
+            agree("the mark's <rect> attribute 'height'", numbers(mark, "height")?, side - stroke)?;
+            agree("the mark's <rect> attribute 'x'", numbers(mark, "x")?, (advance - side + stroke) / 2.0)?;
+            let gap = numbers(mark, "y")? - stroke / 2.0 - descent;
+            if gap < 0.0 {
+                return Err(format!("the mark's <rect> starts {}em above the ring's bottom", -gap));
+            }
+            agree("the viewBox's height", height, size + gap + side)?;
+            Some(KeycapMark { gap, size: side, stroke })
+        }
+    };
     agree("the viewBox's x", x, 0.0)?;
     agree("CSS property 'width'", em("CSS property 'width'", style.require("width")?)?, advance)?;
-    agree("CSS property 'height'", em("CSS property 'height'", style.require("height")?)?, size)?;
+    agree("CSS property 'height'", em("CSS property 'height'", style.require("height")?)?, height)?;
     // How the keycap lies on its line (HTML profile, Keycaps). The box's direction turns or stacks it in layout, so
     // only the form is checked here.
     let margin = style.require("margin")?;
     let lies = (style.get("transform"), style.get("writing-mode"), style.get("letter-spacing"));
     let margin_em = |value: &str| em("CSS property 'margin'", value);
     match (&margin.split_ascii_whitespace().collect::<Vec<_>>()[..], lies) {
-        // On a horizontal line: no height.
-        ([above, "0", below], (None, None, None)) => {
+        // On a horizontal line: no height. A mark lies only in a stacked column.
+        ([above, "0", below], (None, None, None)) if mark.is_none() => {
             agree("the top margin", margin_em(above)?, -top)?;
             agree("the bottom margin", margin_em(below)?, -descent)?;
         }
         // Turned with a vertical line's glyphs: its advance down the line and no width across it, the baseline at
         // the under side's margin or the line's middle at the box's.
-        ([above, right, below, left], (Some(turn), Some("horizontal-tb"), None)) => {
+        ([above, right, below, left], (Some(turn), Some("horizontal-tb"), None)) if mark.is_none() => {
             let (under, over) = match turn {
                 "rotate(90deg)" => (left, right),
                 "rotate(-90deg)" => (right, left),
@@ -704,30 +754,11 @@ fn keycap(dom: &Dom<'_>, svg: &Element<'_>, letter_spacing: f32) -> Result<(Keyc
         }
         _ => {
             return Err(format!(
-                "CSS property 'margin': '{margin}' with 'transform', 'writing-mode' and 'letter-spacing' {lies:?} is not a horizontal, turned or stacked keycap's (HTML profile, Keycaps)"
+                "CSS property 'margin': '{margin}' with 'transform', 'writing-mode' and 'letter-spacing' {lies:?} is not a horizontal, turned or stacked keycap's, and one with a mark is stacked (HTML profile, Keycaps)"
             ));
         }
     }
 
-    let [rect, text] = dom.elements_of(&svg.children)?[..] else {
-        return Err("an <svg class=\"keycap\"> holds a <rect> and a <text>".into());
-    };
-    if rect.name != "rect" || text.name != "text" {
-        return Err(format!(
-            "an <svg class=\"keycap\"> holds a <rect> and a <text>, found <{}> and <{}>",
-            rect.name, text.name
-        ));
-    }
-    for (element, attrs) in [(rect, KEYCAP_RECT_ATTRS), (text, KEYCAP_TEXT_ATTRS)] {
-        let style = Style::of(element)?;
-        allow(element, &style, &[attrs], &[])?;
-        if element.has_attr("class") {
-            return Err(format!("<{}> attribute 'class' is not in the profile", element.name));
-        }
-    }
-    attr_is(rect, "fill", "none")?;
-    attr_is(rect, "stroke", "currentColor")?;
-    let stroke = numbers(rect, "stroke-width")?;
     if !(stroke > 0.0 && stroke < size) {
         return Err(format!("<rect> attribute 'stroke-width': {stroke} is not between 0 and the ring's size {size}"));
     }
@@ -769,6 +800,7 @@ fn keycap(dom: &Dom<'_>, svg: &Element<'_>, letter_spacing: f32) -> Result<(Keyc
         base_weight,
         base_size,
         base_rise: -numbers(text, "y")?,
+        mark,
     };
 
     Ok((keycap, base))
@@ -1275,6 +1307,7 @@ mod tests {
                 base_weight: 600.0,
                 base_size: 0.702,
                 base_rise: 230.0 / 2048.0,
+                mark: None,
             })
         );
         for (svg, wants) in [
@@ -1357,6 +1390,36 @@ mod tests {
         // The stacked keycap's bottom margin is its run's letter-spacing.
         let error = stacked_run(&stacked, "2px").err().unwrap_or_default();
         assert!(error.contains("the bottom margin is 4.45, the other lengths make it 2"), "{error}");
+
+        // Stacked by ink (`toHtml()` for `1️⃣` at 24pt Arial): the mark's square below the ring, the viewBox reaching its foot.
+        const MARK: &str = r#"<rect x="0.36767578125" y="0.6104414062499999" width="0.6396484375" height="0.6396484375" fill="none" stroke="currentColor" stroke-width="0.060546875"></rect>"#;
+        let inked = stacked
+            .replace("1.375 1.123046875", "1.375 2.1929609374999997")
+            .replace("height: 1.123046875em", "height: 2.1929609374999997em")
+            .replace("</text>", &format!("</text>{MARK}"));
+        let keycap = stacked_run(&inked, "4.45px").unwrap().and_then(|run| run.keycap).expect("a keycap");
+        let mark = keycap.mark.clone().expect("its mark");
+        assert_eq!(crate::model::Keycap { mark: None, ..keycap }, horizontal.clone().expect("a keycap"));
+        assert!((mark.gap - (305.0 + 0.166 * 2724.0) / 2048.0).abs() < 1e-5, "{mark:?}");
+        assert_eq!((mark.size, mark.stroke), (1434.0 / 2048.0, 124.0 / 2048.0));
+        for (svg, wants) in [
+            (inked.replace("2.1929609374999997em", "2em"), "CSS property 'height'"),
+            (inked.replace(r#"x="0.36767578125""#, r#"x="0.3""#), "the mark's <rect> attribute 'x'"),
+            (inked.replace(r#"y="0.6104414062499999""#, r#"y="0.1""#), "above the ring's bottom"),
+            (inked.replace(r#"y="0.6104414062499999""#, r#"y="0.7""#), "the viewBox's height"),
+            (inked.replace(MARK, &MARK.replace("rect", "circle")), "found <rect>, <text> and <circle>"),
+        ] {
+            let error = stacked_run(&svg, "4.45px").err().unwrap_or_default();
+            assert!(error.contains(wants), "{wants}: {error}");
+        }
+        // A mark lies only in a stacked column.
+        let error = keycap_run(&inked.replace(
+            "margin: 0 -0.6875em 4.45px -0.6875em; writing-mode: horizontal-tb; letter-spacing: 0;",
+            HORIZONTAL,
+        ))
+        .err()
+        .unwrap_or_default();
+        assert!(error.contains("one with a mark is stacked"), "{error}");
     }
 
     #[test]

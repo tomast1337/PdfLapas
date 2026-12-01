@@ -2399,6 +2399,7 @@ export function populateParityFixture(presentation: Presentation): void {
     populateChartComboPercentFixture(presentation);
     populateVerticalTextFixture(presentation);
     populateTranslucentShadowFixture(presentation);
+    populateVerticalKeycapFixture(presentation);
 }
 
 /**
@@ -4078,5 +4079,22 @@ export function populateTranslucentShadowFixture(presentation: Presentation): vo
         const shape = "shape" in rest ? { shape: rest.shape, ...(rest.shape === "roundRect" ? { rectRadius: 0.3 } : {}) } : {};
 
         edges.addText("Lorem ipsum dolor", { x, y, w, h, ...shape, fill: { ...fill }, shadow: { ...shadow }, fontFace: "Arial", fontSize: 28, bold: true, color: "17365D", align: "center", valign: "middle", margin: 4 });
+    }
+}
+
+/**
+ * Keycaps in vertical text (#741): PowerPoint keeps a keycap whole on a `vert` or `vert270` line, turned with its glyphs
+ * and 2812/2048 em along it; in a stacked (`wordArtVert`) column each takes a cell of its own. Keycaps at a line's start,
+ * in its middle and in a row. The PowerPoint target draws them as rings (tests/wasm.test.ts compares both renderers);
+ * this parity slide, on the LibreOffice target, keeps them as text. Page score only. A parity slide after the others (no
+ * page number moves).
+ */
+export function populateVerticalKeycapFixture(presentation: Presentation): void {
+    const slide = presentation.addSlide();
+    const text = "1\uFE0F\u20E3Lorem 2\uFE0F\u20E3 ipsum #\uFE0F\u20E3*\uFE0F\u20E3";
+
+    slide.addText("Keycaps in vertical text", { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 });
+    for (const [index, vert] of (["vert", "vert270", "eaVert", "wordArtVert", "wordArtVertRtl"] as const).entries()) {
+        slide.addText(text, { x: 0.4 + index * 1.9, y: 0.9, w: 1.2, h: 4.4, vert, valign: "top", fontFace: "Arial", fontSize: 18, color: "363636", line: { color: "A6A6A6", width: 0.5 } });
     }
 }

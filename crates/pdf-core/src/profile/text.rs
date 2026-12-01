@@ -123,7 +123,7 @@ const UNDERLINE_FROM_FONT: [(&str, &str); 3] = [
 /// CSS of a word span inside a run (`wordCharacterSpacing`).
 const WORD_CSS: &[&str] = &["letter-spacing"];
 const KEYCAP_SVG_ATTRS: &[&str] = &["viewBox"];
-const KEYCAP_SVG_CSS: &[&str] = &["width", "height", "margin"];
+const KEYCAP_SVG_CSS: &[&str] = &["width", "height", "margin", "writing-mode", "transform", "letter-spacing"];
 const KEYCAP_RECT_ATTRS: &[&str] = &["x", "y", "width", "height", "fill", "stroke", "stroke-width"];
 const KEYCAP_TEXT_ATTRS: &[&str] = &["x", "y", "font-family", "font-weight", "font-size", "text-anchor", "fill"];
 /// What an empty run holds so it still owns a line box (`data-empty` marks it).
@@ -475,7 +475,8 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
         Some("hyphen") => Some(HYPHEN_NO_BREAK),
         Some(other) => return Err(format!("attribute 'data-non-breaking-hyphen': '{other}' is not hyphen-minus or hyphen")),
     };
-    let (content, word_spacing, keycap) = run_text(dom, element, hyphen)?;
+    let character_spacing = style.px("letter-spacing")?.unwrap_or(0.0);
+    let (content, word_spacing, keycap) = run_text(dom, element, hyphen, character_spacing)?;
     let mut families = font_families(style.require("font-family")?)
         .map_err(|e| format!("CSS property 'font-family': {e}"))?
         .into_iter();
@@ -562,7 +563,7 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
         },
         // `top` is the negated offset, omitted at 0.
         baseline_offset: style.px("top")?.map_or(0.0, |top| -top),
-        character_spacing: style.px("letter-spacing")?.unwrap_or(0.0),
+        character_spacing,
         word_spacing,
         // Omitted when kerned; the profile writes only `none`, CSS's other keywords kern.
         kerning: style
@@ -583,11 +584,11 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
 /// A run's text and the byte range of each word wrapped in a `<span>` of its own `letter-spacing`
 /// (`wordCharacterSpacing`), with that spacing. A word span holds text only and has no other attribute or CSS. A run
 /// whose only child is a keycap `<svg>` is that keycap: its text is the base character, U+FE0F and U+20E3.
-fn run_text(dom: &Dom<'_>, run: &Element<'_>, hyphen: Option<&str>) -> Result<(String, Vec<WordSpacing>, Option<Keycap>), String> {
+fn run_text(dom: &Dom<'_>, run: &Element<'_>, hyphen: Option<&str>, letter_spacing: f32) -> Result<(String, Vec<WordSpacing>, Option<Keycap>), String> {
     if let [Node::Element(id)] = run.children[..] {
         let svg = dom.element(id)?;
         if svg.name == "svg" {
-            let (keycap, base) = keycap(dom, svg).map_err(|e| format!("keycap: {e}"))?;
+            let (keycap, base) = keycap(dom, svg, letter_spacing).map_err(|e| format!("keycap: {e}"))?;
             return Ok((format!("{base}\u{FE0F}\u{20E3}"), Vec::new(), Some(keycap)));
         }
     }
@@ -621,8 +622,9 @@ fn run_text(dom: &Dom<'_>, run: &Element<'_>, hyphen: Option<&str>) -> Result<(S
 }
 
 /// A keycap's `<svg class="keycap">` (HTML profile, Text): its geometry and base character. Every length the
-/// element states twice (the viewBox and the CSS size, the ring's corner and size) must agree.
-fn keycap(dom: &Dom<'_>, svg: &Element<'_>) -> Result<(Keycap, char), String> {
+/// element states twice (the viewBox and the CSS size, the ring's corner and size) must agree, and its margins must be
+/// one of the forms a keycap lies on its line in; in a stacked column the bottom one is the run's `letter_spacing`.
+fn keycap(dom: &Dom<'_>, svg: &Element<'_>, letter_spacing: f32) -> Result<(Keycap, char), String> {
     let em = |what: &str, value: &str| -> Result<f32, String> {
         let length = value.strip_suffix("em").ok_or_else(|| format!("{what}: '{value}' is not a length in em"))?;
         number(length).map_err(|e| format!("{what}: {e}"))
@@ -634,9 +636,10 @@ fn keycap(dom: &Dom<'_>, svg: &Element<'_>) -> Result<(Keycap, char), String> {
             given => Err(format!("<{}> attribute '{name}' must be '{value}', found {given:?}", element.name)),
         }
     };
+    // The HTML writes each length from the same f64 sums, so they agree to f32 rounding.
+    let close = |stated: f32, derived: f32| (stated - derived).abs() <= 1e-5 * stated.abs().max(1.0);
     let agree = |what: &str, stated: f32, derived: f32| -> Result<(), String> {
-        // The HTML writes each length from the same f64 sums, so they agree to f32 rounding.
-        if (stated - derived).abs() <= 1e-5 * stated.abs().max(1.0) {
+        if close(stated, derived) {
             Ok(())
         } else {
             Err(format!("{what} is {stated}, the other lengths make it {derived}"))
@@ -658,13 +661,52 @@ fn keycap(dom: &Dom<'_>, svg: &Element<'_>) -> Result<(Keycap, char), String> {
     agree("the viewBox's x", x, 0.0)?;
     agree("CSS property 'width'", em("CSS property 'width'", style.require("width")?)?, advance)?;
     agree("CSS property 'height'", em("CSS property 'height'", style.require("height")?)?, size)?;
+    // How the keycap lies on its line (HTML profile, Keycaps). The box's direction turns or stacks it in layout, so
+    // only the form is checked here.
     let margin = style.require("margin")?;
-    match margin.split_ascii_whitespace().collect::<Vec<_>>()[..] {
-        [above, "0", below] => {
-            agree("the top margin", em("CSS property 'margin'", above)?, -top)?;
-            agree("the bottom margin", em("CSS property 'margin'", below)?, -descent)?;
+    let lies = (style.get("transform"), style.get("writing-mode"), style.get("letter-spacing"));
+    let margin_em = |value: &str| em("CSS property 'margin'", value);
+    match (&margin.split_ascii_whitespace().collect::<Vec<_>>()[..], lies) {
+        // On a horizontal line: no height.
+        ([above, "0", below], (None, None, None)) => {
+            agree("the top margin", margin_em(above)?, -top)?;
+            agree("the bottom margin", margin_em(below)?, -descent)?;
         }
-        _ => return Err(format!("CSS property 'margin': '{margin}' is not '<-top>em 0 <-descent>em'")),
+        // Turned with a vertical line's glyphs: its advance down the line and no width across it, the baseline at
+        // the under side's margin or the line's middle at the box's.
+        ([above, right, below, left], (Some(turn), Some("horizontal-tb"), None)) => {
+            let (under, over) = match turn {
+                "rotate(90deg)" => (left, right),
+                "rotate(-90deg)" => (right, left),
+                _ => return Err(format!("CSS property 'transform': '{turn}' is not rotate(90deg) or rotate(-90deg)")),
+            };
+            agree("the top margin", margin_em(above)?, (advance - size) / 2.0)?;
+            agree("the bottom margin", margin_em(below)?, (advance - size) / 2.0)?;
+            let under = margin_em(under)?;
+            if !close(under, size / 2.0 - descent - advance / 2.0) && !close(under, -advance / 2.0) {
+                return Err(format!(
+                    "the margin under the turned keycap is {under}em, neither its baseline's {}em nor its middle's {}em",
+                    size / 2.0 - descent - advance / 2.0,
+                    -advance / 2.0
+                ));
+            }
+            agree("the margin over the turned keycap", margin_em(over)?, -advance - under)?;
+        }
+        // Upright in a stacked column: its size down the column, then the run's letter-spacing, centred across it.
+        (["0", right, below, left], (None, Some("horizontal-tb"), Some("0"))) => {
+            agree("the right margin", margin_em(right)?, -advance / 2.0)?;
+            agree("the left margin", margin_em(left)?, -advance / 2.0)?;
+            agree(
+                "the bottom margin",
+                px(below).map_err(|e| format!("CSS property 'margin': {e}"))?,
+                letter_spacing,
+            )?;
+        }
+        _ => {
+            return Err(format!(
+                "CSS property 'margin': '{margin}' with 'transform', 'writing-mode' and 'letter-spacing' {lies:?} is not a horizontal, turned or stacked keycap's (HTML profile, Keycaps)"
+            ));
+        }
     }
 
     let [rect, text] = dom.elements_of(&svg.children)?[..] else {
@@ -1255,6 +1297,66 @@ mod tests {
             let error = keycap_run(&svg).err().unwrap_or_default();
             assert!(error.contains(wants), "{wants}: {error}");
         }
+    }
+
+    #[test]
+    fn reads_a_turned_or_stacked_keycap_and_rejects_margins_of_another_form() {
+        const HORIZONTAL: &str = "margin: -0.91259765625em 0 -0.21044921875em;";
+        let turned = |margin: &str, turn: &str| {
+            KEYCAP.replace(
+                HORIZONTAL,
+                &format!("margin: {margin}; writing-mode: horizontal-tb; transform: rotate({turn});"),
+            )
+        };
+        // `vertical` and `vertical270` (on the baseline), and `eastAsianVertical` with East Asian text (centred).
+        let clockwise = turned("0.1259765625em -1.03857421875em 0.1259765625em -0.33642578125em", "90deg");
+        let counter = turned("0.1259765625em -0.33642578125em 0.1259765625em -1.03857421875em", "-90deg");
+        let centred = turned("0.1259765625em -0.6875em 0.1259765625em -0.6875em", "90deg");
+        let stacked = KEYCAP.replace(
+            HORIZONTAL,
+            "margin: 0 -0.6875em 4.45px -0.6875em; writing-mode: horizontal-tb; letter-spacing: 0;",
+        );
+        let stacked_run = |svg: &str, spacing: &str| {
+            let html = format!(
+                r#"<div class="text-paragraph" data-line-baseline="16" style="{PARAGRAPH_STYLE}"><span class="text-run" style="{RUN_STYLE} letter-spacing: {spacing};">{svg}</span></div>"#
+            );
+            text_object(&html).map(|object| object.text.and_then(|mut text| text.paragraphs.pop()?.runs.pop()))
+        };
+        let horizontal = keycap_run(KEYCAP).unwrap().keycap;
+        for svg in [&clockwise, &counter, &centred] {
+            assert_eq!(keycap_run(svg).unwrap().keycap, horizontal);
+        }
+        assert_eq!(stacked_run(&stacked, "4.45px").unwrap().and_then(|run| run.keycap), horizontal);
+        for (svg, wants) in [
+            (
+                turned("0.1259765625em -1.03857421875em 0.1259765625em -0.33642578125em", "45deg"),
+                "rotate(90deg) or rotate(-90deg)",
+            ),
+            (turned("0em -1.03857421875em 0.1259765625em -0.33642578125em", "90deg"), "the top margin"),
+            (
+                turned("0.1259765625em -1em 0.1259765625em -0.375em", "90deg"),
+                "the margin under the turned keycap",
+            ),
+            (
+                turned("0.1259765625em -1em 0.1259765625em -0.33642578125em", "90deg"),
+                "the margin over the turned keycap",
+            ),
+            (
+                clockwise.replace("writing-mode: horizontal-tb; ", ""),
+                "is not a horizontal, turned or stacked keycap's",
+            ),
+            (
+                KEYCAP.replace(HORIZONTAL, "margin: 0 -0.6875em 4.45px -0.6875em;"),
+                "is not a horizontal, turned or stacked keycap's",
+            ),
+            (stacked.replace("4.45px -0.6875em;", "4.45px -0.5em;"), "the left margin"),
+        ] {
+            let error = keycap_run(&svg).err().unwrap_or_default();
+            assert!(error.contains(wants), "{wants}: {error}");
+        }
+        // The stacked keycap's bottom margin is its run's letter-spacing.
+        let error = stacked_run(&stacked, "2px").err().unwrap_or_default();
+        assert!(error.contains("the bottom margin is 4.45, the other lengths make it 2"), "{error}");
     }
 
     #[test]

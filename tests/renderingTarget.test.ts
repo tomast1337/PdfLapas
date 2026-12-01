@@ -836,6 +836,43 @@ describe("rendering targets", () => {
         expect((await libreoffice.toHtml()).html).not.toContain("keycap");
     });
 
+    // #741, measured against PowerPoint's PDF export of a synthetic deck: in a `vert` box PowerPoint keeps a keycap whole,
+    // turned with the line, 2812/2048 em along it. The <svg> turns with the glyphs, its advance down the line and no width
+    // across it; upright in a stacked column, it steps its ring and the run's letter-spacing (the cell's room, #740).
+    test("the PowerPoint target turns a keycap with a vertical line's glyphs and stacks it upright in a column", async () => {
+        const svgStyle = async (text: string, vert: PptxGenJS.TextPropsOptions["vert"]) => {
+            const presentation = new PuppeteerGenPowerPoint();
+
+            presentation.addSlide().addText(text, { x: 1, y: 1, w: 1, h: 3, fontFace: "Arial", fontSize: 24, vert });
+            const html = (await presentation.toHtml()).html;
+
+            return [...html.matchAll(/<svg class="keycap"[^>]* style="([^"]*)">/g)].map(match => match[1]);
+        };
+        // Along the line (1.375 − 1.123046875) / 2 em on each side; across it the ring's middle 0.351 em over the baseline,
+        // the margin box's under side.
+        const turned = (margin: string, turn: number) => `width: 1.375em; height: 1.123046875em; margin: ${margin}; writing-mode: horizontal-tb; transform: rotate(${turn}deg);`;
+        const clockwise = turned("0.1259765625em -1.03857421875em 0.1259765625em -0.33642578125em", 90);
+
+        expect(await svgStyle("A1\uFE0F\u20E3B", "horz")).toEqual(["width: 1.375em; height: 1.123046875em; margin: -0.91259765625em 0 -0.21044921875em;"]);
+        expect(await svgStyle("A1\uFE0F\u20E3B", "vert")).toEqual([clockwise]);
+        expect(await svgStyle("A1\uFE0F\u20E3B", "eaVert")).toEqual([clockwise]);
+        expect(await svgStyle("A1\uFE0F\u20E3B", "mongolianVert")).toEqual([clockwise]);
+        expect(await svgStyle("A1\uFE0F\u20E3B", "vert270")).toEqual([turned("0.1259765625em -0.33642578125em 0.1259765625em -1.03857421875em", -90)]);
+        // With East Asian text Chromium centres every glyph's em box on the line, the keycap's too.
+        expect(await svgStyle("A1\uFE0F\u20E3\u6F22B", "eaVert")).toEqual([turned("0.1259765625em -0.6875em 0.1259765625em -0.6875em", 90)]);
+
+        for (const vert of ["wordArtVert", "wordArtVertRtl"] as const) {
+            const presentation = new PuppeteerGenPowerPoint();
+
+            presentation.addSlide().addText("A1\uFE0F\u20E3B", { x: 1, y: 1, w: 1, h: 3, fontFace: "Arial", fontSize: 24, vert });
+            const html = (await presentation.toHtml()).html;
+            const run = /<span class="text-run" style="[^"]*letter-spacing: ([\d.]+px);[^"]*"[^>]*><svg class="keycap"[^>]* style="([^"]*)">/.exec(html);
+
+            expect(run?.[2]).toBe(`width: 1.375em; height: 1.123046875em; margin: 0 -0.6875em ${run?.[1]} -0.6875em; writing-mode: horizontal-tb; letter-spacing: 0;`);
+            expect(Number.parseFloat(run?.[1] ?? "")).toBeGreaterThan(0);
+        }
+    });
+
     // PptxGenJS writes <a:innerShdw> well-formed in a picture's <p:spPr>; LibreOffice 26.2's PDF export shows the bare picture.
     test("the PowerPoint target writes a picture's inner shadow, the LibreOffice target the picture without it", async () => {
         const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

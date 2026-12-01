@@ -93,6 +93,13 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
     }
 
     const contentCss: InlineStyle = new Map([["width", "100%"]]);
+    // `eastAsianVertical` and `mongolianVertical` without East Asian text: every glyph lies sideways.
+    const sideways = !text.paragraphs.some(paragraph => paragraph.runs.some(run => isEastAsian(run.text)));
+    // How a keycap lies on its line: upright in a stacked column, or turned with the line's Latin glyphs, a quarter
+    // counter-clockwise (-1, `vertical270`) or clockwise (1, the other vertical directions), or as on a horizontal line (0).
+    const eastAsianLines = text.direction === "eastAsianVertical" || text.direction === "mongolianVertical";
+    const keycapStacked = text.direction === "stacked" || text.direction === "stackedColumns" || text.direction === "stackedColumnsRightToLeft";
+    const keycapTurn = text.direction === "horizontal" || keycapStacked ? 0 : text.direction === "vertical270" ? -1 : 1;
 
     if (text.direction === "stacked") {
         // shortcut: upright characters in columns left to right; LibreOffice and pdf-core put one character per line
@@ -115,7 +122,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
         // them (18pt Arial: Latin baseline 0.35em off the line's middle, East Asian em boxes centred; #714).
         contentCss.set("writing-mode", text.direction === "eastAsianVertical" ? "vertical-rl" : "vertical-lr");
 
-        if (!text.paragraphs.some(paragraph => paragraph.runs.some(run => isEastAsian(run.text)))) {
+        if (sideways) {
             contentCss.set("text-orientation", "sideways");
         }
 
@@ -268,7 +275,8 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
 
             if (run.keycap) {
                 // A keycap: an inline <svg> in em of the run's font size, y 0 on the baseline, its ring and base in the
-                // run's colour; its margins leave it no height, so the line box stays the text's (docs/HTML_PROFILE.md).
+                // run's colour; its margins leave it no height across its line, so the line box stays the text's, and its
+                // advance along it (docs/HTML_PROFILE.md).
                 const { advance, ring, base } = run.keycap;
                 const top = ring.size - ring.descent;
                 const inset = ring.stroke / 2;
@@ -297,8 +305,37 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                 const svgCss: InlineStyle = new Map([
                     ["width", `${advance}em`],
                     ["height", `${ring.size}em`],
-                    ["margin", `${-top}em 0 ${-ring.descent}em`],
                 ]);
+
+                if (keycapTurn) {
+                    // On a turned line the <svg> stands upright in it: turned with the glyphs, its `advance` down the line
+                    // and no width across it. On an alphabetic baseline (sideways glyphs) the baseline is the margin box's
+                    // under side (left when turned clockwise), so the ring's middle lies as far over the baseline as on a
+                    // horizontal line. With East Asian text Chromium centres each glyph's em box on the line, so the
+                    // <svg> is centred too: its ring's middle, 0.351em over the baseline, is where an Arial line's middle
+                    // lies (0.35em, #714).
+                    // A vertical writing mode would lay its <text> out down the line, so the <svg> is horizontal inside.
+                    // shortcut: with East Asian text the keycap turns with the Latin glyphs; PowerPoint may stand it
+                    // upright as an emoji, unmeasured; measure an `eaVert` box with East Asian text and a keycap.
+                    const along = (advance - ring.size) / 2;
+                    const under = eastAsianLines && !sideways ? -advance / 2 : ring.size / 2 - ring.descent - advance / 2;
+                    const over = -advance - under;
+
+                    svgCss.set("margin", keycapTurn === 1 ? `${along}em ${over}em ${along}em ${under}em` : `${along}em ${under}em ${along}em ${over}em`);
+                    svgCss.set("writing-mode", "horizontal-tb");
+                    svgCss.set("transform", `rotate(${keycapTurn * 90}deg)`);
+                } else if (keycapStacked) {
+                    // Upright in its column: the ring's size down the column and the run's letter-spacing after it, as a
+                    // character's cell, centred across the column without widening it; the <svg> is horizontal inside and
+                    // its <text> takes no letter-spacing.
+                    // shortcut: the keycap's pitch is its ring's size, not PowerPoint's: PowerPoint stacks a box with a
+                    // keycap by glyph ink (#740); give the keycap that pitch with the ink stacking mode.
+                    svgCss.set("margin", `0 ${-advance / 2}em ${cssPx(run.characterSpacing)} ${-advance / 2}em`);
+                    svgCss.set("writing-mode", "horizontal-tb");
+                    svgCss.set("letter-spacing", "0");
+                } else {
+                    svgCss.set("margin", `${-top}em 0 ${-ring.descent}em`);
+                }
 
                 runContent = element("svg", [["class", "keycap"], ["viewBox", `0 ${-top} ${advance} ${ring.size}`], styleAttribute(svgCss)], [rect, baseText]);
             } else if (!spacings) {

@@ -9,6 +9,7 @@ import { type ImageSourceOptions, imageResolver, resolveRemoteImageSource } from
 import { fontMetricsLookup } from "./fontMetrics";
 import { normalizePdfMetadata, type PdfMetadataOptions } from "./normalize/pdfMetadata";
 import type { SharedRunOptions } from "./normalize/sharedRunOptions";
+import type { InkCarry } from "./normalize/inkCarry";
 import { findHtmlTable, normalizeHtmlTable } from "./normalize/table/html";
 import type { TableHtmlLimits } from "./normalize/table/htmlLimits";
 import { paginateTableRows } from "./normalize/table/pagination";
@@ -112,6 +113,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     private readonly components = new ComponentRegistry();
     /** What PptxGenJS writes onto run options objects the deck shares between boxes, which its slides read and extend. */
     private readonly sharedRunOptions: SharedRunOptions = new WeakMap();
+    /** Which slots of stacking by glyph ink the deck's text boxes marked so far, which its slides take in turn. */
+    private readonly inkCarry: InkCarry = { next: 0, marked: [] };
     /** The `shadow` objects given to the deck's objects so far, to note one given again (PuppeteerSlide.noteSharedShadow). */
     private readonly shadowsSeen = new WeakSet<object>();
     /** The chart options objects the deck's addChart() calls were given, which its slides read and extend. */
@@ -502,6 +505,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
             target: this.target,
             fontMetrics: this.fontMetrics,
             sharedRunOptions: this.sharedRunOptions,
+            inkCarry: this.inkCarry,
             shadowsSeen: this.shadowsSeen,
             chartOptionsSeen: this.chartOptionsSeen,
             getDocument: this.componentDocument,

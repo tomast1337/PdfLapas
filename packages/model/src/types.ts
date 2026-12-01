@@ -217,7 +217,8 @@ export type NormalizedTextRun = {
     nonBreakingHyphen?: "hyphen-minus" | "hyphen";
     /**
      * On a run whose text is one keycap with U+FE0F (`1️⃣`, `#️⃣`, `*️⃣`): drawn as this ring around its base character,
-     * in `color`, instead of as text; omitted: as text.
+     * in `color`, instead of as text; omitted: as text. Down a column stacked by ink (the PowerPoint target, #740) the
+     * keycap is two runs, its base and U+FE0F, then its U+20E3 alone, a square with no base (NormalizedKeycap.base).
      */
     keycap?: NormalizedKeycap;
     highlight?: CssColor;
@@ -235,14 +236,11 @@ export type NormalizedKeycap = {
     advance: number;
     /** A square outline, `size` wide and tall outside, `stroke` thick, its left edge `left` after the keycap's start and its bottom `descent` below the baseline. */
     ring: { left: number; descent: number; size: number; stroke: number };
-    /** The base character drawn in `fontFace` at `fontWeight` (CSS), `size` em, centred on the ring, its baseline `rise` above the run's. */
-    base: { fontFace: string; fontWeight: number; size: number; rise: number };
     /**
-     * A second square outline below the ring, its own glyph's step down a stacked column (the PowerPoint target's ink
-     * stacking, #740): `gap` below the ring's bottom, `size` wide and tall outside, `stroke` thick, centred on the
-     * keycap's advance; omitted: the ring alone.
+     * The base character drawn in `fontFace` at `fontWeight` (CSS), `size` em, centred on the ring, its baseline `rise`
+     * above the run's; omitted on a run of U+20E3 alone, whose ring is the keycap's square (#740).
      */
-    mark?: { gap: number; size: number; stroke: number };
+    base?: { fontFace: string; fontWeight: number; size: number; rise: number };
 };
 
 export type NormalizedTextBullet = {

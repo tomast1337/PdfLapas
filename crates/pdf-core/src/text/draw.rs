@@ -566,57 +566,35 @@ impl Renderer {
         surface.pop();
     }
 
-    /// A keycap starting at `x` on `baseline`: its ring stroked and its base character centred in it, in the run's colour,
-    /// as the `<svg class="keycap">` draws them (docs/HTML_PROFILE.md).
+    /// A keycap starting at `x` on `baseline`: its ring stroked and its base character, if any, centred in it, in the run's
+    /// colour, as the `<svg class="keycap">` draws them (docs/HTML_PROFILE.md).
     fn draw_keycap(&mut self, surface: &mut Surface, paint: &RunPaint, keycap: &KeycapPaint, (x, baseline): (f32, f32)) {
-        let KeycapPaint {
-            keycap: k,
-            font_size: em,
-            base,
-        } = keycap;
+        let KeycapPaint { keycap: k, font_size: em } = keycap;
         if paint.highlight.is_some() || paint.link.is_some() {
             // shortcut: a keycap draws no highlight and has no link area; add them when a deck highlights or links one.
             self.warn("a keycap's highlight and link are not drawn");
         }
         let (stroke, size) = (k.stroke * em, k.size * em);
-        let ring = (
-            rect_path(
-                x + k.left * em + stroke / 2.0,
-                baseline + k.descent * em - size + stroke / 2.0,
-                size - stroke,
-                size - stroke,
-                0.0,
-            ),
-            stroke,
+        let ring = rect_path(
+            x + k.left * em + stroke / 2.0,
+            baseline + k.descent * em - size + stroke / 2.0,
+            size - stroke,
+            size - stroke,
+            0.0,
         );
-        // Stacked by ink, the mark's square `gap` below the ring, centred on the advance.
-        let mark = k.mark.as_ref().map(|mark| {
-            let (stroke, side) = (mark.stroke * em, mark.size * em);
-            (
-                rect_path(
-                    x + (k.advance * em - side + stroke) / 2.0,
-                    baseline + (k.descent + mark.gap) * em + stroke / 2.0,
-                    side - stroke,
-                    side - stroke,
-                    0.0,
-                ),
-                stroke,
-            )
-        });
-        for (square, stroke) in std::iter::once(ring).chain(mark) {
-            if let (Some(line), Some(pdf)) = (stroke_of(paint.color, stroke), to_path(&square))
-                && self.placed(surface, &square, Some(&line))
-            {
-                self.effects.capture_stroke(surface.ctm(), &square, &line);
-                surface.set_fill(None);
-                surface.set_stroke(Some(line));
-                surface.draw_path(&pdf);
-                surface.set_stroke(None);
-            }
+        if let (Some(line), Some(pdf)) = (stroke_of(paint.color, stroke), to_path(&ring))
+            && self.placed(surface, &ring, Some(&line))
+        {
+            self.effects.capture_stroke(surface.ctm(), &ring, &line);
+            surface.set_fill(None);
+            surface.set_stroke(Some(line));
+            surface.draw_path(&pdf);
+            surface.set_stroke(None);
         }
+        let Some(base) = &k.base else { return };
         let mut buffer = [0; 4];
-        let text: &str = base.encode_utf8(&mut buffer);
-        let layout = self.layout_line(text, &k.base_face, k.base_size * em, FontWeight::new(k.base_weight), FontStyle::Normal);
+        let text: &str = base.character.encode_utf8(&mut buffer);
+        let layout = self.layout_line(text, &base.face, base.size * em, FontWeight::new(base.weight), FontStyle::Normal);
         let base_paint = RunPaint {
             color: paint.color,
             highlight: None,
@@ -636,7 +614,7 @@ impl Renderer {
             &layout,
             text,
             std::slice::from_ref(&base_paint),
-            (left, baseline - k.base_rise * em),
+            (left, baseline - base.rise * em),
             (&[0.0], &[]),
         );
     }

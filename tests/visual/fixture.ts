@@ -2401,6 +2401,7 @@ export function populateParityFixture(presentation: Presentation): void {
     populateTranslucentShadowFixture(presentation);
     populateVerticalKeycapFixture(presentation);
     populateStackedInkFixture(presentation);
+    populateStackedInkCarryFixture(presentation);
 }
 
 /**
@@ -4118,4 +4119,26 @@ export function populateStackedInkFixture(presentation: Presentation): void {
     slide.addText(`${keycap}Lorem ipsum dolor sit amet`, { ...box, x: 4.2, fontSize: 12, h: 1.6 });
     slide.addText(`${keycap}Lorem ipsum dolor`, { ...box, x: 6.1, vert: "wordArtVertRtl", h: 1.8 });
     slide.addText([{ text: keycap }, { text: "Lorem", options: { fontSize: 28 } }, { text: "ipsum", options: { fontSize: 12 } }], { ...box, x: 8.0 });
+}
+
+/**
+ * More stacked boxes by glyph ink (#740): bold Arial and Times New Roman with their own room below, `charSpacing` after
+ * a keycap's emoji and square, an emoji its face maps (☺️ in Arial) stepped as the face's glyph, a keycap whose square
+ * starts the next column, and a plain box 8 boxes after a keycap's, which takes its slot and stacks by ink too
+ * (tests/stackedInk.test.ts compares both renderers). This parity slide, on the LibreOffice target, keeps one character
+ * per line and the keycaps as text. Page score only. A parity slide after the others (no page number moves).
+ */
+export function populateStackedInkCarryFixture(presentation: Presentation): void {
+    const slide = presentation.addSlide();
+    const keycap = "1\uFE0F\u20E3";
+    const box = { y: 0.9, w: 0.9, h: 4.4, vert: "wordArtVert", valign: "top", fontFace: "Arial", fontSize: 18, color: "363636", line: { color: "A6A6A6", width: 0.5 } } as const;
+    const texts = [`${keycap}Lorem ipsum`, `${keycap}Lorem ipsum`, `A${keycap}B`, "A☺️B", `ABCD${keycap}`, "Lorem", "Lorem", "Lorem", "Lorem"];
+    const own = [{ bold: true }, { fontFace: "Times New Roman" }, { charSpacing: 5 }, {}, { h: 1.85 }];
+
+    slide.addText("Stacked by ink, carried on", { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 });
+
+    // The last box is the 9th after the title, 8 after the bold keycap box: it takes that box's slot.
+    for (const [index, text] of texts.entries()) {
+        slide.addText(text, { ...box, x: 0.3 + index * 1.05, ...own[index] });
+    }
 }

@@ -426,8 +426,8 @@ pub(crate) struct Run {
 }
 
 /// `NormalizedKeycap`, lengths in em of the run's `font_size`: a square ring of outer side `size` and `stroke`
-/// thick, `left` after the keycap's start and `descent` below the baseline, around the base character drawn in
-/// `base_face` at `base_weight` and `base_size`, centred on the ring with its baseline `base_rise` above the run's.
+/// thick, `left` after the keycap's start and `descent` below the baseline, around its `base`, or without one a
+/// keycap's U+20E3 alone (stacked by ink).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Keycap {
     pub(crate) advance: f32,
@@ -435,21 +435,18 @@ pub(crate) struct Keycap {
     pub(crate) descent: f32,
     pub(crate) size: f32,
     pub(crate) stroke: f32,
-    pub(crate) base_face: String,
-    pub(crate) base_weight: f32,
-    pub(crate) base_size: f32,
-    pub(crate) base_rise: f32,
-    /// `NormalizedKeycap.mark`: a second square below the ring down a stacked column.
-    pub(crate) mark: Option<KeycapMark>,
+    pub(crate) base: Option<KeycapBase>,
 }
 
-/// `NormalizedKeycap.mark`, in em of the run's `font_size`: a square of outer side `size` and `stroke` thick, `gap`
-/// below the ring's bottom, centred on the keycap's advance.
+/// `NormalizedKeycap.base`: the base `character` drawn in `face` at `weight` and `size` em, centred on the ring with
+/// its baseline `rise` above the run's.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct KeycapMark {
-    pub(crate) gap: f32,
+pub(crate) struct KeycapBase {
+    pub(crate) character: char,
+    pub(crate) face: String,
+    pub(crate) weight: f32,
     pub(crate) size: f32,
-    pub(crate) stroke: f32,
+    pub(crate) rise: f32,
 }
 
 /// Chromium's synthetic styles, read from its PDF output of a regular-only Liberation Sans at 9 to 72pt: bold

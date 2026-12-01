@@ -198,6 +198,13 @@ describe("parseModel()", () => {
 
         Object.assign(first, { text: "#\uFE0F\u20E3", keycap });
         expect(() => parseModel(model)).not.toThrow();
+        // Stacked by ink a keycap is its emoji's run and its square's, a keycap without a base on U+20E3 alone (#740).
+        Object.assign(first, { text: "#\uFE0F" });
+        expect(() => parseModel(model)).not.toThrow();
+        Object.assign(first, { text: "\u20E3", keycap: { advance: keycap.advance, ring: keycap.ring } });
+        expect(() => parseModel(model)).not.toThrow();
+        Object.assign(first, { text: "#\uFE0F\u20E3" });
+        expect(() => parseModel(model)).toThrow("U+20E3 alone in a run of its own, which has no base");
     });
 
     test("writes a word cut at its kern pairs as a word span per piece, side by side", async () => {

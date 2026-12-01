@@ -1,6 +1,7 @@
 // #740, measured against PowerPoint's PDF export of synthetic decks: PowerPoint stacks a `wordArtVert` box whose text
-// holds a keycap by glyph ink, each character its face's room above (0.166 of its win height), its glyf ink and a room
-// below (369/2048 em in Arial and Calibri), a keycap its emoji and then its U+20E3 square (RENDERING_TARGETS.powerpoint.stackedText.ink).
+// holds U+FE0F or U+20E3, and every box that takes its slot later, by glyph ink, each character its face's room above
+// (0.166 of its win height), its glyf ink and a room below (369/2048 em in Arial and Calibri), a keycap its emoji and
+// then its U+20E3 square (RENDERING_TARGETS.powerpoint.stackedText.ink).
 import { afterAll, describe, expect, test } from "bun:test";
 import type PptxGenJS from "pptxgenjs";
 import { existsSync, readFileSync } from "node:fs";
@@ -11,6 +12,7 @@ import type { NormalizedTextRun } from "@pdflapas/model";
 import { PuppeteerGenPowerPoint, readFontWinMetrics, readGlyphAdvances } from "../packages/pptxgenjs/src/index";
 import type { GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
+import { type InkCarry, takeInkSlot } from "../packages/pptxgenjs/src/normalize/inkCarry";
 import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
@@ -19,21 +21,24 @@ import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 afterAll(closeBrowser);
 
 const KEYCAP = "1️⃣";
+const EMOJI = "1\uFE0F";
+const SQUARE = "\u20E3";
 const NO_WARNINGS = () => {};
 const codePoint = (character: string) => character.codePointAt(0) ?? 0;
 // Arial's ink of L, o and m (glyf yMin, yMax) and its advances, the space mapped without ink.
 const ARIAL_INK: GlyphAdvances = {
     unitsPerEm: 2048,
-    advances: new Map([..."Lo m"].map(character => [codePoint(character), 1139])),
+    advances: new Map([..."Lo m☺"].map(character => [codePoint(character), 1139])),
     ink: new Map<number, readonly [number, number]>([
         [codePoint("L"), [0, 1466]],
         [codePoint("o"), [-24, 1086]],
         [codePoint("m"), [0, 1086]],
+        [codePoint("☺"), [-119, 1156]],
     ]),
 };
 const lookup = fontMetricsLookup(undefined, null, () => ({ kind: "advances", advances: ARIAL_INK }), NO_WARNINGS);
 const BOX: PptxGenJS.TextPropsOptions = { fontFace: "Arial", fontSize: 18, vert: "wordArtVert" };
-const stack = (text: string, options: PptxGenJS.TextPropsOptions = {}, fonts = lookup) => normalizeText(text, { ...BOX, ...options }, "powerpoint", fonts);
+const stack = (text: string, options: PptxGenJS.TextPropsOptions = {}, fonts = lookup, byInk = true) => normalizeText(text, { ...BOX, ...options }, "powerpoint", fonts, undefined, undefined, { byInk });
 const texts = (runs: readonly NormalizedTextRun[] = []) => runs.map(run => run.text);
 
 describe("stacked by glyph ink (#740)", () => {
@@ -45,8 +50,15 @@ describe("stacked by glyph ink (#740)", () => {
     const line = 2288 * em;
     const emojiAbove = (0.166 * 2724) / 2048;
 
-    test("the PowerPoint target's values: Arial and Calibri's room below, the emoji's win metrics and room, the U+20E3 square", () => {
-        expect(ink).toEqual({ textBelow: 369 / 2048, emoji: { winAscent: 2210 / 2048, winDescent: 514 / 2048 }, emojiBelow: 305 / 2048, mark: { size: 1434 / 2048, stroke: 124 / 2048 } });
+    test("the PowerPoint target's values: the rooms below, the emoji's win metrics and room, the U+20E3 square, 8 slots", () => {
+        expect(ink).toEqual({
+            textBelow: 369 / 2048,
+            faceBelow: { arial: { regular: 369 / 2048, bold: 435 / 2048 }, "times new roman": { regular: 315 / 2048, bold: 400 / 2048 } },
+            emoji: { winAscent: 2210 / 2048, winDescent: 514 / 2048 },
+            emojiBelow: 305 / 2048,
+            mark: { size: 1434 / 2048, stroke: 124 / 2048 },
+            carrySlots: 8,
+        });
         expect(RENDERING_TARGETS.libreoffice.stackedText).toEqual({ kind: "characterPerLine" });
     });
 
@@ -57,21 +69,26 @@ describe("stacked by glyph ink (#740)", () => {
         // The run's own spacing (the advance grid's for its spaces), as the horizontal run has it.
         const spacing = normalizeText(`${KEYCAP}Lo m`, { fontFace: "Arial", fontSize: 18 }, "powerpoint", lookup).paragraphs[0]?.runs[1]?.characterSpacing ?? 0;
 
-        expect(texts(runs)).toEqual([KEYCAP, "L", "o", " ", "m"]);
+        expect(texts(runs)).toEqual([EMOJI, SQUARE, "L", "o", " ", "m"]);
         // A character's advance (Arial's line, 2288 units) plus its letter-spacing is its box: room, ink, room.
         const step = (run?: NormalizedTextRun) => line + (run?.characterSpacing ?? 0) - spacing;
 
-        expect(step(runs[1])).toBeCloseTo(above + 1466 * em + below, 9);
-        expect(step(runs[2])).toBeCloseTo(above + 1110 * em + below, 9);
-        expect(step(runs[3])).toBeCloseTo(above + below, 9);
+        expect(step(runs[2])).toBeCloseTo(above + 1466 * em + below, 9);
+        expect(step(runs[3])).toBeCloseTo(above + 1110 * em + below, 9);
+        expect(step(runs[4])).toBeCloseTo(above + below, 9);
         // Its ink top the room above below the advance's start, where the line puts the baseline 1854 units down.
-        expect(runs[1]?.baselineOffset).toBeCloseTo(-(above + 1466 * em - 1854 * em), 9);
-        expect(runs[2]?.baselineOffset).toBeCloseTo(-(above + 1086 * em - 1854 * em), 9);
-        // The keycap: its ring the emoji's room above down, its square below it, the two boxes' rooms in its spacing.
-        expect(runs[0]?.baselineOffset).toBeCloseTo(-emojiAbove * 24, 9);
-        expect(runs[0]?.characterSpacing).toBeCloseTo((emojiAbove + 305 / 2048) * 24, 9);
-        expect(runs[0]?.keycap?.mark?.gap).toBeCloseTo(305 / 2048 + emojiAbove, 12);
-        expect(runs[0]?.keycap?.mark).toMatchObject({ size: 1434 / 2048, stroke: 124 / 2048 });
+        expect(runs[2]?.baselineOffset).toBeCloseTo(-(above + 1466 * em - 1854 * em), 9);
+        expect(runs[3]?.baselineOffset).toBeCloseTo(-(above + 1086 * em - 1854 * em), 9);
+        // The keycap: its emoji's ring and then its square, a keycap without a base, each the emoji's room above down
+        // and its rooms in its spacing.
+        for (const run of runs.slice(0, 2)) {
+            expect(run.baselineOffset).toBeCloseTo(-emojiAbove * 24, 9);
+            expect(run.characterSpacing).toBeCloseTo((emojiAbove + 305 / 2048) * 24, 9);
+        }
+
+        expect(runs[0]?.keycap?.base).toMatchObject({ fontFace: "Segoe UI" });
+        expect(runs[1]?.keycap).toEqual({ advance: runs[0]?.keycap?.advance ?? 0, ring: { left: ((runs[0]?.keycap?.advance ?? 0) - 1434 / 2048) / 2, descent: 0, size: 1434 / 2048, stroke: 124 / 2048 } });
+        expect(runs[1]?.softBreakBefore).toBe(false);
         // No cell room: the first box starts at the top inset. The paragraph's last column reaches the emoji's win ascent
         // and the mark's (Calibri's) win descent: 28.28pt at 18pt, 28.2 measured.
         expect(paragraph?.lineBox.cellRoom).toBeUndefined();
@@ -79,42 +96,116 @@ describe("stacked by glyph ink (#740)", () => {
         expect(paragraph?.lineBox.markHeight).toBeCloseTo(1.166 * (2210 + 550) * em, 9);
     });
 
-    test("keeps cells without a keycap, without the face's ink, with a bullet, and for an emoji that is not a keycap", () => {
-        const cells = (text: string, options: PptxGenJS.TextPropsOptions = {}, fonts = lookup) => {
-            const paragraph = stack(text, options, fonts).paragraphs[0];
+    test("leaves bold Arial and Times New Roman their own room below, and `charSpacing` after a keycap's emoji and square", () => {
+        // The same glyph ink (the lookup's, whatever the weight): only the room below tells the faces apart.
+        const spacing = (options: PptxGenJS.TextPropsOptions) => stack("Lo", options).paragraphs[0]?.runs[0]?.characterSpacing ?? 0;
+        const timesSpacing = (options: PptxGenJS.TextPropsOptions) => spacing({ ...options, fontFace: "Times New Roman" }) - spacing({ ...options, fontFace: "Times New Roman", bold: !options.bold });
+
+        expect(spacing({ bold: true }) - spacing({})).toBeCloseTo(((435 - 369) / 2048) * 24, 9);
+        expect(spacing({ italic: true })).toBeCloseTo(spacing({}), 9);
+        expect(timesSpacing({ bold: true })).toBeCloseTo(((400 - 315) / 2048) * 24, 9);
+
+        const spaced = stack(`${KEYCAP}L`, { charSpacing: 5 }).paragraphs[0]?.runs ?? [];
+
+        // 5pt is 6.667px, after each of the keycap's two boxes, as after a letter.
+        for (const run of spaced.slice(0, 2)) {
+            expect(run.characterSpacing).toBeCloseTo((emojiAbove + 305 / 2048) * 24 + 20 / 3, 9);
+        }
+    });
+
+    test("steps an emoji its face maps as the face's glyph, its variation selector with it", () => {
+        const runs = stack("L☺️o").paragraphs[0]?.runs ?? [];
+
+        // U+FE0F after a character the face maps is written U+FE0E (selectsFaceText).
+        expect(texts(runs)).toEqual(["L", "☺\uFE0E", "o"]);
+        expect(runs[1]?.baselineOffset).toBeCloseTo(-(above + 1156 * em - 1854 * em), 9);
+    });
+
+    test("keeps cells unless the box stacks by ink, without the face's ink, with a bullet, and on LibreOffice", () => {
+        const cells = (text: string, options: PptxGenJS.TextPropsOptions = {}, fonts = lookup, byInk = true) => {
+            const paragraph = stack(text, options, fonts, byInk).paragraphs[0];
 
             return { texts: texts(paragraph?.runs), room: paragraph?.lineBox.cellRoom !== undefined };
         };
 
-        expect(cells("Lo m")).toEqual({ texts: ["Lo m"], room: true });
+        expect(cells("Lo m", {}, lookup, false)).toEqual({ texts: ["Lo m"], room: true });
+        expect(cells(`${KEYCAP}Lo m`, {}, lookup, false)).toEqual({ texts: [KEYCAP, "Lo m"], room: true });
         expect(cells(`${KEYCAP}Lo m`, {}, fontMetricsLookup(undefined, null, null, NO_WARNINGS))).toEqual({ texts: [KEYCAP, "Lo m"], room: true });
         expect(cells(`${KEYCAP}Lo x`)).toEqual({ texts: [KEYCAP, "Lo x"], room: true });
         expect(cells(`${KEYCAP}Lo m`, { bullet: true })).toEqual({ texts: [KEYCAP, "Lo m"], room: true });
-        expect(cells("L☺️o")).toEqual({ texts: ["L☺️o"], room: true });
+        // A box carried by ink without a keycap of its own.
+        expect(cells("Lo m")).toEqual({ texts: ["L", "o", " ", "m"], room: false });
         // The LibreOffice target keeps one character per line and writes no keycap.
-        expect(texts(normalizeText(`${KEYCAP}Lo m`, BOX, "libreoffice", lookup).paragraphs[0]?.runs)).toEqual([`${KEYCAP}Lo m`]);
+        expect(texts(normalizeText(`${KEYCAP}Lo m`, BOX, "libreoffice", lookup, undefined, undefined, { byInk: true }).paragraphs[0]?.runs)).toEqual([`${KEYCAP}Lo m`]);
     });
 
-    test("writes the keycap's square below its ring in the <svg>, the viewBox reaching its foot", async () => {
+    test("takes the 8 slots in turn, deck-wide: a box with U+FE0F or U+20E3 marks its slot for every box that takes it later", () => {
+        const carry: InkCarry = { next: 0, marked: [] };
+        const take = (input: Parameters<typeof takeInkSlot>[1]) => takeInkSlot(carry, input, "powerpoint");
+        const taken: boolean[] = [];
+
+        taken.push(take("Lorem"), take([{ text: "a" }, { text: "☺️" }]), take("x\u20E3"));
+
+        for (let box = 3; box < 19; box++) {
+            taken.push(take(box === 10 ? KEYCAP : "Lorem"));
+        }
+
+        // Slots 1 and 2 marked by boxes 1 and 2, and slot 2 again by box 10, each taken again 8 and 16 boxes later.
+        expect(taken.flatMap((byInk, box) => (byInk ? [box] : []))).toEqual([1, 2, 9, 10, 17, 18]);
+        expect(carry).toEqual({ next: 3, marked: [false, true, true, false, false, false, false, false] });
+        expect(takeInkSlot({ next: 0, marked: [] }, KEYCAP, "libreoffice")).toBe(false);
+    });
+
+    test("carries the ink from slide to slide in the order boxes are added; shapes without text and tables take no slot", () => {
+        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
+        const at = (index: number) => ({ x: 0.1 + index, y: 1, w: 0.9, h: 3, ...BOX });
+        const first = presentation.addSlide();
+
+        first.addText(`${KEYCAP}Lo`, at(0));
+
+        // Six more boxes, a horizontal one among them, a rectangle and a table between.
+        for (let index = 1; index < 7; index++) {
+            first.addText("Lo", { ...at(index), ...(index === 3 ? { vert: "horz" } : {}) });
+        }
+
+        first.addShape("rect", { x: 1, y: 4.5, w: 1, h: 0.5 });
+        first.addTable([[{ text: "Lo" }]], { x: 3, y: 4.5, w: 1 });
+
+        const second = presentation.addSlide();
+
+        second.addText("Lo", at(0));
+        second.addText("Lo", at(1));
+        const stacked = presentation.getModel().slides.map(slide => slide.objects.flatMap(object => (object.kind === "text" && object.text.direction === "stackedColumns" ? [object.text.paragraphs[0]?.lineBox.cellRoom === undefined] : [])));
+
+        expect(stacked).toEqual([
+            [true, false, false, false, false, false],
+            // The 8th and 9th boxes: the 9th takes the keycap box's slot.
+            [false, true],
+        ]);
+    });
+
+    test("writes the keycap's emoji and its square as two <svg>s, the square's a ring alone", async () => {
         const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
 
         presentation.addSlide().addText(`${KEYCAP}Lo m`, { x: 1, y: 1, w: 1, h: 3, ...BOX });
         const html = (await presentation.toHtml()).html;
-        const height = 2300 / 2048 + 305 / 2048 + emojiAbove + 1434 / 2048;
-        const svg = /<svg class="keycap" viewBox="0 -([\d.]+) 1.375 ([\d.]+)" style="width: 1.375em; height: ([\d.]+)em;[^"]*">(.*?)<\/svg>/.exec(html);
-        const rects = [...(svg?.[4] ?? "").matchAll(/<rect x="([\d.]+)" y="([\d.-]+)" width="([\d.]+)"/g)].map(match => match.slice(1).map(Number));
+        const svgs = [...html.matchAll(/<svg class="keycap" viewBox="0 -([\d.]+) 1.375 ([\d.]+)" style="width: 1.375em; height: ([\d.]+)em;[^"]*">(.*?)<\/svg>/g)];
+        const [emoji, square] = svgs;
 
-        expect(Number(svg?.[2])).toBeCloseTo(height, 9);
-        expect(Number(svg?.[3])).toBeCloseTo(height, 9);
-        expect(rects).toHaveLength(2);
-        // The square centred on the advance, its stroke inside it, `gap` below the ring's bottom (431 units below the baseline).
-        const [x, y, width] = rects[1] ?? [];
+        expect(svgs).toHaveLength(2);
+        expect(Number(emoji?.[2])).toBeCloseTo(2300 / 2048, 9);
+        expect(emoji?.[4]).toContain("</text>");
+        // The square: 1434 units, on the baseline, centred on the advance, its stroke inside it, and no base.
+        expect(Number(square?.[1])).toBeCloseTo(1434 / 2048, 9);
+        expect(Number(square?.[3])).toBeCloseTo(1434 / 2048, 9);
+        expect(square?.[4]).toMatch(/^<rect x="([\d.]+)" y="([\d.-]+)" width="([\d.]+)" height="[\d.]+" fill="none" stroke="currentColor" stroke-width="([\d.]+)"><\/rect>$/);
+        const [, x, y, width] = /<rect x="([\d.]+)" y="([\d.-]+)" width="([\d.]+)"/.exec(square?.[4] ?? "")?.map(Number) ?? [];
 
         expect(x).toBeCloseTo((1.375 - 1434 / 2048 + 124 / 2048) / 2, 9);
-        expect(y).toBeCloseTo(431 / 2048 + 305 / 2048 + emojiAbove + 62 / 2048, 9);
+        expect(y).toBeCloseTo(-(1434 - 62) / 2048, 9);
         expect(width).toBeCloseTo(1310 / 2048, 9);
-        // One span per character, each moved along its advance, the keycap's too.
-        expect([...html.matchAll(/<span class="text-run" style="[^"]*position: relative; top: [-\d.]+px;[^"]*"[^>]*>(<svg|[^<]*)/g)].map(match => match[1])).toEqual(["<svg", "L", "o", " ", "m"]);
+        // One span per character, each moved along its advance, the keycap's two too.
+        expect([...html.matchAll(/<span class="text-run" style="[^"]*position: relative; top: [-\d.]+px;[^"]*"[^>]*>(<svg|[^<]*)/g)].map(match => match[1])).toEqual(["<svg", "<svg", "L", "o", " ", "m"]);
     });
 
     // Both renderers step the glyphs where the HTML puts them: from one baseline to the next the first glyph's ink below
@@ -131,7 +222,17 @@ describe("stacked by glyph ink (#740)", () => {
             resolveGlyphAdvances: (fontFace: string) => (fontFace === "Liberation Sans" ? { kind: "advances", advances: glyphs } : { kind: "unknown" }),
         });
 
-        presentation.addSlide().addText(`${KEYCAP}Lo m`, { x: 1, y: 0.5, w: 1, h: 4, margin: 0, valign: "top", ...BOX, fontFace: "Liberation Sans" });
+        const slide = presentation.addSlide();
+        const box = { y: 0.5, w: 1, h: 4, margin: 0, valign: "top", ...BOX, fontFace: "Liberation Sans" } as const;
+
+        // The keycap's box, then 7 horizontal ones and a plain stacked box, which takes the keycap box's slot.
+        slide.addText(`${KEYCAP}Lo m`, { ...box, x: 1 });
+
+        for (let index = 0; index < 7; index++) {
+            slide.addText("", { x: 5, y: 0.5 + index * 0.5, w: 1, h: 0.4, fontFace: "Liberation Sans" });
+        }
+
+        slide.addText("Lo m", { ...box, x: 3, charSpacing: 4 });
         const inkOf = (character: string) => glyphs.ink?.get(codePoint(character)) ?? [0, 0];
         const pt = 18 / 2048;
         const room = 0.166 * (metrics.winAscent + metrics.winDescent) * pt;
@@ -145,24 +246,28 @@ describe("stacked by glyph ink (#740)", () => {
 
                 await writeFile(file, pdf);
                 const bbox = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"]).stdout.toString();
-                const words: { text: string; bottom: number }[] = [];
+                const words: { text: string; left: number; bottom: number }[] = [];
 
-                for (const [, bottom, text] of bbox.matchAll(/<word xMin="[\d.]+" yMin="[\d.]+" xMax="[\d.]+" yMax="([\d.]+)">([^<]*)<\/word>/g)) {
-                    words.push({ text: text ?? "", bottom: Number(bottom) });
+                for (const [, left, bottom, text] of bbox.matchAll(/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="[\d.]+" yMax="([\d.]+)">([^<]*)<\/word>/g)) {
+                    words.push({ text: text ?? "", left: Number(left), bottom: Number(bottom) });
                 }
 
-                // Down the column by position: pdftotext's reading order of one-glyph words varies with the fonts installed.
-                return words.toSorted((a, b) => a.bottom - b.bottom);
+                // Box by box, down each column by position: pdftotext's reading order of one-glyph words varies with the
+                // fonts installed.
+                return words.toSorted((a, b) => Math.sign(Math.round((a.left - b.left) / 72)) || a.bottom - b.bottom);
             };
             const renderer = await createWasmRenderer({ fonts: await loadSystemFonts({ match: /^(?:LiberationSans-Regular|DejaVuSans)\.ttf$/i }) });
 
             for (const words of [await baselines(await presentation.toPdf()), await baselines(await renderer.render(await presentation.toHtml()))]) {
-                const [, l, o, m] = words;
+                const [, l, o, m, carriedL, carriedO, carriedM] = words;
 
                 // The base character first, then the letters; a word's bottom is its baseline plus the face's descent.
-                expect(words.map(word => word.text).slice(1)).toEqual(["L", "o", "m"]);
+                expect(words.map(word => word.text).slice(1)).toEqual(["L", "o", "m", "L", "o", "m"]);
                 expect((o?.bottom ?? 0) - (l?.bottom ?? 0)).toBeCloseTo(step("L", "o"), 0);
                 expect((m?.bottom ?? 0) - (o?.bottom ?? 0)).toBeCloseTo(step("o", "m", 1), 0);
+                // The carried box, 4pt after each character, the space's too.
+                expect((carriedO?.bottom ?? 0) - (carriedL?.bottom ?? 0)).toBeCloseTo(step("L", "o") + 4, 0);
+                expect((carriedM?.bottom ?? 0) - (carriedO?.bottom ?? 0)).toBeCloseTo(step("o", "m", 1) + 8, 0);
             }
         } finally {
             await rm(dir, { recursive: true, force: true });

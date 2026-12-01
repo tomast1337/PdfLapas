@@ -57,16 +57,20 @@ export type GenericFallback = {
 /**
  * Stacked columns by glyph ink, in em of each glyph's size: every character is a box of its face's room above
  * (`fontHeightScale` - 1 times its winAscent + winDescent), its glyph's ink (glyf yMax down to yMin; none for a space)
- * and `textBelow`, and the boxes follow each other down the column from the top inset; a column holds a box while its
- * foot is inside the box. A keycap is two such boxes: its emoji, the ring, in a face of `emoji`'s win metrics (which
- * also widen its column) with `emojiBelow` under it, and its U+20E3, a square outline `mark` wide and tall, with the
- * same room above and below.
+ * and the room below, `faceBelow` for its face (by lower-case name) and weight, else `textBelow`, and the boxes follow
+ * each other down the column from the top inset; a column holds a box while its foot is inside the box. A keycap is two
+ * such boxes, which a column may part: its emoji, the ring, in a face of `emoji`'s win metrics (which also widen its
+ * column) with `emojiBelow` under it, and its U+20E3, a square outline `mark` wide and tall, with the same room above
+ * and below. `charSpacing` follows each box. A box is stacked so when its text holds U+FE0F or U+20E3, or when one did
+ * in an earlier box that took its slot: text boxes take `carrySlots` slots in turn, deck-wide (InkCarry).
  */
 export type StackedInk = {
     readonly textBelow: number;
+    readonly faceBelow: Readonly<Record<string, { readonly regular: number; readonly bold: number }>>;
     readonly emoji: { readonly winAscent: number; readonly winDescent: number };
     readonly emojiBelow: number;
     readonly mark: { readonly size: number; readonly stroke: number };
+    readonly carrySlots: number;
 };
 
 /**
@@ -98,7 +102,8 @@ export type RenderingTargetProfile = {
      * column as wide as `fontHeightScale` times its runs' largest winAscent and largest winDescent parts, times the line
      * spacing; the paragraph's last column also holds the paragraph mark. `shrinks`: whether shrink-to-fit
      * (`<a:normAutofit/>`) shrinks the columns; without, they keep their size and overflow the box.
-     * `ink`: how it stacks a box whose text holds a keycap instead (StackedInk); undefined, in cells as any other.
+     * `ink`: how it stacks a box whose text holds U+FE0F or U+20E3 instead, and the boxes after it that take its
+     * slot (StackedInk); undefined, in cells as any other.
      */
     readonly stackedText: { readonly kind: "characterPerLine" } | { readonly kind: "columns"; readonly fontHeightScale: number; readonly shrinks: boolean; readonly ink: StackedInk | undefined };
     /**
@@ -245,7 +250,7 @@ export type RenderingTargetProfile = {
      * in the text colour (`NormalizedTextRun.keycap`), its advance rounded to `advanceGridPt`, its base raised by
      * `riseByBase` for the bases listed there and by `base.rise` for the others; undefined, as text.
      */
-    readonly keycap: (NormalizedKeycap & { readonly riseByBase: Readonly<Partial<Record<string, number>>> }) | undefined;
+    readonly keycap: (Required<NormalizedKeycap> & { readonly riseByBase: Readonly<Partial<Record<string, number>>> }) | undefined;
     /**
      * Whether it draws a picture's inner shadow (`<a:innerShdw>` in its `<p:spPr>`, which PptxGenJS writes for
      * `addImage` with `shadow: { type: "inner" }`), or leaves the picture without it.

@@ -3,6 +3,7 @@ import type { ComponentRegistry } from "./components/registry";
 import type { FontMetricsLookup } from "./defaults";
 import type { RenderingTarget } from "./target";
 import type { SharedRunOptions } from "./normalize/sharedRunOptions";
+import type { InkCarry } from "./normalize/inkCarry";
 import type { PageSize } from "./pageLayouts";
 import type { PuppeteerSlide } from "./PuppeteerSlide";
 
@@ -59,6 +60,8 @@ export type SlideContext = {
     readonly fontMetrics: FontMetricsLookup;
     /** What PptxGenJS has written onto the run options objects of the presentation's text boxes and table cells. */
     readonly sharedRunOptions: SharedRunOptions;
+    /** The presentation's slots of stacking by glyph ink, which each text box takes in turn (takeInkSlot). */
+    readonly inkCarry: InkCarry;
     /** The `shadow` objects the presentation's text boxes, shapes and pictures were given so far. */
     readonly shadowsSeen: WeakSet<object>;
     /**

@@ -333,6 +333,28 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
         }
     }
 
+    // Lays each bullet marker stacked in columns out inline, its inline-size kept down the column by an end margin.
+    // Chromium starts a column after an inline-block, so a first word that does not fit after the marker went whole to
+    // the next column; inline, the marker's no-break space joins it to the word, which breaks where it reaches the
+    // column's end, as in PowerPoint and pdf-core (#749).
+    {
+        const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+        const range = document.createRange();
+        const markers = Array.from(document.querySelectorAll<HTMLElement>('.slide-text[data-text-direction="stackedColumns"] .text-bullet, .slide-text[data-text-direction="stackedColumnsRightToLeft"] .text-bullet'));
+        // All reads first, so the changes below do not lay the document out again for each marker.
+        const ends: number[] = [];
+
+        for (const marker of markers) {
+            range.selectNodeContents(marker);
+            ends.push((marker.getBoundingClientRect().height - range.getBoundingClientRect().height) / zoom);
+        }
+
+        for (const [index, marker] of markers.entries()) {
+            marker.style.display = "inline";
+            marker.style.marginInlineEnd = `${ends[index] ?? 0}px`;
+        }
+    }
+
     // Raises the glyphs of each marked paragraph's last line by its mark raise and of each line ending in a soft break by
     // its break raise. Which characters are on that line is known only after layout, so the text from the line's first
     // character on is wrapped in relatively positioned spans, which move the glyphs and leave every line break as it is.

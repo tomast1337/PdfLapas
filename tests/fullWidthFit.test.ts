@@ -2,11 +2,11 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LAYOUT_UNITS_PER_PX, pointsToPixels, pt } from "@pdflapas/model";
+import { BREAK_UNITS_PER_PX, pointsToPixels, pt } from "@pdflapas/model";
 import type { GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
 import { PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { installedAdvances } from "./installedFonts";
-import { advanceGridWordSpacing, fullWidthStretches, type GridCursor } from "../packages/pptxgenjs/src/normalize/advanceGrid";
+import { advanceGridWordSpacing, fullWidthStretches, type GridCursor, type PairKerning } from "../packages/pptxgenjs/src/normalize/advanceGrid";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
@@ -15,6 +15,7 @@ import { type FitVariant, fullWidthFitCases, fullWidthFitDeck } from "./fullWidt
 afterAll(() => closeBrowser());
 
 const GRID = RENDERING_TARGETS.powerpoint.advanceGridPt ?? 0;
+const NO_PAIRS: PairKerning = { kind: "none" };
 /** A Latin face with Arial's digit and space and no Han, as a fallback face draws it. */
 const LATIN: GlyphAdvances = { unitsPerEm: 2048, advances: new Map([[" ".codePointAt(0) ?? 0, 569], ..."0123456789".split("").map(digit => [digit.codePointAt(0) ?? 0, 1139] as const)]) };
 
@@ -43,21 +44,21 @@ describe("Han next to Latin text on the advance grid", () => {
     test("counts Han and full-width marks the face does not map as 1em, as the fallback face draws them", () => {
         const cursor: GridCursor = { rounded: 0, laidOut: 0 };
 
-        advanceGridWordSpacing("示例，", 10, LATIN, GRID, 0, false, cursor);
+        advanceGridWordSpacing("示例，", 10, LATIN, GRID, 0, NO_PAIRS, cursor);
         expect(cursor.rounded).toBeCloseTo(pointsToPixels(pt(30)), 9);
         // A character neither mapped nor full-width still counts 0.
-        advanceGridWordSpacing("́", 10, LATIN, GRID, 0, false, cursor);
+        advanceGridWordSpacing("́", 10, LATIN, GRID, 0, NO_PAIRS, cursor);
         expect(cursor.rounded).toBeCloseTo(pointsToPixels(pt(30)), 9);
     });
 
-    test("cuts a Han word after each character, each piece ending at its rounded end floored to a LayoutUnit", () => {
-        // After a Latin word whose floored end is 0.0104px before its rounded end: the first piece takes that catch-up.
-        const start = 4458 / LAYOUT_UNITS_PER_PX;
+    test("cuts a Han word after each character, each piece ending at its rounded end floored to a break unit", () => {
+        // After a Latin word whose floored end is 0.0013px before its rounded end: the first piece takes that catch-up.
+        const start = 35669 / BREAK_UNITS_PER_PX;
         const cursor: GridCursor = { rounded: 69 + 2 / 3, laidOut: start };
-        const spacing = advanceGridWordSpacing("将会执行", 10, LATIN, GRID, 0, false, cursor);
+        const spacing = advanceGridWordSpacing("将会执行", 10, LATIN, GRID, 0, NO_PAIRS, cursor);
         const em = pointsToPixels(pt(10));
-        // Laid out 1/16 LayoutUnit under, and a LayoutUnit at the print zoom (1/512 px) more: Chromium rounds up each span.
-        const under = 1 / (16 * LAYOUT_UNITS_PER_PX) + 1 / (8 * LAYOUT_UNITS_PER_PX);
+        // Laid out 1/32 break unit under, and half a unit more: Chromium rounds up each span.
+        const under = 1 / (32 * BREAK_UNITS_PER_PX) + 1 / (2 * BREAK_UNITS_PER_PX);
         const ends: number[] = [];
         let end = start;
 
@@ -68,13 +69,13 @@ describe("Han next to Latin text on the advance grid", () => {
         for (const piece of typeof pieces === "object" ? pieces : []) {
             expect(piece.characters).toBe(1);
             end += em + piece.spacing + under;
-            ends.push(Math.round(end * LAYOUT_UNITS_PER_PX));
+            ends.push(Math.round(end * BREAK_UNITS_PER_PX));
         }
 
         const rounded: number[] = [];
 
         for (let count = 1; count <= 4; count += 1) {
-            rounded.push(Math.floor((69 + 2 / 3 + count * em) * LAYOUT_UNITS_PER_PX + 1e-6));
+            rounded.push(Math.floor((69 + 2 / 3 + count * em) * BREAK_UNITS_PER_PX + 1e-6));
         }
 
         expect(ends).toEqual(rounded);
@@ -94,7 +95,7 @@ describe("Han next to Latin text on the advance grid", () => {
         const spaced = (text: string, after: string) => {
             const cursor: GridCursor = { rounded: 0, laidOut: 0 };
 
-            return { spacing: advanceGridWordSpacing(text, 10, LATIN, GRID, 0, false, cursor, after), word: cursor.word };
+            return { spacing: advanceGridWordSpacing(text, 10, LATIN, GRID, 0, NO_PAIRS, cursor, after), word: cursor.word };
         };
 
         expect(spaced("1999", "，然后")).toEqual(spaced("1999", ""));

@@ -6,12 +6,12 @@ import { FontFileError, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readGly
 import type { GlyphAdvances, GlyphAdvancesResult } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
-import { advanceGridWordSpacing, isWord, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
+import { advanceGridWordSpacing, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
 import { floorTextWrapWidth, normalizeText } from "../packages/pptxgenjs/src/normalize/text";
 import { installedAdvances } from "./installedFonts";
 import { pdfContentStreams } from "./pdfContentStreams";
 import { PRINT_ZOOM, printHtml } from "../packages/puppeteer/src/printWorkarounds";
-import { inchesToPixels, LAYOUT_UNITS_PER_PX, type NormalizedTextBox, type NormalizedWordPiece, pixelsToPoints, POINTS_PER_INCH, pointsToPixels, type Px, px, inches, pt } from "@pdflapas/model";
+import { BREAK_UNITS_PER_PX, inchesToPixels, LAYOUT_UNITS_PER_PX, type NormalizedTextBox, type NormalizedWordPiece, pixelsToPoints, POINTS_PER_INCH, pointsToPixels, type Px, px, inches, pt } from "@pdflapas/model";
 import { type BoxFloorCase, boxFloorCases, boxFloorDeck, contextFloorCases } from "./boxFloorCases";
 import { kernWrapCases, kernWrapDeck } from "./kernWrapCases";
 import { wrapLimitCases, wrapLimitDeck } from "./wrapLimitCases";
@@ -22,6 +22,9 @@ const NO_WARNINGS = (): void => {};
 afterAll(closeBrowser);
 
 const GRID = RENDERING_TARGETS.powerpoint.advanceGridPt;
+// PowerPoint's kerning, each pair rounded to its kern grid, and none.
+const PAIRS: PairKerning = { kind: "kerned", grid: { kind: "rounded", gridPt: RENDERING_TARGETS.powerpoint.kernGridPt ?? 0 } };
+const NO_PAIRS: PairKerning = { kind: "none" };
 /** The size the PowerPoint target draws `sizePt`'s glyphs at: the nearest 0.12pt, on whole LayoutUnits off it (normalizeTextRun). */
 const drawnAt = (sizePt: number) => {
     const gridPt = Math.round((sizePt * 600) / POINTS_PER_INCH) * (POINTS_PER_INCH / 600);
@@ -148,12 +151,12 @@ const KERNED: GlyphAdvances = {
 };
 
 describe("advanceGridWordSpacing", () => {
-    const LAYOUT_UNIT = 1 / LAYOUT_UNITS_PER_PX;
+    const BREAK_UNIT = 1 / BREAK_UNITS_PER_PX;
     /** Arial 8pt natural advances in px: space 2.2227pt, "a" 4.4492pt, "i" 1.7773pt. */
     const natural = (units: number) => pointsToPixels(pt((units * 8) / 2048));
-    /** The profile's width of a piece laid out with `spacing` after each of its `count` characters: rounded up to a LayoutUnit. */
-    const laidOut = (naturalPx: number, count: number, spacing: number) => Math.ceil((naturalPx + count * spacing) * LAYOUT_UNITS_PER_PX) / LAYOUT_UNITS_PER_PX;
-    /** The profile's width of a word of `naturals` (px per character) laid out with its `WordSpacing.words` entry: each piece rounded up to a LayoutUnit. */
+    /** The profile's width of a piece laid out with `spacing` after each of its `count` characters: rounded up to a break unit. */
+    const laidOut = (naturalPx: number, count: number, spacing: number) => Math.ceil((naturalPx + count * spacing) * BREAK_UNITS_PER_PX) / BREAK_UNITS_PER_PX;
+    /** The profile's width of a word of `naturals` (px per character) laid out with its `WordSpacing.words` entry: each piece rounded up to a break unit. */
     const wordLaidOut = (naturals: readonly number[], spacing: number | readonly NormalizedWordPiece[] | undefined) => {
         const pieces = typeof spacing === "number" ? [{ characters: naturals.length, spacing }] : (spacing ?? [{ characters: naturals.length, spacing: Number.NaN }]);
         let at = 0;
@@ -184,8 +187,8 @@ describe("advanceGridWordSpacing", () => {
         expect(runPieces("")).toEqual([]);
     });
 
-    test("ends each word on its rounded advances floored to a LayoutUnit and gives each space one LayoutUnit more", () => {
-        const spacing = wordSpacing("a i", 8, ARIAL, GRID, 0, false);
+    test("ends each word on its rounded advances floored to a break unit and lays each space out as wide as its rounded advance", () => {
+        const spacing = wordSpacing("a i", 8, ARIAL, GRID, 0, NO_PAIRS);
 
         if (!spacing) {
             throw new Error("no spacing");
@@ -193,17 +196,93 @@ describe("advanceGridWordSpacing", () => {
 
         const [a, i] = spacing.words;
 
-        // "a" rounds to 4.5pt, 6 px, a whole number of LayoutUnits; laid out 1/16 LayoutUnit under it.
+        // "a" rounds to 4.5pt, 6 px, a whole number of break units; laid out 1/32 unit under it.
         expect(laidOut(natural(1139), 1, whole(a))).toBe(6);
-        // The space rounds to 2.25pt, 3 px, and is laid out a LayoutUnit wider.
-        expect(laidOut(natural(569), 1, spacing.space)).toBe(3 + LAYOUT_UNIT);
-        // "i" rounds to 1.75pt: the run's rounded 8.5pt (11.333 px) floored to 725/64, less what "a" and the space took.
-        expect(laidOut(natural(455), 1, whole(i))).toBe(725 / 64 - 6 - (3 + LAYOUT_UNIT));
+        // The space rounds to 2.25pt, 3 px.
+        expect(laidOut(natural(569), 1, spacing.space)).toBe(3);
+        // "i" rounds to 1.75pt: the run's rounded 8.5pt (11.333 px) floored to 5802/512, less what "a" and the space took.
+        expect(laidOut(natural(455), 1, whole(i))).toBe(5802 / 512 - 6 - 3);
     });
 
     const font = installedAdvances("Arial", false, false);
 
-    test.skipIf(!font)("keeps every line of a long run within 3/64 px under its rounded width, never over, in Arial and charSpacing", () => {
+    /**
+     * Each line of `text` from a word's start to a later word's end: PowerPoint's width (rounded advances plus
+     * charSpacing, plus each pair on `kerning`'s grid, the pair with the next space included) and the profile's laid-out
+     * width (each piece rounded up to a break unit).
+     */
+    const lines = (text: string, fontSize: number, advances: GlyphAdvances, charSpacing: number, kerning: PairKerning) => {
+        const spacing = wordSpacing(text, fontSize, advances, GRID, charSpacing, kerning);
+        const code = (character: string | undefined) => character?.codePointAt(0) ?? 0;
+        const units = (value: number) => pointsToPixels(pt((value * fontSize) / advances.unitsPerEm));
+        // PowerPoint's pair in px: rounded to the kern grid, half away from zero (target/powerpoint.ts).
+        const kern = (left: string | undefined, right: string | undefined) => {
+            const pairPt = ((advances.kerning?.get(code(left))?.get(code(right)) ?? 0) * fontSize) / advances.unitsPerEm;
+
+            return kerning.kind === "none" || kerning.grid.kind === "unrounded" ? 0 : pointsToPixels(pt(Math.sign(pairPt) * Math.round(Math.abs(pairPt) / kerning.grid.gridPt) * kerning.grid.gridPt));
+        };
+        const pieces = runPieces(text);
+        let word = 0;
+        let stretch = 0;
+        let rounded = 0;
+        let laid = 0;
+        const words: { roundedStart: number; roundedEnd: number; start: number; end: number }[] = [];
+
+        for (const [index, piece] of pieces.entries()) {
+            const characters = [...piece];
+            let inner = 0;
+            let advancesPx = 0;
+            let roundedPx = 0;
+            const naturals: number[] = [];
+
+            for (const [at, character] of characters.entries()) {
+                const advance = advances.advances.get(code(character)) ?? 0;
+
+                inner += kern(characters[at - 1], character);
+                naturals.push(units(advance));
+                advancesPx += units(advance);
+                roundedPx += pointsToPixels(pt(Math.round((advance * fontSize) / advances.unitsPerEm / GRID) * GRID + charSpacing));
+            }
+
+            const edge = kern(characters.at(-1), pieces[index + 1]?.[0]);
+            // The renderers draw the run unkerned: the letter-spacing carries its pairs.
+            const width = isWord(piece) ? wordLaidOut(naturals, spacing.words[word]) : laidOut(advancesPx, characters.length, spacing.spaces?.[stretch] ?? spacing.space);
+            const start = { rounded, laid };
+
+            rounded += inner + edge + roundedPx;
+            laid += width;
+            if (isWord(piece)) {
+                words.push({ roundedStart: start.rounded, roundedEnd: rounded, start: start.laid, end: laid });
+                word++;
+            } else {
+                stretch++;
+            }
+        }
+
+        const result: { at: number; powerPoint: number; width: number }[] = [];
+
+        for (const [at, first] of words.entries()) {
+            for (const last of words.slice(at)) {
+                result.push({ at, powerPoint: last.roundedEnd - first.roundedStart, width: last.end - first.start });
+            }
+        }
+
+        return result;
+    };
+
+    // The profile's fit (docs/HTML_PROFILE.md): the line's pieces rounded up to break units, kept within the width
+    // floored to a break unit plus one, as Chromium at the print zoom and the WASM renderer test it. PowerPoint keeps a
+    // line within the box floored to its grid (`wrapWidthGridPt`, normalize/text.ts floors every box): a line keeps in
+    // the narrowest grid box at or over its width and wraps in the next narrower, from any start on or off the grid (#395).
+    const expectPowerPointFit = (label: object, { powerPoint, width }: { powerPoint: number; width: number }) => {
+        const step = pointsToPixels(pt(GRID));
+        const kept = Math.ceil(powerPoint / step - 1e-9) * step;
+        const fits = (box: number) => width <= (Math.floor(box * BREAK_UNITS_PER_PX + 1e-9) + 1) / BREAK_UNITS_PER_PX + 1e-9;
+
+        expect({ ...label, kept: fits(kept), wrapped: fits(kept - step) }).toEqual({ ...label, kept: true, wrapped: false });
+    };
+
+    test.skipIf(!font)("keeps every line of a long run in the narrowest box on the grid PowerPoint keeps it in, and wraps it in the next narrower, in Arial and charSpacing", () => {
         if (!font) {
             throw new Error("unreachable: skipped without Arial");
         }
@@ -218,178 +297,96 @@ describe("advanceGridWordSpacing", () => {
             [8, 1.5],
             [8, -0.3],
         ] as const) {
-            const spacing = wordSpacing(text, fontSize, font, GRID, charSpacing, false);
-
-            if (!spacing) {
-                throw new Error("no spacing");
-            }
-
-            const advance = (character: string) => ((font.advances.get(character.codePointAt(0) ?? 0) ?? 0) * fontSize) / font.unitsPerEm;
-            // Each piece's PowerPoint width and laid-out width, px.
-            let word = 0;
-            const pieces = runPieces(text).map(piece => {
-                const characters = [...piece];
-                let roundedPt = 0;
-                let naturalPt = 0;
-
-                for (const character of characters) {
-                    roundedPt = roundedPt + Math.round(advance(character) / GRID) * GRID + charSpacing;
-                    naturalPt += advance(character);
-                }
-
-                const rounded = pointsToPixels(pt(roundedPt));
-                const naturalPx = pointsToPixels(pt(naturalPt));
-
-                return { word: isWord(piece), rounded, laidOut: laidOut(naturalPx, characters.length, isWord(piece) ? whole(spacing.words[word++]) : spacing.space) };
-            });
-
-            expect(word).toBe(spacing.words.length);
-            // Every line from a word's start to a later word's end.
-            for (const [first, start] of pieces.entries()) {
-                if (!start.word) {
-                    continue;
-                }
-
-                let rounded = 0;
-                let width = 0;
-
-                for (const piece of pieces.slice(first)) {
-                    rounded += piece.rounded;
-                    width += piece.laidOut;
-                    if (!piece.word) {
-                        continue;
-                    }
-
-                    const under = rounded - width;
-
-                    expect({ fontSize, charSpacing, within: under > -1e-9 && under < 3 * LAYOUT_UNIT }).toEqual({ fontSize, charSpacing, within: true });
-                }
+            for (const line of lines(text, fontSize, font, charSpacing, NO_PAIRS)) {
+                expectPowerPointFit({ fontSize, charSpacing, at: line.at }, line);
             }
         }
     });
 
-    // The profile's fit (advanceGridWordSpacing): the line's pieces rounded up to LayoutUnits, kept within the width
-    // floored to a LayoutUnit (Chromium at the print zoom: within 1/512 px of it, so no LayoutUnit more).
-    test.skipIf(!font)("keeps every line of a long kerned run in the narrowest box on the grid PowerPoint keeps it in, and wraps a paragraph's first line in the next narrower", () => {
+    test.skipIf(!font)("keeps every line of a long kerned run, on or off the grid, in the narrowest box on the grid PowerPoint keeps it in, and wraps it in the next narrower", () => {
         if (!font) {
             throw new Error("unreachable: skipped without Arial");
         }
 
         const text = "AVAVA To Ty, Lorem AVA ipsum Wo Yo. dolor LT sit Va amet, PA consectetur AW adipiscing Te elit, sed AV do Ty";
-        const step = pointsToPixels(pt(GRID));
-        const code = (character: string | undefined) => character?.codePointAt(0) ?? 0;
 
-        for (const fontSize of [8, 10.5, 12, 14, 18, 24]) {
-            const spacing = wordSpacing(text, fontSize, font, GRID, 0, true);
-
-            if (!spacing) {
-                throw new Error("no spacing");
-            }
-
-            const units = (value: number) => pointsToPixels(pt((value * fontSize) / font.unitsPerEm));
-            const kern = (left: string | undefined, right: string | undefined) => units(font.kerning?.get(code(left))?.get(code(right)) ?? 0);
-            const pieces = runPieces(text);
-            let word = 0;
-            let stretch = 0;
-            // Each word's PowerPoint start and end and its laid-out start and end, px.
-            let rounded = 0;
-            let laid = 0;
-            const words: { roundedStart: number; roundedEnd: number; start: number; end: number }[] = [];
-
-            for (const [index, piece] of pieces.entries()) {
-                const characters = [...piece];
-                let inner = 0;
-                let advancesPx = 0;
-                let roundedPx = 0;
-                const naturals: number[] = [];
-
-                for (const [at, character] of characters.entries()) {
-                    inner += kern(characters[at - 1], character);
-                    naturals.push(units(font.advances.get(code(character)) ?? 0));
-                    advancesPx += units(font.advances.get(code(character)) ?? 0);
-                    roundedPx += pointsToPixels(pt(Math.round(((font.advances.get(code(character)) ?? 0) * fontSize) / font.unitsPerEm / GRID) * GRID));
-                }
-
-                const edge = kern(characters.at(-1), pieces[index + 1]?.[0]);
-                // The renderers draw the run unkerned: the letter-spacing carries its pairs.
-                const width = isWord(piece) ? wordLaidOut(naturals, spacing.words[word]) : laidOut(advancesPx, characters.length, spacing.spaces?.[stretch] ?? spacing.space);
-                const start = { rounded, laid };
-
-                rounded += inner + edge + roundedPx;
-                laid += width;
-                if (isWord(piece)) {
-                    words.push({ roundedStart: start.rounded, roundedEnd: rounded, start: start.laid, end: laid });
-                    word++;
-                } else {
-                    stretch++;
-                }
-            }
-
-            for (const [at, first] of words.entries()) {
-                for (const last of words.slice(at)) {
-                    const powerPoint = last.roundedEnd - first.roundedStart;
-                    const kept = Math.ceil(powerPoint / step - 1e-9) * step;
-                    const width = last.end - first.start;
-                    const fits = (box: number) => width <= Math.floor(box * LAYOUT_UNITS_PER_PX + 1e-9) / LAYOUT_UNITS_PER_PX + 1e-9;
-
-                    expect({ fontSize, at, kept: fits(kept) }).toEqual({ fontSize, at, kept: true });
-                    if (at === 0) {
-                        expect({ fontSize, wrapped: fits(kept - step) }).toEqual({ fontSize, wrapped: false });
-                    }
-                }
+        for (const fontSize of [8, 10.5, 12, 13, 14, 18, 24]) {
+            for (const line of lines(text, fontSize, font, 0, PAIRS)) {
+                expectPowerPointFit({ fontSize, at: line.at }, line);
             }
         }
     });
 
+    // PowerPoint's PDF export of a synthetic deck (#395, target/powerpoint.ts): a kerned line that starts off the grid
+    // and ends 0.005pt, one kern step, past its box wraps there.
+    test("wraps a kerned line that starts off the grid one kern step past its box, and keeps it in a box as wide", () => {
+        const step = pointsToPixels(pt(RENDERING_TARGETS.powerpoint.kernGridPt ?? Number.NaN));
+        // "A To": " T" puts "To" off the grid, and "To" pulls its end back; the line "To" alone.
+        const [, , to] = lines("A To", 12, KERNED, 0, PAIRS);
+
+        if (to === undefined) {
+            throw new Error("no line To");
+        }
+
+        const fits = (box: number) => to.width <= (Math.floor(box * BREAK_UNITS_PER_PX + 1e-9) + 1) / BREAK_UNITS_PER_PX + 1e-9;
+
+        expect({ at: to.at, exact: fits(to.powerPoint), over: fits(to.powerPoint - step) }).toEqual({ at: 1, exact: true, over: false });
+    });
+
     // Measured against PowerPoint's PDF export (target/powerpoint.ts): a kerned run's word starts are its advances
-    // rounded to the grid plus every kern pair unrounded, the pairs with a space included.
-    test("adds a kerned run's pairs unrounded to PowerPoint's width, each across a span's edge on the piece of its left character", () => {
+    // rounded to the grid plus every kern pair rounded to 1/14400 in, the pairs with a space included.
+    test("adds a kerned run's pairs rounded to the kern grid to PowerPoint's width, each across a span's edge on the piece of its left character", () => {
         const size = 12;
+        const kernGrid = RENDERING_TARGETS.powerpoint.kernGridPt ?? Number.NaN;
         const em = (units: number) => pointsToPixels(pt((units * size) / 2048));
+        const roundedPair = (units: number) => pointsToPixels(pt(Math.sign(units) * Math.round(Math.abs((units * size) / 2048) / kernGrid) * kernGrid));
         const rounded = (units: number) => pointsToPixels(pt(Math.round((units * size) / 2048 / GRID) * GRID));
 
         for (const kerned of [true, false]) {
-            const spacing = wordSpacing("A To", size, KERNED, GRID, 0, kerned);
+            const spacing = wordSpacing("A To", size, KERNED, GRID, 0, kerned ? PAIRS : NO_PAIRS);
 
             if (!spacing) {
                 throw new Error("no spacing");
             }
 
             const [a, to] = spacing.words;
-            const pair = (units: number) => (kerned ? em(units) : 0);
+            const pair = (units: number) => (kerned ? roundedPair(units) : 0);
 
             // " T" starts on the space, which takes it in a span of its own; unkerned, the space keeps the run's.
             expect(spacing.spaces?.length ?? 0).toBe(kerned ? 1 : 0);
             // The renderers draw every pair unkerned (font-kerning: none): the letter-spacing carries "To" too.
             const start = laidOut(em(1366), 1, whole(a)) + laidOut(em(569), 1, spacing.spaces?.[0] ?? spacing.space);
             const end = start + wordLaidOut([em(1251), em(1139)], to);
-            const powerPointStart = rounded(1366) + rounded(569) + pair(-113 - 37);
+            const powerPointStart = rounded(1366) + rounded(569) + pair(-113) + pair(-37);
             const powerPointEnd = powerPointStart + rounded(1251) + rounded(1139) + pair(-227);
 
-            expect({ kerned, start: start - powerPointStart < 3 * LAYOUT_UNIT && start >= powerPointStart }).toEqual({ kerned, start: true });
-            expect({ kerned, end: powerPointEnd - end < 3 * LAYOUT_UNIT && end <= powerPointEnd + 1e-9 }).toEqual({ kerned, end: true });
+            // Each word ends a break unit under PowerPoint's end at most, each space ends within one of it.
+            expect({ kerned, start: Math.abs(start - powerPointStart) < 2 * BREAK_UNIT }).toEqual({ kerned, start: true });
+            expect({ kerned, end: powerPointEnd - end < BREAK_UNIT && end <= powerPointEnd + 1e-9 }).toEqual({ kerned, end: true });
             // Kerned, "T" is a piece of its own, so "o" starts where PowerPoint's does, its pair on "T" (#577); unkerned, "To" is one span.
             expect({ kerned, cut: typeof to !== "number" }).toEqual({ kerned, cut: kerned });
             if (typeof to !== "number") {
                 const o = start + wordLaidOut([em(1251)], to?.slice(0, 1));
                 const powerPointO = powerPointStart + rounded(1251) + pair(-227);
 
-                expect(o - powerPointO).toBeLessThan(3 * LAYOUT_UNIT);
-                expect(o - powerPointO).toBeGreaterThan(-LAYOUT_UNIT);
+                expect(o - powerPointO).toBeLessThan(BREAK_UNIT);
+                expect(o - powerPointO).toBeGreaterThan(-2 * BREAK_UNIT);
             }
         }
     });
 
     // Measured against PowerPoint's PDF export (#577): inside a 48pt word each glyph sits at the rounded advances plus
     // the pairs before it, each pair on its left glyph.
-    test("starts each glyph of a kerned word within a LayoutUnit of PowerPoint's, each pair's left glyph a piece of its own", () => {
+    test("starts each glyph of a kerned word within a break unit of PowerPoint's, each pair's left glyph a piece of its own", () => {
         const size = 48;
+        const kernGrid = RENDERING_TARGETS.powerpoint.kernGridPt ?? Number.NaN;
         const em = (units: number) => pointsToPixels(pt((units * size) / 2048));
+        const pair = (units: number) => pointsToPixels(pt(Math.sign(units) * Math.round(Math.abs((units * size) / 2048) / kernGrid) * kernGrid));
         const rounded = (units: number) => pointsToPixels(pt(Math.round((units * size) / 2048 / GRID) * GRID));
         const text = "AVATo";
         const advances = [1366, 1366, 1366, 1251, 1139];
         const pairs = [-152, -152, 0, -227, 0];
-        const pieces = wordSpacing(text, size, KERNED, GRID, 0, true).words[0];
+        const pieces = wordSpacing(text, size, KERNED, GRID, 0, PAIRS).words[0];
 
         if (typeof pieces === "number" || pieces === undefined) {
             throw new Error(`${text} is not cut at its pairs`);
@@ -401,15 +398,15 @@ describe("advanceGridWordSpacing", () => {
         let powerPoint = 0;
 
         for (const [at, piece] of pieces.entries()) {
-            expect({ at, within: laid - powerPoint > -LAYOUT_UNIT - 1e-9 && laid - powerPoint <= 1e-9 }).toEqual({ at, within: true });
+            expect({ at, within: laid - powerPoint > -BREAK_UNIT - 1e-9 && laid - powerPoint <= 1e-9 }).toEqual({ at, within: true });
             laid += laidOut(em(advances[at] ?? 0), 1, piece.spacing);
-            powerPoint += rounded(advances[at] ?? 0) + em(pairs[at] ?? 0);
+            powerPoint += rounded(advances[at] ?? 0) + pair(pairs[at] ?? 0);
         }
     });
 
     test('keeps "A " in the word before a break and leaves " T" on the space after it, as PowerPoint\'s fit does', () => {
-        const spacing = wordSpacing("A T", 12, KERNED, GRID, 0, true);
-        const unkerned = wordSpacing("A T", 12, KERNED, GRID, 0, false);
+        const spacing = wordSpacing("A T", 12, KERNED, GRID, 0, PAIRS);
+        const unkerned = wordSpacing("A T", 12, KERNED, GRID, 0, NO_PAIRS);
         const pair = (units: number) => pointsToPixels(pt((units * 12) / 2048));
 
         // "A " (-113 units at 12pt) narrows "A", the line's end were it to break there; " T" (-37) narrows the space.
@@ -419,9 +416,9 @@ describe("advanceGridWordSpacing", () => {
     });
 
     test("cuts a word split across kerned runs at its pairs as in one run, and kerns a pair across the run edge as inside one run", () => {
-        const one = wordSpacing("AVA To", 24, KERNED, GRID, 0, true);
+        const one = wordSpacing("AVA To", 24, KERNED, GRID, 0, PAIRS);
         const cursor = { rounded: 0, laidOut: 0 };
-        const split = ["A", "V", "A ", "To"].map((text, index, texts) => wordSpacing(text, 24, KERNED, GRID, 0, true, cursor, wordAfter(texts.slice(index + 1).join(""))));
+        const split = ["A", "V", "A ", "To"].map((text, index, texts) => wordSpacing(text, 24, KERNED, GRID, 0, PAIRS, cursor, wordAfter(texts.slice(index + 1).join(""))));
         const pieces = one?.words[0];
 
         // "AVA" is cut around each pair's left glyph ("AV", "VA", "A "): each run takes its piece of the word in one run.
@@ -433,9 +430,9 @@ describe("advanceGridWordSpacing", () => {
     });
 
     test("cuts a piece that crosses a run edge in two of the same letter-spacing", () => {
-        const one = wordSpacing("AToo", 24, KERNED, GRID, 0, true);
+        const one = wordSpacing("AToo", 24, KERNED, GRID, 0, PAIRS);
         const cursor = { rounded: 0, laidOut: 0 };
-        const split = ["ATo", "o"].map((text, index, texts) => wordSpacing(text, 24, KERNED, GRID, 0, true, cursor, wordAfter(texts.slice(index + 1).join(""))));
+        const split = ["ATo", "o"].map((text, index, texts) => wordSpacing(text, 24, KERNED, GRID, 0, PAIRS, cursor, wordAfter(texts.slice(index + 1).join(""))));
         const pieces = one?.words[0];
 
         if (typeof pieces === "number" || pieces === undefined) {
@@ -451,37 +448,38 @@ describe("advanceGridWordSpacing", () => {
     });
 
     test("spaces a stretch of spaces with no pair as the run, and leaves a tab's neighbours unkerned", () => {
-        expect(wordSpacing("T o", 12, KERNED, GRID, 0, true)?.spaces).toBeUndefined();
-        const tab = (kerned: boolean) => wordSpacing("A\tT", 12, KERNED, GRID, 0, kerned);
+        expect(wordSpacing("T o", 12, KERNED, GRID, 0, PAIRS)?.spaces).toBeUndefined();
+        const tab = (kerned: boolean) => wordSpacing("A\tT", 12, KERNED, GRID, 0, kerned ? PAIRS : NO_PAIRS);
 
         expect(tab(true)).toEqual(tab(false) ?? { space: Number.NaN, words: [] });
     });
 
     test("starts the sums again after a tab, and leaves an unmapped character unrounded", () => {
-        const spacing = wordSpacing("a\ta Z", 8, ARIAL, GRID, 0, false);
+        const spacing = wordSpacing("a\ta Z", 8, ARIAL, GRID, 0, NO_PAIRS);
 
         expect(spacing?.words[1]).toBe(spacing?.words[0] ?? px(Number.NaN));
-        // "Z" is not in ARIAL: no natural advance and no rounding, so it takes what the space's extra LayoutUnit left.
-        expect(spacing?.words[2]).toBeCloseTo(-LAYOUT_UNIT - LAYOUT_UNIT / 16, 6);
+        // "Z" is not in ARIAL: no natural advance and no rounding, so it ends where the space does, 1/32 unit under and
+        // 1/1024 unit per px of size.
+        expect(spacing?.words[2]).toBeCloseTo(-BREAK_UNIT / 32 - (BREAK_UNIT / 1024) * pointsToPixels(pt(8)), 6);
     });
 
     test("carries the sums across a paragraph's runs through the cursor, as one run would (#370)", () => {
-        const whole = wordSpacing("i a i", 7, ARIAL, GRID, 0, false);
+        const whole = wordSpacing("i a i", 7, ARIAL, GRID, 0, NO_PAIRS);
         const cursor = { rounded: 0, laidOut: 0 };
 
-        wordSpacing("i a", 7, ARIAL, GRID, 0, false, cursor);
+        wordSpacing("i a", 7, ARIAL, GRID, 0, NO_PAIRS, cursor);
         // At 7pt the first run ends off a LayoutUnit: started again at 0, " i" would end on another one.
-        expect(wordSpacing(" i", 7, ARIAL, GRID, 0, false, cursor)?.words).toEqual(whole?.words.slice(2) ?? []);
-        expect(wordSpacing(" i", 7, ARIAL, GRID, 0, false)?.words).not.toEqual(whole?.words.slice(2) ?? []);
+        expect(wordSpacing(" i", 7, ARIAL, GRID, 0, NO_PAIRS, cursor)?.words).toEqual(whole?.words.slice(2) ?? []);
+        expect(wordSpacing(" i", 7, ARIAL, GRID, 0, NO_PAIRS)?.words).not.toEqual(whole?.words.slice(2) ?? []);
         // A run whose font has no space starts the sums again (normalizeTextRun does it for a run without a grid or font).
-        expect(advanceGridWordSpacing("a", 7, { unitsPerEm: 2048, advances: new Map([[97, 1139]]) }, GRID, 0, false, cursor)).toEqual({ kind: "natural" });
+        expect(advanceGridWordSpacing("a", 7, { unitsPerEm: 2048, advances: new Map([[97, 1139]]) }, GRID, 0, NO_PAIRS, cursor)).toEqual({ kind: "natural" });
         expect(cursor).toEqual({ rounded: 0, laidOut: 0 });
     });
 
     test("keeps the natural advances for a font without a space, and has no words for a run without any", () => {
-        expect(advanceGridWordSpacing("a i", 8, { unitsPerEm: 2048, advances: new Map([[97, 1139]]) }, GRID, 0, false)).toEqual({ kind: "natural" });
-        expect(wordSpacing("  ", 8, ARIAL, GRID, 0, false)?.words).toEqual([]);
-        expect(wordSpacing("", 8, ARIAL, GRID, 0, false)?.words).toEqual([]);
+        expect(advanceGridWordSpacing("a i", 8, { unitsPerEm: 2048, advances: new Map([[97, 1139]]) }, GRID, 0, NO_PAIRS)).toEqual({ kind: "natural" });
+        expect(wordSpacing("  ", 8, ARIAL, GRID, 0, NO_PAIRS)?.words).toEqual([]);
+        expect(wordSpacing("", 8, ARIAL, GRID, 0, NO_PAIRS)?.words).toEqual([]);
     });
 });
 
@@ -631,7 +629,7 @@ describe("resolveGlyphAdvances option", () => {
         const lookup = fontMetricsLookup(undefined, null, () => found(ARIAL), NO_WARNINGS);
         const runs = normalizeText([{ text: "i a" }, { text: " i" }, { text: "i a", options: { softBreakBefore: true } }, { text: "a", options: { softBreakBefore: true } }], { ...font("Arial"), fontSize: 7 }, "powerpoint", lookup).paragraphs[0]?.runs;
         // 7pt is drawn at 6.96pt (`glyphSizeGridPerInch`).
-        const words = (text: string) => wordSpacing(text, 7, ARIAL, GRID, 0, false, undefined, "", drawnAt(7))?.words;
+        const words = (text: string) => wordSpacing(text, 7, ARIAL, GRID, 0, NO_PAIRS, undefined, "", drawnAt(7))?.words;
 
         expect(runs?.[1]?.wordCharacterSpacing).toEqual(words("i a i")?.slice(2) ?? []);
         // At 7pt "i a" ends off a LayoutUnit: carried on, the "a" after it would take another spacing.
@@ -642,7 +640,7 @@ describe("resolveGlyphAdvances option", () => {
         const lookup = fontMetricsLookup(undefined, null, () => found(ARIAL), NO_WARNINGS);
         const run = (text: string, options: PptxGenJS.TextPropsOptions = {}, target: "powerpoint" | "libreoffice" = "powerpoint") => normalizeText(text, { ...font("Arial"), ...options }, target, lookup).paragraphs[0]?.runs[0];
         // 8pt is drawn at 8.04pt (`glyphSizeGridPerInch`).
-        const spacing = (charSpacing: number) => wordSpacing("a i", 8, ARIAL, GRID, charSpacing, false, undefined, "", drawnAt(8));
+        const spacing = (charSpacing: number) => wordSpacing("a i", 8, ARIAL, GRID, charSpacing, NO_PAIRS, undefined, "", drawnAt(8));
 
         for (const charSpacing of [0, 2]) {
             expect(run("a i", { charSpacing })).toMatchObject({ characterSpacing: spacing(charSpacing)?.space, wordCharacterSpacing: spacing(charSpacing)?.words });
@@ -651,7 +649,7 @@ describe("resolveGlyphAdvances option", () => {
         // A superscript at 2/3 of 12pt is rounded at the 8pt it is drawn at.
         expect(run("a i", { fontSize: 12, superscript: true })).toMatchObject({ characterSpacing: spacing(0)?.space, wordCharacterSpacing: spacing(0)?.words });
         // A run of one word takes its spacing on the run; the LibreOffice target has no grid.
-        expect(run("a")).toMatchObject({ characterSpacing: wordSpacing("a", 8, ARIAL, GRID, 0, false, undefined, "", drawnAt(8))?.words[0] });
+        expect(run("a")).toMatchObject({ characterSpacing: wordSpacing("a", 8, ARIAL, GRID, 0, NO_PAIRS, undefined, "", drawnAt(8))?.words[0] });
         expect(run("a")).not.toHaveProperty("wordCharacterSpacing");
         expect(run("a i", { charSpacing: 2 }, "libreoffice")).toMatchObject({ characterSpacing: pointsToPixels(pt(2)) });
         expect(run("a i", {}, "libreoffice")).not.toHaveProperty("wordCharacterSpacing");
@@ -670,11 +668,11 @@ describe("resolveGlyphAdvances option", () => {
         ] as const) {
             expect(run(fontSize)?.drawnFontSize).toBeCloseTo(pointsToPixels(pt(drawnPt)), 9);
             // The letter-spacing takes the advances drawn at 9.96pt, so the words end where the rounded 10pt ones do.
-            expect(run(fontSize)?.wordCharacterSpacing).toEqual(wordSpacing("a i", fontSize, ARIAL, GRID, 0, false, undefined, "", drawnPt)?.words);
+            expect(run(fontSize)?.wordCharacterSpacing).toEqual(wordSpacing("a i", fontSize, ARIAL, GRID, 0, NO_PAIRS, undefined, "", drawnPt)?.words);
         }
 
         const end = (drawnPt: number) => {
-            const spacing = wordSpacing("a", 10, ARIAL, GRID, 0, false, undefined, "", drawnPt);
+            const spacing = wordSpacing("a", 10, ARIAL, GRID, 0, NO_PAIRS, undefined, "", drawnPt);
 
             return (1139 * pointsToPixels(pt(drawnPt))) / 2048 + whole(spacing?.words[0]);
         };
@@ -749,7 +747,7 @@ describe("resolveGlyphAdvances option", () => {
         expect(await html({ resolveGlyphAdvances: () => ({ kind: "unknown" }) })).not.toContain("letter-spacing");
         expect(await html({ resolveGlyphAdvances: null })).not.toContain("letter-spacing");
         // Each word in a span of its own letter-spacing; the space between keeps the run's, and the text reads as before.
-        const spacing = wordSpacing("a i", 8, ARIAL, GRID, 0, false, undefined, "", drawnAt(8));
+        const spacing = wordSpacing("a i", 8, ARIAL, GRID, 0, NO_PAIRS, undefined, "", drawnAt(8));
         const grid = await html({ resolveGlyphAdvances: () => found(ARIAL) });
 
         expect(grid).toContain(`letter-spacing: ${spacing?.space}px; font-kerning: none;" lang="en-US"><span style="letter-spacing: ${spacing?.words[0]}px;">a</span> <span style="letter-spacing: ${spacing?.words[1]}px;">i</span></span>`);
@@ -760,7 +758,7 @@ describe("resolveGlyphAdvances option", () => {
 
         presentation.addSlide().addText("A T o", { fontFace: "Arial", fontSize: 12, margin: 0 });
         const { html } = await presentation.toHtml();
-        const spacing = wordSpacing("A T o", 12, KERNED, GRID, 0, true);
+        const spacing = wordSpacing("A T o", 12, KERNED, GRID, 0, PAIRS);
 
         // " T" starts on the first space; the second, before "o", has no pair and keeps the run's.
         expect(spacing?.spaces?.[1]).toBe(spacing?.space ?? Number.NaN);
@@ -800,7 +798,7 @@ describe("kerning from the kern table only on the PowerPoint target", () => {
         for (const fontSize of [12, 18]) {
             expect(run(fontSize, "powerpoint", GPOS_ONLY)?.kerning).toBe(false);
             // The word grid adds no pair: "A " and " T" leave the words as an unkerned run's.
-            const unkerned = wordSpacing("A To", fontSize, KERNED, GRID, 0, false)?.words ?? [];
+            const unkerned = wordSpacing("A To", fontSize, KERNED, GRID, 0, NO_PAIRS)?.words ?? [];
 
             expect(run(fontSize, "powerpoint", GPOS_ONLY)?.wordCharacterSpacing).toEqual(unkerned);
             expect(run(fontSize, "powerpoint", KERNED)?.wordCharacterSpacing).not.toEqual(unkerned);
@@ -837,8 +835,8 @@ describe("kerning from the kern table only on the PowerPoint target", () => {
         ).paragraphs[0]?.runs[0];
 
         expect(kerned?.kerning).toBe(false);
-        expect(kerned?.wordCharacterSpacing).toEqual(wordSpacing("A To", 12, arial, GRID, 0, true)?.words);
-        expect(kerned?.wordCharacterSpacing).not.toEqual(wordSpacing("A To", 12, arial, GRID, 0, false)?.words);
+        expect(kerned?.wordCharacterSpacing).toEqual(wordSpacing("A To", 12, arial, GRID, 0, PAIRS)?.words);
+        expect(kerned?.wordCharacterSpacing).not.toEqual(wordSpacing("A To", 12, arial, GRID, 0, NO_PAIRS)?.words);
     });
 
     // Noto Sans kerns from GPOS alone (no kern table).
@@ -951,7 +949,7 @@ describe("a kerned run on the PowerPoint grid in Chromium", () => {
     const LINE = "AVAVA To Ty Wa Yo LT P. Te Vo AV Fa";
     const SIZES = [12, 18, 36];
 
-    // From 12pt PowerPoint puts each word at the run's advances rounded to the grid plus every kern pair unrounded,
+    // From 12pt PowerPoint puts each word at the run's advances rounded to the grid plus every kern pair rounded to its own,
     // "A " and " T" too, which Chromium leaves out across a word span's edge, and each glyph after a pair inside a word
     // at the pair on its left glyph (#577): the word is cut there, a span per piece.
     test.skipIf(!font?.kerning?.size)("starts each word, and each glyph after a pair inside one, where PowerPoint's rounded advances and kern pairs put it, with the installed Arial", async () => {
@@ -992,7 +990,12 @@ describe("a kerned run on the PowerPoint grid in Chromium", () => {
             const expected: number[] = [];
             let x = 0;
 
-            const pair = (left: string | undefined, right: string | undefined) => units(left === undefined || right === undefined ? 0 : (font.kerning?.get(left.codePointAt(0) ?? 0)?.get(right.codePointAt(0) ?? 0) ?? 0));
+            const kernGrid = RENDERING_TARGETS.powerpoint.kernGridPt ?? Number.NaN;
+            const pair = (left: string | undefined, right: string | undefined) => {
+                const pairPt = units(left === undefined || right === undefined ? 0 : (font.kerning?.get(left.codePointAt(0) ?? 0)?.get(right.codePointAt(0) ?? 0) ?? 0));
+
+                return Math.sign(pairPt) * Math.round(Math.abs(pairPt) / kernGrid) * kernGrid;
+            };
             // Whether each expected start is a word's (else a piece's after a pair inside a word).
             const wordStarts: boolean[] = [];
 
@@ -1010,11 +1013,9 @@ describe("a kerned run on the PowerPoint grid in Chromium", () => {
 
             const drawn = (starts[index] ?? []).map(start => start / PRINT_ZOOM);
 
-            // A word's start at most two LayoutUnits past PowerPoint's start (advanceGridWordSpacing), a piece's within a
-            // LayoutUnit before it (floored) and as far past.
-            expect(drawn.map((start, word) => ({ fontSize, word, within: start - (expected[word] ?? Number.NaN) > (wordStarts[word] ? 0 : -1 / LAYOUT_UNITS_PER_PX) - 1e-6 && start - (expected[word] ?? Number.NaN) < 3 / LAYOUT_UNITS_PER_PX }))).toEqual(
-                expected.map((_, word) => ({ fontSize, word, within: true })),
-            );
+            // A word's or a piece's start within two break units of PowerPoint's (advanceGridWordSpacing: a word ends floored to
+            // one, a stretch of spaces rounded up to one).
+            expect(drawn.map((start, word) => ({ fontSize, word, within: Math.abs(start - (expected[word] ?? Number.NaN)) < 2 / BREAK_UNITS_PER_PX }))).toEqual(expected.map((_, word) => ({ fontSize, word, within: true })));
         }
     });
 });

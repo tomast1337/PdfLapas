@@ -654,6 +654,11 @@ export type GlyphAdvances = {
     readonly underline?: FontBand;
     /** Its OS/2 strikeout band (yStrikeoutPosition, yStrikeoutSize), in font units. */
     readonly strikeout?: FontBand;
+    /**
+     * Each character's glyph ink, its glyf yMin and yMax in font units, keyed by code point; a mapped character left out
+     * draws no ink (a space). Omitted for a font without glyf outlines (CFF).
+     */
+    readonly ink?: ReadonlyMap<number, readonly [number, number]>;
 };
 /** A decoration band in font units: its top above the baseline (negative below) and its height (> 0). */
 export type FontBand = { readonly position: number; readonly thickness: number };

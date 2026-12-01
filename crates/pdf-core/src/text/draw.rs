@@ -579,21 +579,40 @@ impl Renderer {
             self.warn("a keycap's highlight and link are not drawn");
         }
         let (stroke, size) = (k.stroke * em, k.size * em);
-        let ring = rect_path(
-            x + k.left * em + stroke / 2.0,
-            baseline + k.descent * em - size + stroke / 2.0,
-            size - stroke,
-            size - stroke,
-            0.0,
+        let ring = (
+            rect_path(
+                x + k.left * em + stroke / 2.0,
+                baseline + k.descent * em - size + stroke / 2.0,
+                size - stroke,
+                size - stroke,
+                0.0,
+            ),
+            stroke,
         );
-        if let (Some(line), Some(pdf)) = (stroke_of(paint.color, stroke), to_path(&ring))
-            && self.placed(surface, &ring, Some(&line))
-        {
-            self.effects.capture_stroke(surface.ctm(), &ring, &line);
-            surface.set_fill(None);
-            surface.set_stroke(Some(line));
-            surface.draw_path(&pdf);
-            surface.set_stroke(None);
+        // Stacked by ink, the mark's square `gap` below the ring, centred on the advance.
+        let mark = k.mark.as_ref().map(|mark| {
+            let (stroke, side) = (mark.stroke * em, mark.size * em);
+            (
+                rect_path(
+                    x + (k.advance * em - side + stroke) / 2.0,
+                    baseline + (k.descent + mark.gap) * em + stroke / 2.0,
+                    side - stroke,
+                    side - stroke,
+                    0.0,
+                ),
+                stroke,
+            )
+        });
+        for (square, stroke) in std::iter::once(ring).chain(mark) {
+            if let (Some(line), Some(pdf)) = (stroke_of(paint.color, stroke), to_path(&square))
+                && self.placed(surface, &square, Some(&line))
+            {
+                self.effects.capture_stroke(surface.ctm(), &square, &line);
+                surface.set_fill(None);
+                surface.set_stroke(Some(line));
+                surface.draw_path(&pdf);
+                surface.set_stroke(None);
+            }
         }
         let mut buffer = [0; 4];
         let text: &str = base.encode_utf8(&mut buffer);

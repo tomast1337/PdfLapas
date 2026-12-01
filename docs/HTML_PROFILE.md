@@ -288,7 +288,12 @@ values (`RenderingTargetProfile.stackedText`): in PowerPoint a character's cell 
 (times the line spacing multiple, or the exact spacing), and the mark's line height counts the mark too; the
 letter-spacing gains the cell less the line height, and the top `padding` gains the first run's room between the cell
 less winDescent and the line ascender, which the bottom gives back, as PowerPoint puts the room above each glyph;
-each paragraph states it as `data-cell-room` (px a cell starts above its character's advance). In columns
+each paragraph states it as `data-cell-room` (px a cell starts above its character's advance). A box whose text
+holds a keycap PowerPoint stacks by glyph ink instead (#740), which normalization writes as runs of one character:
+each one's `letter-spacing` makes its advance its face's room above (0.166 times its win height), its glyph's ink
+(glyf yMax to yMin; none for a space) and the room below, and its `position: relative; top` moves the glyph down the
+advance so its ink starts below the room above; a keycap's `<svg>` holds its U+20E3's square below the ring (Keycaps).
+Such a box has no `data-cell-room`, and its paragraph's last column is as wide as the keycap emoji's cell. In columns
 `data-line-baseline` (and `data-mark-baseline` for the last column) is the underline baseline from the column's right
 side: a run's underline runs down each column from the cell top of its first character there to the cell foot of its
 last one that is not a space, its band below that baseline (toward the column's left), and its strike goes across each
@@ -401,13 +406,25 @@ the line box is the text's, as PowerPoint's is. In vertical text the `<svg>` als
   `under` is −`advance`/2, which centres the `<svg>`.
 - Upright in a stacked column (`stacked`, `stackedColumns`, `stackedColumnsRightToLeft`), its margins are
   `0 <-advance/2>em <letter-spacing>px <-advance/2>em` and it has `letter-spacing: 0`: the ring's `size` down the column
-  then the run's `letter-spacing` (the cell's room), as a character steps its cell, centred across the column. PowerPoint
-  stacks a box with a keycap by glyph ink instead (#740).
+  then the run's `letter-spacing` (the cell's room), as a character steps its cell, centred across the column. In a box
+  stacked by glyph ink (#740) PowerPoint draws the emoji and then its U+20E3, a square, as two glyphs down the column:
+  the `<svg>` holds a second `<rect>`, the mark (`NormalizedKeycap.mark`: `gap` below the ring's bottom, `size` on a
+  side, `stroke` thick, centred on `advance`), its height and the viewBox's reach the mark's foot (`size` + `gap` +
+  mark `size`), and the run's `letter-spacing` and `top` put the room above the ring and below the mark:
+
+```html
+<svg class="keycap" viewBox="0 <-top> <advance> <size + gap + markSize>" style="width: <advance>em; height: <size + gap + markSize>em; margin: 0 <-advance/2>em <letter-spacing>px <-advance/2>em; writing-mode: horizontal-tb; letter-spacing: 0;">
+    <rect … (the ring)></rect>
+    <text … (the base)>1</text>
+    <rect x="<(advance - markSize + markStroke)/2>" y="<descent + gap + markStroke/2>" width="<markSize - markStroke>" height="<markSize - markStroke>" fill="none" stroke="currentColor" stroke-width="<markStroke>"></rect>
+</svg>
+```
 
 The run's text content is the base character; the class
 means the base, U+FE0F and U+20E3. A reader requires the run's only child to be this element, exactly these
 attributes and CSS properties, and every length the element states twice (the viewBox and the CSS size, the
-ring's corner and size, the `<text>`'s x, the margins and a stacked keycap's run `letter-spacing`) to agree. Chromium draws the SVG; the WASM renderer draws the ring
+ring's corner and size, the `<text>`'s x, the margins and a stacked keycap's run `letter-spacing`, the mark's corner
+and size) to agree, and a mark only in a stacked column. Chromium draws the SVG; the WASM renderer draws the ring
 and the base at the same places; PDFKit draws only the base character in the run's face and reports it.
 The LibreOffice target writes no keycap: its run keeps the sequence as text.
 
@@ -1042,14 +1059,18 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedKeycap.advance`                        | profile | The viewBox's width, and the `<svg>`'s `width` in em.                                                                         |
 | `NormalizedKeycap.ring`                           | profile | The `<rect>`.                                                                                                                 |
 | `NormalizedKeycap.ring.left`                      | profile | The `<rect>`'s `x` less half its `stroke-width`.                                                                              |
-| `NormalizedKeycap.ring.descent`                   | profile | The viewBox's height plus its y, and the `<svg>`'s bottom margin negated.                                                     |
-| `NormalizedKeycap.ring.size`                      | profile | The viewBox's height, the `<svg>`'s `height` in em, and the `<rect>`'s size plus its `stroke-width`.                          |
+| `NormalizedKeycap.ring.descent`                   | profile | The ring's `size` plus the viewBox's y, and the `<svg>`'s bottom margin negated on a horizontal line.                         |
+| `NormalizedKeycap.ring.size`                      | profile | The `<rect>`'s size plus its `stroke-width`, and without a mark the viewBox's height and the `<svg>`'s `height` in em.        |
 | `NormalizedKeycap.ring.stroke`                    | profile | The `<rect>`'s `stroke-width`.                                                                                                |
 | `NormalizedKeycap.base`                           | profile | The `<text>`, whose only content is the run's base character.                                                                 |
 | `NormalizedKeycap.base.fontFace`                  | profile | The `<text>`'s `font-family`, one quoted family.                                                                              |
 | `NormalizedKeycap.base.fontWeight`                | profile | The `<text>`'s numeric `font-weight`.                                                                                         |
 | `NormalizedKeycap.base.size`                      | profile | The `<text>`'s `font-size`, in em of the run's.                                                                               |
 | `NormalizedKeycap.base.rise`                      | profile | The `<text>`'s `y` negated.                                                                                                   |
+| `NormalizedKeycap.mark`                           | profile | The second `<rect>`, after the `<text>`; omitted without one.                                                                 |
+| `NormalizedKeycap.mark.gap`                       | profile | The second `<rect>`'s `y` less half its `stroke-width` and the ring's `descent`.                                              |
+| `NormalizedKeycap.mark.size`                      | profile | The second `<rect>`'s size plus its `stroke-width`; the viewBox's height is the ring's `size` + `gap` + this.                 |
+| `NormalizedKeycap.mark.stroke`                    | profile | The second `<rect>`'s `stroke-width`.                                                                                         |
 
 ### Shapes
 

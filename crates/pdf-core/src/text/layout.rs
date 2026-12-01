@@ -698,10 +698,13 @@ impl Columns<'_> {
             let range = line.text_range();
             let run = self.spans.iter().position(|span| span.contains(&range.start));
             let own = run.and_then(|i| self.runs.get(i));
-            // The face the character is drawn in: its ascent and descent; a keycap's ring, as Chromium steps its upright
-            // <svg> (HTML profile, Keycaps).
+            // The face the character is drawn in: its ascent and descent; a keycap's ring and its mark below, as Chromium
+            // steps its upright <svg> (HTML profile, Keycaps).
             let (ascent, descent) = match own.and_then(|r| r.keycap.as_ref().map(|keycap| (keycap, r.font_size * self.scale))) {
-                Some((keycap, em)) => ((keycap.size - keycap.descent) * em, keycap.descent * em),
+                Some((keycap, em)) => (
+                    (keycap.size - keycap.descent) * em,
+                    (keycap.descent + keycap.mark.as_ref().map_or(0.0, |mark| mark.gap + mark.size)) * em,
+                ),
                 None => line
                     .items()
                     .find_map(|item| match item {

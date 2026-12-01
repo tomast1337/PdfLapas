@@ -1,6 +1,6 @@
 import type PptxGenJS from "pptxgenjs";
 import { type FontBand, type FontMetricsLookup, type FontMetricsResult, PPTX_DEFAULTS } from "#src/defaults";
-import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
+import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, type StackedInk, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { NormalizedDecorationPiece, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
 import { inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
@@ -505,7 +505,8 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
         }
 
         // A keycap is one glyph: no letter-spacing, its advance on the grid. The paragraph's sums start again after it.
-        // shortcut: `charSpacing` does not space a keycap; add it to the advance when a deck spaces one.
+        // shortcut: `charSpacing` does not space a keycap, where PowerPoint spaces a keycap stacked by ink after its emoji
+        // and after its square (#740: 10.1pt short at `charSpacing: 5`); add it to the advance when a deck spaces one.
         Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined });
         const { wordCharacterSpacing: _words, spaceCharacterSpacing: _spaces, ...glyph } = run;
         const sizePt = pixelsToPoints(run.fontSize);
@@ -955,8 +956,11 @@ export function normalizeText(
             // across it. The paragraph's last column also holds the mark, in `markFontFace` at the last run's size, as
             // PowerPoint widens it (`markHeight`, #712). The baseline is where the cells' ascent parts end, from the
             // column's over side (its right), which PowerPoint's underline hangs below, on the column's left (#713).
-            // shortcut: every column counts all of the paragraph's runs, not only the ones it holds; split it per column
-            // when the model gets a line box per line.
+            // Stacked by ink (StackedInk), a keycap widens the column that holds it to its emoji's cell (27.9pt at 18pt
+            // against Arial's 23.5pt), which the model has for the last column alone: it widens that one, the only
+            // column of a box whose text fits one.
+            // shortcut: every column counts all of the paragraph's runs, not only the ones it holds, and a keycap in an
+            // earlier column widens the last instead; split it per column when the model gets a line box per line.
             const sized = runs.length > 0 ? runs : [{ fontFace: markFontFace, fontSize: pointsToPixels(pt(PPTX_DEFAULTS.text.fontSizePt)) }];
             const column = (extents: { ascent: number; descent: number }) => {
                 const cells = extents.ascent + extents.descent;
@@ -964,9 +968,9 @@ export function normalizeText(
 
                 return { height: px(height), baseline: px(cells > 0 ? (height * extents.ascent) / cells : height / 2) };
             };
-            const own = column(stackedCellExtents(sized, fontMetrics, stackColumns.fontHeightScale));
+            const own = column(stackedCellExtents(sized, fontMetrics, { ...stackColumns, ink: undefined }));
             const lastRun = sized.at(-1);
-            const mark = group.endsParagraph && lastRun ? column(stackedCellExtents([...sized, { fontFace: markFontFace, fontSize: markFontSize ?? lastRun.fontSize }], fontMetrics, stackColumns.fontHeightScale)) : own;
+            const mark = group.endsParagraph && lastRun ? column(stackedCellExtents([...sized, { fontFace: markFontFace, fontSize: markFontSize ?? lastRun.fontSize }], fontMetrics, stackColumns)) : own;
 
             lineBox = { ...own, ...(mark.height !== own.height ? { markHeight: mark.height } : {}), ...(mark.baseline !== own.baseline ? { markBaseline: mark.baseline } : {}) };
         } else {
@@ -1109,6 +1113,88 @@ export function normalizeText(
         ? paragraphs.map((paragraph, index) => ({ ...paragraph, spaceBefore: px(paragraph.spaceBefore + (paragraphs[index - 1]?.spaceAfter ?? 0)), spaceAfter: index === lastIndex ? paragraph.spaceAfter : px(0) }))
         : paragraphs;
 
+    // A box whose text holds a keycap, on a target that stacks it by glyph ink (StackedInk, #740): each character is a
+    // run of its own, its letter-spacing making its advance its face's room above, its ink and the room below, and its
+    // baseline shifted down the column to put its ink top the room above below where the advance starts; a space steps
+    // the two rooms. A keycap steps its emoji's box and then its mark's (NormalizedKeycap.mark), its ring the emoji's
+    // room above below its start. Without every character's ink (a face without glyf outlines, a character it lacks) or
+    // with a bullet, the box keeps its cells.
+    // shortcut: PowerPoint goes on stacking plain boxes drawn after one with a keycap by ink (#740), which is not
+    // modelled; the emoji and its mark stay in one column, where PowerPoint can break between them; `charSpacing` does
+    // not space a keycap (see normalizeRuns) and a run's spacing is its spaces' (`characterSpacing`) for every character,
+    // without the advance grid's rounding inside words, under 0.125pt; measure them when a deck needs it.
+    const ink = stackColumns?.ink;
+    let inked: NormalizedTextParagraph[] | undefined;
+
+    if (stackColumns && ink && spaced.some(paragraph => paragraph.runs.some(run => run.keycap))) {
+        const emojiAbove = (stackColumns.fontHeightScale - 1) * (ink.emoji.winAscent + ink.emoji.winDescent);
+        const mark = { gap: ink.emojiBelow + emojiAbove, size: ink.mark.size, stroke: ink.mark.stroke };
+
+        inked = [];
+
+        paragraphs: for (const paragraph of spaced) {
+            if (paragraph.bullet) {
+                inked = undefined;
+                break;
+            }
+
+            const runs: NormalizedTextRun[] = [];
+
+            for (const run of paragraph.runs) {
+                if (run.keycap) {
+                    const above = emojiAbove * run.fontSize;
+
+                    runs.push({ ...run, baselineOffset: px(run.baselineOffset - above), characterSpacing: px(run.characterSpacing + above + ink.emojiBelow * run.fontSize), keycap: { ...run.keycap, mark } });
+                    continue;
+                }
+
+                if (!run.text) {
+                    runs.push(run);
+                    continue;
+                }
+
+                const found = fontMetrics(run.fontFace);
+                const glyphs = fontMetrics.glyphAdvances?.(run.fontFace, run.bold, run.italic);
+
+                if (found.kind !== "metrics" || glyphs?.kind !== "advances" || !glyphs.advances.ink) {
+                    inked = undefined;
+                    break paragraphs;
+                }
+
+                const { unitsPerEm, winAscent, winDescent, line = { ascent: winAscent, descent: winDescent } } = found.metrics;
+                const em = run.fontSize / unitsPerEm;
+                const above = (stackColumns.fontHeightScale - 1) * (winAscent + winDescent) * em;
+                const below = ink.textBelow * run.fontSize;
+                const glyphEm = run.fontSize / glyphs.advances.unitsPerEm;
+                const { wordCharacterSpacing: _words, spaceCharacterSpacing: _spaces, ...character } = run;
+                let first = true;
+
+                for (const text of run.text) {
+                    const codePoint = text.codePointAt(0) ?? 0;
+
+                    if (!glyphs.advances.advances.has(codePoint)) {
+                        inked = undefined;
+                        break paragraphs;
+                    }
+
+                    // A character the face maps without ink (a space) has none: [0, 0].
+                    const [yMin, yMax] = glyphs.advances.ink.get(codePoint) ?? [0, 0];
+
+                    runs.push({
+                        ...character,
+                        text,
+                        softBreakBefore: run.softBreakBefore && first,
+                        baselineOffset: px(run.baselineOffset - (above + yMax * glyphEm - line.ascent * em)),
+                        characterSpacing: px(run.characterSpacing + above + (yMax - yMin) * glyphEm + below - (line.ascent + line.descent) * em),
+                    });
+                    first = false;
+                }
+            }
+
+            inked.push({ ...paragraph, runs });
+        }
+    }
+
     // Stacked in columns, a character steps its cell down its column (`fontHeightScale` times its face's winAscent +
     // winDescent at its size), its baseline the winDescent above the cell's foot; a renderer advances an upright glyph by
     // the face's line ascent plus descent (FontWinMetrics.line) with its baseline the line ascent below the advance's
@@ -1120,8 +1206,8 @@ export function normalizeText(
     const stacked: NormalizedTextParagraph[] = [];
     let roomAbove: number | undefined;
 
-    for (const paragraph of spaced) {
-        if (!stackColumns) {
+    for (const paragraph of inked ?? spaced) {
+        if (!stackColumns || inked) {
             stacked.push(paragraph);
             continue;
         }
@@ -1372,14 +1458,25 @@ function fontBaseline(runs: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "
  * each run's winAscent and winDescent at its size (RenderingTargetProfile.stackedText); a face without known metrics
  * takes the font-independent single line (`text.singleLineEm`, `text.lineDescentEm` of it below).
  */
-function stackedCellExtents(runs: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize">>, fontMetrics: FontMetricsLookup, fontHeightScale: number): { ascent: number; descent: number } {
+function stackedCellExtents(
+    runs: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize" | "keycap">>,
+    fontMetrics: FontMetricsLookup,
+    { fontHeightScale, ink }: { fontHeightScale: number; ink: StackedInk | undefined },
+): { ascent: number; descent: number } {
     const { singleLineEm, lineDescentEm } = PPTX_DEFAULTS.text;
     let ascent = 0;
     let descent = 0;
 
     for (const run of runs) {
         const found = fontMetrics(run.fontFace);
-        const [above, below] = found.kind === "metrics" ? [found.metrics.winAscent / found.metrics.unitsPerEm, found.metrics.winDescent / found.metrics.unitsPerEm] : [singleLineEm - lineDescentEm, lineDescentEm];
+        let [above, below]: [number, number] = [singleLineEm - lineDescentEm, lineDescentEm];
+
+        // Stacked by ink, a keycap's cell is its emoji face's.
+        if (run.keycap && ink) {
+            [above, below] = [ink.emoji.winAscent, ink.emoji.winDescent];
+        } else if (found.kind === "metrics") {
+            [above, below] = [found.metrics.winAscent / found.metrics.unitsPerEm, found.metrics.winDescent / found.metrics.unitsPerEm];
+        }
 
         ascent = Math.max(ascent, fontHeightScale * above * run.fontSize);
         descent = Math.max(descent, fontHeightScale * below * run.fontSize);

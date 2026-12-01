@@ -2400,6 +2400,7 @@ export function populateParityFixture(presentation: Presentation): void {
     populateVerticalTextFixture(presentation);
     populateTranslucentShadowFixture(presentation);
     populateVerticalKeycapFixture(presentation);
+    populateStackedInkFixture(presentation);
 }
 
 /**
@@ -4097,4 +4098,24 @@ export function populateVerticalKeycapFixture(presentation: Presentation): void 
     for (const [index, vert] of (["vert", "vert270", "eaVert", "wordArtVert", "wordArtVertRtl"] as const).entries()) {
         slide.addText(text, { x: 0.4 + index * 1.9, y: 0.9, w: 1.2, h: 4.4, vert, valign: "top", fontFace: "Arial", fontSize: 18, color: "363636", line: { color: "A6A6A6", width: 0.5 } });
     }
+}
+
+/**
+ * Stacked boxes with a keycap (#740): PowerPoint stacks a `wordArtVert` box whose text holds a keycap by glyph ink, each
+ * character its face's room above, its ink and a room below, the keycap's emoji and its U+20E3 square one after the
+ * other (tests/stackedInk.test.ts compares both renderers). Arial and Calibri, wrapped at 12pt, right to left, and runs of
+ * other sizes. This parity slide, on the LibreOffice target, keeps one character per line and the keycaps as text. Page
+ * score only. A parity slide after the others (no page number moves).
+ */
+export function populateStackedInkFixture(presentation: Presentation): void {
+    const slide = presentation.addSlide();
+    const keycap = "1\uFE0F\u20E3";
+    const box = { y: 0.9, w: 1.2, h: 4.4, vert: "wordArtVert", valign: "top", fontFace: "Arial", fontSize: 18, color: "363636", line: { color: "A6A6A6", width: 0.5 } } as const;
+
+    slide.addText("Keycaps in stacked columns", { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 });
+    slide.addText(`${keycap}Lorem ipsum`, { ...box, x: 0.4 });
+    slide.addText(`${keycap}Lorem ipsum`, { ...box, x: 2.3, fontFace: "Calibri" });
+    slide.addText(`${keycap}Lorem ipsum dolor sit amet`, { ...box, x: 4.2, fontSize: 12, h: 1.6 });
+    slide.addText(`${keycap}Lorem ipsum dolor`, { ...box, x: 6.1, vert: "wordArtVertRtl", h: 1.8 });
+    slide.addText([{ text: keycap }, { text: "Lorem", options: { fontSize: 28 } }, { text: "ipsum", options: { fontSize: 12 } }], { ...box, x: 8.0 });
 }

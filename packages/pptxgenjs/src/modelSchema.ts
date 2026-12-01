@@ -155,6 +155,7 @@ const textRun = z
                 advance: nonNegative,
                 ring: z.strictObject({ left: finite, descent: finite, size: nonNegative, stroke: nonNegative }),
                 base: z.strictObject({ fontFace, fontWeight: z.number().int().min(1).max(1000), size: nonNegative, rise: finite }),
+                mark: z.strictObject({ gap: nonNegative, size: z.number().positive(), stroke: z.number().positive() }).optional(),
             })
             .optional(),
         highlight: cssColor.optional(),

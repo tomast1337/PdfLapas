@@ -98,7 +98,8 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
     // How a keycap lies on its line: upright in a stacked column, or turned with the line's Latin glyphs, a quarter
     // counter-clockwise (-1, `vertical270`) or clockwise (1, the other vertical directions), or as on a horizontal line (0).
     const eastAsianLines = text.direction === "eastAsianVertical" || text.direction === "mongolianVertical";
-    const keycapStacked = text.direction === "stacked" || text.direction === "stackedColumns" || text.direction === "stackedColumnsRightToLeft";
+    const inColumns = text.direction === "stackedColumns" || text.direction === "stackedColumnsRightToLeft";
+    const keycapStacked = text.direction === "stacked" || inColumns;
     const keycapTurn = text.direction === "horizontal" || keycapStacked ? 0 : text.direction === "vertical270" ? -1 : 1;
 
     if (text.direction === "stacked") {
@@ -265,6 +266,14 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
 
             if (textShadows.length) {
                 runCss.set("text-shadow", textShadows.join(", "));
+            }
+
+            // Stacked in columns, the run's cell across each column that holds it: Chromium sizes a line by its inline
+            // boxes, centred across it as the glyphs are, the paragraph's line height the narrowest cell (#740).
+            const columnCell = inColumns ? run.columnCell : undefined;
+
+            if (columnCell) {
+                runCss.set("line-height", cssPx(columnCell.height));
             }
 
             // The run's text, each word in a span of its own letter-spacing when the run has `wordCharacterSpacing`; the
@@ -443,6 +452,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                         // data-empty tells an empty run from a real U+200B.
                         ["data-empty", run.text ? undefined : ""],
                         ["data-soft-break-before", run.softBreakBefore ? "" : undefined],
+                        ["data-line-baseline", columnCell ? String(columnCell.baseline) : undefined],
                     ],
                     runContent,
                 ),

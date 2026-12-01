@@ -157,6 +157,7 @@ const textRun = z
                 base: z.strictObject({ fontFace, fontWeight: z.number().int().min(1).max(1000), size: nonNegative, rise: finite }).optional(),
             })
             .optional(),
+        columnCell: z.strictObject({ height: nonNegativePx, baseline: pxValue }).optional(),
         highlight: cssColor.optional(),
         outline: z.strictObject({ color: cssColor, width: nonNegativePx }).optional(),
         glow: glow.optional(),

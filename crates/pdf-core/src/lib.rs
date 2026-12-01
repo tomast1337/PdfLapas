@@ -83,7 +83,7 @@ pub struct Renderer {
     tab_indices: Vec<usize>,
     /// Scratch for a paragraph stacked in columns (text::layout::Columns).
     column_lines: Vec<crate::text::layout::ColumnLine>,
-    column_lengths: Vec<f32>,
+    column_lengths: Vec<crate::text::layout::ColumnExtent>,
     tab_clusters: Vec<crate::text::tabs::ClusterX>,
     glyph_ranges: Vec<Range<usize>>,
     positioned: Vec<parley::Glyph>,
@@ -1353,12 +1353,39 @@ mod tests {
         r.add_font(liberation_sans().expect("installed"));
         let mut layout = BoxLayout::default();
         r.fit_text(&text, 800.0, 3.5 * pitch, &mut layout);
-        // The last column's characters centred in its 40px: 2px further across; the next paragraph after its 76px.
-        assert_eq!(layout.line_x, [0.0, 0.0, 0.0, 38.0, 38.0, 76.0]);
+        // Each character's 40px frame (the widest cell) centred on its column: the first column's 36px, 2px before its
+        // left side, the last column's 40px at its own; the next paragraph after its 76px.
+        assert_eq!(layout.line_x, [-2.0, -2.0, -2.0, 36.0, 36.0, 76.0]);
         assert_eq!(layout.height, 112.0);
         text.direction = TextDirection::StackedColumnsRightToLeft;
         r.fit_text(&text, 800.0, 3.5 * pitch, &mut layout);
-        assert_eq!(layout.line_x, [76.0, 76.0, 76.0, 38.0, 38.0, 0.0]);
+        assert_eq!(layout.line_x, [74.0, 74.0, 74.0, 36.0, 36.0, 0.0]);
+    }
+
+    #[test]
+    fn a_stacked_column_is_as_wide_as_the_widest_cell_it_holds() {
+        // "ab" in 20px cells, a space in a 40px one, then "cd" in 20px cells: the first column holds "ab" and the
+        // space, which hangs, so it is 40px wide; the second holds "cd" alone and is 20px wide (#740).
+        let mut text = text_box(&[(&["ab", " ", "cd"], 20.0, 15.0)]);
+        let cells = [(20.0, 15.0), (40.0, 30.0), (20.0, 15.0)];
+        for (run, (height, baseline)) in text.paragraphs[0].runs.iter_mut().zip(cells) {
+            run.soft_break_before = false;
+            run.column_cell = Some(model::ColumnCellBox { height, baseline });
+        }
+        text.direction = TextDirection::StackedColumns;
+        let Some(probe) = laid_out(&text) else {
+            return eprintln!("Liberation Sans not installed: stacked columns not checked");
+        };
+        let pitch = probe.baselines[1] - probe.baselines[0];
+        let mut r = Renderer::new();
+        r.add_font(liberation_sans().expect("installed"));
+        let mut layout = BoxLayout::default();
+        r.fit_text(&text, 800.0, 2.5 * pitch, &mut layout);
+        // Characters laid out in 40px frames (the widest cell), each centred on its column: 0 to 40, then 40 to 60.
+        assert_eq!(layout.line_x, [0.0, 0.0, 0.0, 30.0, 30.0]);
+        assert_eq!(layout.height, 60.0);
+        // Each column's underline baseline from its right side, from the frame's left: 40 - 30, then 30 + 20 - 15 - 30.
+        assert_eq!(layout.cells.iter().map(|c| c.under).collect::<Vec<_>>(), [10.0, 10.0, 10.0, 15.0, 15.0]);
     }
 
     #[test]

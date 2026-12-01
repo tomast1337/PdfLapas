@@ -262,6 +262,11 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
         for (let iteration = 0; iteration < maxSteps && (content.scrollWidth > availableWidth + tolerance || content.scrollHeight > availableHeight + tolerance); iteration++) {
             for (const run of Array.from(content.querySelectorAll<HTMLElement>(".text-run, .text-bullet"))) {
                 run.style.fontSize = `${parseFloat(getComputedStyle(run).fontSize) * step}px`;
+
+                // A run's cell across a stacked column (#740) shrinks with its font.
+                if (run.style.lineHeight.endsWith("px")) {
+                    run.style.lineHeight = `${parseFloat(run.style.lineHeight) * step}px`;
+                }
             }
 
             for (const paragraph of Array.from(content.querySelectorAll<HTMLElement>(".text-paragraph"))) {
@@ -781,8 +786,9 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
     // a segment runs up and its band lies right of the baseline, as pdf-core draws both in its turned frame. Stacked in
     // columns (#713), a run's underline runs down each column from its first character to its last that is not a space
     // (its spaces too when the next run goes on in the column),
-    // its band left of the column's baseline (data-line-baseline from the column's right side; the paragraph's last
-    // column's: data-mark-line-height and data-mark-baseline), and its strike goes across each character's horizontal
+    // its band left of the column's baseline (the run's data-line-baseline from the right side of its cell, its
+    // line-height; the paragraph's last column's: data-mark-line-height and data-mark-baseline where the mark's cell is
+    // the wider), and its strike goes across each character's horizontal
     // advance at the character's own baseline, as PowerPoint draws them.
     // A character's cell starts data-cell-room above its advance, the room the top padding holds above the first glyph.
     // shortcut: `stacked` text (one character per line) keeps Chromium's decorations at the same em bands, a line down
@@ -984,8 +990,9 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                     return found;
                 }
 
-                const height = parseFloat(paragraph.style.lineHeight);
-                const baseline = parseFloat(paragraph.dataset.lineBaseline ?? "");
+                // The run's own cell (#740), else the paragraph's.
+                const height = parseFloat(run.style.lineHeight || paragraph.style.lineHeight);
+                const baseline = parseFloat(run.dataset.lineBaseline ?? paragraph.dataset.lineBaseline ?? "");
                 const markHeight = parseFloat(paragraph.dataset.markLineHeight ?? paragraph.style.lineHeight);
                 const markBaseline = parseFloat(paragraph.dataset.markBaseline ?? paragraph.dataset.lineBaseline ?? "");
                 // The cells start this far above the advances, client px.
@@ -1032,7 +1039,10 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
                             } else {
                                 const final = Math.abs(middle - lastMiddle) < (height * zoom) / 2;
 
-                                found.push({ start: rect.top - room, end: rect.bottom - room, top: -rect.right, height: rect.width, band, joined: false, across: final ? markBaseline - markHeight / 2 : baseline - height / 2 });
+                                // In the last column the mark's cell when it is the wider.
+                                const marked = final && markHeight > height;
+
+                                found.push({ start: rect.top - room, end: rect.bottom - room, top: -rect.right, height: rect.width, band, joined: false, across: marked ? markBaseline - markHeight / 2 : baseline - height / 2 });
                             }
                         }
                     }

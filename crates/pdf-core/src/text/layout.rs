@@ -184,9 +184,15 @@ impl Renderer {
                 Some(b) => (b.indent, b.indent / (b.level as f32 + 1.0) * b.level as f32),
                 None => (paragraph.margin_left, 0.0),
             };
-            // In columns, each character is centred across its column, the paragraph's line height.
+            // In columns, each character is centred across the widest cell, then moved to its column's middle (Columns).
+            let column_width = scale
+                * paragraph
+                    .runs
+                    .iter()
+                    .filter_map(|r| r.column_cell.map(|c| c.height))
+                    .fold(paragraph.line_box.height.max(paragraph.line_box.mark_height), f32::max);
             let max_w = if columns {
-                Some(paragraph.line_box.height * scale)
+                Some(column_width)
             } else if text.wrap {
                 Some((inner_w - indent).max(1.0))
             } else {
@@ -502,10 +508,9 @@ impl Renderer {
                     spans: &self.span_ranges,
                     runs: &paragraph.runs,
                     scale,
-                    width: line_box.height,
-                    mark: line_box.mark_height,
-                    baseline: line_box.baseline,
-                    mark_baseline: mark_baseline * scale,
+                    reference: column_width,
+                    cell: (line_box.height, line_box.baseline),
+                    mark: (line_box.mark_height, mark_baseline * scale),
                     room: inner_w,
                     // The first column's text after its marker, the others at marL (data-bullet-indent).
                     starts: match &paragraph.bullet {
@@ -558,7 +563,7 @@ impl Renderer {
                 y: if columns { 0.0 } else { y },
                 baselines: first..out.baselines.len(),
                 marker,
-                column: if columns { line_box.height } else { 0.0 },
+                column: if columns { column_width } else { 0.0 },
                 cell_room: line_box.cell_room,
             });
             y += height + paragraph.space_after;
@@ -650,20 +655,21 @@ fn stack_break(s: &mut String, stacked: bool) {
 /// character, which steps its font's height (ascent and descent, CSS's vertical advance without vertical metrics) plus
 /// its run's letter-spacing down its column. Words wrap to the next column when they would pass `room` (`wrap`), a word
 /// longer than a column is cut, a soft break starts a column, and trailing spaces hang; `align` places each column's
-/// characters along it (left at the top). Columns are `width` wide, from the left, but the last, which holds the
-/// paragraph mark and is `mark` wide, its characters centred across it.
+/// characters along it (left at the top). Columns stand side by side from the left, each as wide as the widest cell of
+/// the runs it holds, its hanging spaces' too (`Run::column_cell`, else `cell`), and the last as the mark's (`mark`)
+/// when that is wider; characters are laid out centred across `reference` and move to their column's middle.
 struct Columns<'a> {
     text: &'a str,
     /// Each run's bytes of `text`, its line break included.
     spans: &'a [Range<usize>],
     runs: &'a [crate::model::Run],
-    /// The box's fit scale, which each run's font size takes.
+    /// The box's fit scale, which each run's font size and cell take.
     scale: f32,
-    width: f32,
-    mark: f32,
-    /// The underline baseline below a column's over side, and the last column's.
-    baseline: f32,
-    mark_baseline: f32,
+    /// The width the characters are centred across in the layout.
+    reference: f32,
+    /// The cell of a run without its own and the mark's: width and underline baseline from the column's right side.
+    cell: (f32, f32),
+    mark: (f32, f32),
     room: f32,
     /// Where the text starts along the first column and along the others (a bullet's marker and marL; #715).
     starts: (f32, f32),
@@ -671,19 +677,29 @@ struct Columns<'a> {
     align: ParagraphAlign,
 }
 
-/// One character of a column: its pitch down the column, its font's ascent, whether it is a space, and whether a
-/// soft break comes before it.
+/// One character of a column: its pitch down the column, its font's ascent, its run's cell (width and baseline),
+/// whether it is a space, whether a soft break comes before it, and the column it goes in.
 #[derive(Clone, Copy)]
 pub(crate) struct ColumnLine {
     pitch: f32,
     ascent: f32,
+    cell: (f32, f32),
     blank: bool,
     soft: bool,
+    column: usize,
+}
+
+/// A column: how far along it its last character that is not a space ends, and its width and underline baseline.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ColumnExtent {
+    length: f32,
+    width: f32,
+    baseline: f32,
 }
 
 impl Columns<'_> {
     /// Pushes each line's baseline (below the box's top) and its column's left side (`across` from the box's left
-    /// plus the columns before it), using `lines` and `lengths` as scratch, and returns the width of the paragraph's
+    /// plus the columns before it), using `lines` and `columns` as scratch, and returns the width of the paragraph's
     /// columns, its longest column and how far its alignment moves the first column along.
     fn place(
         &self,
@@ -691,10 +707,10 @@ impl Columns<'_> {
         across: f32,
         (baselines, line_x, cells): (&mut Vec<f32>, &mut Vec<f32>, &mut Vec<ColumnCell>),
         lines: &mut Vec<ColumnLine>,
-        lengths: &mut Vec<f32>,
+        columns: &mut Vec<ColumnExtent>,
     ) -> (f32, f32, f32) {
         lines.clear();
-        lengths.clear();
+        columns.clear();
         for line in layout.lines() {
             let range = line.text_range();
             let run = self.spans.iter().position(|span| span.contains(&range.start));
@@ -714,11 +730,15 @@ impl Columns<'_> {
             lines.push(ColumnLine {
                 pitch: ascent + descent + own.map_or(0.0, |r| r.character_spacing),
                 ascent,
+                cell: own
+                    .and_then(|r| r.column_cell)
+                    .map_or(self.cell, |c| (c.height * self.scale, c.baseline * self.scale)),
                 blank: self.text.get(range.clone()).is_none_or(|t| t.trim().is_empty()),
                 // The line feed starts the span of a run after a soft break, so its first character follows it.
                 soft: run.is_some_and(|i| i > 0)
                     && own.is_some_and(|r| r.soft_break_before)
                     && run.and_then(|i| self.spans.get(i)).is_some_and(|span| span.start + 1 == range.start),
+                column: 0,
             });
         }
         let start = |column: usize| if column == 0 { self.starts.0 } else { self.starts.1 };
@@ -740,53 +760,65 @@ impl Columns<'_> {
             if at > 0.0 && (soft || at + word > limit(column)) {
                 (column, at) = (column + 1, 0.0);
             }
-            for (t, line) in (i..k).zip(lines.get(i..k).unwrap_or_default()) {
+            for (t, line) in (i..k).zip(lines.get_mut(i..k).unwrap_or_default()) {
                 // A word longer than a column is cut where it reaches the end; spaces hang past it.
                 if t < j && at > 0.0 && at + line.pitch > limit(column) {
                     (column, at) = (column + 1, 0.0);
                 }
+                line.column = column;
                 baselines.push(start(column) + at + line.ascent);
-                line_x.push(across + column as f32 * self.width);
-                cells.push(ColumnCell {
-                    pitch: line.pitch,
-                    under: self.width - self.baseline,
-                });
-                if lengths.len() <= column {
-                    lengths.resize(column + 1, 0.0);
+                if columns.len() <= column {
+                    columns.resize(column + 1, ColumnExtent::default());
                 }
-                if let (false, Some(length)) = (line.blank, lengths.get_mut(column)) {
-                    *length = start(column) + at + line.pitch;
+                if let Some(extent) = columns.get_mut(column) {
+                    if !line.blank {
+                        extent.length = start(column) + at + line.pitch;
+                    }
+                    // The widest cell, its baseline with it.
+                    if line.cell.0 > extent.width {
+                        (extent.width, extent.baseline) = line.cell;
+                    }
                 }
                 at += line.pitch;
             }
             i = k;
         }
+        let longest = columns.iter().map(|c| c.length).fold(0.0, f32::max);
+        if lines.is_empty() {
+            return (0.0, longest, 0.0);
+        }
+        // The last column also holds the paragraph mark.
+        if let Some(last) = columns.last_mut().filter(|last| self.mark.0 > last.width) {
+            (last.width, last.baseline) = self.mark;
+        }
         // Each column along the box, as `text-align` places a vertical line.
-        let room = if self.wrap { self.room } else { lengths.iter().copied().fold(0.0, f32::max) };
+        let room = if self.wrap { self.room } else { longest };
         let shift = |column: usize| {
-            let slack = room - lengths.get(column).copied().unwrap_or(0.0);
+            let slack = room - columns.get(column).map_or(0.0, |c| c.length);
             match self.align {
                 ParagraphAlign::Center => slack / 2.0,
                 ParagraphAlign::Right => slack,
                 ParagraphAlign::Left | ParagraphAlign::Justify => 0.0,
             }
         };
-        for (b, x) in baselines.iter_mut().skip(first).zip(line_x.iter().skip(first)) {
-            *b += shift(((x - across) / self.width).round() as usize);
-        }
-        if lines.is_empty() {
-            return (0.0, lengths.iter().copied().fold(0.0, f32::max), 0.0);
+        for (line, b) in lines.iter().zip(baselines.iter_mut().skip(first)) {
+            *b += shift(line.column);
         }
         let first_shift = shift(0);
-        // The last column is `mark` wide: its characters move to its middle.
-        let last = across + column as f32 * self.width;
-        for (x, cell) in line_x.iter_mut().skip(first).zip(cells.iter_mut().skip(first)) {
-            if *x == last {
-                *x += (self.mark - self.width) / 2.0;
-                cell.under = (self.mark + self.width) / 2.0 - self.mark_baseline;
-            }
+        // Each column's left side, its characters moved from the middle of `reference` to its own.
+        let mut left = across;
+        for extent in columns.iter_mut() {
+            (extent.length, left) = (left, left + extent.width);
         }
-        (column as f32 * self.width + self.mark, lengths.iter().copied().fold(0.0, f32::max), first_shift)
+        for line in lines.iter() {
+            let extent = columns.get(line.column).copied().unwrap_or_default();
+            line_x.push(extent.length + (extent.width - self.reference) / 2.0);
+            cells.push(ColumnCell {
+                pitch: line.pitch,
+                under: (extent.width + self.reference) / 2.0 - extent.baseline,
+            });
+        }
+        (left - across, longest, first_shift)
     }
 }
 

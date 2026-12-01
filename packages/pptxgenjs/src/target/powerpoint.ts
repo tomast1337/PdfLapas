@@ -64,24 +64,41 @@ const KEYCAP = Object.freeze({
     riseByBase: Object.freeze({ "*": 14 / EMOJI_UNITS_PER_EM }),
 });
 /**
- * How it stacks a box whose text holds a keycap (`stackedText.ink`, #740), in 2048ths of an em: Arial and Calibri leave
- * 369 below a glyph's ink, Segoe UI Emoji and Segoe UI Symbol (winAscent 2210, winDescent 514) 305, and its U+20E3 is
- * Segoe UI Symbol's square, 1434 wide and tall, 124 thick. Measured against its PDF export of synthetic decks (Arial and
- * Calibri, 10 to 28pt, 1in wide 4.4in tall boxes with "1️⃣Lorem ipsum" and the like, the glyph outlines read from the
- * fonts it embeds): between two characters, from one's ink foot to the next one's ink top, 748 (737 to 765) in Arial and
- * 784 in Calibri, the room above (380, 415: 0.166 of the win heights) and below; Arial to the emoji 821, Calibri to it
- * 825, the emoji to its square 756, the square to Arial 691 and to Calibri 721 (452 + 305, 452 + 369 and so on, within
- * 15 units); a space adds its face's room above and below; `charSpacing` adds after each step; a column holds a glyph
- * while its ink foot plus the room below is inside the box: of five columns ending 119.5 to 125.5pt down, the two
- * shorter wrap "ABCDEFGH1️⃣" before its E, whose foot is modelled at 123.3pt, and the three from 123pt keep it.
- * shortcut: bold Arial steps 815 units, not 748 (0.5pt per character at 18pt), and an emoji other than a keycap (☺️,
- * ❤️), drawn as a picture, does not stack by ink; measure them when a deck needs it.
+ * How it stacks a box by glyph ink (`stackedText.ink`, #740), in 2048ths of an em: Arial and Calibri leave 369 below a
+ * glyph's ink, bold Arial 435, Times New Roman 315 and bold 400, Segoe UI Emoji and Segoe UI Symbol (winAscent 2210,
+ * winDescent 514) 305, and its U+20E3 is Segoe UI Symbol's square, 1434 wide and tall, 124 thick. Measured against its
+ * PDF export of synthetic decks (Arial, Calibri and Times New Roman, 10 to 40pt, 1in wide 4.4in tall boxes with
+ * "1️⃣Lorem ipsum" and the like, the glyph outlines read from the fonts it embeds): between two characters, from one's
+ * ink foot to the next one's ink top, 748 (737 to 765) in Arial, 815 (811 to 817 at 18, 28 and 40pt) in bold Arial, 757
+ * in italic Arial, 784 in Calibri and bold Calibri, 692 (678 to 703) in Times New Roman and 776 (757 to 798) in bold,
+ * the room above (380 in Arial, 415 in Calibri, 377 in Times New Roman: 0.166 of the win heights) and below; Arial to
+ * the emoji 821, Calibri to it 825, the emoji to its square 756, the square to Arial 691 and to Calibri 721 (452 + 305,
+ * 452 + 369 and so on, within 15 units); a space adds its face's room above and below; `charSpacing` adds after each
+ * step, the emoji's and its square's too (10.08pt further at 18pt with `charSpacing: 5`); a column holds a glyph while
+ * its ink foot plus the room below is inside the box: of five columns ending 119.5 to 125.5pt down, the two shorter wrap
+ * "ABCDEFGH1️⃣" before its E, whose foot is modelled at 123.3pt, and the three from 123pt keep it; of eight ending 129.5
+ * to 151pt down with "ABCD1️⃣", the one ending above the emoji's modelled foot (130.8pt) wraps the emoji, the ones up to
+ * 149pt (the square's 150.1pt) its square alone, and 151pt keeps both. An emoji whose base its face maps (☺️ in Arial)
+ * is that face's glyph, stepped as one (749 in Arial).
+ * The ink carries on (`carrySlots`): it keeps 8 slots, which the deck's shapes with text take in turn, slide after slide;
+ * a box whose text holds U+FE0F or U+20E3 marks its slot, and every box that takes a marked slot later stacks by ink. In
+ * synthetic decks of 2 to 18 text boxes a slide, horizontal boxes and labels among them, every vertical box a multiple of 8
+ * boxes after a marked one stacked by ink, across slides, and every other one in cells; a shape without text took no
+ * slot.
+ * shortcut: a table, a slide number and a box added to a slide after a later slide's take no slot, and a box with an
+ * emoji its face lacks (❤️, ★), which PowerPoint draws from Segoe UI Emoji or Symbol, keeps its cells; measure them and
+ * ship those faces' ink when a deck needs it.
  */
 const STACKED_INK = Object.freeze({
     textBelow: 369 / EMOJI_UNITS_PER_EM,
+    faceBelow: Object.freeze({
+        arial: Object.freeze({ regular: 369 / EMOJI_UNITS_PER_EM, bold: 435 / EMOJI_UNITS_PER_EM }),
+        "times new roman": Object.freeze({ regular: 315 / EMOJI_UNITS_PER_EM, bold: 400 / EMOJI_UNITS_PER_EM }),
+    }),
     emoji: Object.freeze({ winAscent: 2210 / EMOJI_UNITS_PER_EM, winDescent: 514 / EMOJI_UNITS_PER_EM }),
     emojiBelow: 305 / EMOJI_UNITS_PER_EM,
     mark: Object.freeze({ size: 1434 / EMOJI_UNITS_PER_EM, stroke: 124 / EMOJI_UNITS_PER_EM }),
+    carrySlots: 8,
 });
 /** The marks measured hanging past a line's end, by language (`hangingMarks`). */
 const HANGING_MARKS = Object.freeze({ zh: "）》」”，、。：？！；』】〕),.;:!?]}", ja: "，。" });
@@ -454,9 +471,9 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * directions); its strike goes across each character's horizontal advance at the character's baseline, spaces too.
  * It does not shrink stacked columns (`shrinks` off): a `fit: "shrink"` box (a bare `<a:normAutofit/>`) draws them as
  * one without it.
- * A box whose text holds a keycap with U+FE0F is stacked by glyph ink instead (`stackedText.ink`, STACKED_INK, #740):
- * each character its face's room above, its ink and the room below, the keycap's emoji and its U+20E3 a glyph each, in
- * columns as wide as the emoji's cell where it is.
+ * A box whose text holds U+FE0F or U+20E3, and a box that takes its slot later, is stacked by glyph ink instead
+ * (`stackedText.ink`, STACKED_INK, #740): each character its face's room above, its ink and the room below, a keycap's
+ * emoji and its U+20E3 a glyph each, in columns as wide as the emoji's cell where it is.
  * shortcut: the cell of an East Asian character is the run's face's, not the fallback face's PowerPoint draws it in
  * (#721); a column counts all of its paragraph's runs, not only the ones it holds.
  */

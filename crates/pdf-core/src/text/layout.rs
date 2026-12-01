@@ -50,12 +50,11 @@ pub(crate) struct RunPaint {
     pub(crate) upright_east_asian: bool,
 }
 
-/// A keycap run's keycap, its font size in px (scaled) and its base character.
+/// A keycap run's keycap and its font size in px (scaled).
 #[derive(Clone)]
 pub(crate) struct KeycapPaint {
     pub(crate) keycap: Keycap,
     pub(crate) font_size: f32,
-    pub(crate) base: char,
 }
 
 /// A run of a `TextBox`: its paragraph's index and its index in that paragraph.
@@ -222,7 +221,10 @@ impl Renderer {
                     }
                     if stacked {
                         for c in part.chars() {
-                            stack_break(&mut s, stacked);
+                            // A variation selector stays with the character before it.
+                            if !matches!(c, '\u{FE00}'..='\u{FE0F}') {
+                                stack_break(&mut s, stacked);
+                            }
                             s.push(c);
                         }
                     } else {
@@ -317,7 +319,6 @@ impl Renderer {
                         keycap: run.keycap.as_ref().map(|keycap| KeycapPaint {
                             keycap: keycap.clone(),
                             font_size: run.font_size * scale,
-                            base: run.text.chars().next().unwrap_or_default(),
                         }),
                         upright_east_asian: matches!(text.direction, TextDirection::EastAsianVertical | TextDirection::MongolianVertical),
                     });
@@ -637,8 +638,8 @@ fn break_first_line(layout: &mut Layout<Brush>, max_w: Option<f32>, narrower: f3
 /// Stacked (`wordArtVert`) text, as LibreOffice draws it: every character on a line of its own (a
 /// space is an empty line), aligned and anchored like horizontal text. Breaks before the next
 /// character unless it starts the paragraph or follows a break already.
-/// shortcut: breaks between chars, not grapheme clusters, so combining marks and emoji sequences
-/// split; segment clusters when a deck stacks them.
+/// shortcut: breaks between chars, not grapheme clusters (but before a variation selector), so
+/// combining marks and emoji sequences split; segment clusters when a deck stacks them.
 fn stack_break(s: &mut String, stacked: bool) {
     if stacked && !s.is_empty() && !s.ends_with('\n') {
         s.push('\n');
@@ -698,13 +699,10 @@ impl Columns<'_> {
             let range = line.text_range();
             let run = self.spans.iter().position(|span| span.contains(&range.start));
             let own = run.and_then(|i| self.runs.get(i));
-            // The face the character is drawn in: its ascent and descent; a keycap's ring and its mark below, as Chromium
-            // steps its upright <svg> (HTML profile, Keycaps).
+            // The face the character is drawn in: its ascent and descent; a keycap's ring, as Chromium steps its upright
+            // <svg> (HTML profile, Keycaps).
             let (ascent, descent) = match own.and_then(|r| r.keycap.as_ref().map(|keycap| (keycap, r.font_size * self.scale))) {
-                Some((keycap, em)) => (
-                    (keycap.size - keycap.descent) * em,
-                    (keycap.descent + keycap.mark.as_ref().map_or(0.0, |mark| mark.gap + mark.size)) * em,
-                ),
+                Some((keycap, em)) => ((keycap.size - keycap.descent) * em, keycap.descent * em),
                 None => line
                     .items()
                     .find_map(|item| match item {

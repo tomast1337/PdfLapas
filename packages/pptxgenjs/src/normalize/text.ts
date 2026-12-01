@@ -32,6 +32,12 @@ const KEYCAP_BASE = /^[0-9#*]$/u;
 
 /** A keycap with U+FE0F: its base, U+FE0F, U+20E3 COMBINING ENCLOSING KEYCAP (RENDERING_TARGETS.keycap). */
 export const KEYCAP = /[0-9#*]\uFE0F\u20E3/gu;
+/** A keycap run's text: a whole keycap, or down a column stacked by ink its base and U+FE0F, its U+20E3 a run of its own. */
+export const KEYCAP_RUN = /^[0-9#*]\uFE0F\u20E3?$/u;
+/** U+20E3 COMBINING ENCLOSING KEYCAP: a run of its own, a keycap without a base, down a column stacked by ink (#740). */
+export const KEYCAP_MARK = "\u20E3";
+/** A character and the variation selector (U+FE0E, U+FE0F) after it, if any. */
+const SELECTED_CHARACTER = /.[\uFE0E\uFE0F]?/gsu;
 /** U+FE0E VARIATION SELECTOR-15: text presentation. */
 const TEXT_PRESENTATION = "\uFE0E";
 /** U+2011 NON-BREAKING HYPHEN (RENDERING_TARGETS.nonBreakingHyphen). */
@@ -449,8 +455,9 @@ const TAB_ALIGNMENT_MAP: Record<string, "left" | "right" | "center" | "decimal">
 /**
  * The runs of `text`, one per stretch drawn from its own fallback face (normalize/fallback.ts). `kernedText` is the
  * text after `text` that PowerPoint kerns with it; only the last stretch takes it, since a face change ends kerning.
+ * `byInk`: the box stacks by glyph ink, where `charSpacing` spaces a keycap too (StackedInk).
  */
-function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target: RenderingTarget, fontMetrics: FontMetricsLookup, cursor: GridCursor, kernedText: string, hold: FallbackHold): NormalizedTextRun[] {
+function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target: RenderingTarget, fontMetrics: FontMetricsLookup, cursor: GridCursor, kernedText: string, hold: FallbackHold, byInk: boolean): NormalizedTextRun[] {
     const fontFace = options.fontFace ?? PPTX_DEFAULTS.text.fontFace;
     const bold = options.bold ?? PPTX_DEFAULTS.text.bold;
     const italic = options.italic ?? PPTX_DEFAULTS.text.italic;
@@ -504,9 +511,9 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
             continue;
         }
 
-        // A keycap is one glyph: no letter-spacing, its advance on the grid. The paragraph's sums start again after it.
-        // shortcut: `charSpacing` does not space a keycap, where PowerPoint spaces a keycap stacked by ink after its emoji
-        // and after its square (#740: 10.1pt short at `charSpacing: 5`); add it to the advance when a deck spaces one.
+        // A keycap is one glyph: no letter-spacing, its advance on the grid, but `charSpacing` stacked by ink (StackedInk).
+        // The paragraph's sums start again after it.
+        // shortcut: on a line `charSpacing` does not space a keycap, unmeasured; measure it when a deck spaces one.
         Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined });
         const { wordCharacterSpacing: _words, spaceCharacterSpacing: _spaces, ...glyph } = run;
         const sizePt = pixelsToPoints(run.fontSize);
@@ -514,7 +521,7 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
         const advance = advanceGridPt === undefined ? geometry.advance : (Math.round((geometry.advance * sizePt) / advanceGridPt) * advanceGridPt) / sizePt;
         const rise = riseByBase[stretch.charAt(0)] ?? geometry.base.rise;
 
-        runs.push({ ...glyph, characterSpacing: px(0), keycap: { ...geometry, advance, base: { ...geometry.base, rise } }, ...first });
+        runs.push({ ...glyph, characterSpacing: byInk ? pointsToPixels(pt(options.charSpacing ?? 0)) : px(0), keycap: { ...geometry, advance, base: { ...geometry.base, rise } }, ...first });
     }
 
     return runs;
@@ -575,6 +582,8 @@ export type RunWriting = {
      * ratio of the size, which a paragraph PptxGenJS writes no `<a:spcBef>` for (no `paraSpaceBefore` above 0) takes.
      */
     readonly placeholderSpaceBeforeRatio?: number;
+    /** Stacked in columns, whether the box stacks by glyph ink (takeInkSlot). */
+    readonly byInk?: boolean;
 };
 
 /** A run options record of one box: the options it started from and the copy this box's writes go to. */
@@ -614,6 +623,7 @@ export function normalizeText(
     // `wordArtVert` text the target stacks in columns (RENDERING_TARGETS.stackedText).
     const { stackedText } = RENDERING_TARGETS[target];
     const stackColumns = stackedText.kind === "columns" && (options.vert === "wordArtVert" || options.vert === "wordArtVertRtl") ? stackedText : undefined;
+    const byInk = stackColumns?.ink !== undefined && writing.byInk === true;
     const records = new Map<object, RunRecord>();
     // PptxGenJS 4.0.1 genXmlTextBody STEP 4 keeps one mutable options record per run: the run's own options object, or
     // for a run without one, the `{}` addTextDefinition stores on it in a text box and the cell's own options in a table
@@ -860,7 +870,7 @@ export function normalizeText(
             const marks = languageHangingMarks(runOptions.lang ?? PPTX_DEFAULTS.theme.language, RENDERING_TARGETS[target].hangingMarks);
 
             if (marks.kind === "none") {
-                normalizedRuns.push(...fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold));
+                normalizedRuns.push(...fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold, byInk));
             } else {
                 const next = paragraphPieces[pieceIndex + 1];
                 const after = next && !next.options.softBreakBefore ? [...next.text][0] : undefined;
@@ -872,7 +882,7 @@ export function normalizeText(
                     // A word does not go on into a mark that hangs: the mark's advance is cancelled and its U+3000 laid out apart.
                     const kernedWith = segments[segmentIndex + 1]?.hangs ? "" : wordAfter(`${rest.join("")}${kernedText}`);
 
-                    for (const run of fallbackRuns(text, runOptions, target, fontMetrics, cursor, kernedWith, hold)) {
+                    for (const run of fallbackRuns(text, runOptions, target, fontMetrics, cursor, kernedWith, hold, byInk)) {
                         // Only the piece's first stretch starts after its soft break.
                         const segment = segmentIndex ? { ...run, softBreakBefore: false } : run;
 
@@ -960,7 +970,9 @@ export function normalizeText(
             // against Arial's 23.5pt), which the model has for the last column alone: it widens that one, the only
             // column of a box whose text fits one.
             // shortcut: every column counts all of the paragraph's runs, not only the ones it holds, and a keycap in an
-            // earlier column widens the last instead; split it per column when the model gets a line box per line.
+            // earlier column widens the last instead (in PowerPoint's PDF export of synthetic decks, columns of a 12pt
+            // run before a 28pt one 9pt too wide each, and "ABCD" 2.3pt off its column's middle when the keycap's square
+            // goes on to the next); split it per column when the model gets a line box per line.
             const sized = runs.length > 0 ? runs : [{ fontFace: markFontFace, fontSize: pointsToPixels(pt(PPTX_DEFAULTS.text.fontSizePt)) }];
             const column = (extents: { ascent: number; descent: number }) => {
                 const cells = extents.ascent + extents.descent;
@@ -1113,22 +1125,19 @@ export function normalizeText(
         ? paragraphs.map((paragraph, index) => ({ ...paragraph, spaceBefore: px(paragraph.spaceBefore + (paragraphs[index - 1]?.spaceAfter ?? 0)), spaceAfter: index === lastIndex ? paragraph.spaceAfter : px(0) }))
         : paragraphs;
 
-    // A box whose text holds a keycap, on a target that stacks it by glyph ink (StackedInk, #740): each character is a
-    // run of its own, its letter-spacing making its advance its face's room above, its ink and the room below, and its
-    // baseline shifted down the column to put its ink top the room above below where the advance starts; a space steps
-    // the two rooms. A keycap steps its emoji's box and then its mark's (NormalizedKeycap.mark), its ring the emoji's
-    // room above below its start. Without every character's ink (a face without glyf outlines, a character it lacks) or
-    // with a bullet, the box keeps its cells.
-    // shortcut: PowerPoint goes on stacking plain boxes drawn after one with a keycap by ink (#740), which is not
-    // modelled; the emoji and its mark stay in one column, where PowerPoint can break between them; `charSpacing` does
-    // not space a keycap (see normalizeRuns) and a run's spacing is its spaces' (`characterSpacing`) for every character,
-    // without the advance grid's rounding inside words, under 0.125pt; measure them when a deck needs it.
+    // A box the target stacks by glyph ink (StackedInk, takeInkSlot, #740): each character is a run of its own, its
+    // letter-spacing making its advance its face's room above, its ink and the room below, and its baseline shifted down
+    // the column to put its ink top the room above below where the advance starts; a space steps the two rooms. A
+    // character keeps the variation selector after it. A keycap is two runs, its emoji and its U+20E3 (a keycap without
+    // a base), each its ring the emoji's room above below its start. Without every character's ink (a face without glyf
+    // outlines, a character it lacks) or with a bullet, the box keeps its cells.
+    // shortcut: a run's spacing is its spaces' (`characterSpacing`) for every character, without the advance grid's
+    // rounding inside words, under 0.125pt; measure it when a deck needs it.
     const ink = stackColumns?.ink;
     let inked: NormalizedTextParagraph[] | undefined;
 
-    if (stackColumns && ink && spaced.some(paragraph => paragraph.runs.some(run => run.keycap))) {
+    if (stackColumns && ink && byInk) {
         const emojiAbove = (stackColumns.fontHeightScale - 1) * (ink.emoji.winAscent + ink.emoji.winDescent);
-        const mark = { gap: ink.emojiBelow + emojiAbove, size: ink.mark.size, stroke: ink.mark.stroke };
 
         inked = [];
 
@@ -1142,9 +1151,13 @@ export function normalizeText(
 
             for (const run of paragraph.runs) {
                 if (run.keycap) {
+                    const { advance } = run.keycap;
                     const above = emojiAbove * run.fontSize;
+                    const placed = { baselineOffset: px(run.baselineOffset - above), characterSpacing: px(run.characterSpacing + above + ink.emojiBelow * run.fontSize) };
+                    const square = { advance, ring: { left: (advance - ink.mark.size) / 2, descent: 0, size: ink.mark.size, stroke: ink.mark.stroke } };
 
-                    runs.push({ ...run, baselineOffset: px(run.baselineOffset - above), characterSpacing: px(run.characterSpacing + above + ink.emojiBelow * run.fontSize), keycap: { ...run.keycap, mark } });
+                    runs.push({ ...run, ...placed, text: run.text.slice(0, -KEYCAP_MARK.length) });
+                    runs.push({ ...run, ...placed, text: KEYCAP_MARK, softBreakBefore: false, keycap: square });
                     continue;
                 }
 
@@ -1164,12 +1177,13 @@ export function normalizeText(
                 const { unitsPerEm, winAscent, winDescent, line = { ascent: winAscent, descent: winDescent } } = found.metrics;
                 const em = run.fontSize / unitsPerEm;
                 const above = (stackColumns.fontHeightScale - 1) * (winAscent + winDescent) * em;
-                const below = ink.textBelow * run.fontSize;
+                const faceBelow = ink.faceBelow[run.fontFace.toLowerCase()];
+                const below = (faceBelow ? faceBelow[run.bold ? "bold" : "regular"] : ink.textBelow) * run.fontSize;
                 const glyphEm = run.fontSize / glyphs.advances.unitsPerEm;
                 const { wordCharacterSpacing: _words, spaceCharacterSpacing: _spaces, ...character } = run;
                 let first = true;
 
-                for (const text of run.text) {
+                for (const [text] of run.text.matchAll(SELECTED_CHARACTER)) {
                     const codePoint = text.codePointAt(0) ?? 0;
 
                     if (!glyphs.advances.advances.has(codePoint)) {

@@ -1541,7 +1541,7 @@ mod tests {
 
     #[test]
     fn a_keycap_is_its_advance_wide_between_tabs_that_still_reach_their_stops() {
-        use crate::model::{Keycap, TabAlign, TabStop};
+        use crate::model::{Keycap, KeycapBase, TabAlign, TabStop};
         // Tabs before and after the keycap's box, which parley keeps in text order among theirs.
         let mut text = text_box(&[(&["a\t", "1", "\tEnd"], 36.0, 30.0)]);
         let paragraph = &mut text.paragraphs[0];
@@ -1555,11 +1555,13 @@ mod tests {
             descent: 0.2,
             size: 1.1,
             stroke: 0.07,
-            base_face: "Liberation Sans".into(),
-            base_weight: 600.0,
-            base_size: 0.702,
-            base_rise: 0.1,
-            mark: None,
+            base: Some(KeycapBase {
+                character: '1',
+                face: "Liberation Sans".into(),
+                weight: 600.0,
+                size: 0.702,
+                rise: 0.1,
+            }),
         });
         paragraph.tab_stops = vec![
             TabStop {

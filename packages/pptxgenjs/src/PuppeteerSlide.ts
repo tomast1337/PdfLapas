@@ -17,6 +17,7 @@ import { normalizeSlideNumber } from "./normalize/slideNumber";
 import { innerShadowError, normalizeColor, normalizeLine } from "./normalize/style";
 import { normalizeTable } from "./normalize/table";
 import { autoPageTableOptions, paginateTableRows } from "./normalize/table/pagination";
+import { takeInkSlot } from "./normalize/inkCarry";
 import { collapseTextMargins, floorTextWrapWidth, normalizeText, type TextInput } from "./normalize/text";
 import type { PageSize } from "./pageLayouts";
 import type { PptxSlide } from "./pptx";
@@ -666,6 +667,10 @@ export class PuppeteerSlide implements PptxSlide {
         const fill = textStyle.fill?.visible === true ? cssColorParts(textStyle.fill.color) : ({ form: "transparent" } as const);
         const glyphShadow: { shadow?: PptxGenJS.ShadowProps } = fill.form === "transparent" ? {} : { shadow: undefined };
 
+        // The box takes its slot once, however often it is drawn.
+        // shortcut: slots go in the order of the addText() calls, not slide by slide, as the order note above says.
+        const byInk = takeInkSlot(this.context.inkCarry, text, this.context.target);
+
         // Drawn in `fontFace` where the text sets none; a title placeholder's is drawn again when the head font changes
         // (toModel).
         // shortcut: drawing again reads the run options later boxes wrote meanwhile (RunWriting), as the order note above
@@ -682,6 +687,7 @@ export class PuppeteerSlide implements PptxSlide {
                 {
                     box,
                     shared: this.context.sharedRunOptions,
+                    byInk,
                     ...placeholderSpaceBefore,
                 },
             );

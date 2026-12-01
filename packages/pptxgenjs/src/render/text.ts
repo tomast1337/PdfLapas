@@ -277,23 +277,9 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                 // A keycap: an inline <svg> in em of the run's font size, y 0 on the baseline, its ring and base in the
                 // run's colour; its margins leave it no height across its line, so the line box stays the text's, and its
                 // advance along it (docs/HTML_PROFILE.md).
-                const { advance, ring, base, mark } = run.keycap;
+                // Without a base it is a keycap's U+20E3 alone, its square down a column stacked by ink (#740).
+                const { advance, ring, base } = run.keycap;
                 const top = ring.size - ring.descent;
-                // Down a stacked column the mark's square follows the ring, centred on the advance, and the <svg> reaches its foot.
-                const height = mark ? ring.size + mark.gap + mark.size : ring.size;
-                const markRect = mark
-                    ? [
-                          element("rect", [
-                              ["x", String((advance - mark.size + mark.stroke) / 2)],
-                              ["y", String(ring.descent + mark.gap + mark.stroke / 2)],
-                              ["width", String(mark.size - mark.stroke)],
-                              ["height", String(mark.size - mark.stroke)],
-                              ["fill", "none"],
-                              ["stroke", "currentColor"],
-                              ["stroke-width", String(mark.stroke)],
-                          ]),
-                      ]
-                    : [];
                 const inset = ring.stroke / 2;
                 const rect = element("rect", [
                     ["x", String(ring.left + inset)],
@@ -304,22 +290,26 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     ["stroke", "currentColor"],
                     ["stroke-width", String(ring.stroke)],
                 ]);
-                const baseText = element(
-                    "text",
-                    [
-                        ["x", String(ring.left + ring.size / 2)],
-                        ["y", String(-base.rise)],
-                        ["font-family", fontFamilyCSS(base.fontFace)],
-                        ["font-weight", String(base.fontWeight)],
-                        ["font-size", String(base.size)],
-                        ["text-anchor", "middle"],
-                        ["fill", "currentColor"],
-                    ],
-                    escapeText([...run.text][0] ?? ""),
-                );
+                const baseText = base
+                    ? [
+                          element(
+                              "text",
+                              [
+                                  ["x", String(ring.left + ring.size / 2)],
+                                  ["y", String(-base.rise)],
+                                  ["font-family", fontFamilyCSS(base.fontFace)],
+                                  ["font-weight", String(base.fontWeight)],
+                                  ["font-size", String(base.size)],
+                                  ["text-anchor", "middle"],
+                                  ["fill", "currentColor"],
+                              ],
+                              escapeText([...run.text][0] ?? ""),
+                          ),
+                      ]
+                    : [];
                 const svgCss: InlineStyle = new Map([
                     ["width", `${advance}em`],
-                    ["height", `${height}em`],
+                    ["height", `${ring.size}em`],
                 ]);
 
                 if (keycapTurn) {
@@ -343,11 +333,12 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     // Upright in its column: the ring's size down the column and the run's letter-spacing after it, as a
                     // character's cell, centred across the column without widening it; the <svg> is horizontal inside and
                     // its <text> takes no letter-spacing.
-                    // Stacked by ink, its mark's square below the ring and its run's baseline shift put the two glyphs
-                    // where their boxes are (NormalizedKeycap.mark, #740).
-                    // shortcut: Chromium may start a column after the <svg>, an atomic inline, where PowerPoint and
-                    // pdf-core keep a keycap with the word it starts ("1️⃣Lorem" cut where it reaches the column's end);
-                    // join them when a deck wraps such a word.
+                    // Stacked by ink, its run's baseline shift puts the ring where its glyph's box is, and its U+20E3 is a
+                    // keycap of its own, a square without a base (#740).
+                    // shortcut: Chromium may start a column before or after the <svg>, an atomic inline, where PowerPoint
+                    // and pdf-core keep a keycap in its word and cut a word only where it passes the column's end
+                    // ("1️⃣Lor" then "em" in a 1.6in box; Chromium puts "Lorem" in the next column whole, 52pt off). A
+                    // U+2060 beside the <svg> does not stop it; draw the keycap without an atomic inline if a deck wraps one.
                     svgCss.set("margin", `0 ${-advance / 2}em ${cssPx(run.characterSpacing)} ${-advance / 2}em`);
                     svgCss.set("writing-mode", "horizontal-tb");
                     svgCss.set("letter-spacing", "0");
@@ -355,7 +346,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     svgCss.set("margin", `${-top}em 0 ${-ring.descent}em`);
                 }
 
-                runContent = element("svg", [["class", "keycap"], ["viewBox", `0 ${-top} ${advance} ${height}`], styleAttribute(svgCss)], [rect, baseText, ...markRect]);
+                runContent = element("svg", [["class", "keycap"], ["viewBox", `0 ${-top} ${advance} ${ring.size}`], styleAttribute(svgCss)], [rect, ...baseText]);
             } else if (!spacings) {
                 runContent = escapeText(run.text || EMPTY_RUN_TEXT);
             } else {

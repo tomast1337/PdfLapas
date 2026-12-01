@@ -519,19 +519,23 @@ not negative.
 synthetic decks). PowerPoint lays an unkerned run out at each glyph's hmtx advance at the font size rounded to
 0.125pt, and keeps a word on a line while the rounded widths up to its end are no wider than the line (the box
 less its insets, floored to 0.125pt; the PowerPoint target writes the floor's remainder into the end inset,
-`wrapWidthGridPt`): exactly as wide fits, 0.125pt wider wraps, and trailing spaces do not count. Under 12pt, when
-the face's advances are known, the PowerPoint target therefore puts each word of a run in a word span whose
-`letter-spacing` makes the word end where PowerPoint's does, and gives the run the `letter-spacing` of its
-spaces. Chromium and the WASM renderer round each inline item's width up to a LayoutUnit (1/64 px) and keep a
-line while its width is at most the available width floored to a LayoutUnit plus one, so:
+`wrapWidthGridPt`): exactly as wide fits, 0.125pt wider wraps, and trailing spaces do not count. A kerned run
+adds each `kern` table pair rounded to 0.005pt (`kernGridPt`), so a line PowerPoint wraps is at least 0.005pt
+wider than its line, whether it starts on the 0.125pt grid or off it. When the face's advances are known, the
+PowerPoint target therefore puts each word of a run in a word span whose `letter-spacing` makes the word end where
+PowerPoint's does, and gives the run the `letter-spacing` of its spaces. Chromium (at the print step's `zoom` of 8) rounds each inline item's width up to a break unit, 1/512 px (Blink's
+LayoutUnit, 1/64 px, at that zoom), and Chromium, the WASM renderer and PDFKit keep a line while its width is at most
+the available width floored to a break unit plus one, so:
 
-- each word ends at the rounded width of the run up to its end, in px, floored to a LayoutUnit (the run's sums
-  start again after a tab), less 1/16 LayoutUnit so that the width rounded up is that LayoutUnit;
-- each space is its rounded width rounded up to a LayoutUnit plus one, less 1/16 LayoutUnit, so a line ending
-  before it keeps the LayoutUnit the fit test grants.
+- each word ends at the rounded width of the run up to its end, in px, floored to a break unit (the run's sums
+  start again after a tab), less 1/32 unit and 1/1024 unit per character per px of font size, so that the width
+  rounded up is that unit through Chromium's shaped advances (up to 0.00087 unit per character per px of size wider
+  than the font's);
+- each stretch of spaces is its rounded width rounded up to a break unit, less the same.
 
-A line is then 0 to 3/64 px narrower than PowerPoint's and never wider, at any zoom whose LayoutUnit divides
-1/64 px (the print step's `zoom` does). `letter-spacing` values are rounded to 10⁻⁶ px. A run of one word and
+A line then starts within a break unit of PowerPoint's start and ends at most a unit before PowerPoint's end, so
+the fit test keeps every line PowerPoint keeps and wraps every line PowerPoint wraps (0.005pt is 3.4 units).
+`letter-spacing` values are rounded to 10⁻⁶ px. A run of one word and
 no space carries the word's value on the run and has no word span.
 
 Every line of a paragraph is `line-height` tall with its baseline `data-line-baseline` px below its top,

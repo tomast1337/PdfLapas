@@ -160,6 +160,11 @@ export type RenderingTargetProfile = {
      */
     readonly advanceGridPt: number | undefined;
     /**
+     * The grid each kern pair (`readsKern`) is rounded to, to the nearest step and half away from zero, before it is
+     * added to the advances on `advanceGridPt`; undefined adds it unrounded.
+     */
+    readonly kernGridPt: number | undefined;
+    /**
      * The steps per inch of the grid each run's glyphs are drawn at the size of, to the nearest step, while the text is
      * laid out at the run's own size (with `advanceGridPt`); undefined draws them at the run's size.
      */

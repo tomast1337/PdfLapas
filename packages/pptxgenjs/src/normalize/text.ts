@@ -5,7 +5,7 @@ import { builtInFontMetrics } from "#src/fontMetrics";
 import type { NormalizedDecorationPiece, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
 import { inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
-import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, runPieces, wordAfter } from "./advanceGrid";
+import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
 import { breakAroundHanPunctuation, hangingMarkRuns, hangingSegments, languageHangingMarks } from "./eastAsianLineBreak";
 import { fallbackChain, type FallbackHold, type FallbackSegment, fallbackSegments } from "./fallback";
 import { normalizeTransform } from "./geometry";
@@ -280,7 +280,7 @@ export function normalizeTextRun(
     // size it is drawn at, reduced when escaped, carrying the paragraph's rounding in `cursor`, and kerned with the text
     // `after` it. A run of one word takes that word's; without a grid, or advances for the run's face, weight and style,
     // every character takes `charSpacing`.
-    const { advanceGridPt, escapementSizeRatio, glyphSizeGridPerInch } = RENDERING_TARGETS[target];
+    const { advanceGridPt, kernGridPt, escapementSizeRatio, glyphSizeGridPerInch } = RENDERING_TARGETS[target];
     const charSpacing = options.charSpacing ?? 0;
     const charSpacingLimit = PPTX_DEFAULTS.limits.charSpacingPt;
 
@@ -304,7 +304,9 @@ export function normalizeTextRun(
     let grid: GridSpacing = { kind: "natural" };
 
     if (advanceGridPt !== undefined && advances?.kind === "advances") {
-        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerned(options, target, fontMetrics), cursor, after, drawnSizePt);
+        const kerning: PairKerning = kerned(options, target, fontMetrics) ? { kind: "kerned", grid: kernGridPt === undefined ? { kind: "unrounded" } : { kind: "rounded", gridPt: kernGridPt } } : { kind: "none" };
+
+        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt);
     } else {
         // Without a grid or the face's advances the paragraph's sums start again, as at a tab.
         Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined });

@@ -24,6 +24,10 @@ pub(crate) const EMPTY_PARAGRAPH_TEXT: &str = "\u{200B}";
 /// third_party/blink/renderer/platform/geometry/layout_unit.h).
 const LAYOUT_UNIT: f32 = 1.0 / 64.0;
 
+/// The grid the line breaker measures on in the HTML profile: a `LayoutUnit` at the print step's zoom of 8, 1/512 CSS px
+/// (`BREAK_UNITS_PER_PX` in packages/model/src/units.ts), where Chromium's PDF breaks lines.
+const BREAK_UNIT: f32 = 1.0 / 512.0;
+
 /// A keycap's inline box id is this plus the index of its run's paint; a tab's is the tab's index, far below it.
 pub(crate) const KEYCAP_BOX_ID: u64 = 1 << 32;
 
@@ -599,11 +603,11 @@ impl Renderer {
     }
 }
 
-/// Breaks `layout` into lines no wider than `max_w` (unwrapped when None) by Blink's fit test, and aligns
-/// them in `max_w`. Blink truncates the available width to a `LayoutUnit` (`LayoutUnit(float)`), rounds
+/// Breaks `layout` into lines no wider than `max_w` (unwrapped when None) by Blink's fit test at the print zoom, and
+/// aligns them in `max_w`. Blink truncates the available width to a `LayoutUnit` (`LayoutUnit(float)`), rounds
 /// the text's width up to one (`ShapeResult::SnappedWidth`, shape_result.h) and keeps it on the line while
 /// `position_ <= AvailableWidth().AddEpsilon()` (`LineBreaker::CanFitOnLine`, core/layout/inline/
-/// line_breaker.h): one `LayoutUnit` of slack. The limit is on the grid, so parley's float position
+/// line_breaker.h): one `LayoutUnit` of slack, `BREAK_UNIT` at the print zoom. The limit is on the grid, so parley's float position
 /// passes it exactly when its rounded-up value does, and a line as wide as its box stays one line
 /// whatever float noise the box width or the advances carry.
 /// shortcut: Blink rounds up each inline item (style run) on its own, so a line of many runs can take
@@ -618,7 +622,7 @@ fn break_first_line(layout: &mut Layout<Brush>, max_w: Option<f32>, narrower: f3
     let Some(max_w) = max_w else {
         return layout.break_all_lines(None);
     };
-    let fit = (max_w / LAYOUT_UNIT).floor() * LAYOUT_UNIT + LAYOUT_UNIT;
+    let fit = (max_w / BREAK_UNIT).floor() * BREAK_UNIT + BREAK_UNIT;
     let mut lines = layout.break_lines();
     let mut first = true;
     lines.state_mut().set_layout_max_advance(fit);
@@ -889,8 +893,8 @@ mod tests {
                 break_lines(&mut layout, Some(max_w));
                 assert_eq!(layout.len(), 1, "letter spacing {spacing}: {width} in {max_w}");
             }
-            // Two LayoutUnits narrower does not fit in Chromium either.
-            break_lines(&mut layout, Some(width - 2.0 * LAYOUT_UNIT));
+            // Two break units narrower, 1/256 px, does not fit in Chromium's PDF either (#395).
+            break_lines(&mut layout, Some(width - 2.0 * BREAK_UNIT));
             assert_eq!(layout.len(), 2, "letter spacing {spacing}");
         }
     }

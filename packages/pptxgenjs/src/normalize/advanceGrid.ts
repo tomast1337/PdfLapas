@@ -1,10 +1,11 @@
 // The PowerPoint target's advance grid (RENDERING_TARGETS.advanceGridPt) as letter-spacing on each word of a run.
-import { LAYOUT_UNITS_PER_PX, type NormalizedWordPiece, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
+import { BREAK_UNITS_PER_PX, type NormalizedWordPiece, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
 import type { GlyphAdvances } from "#src/defaults";
 
 /**
  * A run's letter-spacing in px: `space` on its spaces and tabs, `words[i]` on its i-th word (`runPieces`), and, when
- * one of them is kerned or ends off the grid, `spaces[i]` on its i-th stretch of spaces between words (tabs left out).
+ * one of them is kerned or is not as wide as the run's spaces, `spaces[i]` on its i-th stretch of spaces between words
+ * (tabs left out).
  */
 export type WordSpacing = {
     readonly space: Px;
@@ -12,12 +13,18 @@ export type WordSpacing = {
     readonly spaces?: readonly Px[];
 };
 
+/**
+ * How a run's pairs are kerned: not at all, or each pair of the font's `kern` table rounded to `gridPt`, to the nearest
+ * step and half away from zero (`RenderingTargetProfile.kernGridPt`), or unrounded without a grid.
+ */
+export type PairKerning = { kind: "none" } | { kind: "kerned"; grid: { kind: "rounded"; gridPt: number } | { kind: "unrounded" } };
+
 /** A run's letter-spacing on the advance grid, or `natural`: its natural advances, each character taking `charSpacing`. */
 export type GridSpacing = { kind: "grid"; spacing: WordSpacing } | { kind: "natural" };
 
 /**
  * Where a paragraph's runs have ended so far, px: `rounded` is PowerPoint's width of them, `laidOut` the profile's, on
- * whole LayoutUnits. The paragraph creates one at 0 and each run (`advanceGridWordSpacing`) starts from it and moves it
+ * whole break units. The paragraph creates one at 0 and each run (`advanceGridWordSpacing`) starts from it and moves it
  * to its own end, so the rounding carries across run boundaries instead of starting again at each. `word` is the
  * letter-spacing of a word that goes on into the next run, which its first piece takes; the sums already end with it.
  * `atRunSize`: the paragraph breaks without spaces somewhere (breaksWithoutSpaces), so its runs are drawn at their own
@@ -39,39 +46,38 @@ export function isSpaces(piece: string): boolean {
 const PIECE = /[^ \t]+|[ \t]+/g;
 /** The first space or tab of a text, where a word that crosses into it ends. */
 const WORD_END = /[ \t]/;
-/** A LayoutUnit, the grid the profile's line breaker rounds each piece's width up to (docs/HTML_PROFILE.md). */
-const LAYOUT_UNIT = 1 / LAYOUT_UNITS_PER_PX;
+/** The grid the profile's line breaker rounds each piece's width up to, 1/512 px (docs/HTML_PROFILE.md). */
+const BREAK_UNIT = 1 / BREAK_UNITS_PER_PX;
 /**
- * How far below its LayoutUnit width each piece is laid out, so the round-up lands on it through Chromium's float
- * advances and at the print zoom's 1/8 LayoutUnit: 1/16 LayoutUnit.
+ * How far below its whole BREAK_UNIT width each piece is laid out, so the round-up lands on it through Chromium's float
+ * advances and the `letter-spacing` rounded to SPACING_DIGITS: 1/32 unit.
+ * shortcut: the WASM renderer sums a line's pieces unrounded, n/32 unit under their whole units, so a line of 32 or more
+ * pieces and stretches of spaces that PowerPoint wraps one kern step past its box can fit there (Chromium rounds each
+ * up); snap each item's width in crates/pdf-core when a deck shows one.
  */
-const UNDER_LAYOUT_UNIT = LAYOUT_UNIT / 16;
+const UNDER_BREAK_UNIT = BREAK_UNIT / 32;
 /**
- * How much further under its width each piece of a word cut after each full-width character is laid out: one
- * LayoutUnit at Chromium's print zoom (8, packages/puppeteer/src/printWorkarounds.ts `PRINT_ZOOM`), 1/512 px. Chromium
- * rounds each span's width up to that unit, once per span: four Han characters at 8pt that fill their box exactly, one
- * span each, came out a print-zoom unit wider than in one span, and the fourth broke onto a line of its own. Each
- * piece then lands a unit under its LayoutUnit end, as the glyphs of one span did; the WASM renderer, which rounds up
- * to whole LayoutUnits, still lands on it.
+ * How much further under its width each piece is laid out per character, per px of drawn font size: Chromium's shaped
+ * advances at the print zoom run up to 0.00087 unit per character per px of size wider than the font's (Arial, Calibri
+ * and two other faces, regular and bold, 8 to 40px), so a 12-character word at 10.7px came out 0.15 unit wide of its
+ * end, rounded up a unit, and a line that fits its box wrapped. 1/1024 unit covers that.
+ * shortcut: the WASM renderer and PDFKit add this up too, about W/512 unit over a line W px wide, so in a box wider than
+ * about 700px a line PowerPoint wraps one kern step past its box can fit; snap each item's width in crates/pdf-core
+ * when a deck shows one.
  */
-const UNDER_PRINT_UNIT = LAYOUT_UNIT / 8;
-/** Float noise in a width that is a whole number of LayoutUnits, kept from flooring a whole one away. */
+const UNDER_PER_GLYPH_PX = BREAK_UNIT / 1024;
+/**
+ * How much further under its width each piece of a word cut after each full-width character is laid out, half a
+ * unit: Chromium shapes a character its fallback face draws a hair off the advance read here, and rounds each span's
+ * width up, once per span: four Han characters at 8pt that fill their box exactly, one span each, came out a unit
+ * wider than in one span, and the fourth broke onto a line of its own.
+ */
+const UNDER_FULL_WIDTH = BREAK_UNIT / 2;
+/** Float noise in a width that is a whole number of break units, kept from flooring a whole one away. */
 const FLOAT_NOISE = 1e-9;
-/**
- * How far past a grid step, px, a width is off the grid: under any kern pair (one font unit at 1pt is 6.5e-4 px) or
- * charSpacing (1/100 pt), over the float noise of a sum of steps.
- */
-const OFF_GRID = 1e-6;
-/**
- * How far past its floored grid step, on whole LayoutUnits, a word ends whose rounded end is past the step: the fit
- * tests floor the width to a LayoutUnit and keep one more (`break_lines`, `CanFitOnLine`), so two put it past both.
- */
-const PAST_STEP = 2 * LAYOUT_UNIT;
-/** How far past its floored grid step a line starts after spaces that end past the step: a LayoutUnit past PAST_STEP. */
-const START_PAST_STEP = PAST_STEP + LAYOUT_UNIT;
 /** A character the East Asian faces a run falls back to draw 1em wide: Han, kana, Hangul, CJK and full-width punctuation. */
 const FULL_WIDTH = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\ufe30-\ufe4f\uff00-\uff60]/u;
-/** The letter-spacing's precision, px: 1e-6 px over a word's characters stays far below UNDER_LAYOUT_UNIT and keeps the HTML short. */
+/** The letter-spacing's precision, px: 1e-6 px over a word's characters stays far below UNDER_BREAK_UNIT and keeps the HTML short. */
 const SPACING_DIGITS = 1e6;
 
 /** The break markers the PowerPoint target writes (normalize/eastAsianLineBreak.ts): no advance, no side of their own. */
@@ -164,36 +170,31 @@ function wordEntry(pieces: readonly NormalizedWordPiece[]): Px | readonly Normal
     return piece !== undefined && !others.length ? piece.spacing : pieces;
 }
 
-const floorLayoutUnit = (width: number) => Math.floor(width * LAYOUT_UNITS_PER_PX + FLOAT_NOISE) / LAYOUT_UNITS_PER_PX;
-const ceilLayoutUnit = (width: number) => Math.ceil(width * LAYOUT_UNITS_PER_PX - FLOAT_NOISE) / LAYOUT_UNITS_PER_PX;
+const floorBreakUnit = (width: number) => Math.floor(width * BREAK_UNITS_PER_PX + FLOAT_NOISE) / BREAK_UNITS_PER_PX;
+const ceilBreakUnit = (width: number) => Math.ceil(width * BREAK_UNITS_PER_PX - FLOAT_NOISE) / BREAK_UNITS_PER_PX;
 const spacing = (value: number): Px => px(Math.round(value * SPACING_DIGITS) / SPACING_DIGITS);
 
 /**
  * The letter-spacing that lays each word of `text` out as wide as PowerPoint does, `charSpacingPt` included: each
- * advance at `sizePt` rounded to the nearest `gridPt`, plus, when `kerned`, the font's pair kerning, unrounded. Natural
- * for a font without a space, which keeps the natural advances; without a grid or a font the caller keeps them.
+ * advance at `sizePt` rounded to the nearest `gridPt`, plus the font's pair kerning as `kerning` says (on the
+ * PowerPoint target each pair rounded to 1/14400 in, `kernGridPt`). Natural for a font without a space, which keeps
+ * the natural advances; without a grid or a font the caller keeps them.
  *
- * A line fits in PowerPoint while the sum of its rounded advances, without its trailing spaces, is no wider than the
- * box (zero tolerance). The profile's line breaker rounds each piece of a line (a word span, or the spaces between)
- * up to a LayoutUnit, 1/64 px, and keeps it on the line while the sum is within the box plus one LayoutUnit
- * (crates/pdf-core/src/text/layout.rs `break_lines`, Blink's `LineBreaker::CanFitOnLine`). So each word ends where
- * the run's rounded advances do, floored to a LayoutUnit: the word takes whatever its predecessors' rounding left
- * over, and no error builds up along the run. Every space takes one LayoutUnit more than its rounded advance, rounded
- * up, which the next word gives back: a line then starts at most two LayoutUnits past its rounded start and ends at
- * most one before its rounded end, so it is never wider than PowerPoint's (save the step below), and at most 3/64 px
- * narrower against PowerPoint's 0.125pt (1/6 px) step. A tab starts the sums again, from its tab stop.
- * A kern pair or a charSpacing off the grid moves a line's rounded end off the grid too, and the box's width is on it
- * (`wrapWidthGridPt`), so PowerPoint wraps a line that ends past a step by 0.002pt where the floored end, a LayoutUnit
- * (0.0117pt) short of it, fits (#341). A word whose rounded end is off the grid so ends at least PAST_STEP past its
- * floored step, and the spaces before a word that starts off the grid end at least START_PAST_STEP past theirs: a line
- * that starts on the grid, as every paragraph's first line does, then wraps as PowerPoint's does, and a line is still
- * never laid out wider than the narrowest box on the grid PowerPoint keeps it in.
- * shortcut: a line that starts off the grid wraps as PowerPoint's only when its end is a LayoutUnit or more further
- * off the grid than its start (PowerPoint compares the two unrounded; 1/64 px orders no finer). In PowerPoint's PDF
- * export of a synthetic ladder (Arial, 64 boxes whose second line starts 0.02 to 0.12pt off the grid), every second
- * line breaks where its rounded advances and kern pairs against the floored box say, and Chromium's with it; no line
- * ended within a LayoutUnit of a step but one exactly on it, which both keep. Lay lines out finer than a LayoutUnit
- * if a deck shows one (#395).
+ * A line fits in PowerPoint while the sum of its rounded advances and pairs, without its trailing spaces, is no wider
+ * than the box floored to the grid (zero tolerance, `wrapWidthGridPt`). Every such width is a whole number of kern
+ * steps, 0.005pt (1/150 px), so a line PowerPoint wraps is at least that much wider than its box, from any start. The
+ * profile's line breaker rounds each piece of a line (a word span, or the spaces between) up to a break unit, 1/512 px
+ * (Blink's LayoutUnit at the print zoom of 8, where Chromium breaks the PDF's lines), and keeps it on the line while
+ * the sum is within the box floored to a unit plus one (crates/pdf-core/src/text/layout.rs `break_lines`, Blink's
+ * `LineBreaker::CanFitOnLine`). So each word ends where the run's rounded advances do, floored to a unit: the word
+ * takes whatever its predecessors' rounding left over, and no error builds up along the run. Each stretch of spaces
+ * takes its rounded width rounded up to a unit, so the word after it starts under a unit before PowerPoint's start or
+ * up to a unit past it. A line laid out so is never wider than its box plus a unit when PowerPoint keeps it, and at
+ * least a unit wider when PowerPoint wraps it, whether it starts on the grid or off it, as after a kern pair or a
+ * charSpacing off the grid: measured against PowerPoint's PDF export of a synthetic deck (64 kerned lines ending
+ * within a few kern steps of their box, #395), Chromium and the WASM renderer break all 64 as PowerPoint does, where a
+ * LayoutUnit (1/64 px, 0.0117pt) kept the 10 lines one kern step past their box. A tab starts the sums again, from its
+ * tab stop.
  * Kerned, PowerPoint kerns each pair on its left glyph's advance, so a pair whose left glyph is the space before a
  * break leaves the line's width with that space, and one whose left glyph ends the line stays in it (target/
  * powerpoint.ts). Kerning is the `kern` table's (GlyphAdvances.kerning), the only one PowerPoint reads, and the
@@ -202,7 +203,7 @@ const spacing = (value: number): Px => px(Math.round(value * SPACING_DIGITS) / S
  * Linotype unkerned (#399). So a word's letter-spacing carries each pair whose left character is in it, and a pair whose left glyph is a space goes to the spaces' own span (`spaces`): the word ends where
  * PowerPoint's does, and the spaces before Arial's " T" take that pair.
  * Each pair's left character is a piece of the word of its own, a span whose letter-spacing carries the pair, so every
- * glyph sits where PowerPoint's does to a LayoutUnit: with the pairs spread over the word, a glyph inside a 48pt word sat up to 4.3pt
+ * glyph sits where PowerPoint's does to a break unit: with the pairs spread over the word, a glyph inside a 48pt word sat up to 4.3pt
  * (Arial "P.A.V."), 4.6pt (Times New Roman "WAV") or 5.5pt (Segoe UI) off PowerPoint's (#577).
  * A glyph that several code points map is kerned only as the last of them, and as the space, as PowerPoint does
  * (readGlyphAdvances, #539): Segoe UI's "(j" and Palatino Linotype's "Y-" are not kerned.
@@ -220,15 +221,17 @@ const spacing = (value: number): Px => px(Math.round(value * SPACING_DIGITS) / S
  * A word of Han and full-width marks is cut after each character, so a break between two of them starts the line where
  * the rounded advances do, floored: spread evenly, the catch-up after a Latin word (its floored end) widened the
  * broken line past the box in Chromium (#686).
- * shortcut: a break inside a word after a hyphen sees the word's spacing spread evenly, its start up to a LayoutUnit
- * before PowerPoint's; spread it by character when a deck shows the difference.
+ * shortcut: a break inside a word after a hyphen sees the word's spacing spread evenly, its start off PowerPoint's by
+ * the word's rounding; spread it by character when a deck shows the difference.
  * shortcut: FreeType sets Chromium's font size in 1/64 device px, truncated, so at the print zoom (8) its advances are
- * up to 1/(512 x size px) narrower than the font's (8pt: 0.044 px over a 720 px line, against the 1/6 px step); the
- * WASM renderer uses the exact size. Size the words for that truncation if a tie between steps flips in Chromium.
+ * up to 1/(512 x size px) narrower than the font's when the drawn size is not a whole number of 1/64 px (normalize/
+ * text.ts rounds a size it moves to the 1/600 in grid to one): a long line can then come out several break units
+ * narrower than laid out here; the WASM renderer uses the exact size. Size the words for that truncation if a line a
+ * kern step past its box fits in Chromium.
  * `drawnSizePt` is the size the renderers draw the glyphs at (`NormalizedTextRun.drawnFontSize`): the letter-spacing
  * takes their natural advances at it, so the words still end where the rounded advances at `sizePt` do.
  */
-export function advanceGridWordSpacing(text: string, sizePt: number, font: GlyphAdvances, gridPt: number, charSpacingPt: number, kerned: boolean, cursor: GridCursor = { rounded: 0, laidOut: 0 }, after = "", drawnSizePt = sizePt): GridSpacing {
+export function advanceGridWordSpacing(text: string, sizePt: number, font: GlyphAdvances, gridPt: number, charSpacingPt: number, kerning: PairKerning, cursor: GridCursor = { rounded: 0, laidOut: 0 }, after = "", drawnSizePt = sizePt): GridSpacing {
     const spaceAdvance = font.advances.get(" ".codePointAt(0) ?? 0);
     const continued = cursor.word;
 
@@ -243,12 +246,6 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
     const sizePx = pointsToPixels(pt(sizePt));
     const gridPx = pointsToPixels(pt(gridPt));
     const charSpacing = pointsToPixels(pt(charSpacingPt));
-    // The grid step at or below `width`, floored to a LayoutUnit, when `width` is off the grid.
-    const offStep = (width: number): { kind: "off"; step: number } | { kind: "on" } => {
-        const step = Math.floor(width / gridPx + FLOAT_NOISE) * gridPx;
-
-        return width - step > OFF_GRID ? { kind: "off", step: floorLayoutUnit(step) } : { kind: "on" };
-    };
     // Natural advance of a character drawn at `drawnSizePt` and rounded advance at `sizePt`, px; one the font does not
     // map is 1em when FULL_WIDTH (its fallback face draws it so), else neither widened nor narrowed.
     const advance = (character: string) => {
@@ -257,22 +254,26 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
 
         return { natural: pointsToPixels(pt(em * drawnSizePt)), rounded: Math.round((em * sizePt) / gridPt) * gridPx };
     };
-    // Pair kerning of `left` then `right` in px, unrounded; none unkerned, or without a character on either side.
+    // Pair kerning of `left` then `right` in px, on `kerning`'s grid; none unkerned, or without a character on either side.
     const kern = (left: string | undefined, right: string | undefined) => {
-        if (!kerned || left === undefined || right === undefined) {
+        if (kerning.kind === "none" || left === undefined || right === undefined) {
             return 0;
         }
 
         const units = font.kerning?.get(left.codePointAt(0) ?? 0)?.get(right.codePointAt(0) ?? 0) ?? 0;
+        const pairPt = (units * sizePt) / font.unitsPerEm;
 
-        return pointsToPixels(pt((units * sizePt) / font.unitsPerEm));
+        // Math.round rounds a half up: on the magnitude, that is half away from zero.
+        return pointsToPixels(pt(kerning.grid.kind === "unrounded" ? pairPt : Math.sign(pairPt) * Math.round(Math.abs(pairPt) / kerning.grid.gridPt) * kerning.grid.gridPt));
     };
     const space = advance(" ");
-    // Each space is laid out one LayoutUnit wider than its rounded advance, rounded up, and a little under that.
-    const spaceWidth = ceilLayoutUnit(space.rounded + charSpacing) + LAYOUT_UNIT;
-    const spaceSpacing = spaceWidth - UNDER_LAYOUT_UNIT - space.natural;
+    // Each space is laid out as wide as its rounded advance, rounded up to a unit, and a little under that.
+    const spaceWidth = ceilBreakUnit(space.rounded + charSpacing);
+    // How much under its width a piece of `count` characters is laid out, besides UNDER_BREAK_UNIT.
+    const glyphsUnder = (count: number) => count * pointsToPixels(pt(drawnSizePt)) * UNDER_PER_GLYPH_PX;
+    const spaceSpacing = spaceWidth - UNDER_BREAK_UNIT - glyphsUnder(1) - space.natural;
     const words: (Px | readonly NormalizedWordPiece[])[] = [];
-    // `rounded`: PowerPoint's width of the paragraph so far; `laidOut`: the profile's, on whole LayoutUnits.
+    // `rounded`: PowerPoint's width of the paragraph so far; `laidOut`: the profile's, on whole break units.
     let { rounded, laidOut } = cursor;
     const spaces: Px[] = [];
     let ownSpaces = false;
@@ -339,16 +340,14 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
             const width = characters.length * (space.rounded + charSpacing);
 
             rounded += width + inner + edge;
-            const pair = inner + edge !== 0;
-            // Kerned, its own span: one LayoutUnit wider than its kerned width, rounded up, as an unkerned space is.
-            const own = pair ? ceilLayoutUnit(width + inner + edge) + LAYOUT_UNIT : ceilLayoutUnit(characters.length * (spaceWidth - UNDER_LAYOUT_UNIT));
-            const step = offStep(rounded);
-            const stretch = step.kind === "on" ? own : Math.max(own, step.step + START_PAST_STEP - laidOut);
+            // Its kerned width rounded up to a unit, so the word after it starts within a unit of PowerPoint's start;
+            // spaces as wide as `spaceWidth` each take the run's letter-spacing, others a span of their own.
+            const stretch = ceilBreakUnit(width + inner + edge);
 
-            if (!pair && stretch === own) {
+            if (stretch === characters.length * spaceWidth) {
                 spaces.push(spacing(spaceSpacing));
             } else {
-                spaces.push(spacing((stretch - UNDER_LAYOUT_UNIT - characters.length * space.natural) / characters.length));
+                spaces.push(spacing((stretch - UNDER_BREAK_UNIT - glyphsUnder(characters.length) - characters.length * space.natural) / characters.length));
                 ownSpaces = true;
             }
 
@@ -357,7 +356,7 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
             // The renderers draw the word unkerned: its letter-spacing carries its pairs. Each pair's left character is
             // a piece of its own, the pair in its letter-spacing, so the pair moves only the glyphs after it, as
             // PowerPoint's does: each piece but the last ends where the rounded advances and pairs so far do, floored to
-            // a LayoutUnit, as a word does. No break opportunity is added, so the word's start and end, and the lines,
+            // a break unit, as a word does. No break opportunity is added, so the word's start and end, and the lines,
             // stay as they were.
             const wordPieces: NormalizedWordPiece[] = [];
             let natural = 0;
@@ -365,13 +364,13 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
             let start = laidOut;
             let roundedSum = 0;
             let pairs = 0;
-            // A word of full-width characters is cut after each one (below): each piece lays out a print-zoom LayoutUnit further under.
-            const under = characters.some(character => fallsBackFullWidth(character, font)) ? UNDER_LAYOUT_UNIT + UNDER_PRINT_UNIT : UNDER_LAYOUT_UNIT;
+            // A word of full-width characters is cut after each one (below): each piece lays out half a unit further under.
+            const under = characters.some(character => fallsBackFullWidth(character, font)) ? UNDER_BREAK_UNIT + UNDER_FULL_WIDTH : UNDER_BREAK_UNIT;
             // Ends the piece so far where the word's sums are now.
             const cut = () => {
-                const end = floorLayoutUnit(rounded + pairs + roundedSum);
+                const end = floorBreakUnit(rounded + pairs + roundedSum);
 
-                wordPieces.push({ characters: count, spacing: spacing((end - start - under - natural) / count) });
+                wordPieces.push({ characters: count, spacing: spacing((end - start - under - glyphsUnder(count) - natural) / count) });
                 start = end;
                 natural = 0;
                 count = 0;
@@ -400,10 +399,9 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
             }
 
             rounded += inner + edge + roundedSum;
-            const step = offStep(rounded);
-            const end = step.kind === "on" ? floorLayoutUnit(rounded) : Math.max(floorLayoutUnit(rounded), step.step + PAST_STEP);
+            const end = floorBreakUnit(rounded);
 
-            wordPieces.push({ characters: count, spacing: spacing((end - start - under - natural) / count) });
+            wordPieces.push({ characters: count, spacing: spacing((end - start - under - glyphsUnder(count) - natural) / count) });
             // A word that goes on into the next run leaves it the pieces past this run's characters.
             const { before, after: rest } = cutPieces(wordPieces, piece.length);
 

@@ -21,6 +21,7 @@ import { inchesToPoints, MAX_ELEMENT_DEPTH, MAX_TEXT_FIT_STEPS, pixelsToInches, 
 import { HAND_WRITTEN_OBJECTS, handWrittenDocument } from "./handWrittenHtml";
 import { pdfContentStreams } from "./pdfContentStreams";
 import { boxFloorCases, boxFloorDeck } from "./boxFloorCases";
+import { kernBreakCases, kernBreakDeck } from "./kernBreakCases";
 import { wrapLimitCases, wrapLimitDeck } from "./wrapLimitCases";
 import { EXTRA_CELL_ROW_TOPS_IN, extraCellTable } from "./extraCellTable";
 
@@ -383,6 +384,78 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             );
 
             expect(cases.map(({ label }, index) => ({ label, fits: kept[index] }))).toEqual(cases.map(({ label, fits }) => ({ label, fits })));
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    // Measured against PowerPoint's PDF export of the same synthetic deck (tests/kernBreakCases.ts, #395): kerned lines
+    // that start on or off the advance grid and end at their box, or 0.005pt past it, break where PowerPoint breaks them.
+    const kernBreak = kernBreakCases({ Arial: installedAdvances("Arial"), Calibri: installedAdvances("Calibri") });
+
+    test.skipIf(!kernBreak.length)("breaks kerned lines on and off the advance grid as PowerPoint does, in Chromium and in WASM", async () => {
+        const pdftotext = Bun.which("pdftotext");
+
+        if (!pdftotext) {
+            return console.warn("pdftotext (poppler-utils) not installed: kerned breaks not compared");
+        }
+
+        const pres = kernBreakDeck(new PuppeteerGenPowerPoint(), kernBreak);
+        const dir = await mkdtemp(join(tmpdir(), "kern-break-"));
+
+        try {
+            // Each page's words per line: words grouped by their top and read left to right, as pdftotext's reading order
+            // of a line's pieces varies between environments, then matched to the case's words.
+            const lines = async (pdf: Uint8Array) => {
+                const file = join(dir, "deck.pdf");
+
+                await writeFile(file, pdf);
+                const pages = Bun.spawnSync([pdftotext, "-bbox", file, "-"]).stdout.toString().split("<page ").slice(1);
+                const result: (number | string)[][] = [];
+
+                for (const [index, page] of pages.entries()) {
+                    const rows = new Map<number, { left: number; text: string }[]>();
+
+                    for (const [, left, top, text] of page.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="[\d.]+" yMax="[\d.]+">([^<]*)<\/word>/g)) {
+                        const row = Math.round(Number(top) / 2);
+
+                        rows.set(row, [...(rows.get(row) ?? []), { left: Number(left), text: text ?? "" }]);
+                    }
+
+                    const words = kernBreak[index]?.text.split(" ") ?? [];
+                    const counts: (number | string)[] = [];
+                    let next = 0;
+
+                    for (const [, row] of [...rows].sort(([a], [b]) => a - b)) {
+                        let drawn = "";
+
+                        for (const word of row.sort((a, b) => a.left - b.left)) {
+                            drawn += word.text;
+                        }
+
+                        let taken = "";
+                        let count = 0;
+
+                        while (next + count < words.length && taken.length < drawn.length) {
+                            taken += words[next + count];
+                            count++;
+                        }
+
+                        counts.push(taken === drawn ? count : drawn);
+                        next += count;
+                    }
+
+                    result.push(counts);
+                }
+
+                return result;
+            };
+            const expected = kernBreak.map(({ face, fontSize, widthPt, lines }) => ({ face, fontSize, widthPt, lines: [...lines] }));
+            const renderer = await createWasmRenderer({ fonts: systemFonts });
+
+            for (const drawn of [await lines(await pres.toPdf()), await lines(await renderer.render(await pres.toHtml()))]) {
+                expect(kernBreak.map(({ face, fontSize, widthPt }, index) => ({ face, fontSize, widthPt, lines: drawn[index] }))).toEqual(expected);
+            }
         } finally {
             await rm(dir, { recursive: true, force: true });
         }

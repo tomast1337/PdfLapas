@@ -8,6 +8,8 @@ const ADVANCE_GRID_PER_INCH = 576;
 // PowerPoint's grid for each line's baseline and each run's drawn glyph size: 1/600 in, 0.12pt (`baselineGridPerInch`,
 // `glyphSizeGridPerInch`).
 const PAGE_GRID_PER_INCH = 600;
+// PowerPoint's grid for each kern pair, 1/14400 in, 0.005pt (`kernGridPt`).
+const KERN_GRID_PER_INCH = 14400;
 /** Its font fallback chain (`fallbackFaces`), first to last. */
 const FALLBACK_FACES = Object.freeze(["Arial", "Cambria Math", "Segoe UI Symbol"]);
 /** The East Asian faces it links to Arial, Calibri and the other sans-serif faces measured (`eastAsianFallback`). */
@@ -266,10 +268,15 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * decks (Arial and Calibri, 8, 9, 10 and 12pt, regular and bold, lines about 700pt long), word starts fit the rounded
  * advances with a residual sd of 0.07-0.25pt against 0.2-1.2pt for the natural ones (a 1/600, 1/1200, 1/1440, 1/96 or
  * 1/72 in grid, floor or ceiling, and hinted advances at 72-1200 dpi fit worse). Arial 8pt's space, 2.222pt, takes
- * 2.25pt. From 12pt (`readsKern`) it adds each pair's `kern` table value, unrounded, to the rounded advances, pairs
- * with a space included: measured against its PDF export of a synthetic deck (one line "AVAVA To Ty Wa Yo LT P. Te
+ * 2.25pt. From 12pt (`readsKern`) it adds each pair's `kern` table value to the rounded advances, pairs with a space
+ * included: measured against its PDF export of a synthetic deck (one line "AVAVA To Ty Wa Yo LT P. Te
  * Vo AV Fa", Arial and Calibri at 12, 14, 18, 24 and 36pt, margin 0), its word starts are that sum within 0.06-0.12pt
- * at each size (the 1/600 in word-start grid), against 0.11-0.58pt with each pair rounded to 1/576 in too. Arial kerns the space ("A " -113, " T" and " Y"
+ * at each size (the 1/600 in word-start grid), against 0.11-0.58pt with each pair rounded to 1/576 in too. It rounds
+ * each pair to 1/14400 in, 0.005pt (`kernGridPt`), to the nearest step and half away from zero: measured against its
+ * PDF export of synthetic decks, it predicts the break of 48 of 48 kerned Arial lines (12 to 24pt, a later line
+ * ending within 0.012pt of its box), where no other grid from 1/1000 to 1/60000 in, rounded, truncated or floored,
+ * gets all 48, then of 64 of 64 Arial and Calibri lines (12 to 20pt) in a deck made to tell the rules apart
+ * (tests/kernBreakCases.ts, #395), where unrounded pairs predict 33 and pairs rounded half up 47. Arial kerns the space ("A " -113, " T" and " Y"
  * -37 units of 2048) where Calibri does not, and Chromium and the WASM renderer drop a pair across a word span's
  * edge, so Arial's words drifted right by those pairs (+2.4pt over the line at 12pt, +7.2pt at 36pt, Calibri within
  * 0.13pt); the piece of each pair's left character takes it now (`advanceGridWordSpacing`), and both renderers put
@@ -294,8 +301,7 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * margins, not the columns' width floored): measured against its PDF export of a synthetic deck (80 boxes, Arial at 12
  * and 14pt, in those contexts plus right-to-left), right-aligned and justified lines end at the floored width, and a
  * left-aligned right-to-left line starts at the left inset whatever the remainder, so the remainder goes right there
- * too. shortcut: a right-aligned right-to-left line was not measured; measure it when a deck needs it. A kerned line less than a LayoutUnit (0.0117pt) wider than the floored width still
- * fits in Chromium (2 of the 47 boxes, tests/advanceGrid.test.ts), finer than its line measure.
+ * too. shortcut: a right-aligned right-to-left line was not measured; measure it when a deck needs it.
  * Inside a word it draws glyphs at hinted 600 dpi widths, which never moves a word start or a
  * line break, so the PDF does not copy them. Wrapping tests the line without its trailing space against the box, with
  * no tolerance: rounded advances exactly as wide as the box fit, 0.125pt wider wrap. Each word therefore takes its own
@@ -501,6 +507,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     escapementGrowsLine: false,
     fullSizeMark: true,
     advanceGridPt: PPTX_DEFAULTS.units.pointsPerInch / ADVANCE_GRID_PER_INCH,
+    kernGridPt: PPTX_DEFAULTS.units.pointsPerInch / KERN_GRID_PER_INCH,
     glyphSizeGridPerInch: PAGE_GRID_PER_INCH,
     baselineGridPerInch: PAGE_GRID_PER_INCH,
     wrapWidthGridPt: PPTX_DEFAULTS.units.pointsPerInch / ADVANCE_GRID_PER_INCH,

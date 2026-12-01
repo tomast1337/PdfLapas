@@ -2,6 +2,7 @@
 // profile's, not the fonts': every line is `line-height` tall with its baseline `data-line-baseline` below its top (the
 // last line at `data-mark-baseline`, a line before a soft break at `data-break-baseline`), as pdf-core's `stack_lines`
 // draws them, so only the breaks and the x positions are measured here.
+import { BREAK_UNITS_PER_PX } from "@pdflapas/model";
 import type { Face } from "#src/fonts";
 import { breakOpportunities } from "#src/lineBreak";
 import type { Bullet, Run, TextBox } from "./read";
@@ -48,6 +49,12 @@ const INVISIBLE = /[​⁠]/g;
 const TAB = "\t";
 /** Slack for float noise when a line's measured width equals its box. */
 const FIT_EPSILON = 0.01;
+/**
+ * The widest line `available` px holds: the width floored to the profile's break unit plus one unit, as Chromium and
+ * pdf-core test a line (docs/HTML_PROFILE.md), so a line PowerPoint wraps 0.005pt past its box wraps here too (#395).
+ */
+// FIT_EPSILON of a unit absorbs the float noise of a width on the grid.
+const fitLimit = (available: number) => (Math.floor(available * BREAK_UNITS_PER_PX + FIT_EPSILON) + 1) / BREAK_UNITS_PER_PX;
 /** A tab that ends text on a stop sits on it: positions this many px before a stop count as on it (pdf-core's ON_STOP). */
 const ON_STOP = 0.01;
 
@@ -305,7 +312,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
 
                 const limit = available(drafts.length - 1);
 
-                if (!box.wrap || line.width + wordInkWidth(word) <= limit + FIT_EPSILON || word.some(piece => piece.tab)) {
+                if (!box.wrap || line.width + wordInkWidth(word) <= fitLimit(limit) || word.some(piece => piece.tab)) {
                     place(word);
                     continue;
                 }
@@ -314,7 +321,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                     drafts.push({ pieces: [], width: 0, inkWidth: 0 });
                 }
 
-                if (wordInkWidth(word) <= available(drafts.length - 1) + FIT_EPSILON) {
+                if (wordInkWidth(word) <= fitLimit(available(drafts.length - 1))) {
                     place(word);
                     continue;
                 }

@@ -484,6 +484,19 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             paragraphCss.set("padding-left", cssPx(paragraph.marginLeft));
         }
 
+        // Each line start's faces: its code point, then each face's length and the face (docs/HTML_PROFILE.md).
+        const lineStarts: string[] = [];
+
+        for (const { start, faces } of paragraph.lineStartFaces ?? []) {
+            let entry = String(start);
+
+            for (const { face, length } of faces) {
+                entry += ` ${length} ${fontFamilyCSS(face)}`;
+            }
+
+            lineStarts.push(entry);
+        }
+
         paragraphs.push(
             element(
                 "div",
@@ -501,6 +514,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     ["data-bullet-indent", bullet ? String(bullet.indent) : undefined],
                     ["data-bullet-start", bullet ? String(bullet.start) : undefined],
                     ["data-bullet-number-type", bullet?.numberType || undefined],
+                    ["data-line-start-faces", lineStarts.length ? lineStarts.join(", ") : undefined],
                     styleAttribute(paragraphCss),
                 ],
                 content,

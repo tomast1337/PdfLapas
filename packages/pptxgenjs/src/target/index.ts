@@ -228,6 +228,11 @@ export type RenderingTargetProfile = {
      * (normalize/fallback.ts); empty leaves it to `fallbackFaces`.
      */
     readonly eastAsianFallback: { readonly byFace: Readonly<Record<string, readonly string[]>>; readonly otherFaces: readonly string[] };
+    /**
+     * Whether each line start forgets the East Asian face held from the character before it and picks again, as after
+     * a space (`NormalizedTextParagraph.lineStartFaces`); false: the held face goes on across a wrap.
+     */
+    readonly picksFallbackAtLineStart: boolean;
     /** The face an emoji (Extended_Pictographic) the run's face lacks is drawn in, ahead of `fallbackFaces`; undefined: none. */
     readonly emojiFace: string | undefined;
     /**

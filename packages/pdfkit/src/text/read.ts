@@ -90,6 +90,11 @@ export type Paragraph = {
     /** `text-indent`: the first line, and its bullet, start this far from `indent`. */
     readonly textIndent: number;
     readonly bullet?: Bullet;
+    /**
+     * `data-line-start-faces`: for a line that starts at a key (an offset in the runs' text), the faces its first
+     * characters are drawn in, each first among its run's fallback faces up to `end`.
+     */
+    readonly lineStartFaces: ReadonlyMap<number, readonly { readonly end: number; readonly face: string }[]>;
 };
 
 export type Fit = { readonly kind: "none" | "resize" } | { readonly kind: "shrink"; readonly step: number; readonly maxSteps: number; readonly tolerance: number };
@@ -139,6 +144,9 @@ const NON_BREAKING_HYPHEN_DRAWN: ReadonlyMap<string, string> = new Map([
     ["hyphen", "\u2010\u2060"],
 ]);
 const NON_BREAKING_HYPHEN = /\u2011/g;
+/** One `data-line-start-faces` entry, `<code point>` then ` <length> "<face>"` pairs, and the pairs in it. */
+const LINE_START_ENTRY = /(0|[1-9]\d*)((?: [1-9]\d* "(?:[^"\\]|\\.)*")+)(?:, |$)/y;
+const LINE_START_FACE = / ([1-9]\d*) ("(?:[^"\\]|\\.)*")/g;
 /** The value of each underline geometry property that the renderer draws (or the em band, read before these). */
 const UNDERLINE_FROM_FONT = Object.freeze([
     ["text-decoration-thickness", "from-font"],
@@ -375,6 +383,10 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         const parts = children(paragraphElement);
         const bulletElement = parts.find(child => hasClass(child, "text-bullet"));
         const runs: Run[] = [];
+        // Where each code point data-line-start-faces counts sits in the runs' text: a keycap or empty run counts none,
+        // and a U+2011 is the hyphen and joiner it is drawn as.
+        const points: { at: number; end: number }[] = [];
+        let textLength = 0;
 
         for (const child of parts) {
             if (!hasClass(child, "text-run")) {
@@ -636,6 +648,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 pieces.push({ text: hyphenated(textContent(node)), letterSpacing: spacing.value, word: true });
             }
 
+            const runsBefore = runs.length;
             // One run per piece of one letter-spacing; only the first starts after a soft break.
             const drawnPieces = pieces.filter(piece => piece.text);
 
@@ -646,6 +659,54 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                     runs.push({ ...run, text: piece.text, letterSpacing: piece.letterSpacing, softBreakBefore: run.softBreakBefore && index === 0 });
                 }
             }
+
+            if (!hasAttribute(child, "data-empty") && !child.childNodes.some(node => isElement(node) && hasClass(node, "keycap"))) {
+                for (const character of textContent(child)) {
+                    const end = textLength + (character === "\u2011" && hyphen !== undefined ? hyphen.length : character.length);
+
+                    points.push({ at: textLength, end });
+                    textLength = end;
+                }
+            } else {
+                for (const added of runs.slice(runsBefore)) {
+                    textLength += added.text.length;
+                }
+            }
+        }
+
+        // `data-line-start-faces="<code point> <length> \"<face>\"…, …"`, keyed by where its line would start in the runs' text.
+        const lineStartFaces = new Map<number, { end: number; face: string }[]>();
+        const startFacesValue = attribute(paragraphElement, "data-line-start-faces", "");
+
+        LINE_START_ENTRY.lastIndex = 0;
+
+        while (LINE_START_ENTRY.lastIndex < startFacesValue.length) {
+            const entry = LINE_START_ENTRY.exec(startFacesValue);
+            const start = Number(entry?.[1]);
+            const at = points[start]?.at;
+            const faces: { end: number; face: string }[] = [];
+            let next = start;
+
+            for (const pair of entry && at !== undefined ? (entry[2] ?? "").matchAll(LINE_START_FACE) : []) {
+                const face = cssStrings(pair[2] ?? "");
+
+                next += Number(pair[1]);
+                const last = points[next - 1];
+
+                if (face.kind !== "parsed" || face.value.length !== 1 || !last) {
+                    faces.length = 0;
+                    break;
+                }
+
+                faces.push({ end: last.end, face: face.value[0] ?? "" });
+            }
+
+            // The sticky entry matches where the last one ended or not at all, and holds at least one pair.
+            if (at === undefined || !faces.length) {
+                throw new Error(`invalid PdfLapas HTML: attribute 'data-line-start-faces' '${startFacesValue}' must list '<code point> <length> "<face>"…' entries separated by ', ', each within the paragraph's ${points.length} code points`);
+            }
+
+            lineStartFaces.set(at, faces);
         }
 
         for (const child of parts) {
@@ -713,10 +774,11 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             indent: takePx(paragraphStyle, "padding-left", 0),
             textIndent: takePx(paragraphStyle, "text-indent", 0),
             ...(bullet ? { bullet } : {}),
+            lineStartFaces,
         };
         const bulletAttributes = ["data-bullet-level", "data-bullet-type", "data-bullet-indent", "data-bullet-start", "data-bullet-number-type"];
 
-        reportUnread(paragraphElement, paragraphStyle, ["data-line-baseline", "data-mark-baseline", "data-break-baseline", "data-tab-stops", ...bulletAttributes], report);
+        reportUnread(paragraphElement, paragraphStyle, ["data-line-baseline", "data-mark-baseline", "data-break-baseline", "data-tab-stops", "data-line-start-faces", ...bulletAttributes], report);
         paragraphs.push(paragraph);
     }
 

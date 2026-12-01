@@ -526,7 +526,22 @@ describe("PDFKit renderer", () => {
     test("drops a tab no face draws, without counting it as text in a missing face (#430)", () => {
         const color = { rgb: [0, 0, 0], alpha: 1 } as const;
         const run = { text: "a\tb", face: { family: "Nothing", fallbacks: [], bold: false, italic: false }, size: 16, color, letterSpacing: 0, kerning: true, shift: 0, softBreakBefore: false, synthesis: { boldStroke: 0, italicShear: 0 } };
-        const paragraph = { runs: [run], align: "left", rtl: false, lineHeight: 19.2, baseline: 15, markBaseline: 15, breakBaseline: 15, spaceBefore: 0, spaceAfter: 0, tabSize: 48, tabStops: [], indent: 0, textIndent: 0 } as const;
+        const paragraph = {
+            runs: [run],
+            align: "left",
+            rtl: false,
+            lineHeight: 19.2,
+            baseline: 15,
+            markBaseline: 15,
+            breakBaseline: 15,
+            spaceBefore: 0,
+            spaceAfter: 0,
+            tabSize: 48,
+            tabStops: [],
+            indent: 0,
+            textIndent: 0,
+            lineStartFaces: new Map(),
+        } as const;
         const missing: string[] = [];
         // No faces at all: the renderer refuses an empty font list, so only a direct call reaches an empty chain.
         const layout = layoutText({ paragraphs: [paragraph], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false }, 200, 1, createShaper([]), missed => missing.push(missed.text));

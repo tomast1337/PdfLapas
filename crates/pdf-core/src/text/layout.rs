@@ -31,6 +31,15 @@ const BREAK_UNIT: f32 = 1.0 / 512.0;
 /// A keycap's inline box id is this plus the index of its run's paint; a tab's is the tab's index, far below it.
 pub(crate) const KEYCAP_BOX_ID: u64 = 1 << 32;
 
+/// Most times a paragraph is laid out again for its line start faces (`data-line-start-faces`): `MAX_LINE_START_RELAYOUTS`
+/// in packages/model/src/lineStartFaces.ts. Usually one, which breaks where the first layout did; a face whose advance
+/// moves a break starts a line elsewhere, so the faces are taken again from the new line starts, and the bound stops
+/// breaks that swap back and forth.
+const MAX_LINE_START_RELAYOUTS: u32 = 4;
+
+/// Bytes of a paragraph's text and the family stack they are drawn in.
+type FacedRange = (Range<usize>, String);
+
 /// `font-kerning: none`: the OpenType `kern` feature off.
 const NO_KERNING: [FontFeature; 1] = [FontFeature::new(Tag::new(b"kern"), 0)];
 
@@ -291,6 +300,36 @@ impl Renderer {
             } else {
                 0
             };
+            // Each line start's faces (data-line-start-faces) as bytes of `s`, each with its run's family stack, the face
+            // first among its fallback faces; the ones the last layout's line starts asked for, which this one draws.
+            // shortcut: stacked text keeps its runs' faces, unmeasured in PowerPoint; tabs that move a break
+            // (place_tabs) keep the faces of the lines before.
+            let mut line_starts: Vec<(usize, Vec<FacedRange>)> = Vec::new();
+            if !stacked {
+                // A run's text starts after its soft break, and each tab became TAB_PLACEHOLDER (as `word_spacing` below).
+                let widened = |text: &str| text.len() + text.matches('\t').count() * (TAB_PLACEHOLDER.len_utf8() - 1);
+                let at = |run: usize, byte: usize| -> Option<usize> {
+                    let text = &paragraph.runs.get(run)?.text;
+                    Some(spans.get(run)?.end.checked_sub(widened(text))? + widened(text.get(..byte)?))
+                };
+                for entry in &paragraph.line_start_faces {
+                    let Some(start) = at(entry.run, entry.byte) else { continue };
+                    let mut faces = Vec::with_capacity(entry.faces.len());
+                    for face in &entry.faces {
+                        let (Some(run), Some(from), Some(to)) = (paragraph.runs.get(face.run), at(face.run, face.bytes.start), at(face.run, face.bytes.end))
+                        else {
+                            continue;
+                        };
+                        let mut fallback = Vec::with_capacity(run.fallback_faces.len() + 1);
+                        fallback.push(face.face.clone());
+                        fallback.extend(run.fallback_faces.iter().filter(|f| **f != face.face).cloned());
+                        faces.push((from..to, self.run_family_stack(&run.font_face, &fallback, run.language.as_deref())));
+                    }
+                    line_starts.push((start, faces));
+                }
+            }
+            let mut start_faces: Vec<(Range<usize>, &str)> = Vec::new();
+            let mut start_rounds = 0;
             let paints_start = paints.len();
             // What the second pass takes off each leading space: what justification adds to every space of the
             // first line, so they end at their advance and the line's other spaces share its slack.
@@ -388,6 +427,9 @@ impl Renderer {
                 if lead_spacing != 0.0 {
                     builder.push(StyleProperty::WordSpacing(-lead_spacing), 0..lead);
                 }
+                for (range, family) in &start_faces {
+                    builder.push(StyleProperty::FontFamily((*family).into()), range.clone());
+                }
                 let mut layout: Layout<Brush> = builder.build(&s);
                 // parley applies the alignment while breaking lines, so set it first.
                 layout.set_alignment(
@@ -399,6 +441,28 @@ impl Renderer {
                 );
                 let leads = s.get(..lead).map_or(0, |spaces| spaces.chars().count());
                 break_first_line(&mut layout, max_w, leads as f32 * lead_spacing, None);
+                if !line_starts.is_empty() && start_rounds < MAX_LINE_START_RELAYOUTS {
+                    // The faces each line start asks for, none past its line.
+                    let mut wanted = Vec::new();
+                    for line in layout.lines() {
+                        let line = line.text_range();
+                        let Ok(entry) = line_starts.binary_search_by_key(&line.start, |(start, _)| *start) else {
+                            continue;
+                        };
+                        let Some((_, faces)) = line_starts.get(entry) else { continue };
+                        for (range, family) in faces {
+                            let range = range.start.max(line.start)..range.end.min(line.end);
+                            if !range.is_empty() {
+                                wanted.push((range, family.as_str()));
+                            }
+                        }
+                    }
+                    if wanted != start_faces {
+                        start_faces = wanted;
+                        start_rounds += 1;
+                        continue;
+                    }
+                }
                 if lead == 0 || lead_spacing != 0.0 {
                     break layout;
                 }

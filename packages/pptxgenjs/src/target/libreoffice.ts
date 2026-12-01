@@ -235,6 +235,8 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     syntheticItalicShear: 0.3462535606,
     fallbackFaces: [],
     eastAsianFallback: { byFace: {}, otherFaces: [] },
+    // No held face to pick again: the chain is fontconfig's, by character.
+    picksFallbackAtLineStart: false,
     emojiFace: undefined,
     miscSymbolFace: undefined,
     // Not measured: U+FE0F keeps the renderer's emoji presentation, as before the flag.

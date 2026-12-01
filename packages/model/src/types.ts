@@ -292,6 +292,21 @@ export type NormalizedTextParagraph = {
     bullet?: NormalizedTextBullet;
     /** Without a bullet: where every line starts, in px from the text area's left edge; absent, 0. */
     marginLeft?: Px;
+    /**
+     * The faces a line that starts inside a stretch of held fallback faces draws its first characters in, where the
+     * target picks a fallback face again at each line start (NormalizedLineStartFaces); absent: none.
+     */
+    lineStartFaces?: readonly NormalizedLineStartFaces[];
+};
+
+/**
+ * A line that starts at code point `start` of the paragraph's text (its runs' text in order, a keycap run's counting
+ * none) draws its characters from there in `faces`, in order: each face, put first in its characters' runs' fallback
+ * faces, for its `length` code points. The characters after them keep their runs' faces.
+ */
+export type NormalizedLineStartFaces = {
+    readonly start: number;
+    readonly faces: readonly { readonly face: string; readonly length: number }[];
 };
 
 export type NormalizedTextBox = {

@@ -2,7 +2,7 @@
 // profile's, not the fonts': every line is `line-height` tall with its baseline `data-line-baseline` below its top (the
 // last line at `data-mark-baseline`, a line before a soft break at `data-break-baseline`), as pdf-core's `stack_lines`
 // draws them, so only the breaks and the x positions are measured here.
-import { BREAK_UNITS_PER_PX } from "@pdflapas/model";
+import { BREAK_UNITS_PER_PX, MAX_LINE_START_RELAYOUTS } from "@pdflapas/model";
 import type { Face } from "#src/fonts";
 import { breakOpportunities } from "#src/lineBreak";
 import type { Bullet, Run, TextBox } from "./read";
@@ -45,7 +45,7 @@ export type BoxLayout = {
 };
 
 /** Characters that take part in breaking but draw nothing: U+200B (an empty run's text) and U+2060 (the profile's no-break). */
-const INVISIBLE = /[​⁠]/g;
+const INVISIBLE: ReadonlySet<string> = new Set(["\u200B", "\u2060"]);
 const TAB = "\t";
 /** Slack for float noise when a line's measured width equals its box. */
 const FIT_EPSILON = 0.01;
@@ -70,6 +70,11 @@ type Piece = {
     readonly inkWidth: number;
     readonly tab: boolean;
     readonly spaces: number;
+    /**
+     * Where its first character is in the paragraph's runs' text. Each character's is `start` plus its index only in a
+     * paragraph with line start faces, whose pieces end at each U+200B and U+2060 they leave out.
+     */
+    readonly start: number;
 };
 
 /** A word: the pieces between two break opportunities. */
@@ -105,6 +110,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
         y += paragraph.spaceBefore;
         const lineHeight = paragraph.lineHeight * scale;
         const firstStart = paragraph.indent + (paragraph.bullet ? 0 : paragraph.textIndent);
+        const tracked = paragraph.lineStartFaces.size > 0;
         const chunks: Run[][] = [];
 
         for (const [index, run] of paragraph.runs.entries()) {
@@ -120,291 +126,362 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
         }
 
         const firstLine = lines.length;
+        const top = y;
+        const widthBefore = width;
+        const tabWrapsBefore: boolean = tabWraps;
+        // The stretches of the runs' text drawn with a line start's faces (data-line-start-faces), from where the last
+        // layout started its lines: a face can move a later break, so the paragraph is laid out again until its line
+        // starts ask for the faces it was laid out with, at most MAX_LINE_START_RELAYOUTS times.
+        let startFaces: { from: number; to: number; face: string }[] = [];
 
-        for (const [chunkIndex, chunk] of chunks.entries()) {
-            const chunkLine = lines.length - firstLine;
-            // A line's left edge from the text area's left edge (tab stops count from there), and its width.
-            const start = (line: number) => (chunkLine + line === 0 ? firstStart : paragraph.indent);
-            const available = (line: number) => innerWidth - start(line);
-            // The words of the chunk (the pieces between two break opportunities), measured at `scale`.
-            const text = chunk.map(run => run.text).join("");
-            const cuts = new Set(breakOpportunities(text));
-            const words: Word[] = [[]];
-            let offset = 0;
+        for (let relayout = 0; ; relayout++) {
+            lines.length = firstLine;
+            y = top;
+            width = widthBefore;
+            tabWraps = tabWrapsBefore;
+            const lineStarts: number[] = [];
+            let chunkStart = 0;
 
-            for (const run of chunk) {
-                const size = run.size * scale;
-                const runFeatures = features(run.kerning, run.letterSpacing);
-                // Cut the run at the chunk's opportunities and at its tabs, which are measured where they land.
-                const segments: { text: string; startsWord: boolean }[] = [];
-                let segmentStart = 0;
+            for (const [chunkIndex, chunk] of chunks.entries()) {
+                const chunkLine = lines.length - firstLine;
+                // A line's left edge from the text area's left edge (tab stops count from there), and its width.
+                const start = (line: number) => (chunkLine + line === 0 ? firstStart : paragraph.indent);
+                const available = (line: number) => innerWidth - start(line);
+                // The words of the chunk (the pieces between two break opportunities), measured at `scale`.
+                const text = chunk.map(run => run.text).join("");
+                const cuts = new Set(breakOpportunities(text));
+                const words: Word[] = [[]];
+                let offset = 0;
 
-                for (let index = 1; index <= run.text.length; index++) {
-                    if (index === run.text.length || cuts.has(offset + index) || run.text.charAt(index) === TAB || run.text.charAt(index - 1) === TAB) {
-                        segments.push({ text: run.text.slice(segmentStart, index), startsWord: segmentStart === 0 ? cuts.has(offset) : true });
-                        segmentStart = index;
+                for (const run of chunk) {
+                    const size = run.size * scale;
+                    const runFeatures = features(run.kerning, run.letterSpacing);
+                    // Cut the run at the chunk's opportunities and at its tabs, which are measured where they land.
+                    const segments: { text: string; startsWord: boolean; start: number }[] = [];
+                    let segmentStart = 0;
+
+                    for (let index = 1; index <= run.text.length; index++) {
+                        if (index === run.text.length || cuts.has(offset + index) || run.text.charAt(index) === TAB || run.text.charAt(index - 1) === TAB) {
+                            segments.push({ text: run.text.slice(segmentStart, index), startsWord: segmentStart === 0 ? cuts.has(offset) : true, start: chunkStart + offset + segmentStart });
+                            segmentStart = index;
+                        }
                     }
-                }
 
-                // The run's previous piece: the run is shaped as one, as Chromium and pdf-core shape it, so a kern pair across
-                // a break opportunity (Arial's "A " or " T") moves the next piece; it is added to the previous piece's width.
-                let previous: { word: Word; index: number } | undefined;
+                    // The run's previous piece: the run is shaped as one, as Chromium and pdf-core shape it, so a kern pair across
+                    // a break opportunity (Arial's "A " or " T") moves the next piece; it is added to the previous piece's width.
+                    let previous: { word: Word; index: number } | undefined;
 
-                for (const segment of segments) {
-                    if (segment.startsWord && words.at(-1)?.length) {
-                        words.push([]);
-                    }
-
-                    const word = words.at(-1);
-
-                    if (!word) {
-                        continue;
-                    }
-
-                    // A tab is measured where it lands, never shaped as a glyph; without a face (an empty chain) it is
-                    // dropped, as the text path drops a character no face draws.
-                    if (segment.text === TAB) {
-                        const tabFace = shaper.chain(run.face).faces[0];
-
-                        if (tabFace) {
-                            word.push({ run, face: tabFace, text: "", size, features: runFeatures, width: 0, inkWidth: 0, tab: true, spaces: 0 });
+                    for (const segment of segments) {
+                        if (segment.startsWord && words.at(-1)?.length) {
+                            words.push([]);
                         }
 
-                        previous = undefined;
-                        continue;
-                    }
+                        const word = words.at(-1);
 
-                    // Split the segment into maximal pieces each drawn in one face of the run's chain.
-                    const chain = shaper.chain(run.face);
-
-                    if (!chain.found) {
-                        missing(run);
-                    }
-
-                    const faceRuns: { face: Face; text: string }[] = [];
-
-                    for (const char of segment.text.replace(INVISIBLE, "")) {
-                        // The first face of the chain with a glyph for the character, else its first face.
-                        const codePoint = char.codePointAt(0) ?? 0;
-                        const face = chain.faces.find(candidate => candidate.font.hasGlyphForCodePoint(codePoint)) ?? chain.faces[0];
-
-                        if (!face) {
+                        if (!word) {
                             continue;
                         }
 
-                        const last = faceRuns.at(-1);
+                        // A tab is measured where it lands, never shaped as a glyph; without a face (an empty chain) it is
+                        // dropped, as the text path drops a character no face draws.
+                        if (segment.text === TAB) {
+                            const tabFace = shaper.chain(run.face).faces[0];
 
-                        if (last?.face === face) {
-                            faceRuns[faceRuns.length - 1] = { face, text: last.text + char };
-                        } else {
-                            faceRuns.push({ face, text: char });
+                            if (tabFace) {
+                                word.push({ run, face: tabFace, text: "", size, features: runFeatures, width: 0, inkWidth: 0, tab: true, spaces: 0, start: segment.start });
+                            }
+
+                            previous = undefined;
+                            continue;
+                        }
+
+                        // Split the segment into maximal pieces each drawn in one face of the run's chain.
+                        const chain = shaper.chain(run.face);
+
+                        if (!chain.found) {
+                            missing(run);
+                        }
+
+                        const faceRuns: { face: Face; text: string; start: number }[] = [];
+                        let at = segment.start;
+                        let cut = false;
+
+                        for (const char of segment.text) {
+                            const charStart = at;
+
+                            at += char.length;
+
+                            if (INVISIBLE.has(char)) {
+                                cut = tracked;
+                                continue;
+                            }
+
+                            // The first face of the chain with a glyph for the character, else its first face; a line start's
+                            // face goes first among the run's fallback faces.
+                            const startFace = tracked ? startFaces.find(stretch => stretch.from <= charStart && charStart < stretch.to)?.face : undefined;
+                            const charChain = startFace === undefined ? chain : shaper.chain({ ...run.face, fallbacks: [startFace, ...run.face.fallbacks.filter(face => face !== startFace)] });
+                            const codePoint = char.codePointAt(0) ?? 0;
+                            const face = charChain.faces.find(candidate => candidate.font.hasGlyphForCodePoint(codePoint)) ?? charChain.faces[0];
+
+                            if (!face) {
+                                continue;
+                            }
+
+                            const last = faceRuns.at(-1);
+
+                            if (last?.face === face && !cut) {
+                                faceRuns[faceRuns.length - 1] = { ...last, text: last.text + char };
+                            } else {
+                                faceRuns.push({ face, text: char, start: charStart });
+                            }
+
+                            cut = false;
+                        }
+
+                        for (const piece of faceRuns) {
+                            const pieceWidth = shaper.width(piece.face, piece.text, size, runFeatures, run.letterSpacing);
+                            const trimmed = piece.text.trimEnd();
+                            const inkWidth = trimmed.length === piece.text.length ? pieceWidth : shaper.width(piece.face, trimmed, size, runFeatures, run.letterSpacing);
+                            const before = previous && previous.word[previous.index];
+
+                            if (previous && before?.face === piece.face) {
+                                const pair = shaper.kern(piece.face, Array.from(before.text).at(-1) ?? "", Array.from(piece.text)[0] ?? "", size, runFeatures);
+
+                                if (pair) {
+                                    previous.word[previous.index] = { ...before, width: before.width + pair };
+                                }
+                            }
+
+                            word.push({ run, face: piece.face, text: piece.text, size, features: runFeatures, width: pieceWidth, inkWidth, tab: false, spaces: piece.text.length - trimmed.length, start: piece.start });
+                            previous = { word, index: word.length - 1 };
                         }
                     }
 
-                    for (const piece of faceRuns) {
-                        const pieceWidth = shaper.width(piece.face, piece.text, size, runFeatures, run.letterSpacing);
-                        const trimmed = piece.text.trimEnd();
-                        const inkWidth = trimmed.length === piece.text.length ? pieceWidth : shaper.width(piece.face, trimmed, size, runFeatures, run.letterSpacing);
-                        const before = previous && previous.word[previous.index];
+                    offset += run.text.length;
+                }
 
-                        if (previous && before?.face === piece.face) {
-                            const pair = shaper.kern(piece.face, Array.from(before.text).at(-1) ?? "", Array.from(piece.text)[0] ?? "", size, runFeatures);
+                // Greedy line filling, as browsers and PowerPoint wrap: `available(i)` is line i's width (the first line can differ).
+                const drafts: LineDraft[] = [{ pieces: [], width: 0, inkWidth: 0 }];
+                // For each tab of the chunk, the width of the text it aligns (to the next tab, or the chunk's end less its
+                // trailing spaces) and how far into it the first '.' is, for right, center and decimal stops.
+                // shortcut: pdf-core aligns the text up to the line's end and re-breaks a line the widened tab overflows; here the
+                // text runs to the next tab even when it wraps. Measure per line if a deck aligns wrapping text on a stop.
+                const tabSegments = new Map<Piece, { width: number; dot?: number; last?: Piece }>();
+                const pieces = words.flat();
 
-                            if (pair) {
-                                previous.word[previous.index] = { ...before, width: before.width + pair };
+                for (const [index, tab] of pieces.entries()) {
+                    if (!tab.tab) {
+                        continue;
+                    }
+
+                    let segmentWidth = 0;
+                    let dot: number | undefined;
+                    let last: Piece | undefined;
+
+                    for (let next = index + 1; next < pieces.length; next++) {
+                        const piece = pieces[next];
+
+                        if (!piece || piece.tab) {
+                            break;
+                        }
+
+                        const at = piece.text.indexOf(".");
+
+                        if (dot === undefined && at >= 0) {
+                            dot = segmentWidth + shaper.width(piece.face, piece.text.slice(0, at), piece.size, piece.features, piece.run.letterSpacing);
+                        }
+
+                        segmentWidth += next === pieces.length - 1 ? piece.inkWidth : piece.width;
+                        last = piece;
+                    }
+
+                    tabSegments.set(tab, { width: segmentWidth, ...(dot === undefined ? {} : { dot }), ...(last ? { last } : {}) });
+                }
+
+                // The line each piece went to, and the tabs on a right, center or decimal stop with theirs.
+                const lineOf = new Map<Piece, number>();
+                const alignedTabs: { tab: Piece; line: number }[] = [];
+                const place = (word: Word) => {
+                    const line = drafts.at(-1);
+
+                    if (!line) {
+                        return;
+                    }
+
+                    for (const piece of word) {
+                        let advance = piece.width;
+
+                        lineOf.set(piece, drafts.length - 1);
+
+                        if (piece.tab) {
+                            // The width of a tab at `pos` that brings its text to its stop: left starts it there, right ends it,
+                            // center centres it, decimal puts its '.' there. The stop is the first explicit one past `pos`, else
+                            // the next multiple of the tab size, as pdf-core's `next_stop`.
+                            const pos = start(drafts.length - 1) + line.width;
+                            const segment = tabSegments.get(piece);
+                            const past = pos + ON_STOP;
+                            const stop = paragraph.tabStops.find(candidate => candidate.position > past) ?? (paragraph.tabSize > 0 ? { position: (Math.floor(past / paragraph.tabSize) + 1) * paragraph.tabSize, alignment: "left" as const } : undefined);
+
+                            advance = 0;
+                            if (stop) {
+                                const aligned = segment?.width ?? 0;
+                                const lead = stop.alignment === "right" ? aligned : stop.alignment === "center" ? aligned / 2 : stop.alignment === "decimal" ? (segment?.dot ?? aligned) : 0;
+
+                                advance = Math.max(0, stop.position - pos - lead);
+                                if (stop.alignment !== "left") {
+                                    alignedTabs.push({ tab: piece, line: drafts.length - 1 });
+                                }
                             }
                         }
 
-                        word.push({ run, face: piece.face, text: piece.text, size, features: runFeatures, width: pieceWidth, inkWidth, tab: false, spaces: piece.text.length - trimmed.length });
-                        previous = { word, index: word.length - 1 };
+                        line.pieces.push({ piece: { ...piece, width: advance, inkWidth: piece.tab ? advance : piece.inkWidth }, x: line.width });
+                        line.inkWidth = line.width + (piece.tab ? advance : piece.inkWidth);
+                        line.width += advance;
                     }
-                }
+                };
 
-                offset += run.text.length;
-            }
+                for (const word of words) {
+                    const line = drafts.at(-1);
 
-            // Greedy line filling, as browsers and PowerPoint wrap: `available(i)` is line i's width (the first line can differ).
-            const drafts: LineDraft[] = [{ pieces: [], width: 0, inkWidth: 0 }];
-            // For each tab of the chunk, the width of the text it aligns (to the next tab, or the chunk's end less its
-            // trailing spaces) and how far into it the first '.' is, for right, center and decimal stops.
-            // shortcut: pdf-core aligns the text up to the line's end and re-breaks a line the widened tab overflows; here the
-            // text runs to the next tab even when it wraps. Measure per line if a deck aligns wrapping text on a stop.
-            const tabSegments = new Map<Piece, { width: number; dot?: number; last?: Piece }>();
-            const pieces = words.flat();
-
-            for (const [index, tab] of pieces.entries()) {
-                if (!tab.tab) {
-                    continue;
-                }
-
-                let segmentWidth = 0;
-                let dot: number | undefined;
-                let last: Piece | undefined;
-
-                for (let next = index + 1; next < pieces.length; next++) {
-                    const piece = pieces[next];
-
-                    if (!piece || piece.tab) {
+                    if (!line) {
                         break;
                     }
 
-                    const at = piece.text.indexOf(".");
+                    const limit = available(drafts.length - 1);
 
-                    if (dot === undefined && at >= 0) {
-                        dot = segmentWidth + shaper.width(piece.face, piece.text.slice(0, at), piece.size, piece.features, piece.run.letterSpacing);
+                    if (!box.wrap || line.width + wordInkWidth(word) <= fitLimit(limit) || word.some(piece => piece.tab)) {
+                        place(word);
+                        continue;
                     }
 
-                    segmentWidth += next === pieces.length - 1 ? piece.inkWidth : piece.width;
-                    last = piece;
-                }
-
-                tabSegments.set(tab, { width: segmentWidth, ...(dot === undefined ? {} : { dot }), ...(last ? { last } : {}) });
-            }
-
-            // The line each piece went to, and the tabs on a right, center or decimal stop with theirs.
-            const lineOf = new Map<Piece, number>();
-            const alignedTabs: { tab: Piece; line: number }[] = [];
-            const place = (word: Word) => {
-                const line = drafts.at(-1);
-
-                if (!line) {
-                    return;
-                }
-
-                for (const piece of word) {
-                    let advance = piece.width;
-
-                    lineOf.set(piece, drafts.length - 1);
-
-                    if (piece.tab) {
-                        // The width of a tab at `pos` that brings its text to its stop: left starts it there, right ends it,
-                        // center centres it, decimal puts its '.' there. The stop is the first explicit one past `pos`, else
-                        // the next multiple of the tab size, as pdf-core's `next_stop`.
-                        const pos = start(drafts.length - 1) + line.width;
-                        const segment = tabSegments.get(piece);
-                        const past = pos + ON_STOP;
-                        const stop = paragraph.tabStops.find(candidate => candidate.position > past) ?? (paragraph.tabSize > 0 ? { position: (Math.floor(past / paragraph.tabSize) + 1) * paragraph.tabSize, alignment: "left" as const } : undefined);
-
-                        advance = 0;
-                        if (stop) {
-                            const aligned = segment?.width ?? 0;
-                            const lead = stop.alignment === "right" ? aligned : stop.alignment === "center" ? aligned / 2 : stop.alignment === "decimal" ? (segment?.dot ?? aligned) : 0;
-
-                            advance = Math.max(0, stop.position - pos - lead);
-                            if (stop.alignment !== "left") {
-                                alignedTabs.push({ tab: piece, line: drafts.length - 1 });
-                            }
-                        }
-                    }
-
-                    line.pieces.push({ piece: { ...piece, width: advance, inkWidth: piece.tab ? advance : piece.inkWidth }, x: line.width });
-                    line.inkWidth = line.width + (piece.tab ? advance : piece.inkWidth);
-                    line.width += advance;
-                }
-            };
-
-            for (const word of words) {
-                const line = drafts.at(-1);
-
-                if (!line) {
-                    break;
-                }
-
-                const limit = available(drafts.length - 1);
-
-                if (!box.wrap || line.width + wordInkWidth(word) <= fitLimit(limit) || word.some(piece => piece.tab)) {
-                    place(word);
-                    continue;
-                }
-
-                if (line.pieces.length) {
-                    drafts.push({ pieces: [], width: 0, inkWidth: 0 });
-                }
-
-                if (wordInkWidth(word) <= fitLimit(available(drafts.length - 1))) {
-                    place(word);
-                    continue;
-                }
-
-                // A word wider than a line splits at characters (`overflow-wrap: break-word`), each part filling a line.
-                const partWidth = available(drafts.length - 1);
-                const parts: Word[] = [[]];
-                let x = 0;
-
-                for (const piece of word) {
-                    for (const char of Array.from(piece.text)) {
-                        const charWidth = shaper.width(piece.face, char, piece.size, piece.features, piece.run.letterSpacing);
-
-                        if (x + charWidth > partWidth + FIT_EPSILON && parts.at(-1)?.length) {
-                            parts.push([]);
-                            x = 0;
-                        }
-
-                        const part = parts.at(-1);
-                        const last = part?.at(-1);
-
-                        if (last && last.run === piece.run && last.face === piece.face) {
-                            part?.splice(-1, 1, { ...last, text: last.text + char, width: last.width + charWidth, inkWidth: char === " " ? last.inkWidth : last.width + charWidth, spaces: char === " " ? last.spaces + 1 : 0 });
-                        } else {
-                            part?.push({ ...piece, text: char, width: charWidth, inkWidth: char === " " ? 0 : charWidth, spaces: char === " " ? 1 : 0 });
-                        }
-
-                        x += charWidth;
-                    }
-                }
-
-                for (const [index, part] of parts.entries()) {
-                    if (index > 0) {
+                    if (line.pieces.length) {
                         drafts.push({ pieces: [], width: 0, inkWidth: 0 });
                     }
 
-                    place(part);
-                }
-            }
-
-            for (const { tab, line } of alignedTabs) {
-                const last = tabSegments.get(tab)?.last;
-
-                // Pieces are placed in order, so the text stayed on the stop's line when its last piece did.
-                if (last && lineOf.get(last) !== line) {
-                    tabWraps = true;
-                }
-            }
-
-            for (const [index, draft] of drafts.entries()) {
-                const lastOfChunk = index === drafts.length - 1;
-                const lastOfParagraph = lastOfChunk && chunkIndex === chunks.length - 1;
-                const baseline = (lastOfParagraph ? paragraph.markBaseline : lastOfChunk ? paragraph.breakBaseline : paragraph.baseline) * scale;
-                const lineAvailable = available(index);
-                const alignOffset = paragraph.align === "center" ? (lineAvailable - draft.inkWidth) / 2 : paragraph.align === "right" ? lineAvailable - draft.inkWidth : 0;
-                const left = start(index) + alignOffset;
-                const justify = paragraph.align === "justify" && !lastOfChunk;
-                let spaces = 0;
-
-                for (const { piece } of draft.pieces.slice(0, -1)) {
-                    spaces += piece.spaces;
-                }
-
-                const extra = justify && spaces > 0 ? (lineAvailable - draft.inkWidth) / spaces : 0;
-                let spacesBefore = 0;
-                // A right-to-left line mirrors its words in the span they fill, so the first ends at its right edge.
-                const right = left + draft.inkWidth + extra * spaces;
-                const fragments: Fragment[] = [];
-
-                for (const { piece, x } of draft.pieces) {
-                    const ltrX = left + x + extra * spacesBefore;
-
-                    if (piece.text) {
-                        fragments.push({ run: piece.run, face: piece.face, text: piece.text, size: piece.size, features: piece.features, x: paragraph.rtl ? left + right - ltrX - piece.width : ltrX, width: piece.width });
+                    if (wordInkWidth(word) <= fitLimit(available(drafts.length - 1))) {
+                        place(word);
+                        continue;
                     }
 
-                    spacesBefore += piece.spaces;
+                    // A word wider than a line splits at characters (`overflow-wrap: break-word`), each part filling a line.
+                    const partWidth = available(drafts.length - 1);
+                    const parts: Word[] = [[]];
+                    let x = 0;
+
+                    for (const piece of word) {
+                        let charStart = piece.start;
+
+                        for (const char of Array.from(piece.text)) {
+                            const charWidth = shaper.width(piece.face, char, piece.size, piece.features, piece.run.letterSpacing);
+
+                            if (x + charWidth > partWidth + FIT_EPSILON && parts.at(-1)?.length) {
+                                parts.push([]);
+                                x = 0;
+                            }
+
+                            const part = parts.at(-1);
+                            const last = part?.at(-1);
+
+                            if (last && last.run === piece.run && last.face === piece.face) {
+                                part?.splice(-1, 1, { ...last, text: last.text + char, width: last.width + charWidth, inkWidth: char === " " ? last.inkWidth : last.width + charWidth, spaces: char === " " ? last.spaces + 1 : 0 });
+                            } else {
+                                part?.push({ ...piece, text: char, width: charWidth, inkWidth: char === " " ? 0 : charWidth, spaces: char === " " ? 1 : 0, start: charStart });
+                            }
+
+                            x += charWidth;
+                            charStart += char.length;
+                        }
+                    }
+
+                    for (const [index, part] of parts.entries()) {
+                        if (index > 0) {
+                            drafts.push({ pieces: [], width: 0, inkWidth: 0 });
+                        }
+
+                        place(part);
+                    }
                 }
 
-                lines.push({ fragments, top: y, height: lineHeight, baseline: y + baseline });
-                width = Math.max(width, left + draft.inkWidth);
-                y += lineHeight;
+                for (const { tab, line } of alignedTabs) {
+                    const last = tabSegments.get(tab)?.last;
+
+                    // Pieces are placed in order, so the text stayed on the stop's line when its last piece did.
+                    if (last && lineOf.get(last) !== line) {
+                        tabWraps = true;
+                    }
+                }
+
+                for (const draft of drafts) {
+                    const first = draft.pieces[0];
+
+                    if (first) {
+                        lineStarts.push(first.piece.start);
+                    }
+                }
+
+                chunkStart += text.length;
+
+                for (const [index, draft] of drafts.entries()) {
+                    const lastOfChunk = index === drafts.length - 1;
+                    const lastOfParagraph = lastOfChunk && chunkIndex === chunks.length - 1;
+                    const baseline = (lastOfParagraph ? paragraph.markBaseline : lastOfChunk ? paragraph.breakBaseline : paragraph.baseline) * scale;
+                    const lineAvailable = available(index);
+                    const alignOffset = paragraph.align === "center" ? (lineAvailable - draft.inkWidth) / 2 : paragraph.align === "right" ? lineAvailable - draft.inkWidth : 0;
+                    const left = start(index) + alignOffset;
+                    const justify = paragraph.align === "justify" && !lastOfChunk;
+                    let spaces = 0;
+
+                    for (const { piece } of draft.pieces.slice(0, -1)) {
+                        spaces += piece.spaces;
+                    }
+
+                    const extra = justify && spaces > 0 ? (lineAvailable - draft.inkWidth) / spaces : 0;
+                    let spacesBefore = 0;
+                    // A right-to-left line mirrors its words in the span they fill, so the first ends at its right edge.
+                    const right = left + draft.inkWidth + extra * spaces;
+                    const fragments: Fragment[] = [];
+
+                    for (const { piece, x } of draft.pieces) {
+                        const ltrX = left + x + extra * spacesBefore;
+
+                        if (piece.text) {
+                            fragments.push({ run: piece.run, face: piece.face, text: piece.text, size: piece.size, features: piece.features, x: paragraph.rtl ? left + right - ltrX - piece.width : ltrX, width: piece.width });
+                        }
+
+                        spacesBefore += piece.spaces;
+                    }
+
+                    lines.push({ fragments, top: y, height: lineHeight, baseline: y + baseline });
+                    width = Math.max(width, left + draft.inkWidth);
+                    y += lineHeight;
+                }
             }
+
+            if (!tracked || relayout === MAX_LINE_START_RELAYOUTS) {
+                break;
+            }
+
+            // The faces each line start asks for, none past its line.
+            const wanted: { from: number; to: number; face: string }[] = [];
+
+            for (const [index, start] of lineStarts.entries()) {
+                const lineEnd = lineStarts[index + 1] ?? Number.POSITIVE_INFINITY;
+                let from = start;
+
+                for (const { end, face } of paragraph.lineStartFaces.get(start) ?? []) {
+                    if (from < Math.min(end, lineEnd)) {
+                        wanted.push({ from, to: Math.min(end, lineEnd), face });
+                    }
+
+                    from = end;
+                }
+            }
+
+            if (wanted.length === startFaces.length && wanted.every((stretch, index) => stretch.from === startFaces[index]?.from && stretch.to === startFaces[index]?.to && stretch.face === startFaces[index]?.face)) {
+                break;
+            }
+
+            startFaces = wanted;
         }
 
         // The marker sits on the first line's baseline (a raised mark or break baseline moves it too).

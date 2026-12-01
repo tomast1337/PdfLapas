@@ -51,11 +51,14 @@ const NO_BREAK_CHARACTER = /(\u2011|&#(?:8209|x2011);)|\u2060|&#(?:8288|x2060);/
 // U+2060 WORD JOINER, hidden: it keeps its no-break, but Chromium writes no hidden text into the PDF, where pdftotext
 // and copied text would carry a character the deck does not have.
 const HIDDEN_JOINER = '<span style="visibility: hidden;">\u2060</span>';
+// The joiner after a drawn U+2011, marked so the line start faces (prepareForPrint) count U+2011 as the one code point
+// the profile's text holds.
+const HYPHEN_JOINER = '<span style="visibility: hidden;" data-hyphen-joiner="">\u2060</span>';
 // What each data-non-breaking-hyphen value draws U+2011 as: U+002D (the face's hyphen-minus) or U+2010 (its hyphen, or
 // the first fallback face's), then a word joiner, which keeps U+2011's no-break after it.
 const NON_BREAKING_HYPHEN_DRAWN: ReadonlyMap<string, string> = new Map([
-    ["hyphen-minus", `-${HIDDEN_JOINER}`],
-    ["hyphen", `\u2010${HIDDEN_JOINER}`],
+    ["hyphen-minus", `-${HYPHEN_JOINER}`],
+    ["hyphen", `\u2010${HYPHEN_JOINER}`],
 ]);
 // The payload of a `src="data:…"` attribute. Inlined images make up most of a large deck's HTML, and no print
 // step reads or writes them. It stops at `<` too, so text that only looks like one never spans markup.

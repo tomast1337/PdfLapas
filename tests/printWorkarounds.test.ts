@@ -340,11 +340,14 @@ describe("Puppeteer print workarounds", () => {
     test("prints U+2011 as U+002D and a hidden word joiner in a run with data-non-breaking-hyphen, word spans included", () => {
         const run = (attrs: string, text: string) => `<html><body><span class="text-run"${attrs} style="font-family: &quot;Arial&quot;;">${text}</span></body></html>`;
         const joiner = '<span style="visibility: hidden;">\u2060</span>';
+        const hyphenJoiner = '<span style="visibility: hidden;" data-hyphen-joiner="">\u2060</span>';
 
-        expect(printHtml(run(' data-non-breaking-hyphen="hyphen-minus"', 'a‑b&#8209;c <span style="letter-spacing: 1px;">d&#x2011;e</span>'))).toContain(`>a-${joiner}b-${joiner}c <span style="letter-spacing: 1px;">d-${joiner}e</span></span>`);
+        expect(printHtml(run(' data-non-breaking-hyphen="hyphen-minus"', 'a‑b&#8209;c <span style="letter-spacing: 1px;">d&#x2011;e</span>'))).toContain(
+            `>a-${hyphenJoiner}b-${hyphenJoiner}c <span style="letter-spacing: 1px;">d-${hyphenJoiner}e</span></span>`,
+        );
         expect(printHtml(run("", "a‑b"))).toContain(">a‑b</span>");
         // "hyphen": U+2010, the LibreOffice target's.
-        expect(printHtml(run(' data-non-breaking-hyphen="hyphen"', "a‑b"))).toContain(`>a‐${joiner}b</span>`);
+        expect(printHtml(run(' data-non-breaking-hyphen="hyphen"', "a‑b"))).toContain(`>a‐${hyphenJoiner}b</span>`);
         // A word joiner in the run text (RENDERING_TARGETS.joinsOpeningBracket), literal or a reference, is hidden too.
         expect(printHtml(run("", 'a)\u2060(b <span style="letter-spacing: 1px;">c)&#8288;(d</span>'))).toContain(`>a)${joiner}(b <span style="letter-spacing: 1px;">c)${joiner}(d</span></span>`);
     });

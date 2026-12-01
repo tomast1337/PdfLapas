@@ -464,6 +464,63 @@ describe("Puppeteer print workarounds", () => {
         }
     }, 60_000);
 
+    test("draws the underlines of a stacked column from the column's baseline, whatever their runs' sizes (#758)", async () => {
+        const presentation = new PuppeteerGenPowerPoint();
+
+        // "Lo" at 12pt, then "rem" at 28pt in the same column and "ipsum" in the next.
+        presentation.addSlide().addText(
+            [
+                { text: "Lo", options: { fontSize: 12, underline: { style: "sng" } } },
+                { text: "rem ipsum", options: { fontSize: 28, underline: { style: "sng" } } },
+            ],
+            { x: 1, y: 0.3, w: 2, h: 4, fontFace: "Arial", vert: "wordArtVert", valign: "top" },
+        );
+        const document = await presentation.toHtml();
+        const runs: { size: number; thickness: number; offset: number }[] = [];
+
+        for (const [, size, thickness, offset] of document.html.matchAll(/font-size: ([\d.]+)px;[^"]*?text-decoration-thickness: ([\d.]+)em; text-underline-offset: ([\d.]+)em;/g)) {
+            runs.push({ size: Number(size), thickness: Number(thickness), offset: Number(offset) });
+        }
+
+        const content = pdfContentStreams(await new PuppeteerPdfRenderer().render(document)).join("\n");
+        // The bands in the SVG's group turned a quarter clockwise, in CSS px: a fill's y is across the column, toward the
+        // glyphs' under side; a band is a rectangle or a four-corner path.
+        const bands: { top: number; height: number }[] = [];
+
+        for (const [, top, height] of content.matchAll(/\n-?[\d.]+ (-?[\d.]+) [\d.]+ ([\d.]+) re\nf\n/g)) {
+            bands.push({ top: Number(top), height: Number(height) });
+        }
+
+        for (const [, first, second, third] of content.matchAll(/\n-?[\d.]+ (-?[\d.]+) m\n-?[\d.]+ (-?[\d.]+) l\n-?[\d.]+ (-?[\d.]+) l\n/g)) {
+            const ys = [Number(first), Number(second), Number(third)];
+
+            bands.push({ top: Math.min(...ys), height: Math.max(...ys) - Math.min(...ys) });
+        }
+
+        // Each band's baseline: its top less its run's offset, the run found by the band's thickness.
+        const baselines = (run: { size: number; thickness: number; offset: number }) => {
+            const found: number[] = [];
+
+            for (const { top, height } of bands) {
+                if (Math.abs(height - run.thickness * run.size) < 0.01) {
+                    found.push(top - run.offset * run.size);
+                }
+            }
+
+            return found;
+        };
+        const [small, large] = runs;
+
+        expect(runs).toHaveLength(2);
+        const [smallBaseline] = small ? baselines(small) : [];
+        const largeBaselines = large ? baselines(large) : [];
+
+        // One band for "Lo", two for "rem" and "ipsum"; "Lo" and "rem" share their column's baseline.
+        expect(smallBaseline).toBeNumber();
+        expect(largeBaselines).toHaveLength(2);
+        expect(Math.min(...largeBaselines.map(baseline => Math.abs(baseline - (smallBaseline ?? Infinity))))).toBeLessThan(0.1);
+    }, 60_000);
+
     test("runs a line-band underline's dash pattern on across runs of one look, and starts it again at a colour change (#397)", async () => {
         // A face no runner has, its post band (Arial's) given through fontMetrics, so the HTML states the band in em and
         // the print step draws the dashes whatever fonts are installed (#391).

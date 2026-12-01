@@ -288,6 +288,70 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
         }
     }
 
+    // Steps each character stacked in columns its face's line height down the column, as the profile states it (#759):
+    // Chromium steps an upright character by its face's ascent and descent each rounded to a device pixel, up to 1/16 px
+    // more or less per character at the print zoom, which moves a column's end and so where a word is cut. A probe in
+    // each run's font gives Chromium's step; the canvas, at a size where rounding is negligible, the face's line height;
+    // the run and its word spans take the difference in their letter-spacing.
+    // shortcut: a character drawn in a fallback face takes its run's first face's difference; measure each face when a
+    // deck stacks one where it moves a column's end.
+    {
+        const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+        // The canvas font size the line height is read at: canvas metrics are whole px, so 1/2048 em off at most.
+        const METRICS_PX = 2048;
+        const runs = Array.from(document.querySelectorAll<HTMLElement>('.slide-text[data-text-direction="stackedColumns"] .text-run, .slide-text[data-text-direction="stackedColumnsRightToLeft"] .text-run'));
+        const context = document.createElement("canvas").getContext("2d");
+        const range = document.createRange();
+        const fontOf = (run: HTMLElement) => `${run.style.fontStyle || "normal"} ${run.style.fontWeight || "normal"} ${run.style.fontSize} ${run.style.fontFamily}`;
+        const probes = new Map<string, { probe: HTMLElement; size: number; family: string; style: string; weight: string; difference: number }>();
+
+        for (const run of runs) {
+            const key = fontOf(run);
+            const size = parseFloat(run.style.fontSize);
+
+            if (!probes.has(key) && size > 0) {
+                const probe = document.createElement("div");
+
+                probe.setAttribute("style", "position: absolute; left: 0px; top: 0px; writing-mode: vertical-lr; text-orientation: upright; white-space: pre; line-height: normal; letter-spacing: 0px;");
+                probe.style.font = key;
+                probe.textContent = "x";
+                document.body.append(probe);
+                probes.set(key, { probe, size, family: run.style.fontFamily, style: run.style.fontStyle || "normal", weight: run.style.fontWeight || "normal", difference: 0 });
+            }
+        }
+
+        // All reads first, so the letter-spacings below do not lay the document out again for each probe.
+        for (const entry of probes.values()) {
+            range.selectNodeContents(entry.probe);
+            const step = range.getBoundingClientRect().height / zoom;
+
+            if (context) {
+                context.font = `${entry.style} ${entry.weight} ${METRICS_PX}px ${entry.family}`;
+                const metrics = context.measureText("x");
+                const line = ((metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent) * entry.size) / METRICS_PX;
+
+                entry.difference = step > 0 && line > 0 ? line - step : 0;
+            }
+        }
+
+        for (const { probe } of probes.values()) {
+            probe.remove();
+        }
+
+        for (const run of runs) {
+            const difference = probes.get(fontOf(run))?.difference ?? 0;
+
+            if (!difference) {
+                continue;
+            }
+
+            // The run and each word span that states its own letter-spacing; not a keycap's <svg>, which steps by its size.
+            for (const element of [run, ...Array.from(run.querySelectorAll<HTMLElement>(":scope span[style*='letter-spacing']"))]) {
+                element.style.letterSpacing = `${(parseFloat(element.style.letterSpacing) || 0) + difference}px`;
+            }
+        }
+    }
+
     // Takes each keycap <svg> stacked in columns out of the flow, where it lies, and gives its run the advance it had down
     // the column as end padding, around a hidden U+2060. Chromium starts a column before or after an atomic inline even
     // beside a U+2060 (CSS Text's soft wrap opportunity around replaced elements); a U+2060 in a padded run is none, so
@@ -1151,9 +1215,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     // a segment runs up and its band lies right of the baseline, as pdf-core draws both in its turned frame. Stacked in
     // columns (#713), a run's underline runs down each column from its first character to its last that is not a space
     // (its spaces too when the next run goes on in the column),
-    // its band left of the column's baseline (the run's data-line-baseline from the right side of its cell, its
-    // line-height; the paragraph's last column's: data-mark-line-height and data-mark-baseline where the mark's cell is
-    // the wider), and its strike goes across each character's horizontal
+    // its band left of the column's baseline (the largest data-line-baseline of the column's runs, and of the mark in
+    // the last column, from the column's right side, as #746 sizes the column), and its strike goes across each character's horizontal
     // advance at the character's own baseline, as PowerPoint draws them.
     // A character's cell starts data-cell-room above its advance, the room the top padding holds above the first glyph.
     // shortcut: `stacked` text (one character per line) keeps Chromium's decorations at the same em bands, a line down
@@ -1344,6 +1407,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 return found;
             };
 
+            // Stacked in columns: each paragraph's columns, their middles (client px), widths and underline baselines.
+            const paragraphColumns = new Map<HTMLElement, { middle: number; width: number; across: number }[]>();
             // Stacked in columns: a character's horizontal advance in its run's font, CSS px.
             const measure = document.createElement("canvas").getContext("2d");
             /** A stacked run's underline segments: its words' rects merged per column, each with its column's baseline. */
@@ -1355,9 +1420,9 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     return found;
                 }
 
-                // The run's own cell (#740), else the paragraph's.
-                const height = parseFloat(run.style.lineHeight || paragraph.style.lineHeight);
-                const baseline = parseFloat(run.dataset.lineBaseline ?? paragraph.dataset.lineBaseline ?? "");
+                // A run's own cell (#740), else the paragraph's.
+                const cell = (cellRun: HTMLElement) => ({ height: parseFloat(cellRun.style.lineHeight || paragraph.style.lineHeight), baseline: parseFloat(cellRun.dataset.lineBaseline ?? paragraph.dataset.lineBaseline ?? "") });
+                const { height, baseline } = cell(run);
                 const markHeight = parseFloat(paragraph.dataset.markLineHeight ?? paragraph.style.lineHeight);
                 const markBaseline = parseFloat(paragraph.dataset.markBaseline ?? paragraph.dataset.lineBaseline ?? "");
                 // The cells start this far above the advances, client px.
@@ -1385,6 +1450,46 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 }
 
                 const nextStart = next ? range.getClientRects()[0] : undefined;
+                // Each column's underline baseline (#758): its runs' largest parts right and left of their baselines, the
+                // mark's too in the last column, as the column's width adds them; `across` from its middle, CSS px.
+                let columns = paragraphColumns.get(paragraph);
+
+                if (!columns) {
+                    const built: { middle: number; width: number; above: number; below: number }[] = [];
+
+                    for (const each of runs) {
+                        const own = cell(each);
+
+                        range.selectNodeContents(each);
+
+                        for (const rect of Array.from(range.getClientRects())) {
+                            if (!(rect.bottom > rect.top) || !(own.height > 0) || !Number.isFinite(own.baseline)) {
+                                continue;
+                            }
+
+                            const middle = (rect.left + rect.right) / 2;
+                            const column = built.find(c => Math.abs(c.middle - middle) < (Math.min(c.width, own.height) * zoom) / 2);
+
+                            if (column) {
+                                column.above = Math.max(column.above, own.baseline);
+                                column.below = Math.max(column.below, own.height - own.baseline);
+                            } else {
+                                built.push({ middle, width: own.height, above: own.baseline, below: own.height - own.baseline });
+                            }
+                        }
+                    }
+
+                    const final = built.find(c => Math.abs(c.middle - lastMiddle) < (c.width * zoom) / 2);
+
+                    if (final) {
+                        final.above = Math.max(final.above, markBaseline);
+                        final.below = Math.max(final.below, markHeight - markBaseline);
+                    }
+
+                    columns = built.map(c => ({ middle: c.middle, width: c.width, across: (c.above - c.below) / 2 }));
+                    paragraphColumns.set(paragraph, columns);
+                }
+
                 const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
 
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -1404,12 +1509,9 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                                 last.start = Math.min(last.start, rect.top - room);
                                 last.end = Math.max(last.end, rect.bottom - room);
                             } else {
-                                const final = Math.abs(middle - lastMiddle) < (height * zoom) / 2;
+                                const column = columns.find(c => Math.abs(c.middle - middle) < (Math.min(c.width, height) * zoom) / 2);
 
-                                // In the last column the mark's cell when it is the wider.
-                                const marked = final && markHeight > height;
-
-                                found.push({ start: rect.top - room, end: rect.bottom - room, top: -rect.right, height: rect.width, band, joined: false, across: marked ? markBaseline - markHeight / 2 : baseline - height / 2 });
+                                found.push({ start: rect.top - room, end: rect.bottom - room, top: -rect.right, height: rect.width, band, joined: false, across: column ? column.across : baseline - height / 2 });
                             }
                         }
                     }

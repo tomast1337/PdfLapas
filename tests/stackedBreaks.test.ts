@@ -90,6 +90,20 @@ test.skipIf(!existsSync(liberationSans) || !pdftotext)("keeps a stacked keycap i
     }
 });
 
+test.skipIf(!existsSync(liberationSans) || !pdftotext)("ends a stacked column where the face's line heights add up in Chromium and in WASM (#759)", async () => {
+    // 1.404in tall: four 18pt characters fill the first column with 0.1px to spare. Chromium steps each by the face's
+    // ascent and descent rounded to a print device pixel, 0.06px more here, and moved "D" to the second column.
+    const deck = await stackedBox("ABCDEFGH", { h: 1.404 });
+
+    for (const glyphs of await renderedGlyphs(deck)) {
+        for (const letter of ["B", "C", "D"]) {
+            expect(Math.abs(column(glyphs, letter) - column(glyphs, "A"))).toBeLessThan(4);
+        }
+
+        expect(column(glyphs, "E") - column(glyphs, "A")).toBeGreaterThan(15);
+    }
+});
+
 test.skipIf(!existsSync(liberationSans) || !pdftotext)("breaks a bulleted stacked paragraph's first word inside the first column in Chromium and in WASM", async () => {
     // 2in tall: the marker and "Lore" fill the first column and "m" goes on in the second, where Chromium moved "Lorem"
     // whole to the second column.

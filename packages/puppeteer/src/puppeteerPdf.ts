@@ -286,6 +286,53 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
         }
     }
 
+    // Takes each keycap <svg> stacked in columns out of the flow, where it lies, and gives its run the advance it had down
+    // the column as end padding, around a hidden U+2060. Chromium starts a column before or after an atomic inline even
+    // beside a U+2060 (CSS Text's soft wrap opportunity around replaced elements); a U+2060 in a padded run is none, so
+    // the keycap stays in its word, and a word longer than its column still breaks where it reaches the column's end,
+    // between a keycap's emoji and its square too (the U+2060 gives that break a place in the text), as in PowerPoint and
+    // pdf-core (docs/HTML_PROFILE.md, Keycaps).
+    {
+        const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+        const keycaps = Array.from(document.querySelectorAll<SVGSVGElement>('.slide-text[data-text-direction="stackedColumns"] .text-run > svg.keycap, .slide-text[data-text-direction="stackedColumnsRightToLeft"] .text-run > svg.keycap'));
+        // All reads first, so the moves below do not lay the document out again for each keycap.
+        const moves: { keycap: SVGSVGElement; run: HTMLElement; left: number; top: number }[] = [];
+
+        for (const keycap of keycaps) {
+            const run = keycap.parentElement;
+
+            if (!run) {
+                continue;
+            }
+
+            const svg = keycap.getBoundingClientRect();
+            const box = run.getBoundingClientRect();
+
+            moves.push({ keycap, run, left: (svg.left - box.left) / zoom, top: (svg.top - box.top) / zoom });
+        }
+
+        for (const { keycap, run, left, top } of moves) {
+            // Down the column: the ring's size (`height`) and the run's letter-spacing (`margin-bottom`). The run is the
+            // <svg>'s containing block; a run stacked by ink is already relatively positioned (its `top`).
+            run.style.paddingInlineEnd = `calc(${keycap.style.height} + ${keycap.style.marginBottom || "0px"})`;
+
+            if (!run.style.position) {
+                run.style.position = "relative";
+            }
+
+            // Hidden, Chromium writes no text for it into the PDF.
+            const joiner = document.createElement("span");
+
+            joiner.style.visibility = "hidden";
+            joiner.textContent = "\u2060";
+            run.append(joiner);
+            keycap.style.position = "absolute";
+            keycap.style.margin = "0";
+            keycap.style.left = `${left}px`;
+            keycap.style.top = `${top}px`;
+        }
+    }
+
     // Raises the glyphs of each marked paragraph's last line by its mark raise and of each line ending in a soft break by
     // its break raise. Which characters are on that line is known only after layout, so the text from the line's first
     // character on is wrapped in relatively positioned spans, which move the glyphs and leave every line break as it is.

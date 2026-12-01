@@ -1,0 +1,91 @@
+// Where a wordArtVert box breaks a column next to an atomic inline. PowerPoint keeps a keycap in its word (#744), as
+// any word cut only where it reaches the column's end (measured against its PDF export of synthetic decks); Chromium
+// starts a column around an atomic inline (the keycap's <svg>), which the Puppeteer print step takes out of line
+// breaking.
+import { afterAll, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PuppeteerGenPowerPoint, readFontWinMetrics } from "../packages/pptxgenjs/src/index";
+import { closeBrowser } from "../packages/puppeteer/src/browser";
+import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
+
+afterAll(closeBrowser);
+
+const liberationSans = "/usr/share/fonts/liberation/LiberationSans-Regular.ttf";
+const pdftotext = Bun.which("pdftotext");
+const box = { x: 1, y: 0.5, w: 1, fontFace: "Liberation Sans", fontSize: 18, vert: "wordArtVert", valign: "top" } as const;
+
+type Glyph = { text: string; x: number };
+
+/** A deck of one slide in Liberation Sans, the box `text` and `options` on it, and its HTML. */
+async function stackedBox(text: string, options: { h: number }) {
+    const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) } });
+
+    presentation.addSlide().addText(text, { ...box, ...options });
+
+    return { presentation, html: await presentation.toHtml() };
+}
+
+/**
+ * Each glyph's text and horizontal centre (its column) in Chromium's PDF and in WASM's, from `pdftotext -bbox`, where
+ * each stacked glyph is a word of its own.
+ */
+async function renderedGlyphs({ presentation, html }: Awaited<ReturnType<typeof stackedBox>>): Promise<Glyph[][]> {
+    const dir = await mkdtemp(join(tmpdir(), "stacked-breaks-"));
+    const renderer = await createWasmRenderer({ fonts: await loadSystemFonts({ match: /^(?:LiberationSans-Regular|DejaVuSans)\.ttf$/i }) });
+    const found: Glyph[][] = [];
+
+    try {
+        for (const pdf of [await presentation.toPdf(), await renderer.render(html)]) {
+            const file = join(dir, "deck.pdf");
+            const glyphs: Glyph[] = [];
+
+            await writeFile(file, pdf);
+
+            for (const [, xMin, xMax, text] of Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"])
+                .stdout.toString()
+                .matchAll(/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)<\/word>/g)) {
+                glyphs.push({ text: text ?? "", x: (Number(xMin) + Number(xMax)) / 2 });
+            }
+
+            found.push(glyphs);
+        }
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+
+    return found;
+}
+
+/** The leftmost column holding `text` (pdftotext's reading order varies between environments, so by position). */
+function column(glyphs: Glyph[], text: string) {
+    let x = Infinity;
+
+    for (const glyph of glyphs) {
+        if (glyph.text === text) {
+            x = Math.min(x, glyph.x);
+        }
+    }
+
+    return x;
+}
+
+test.skipIf(!existsSync(liberationSans) || !pdftotext)("keeps a stacked keycap in its word in Chromium and in WASM", async () => {
+    // 1.6in tall: the keycap and "Lor" fill the first column and "em" goes on in the second, where Chromium moved
+    // "Lorem" whole to the second column.
+    const deck = await stackedBox("1️⃣Lorem ipsum dolor", { h: 1.6 });
+
+    // The HTML keeps the keycap in its line: only the print step changes how Chromium breaks around it.
+    expect(deck.html.html).toContain('<svg class="keycap"');
+
+    for (const glyphs of await renderedGlyphs(deck)) {
+        // The keycap's base "1" and "Lor" in the first column, "em" in the second.
+        for (const letter of ["L", "o", "r"]) {
+            expect(Math.abs(column(glyphs, letter) - column(glyphs, "1"))).toBeLessThan(4);
+        }
+
+        expect(column(glyphs, "e") - column(glyphs, "L")).toBeGreaterThan(15);
+    }
+});

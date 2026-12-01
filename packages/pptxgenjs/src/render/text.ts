@@ -347,10 +347,8 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     // its <text> takes no letter-spacing.
                     // Stacked by ink, its run's baseline shift puts the ring where its glyph's box is, and its U+20E3 is a
                     // keycap of its own, a square without a base (#740).
-                    // shortcut: Chromium may start a column before or after the <svg>, an atomic inline, where PowerPoint
-                    // and pdf-core keep a keycap in its word and cut a word only where it passes the column's end
-                    // ("1️⃣Lor" then "em" in a 1.6in box; Chromium puts "Lorem" in the next column whole, 52pt off). A
-                    // U+2060 beside the <svg> does not stop it; draw the keycap without an atomic inline if a deck wraps one.
+                    // It breaks a column as a letter of its word ("1️⃣Lor" then "em" in a 1.6in box); the Puppeteer print
+                    // step takes the <svg> out of the flow, since Chromium starts a column around an atomic inline (#744).
                     svgCss.set("margin", `0 ${-advance / 2}em ${cssPx(run.characterSpacing)} ${-advance / 2}em`);
                     svgCss.set("writing-mode", "horizontal-tb");
                     svgCss.set("letter-spacing", "0");

@@ -7,7 +7,7 @@ import { inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPi
 import { inch2EmuToPixels } from "#src/units";
 import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
 import { breakAroundHanPunctuation, hangingMarkRuns, hangingSegments, languageHangingMarks } from "./eastAsianLineBreak";
-import { fallbackChain, type FallbackHold, type FallbackSegment, fallbackSegments } from "./fallback";
+import { fallbackChain, type FallbackHold, type FallbackSegment, fallbackSegments, lineStartFaces } from "./fallback";
 import { normalizeTransform } from "./geometry";
 import { paragraphAlign, verticalAlign } from "./alignment";
 import { normalizeHyperlink } from "./link";
@@ -808,8 +808,10 @@ export function normalizeText(
         // One advance grid sum for the paragraph's runs, in order (GridCursor).
         const cursor: GridCursor = { rounded: 0, laidOut: 0, ...(paragraphPieces.some(piece => breaksWithoutSpaces(piece.text)) ? { atRunSize: true } : {}) };
         const normalizedRuns: NormalizedTextRun[] = [];
-        // The East Asian face the last piece ended in, and that piece's options (FallbackHold).
+        // The East Asian face the last piece ended in, and that piece's options (FallbackHold); for each run, whether it
+        // goes on with the face held at the end of the one before (lineStartFaces).
         const hold: FallbackHold = { face: undefined };
+        const chained: boolean[] = [];
         let heldOptions: Readonly<Record<string, unknown>> = {};
         let heldCount = 0;
 
@@ -870,6 +872,7 @@ export function normalizeText(
             }
 
             const marks = languageHangingMarks(runOptions.lang ?? PPTX_DEFAULTS.theme.language, RENDERING_TARGETS[target].hangingMarks);
+            const pieceStart = normalizedRuns.length;
 
             if (marks.kind === "none") {
                 normalizedRuns.push(...fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold, byInk));
@@ -895,6 +898,11 @@ export function normalizeText(
                         }
                     }
                 }
+            }
+
+            // The piece's runs go on with one held face, its first with the last piece's while their options are identical.
+            while (chained.length < normalizedRuns.length) {
+                chained.push(chained.length > pieceStart || same);
             }
         }
 
@@ -1011,6 +1019,8 @@ export function normalizeText(
 
         // A line feed ends its line in the run's own font: only the <a:p>'s last line holds the paragraph mark.
         const { markBaseline: _markBaseline, ...feedLineBox } = lineBox;
+        // Where a line start changes the faces the runs draw, after every change to their text (lineStartFaces).
+        const startFaces = lineStartFaces(runs, chained, target, fontMetrics);
 
         const ownAlign = paragraphAlign(first.align);
         const align = ownAlign.kind === "align" ? ownAlign.align : PPTX_DEFAULTS.text.align;
@@ -1135,6 +1145,7 @@ export function normalizeText(
             ...(!writesMargin && level > 0 && writing.placeholderSpaceBeforeRatio === undefined ? { marginLeft: inchesToPixels(inches(PPTX_DEFAULTS.text.levelMarginIn * level)) } : {}),
             ...firstSpace,
             ...lastSpace,
+            ...(startFaces.length ? { lineStartFaces: startFaces } : {}),
         });
     }
 

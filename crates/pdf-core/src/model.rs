@@ -345,6 +345,22 @@ pub(crate) struct Paragraph {
     pub(crate) bullet: Option<Bullet>,
     /// `NormalizedTextParagraph.marginLeft`: without a bullet, where every line starts, in px.
     pub(crate) margin_left: f32,
+    /// `data-line-start-faces`, in the order of their line starts.
+    pub(crate) line_start_faces: Vec<LineStartFaces>,
+}
+
+/// `NormalizedLineStartFaces`: a line that starts at byte `byte` of run `run`'s text draws each of `faces` in its face.
+pub(crate) struct LineStartFaces {
+    pub(crate) run: usize,
+    pub(crate) byte: usize,
+    pub(crate) faces: Vec<LineStartFace>,
+}
+
+/// Bytes of run `run`'s text drawn with `face` first in the run's fallback faces.
+pub(crate) struct LineStartFace {
+    pub(crate) run: usize,
+    pub(crate) bytes: Range<usize>,
+    pub(crate) face: String,
 }
 
 /// `NormalizedTextParagraph.tabStops[]`: `position` in px from the text area's left edge.
@@ -720,6 +736,7 @@ pub(crate) mod build {
             default_tab_stop: 96.0,
             bullet: None,
             margin_left: 0.0,
+            line_start_faces: Vec::new(),
         }
     }
 

@@ -246,6 +246,48 @@ describe("the PowerPoint target's fallback faces", () => {
             ["是", "Cambria Math"],
         ]);
     });
+
+    // Measured in PowerPoint's PDF export of a synthetic deck (#721): a wrapped line's first East Asian character is picked
+    // again as after a space, from the first linked face that has it, and the characters after it stay in that face while
+    // it has them, in kana, full-width brackets, Hangul and across runs of identical options alike.
+    test("lists, for each character a line could start at, the faces PowerPoint picks there where they differ from the held ones", () => {
+        const starts = (input: string | PptxGenJS.TextProps[], target: "libreoffice" | "powerpoint" = "powerpoint") => normalizeText(input, { fontFace: "Arial", fontSize: 14 }, target, FONTS).paragraphs.map(paragraph => paragraph.lineStartFaces);
+
+        // 是 after 这 stays in Microsoft JhengHei; from a line start it is MS Gothic up to the next 这, which MS Gothic lacks.
+        expect(starts("这是是这是")).toEqual([
+            [
+                { start: 1, faces: [{ face: "MS Gothic", length: 2 }] },
+                { start: 2, faces: [{ face: "MS Gothic", length: 1 }] },
+                { start: 4, faces: [{ face: "MS Gothic", length: 1 }] },
+            ],
+        ]);
+        // MS Gothic lacks 够, so it is picked again from Yu Gothic, which keeps the next 是.
+        expect(starts("这是够是这")).toEqual([
+            [
+                {
+                    start: 1,
+                    faces: [
+                        { face: "MS Gothic", length: 1 },
+                        { face: "Yu Gothic", length: 2 },
+                    ],
+                },
+                { start: 2, faces: [{ face: "Yu Gothic", length: 2 }] },
+                { start: 3, faces: [{ face: "MS Gothic", length: 1 }] },
+            ],
+        ]);
+        // Offsets count the code points of the paragraph's runs, across runs of identical options.
+        expect(starts([{ text: "这是" }, { text: "是这" }])).toEqual([
+            [
+                { start: 1, faces: [{ face: "MS Gothic", length: 2 }] },
+                { start: 2, faces: [{ face: "MS Gothic", length: 1 }] },
+            ],
+        ]);
+        // A run in another colour, a space or Latin text starts the face over already, so a line start there changes nothing.
+        expect(starts([{ text: "这" }, { text: "是", options: { color: "C00000" } }])).toEqual([undefined]);
+        expect(starts("这 是x是")).toEqual([undefined]);
+        // LibreOffice holds no face.
+        expect(starts("这是是这是", "libreoffice")).toEqual([undefined]);
+    });
 });
 
 // Measured in LibreOffice 26.2's PDF export in the visual image (RENDERING_TARGETS.libreoffice.genericFallback, #289).

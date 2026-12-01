@@ -1,5 +1,7 @@
+import type { NormalizedLineStartFaces, NormalizedTextRun } from "@pdflapas/model";
 import type { FontMetricsLookup, GlyphAdvancesResult } from "#src/defaults";
 import { RENDERING_TARGETS, type RenderingTarget } from "#src/target/index";
+import { BREAK_MARKER } from "./advanceGrid";
 
 /** A stretch of a run's text and the faces a character its face lacks is drawn in, first to last. */
 export type FallbackSegment = {
@@ -84,8 +86,7 @@ export function fallbackChain(fontFace: string, language: string, target: Render
  * stays apart from its base only because their `letter-spacing` differs on the advance grid; give the run something
  * of its own to split on if a deck shows a composed keycap.
  * One stretch with the plain chain when every character takes the chain's first, or a face's characters are unknown.
- * shortcut: the held face goes on across a line break, where PowerPoint starts over (a wrapped "这是这是这是" starts
- * its second line's 是 in MS Gothic); the lines are the renderer's, so cut there when the profile states its breaks.
+ * The held face goes on across a wrap here; where a line starts, the target may pick again (lineStartFaces).
  * A keycap with U+FE0F ("1️⃣") stays whole in the run's face; on a target with `selectsFaceText` its U+FE0F
  * becomes U+FE0E after this (normalize/text.ts), so a renderer draws the outline, not a colour emoji (#588).
  * With `genericFallback` (LibreOffice), no face's characters are looked up: `text` is cut around each emoji, whose
@@ -194,4 +195,126 @@ export function fallbackSegments(text: string, fontFace: string, bold: boolean, 
     }
 
     return segments.map(({ text: piece, first }) => ({ text: piece, fallbackFaces: first === undefined ? chain : [first, ...chain.filter(face => face !== first)] }));
+}
+
+/**
+ * Where a line start changes the faces of a paragraph's `runs` (after every change to their text) on a target that
+ * picks the East Asian face again at each line start (`picksFallbackAtLineStart`): for each code point a line can start
+ * at, the faces from there on while they differ from the ones the runs draw. Measured against PowerPoint's PDF export
+ * of a synthetic deck (Arial 20pt, "这是这是这是这是这是这是" five to a line): each line starts over as after a space,
+ * its first East Asian character in the first East Asian face that has it, then holds that face as fallbackSegments
+ * does, so the second line's 是 is MS Gothic and the rest Microsoft JhengHei, where the held face would draw it all in
+ * Microsoft JhengHei. Once a line's face is the drawn one again, the rest of it is drawn alike. `chained[i]`: run `i`
+ * goes on with the face held at the end of run `i - 1` (fallbackSegments's `hold`). A break marker holds nothing and
+ * keeps the face held. A keycap run counts no code point.
+ */
+export function lineStartFaces(
+    runs: readonly Pick<NormalizedTextRun, "text" | "fontFace" | "bold" | "italic" | "fallbackFaces" | "keycap" | "language">[],
+    chained: readonly boolean[],
+    target: RenderingTarget,
+    fontMetrics: FontMetricsLookup,
+): NormalizedLineStartFaces[] {
+    const { emojiFace, picksFallbackAtLineStart } = RENDERING_TARGETS[target];
+    const lookup = fontMetrics.glyphAdvances;
+    const entries: NormalizedLineStartFaces[] = [];
+
+    if (!picksFallbackAtLineStart || lookup === undefined) {
+        return entries;
+    }
+
+    // Each face's characters by weight and style, looked up once for the paragraph.
+    const fonts = new Map<string, GlyphAdvancesResult>();
+    const has = (face: string, bold: boolean, italic: boolean, codePoint: number) => {
+        const key = `${bold ? "b" : ""}${italic ? "i" : ""}|${face}`;
+        let font = fonts.get(key);
+
+        if (font === undefined) {
+            font = lookup(face, bold, italic);
+            fonts.set(key, font);
+        }
+
+        return font.kind === "advances" && font.advances.advances.has(codePoint);
+    };
+    // The lines started so far whose faces still differ from the drawn ones: the face each holds, and its faces.
+    let open: { held: string; faces: { face: string; length: number }[] }[] = [];
+    let offset = 0;
+
+    for (const [index, run] of runs.entries()) {
+        if (!chained[index]) {
+            open = [];
+        }
+
+        if (run.keycap) {
+            open = [];
+            continue;
+        }
+
+        const { fontFace, bold, italic } = run;
+        const chain = fallbackChain(fontFace, run.language, target);
+        const eastAsian = eastAsianFaces(fontFace, target).filter(face => chain.includes(face));
+        const drawnFaces = [fontFace, ...(run.fallbackFaces ?? [])];
+
+        for (const { segment } of GRAPHEMES.segment(run.text)) {
+            const length = [...segment].length;
+            const codePoint = segment.codePointAt(0) ?? 0;
+
+            if (BREAK_MARKER.test(segment)) {
+                for (const line of open) {
+                    const last = line.faces.at(-1);
+
+                    if (last) {
+                        last.length += length;
+                    }
+                }
+
+                offset += length;
+                continue;
+            }
+
+            const missing = !has(fontFace, bold, italic, codePoint);
+            const emoji = missing && emojiFace !== undefined && EMOJI_PRESENTATION.test(segment) && has(emojiFace, bold, italic, codePoint);
+
+            // A character of the face, an emoji or any other but an East Asian one holds no face (fallbackSegments).
+            if (!missing || emoji || !isEastAsian(segment)) {
+                open = [];
+                offset += length;
+                continue;
+            }
+
+            const drawn = drawnFaces.find(face => has(face, bold, italic, codePoint));
+            const fresh = eastAsian.find(face => has(face, bold, italic, codePoint)) ?? chain.find(face => has(face, bold, italic, codePoint));
+            const stillOpen: typeof open = [];
+
+            for (const line of open) {
+                const face = has(line.held, bold, italic, codePoint) ? line.held : fresh;
+
+                if (face === undefined || face === drawn) {
+                    continue;
+                }
+
+                const last = line.faces.at(-1);
+
+                if (last?.face === face) {
+                    last.length += length;
+                } else {
+                    line.faces.push({ face, length });
+                }
+
+                line.held = face;
+                stillOpen.push(line);
+            }
+
+            if (fresh !== undefined && fresh !== drawn) {
+                const line = { held: fresh, faces: [{ face: fresh, length }] };
+
+                entries.push({ start: offset, faces: line.faces });
+                stillOpen.push(line);
+            }
+
+            open = stillOpen;
+            offset += length;
+        }
+    }
+
+    return entries;
 }

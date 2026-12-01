@@ -94,7 +94,8 @@ root=$PWD
 # +1,132 B: keycaps stacked by glyph ink with their U+20E3 square below the ring, as PowerPoint draws a stacked box with a keycap (#740: KeycapMark, the keycap reader's mark <rect>, its pitch in Columns::place and its square in draw_keycap), 1,077,565 -> 1,078,697 B measured; budget = that size.
 # +41 B: stacked columns anchored `unsafe center` / `unsafe end`, overflowing the box from the anchor as PowerPoint draws them (#715: the align-content values the profile reader accepts), 1,078,803 -> 1,078,844 B measured; budget = that size.
 # +13 B: the line breaker's fit tested on 1/512 px, the print zoom's LayoutUnit, so a kerned line PowerPoint wraps 0.005pt past its box wraps here too (#395: `BREAK_UNIT` in break_lines; gzip noise of one constant), 1,078,844 -> 1,078,857 B measured; budget = that size.
-GZIP_BUDGET=1078857
+# +1,802 B: each line start's East Asian faces drawn as PowerPoint picks them again at a wrap (#721: data-line-start-faces, its reader and the relayout in layout_text), 1,078,857 -> 1,080,659 B measured; budget = that size.
+GZIP_BUDGET=1080659
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

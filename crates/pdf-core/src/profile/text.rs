@@ -7,8 +7,9 @@ use super::object::link;
 use super::style::{Style, font_families, integer, keyword, number, px, shadow, size_px, split_top_level};
 use crate::color::parse_color;
 use crate::model::{
-    Bullet, ColumnCellBox, Decoration, DecorationPiece, DecorationShape, EmBand, Keycap, KeycapBase, LineBox, MAX_TEXT_FIT_STEPS, Outline, Paragraph,
-    ParagraphAlign, Run, Shadow, ShadowKind, Shrink, Synthesis, TabAlign, TabStop, TextBox, TextDirection, TextFit, VerticalAlign, WordSpacing, ZigzagLine,
+    Bullet, ColumnCellBox, Decoration, DecorationPiece, DecorationShape, EmBand, Keycap, KeycapBase, LineBox, LineStartFace, LineStartFaces,
+    MAX_TEXT_FIT_STEPS, Outline, Paragraph, ParagraphAlign, Run, Shadow, ShadowKind, Shrink, Synthesis, TabAlign, TabStop, TextBox, TextDirection, TextFit,
+    VerticalAlign, WordSpacing, ZigzagLine,
 };
 
 /// Attributes of the element that holds a text box.
@@ -42,6 +43,7 @@ const PARAGRAPH_ATTRS: &[&str] = &[
     "data-bullet-indent",
     "data-bullet-start",
     "data-bullet-number-type",
+    "data-line-start-faces",
 ];
 // With a bullet, `padding-left` (`padding-inline-start` in stacked columns) and `text-indent` are its indent, derived
 // from the values read here; without one, `padding-left` is the paragraph's margin.
@@ -254,11 +256,16 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
         }
         None => None,
     };
-    let runs = children
-        .filter(|c| c.name != "br")
+    let run_elements: Vec<_> = children.filter(|c| c.name != "br").collect();
+    let runs: Vec<Run> = run_elements
+        .iter()
         .enumerate()
         .map(|(i, r)| run(dom, r).map_err(|e| format!("run {}: {e}", i + 1)))
         .collect::<Result<_, _>>()?;
+    let line_start_faces = match element.attr("data-line-start-faces")? {
+        Some(value) => line_start_faces(dom, &value, &runs, &run_elements).map_err(|e| format!("attribute 'data-line-start-faces': {e}"))?,
+        None => Vec::new(),
+    };
     let tab_stops = match element.attr("data-tab-stops")? {
         Some(stops) => stops.split(',').map(tab_stop).collect::<Result<_, _>>()?,
         None => Vec::new(),
@@ -314,7 +321,96 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
             None => style.px("padding-left")?.unwrap_or(0.0),
         },
         bullet,
+        line_start_faces,
     })
+}
+
+/// `data-line-start-faces` (HTML profile, Text): entries separated by `, `, each a line start's code point in the
+/// paragraph's text (its runs' text, a keycap run's counting none), then one or more `<length> "<face>"`, by run and
+/// byte of the run's text. A U+2011 drawn as two characters (`data-non-breaking-hyphen`) is one code point.
+fn line_start_faces(dom: &Dom<'_>, value: &str, runs: &[Run], elements: &[&Element<'_>]) -> Result<Vec<LineStartFaces>, String> {
+    // Each code point of the paragraph's text: its run, its byte in the run's text and its length there.
+    let mut points: Vec<(usize, usize, usize)> = Vec::new();
+    for (index, (run, element)) in runs.iter().zip(elements).enumerate() {
+        if run.keycap.is_some() || run.text.is_empty() {
+            continue;
+        }
+        let hyphen = match element.attr("data-non-breaking-hyphen")?.as_deref() {
+            Some("hyphen-minus") => Some(HYPHEN_MINUS_NO_BREAK.len()),
+            Some(_) => Some(HYPHEN_NO_BREAK.len()),
+            None => None,
+        };
+        let mut byte = 0;
+        for node in &element.children {
+            let text = match *node {
+                Node::Text(id) => decode(dom.raw_text(id)?)?.into_owned(),
+                Node::Element(id) => dom.text_of(dom.element(id)?)?,
+            };
+            for c in text.chars() {
+                let len = match hyphen {
+                    Some(len) if c == '\u{2011}' => len,
+                    _ => c.len_utf8(),
+                };
+                points.push((index, byte, len));
+                byte += len;
+            }
+        }
+    }
+    let invalid = || format!("'{value}' is not a list of '<code point> <length> \"<face>\"…' entries separated by ', '");
+    let mut entries = Vec::new();
+    let mut rest = value;
+    while !rest.is_empty() {
+        let (start, after) = rest.split_once(' ').ok_or_else(invalid)?;
+        let start = integer(start)? as usize;
+        let &(run, byte, _) = points.get(start).ok_or_else(|| format!("code point {start} is past the paragraph's text"))?;
+        let mut faces = Vec::new();
+        let mut at = start;
+        rest = after;
+        loop {
+            let (length, after) = rest.split_once(' ').ok_or_else(invalid)?;
+            let length = integer(length)? as usize;
+            if length == 0 {
+                return Err(invalid());
+            }
+            // The face: a CSS string with `\\` and `\"` escapes, as font-family writes it.
+            let mut chars = after.strip_prefix('"').ok_or_else(invalid)?.chars();
+            let mut face = String::new();
+            loop {
+                match chars.next().ok_or_else(invalid)? {
+                    '"' => break,
+                    '\\' => face.push(chars.next().ok_or_else(invalid)?),
+                    c => face.push(c),
+                }
+            }
+            let end = at.checked_add(length).ok_or_else(invalid)?;
+            let covered = points
+                .get(at..end)
+                .ok_or_else(|| format!("code points {at} to {end} are past the paragraph's text"))?;
+            // One face per run the code points lie in.
+            for &(run, byte, len) in covered {
+                match faces.last_mut() {
+                    Some(LineStartFace { run: last, bytes, face: same }) if *last == run && *same == face && bytes.end == byte => bytes.end = byte + len,
+                    _ => faces.push(LineStartFace {
+                        run,
+                        bytes: byte..byte + len,
+                        face: face.clone(),
+                    }),
+                }
+            }
+            at = end;
+            rest = chars.as_str();
+            if rest.is_empty() {
+                break;
+            }
+            if let Some(next) = rest.strip_prefix(", ") {
+                rest = next;
+                break;
+            }
+            rest = rest.strip_prefix(' ').ok_or_else(invalid)?;
+        }
+        entries.push(LineStartFaces { run, byte, faces });
+    }
+    Ok(entries)
 }
 
 /// The run's `text-decoration-style` (solid when omitted), or `data-underline-style` when a double strike
@@ -998,6 +1094,32 @@ mod tests {
         assert_eq!(line_box(""), Ok(Some((16.0, 16.0))));
         let error = line_box(r#" data-mark-baseline="high""#).err().unwrap_or_default();
         assert!(error.contains("attribute 'data-mark-baseline'"), "{error}");
+    }
+
+    #[test]
+    fn reads_the_line_start_faces_as_bytes_of_each_run_and_rejects_entries_past_the_text() {
+        let faces = |value: &str| {
+            let html = format!(
+                r#"<div class="text-paragraph" data-line-baseline="16" data-line-start-faces='{value}' style="{PARAGRAPH_STYLE}"><span class="text-run" data-non-breaking-hyphen="hyphen-minus" style="{RUN_STYLE}">这&#8209;是</span><span class="text-run" style="{RUN_STYLE}">是这</span></div>"#
+            );
+            text_object(&html).map(|o| o.text.map(|mut t| std::mem::take(&mut t.paragraphs[0].line_start_faces)))
+        };
+        // U+2011 is one code point drawn as "-" and U+2060; the second face runs into the next run.
+        let read = faces(r#"2 1 "MS Gothic" 2 "Yu \"Gothic\"", 3 1 "MS Gothic""#).unwrap().expect("text");
+        assert_eq!(read.len(), 2);
+        assert_eq!((read[0].run, read[0].byte), (0, 7));
+        let spans: Vec<_> = read[0].faces.iter().map(|f| (f.run, f.bytes.clone(), f.face.as_str())).collect();
+        assert_eq!(spans, [(0, 7..10, "MS Gothic"), (1, 0..6, "Yu \"Gothic\"")]);
+        assert_eq!((read[1].run, read[1].byte, read[1].faces[0].bytes.clone()), (1, 0, 0..3));
+        for bad in [
+            r#"5 1 "MS Gothic""#,
+            r#"4 2 "MS Gothic""#,
+            r#"1 0 "MS Gothic""#,
+            r#"1 1 MS Gothic"#,
+            r#"1 1 "MS Gothic","#,
+        ] {
+            assert!(faces(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

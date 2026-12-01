@@ -519,6 +519,9 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     syntheticItalicShear: undefined,
     fallbackFaces: FALLBACK_FACES,
     eastAsianFallback: EAST_ASIAN_FALLBACK,
+    // Measured against its PDF export of a synthetic deck (Arial 20pt, "这是这是这是这是这是这是" five to a line): each
+    // wrapped line starts over as after a space, the second's 是 in MS Gothic, the rest of that line in Microsoft JhengHei.
+    picksFallbackAtLineStart: true,
     emojiFace: EMOJI_FACE,
     miscSymbolFace: MISC_SYMBOL_FACE,
     selectsFaceText: true,

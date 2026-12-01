@@ -7,6 +7,7 @@ import {
     imagePixelLimits,
     inches,
     inchesToPixels,
+    MAX_LINE_START_RELAYOUTS,
     MAX_TEXT_FIT_STEPS,
     type MissingFont,
     type MissingFontPolicy,
@@ -79,7 +80,7 @@ export class PuppeteerPdfRenderer implements PresentationRenderer {
                 // Images are inlined by resolveDocumentImages; prepareForPrint waits for fonts and decoding.
                 // The print workarounds are in the document before anything measures it: its text shrinking scales them.
                 await page.setContent(printHtml(html), { waitUntil: "load" });
-                const failed = await page.evaluate(prepareForPrint, MAX_TEXT_FIT_STEPS);
+                const failed = await page.evaluate(prepareForPrint, MAX_TEXT_FIT_STEPS, MAX_LINE_START_RELAYOUTS);
 
                 if (failed.length) {
                     throw new Error(`Image failed to decode: ${failed.join(", ")}`);
@@ -137,9 +138,10 @@ const ALLOWED_REQUEST = /^(?:data:|about:blank$)/;
 
 /**
  * Settles the document for printing in one page.evaluate round trip, and returns the names of the images that did
- * not decode. `maxTextFitSteps` is MAX_TEXT_FIT_STEPS, passed in because the page cannot import it.
+ * not decode. `maxTextFitSteps` is MAX_TEXT_FIT_STEPS and `maxLineStartRelayouts` MAX_LINE_START_RELAYOUTS, passed in
+ * because the page cannot import them.
  */
-async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
+async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: number): Promise<string[]> {
     await document.fonts.ready;
     await Promise.all(Array.from(document.images, settled));
 
@@ -352,6 +354,181 @@ async function prepareForPrint(maxTextFitSteps: number): Promise<string[]> {
         for (const [index, marker] of markers.entries()) {
             marker.style.display = "inline";
             marker.style.marginInlineEnd = `${ends[index] ?? 0}px`;
+        }
+    }
+
+    // Draws the characters a line starts with in the faces data-line-start-faces gives for that line start (docs/HTML_PROFILE.md,
+    // Text): which characters start a line is known only after layout. They go in spans whose font-family puts the face
+    // first; a changed face can move a later break, so the line starts are read again until the spans are the ones they
+    // ask for. Usually the second reading finds the first's line starts; the spans are put in at most
+    // maxLineStartRelayouts times, in case breaks swap back and forth.
+    // shortcut: horizontal and turned lines; stacked text keeps its runs' faces, unmeasured in PowerPoint.
+    {
+        const ENTRY = /(0|[1-9]\d*)((?: [1-9]\d* "(?:[^"\\]|\\.)*")+)(?:, |$)/y;
+        const FACE = / ([1-9]\d*) "((?:[^"\\]|\\.)*)"/g;
+        const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+        const range = document.createRange();
+
+        for (const paragraph of Array.from(document.querySelectorAll<HTMLElement>(".text-paragraph[data-line-start-faces]"))) {
+            const direction = paragraph.closest<HTMLElement>(".slide-text")?.dataset.textDirection ?? "horizontal";
+
+            if (direction.startsWith("stacked")) {
+                continue;
+            }
+
+            const value = paragraph.dataset.lineStartFaces ?? "";
+            const starts = new Map<number, { length: number; face: string }[]>();
+
+            ENTRY.lastIndex = 0;
+
+            while (ENTRY.lastIndex < value.length) {
+                const at = ENTRY.lastIndex;
+                const entry = ENTRY.exec(value);
+
+                if (!entry || entry.index !== at) {
+                    const name = paragraph.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed text box";
+
+                    throw new Error(`Cannot print '${name}': data-line-start-faces must list '<code point> <length> "<face>"…' entries separated by ', ', got ${JSON.stringify(value)} (PdfLapas HTML profile)`);
+                }
+
+                const faces: { length: number; face: string }[] = [];
+
+                for (const face of (entry[2] ?? "").matchAll(FACE)) {
+                    faces.push({ length: Number(face[1]), face: (face[2] ?? "").replace(/\\(.)/g, "$1") });
+                }
+
+                starts.set(Number(entry[1]), faces);
+            }
+
+            // Lines stack down a horizontal box and across a turned one, each one line height apart.
+            const across = direction === "horizontal";
+            let applied = "";
+
+            for (let round = 0; round < maxLineStartRelayouts; round++) {
+                // The paragraph's code points as the profile counts them, in its runs' text: a keycap or empty run counts
+                // none, and the joiner the print step draws after a U+2011 belongs to it.
+                const characters: { node: Text; at: number; size: number }[] = [];
+
+                for (const run of Array.from(paragraph.querySelectorAll<HTMLElement>(":scope > .text-run"))) {
+                    if (run.hasAttribute("data-empty") || run.querySelector(":scope > svg.keycap")) {
+                        continue;
+                    }
+
+                    const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+
+                    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                        if (!(node instanceof Text) || node.parentElement?.hasAttribute("data-hyphen-joiner")) {
+                            continue;
+                        }
+
+                        let at = 0;
+
+                        for (const character of node.data) {
+                            characters.push({ node, at, size: character.length });
+                            at += character.length;
+                        }
+                    }
+                }
+
+                // Where each line starts: a character more than half a line height from the last drawn one's centre.
+                const band = ((parseFloat(paragraph.style.lineHeight) || 0) * zoom) / 2;
+                const lineStarts: number[] = [];
+                let last: number | undefined;
+
+                for (const [index, { node, at, size }] of characters.entries()) {
+                    range.setStart(node, at);
+                    range.setEnd(node, at + size);
+                    const rect = range.getClientRects()[0];
+
+                    if (!rect) {
+                        continue;
+                    }
+
+                    const centre = across ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
+
+                    if (last === undefined || Math.abs(centre - last) > band) {
+                        lineStarts.push(index);
+                    }
+
+                    last = centre;
+                }
+
+                // Each line start with faces, which reach no further than its line.
+                const wanted: { start: number; end: number; faces: { length: number; face: string }[] }[] = [];
+
+                for (const [line, start] of lineStarts.entries()) {
+                    const faces = starts.get(start);
+
+                    if (faces) {
+                        wanted.push({ start, end: lineStarts[line + 1] ?? characters.length, faces });
+                    }
+                }
+
+                const key = wanted.map(({ start, end }) => `${start}-${end}`).join(" ");
+
+                if (key === applied) {
+                    break;
+                }
+
+                // The last round's spans out (their text nodes stay the ones `characters` holds), then this round's in,
+                // from the paragraph's end, so each split leaves the characters before it where they were.
+                for (const span of Array.from(paragraph.querySelectorAll<HTMLElement>("span[data-line-start-face]"))) {
+                    span.replaceWith(...Array.from(span.childNodes));
+                }
+
+                for (const { start, end: lineEnd, faces } of wanted.toReversed()) {
+                    let position = start;
+                    const pieces: { from: number; to: number; face: string }[] = [];
+
+                    for (const { length, face } of faces) {
+                        if (position < lineEnd) {
+                            pieces.push({ from: position, to: Math.min(position + length, lineEnd), face });
+                        }
+
+                        position += length;
+                    }
+
+                    for (const { from, to, face } of pieces.toReversed()) {
+                        for (let index = to - 1; index >= from;) {
+                            const end = characters[index];
+
+                            if (!end) {
+                                break;
+                            }
+
+                            // This node's characters in the piece, from its last back.
+                            let first = index;
+
+                            while (first > from && characters[first - 1]?.node === end.node) {
+                                first--;
+                            }
+
+                            const begin = characters[first];
+                            const parent = end.node.parentElement;
+
+                            if (begin && parent) {
+                                const span = document.createElement("span");
+
+                                span.dataset.lineStartFace = "";
+                                span.style.fontFamily = `${JSON.stringify(face)}, ${getComputedStyle(parent).fontFamily}`;
+
+                                if (end.at + end.size < end.node.length) {
+                                    end.node.splitText(end.at + end.size);
+                                }
+
+                                const piece = begin.at > 0 ? end.node.splitText(begin.at) : end.node;
+
+                                piece.replaceWith(span);
+                                span.append(piece);
+                            }
+
+                            index = first - 1;
+                        }
+                    }
+                }
+
+                applied = key;
+            }
         }
     }
 

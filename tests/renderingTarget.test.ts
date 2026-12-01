@@ -8,6 +8,7 @@ import DefaultExport, { PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPower
 import { FONT_WIN_METRICS } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
+import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
 import { KERNING_CASES } from "./visual/fixture";
 
 afterAll(closeBrowser);
@@ -770,6 +771,37 @@ describe("rendering targets", () => {
         expect(await html(new PuppeteerGenPowerPoint())).toEqual([`"Calibri", "Arial", ${chain}`, `"Calibri", "Arial", ${chain}`, `"arial", ${chain}`]);
         expect(await html(new PuppeteerGenLibreOffice())).toEqual(['"Calibri", "DejaVu Sans", "Noto Sans CJK SC"', '"Calibri", "DejaVu Sans", "Noto Sans CJK SC"', '"arial", "DejaVu Sans", "Noto Sans CJK SC"']);
         expect(normalizeText("x", { fontFace: "Times New Roman" }, "libreoffice").paragraphs[0]?.runs[0]?.fallbackFaces).toEqual(["DejaVu Serif", "DejaVu Sans", "Noto Serif CJK SC"]);
+    });
+
+    // #721: which characters start a line is known only after layout, so the paragraph lists every line start's faces.
+    test("writes a paragraph's line start faces as code point offsets, lengths and quoted faces, and checks them in model JSON", async () => {
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText("这是是", { x: 1, y: 1, w: 3, h: 1, fontFace: "Arial" });
+        const model = presentation.getModel();
+        const object = model.slides[0]?.objects[0];
+        const paragraph = object?.kind === "text" ? object.text.paragraphs[0] : undefined;
+
+        if (!paragraph) {
+            throw new Error("expected a text box");
+        }
+
+        // Set here, so the markup does not depend on the installed fonts.
+        paragraph.lineStartFaces = [
+            {
+                start: 1,
+                faces: [
+                    { face: "MS Gothic", length: 1 },
+                    { face: 'Yu "Gothic"', length: 1 },
+                ],
+            },
+            { start: 2, faces: [{ face: "MS Gothic", length: 1 }] },
+        ];
+        const html = (await modelToHtml(parseModel(JSON.parse(JSON.stringify(model))))).html;
+
+        expect(/data-line-start-faces="([^"]*)"/.exec(html)?.[1]?.replaceAll("&quot;", '"')).toBe('1 1 "MS Gothic" 1 "Yu \\"Gothic\\"", 2 1 "MS Gothic"');
+        paragraph.lineStartFaces = [{ start: -1, faces: [] }];
+        expect(() => parseModel(JSON.parse(JSON.stringify(model)))).toThrow("lineStartFaces");
     });
 
     // Measured against PowerPoint's PDF export of a synthetic deck: U+2011 is drawn with glyph 16 in Arial and Times New

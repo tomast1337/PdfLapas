@@ -10,3 +10,4 @@ export * from "./link";
 export * from "./imagePixels";
 export * from "./elementDepth";
 export * from "./textFit";
+export * from "./lineStartFaces";

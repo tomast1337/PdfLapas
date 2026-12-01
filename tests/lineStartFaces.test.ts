@@ -1,0 +1,98 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import type { PresentationRenderer } from "@pdflapas/model";
+import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
+import { modelToHtml } from "../packages/pptxgenjs/src/html";
+import { PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
+import { closeBrowser } from "../packages/puppeteer/src/browser";
+import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
+import { installedAdvances } from "./installedFonts";
+
+afterAll(closeBrowser);
+
+// The Microsoft faces PowerPoint draws these characters in: the test skips itself without them (the visual image has none).
+const installed = installedAdvances("MS Gothic") !== undefined && installedAdvances("Microsoft JhengHei") !== undefined;
+const hasPdffonts = spawnSync("pdffonts", ["-v"]).status === 0;
+const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
+const PDFKIT_FONTS = /^(?:arial.*|LiberationSans-.*|msgothic|msjh|YuGothR|msyh|malgun)\.(?:ttf|ttc)$/i;
+
+/** The base font names of `pdf`, without their subset tags. */
+async function pdfFonts(pdf: Uint8Array): Promise<string[]> {
+    const dir = await mkdtemp(join(tmpdir(), "line-start-faces-"));
+
+    try {
+        await writeFile(join(dir, "deck.pdf"), pdf);
+        const fonts: string[] = [];
+
+        for (const line of spawnSync("pdffonts", [join(dir, "deck.pdf")], { encoding: "utf8" })
+            .stdout.split("\n")
+            .slice(2)) {
+            const name = line.split(" ")[0]?.replace(/^[A-Z]{6}\+/, "");
+
+            if (name) {
+                fonts.push(name);
+            }
+        }
+
+        return fonts;
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}
+
+// Measured against PowerPoint's PDF export of a synthetic deck (#721): in 20pt Arial five Han characters fill a 1.6in
+// box's line. "这" is in Microsoft JhengHei, which "是" stays in after it; at the second line's start PowerPoint picks
+// "是" again, from MS Gothic, the first linked face that has it. On one line "是" stays in Microsoft JhengHei.
+describe.skipIf(!installed || !hasPdffonts)("a wrapped line's East Asian face, picked again at its start (#721)", () => {
+    const renderers: readonly [string, () => Promise<{ renderer?: PresentationRenderer }>][] = [
+        ["Chromium", async () => ({})],
+        ["WASM", async () => ({ renderer: await createWasmRenderer({ fonts: await loadSystemFonts() }) })],
+        ["PDFKit", async () => ({ renderer: await createPdfkitRenderer({ fonts: await loadPdfkitFonts({ match: PDFKIT_FONTS }) }) })],
+    ];
+
+    for (const [name, create] of renderers) {
+        test.skipIf(name === "WASM" && !wasmBuilt)(`${name} draws the second line's 是 in MS Gothic, and the one-line box's in Microsoft JhengHei`, async () => {
+            const options = await create();
+            const fonts = async (w: number) => {
+                const presentation = new PuppeteerGenPowerPoint(undefined, options);
+
+                presentation.addSlide().addText("这这这这这是这", { x: 0.5, y: 0.5, w, h: 1.5, fontFace: "Arial", fontSize: 20, margin: 4, valign: "top" });
+
+                return pdfFonts(await presentation.toPdf());
+            };
+
+            expect(await fonts(1.6)).toEqual(expect.arrayContaining(["MS-Gothic", "MicrosoftJhengHeiRegular"]));
+            expect(await fonts(4)).not.toContain("MS-Gothic");
+        });
+    }
+});
+
+test("Chromium and PDFKit draw a paragraph's valid line start faces and name the object whose list is malformed", async () => {
+    const presentation = new PuppeteerGenPowerPoint();
+
+    presentation.addSlide().addText("这是是", { x: 1, y: 1, w: 3, h: 1, fontFace: "Arial", objectName: "Faces" });
+    const model = presentation.getModel();
+    const object = model.slides[0]?.objects[0];
+    const paragraph = object?.kind === "text" ? object.text.paragraphs[0] : undefined;
+
+    if (!paragraph) {
+        throw new Error("expected a text box");
+    }
+
+    // Set here, so the markup does not depend on the installed fonts.
+    paragraph.lineStartFaces = [{ start: 1, faces: [{ face: "MS Gothic", length: 2 }] }];
+    const document = await modelToHtml(model);
+    const malformed = { ...document, html: document.html.replace('data-line-start-faces="1 2', 'data-line-start-faces="1 0') };
+    const chromium = new PuppeteerPdfRenderer();
+    const pdfkit = await createPdfkitRenderer({ fonts: await loadPdfkitFonts() });
+
+    expect(malformed.html).not.toBe(document.html);
+    await chromium.render(document);
+    await pdfkit.render(document);
+    await expect(chromium.render(malformed)).rejects.toThrow("Cannot print 'Faces': data-line-start-faces must list");
+    await expect(pdfkit.render(malformed)).rejects.toThrow("attribute 'data-line-start-faces' '1 0 \"MS Gothic\"' must list");
+});

@@ -1,0 +1,49 @@
+// What diffDecks() reports: one tagged union of changes, each naming its slide and object in both decks.
+import type { NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
+import type { PropertyChange } from "./value";
+
+/** A slide both decks have: its 0-based index in the first deck (`a`) and in the second (`b`). */
+export type SlideRef = { a: number; b: number };
+
+/** An object both slides have: its 0-based index in each slide's `objects`, its kind, and its name in the second deck. */
+export type ObjectRef = { a: number; b: number; kind: NormalizedSlideObject["kind"]; name: string };
+
+/**
+ * A run's formatting: the run without its text and the spacing fields derived from that text (`wordCharacterSpacing`,
+ * `spaceCharacterSpacing`, `columnCell`) or replaced by line-break operations (`softBreakBefore`).
+ */
+export type TextRunFormat = Omit<NormalizedTextRun, "text" | "wordCharacterSpacing" | "spaceCharacterSpacing" | "columnCell" | "softBreakBefore">;
+
+/**
+ * One operation of a word-level text diff, in reading order: text both versions have (`equal`), text only the first has
+ * (`delete`) or only the second (`insert`). Text keeps the formatting of the run it comes from, so a word whose
+ * formatting changed is deleted in its old formatting and inserted in its new one. A line break is a run's
+ * `softBreakBefore`; a paragraph break falls between two paragraphs.
+ */
+export type TextOp = { op: "equal" | "delete" | "insert"; kind: "text"; text: string; format: TextRunFormat } | { op: "equal" | "delete" | "insert"; kind: "lineBreak" | "paragraphBreak" };
+
+/** A change inside a table cell. Paths are relative to the cell (`fill.color`, `text.paragraphs[0].align`). */
+export type CellChange = { kind: "textChanged"; ops: TextOp[] } | ({ kind: "styleChanged" } & PropertyChange);
+
+/**
+ * One change between two versions of a deck. Indices are 0-based. `styleChanged` names the deck (no `slide`), a slide
+ * (no `object`) or an object; its path starts at the deck (`pageSize.width`), the slide (`background`) or the object
+ * (`style.fill.color`, `text.paragraphs[1].align`, a paragraph index of the second deck).
+ */
+export type DeckChange =
+    | { kind: "slideAdded"; slide: number }
+    | { kind: "slideRemoved"; slide: number }
+    /** The slide is in another place relative to the slides around it. */
+    | { kind: "slideMoved"; slide: SlideRef }
+    | { kind: "objectAdded"; slide: SlideRef; object: number; objectKind: NormalizedSlideObject["kind"]; name: string }
+    | { kind: "objectRemoved"; slide: SlideRef; object: number; objectKind: NormalizedSlideObject["kind"]; name: string }
+    /** Its frame's top left corner moved, in px. */
+    | { kind: "objectMoved"; slide: SlideRef; object: ObjectRef; before: { x: number; y: number }; after: { x: number; y: number } }
+    /** Its frame's size changed, in px; a side without a size has none. */
+    | { kind: "objectResized"; slide: SlideRef; object: ObjectRef; before: { width?: number; height?: number }; after: { width?: number; height?: number } }
+    | { kind: "textChanged"; slide: SlideRef; object: ObjectRef; ops: TextOp[] }
+    | ({ kind: "styleChanged"; slide?: SlideRef; object?: ObjectRef } & PropertyChange)
+    /** An image's source, or a chart extension's SVG, changed: its content hash (`contentHash`) before and after. */
+    | { kind: "imageChanged"; slide: SlideRef; object: ObjectRef; before: string; after: string }
+    /** A table cell and what changed inside it. Cells pair by position: `row` and `column` index both tables. */
+    | { kind: "tableCellChanged"; slide: SlideRef; object: ObjectRef; row: number; column: number; changes: CellChange[] };

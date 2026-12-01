@@ -11,6 +11,7 @@ const packagesDirectory = resolve(projectRoot, "packages");
 /** Source entrypoints (relative to the package's src/) per package, in dependency order. */
 const PACKAGES = [
     { name: "model", entrypoints: ["index"] },
+    { name: "diff", entrypoints: ["index"] },
     { name: "puppeteer", entrypoints: ["index"] },
     { name: "pptxgenjs", entrypoints: ["index", "html", "modelHtml"] },
     { name: "wasm", entrypoints: ["browser", "node", "nodeWorker"] },
@@ -26,7 +27,7 @@ const BUN_ONLY = ["native/dist/bun.js"];
 const RELATIVE_SPECIFIER = /(\bfrom\s*|\bimport\(\s*)(["'])(\.{1,2}\/[^"']*)\2/g;
 
 /** Bundles that must load in a browser: no puppeteer, jsdom or node:* imports. */
-const BROWSER_SAFE = ["model/dist/index.js", "pptxgenjs/dist/html.js", "pptxgenjs/dist/modelHtml.js", "wasm/dist/browser.js", "pdfkit/dist/browser.js"];
+const BROWSER_SAFE = ["model/dist/index.js", "diff/dist/index.js", "pptxgenjs/dist/html.js", "pptxgenjs/dist/modelHtml.js", "wasm/dist/browser.js", "pdfkit/dist/browser.js"];
 
 async function declarationFiles(directory: string): Promise<string[]> {
     const entries = await readdir(directory, { withFileTypes: true });

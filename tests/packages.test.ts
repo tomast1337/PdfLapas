@@ -14,6 +14,8 @@ const ALLOWED: Record<string, string[]> = {
     pptxgenjs: ["@pdflapas/model", "@pdflapas/puppeteer"],
     react: ["@pdflapas/pptxgenjs"],
     native: ["@pdflapas/model"],
+    // Diffs model values only (#730): a model producer's types or defaults would make it a second compat layer.
+    diff: ["@pdflapas/model"],
 };
 const NODE_ONLY: Record<string, string[]> = { "@pdflapas/puppeteer": ["pptxgenjs/src/index.ts", "pptxgenjs/src/node.ts"] };
 

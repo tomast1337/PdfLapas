@@ -1,0 +1,318 @@
+// diffDecks(): the changes between two versions of a deck, as model values.
+import type { NormalizedPresentation, NormalizedShape } from "@pdflapas/model";
+import type { CellChange, DeckChange, ObjectRef, SlideRef } from "./change";
+import { myersDiff } from "./myers";
+import { pairItems, type PairingItem } from "./pairing";
+import { diffParagraphs, textWords } from "./text";
+import { canonicalJson, contentHash, diffValues, type PropertyChange } from "./value";
+
+/**
+ * The changes from deck `a` to deck `b`, in a fixed order: the deck's own properties, removed slides, then each slide of
+ * `b` in order (added, or moved and changed: its properties, removed objects, then each object of `b`'s slide).
+ * Slides and objects pair by content first, position second (`pairItems`); identical decks give no changes, and the same
+ * decks always the same list. The decks are model values (`getModel()`, or `parseModel()` for model JSON from elsewhere)
+ * and are not modified.
+ */
+export function diffDecks(a: NormalizedPresentation, b: NormalizedPresentation): DeckChange[] {
+    const changes: DeckChange[] = [];
+    const deckProperties: PropertyChange[] = [];
+
+    diffValues("pageSize", a.pageSize, b.pageSize, deckProperties);
+    diffValues("metadata", a.metadata, b.metadata, deckProperties);
+    for (const property of deckProperties) {
+        changes.push({ kind: "styleChanged", ...property });
+    }
+
+    // Each object's pairing item, once, for pairing both the slides and their objects.
+    const objectItems = (deck: NormalizedPresentation): PairingItem[][] => {
+        const slides: PairingItem[][] = [];
+
+        for (const slide of deck.slides) {
+            const items: PairingItem[] = [];
+
+            // What pairs an object: its kind, its whole value (images by hash), what it holds, its words and its frame.
+            for (const object of slide.objects) {
+                const words: string[] = [];
+                let content = "";
+                let exact = "";
+
+                if (object.kind === "text") {
+                    words.push(...textWords(object.text.paragraphs));
+                    content = canonicalJson({ shape: object.shape?.name, words });
+                } else if (object.kind === "table") {
+                    const cells: string[][] = [];
+
+                    for (const row of object.table.rows) {
+                        const texts: string[] = [];
+
+                        for (const cell of row.cells) {
+                            const cellWords = textWords(cell.text.paragraphs);
+
+                            words.push(...cellWords);
+                            texts.push(cellWords.join(" "));
+                        }
+
+                        cells.push(texts);
+                    }
+
+                    content = canonicalJson(cells);
+                } else if (object.kind === "image") {
+                    content = contentHash(object.image.source);
+                    exact = canonicalJson({ ...object, image: { ...object.image, source: content } });
+                } else if (object.kind === "shape") {
+                    content = canonicalJson([object.shape.name, object.shape.geometry.kind]);
+                } else if (object.kind === "chart") {
+                    content = canonicalJson(object.chart);
+                } else if (object.kind === "chartExtension") {
+                    content = contentHash(object.svg);
+                    exact = canonicalJson({ ...object, svg: content });
+                } else {
+                    content = canonicalJson(object.component);
+                }
+
+                const tokens = new Map<string, number>();
+
+                for (const word of words) {
+                    tokens.set(word, (tokens.get(word) ?? 0) + 1);
+                }
+
+                items.push({ group: object.kind, exact: exact || canonicalJson(object), content, tokens, tokenCount: words.length, frame: canonicalJson(object.style.geometry) });
+            }
+
+            slides.push(items);
+        }
+
+        return slides;
+    };
+    const objectsA = objectItems(a);
+    const objectsB = objectItems(b);
+    // A slide pairs by its objects: unchanged as a whole, or edited when they share words and objects.
+    const slideItems = (deck: NormalizedPresentation, objects: PairingItem[][]): PairingItem[] => {
+        const items: PairingItem[] = [];
+
+        for (const [index, slide] of deck.slides.entries()) {
+            const tokens = new Map<string, number>();
+            const exact: string[] = [];
+            let tokenCount = 0;
+
+            for (const item of objects[index] ?? []) {
+                exact.push(item.exact);
+                for (const [token, count] of [...item.tokens, [`\u0001${item.group}\u0000${item.content}`, 1] as const]) {
+                    tokens.set(token, (tokens.get(token) ?? 0) + count);
+                    tokenCount += count;
+                }
+            }
+
+            const slideExact = canonicalJson({ ...slide, objects: exact });
+
+            items.push({ group: "slide", exact: slideExact, content: slideExact, tokens, tokenCount });
+        }
+
+        return items;
+    };
+    const slides = pairItems(slideItems(a, objectsA), slideItems(b, objectsB));
+
+    for (const index of slides.removed) {
+        changes.push({ kind: "slideRemoved", slide: index });
+    }
+
+    // A paired slide moved when the longest run of pairs in the same order in both decks leaves it out.
+    const inOrderA: string[] = [];
+    const inOrderB: string[] = [];
+    const partnerOfB = new Map<number, number>();
+
+    for (const [i, j] of slides.pairs) {
+        inOrderB.push(String(i));
+        partnerOfB.set(j, i);
+    }
+
+    for (const [i] of [...slides.pairs].sort((x, y) => x[0] - y[0])) {
+        inOrderA.push(String(i));
+    }
+
+    const kept = new Set<number>();
+
+    for (const step of myersDiff(inOrderA, inOrderB)) {
+        if (step.kind === "equal") {
+            kept.add(Number(inOrderA[step.a]));
+        }
+    }
+
+    for (const [j, slideB] of b.slides.entries()) {
+        const i = partnerOfB.get(j);
+        const slideA = i === undefined ? undefined : a.slides[i];
+
+        if (i === undefined || slideA === undefined) {
+            changes.push({ kind: "slideAdded", slide: j });
+            continue;
+        }
+
+        const slide: SlideRef = { a: i, b: j };
+
+        if (!kept.has(i)) {
+            changes.push({ kind: "slideMoved", slide });
+        }
+
+        const { objects: objectsOfA, ...propertiesA } = slideA;
+        const { objects: objectsOfB, ...propertiesB } = slideB;
+        const slideProperties: PropertyChange[] = [];
+
+        diffValues("", propertiesA, propertiesB, slideProperties);
+        for (const property of slideProperties) {
+            changes.push({ kind: "styleChanged", slide, ...property });
+        }
+
+        const objects = pairItems(objectsA[i] ?? [], objectsB[j] ?? []);
+
+        for (const index of objects.removed) {
+            const object = objectsOfA[index];
+
+            if (object !== undefined) {
+                changes.push({ kind: "objectRemoved", slide, object: index, objectKind: object.kind, name: object.style.objectName });
+            }
+        }
+
+        const objectPartnerOfB = new Map<number, number>();
+
+        for (const [objectA, objectB] of objects.pairs) {
+            objectPartnerOfB.set(objectB, objectA);
+        }
+
+        for (const [objectIndex, objectB] of objectsOfB.entries()) {
+            const partner = objectPartnerOfB.get(objectIndex);
+            const objectA = partner === undefined ? undefined : objectsOfA[partner];
+
+            if (partner === undefined || objectA === undefined) {
+                changes.push({ kind: "objectAdded", slide, object: objectIndex, objectKind: objectB.kind, name: objectB.style.objectName });
+                continue;
+            }
+
+            // The pair's changes: frame, then content (text, image, cells), then every other property.
+            const object: ObjectRef = { a: partner, b: objectIndex, kind: objectB.kind, name: objectB.style.objectName };
+            const { geometry: frameA, ...styleA } = objectA.style;
+            const { geometry: frameB, ...styleB } = objectB.style;
+            const resized = frameA.width !== frameB.width || frameA.height !== frameB.height;
+            const properties: PropertyChange[] = [];
+
+            if (frameA.x !== frameB.x || frameA.y !== frameB.y) {
+                changes.push({ kind: "objectMoved", slide, object, before: { x: frameA.x, y: frameA.y }, after: { x: frameB.x, y: frameB.y } });
+            }
+
+            if (resized) {
+                const size = (frame: typeof frameA) => ({ ...(frame.width === undefined ? {} : { width: frame.width }), ...(frame.height === undefined ? {} : { height: frame.height }) });
+
+                changes.push({ kind: "objectResized", slide, object, before: size(frameA), after: size(frameB) });
+            }
+
+            diffValues("style", styleA, styleB, properties);
+            // A shape's size repeats its frame's, and a resized shape's path data follows its size: only its geometry kind is compared then.
+            const diffShapes = (shapeA: NormalizedShape | undefined, shapeB: NormalizedShape | undefined): void => {
+                if (shapeA === undefined || shapeB === undefined) {
+                    diffValues("shape", shapeA, shapeB, properties);
+
+                    return;
+                }
+
+                const { width: widthA, height: heightA, geometry: geometryA, ...restA } = shapeA;
+                const { width: widthB, height: heightB, geometry: geometryB, ...restB } = shapeB;
+
+                diffValues("shape", { ...restA, geometry: resized ? geometryA.kind : geometryA }, { ...restB, geometry: resized ? geometryB.kind : geometryB }, properties);
+            };
+
+            if (objectA.kind === "text" && objectB.kind === "text") {
+                const text = diffParagraphs(objectA.text.paragraphs, objectB.text.paragraphs, "text");
+                const { paragraphs: paragraphsA, ...boxA } = objectA.text;
+                const { paragraphs: paragraphsB, ...boxB } = objectB.text;
+
+                if (text.changed) {
+                    changes.push({ kind: "textChanged", slide, object, ops: text.ops });
+                }
+
+                properties.push(...text.styles);
+                diffValues("text", boxA, boxB, properties);
+                diffShapes(objectA.shape, objectB.shape);
+            } else if (objectA.kind === "shape" && objectB.kind === "shape") {
+                diffShapes(objectA.shape, objectB.shape);
+            } else if (objectA.kind === "image" && objectB.kind === "image") {
+                const before = contentHash(objectA.image.source);
+                const after = contentHash(objectB.image.source);
+                // A resized image's contain, cover or crop box follows its frame: only the sizing type is compared then.
+                const { source: sourceA, sizing: sizingA, ...imageA } = objectA.image;
+                const { source: sourceB, sizing: sizingB, ...imageB } = objectB.image;
+
+                if (before !== after) {
+                    changes.push({ kind: "imageChanged", slide, object, before, after });
+                }
+
+                diffValues("image", { ...imageA, sizing: resized ? sizingA.type : sizingA }, { ...imageB, sizing: resized ? sizingB.type : sizingB }, properties);
+            } else if (objectA.kind === "table" && objectB.kind === "table") {
+                const { rows: rowsA, ...tableA } = objectA.table;
+                const { rows: rowsB, ...tableB } = objectB.table;
+
+                diffValues("table", tableA, tableB, properties);
+                if (rowsA.length !== rowsB.length) {
+                    properties.push({ path: "table.rows.length", before: rowsA.length, after: rowsB.length });
+                }
+
+                // shortcut: cells pair by row and column, so an inserted row reports every later row's cells; pair rows by their text (pairInOrder) when a deck needs it.
+                for (let row = 0; row < Math.max(rowsA.length, rowsB.length); row++) {
+                    const rowA = rowsA[row];
+                    const rowB = rowsB[row];
+
+                    if (rowA !== undefined && rowB !== undefined) {
+                        diffValues(`table.rows[${row}].height`, rowA.height, rowB.height, properties);
+                    }
+
+                    for (let column = 0; column < Math.max(rowA?.cells.length ?? 0, rowB?.cells.length ?? 0); column++) {
+                        const cellA = rowA?.cells[column];
+                        const cellB = rowB?.cells[column];
+                        const cellChanges: CellChange[] = [];
+                        const text = diffParagraphs(cellA?.text.paragraphs ?? [], cellB?.text.paragraphs ?? [], "text");
+
+                        if (text.changed) {
+                            cellChanges.push({ kind: "textChanged", ops: text.ops });
+                        }
+
+                        // A cell only one table has is its text alone; the row count above reports the rest.
+                        if (cellA !== undefined && cellB !== undefined) {
+                            const { text: textA, ...propertiesOfA } = cellA;
+                            const { text: textB, ...propertiesOfB } = cellB;
+                            const { paragraphs: paragraphsA, ...boxA } = textA;
+                            const { paragraphs: paragraphsB, ...boxB } = textB;
+                            const cellProperties: PropertyChange[] = [...text.styles];
+
+                            diffValues("text", boxA, boxB, cellProperties);
+                            diffValues("", propertiesOfA, propertiesOfB, cellProperties);
+                            for (const property of cellProperties) {
+                                cellChanges.push({ kind: "styleChanged", ...property });
+                            }
+                        }
+
+                        if (cellChanges.length > 0) {
+                            changes.push({ kind: "tableCellChanged", slide, object, row, column, changes: cellChanges });
+                        }
+                    }
+                }
+            } else if (objectA.kind === "chart" && objectB.kind === "chart") {
+                diffValues("chart", objectA.chart, objectB.chart, properties);
+            } else if (objectA.kind === "chartExtension" && objectB.kind === "chartExtension") {
+                const before = contentHash(objectA.svg);
+                const after = contentHash(objectB.svg);
+
+                if (before !== after) {
+                    changes.push({ kind: "imageChanged", slide, object, before, after });
+                }
+
+                diffValues("altText", objectA.altText, objectB.altText, properties);
+            } else if (objectA.kind === "component" && objectB.kind === "component") {
+                diffValues("component", objectA.component, objectB.component, properties);
+            }
+
+            for (const property of properties) {
+                changes.push({ kind: "styleChanged", slide, object, ...property });
+            }
+        }
+    }
+
+    return changes;
+}

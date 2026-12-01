@@ -36,6 +36,7 @@
     // which re-exports browser.ts); tsc still checks browser.ts as part of this project (#351).
     "paths": {
       "@pdflapas/model": ["./packages/model/src/index.ts"],
+      "@pdflapas/diff": ["./packages/diff/src/index.ts"],
       "@pdflapas/puppeteer": ["./packages/puppeteer/src/index.ts"],
       "@pdflapas/pptxgenjs": ["./packages/pptxgenjs/src/index.ts"],
       "@pdflapas/pptxgenjs/html": ["./packages/pptxgenjs/src/html.ts"],

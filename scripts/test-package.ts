@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CSS_PX_PER_INCH } from "@pdflapas/model";
 
-const PACKAGES = ["model", "puppeteer", "pptxgenjs", "wasm", "pdfkit", "react", "native"];
+const PACKAGES = ["model", "diff", "puppeteer", "pptxgenjs", "wasm", "pdfkit", "react", "native"];
 
 const projectRoot = resolve(import.meta.dir, "..");
 const temporaryRoot = await mkdtemp(join(tmpdir(), "pdflapas-consumer-"));
@@ -90,7 +90,7 @@ try {
 
     // A clean consumer installs the packed tarballs and typechecks and runs each public entry under Bun and Node.js.
     const consumerDirectory = join(temporaryRoot, "pdflapas-consumer");
-    const dependencies = ["@pdflapas/pptxgenjs", "@pdflapas/wasm", "@pdflapas/pdfkit", "@pdflapas/react", "@pdflapas/native"];
+    const dependencies = ["@pdflapas/pptxgenjs", "@pdflapas/diff", "@pdflapas/wasm", "@pdflapas/pdfkit", "@pdflapas/react", "@pdflapas/native"];
     // Import specifiers of the four public entries, so the same consumer checks run against @pdflapas/* and the legacy shim.
     const names = { main: "@pdflapas/pptxgenjs", html: "@pdflapas/pptxgenjs/html", wasm: "@pdflapas/wasm", react: "@pdflapas/react" };
 
@@ -142,6 +142,7 @@ import PuppeteerGen, {
     type PptxSlide,
     type PptxTextPropsOptions,
 } from "${names.main}";
+import { diffDecks } from "@pdflapas/diff";
 
 const options: PptxTextPropsOptions = {
     x: 1, y: 1, w: 3, h: 1,
@@ -168,6 +169,9 @@ const stored = JSON.parse(JSON.stringify(presentation.getModel()));
 if ((await modelToHtml(parseModel(stored))).html !== html) throw new Error("Built package: modelToHtml(parseModel(getModel() JSON)) is not toHtml()");
 stored.slides[0].background = "red;background:url(x)";
 if (!(await modelToHtml(stored).then(() => false, error => error instanceof InvalidModelError))) throw new Error("Built package: modelToHtml accepted a color that adds CSS declarations");
+const edited = parseModel(JSON.parse(JSON.stringify(presentation.getModel())));
+(edited.slides[0]!.objects[0]!.style.geometry as { x: number }).x += 10;
+if (diffDecks(presentation.getModel(), presentation.getModel()).length !== 0 || diffDecks(presentation.getModel(), edited)[0]?.kind !== "objectMoved") throw new Error("Built @pdflapas/diff did not diff the consumer deck");
 class ConsumerDeck extends PuppeteerGenPowerPoint {}
 for (const [Target, unkerned] of [[ConsumerDeck, true], [PuppeteerGenLibreOffice, false]] as const) {
     const deck = new Proxy(new Target(), {});

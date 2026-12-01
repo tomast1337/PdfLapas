@@ -1002,9 +1002,12 @@ describe("text DOM rendering", () => {
             markBaseline: expect.closeTo((40 * 1950) / 2500, 6),
             cellRoom: expect.closeTo(room, 6),
         });
-        // #715: PowerPoint does not shrink stacked columns.
+        // #715: PowerPoint neither shrinks stacked columns nor grows their box to them.
         expect(normalizeText("Stacked", { ...options, fit: "shrink" }, "powerpoint").fit).toBe("none");
+        expect(normalizeText("Stacked", { ...options, fit: "resize" }, "powerpoint").fit).toBe("none");
+        expect(normalizeText("Stacked", { ...options, autoFit: true }, "powerpoint").fit).toBe("none");
         expect(normalizeText("Stacked", { ...options, fit: "shrink" }, "libreoffice").fit).toBe("shrink");
+        expect(normalizeText("Stacked", { ...options, fit: "resize" }, "libreoffice").fit).toBe("resize");
 
         // Calibri's line height (hhea, 2048 units) is shorter than its win height: the letter-spacing makes up the cell,
         // and the top inset the room between the line ascent (1536) and the cell less winDescent (550). The mark is in
@@ -1031,7 +1034,26 @@ describe("text DOM rendering", () => {
         const content = box?.querySelector<HTMLElement>(".text-content");
 
         expect(box?.dataset.textDirection).toBe("stackedColumnsRightToLeft");
-        expect([content?.style.writingMode, content?.style.textOrientation, content?.style.alignContent]).toEqual(["vertical-rl", "upright", "center"]);
+        expect([content?.style.writingMode, content?.style.textOrientation, content?.style.alignContent]).toEqual(["vertical-rl", "upright", "unsafe center"]);
+    });
+
+    // #715: PowerPoint draws a `fit: "resize"` (<a:spAutoFit/>) stacked box at its stored size, its columns wrapping at
+    // its height and overflowing it across from the anchor (its PDF export of a synthetic deck: the same glyph positions
+    // as without fit, within 0.01pt).
+    test("keeps a resize stacked box at its size and lets its columns overflow from the anchor on the PowerPoint target", () => {
+        const presentation = new PuppeteerGenPowerPoint();
+        const slide = presentation.addSlide();
+
+        slide.addText("Lorem ipsum dolor", { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", x: 1, y: 1, w: 1, h: 2, fit: "resize", valign: "top" });
+        slide.addText("Lorem ipsum dolor", { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", x: 3, y: 1, w: 1, h: 2, fit: "resize", valign: "bottom" });
+        const page = renderedPage(presentation);
+        const boxes = [...page.querySelectorAll<HTMLElement>(".slide-text")];
+
+        expect(boxes.map(box => [box.dataset.textFit, box.style.height, box.style.minHeight])).toEqual([
+            ["none", "192px", ""],
+            ["none", "192px", ""],
+        ]);
+        expect(boxes.map(box => box.querySelector<HTMLElement>(".text-content")?.style.alignContent)).toEqual(["start", "unsafe end"]);
     });
 
     // #715: PowerPoint steps a stacked bullet's marker down the column from marL + indent, in the first run's cells, and

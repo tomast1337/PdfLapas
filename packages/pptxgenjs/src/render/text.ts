@@ -75,7 +75,8 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
     css.set("direction", text.rtl ? "rtl" : "ltr");
 
     // shortcut: the box grows to the text, while PowerPoint and LibreOffice draw an <a:spAutoFit/> box at its stored
-    // size; keep the size once a migration needs the PowerPoint layout rather than the text in full.
+    // size; keep the size once a migration needs the PowerPoint layout rather than the text in full. PowerPoint's
+    // stacked columns already keep it: normalization gives them no fit (RENDERING_TARGETS.stackedText, #715).
     if (text.fit === "resize") {
         const minimumHeight = css.get("height");
 
@@ -110,11 +111,13 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
         contentCss.set("height", "100%");
     } else if (text.direction === "stackedColumns" || text.direction === "stackedColumnsRightToLeft") {
         // Upright characters in columns, the first at the left (or right), each paragraph's `text-align` along its columns
-        // and the anchor across them from the first column's side (#654).
+        // and the anchor across them from the first column's side (#654). Columns wider than the box overflow it on both
+        // sides when centred and on the first column's side when anchored at the bottom, as in PowerPoint (#715), so
+        // `unsafe`: a block container's `align-content` would otherwise start them at the first column's side.
         contentCss.set("writing-mode", text.direction === "stackedColumns" ? "vertical-lr" : "vertical-rl");
         contentCss.set("text-orientation", "upright");
         contentCss.set("height", "100%");
-        contentCss.set("align-content", text.verticalAlign === "top" ? "start" : text.verticalAlign === "bottom" ? "end" : "center");
+        contentCss.set("align-content", text.verticalAlign === "top" ? "start" : text.verticalAlign === "bottom" ? "unsafe end" : "unsafe center");
     } else if (text.direction === "eastAsianVertical" || text.direction === "mongolianVertical") {
         // Latin glyphs a quarter clockwise and East Asian ones upright, as PowerPoint draws `eaVert` and `mongolianVert`;
         // the first line at the right (`eaVert`) or at the left (`mongolianVert`), the anchor from its side (#654). Without

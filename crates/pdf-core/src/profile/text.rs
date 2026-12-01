@@ -172,9 +172,14 @@ pub(crate) fn text_box(dom: &Dom<'_>, element: &Element<'_>, style: &Style<'_>, 
         Some("scaleX(-1)") => true,
         Some(other) => return Err(format!("CSS property 'transform' on .text-content: '{other}' is not scaleX(-1)")),
     };
-    // Chromium's anchor across a turned box's lines; pdf-core anchors from `align-items` and the direction.
+    // Chromium's anchor across a turned box's lines; pdf-core anchors from `align-items` and the direction, letting
+    // lines wider than the box overflow it either way (`unsafe`, which stacked columns state).
     if let Some(value) = content_style.get("align-content") {
-        one_of("CSS property 'align-content' on .text-content", value, &["start", "center", "end"])?;
+        one_of(
+            "CSS property 'align-content' on .text-content",
+            value,
+            &["start", "center", "end", "unsafe center", "unsafe end"],
+        )?;
     }
     let paragraphs = dom
         .elements_of(&content.children)?
@@ -898,7 +903,7 @@ mod tests {
             )))
             .map(|_| ())
         };
-        for value in ["start", "center", "end"] {
+        for value in ["start", "center", "end", "unsafe center", "unsafe end"] {
             assert_eq!(
                 content(&format!("width: 100%; writing-mode: sideways-rl; height: 100%; align-content: {value};")),
                 Ok(())

@@ -1333,8 +1333,8 @@ export function normalizeText(
         fit = PPTX_DEFAULTS.text.fit;
     }
 
-    // A target that lays stacked columns out at their size whatever the box (RENDERING_TARGETS.stackedText, #715).
-    if (fit === "shrink" && stackColumns && !stackColumns.shrinks) {
+    // A target that lays stacked columns out in the stored box whatever its autofit (RENDERING_TARGETS.stackedText, #715).
+    if (stackColumns && !stackColumns.autofits) {
         fit = "none";
     }
 

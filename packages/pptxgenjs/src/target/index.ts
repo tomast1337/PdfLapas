@@ -74,6 +74,24 @@ export type StackedInk = {
 };
 
 /**
+ * How glyphs inside a word are drawn off the layout's advances, in device pixels at `dotsPerInch`: from the word's start
+ * each glyph steps its device width (the face's hdmx width at the drawn size's ppem, else its advance scaled to the ppem
+ * and rounded) and is pulled toward the layout's position `ideal` (the advances on the grid, kerned) a pixel at a time
+ * (normalize/advanceGrid.ts `deviceAdvances`): a pixel more when the next glyph's end would fall `catchUpPx` or more
+ * behind the layout's, then while its start is more than `catchUpLimitPx` behind; a pixel less when the next glyph's end
+ * would run `holdBackPx` or more ahead; then a pixel less while its start is more than `leadLimitPx` ahead. A position
+ * exactly on a threshold counts as just below it before `tiePx` from the run's start and just above it from there on.
+ */
+export type DeviceAdvanceRule = {
+    readonly dotsPerInch: number;
+    readonly catchUpPx: number;
+    readonly catchUpLimitPx: number;
+    readonly holdBackPx: number;
+    readonly leadLimitPx: number;
+    readonly tiePx: number;
+};
+
+/**
  * A rendering target: the application whose drawing of the PptxGenJS file the PDF matches, where applications differ.
  * Each quirk is a flag here; normalization reads the flags and never a target's name. Each target's values, and the
  * measurements behind them, live in its own file beside this one.
@@ -171,6 +189,11 @@ export type RenderingTargetProfile = {
      * laid out at the run's own size (with `advanceGridPt`); undefined draws them at the run's size.
      */
     readonly glyphSizeGridPerInch: number | undefined;
+    /**
+     * How it places glyphs inside a word on the advance grid (`advanceGridPt`), without `charSpacing`; undefined: on the
+     * layout's advances. Word starts, word ends and line breaks stay the layout's either way.
+     */
+    readonly inWordDeviceAdvances: DeviceAdvanceRule | undefined;
     /**
      * The steps per inch of the grid each line's baseline is rounded to, to the nearest step; undefined keeps it where
      * the line box puts it.

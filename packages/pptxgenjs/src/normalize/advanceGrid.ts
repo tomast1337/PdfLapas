@@ -1,6 +1,7 @@
 // The PowerPoint target's advance grid (RENDERING_TARGETS.advanceGridPt) as letter-spacing on each word of a run.
-import { BREAK_UNITS_PER_PX, type NormalizedWordPiece, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
+import { BREAK_UNITS_PER_PX, CSS_PX_PER_INCH, type NormalizedWordPiece, POINTS_PER_INCH, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
 import type { GlyphAdvances } from "#src/defaults";
+import type { DeviceAdvanceRule } from "#src/target/index";
 
 /**
  * A run's letter-spacing in px: `space` on its spaces and tabs, `words[i]` on its i-th word (`runPieces`), and, when
@@ -19,6 +20,61 @@ export type WordSpacing = {
  */
 export type PairKerning = { kind: "none" } | { kind: "kerned"; grid: { kind: "rounded"; gridPt: number } | { kind: "unrounded" } };
 
+/**
+ * Where glyphs inside a word go: on the layout's advances, or at device widths pulled toward them (`DeviceAdvanceRule`,
+ * RenderingTargetProfile.inWordDeviceAdvances).
+ */
+export type InWordAdvances = { kind: "layout" } | { kind: "device"; rule: DeviceAdvanceRule };
+
+/** A glyph as `devicePositions` steps it, in device px: its device width and its layout advance, both kerned. */
+export type DeviceGlyph = { readonly device: number; readonly ideal: number };
+
+/** How far a position is moved off a threshold it sits exactly on (DeviceAdvanceRule.tiePx), device px: far above float noise, far below a px. */
+const TIE_NUDGE = 1e-6;
+
+/**
+ * Where PowerPoint draws each glyph of a word, in whole device px from the run's start (`DeviceAdvanceRule`): the
+ * first on the layout's position `start` rounded, each next one its predecessor's device width on, pulled toward the
+ * layout's position (`start` plus the ideal advances before it). Glyph by glyph as the rule says; `glyphs` may end with
+ * the space after the word, whose position is then where the word's last glyph ends.
+ */
+export function devicePositions(glyphs: readonly DeviceGlyph[], start: number, rule: DeviceAdvanceRule): number[] {
+    const tie = (position: number) => (position < rule.tiePx ? position - TIE_NUDGE : position + TIE_NUDGE);
+    let ideal = start;
+    let at = Math.floor(tie(start) + 0.5);
+    const positions = [at];
+
+    for (const [index, glyph] of glyphs.entries()) {
+        const next = glyphs[index + 1];
+
+        if (next === undefined) {
+            break;
+        }
+
+        ideal += glyph.ideal;
+        let position = at + glyph.device;
+        const nextEnd = tie(ideal + next.ideal);
+
+        if (nextEnd - (position + next.device) >= rule.catchUpPx) {
+            position += 1;
+            while (tie(ideal) - position > rule.catchUpLimitPx) {
+                position += 1;
+            }
+        } else if (position + next.device - nextEnd >= rule.holdBackPx) {
+            position -= 1;
+        }
+
+        while (position - tie(ideal) > rule.leadLimitPx) {
+            position -= 1;
+        }
+
+        positions.push(position);
+        at = position;
+    }
+
+    return positions;
+}
+
 /** A run's letter-spacing on the advance grid, or `natural`: its natural advances, each character taking `charSpacing`. */
 export type GridSpacing = { kind: "grid"; spacing: WordSpacing } | { kind: "natural" };
 
@@ -28,13 +84,16 @@ export type GridSpacing = { kind: "grid"; spacing: WordSpacing } | { kind: "natu
  * to its own end, so the rounding carries across run boundaries instead of starting again at each. `word` is the
  * letter-spacing of a word that goes on into the next run, which its first piece takes; the sums already end with it.
  * `atRunSize`: the paragraph breaks without spaces somewhere (breaksWithoutSpaces), so its runs are drawn at their own
- * size, Latin ones beside Han included.
+ * size, Latin ones beside Han included. `layoutInWord`: its glyphs stay on the layout's advances inside words whatever
+ * the target's `inWordDeviceAdvances`, as in such a paragraph or one stacked in columns, where each character's
+ * letter-spacing steps it down its column (neither measured).
  */
 export type GridCursor = {
     rounded: number;
     laidOut: number;
     word?: readonly NormalizedWordPiece[] | undefined;
     readonly atRunSize?: boolean;
+    readonly layoutInWord?: boolean;
 };
 
 /** Whether `piece` (`runPieces`) is a stretch of spaces, which `WordSpacing.spaces` spaces: no word, no tab. */
@@ -66,6 +125,14 @@ const UNDER_BREAK_UNIT = BREAK_UNIT / 32;
  * when a deck shows one.
  */
 const UNDER_PER_GLYPH_PX = BREAK_UNIT / 1024;
+/**
+ * How far under its whole BREAK_UNIT width each piece inside a word but its last is laid out where glyphs sit at device
+ * widths (`InWordAdvances`), besides UNDER_PER_GLYPH_PX: enough for the letter-spacing rounded to SPACING_DIGITS (half
+ * a millionth of a px per character, 1/3900 unit). Not UNDER_BREAK_UNIT: such a word is a piece per glyph or two, and
+ * the WASM renderer adds up what each piece is under (see UNDER_BREAK_UNIT), so at 1/32 unit a piece a line of 45
+ * glyphs that PowerPoint wraps one kern step past its box fitted there.
+ */
+const UNDER_IN_WORD = BREAK_UNIT / 1024;
 /**
  * How much further under its width each piece of a word cut after each full-width character is laid out, half a
  * unit: Chromium shapes a character its fallback face draws a hair off the advance read here, and rounds each span's
@@ -231,7 +298,18 @@ const spacing = (value: number): Px => px(Math.round(value * SPACING_DIGITS) / S
  * `drawnSizePt` is the size the renderers draw the glyphs at (`NormalizedTextRun.drawnFontSize`): the letter-spacing
  * takes their natural advances at it, so the words still end where the rounded advances at `sizePt` do.
  */
-export function advanceGridWordSpacing(text: string, sizePt: number, font: GlyphAdvances, gridPt: number, charSpacingPt: number, kerning: PairKerning, cursor: GridCursor = { rounded: 0, laidOut: 0 }, after = "", drawnSizePt = sizePt): GridSpacing {
+export function advanceGridWordSpacing(
+    text: string,
+    sizePt: number,
+    font: GlyphAdvances,
+    gridPt: number,
+    charSpacingPt: number,
+    kerning: PairKerning,
+    cursor: GridCursor = { rounded: 0, laidOut: 0 },
+    after = "",
+    drawnSizePt = sizePt,
+    inWord: InWordAdvances = { kind: "layout" },
+): GridSpacing {
     const spaceAdvance = font.advances.get(" ".codePointAt(0) ?? 0);
     const continued = cursor.word;
 
@@ -254,14 +332,21 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
 
         return { natural: pointsToPixels(pt(em * drawnSizePt)), rounded: Math.round((em * sizePt) / gridPt) * gridPx };
     };
-    // Pair kerning of `left` then `right` in px, on `kerning`'s grid; none unkerned, or without a character on either side.
-    const kern = (left: string | undefined, right: string | undefined) => {
+    // Pair kerning of `left` then `right` in font units; none unkerned, or without a character on either side.
+    const kernUnits = (left: string | undefined, right: string | undefined) => {
         if (kerning.kind === "none" || left === undefined || right === undefined) {
             return 0;
         }
 
-        const units = font.kerning?.get(left.codePointAt(0) ?? 0)?.get(right.codePointAt(0) ?? 0) ?? 0;
-        const pairPt = (units * sizePt) / font.unitsPerEm;
+        return font.kerning?.get(left.codePointAt(0) ?? 0)?.get(right.codePointAt(0) ?? 0) ?? 0;
+    };
+    // Pair kerning of `left` then `right` in px, on `kerning`'s grid.
+    const kern = (left: string | undefined, right: string | undefined) => {
+        if (kerning.kind === "none") {
+            return 0;
+        }
+
+        const pairPt = (kernUnits(left, right) * sizePt) / font.unitsPerEm;
 
         // Math.round rounds a half up: on the magnitude, that is half away from zero.
         return pointsToPixels(pt(kerning.grid.kind === "unrounded" ? pairPt : Math.sign(pairPt) * Math.round(Math.abs(pairPt) / kerning.grid.gridPt) * kerning.grid.gridPt));
@@ -352,6 +437,79 @@ export function advanceGridWordSpacing(text: string, sizePt: number, font: Glyph
             }
 
             laidOut += stretch;
+        } else if (inWord.kind === "device" && charSpacingPt === 0 && characters.every(character => font.advances.has(character.codePointAt(0) ?? 0))) {
+            // PowerPoint's in-word positions (`DeviceAdvanceRule`, devicePositions), from the word's start on the layout:
+            // a piece of the word wherever a glyph's letter-spacing changes, each ending where the next glyph starts,
+            // floored to a break unit, and the last glyph's piece ending where the word's sums do. Each glyph steps its
+            // device width at the drawn size's ppem, the hdmx width or else its advance scaled and rounded, kerned in
+            // whole px; its layout advance is the rounded one plus its pair, as above.
+            const { rule } = inWord;
+            const devicePerPx = rule.dotsPerInch / CSS_PX_PER_INCH;
+            const ppem = Math.round((drawnSizePt * rule.dotsPerInch) / POINTS_PER_INCH);
+            const deviceWidths = font.deviceWidths?.get(ppem);
+            const glyphs: DeviceGlyph[] = [];
+            const naturals: number[] = [];
+            let roundedSum = 0;
+            let pairs = 0;
+
+            for (const [at, character] of characters.entries()) {
+                const last = at === characters.length - 1;
+                const right = last ? (next === undefined || next.includes("\t") ? undefined : next[0]) : characters[at + 1];
+                const advanced = advance(character);
+                const pair = kern(character, right);
+                const codePoint = character.codePointAt(0) ?? 0;
+                const units = font.advances.get(codePoint) ?? 0;
+                const device = (deviceWidths?.get(codePoint) ?? Math.round((units * ppem) / font.unitsPerEm)) + Math.round((kernUnits(character, right) * ppem) / font.unitsPerEm);
+
+                glyphs.push({ device, ideal: (advanced.rounded + pair) * devicePerPx });
+                naturals.push(advanced.natural);
+                roundedSum += advanced.rounded;
+                if (!last) {
+                    pairs += pair;
+                }
+            }
+
+            const positions = devicePositions(glyphs, rounded * devicePerPx, rule);
+            const first = positions[0] ?? 0;
+            const wordPieces: NormalizedWordPiece[] = [];
+            let start = laidOut;
+            let natural = 0;
+            let count = 0;
+            let pieceSpacing: Px | undefined;
+
+            rounded += pairs + edge + roundedSum;
+            const end = floorBreakUnit(rounded);
+
+            for (const [at, glyphNatural] of naturals.entries()) {
+                const from = positions[at];
+                const to = positions[at + 1];
+                // The glyph's letter-spacing to the next glyph's device position; the last glyph's runs to the word's end.
+                const glyphSpacing = from === undefined || to === undefined || at === naturals.length - 1 ? undefined : spacing((to - from) / devicePerPx - glyphNatural);
+
+                if (count > 0 && (glyphSpacing === undefined || glyphSpacing !== pieceSpacing)) {
+                    const cutAt = floorBreakUnit(laidOut + ((from ?? first) - first) / devicePerPx);
+
+                    wordPieces.push({ characters: count, spacing: spacing((cutAt - start - UNDER_IN_WORD - glyphsUnder(count) - natural) / count) });
+                    start = cutAt;
+                    natural = 0;
+                    count = 0;
+                }
+
+                pieceSpacing = glyphSpacing;
+                natural += glyphNatural;
+                count += 1;
+            }
+
+            wordPieces.push({ characters: count, spacing: spacing((end - start - UNDER_BREAK_UNIT - glyphsUnder(count) - natural) / count) });
+            // A word that goes on into the next run leaves it the pieces past this run's characters.
+            const { before, after: rest } = cutPieces(wordPieces, piece.length);
+
+            words.push(wordEntry(before));
+            if (joins) {
+                cursor.word = rest;
+            }
+
+            laidOut = end;
         } else {
             // The renderers draw the word unkerned: its letter-spacing carries its pairs. Each pair's left character is
             // a piece of its own, the pair in its letter-spacing, so the pair moves only the glyphs after it, as

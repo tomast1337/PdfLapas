@@ -724,21 +724,21 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         pres.addSlide()
             .addTable(
                 [
-                    [{ text: "" }, { text: "Lorem" }],
+                    [{ text: "" }, { text: "L" }],
                     [{ text: "" }, { text: "" }],
                 ],
                 { x: 0.5, y: 0.5, w: 4, fontFace: "Arial", fontSize: 10 },
             )
-            .addText([{ text: "", options: { breakLine: true } }, { text: "Ipsum" }], { x: 5, y: 0.5, w: 3, h: 1, fontFace: "Arial" });
+            .addText([{ text: "", options: { breakLine: true } }, { text: "I" }], { x: 5, y: 0.5, w: 3, h: 1, fontFace: "Arial" });
         const textObjects = (contents: string[]) => contents.join("\n").match(/\bBT\b/g)?.length;
 
-        // One text object for each word: "Lorem" and "Ipsum".
+        // One text object for each word: "L" and "I", one glyph each, as a longer word can be a span per piece (#699).
         expect(textObjects(pdfContentStreams(await pres.toPdf()))).toBe(2);
         expect(textObjects(pdfContentStreams(await (await createWasmRenderer({ fonts: systemFonts })).render(await pres.toHtml())))).toBe(2);
     });
 
     // #298: PowerPoint keeps the line where a lowered run sticks out of it, LibreOffice grows it. Middle-anchored 20pt
-    // Arial "Hxg" then "Hxg" at baseline -1000 (10pt down, drawn at the target's escapement size), beside a plain box.
+    // Arial "H" then "g" at baseline -1000 (10pt down, drawn at the target's escapement size), beside a plain box.
     test("puts the base line of a line with a lowered run where the target does, in Chromium and in WASM", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
         const pageTopPt = inchesToPoints(PAGE.height);
@@ -753,8 +753,8 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             const options = { y: 0.4, w: 4, h: 2.2, fontFace: "Arial", fontSize: 20, valign: "middle" } as const;
 
             pres.addSlide()
-                .addText([{ text: "Hxg" }, { text: "Hxg" }], { ...options, x: 0.5 })
-                .addText([{ text: "Hxg" }, { text: "Hxg", options: { baseline: -1000 } }], { ...options, x: 5 });
+                .addText([{ text: "H" }, { text: "g" }], { ...options, x: 0.5 })
+                .addText([{ text: "H" }, { text: "g", options: { baseline: -1000 } }], { ...options, x: 5 });
             // The presentation's own renderer is Puppeteer's.
             const chromiumContents = pdfContentStreams(await pres.toPdf());
             // Chromium draws in 1/PRINT_ZOOM CSS px from the page top; WASM in CSS px from a `cm` origin in pt from the bottom.
@@ -763,7 +763,8 @@ describe.skipIf(!canRender)("WASM backend render", () => {
                 [...content.matchAll(/ -0\.75 [\d.]+ ([\d.]+) cm[^\n]*\nBT [^\n]*? 1 0 0 -1 [\d.]+ ([\d.]+) Tm/g)].map(([, origin, y]) => pointsToPixels(pt(pageTopPt - Number(origin))) + Number(y)),
             );
 
-            // Plain box, then the box with the lowered run: each draws its two runs.
+            // Plain box, then the box with the lowered run: each draws its two runs, one glyph each, as a longer word can be a
+            // span per piece (#699).
             expect(chromium).toHaveLength(4);
             expect(wasm).toHaveLength(4);
             const [plain = 0, , escaped = 0] = chromium;

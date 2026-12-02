@@ -659,6 +659,11 @@ export type GlyphAdvances = {
      * draws no ink (a space). Omitted for a font without glyf outlines (CFF).
      */
     readonly ink?: ReadonlyMap<number, readonly [number, number]>;
+    /**
+     * The hdmx table's device widths in whole pixels, by ppem then code point, only those that differ from the advance
+     * scaled to the ppem and rounded, which stands for every width left out (`inWordDeviceAdvances`).
+     */
+    readonly deviceWidths?: ReadonlyMap<number, ReadonlyMap<number, number>>;
 };
 /** A decoration band in font units: its top above the baseline (negative below) and its height (> 0). */
 export type FontBand = { readonly position: number; readonly thickness: number };

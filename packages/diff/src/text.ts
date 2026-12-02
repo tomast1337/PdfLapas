@@ -1,7 +1,6 @@
 // Word-level text diff of two paragraph lists: Myers' diff on word and whitespace tokens that carry their run's
 // formatting, and the paragraph properties of paragraphs both versions have.
-import type { NormalizedTextParagraph } from "@pdflapas/model";
-import type { TextOp, TextRunFormat } from "./change";
+import type { RunTextField, TextOp } from "./change";
 import { myersDiff, pairInOrder } from "./myers";
 import { canonicalJson, diffValues, type PropertyChange } from "./value";
 
@@ -10,10 +9,28 @@ const WORD_OR_SPACE = /\s+|\S+/gu;
 
 const WORD = /\S+/gu;
 
-type Token = { key: string; kind: "text"; text: string; format: TextRunFormat; formatId: number } | { key: string; kind: "lineBreak" | "paragraphBreak" };
+/**
+ * What the text diff reads of a run: its text and line break, and as its formatting every other field but the
+ * RunTextField ones. A model run (NormalizedTextRun) is one; diffHtml reads one from each run element.
+ */
+export type DiffRun = {
+    readonly text: string;
+    readonly softBreakBefore?: boolean;
+    readonly wordCharacterSpacing?: unknown;
+    readonly spaceCharacterSpacing?: unknown;
+    readonly columnCell?: unknown;
+};
+
+/** A paragraph's runs; its other fields but `lineStartFaces` (derived from the text) are its properties. */
+export type DiffParagraph<Run extends DiffRun> = { readonly runs: readonly Run[]; readonly lineStartFaces?: unknown };
+
+/** A run's formatting: what the text diff keeps of it in a TextOp. */
+export type RunFormat<Run extends DiffRun> = Omit<Run, RunTextField>;
+
+type Token<Run extends DiffRun> = { key: string; kind: "text"; text: string; format: RunFormat<Run>; formatId: number } | { key: string; kind: "lineBreak" | "paragraphBreak" };
 
 /** The words of some paragraphs, in reading order, without formatting: what two text objects are compared by to pair them. */
-export function textWords(paragraphs: readonly NormalizedTextParagraph[]): string[] {
+export function textWords(paragraphs: readonly DiffParagraph<DiffRun>[]): string[] {
     const words: string[] = [];
 
     for (const paragraph of paragraphs) {
@@ -28,8 +45,8 @@ export function textWords(paragraphs: readonly NormalizedTextParagraph[]): strin
 }
 
 /** The paragraphs' tokens; `formats` numbers each distinct run formatting, shared by both sides so equal ids mean equal formatting. */
-function tokenize(paragraphs: readonly NormalizedTextParagraph[], formats: Map<string, number>): Token[] {
-    const tokens: Token[] = [];
+function tokenize<Run extends DiffRun>(paragraphs: readonly DiffParagraph<Run>[], formats: Map<string, number>): Token<Run>[] {
+    const tokens: Token<Run>[] = [];
 
     for (const [index, paragraph] of paragraphs.entries()) {
         if (index > 0) {
@@ -61,7 +78,7 @@ function tokenize(paragraphs: readonly NormalizedTextParagraph[], formats: Map<s
  * changed in the paragraphs both have, under `path` (`text` gives `text.paragraphs[1].align`). Paragraphs pair by their
  * text where it is equal, then in order inside a stretch of changed ones.
  */
-export function diffParagraphs(a: readonly NormalizedTextParagraph[], b: readonly NormalizedTextParagraph[], path: string): { ops: TextOp[]; changed: boolean; styles: PropertyChange[] } {
+export function diffParagraphs<Run extends DiffRun>(a: readonly DiffParagraph<Run>[], b: readonly DiffParagraph<Run>[], path: string): { ops: TextOp<RunFormat<Run>>[]; changed: boolean; styles: PropertyChange[] } {
     const formats = new Map<string, number>();
     const before = tokenize(a, formats);
     const after = tokenize(b, formats);
@@ -76,7 +93,7 @@ export function diffParagraphs(a: readonly NormalizedTextParagraph[], b: readonl
         afterKeys.push(token.key);
     }
 
-    const ops: TextOp[] = [];
+    const ops: TextOp<RunFormat<Run>>[] = [];
     let changed = false;
     // The formatting id of the last op when it is text, to merge the next token into it.
     let lastFormat = -1;

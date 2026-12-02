@@ -2,6 +2,7 @@
 // cells (#729). Depends only on @pdflapas/model and runs in a browser as in Node or Bun.
 export type * from "./change";
 export { diffDecks } from "./deck";
+export { diffHtml } from "./html";
 export { myersDiff, pairInOrder, type EditStep } from "./myers";
 export { contentHash, type ModelValue, type PropertyChange } from "./value";
 export { BLACKLINE_DEFAULTS, blacklineModel, type BlacklineColors, type BlacklineOptions } from "./blackline";

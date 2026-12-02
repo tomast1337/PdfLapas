@@ -285,7 +285,9 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                 break;
             }
 
-            case "styleChanged": {
+            // diffDecks reports no attributeChanged; listed like a style change all the same.
+            case "styleChanged":
+            case "attributeChanged": {
                 const where = change.object === undefined ? "" : `${objectName(change.object)} `;
 
                 if (change.slide !== undefined && change.object !== undefined) {
@@ -309,7 +311,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                 const object = slideMarks?.objects[change.object.b];
 
                 for (const cellChange of change.changes) {
-                    if (cellChange.kind === "styleChanged") {
+                    if (cellChange.kind === "styleChanged" || cellChange.kind === "attributeChanged") {
                         outline(change.slide, change.object.b, colors.changed);
                         listed.push({ slide: change.slide, text: `${objectName(change.object)} cell (row ${change.row + 1}, column ${change.column + 1}) ${cellChange.path} ${listedValue(cellChange.before)} -> ${listedValue(cellChange.after)}` });
                         continue;

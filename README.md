@@ -26,7 +26,7 @@ returns it, you can read, diff or edit it, and you can write your own slide cont
 | `@pdflapas/puppeteer` | `PuppeteerPdfRenderer`, the default backend, and the shared Chromium (`closeBrowser`)        | `.` (Node)                             |
 | `@pdflapas/wasm`      | `createWasmRenderer`, the opt-in WebAssembly backend                                         | `.` (browser, Node and Bun conditions) |
 | `@pdflapas/react`     | `registerReactComponent`, for React components on slides                                     | `.`                                    |
-| `@pdflapas/diff`      | `diffDecks`, the changes between two versions of a deck, and `blacklineModel` to draw them   | `.` (browser-safe)                     |
+| `@pdflapas/diff`      | `diffDecks`, `diffHtml`: changes between two versions of a deck; `blacklineModel` draws them | `.` (browser-safe)                     |
 
 Every package in this repository is at 0.2.0 and unpublished. `@pdflapas/pptxgenjs` depends on
 `@pdflapas/model`, and its Node entry on `@pdflapas/puppeteer`; the renderers depend only on

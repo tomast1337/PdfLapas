@@ -30,6 +30,8 @@ const EAST_ASIAN_FALLBACK = Object.freeze({
     }),
     otherFaces: Object.freeze(["Yu Gothic", "PMingLiU", "SimSun", "Malgun Gothic"]),
 });
+/** The stacked cell of a face that misses `fontHeightScale`, in em (`stackedText.faceCellEm`, #756). */
+const STACKED_FACE_CELL_EM = Object.freeze({ "yu gothic": 1.758 });
 /** The face it draws an emoji in (`emojiFace`). */
 const EMOJI_FACE = "Segoe UI Emoji";
 /** The face it draws a Miscellaneous Symbols character in when the run's face lacks it (`miscSymbolFace`). */
@@ -492,8 +494,19 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * characters in an 18pt Arial or Calibri run step MS Gothic's 21.0pt cells (#712), and a run of another size or face
  * than the box's first puts its baselines its own cell less winDescent below its cells' tops (a 28pt run after a 12pt
  * one: its first baseline 55.7pt down the column, 55.7 modelled).
- * shortcut: Yu Gothic, Times New Roman's East Asian fallback, steps 31.6pt at 18pt, more than its win height gives
- * (27.0pt), unmodelled; measure its cell when a deck needs it.
+ * The factor is one for every face (#757): in its PDF export of a synthetic deck (one column of Latin letters in
+ * Arial, Calibri, Times New Roman, Georgia, Verdana, Tahoma, Segoe UI, Cambria, Courier New and Consolas at 10, 12, 14,
+ * 18, 24, 28 and 36pt), the mean step is 1.1641 to 1.1681 times the win height, with no face apart (face means 1.1642
+ * to 1.1665; Times New Roman 1.1651 to 1.1654 and Courier New 1.1654 to 1.1655 at every size), and 1.166 steps the 70
+ * columns 0.008% long on average (0.1pt over 30 steps), where 1.1655 steps them 0.035% short. The spread is the in-word drift of each glyph's position (#699), up to 0.45pt from one step to the next in
+ * 36pt Calibri, not the face: Arial alone gives 1.1650 to 1.1681.
+ * Yu Gothic, the East Asian face of Times New Roman and the other faces it does not link, has a cell of its own,
+ * 1.758em (`faceCellEm`), not 1.166 times its win height (1.287em, a 1.500em cell), nor its typo height with line gap
+ * times 1.166 (1.748em): in the same export Japanese in Times New Roman steps 21.08pt at 12pt, 31.64pt at 18pt and
+ * 49.22pt at 28pt (1.757, 1.758 and 1.758em), the same in Georgia, Cambria and Courier New at 18pt, its first baseline
+ * 26.16pt below the top inset at 18pt (the cell less winDescent, 26.20 modelled) and its columns 49.2pt apart at 28pt.
+ * shortcut: Yu Gothic's 1.758em fits no metric of the face; measure another face that misses the factor when a deck
+ * shows one.
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,
@@ -501,7 +514,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     addsParagraphSpacing: true,
     spacesFirstParagraph: false,
     turnsDefaultInsets: false,
-    stackedText: { kind: "columns" as const, fontHeightScale: 1.166, autofits: false, ink: STACKED_INK },
+    stackedText: { kind: "columns" as const, fontHeightScale: 1.166, faceCellEm: STACKED_FACE_CELL_EM, autofits: false, ink: STACKED_INK },
     spacedLineBaseline: 0.75,
     fontLineBaseline: true,
     emptyNumberedParagraph: "skipped",

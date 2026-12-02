@@ -1084,6 +1084,59 @@ describe("text DOM rendering", () => {
         expect([marker?.style.width, marker?.style.whiteSpace]).toEqual(["", "nowrap"]);
     });
 
+    // #756: measured against PowerPoint's PDF export of synthetic stacked boxes, "这是中文" in 18pt Arial draws 这 in
+    // Microsoft JhengHei and each 是中文 in MS Gothic, stepping that face's cell (23.04pt after 这, 21.0pt after 是), and
+    // Japanese in Times New Roman steps Yu Gothic's 1.758em cell (31.64pt at 18pt), not 1.166 times its win height.
+    test("steps each stacked East Asian character in the cell of the fallback face it is drawn in", () => {
+        // Synthetic metrics; the advance (vhea) height is 2048 units for both East Asian faces.
+        const metrics: Readonly<Record<string, { unitsPerEm: number; winAscent: number; winDescent: number; pairKerning: boolean; line?: { ascent: number; descent: number } }>> = {
+            Arial: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, pairKerning: false },
+            "Times New Roman": { unitsPerEm: 2048, winAscent: 1825, winDescent: 443, pairKerning: false },
+            "Microsoft JhengHei": { unitsPerEm: 2048, winAscent: 2200, winDescent: 500, pairKerning: false, line: { ascent: 1806, descent: 242 } },
+            "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, pairKerning: false },
+            "Yu Gothic": { unitsPerEm: 2048, winAscent: 2100, winDescent: 535, pairKerning: false, line: { ascent: 1802, descent: 246 } },
+        };
+        const coverage: Readonly<Record<string, string>> = { Arial: "a", "Times New Roman": "a", "Microsoft JhengHei": "这是", "MS Gothic": "是日", "Yu Gothic": "是日", PMingLiU: "这是" };
+        const fonts: FontMetricsLookup = Object.assign(
+            (face: string) => {
+                const found = metrics[face];
+
+                return found ? ({ kind: "metrics", metrics: found } as const) : ({ kind: "unknown" } as const);
+            },
+            {
+                glyphAdvances: (face: string) =>
+                    Object.hasOwn(coverage, face) ? ({ kind: "advances", advances: { unitsPerEm: 1000, advances: new Map([...(coverage[face] ?? "")].map(character => [character.codePointAt(0) ?? 0, 1000])) } } as const) : ({ kind: "unknown" } as const),
+            },
+        );
+        const stacked = (text: string, fontFace: string) => normalizeText(text, { fontFace, fontSize: 18, vert: "wordArtVert" }, "powerpoint", fonts).paragraphs[0]?.runs ?? [];
+        const cell = (face: string) => {
+            const { unitsPerEm, winAscent, winDescent } = metrics[face] ?? { unitsPerEm: 1, winAscent: 0, winDescent: 0 };
+
+            return (1.166 * (winAscent + winDescent) * 24) / unitsPerEm;
+        };
+        const chinese = stacked("这是这是", "Arial");
+
+        expect(chinese.map(run => [run.text, run.fallbackFaces?.[0]])).toEqual([
+            ["这", "Microsoft JhengHei"],
+            ["是", "MS Gothic"],
+            ["这", "Microsoft JhengHei"],
+            ["是", "MS Gothic"],
+        ]);
+        expect(chinese[0]?.columnCell?.height).toBeCloseTo(cell("Microsoft JhengHei"), 6);
+        expect(chinese[1]?.columnCell?.height).toBeCloseTo(cell("MS Gothic"), 6);
+        // MS Gothic advances its win height; JhengHei its vhea height, 2048 units.
+        expect(chinese[1]?.characterSpacing).toBeCloseTo(cell("MS Gothic") - 24, 6);
+        expect(chinese[0]?.characterSpacing).toBeCloseTo(cell("Microsoft JhengHei") - 24, 6);
+
+        const japanese = stacked("日日", "Times New Roman")[0];
+
+        expect(japanese?.fallbackFaces?.[0]).toBe("Yu Gothic");
+        expect(japanese?.columnCell?.height).toBeCloseTo(1.758 * 24, 6);
+        expect(japanese?.characterSpacing).toBeCloseTo(1.758 * 24 - 24, 6);
+        // Its baseline is the cell less the scaled winDescent below the cell's top.
+        expect(japanese?.columnCell?.baseline).toBeCloseTo(1.758 * 24 - (1.166 * 535 * 24) / 2048, 6);
+    });
+
     // #654: PowerPoint turns `eaVert` and `mongolianVert` Latin glyphs a quarter clockwise and keeps East Asian ones upright,
     // the first line at the right and at the left (measured against its PDF export of synthetic decks, 18pt Arial).
     test("lays eaVert and mongolianVert text out vertically, East Asian glyphs upright", () => {

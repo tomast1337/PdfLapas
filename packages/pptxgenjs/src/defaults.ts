@@ -620,10 +620,10 @@ export type FontWinMetrics = {
     readonly underline?: FontBand;
     /**
      * The face's line ascent and descent in font units, both not negative: hhea ascender and minus descender, or OS/2
-     * sTypoAscender and minus sTypoDescender when its fsSelection sets USE_TYPO_METRICS. A browser and pdf-core advance an
-     * upright glyph of a face without vertical metrics by their sum, and put its baseline `ascent` below the advance's
-     * start, which stacked text in columns is placed over (RenderingTargetProfile.stackedText). Omitted: winAscent and
-     * winDescent, which `readFontWinMetrics` leaves it for.
+     * sTypoAscender and minus sTypoDescender when its fsSelection sets USE_TYPO_METRICS, or for a face with vertical
+     * metrics its vhea ascender and descender. A browser and pdf-core advance an upright glyph by their sum, and put its
+     * baseline `ascent` below the advance's start, which stacked text in columns is placed over
+     * (RenderingTargetProfile.stackedText). Omitted: winAscent and winDescent, which `readFontWinMetrics` leaves it for.
      */
     readonly line?: { readonly ascent: number; readonly descent: number };
 };

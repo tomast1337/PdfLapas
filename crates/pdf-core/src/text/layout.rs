@@ -719,6 +719,21 @@ fn stack_break(s: &mut String, stacked: bool) {
     }
 }
 
+/// A font's upright ascent and descent per em, from its vertical metrics (`vertical_metrics`).
+type UprightMetrics = Option<(f32, f32)>;
+
+/// A font's vhea ascender and descender per em (the descender's size: fonts write it with either sign), when it has
+/// vertical metrics with an ascender above 0 (`readFontWinMetrics` in packages/pptxgenjs/src/fontMetrics.ts).
+fn vertical_metrics(data: &[u8], index: u32) -> UprightMetrics {
+    use skrifa::raw::TableProvider;
+    let font = skrifa::FontRef::from_index(data, index).ok()?;
+    let units = f32::from(font.head().ok()?.units_per_em());
+    let vhea = font.vhea().ok()?;
+    let ascent = f32::from(vhea.ascender().to_i16());
+    let descent = f32::from(vhea.descender().to_i16()).abs();
+    (ascent > 0.0 && units > 0.0).then_some((ascent / units, descent / units))
+}
+
 /// A paragraph stacked in columns, as PowerPoint stacks `wordArtVert` text: each line of its layout is one upright
 /// character, which steps its font's height (ascent and descent, CSS's vertical advance without vertical metrics) plus
 /// its run's letter-spacing down its column. Words wrap to the next column when they would pass `room` (`wrap`), a word
@@ -784,6 +799,8 @@ impl Columns<'_> {
         columns.clear();
         // The run of the line before and where the next character is looked for in its text.
         let mut cursor = (usize::MAX, 0usize);
+        // The last font's upright ascent and descent per em, read once per font: its blob, face index and the pair.
+        let mut upright: Option<(u64, u32, UprightMetrics)> = None;
         for line in layout.lines() {
             let range = line.text_range();
             let run = self.spans.iter().position(|span| span.contains(&range.start));
@@ -803,14 +820,30 @@ impl Columns<'_> {
                     }
                 }
             }
-            // The face the character is drawn in: its ascent and descent; a keycap's ring, as Chromium steps its upright
-            // <svg> (HTML profile, Keycaps).
+            // The face the character is drawn in: its ascent and descent, its vhea ones where it has vertical metrics,
+            // as Chromium steps an upright glyph by its vmtx advance (FontWinMetrics.line in packages/pptxgenjs/src/
+            // defaults.ts); a keycap's ring, as Chromium steps its upright <svg> (HTML profile, Keycaps).
             let (ascent, descent) = match own.and_then(|r| r.keycap.as_ref().map(|keycap| (keycap, r.font_size * self.scale))) {
                 Some((keycap, em)) => ((keycap.size - keycap.descent) * em, keycap.descent * em),
                 None => line
                     .items()
                     .find_map(|item| match item {
-                        parley::PositionedLayoutItem::GlyphRun(glyphs) => Some((glyphs.run().font_metrics().ascent, glyphs.run().font_metrics().descent)),
+                        parley::PositionedLayoutItem::GlyphRun(glyphs) => {
+                            let run = glyphs.run();
+                            let font = run.font();
+                            let vertical = match upright {
+                                Some((id, index, metrics)) if id == font.data.id() && index == font.index => metrics,
+                                _ => {
+                                    let metrics = vertical_metrics(font.data.as_ref(), font.index);
+                                    upright = Some((font.data.id(), font.index, metrics));
+                                    metrics
+                                }
+                            };
+                            Some(match vertical {
+                                Some((above, below)) => (above * run.font_size(), below * run.font_size()),
+                                None => (run.font_metrics().ascent, run.font_metrics().descent),
+                            })
+                        }
                         parley::PositionedLayoutItem::InlineBox(_) => None,
                     })
                     .unwrap_or_default(),
@@ -939,6 +972,19 @@ mod tests {
     use super::*;
     use parley::fontique::{Blob, Collection, CollectionOptions};
     use parley::{FontContext, LayoutContext};
+
+    // #756: an upright glyph advances the vhea pair's sum, 1em in Noto Sans CJK (vhea 500 and -500, hhea 1160 and
+    // -288); a face without vertical metrics keeps its line metrics.
+    #[test]
+    fn vertical_metrics_read_vhea_or_none() {
+        if let Some(data) = crate::tests::noto_sans_cjk() {
+            assert_eq!(vertical_metrics(&data, 0), Some((0.5, 0.5)));
+        }
+        if let Some(data) = crate::tests::liberation_sans() {
+            assert_eq!(vertical_metrics(&data, 0), None);
+        }
+        assert_eq!(vertical_metrics(b"not a font", 0), None);
+    }
 
     /// "mmmm mmmm" in 32px Liberation Sans (Arial's metrics), `letter_spacing` px apart, aligned
     /// `alignment` and not yet broken; None when the font is not installed.

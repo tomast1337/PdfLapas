@@ -112,6 +112,24 @@ describe("the PowerPoint target's fallback faces", () => {
         expect(drawn("䶶是", "Times New Roman")).toEqual([["䶶是", "SimSun"]]);
     });
 
+    // Measured in PowerPoint's PDF export of synthetic stacked boxes (#756): "这是中文这是中文" stacked in 18pt Arial draws
+    // 这 in Microsoft JhengHei and each 是中文 in MS Gothic, in Times New Roman 这 in PMingLiU and 是中文 in Yu Gothic.
+    test("picks each East Asian character afresh where nothing is held, one stretch a face", () => {
+        const stretches = (text: string, fontFace: string) => fallbackSegments(text, fontFace, false, false, "en-US", "powerpoint", FONTS, { face: undefined }, false).map(({ text, fallbackFaces }) => [text, fallbackFaces[0]]);
+
+        expect(stretches("这是这是", "Arial")).toEqual([
+            ["这", "Microsoft JhengHei"],
+            ["是", "MS Gothic"],
+            ["这", "Microsoft JhengHei"],
+            ["是", "MS Gothic"],
+        ]);
+        expect(stretches("这是是", "Times New Roman")).toEqual([
+            ["这", "PMingLiU"],
+            ["是是", "Yu Gothic"],
+        ]);
+        expect(stretches("ax", "Arial")).toEqual([["ax", "Cambria Math"]]);
+    });
+
     // Measured in the same export: "x<c>x yo" in Arial at 18pt and lines of emoji, drawn from Segoe UI Emoji at its
     // 1.373em advance; ☆ and ✓ (not Extended_Pictographic) stay in Segoe UI Symbol, ⇒ and ① in Cambria Math. ❤,
     // whose default presentation is text, follows the chain (#403).

@@ -26,8 +26,16 @@ function sfnt({
     version = 0x00010000,
     hhea = undefined as readonly [number, number] | undefined,
     typo = undefined as readonly [number, number] | undefined,
+    vhea = undefined as readonly [number, number] | undefined,
 } = {}): Uint8Array {
-    const tables = [{ tag: "OS/2", length: os2Length }, { tag: "head", length: 54 }, ...(kern ? [{ tag: "kern", length: kern.length }] : []), ...(gpos ? [{ tag: "GPOS", length: 10 }] : []), ...(hhea ? [{ tag: "hhea", length: 36 }] : [])];
+    const tables = [
+        { tag: "OS/2", length: os2Length },
+        { tag: "head", length: 54 },
+        ...(kern ? [{ tag: "kern", length: kern.length }] : []),
+        ...(gpos ? [{ tag: "GPOS", length: 10 }] : []),
+        ...(hhea ? [{ tag: "hhea", length: 36 }] : []),
+        ...(vhea ? [{ tag: "vhea", length: 36 }] : []),
+    ];
     const directory = 12 + 16 * tables.length;
     let tableBytes = 0;
 
@@ -68,6 +76,9 @@ function sfnt({
         } else if (table.tag === "hhea" && hhea) {
             view.setInt16(offset + 4, hhea[0]);
             view.setInt16(offset + 6, hhea[1]);
+        } else if (table.tag === "vhea" && vhea) {
+            view.setInt16(offset + 4, vhea[0]);
+            view.setInt16(offset + 6, vhea[1]);
         }
 
         offset += table.length;
@@ -296,6 +307,13 @@ describe("readFontWinMetrics", () => {
         expect(readFontWinMetrics(sfnt({ hhea: [750, -250], typo: [800, -200] })).line).toEqual({ ascent: 800, descent: 200 });
         // Calibri's: hhea 1536 and -512 under win 1950 and 550.
         expect(FONT_WIN_METRICS.calibri?.line).toEqual({ ascent: 1536, descent: 512 });
+    });
+
+    // #756: Chromium steps an upright glyph of a face with vertical metrics by its vmtx advance, the vhea pair's sum
+    // (1000 here, where hhea gives 1300); fonts write the descender with either sign.
+    test("reads the line ascent and descent from vhea when the face has vertical metrics", () => {
+        expect(readFontWinMetrics(sfnt({ hhea: [1050, -250], vhea: [880, 120] })).line).toEqual({ ascent: 880, descent: 120 });
+        expect(readFontWinMetrics(sfnt({ hhea: [1050, -250], typo: [800, -200], vhea: [880, -120] })).line).toEqual({ ascent: 880, descent: 120 });
     });
 
     test("reports pair kerning only for a version 0 kern table with a horizontal format 0 subtable holding pairs", () => {

@@ -240,6 +240,9 @@ const OS2_TYPO_ASCENDER = 68;
 const OS2_TYPO_DESCENDER = 70;
 const HHEA_ASCENDER = 4;
 const HHEA_DESCENDER = 6;
+// vhea: vertTypoAscender and vertTypoDescender, at hhea's offsets.
+const VHEA_ASCENDER = 4;
+const VHEA_DESCENDER = 6;
 // OS/2 int16 yStrikeoutSize and yStrikeoutPosition; post int16 underlinePosition and underlineThickness (FWORDs).
 const OS2_STRIKEOUT_SIZE = 26;
 const OS2_STRIKEOUT_POSITION = 28;
@@ -302,10 +305,19 @@ export function readFontWinMetrics(bytes: Uint8Array, faceIndex = 0): FontWinMet
     }
 
     // The line ascent and descent a browser lays an upright glyph out with (FontWinMetrics.line), kept where they differ
-    // from the win ones.
+    // from the win ones. A face with vertical metrics: its vhea ascender and descender, whose sum is the vmtx advance
+    // Chromium steps an upright glyph by (2048 units in Yu Gothic and Microsoft JhengHei, where hhea gives 2257 and 2724),
+    // its baseline about the ascender below the advance's start. Fonts write the descender with either sign (Yu Gothic
+    // 246, Microsoft JhengHei -242), so its size counts.
+    // shortcut: Chromium puts the baseline each glyph's vmtx top side bearing plus glyf yMax down (Microsoft JhengHei's 这
+    // 1823 units, against its ascender's 1806; Malgun Gothic's 한 1878, against an ascender of 1088 measured from the
+    // centre line); read a glyph's when a deck shows the difference.
     const typo = tables.has("OS/2") && (field("OS/2", OS2_FS_SELECTION, "fsSelection") & USE_TYPO_METRICS) !== 0;
-    const lineAscent = typo ? int16(field("OS/2", OS2_TYPO_ASCENDER, "sTypoAscender")) : tables.has("hhea") ? int16(field("hhea", HHEA_ASCENDER, "ascender")) : winAscent;
-    const lineDescent = -(typo ? int16(field("OS/2", OS2_TYPO_DESCENDER, "sTypoDescender")) : tables.has("hhea") ? int16(field("hhea", HHEA_DESCENDER, "descender")) : -winDescent);
+    const vertical = tables.has("vhea");
+    const lineAscent = vertical ? int16(field("vhea", VHEA_ASCENDER, "vertTypoAscender")) : typo ? int16(field("OS/2", OS2_TYPO_ASCENDER, "sTypoAscender")) : tables.has("hhea") ? int16(field("hhea", HHEA_ASCENDER, "ascender")) : winAscent;
+    const lineDescent = vertical
+        ? Math.abs(int16(field("vhea", VHEA_DESCENDER, "vertTypoDescender")))
+        : -(typo ? int16(field("OS/2", OS2_TYPO_DESCENDER, "sTypoDescender")) : tables.has("hhea") ? int16(field("hhea", HHEA_DESCENDER, "descender")) : -winDescent);
     const line = lineAscent >= 0 && lineDescent >= 0 && (lineAscent !== winAscent || lineDescent !== winDescent) ? { line: Object.freeze({ ascent: lineAscent, descent: lineDescent }) } : {};
     const metrics = { unitsPerEm, winAscent, winDescent, pairKerning, ...line };
 

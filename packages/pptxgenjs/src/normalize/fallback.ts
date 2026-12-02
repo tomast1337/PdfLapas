@@ -87,12 +87,14 @@ export function fallbackChain(fontFace: string, language: string, target: Render
  * of its own to split on if a deck shows a composed keycap.
  * One stretch with the plain chain when every character takes the chain's first, or a face's characters are unknown.
  * The held face goes on across a wrap here; where a line starts, the target may pick again (lineStartFaces).
+ * `holds` false picks each East Asian character afresh, as such a target does where every character starts a line
+ * (stacked columns, see normalize/text.ts).
  * A keycap with U+FE0F ("1️⃣") stays whole in the run's face; on a target with `selectsFaceText` its U+FE0F
  * becomes U+FE0E after this (normalize/text.ts), so a renderer draws the outline, not a colour emoji (#588).
  * With `genericFallback` (LibreOffice), no face's characters are looked up: `text` is cut around each emoji, whose
  * stretch lists `genericFallback.emojiFace` first.
  */
-export function fallbackSegments(text: string, fontFace: string, bold: boolean, italic: boolean, language: string, target: RenderingTarget, fontMetrics: FontMetricsLookup, hold: FallbackHold = { face: undefined }): FallbackSegment[] {
+export function fallbackSegments(text: string, fontFace: string, bold: boolean, italic: boolean, language: string, target: RenderingTarget, fontMetrics: FontMetricsLookup, hold: FallbackHold = { face: undefined }, holds = true): FallbackSegment[] {
     const chain = fallbackChain(fontFace, language, target);
     const { emojiFace, miscSymbolFace, genericFallback } = RENDERING_TARGETS[target];
     const lookup = fontMetrics.glyphAdvances;
@@ -175,10 +177,11 @@ export function fallbackSegments(text: string, fontFace: string, bold: boolean, 
         const sticky = missing && !emoji && isEastAsian(segment);
         const first = emoji ? emojiFace : symbol ? miscSymbolFace : sticky ? ((held && has(held, codePoint) ? held : eastAsian.find(face => has(face, codePoint))) ?? natural) : natural;
 
-        held = sticky ? first : undefined;
+        held = sticky && holds ? first : undefined;
         // The chain's own first needs no stretch of its own, save for a cut mark, which a renderer would draw with its base,
-        // so it joins no neighbour.
-        const key = first === natural && !cut ? undefined : first;
+        // so it joins no neighbour, and save where nothing is held: each face a stretch, so a stacked run's cells are in
+        // the face it is drawn in (normalize/text.ts stackedFace).
+        const key = first === natural && !cut && (holds || !missing) ? undefined : first;
         const last = segments.at(-1);
 
         if (last && last.first === key && !cut && !last.cut) {

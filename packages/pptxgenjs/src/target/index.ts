@@ -104,9 +104,11 @@ export type RenderingTargetProfile = {
      * the columns, shrink-to-fit (`<a:normAutofit/>`) shrinking them and resize (`<a:spAutoFit/>`) growing the box to
      * them; without, they keep their size and overflow the box as without fit.
      * `ink`: how it stacks a box whose text holds U+FE0F or U+20E3 instead, and the boxes after it that take its
-     * slot (StackedInk); undefined, in cells as any other.
+     * slot (StackedInk); undefined, in cells as any other. `faceCellEm`: the cell in em of the faces whose cell is not
+     * `fontHeightScale` times their win height, by lower-case face name; its part below the baseline stays the scaled
+     * winDescent.
      */
-    readonly stackedText: { readonly kind: "characterPerLine" } | { readonly kind: "columns"; readonly fontHeightScale: number; readonly autofits: boolean; readonly ink: StackedInk | undefined };
+    readonly stackedText: { readonly kind: "characterPerLine" } | { readonly kind: "columns"; readonly fontHeightScale: number; readonly faceCellEm: Readonly<Record<string, number>>; readonly autofits: boolean; readonly ink: StackedInk | undefined };
     /**
      * With explicit line spacing (`lineSpacing`, or a `lineSpacingMultiple` other than 1), each line's baseline below its
      * top as a fraction of the line height; undefined keeps `text.lineDescentEm` above its bottom.

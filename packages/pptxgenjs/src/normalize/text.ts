@@ -459,13 +459,14 @@ const TAB_ALIGNMENT_MAP: Record<string, "left" | "right" | "center" | "decimal">
 /**
  * The runs of `text`, one per stretch drawn from its own fallback face (normalize/fallback.ts). `kernedText` is the
  * text after `text` that PowerPoint kerns with it; only the last stretch takes it, since a face change ends kerning.
- * `byInk`: the box stacks by glyph ink, where `charSpacing` spaces a keycap too (StackedInk).
+ * `byInk`: the box stacks by glyph ink, where `charSpacing` spaces a keycap too (StackedInk). `holds`: an East Asian
+ * character keeps the face the one before it was drawn in (fallbackSegments).
  */
-function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target: RenderingTarget, fontMetrics: FontMetricsLookup, cursor: GridCursor, kernedText: string, hold: FallbackHold, byInk: boolean): NormalizedTextRun[] {
+function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target: RenderingTarget, fontMetrics: FontMetricsLookup, cursor: GridCursor, kernedText: string, hold: FallbackHold, byInk: boolean, holds: boolean): NormalizedTextRun[] {
     const fontFace = options.fontFace ?? PPTX_DEFAULTS.text.fontFace;
     const bold = options.bold ?? PPTX_DEFAULTS.text.bold;
     const italic = options.italic ?? PPTX_DEFAULTS.text.italic;
-    const fallback = fallbackSegments(text, fontFace, bold, italic, options.lang ?? PPTX_DEFAULTS.theme.language, target, fontMetrics, hold);
+    const fallback = fallbackSegments(text, fontFace, bold, italic, options.lang ?? PPTX_DEFAULTS.theme.language, target, fontMetrics, hold, holds);
     const font = RENDERING_TARGETS[target].advanceGridPt === undefined ? undefined : fontMetrics.glyphAdvances?.(fontFace, bold, italic);
     let segments: FallbackSegment[] = fallback;
 
@@ -628,6 +629,11 @@ export function normalizeText(
     const { stackedText } = RENDERING_TARGETS[target];
     const stackColumns = stackedText.kind === "columns" && (options.vert === "wordArtVert" || options.vert === "wordArtVertRtl") ? stackedText : undefined;
     const byInk = stackColumns?.ink !== undefined && writing.byInk === true;
+    // Stacked in columns every character starts a line, so a target that picks the East Asian face again at a line
+    // start picks it for each character: measured against PowerPoint's PDF export of synthetic decks (18pt Arial,
+    // Calibri and Times New Roman, "这是中文这是中文"), 这 is drawn in Microsoft JhengHei (PMingLiU under Times New Roman)
+    // and each 是中文 after it in MS Gothic (Yu Gothic), where on one horizontal line all of them keep 这's face (#756).
+    const holdsFallback = !(stackColumns && RENDERING_TARGETS[target].picksFallbackAtLineStart);
     const records = new Map<object, RunRecord>();
     // PptxGenJS 4.0.1 genXmlTextBody STEP 4 keeps one mutable options record per run: the run's own options object, or
     // for a run without one, the `{}` addTextDefinition stores on it in a text box and the cell's own options in a table
@@ -877,7 +883,7 @@ export function normalizeText(
             const pieceStart = normalizedRuns.length;
 
             if (marks.kind === "none") {
-                normalizedRuns.push(...fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold, byInk));
+                normalizedRuns.push(...fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold, byInk, holdsFallback));
             } else {
                 const next = paragraphPieces[pieceIndex + 1];
                 const after = next && !next.options.softBreakBefore ? [...next.text][0] : undefined;
@@ -889,7 +895,7 @@ export function normalizeText(
                     // A word does not go on into a mark that hangs: the mark's advance is cancelled and its U+3000 laid out apart.
                     const kernedWith = segments[segmentIndex + 1]?.hangs ? "" : wordAfter(`${rest.join("")}${kernedText}`);
 
-                    for (const run of fallbackRuns(text, runOptions, target, fontMetrics, cursor, kernedWith, hold, byInk)) {
+                    for (const run of fallbackRuns(text, runOptions, target, fontMetrics, cursor, kernedWith, hold, byInk, holdsFallback)) {
                         // Only the piece's first stretch starts after its soft break.
                         const segment = segmentIndex ? { ...run, softBreakBefore: false } : run;
 
@@ -1265,15 +1271,17 @@ export function normalizeText(
         let bullet = paragraph.bullet;
 
         for (const run of paragraph.runs) {
-            const found = fontMetrics(stackedFace(run, fontMetrics));
+            const face = stackedFace(run, fontMetrics);
+            const found = fontMetrics(face);
             let extra = 0;
             let room: number | undefined;
             let cell = 0;
 
             if (found.kind === "metrics") {
                 const { unitsPerEm, winAscent, winDescent, line = { ascent: winAscent, descent: winDescent } } = found.metrics;
+                const faceCell = Object.hasOwn(stackColumns.faceCellEm, face.toLowerCase()) ? stackColumns.faceCellEm[face.toLowerCase()] : undefined;
 
-                cell = (stackColumns.fontHeightScale * (winAscent + winDescent) * run.fontSize) / unitsPerEm;
+                cell = faceCell === undefined ? (stackColumns.fontHeightScale * (winAscent + winDescent) * run.fontSize) / unitsPerEm : faceCell * run.fontSize;
                 extra = cell - ((line.ascent + line.descent) * run.fontSize) / unitsPerEm;
                 room = cell - ((winDescent + line.ascent) * run.fontSize) / unitsPerEm;
             }
@@ -1550,7 +1558,7 @@ function stackedFace(run: Pick<NormalizedTextRun, "text" | "fontFace" | "fallbac
 function stackedCellExtents(
     runs: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize" | "keycap">>,
     fontMetrics: FontMetricsLookup,
-    { fontHeightScale, ink }: { fontHeightScale: number; ink: StackedInk | undefined },
+    { fontHeightScale, faceCellEm, ink }: { fontHeightScale: number; faceCellEm: Readonly<Record<string, number>>; ink: StackedInk | undefined },
 ): { ascent: number; descent: number } {
     const { singleLineEm, lineDescentEm } = PPTX_DEFAULTS.text;
     let ascent = 0;
@@ -1558,6 +1566,7 @@ function stackedCellExtents(
 
     for (const run of runs) {
         const found = fontMetrics(run.fontFace);
+        const faceCell = Object.hasOwn(faceCellEm, run.fontFace.toLowerCase()) ? faceCellEm[run.fontFace.toLowerCase()] : undefined;
         let [above, below]: [number, number] = [singleLineEm - lineDescentEm, lineDescentEm];
 
         // Stacked by ink, a keycap's cell is its emoji face's.
@@ -1565,6 +1574,11 @@ function stackedCellExtents(
             [above, below] = [ink.emoji.winAscent, ink.emoji.winDescent];
         } else if (found.kind === "metrics") {
             [above, below] = [found.metrics.winAscent / found.metrics.unitsPerEm, found.metrics.winDescent / found.metrics.unitsPerEm];
+        }
+
+        // A face with a cell of its own keeps the scaled winDescent below its baseline and the rest above.
+        if (faceCell !== undefined && !(run.keycap && ink)) {
+            above = faceCell / fontHeightScale - below;
         }
 
         ascent = Math.max(ascent, fontHeightScale * above * run.fontSize);

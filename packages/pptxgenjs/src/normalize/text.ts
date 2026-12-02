@@ -1382,8 +1382,10 @@ export function normalizeText(
     } else if (turnsInsets && direction === "vertical270") {
         turned = [right, bottom, left, top];
     } else if (roomAbove !== undefined) {
-        // shortcut: a bottom inset smaller than the room keeps 0, so such a column ends that much lower.
-        turned = [px(top + roomAbove), right, px(Math.max(0, bottom - roomAbove)), left];
+        // A bottom inset smaller than the room goes below 0: the columns run that far past the box's padding edge, so the
+        // last cell still fits where PowerPoint fits it (28pt Japanese in Times New Roman: 10 of Yu Gothic's 49.2pt cells
+        // in a 7in box, its 4.7pt room past the 3.6pt bottom inset, #765).
+        turned = [px(top + roomAbove), right, px(bottom - roomAbove), left];
     }
 
     return {

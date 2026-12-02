@@ -776,6 +776,38 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         }
     });
 
+    // #761: measured against PowerPoint's PDF export of synthetic decks, a 12pt run before a 28pt one in one stacked
+    // column, or after it, is underlined in the 28pt run's band (2.04pt thick), not its own (0.84pt).
+    test("underlines every run of a stacked column in its largest run's band", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+        const pres = new PuppeteerGenPowerPoint(PAGE);
+
+        // "Lo" at 12pt, then "rem" at 28pt in the same column and "ipsum" in the next.
+        pres.addSlide().addText(
+            [
+                { text: "Lo", options: { fontSize: 12, underline: { style: "sng" } } },
+                { text: "rem ipsum", options: { fontSize: 28, underline: { style: "sng" } } },
+            ],
+            { x: 1, y: 0.3, w: 2, h: 4, fontFace: "Arial", vert: "wordArtVert", valign: "top" },
+        );
+        const content = pdfContentStreams(await renderer.render(await pres.toHtml())).join("\n");
+        // Each band in its column's frame turned a quarter (`0 -0.75 -0.75 0 x y cm`): its column's x and its top and bottom
+        // across the column.
+        const bands: string[] = [];
+
+        for (const [, x, top, bottom] of content.matchAll(/q 0 -0\.75 -0\.75 0 ([\d.]+) [\d.]+ cm 0 0 0 rg -?[\d.]+ (-?[\d.]+) m -?[\d.]+ \2 l -?[\d.]+ (-?[\d.]+) l/g)) {
+            bands.push(`${x} ${top} ${bottom}`);
+        }
+
+        expect(bands).toHaveLength(3);
+        const [lo, rem, ipsum] = bands.map(band => band.split(" "));
+
+        // "Lo" and "rem" in one band of one column; "ipsum" in the 28pt band of the next.
+        expect(lo).toEqual(rem ?? []);
+        expect(ipsum?.slice(1)).toEqual(rem?.slice(1) ?? []);
+        expect(ipsum?.[0]).not.toBe(rem?.[0]);
+    });
+
     test("throws on unsupported objects by default and lists them", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
         const pres = new PuppeteerGen(PAGE);

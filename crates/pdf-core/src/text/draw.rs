@@ -495,8 +495,9 @@ impl Renderer {
     /// The underlines of a paragraph stacked in columns, as PowerPoint draws them (#713): one band down each column per
     /// run, from its first character's cell to the end of its last one that is not a space, or of its spaces too when
     /// another run's character follows them in the column, on the column's under
-    /// side (its left) at the run's band below the column's underline baseline, in the run's shape and colour. A
-    /// character's cell starts `cell_room` above its glyph's advance.
+    /// side (its left) below the column's underline baseline, in the run's shape and colour. A
+    /// character's cell starts `cell_room` above its glyph's advance. The `data-underline-line-band` runs of a column
+    /// share the band of its largest one, the first on a tie (#761); other runs keep their own.
     fn draw_column_underlines(
         &mut self,
         surface: &mut Surface,
@@ -508,6 +509,10 @@ impl Renderer {
         // The band being drawn, its column's underline baseline across the box, and where its trailing spaces end.
         let mut open: Option<(Segment, f32)> = None;
         let mut spaces = 0.0f32;
+        // The column's closed bands, drawn together once it ends, and its underline baseline across the box.
+        let mut column_bands = std::mem::take(&mut self.decoration_segments);
+        column_bands.clear();
+        let mut column_at = 0.0f32;
         for (line, ((&baseline, &x), cell)) in para.layout.lines().zip(baselines.iter().zip(across).zip(cells)) {
             let Some(glyph_run) = line.items().find_map(|item| match item {
                 PositionedLayoutItem::GlyphRun(glyph_run) => Some(glyph_run),
@@ -526,7 +531,12 @@ impl Renderer {
                 if at == column {
                     segment.end = segment.end.max(spaces);
                 }
-                self.draw_column_band(surface, paints, &segment, at);
+                if at != column_at {
+                    self.draw_column_bands(surface, paints, &column_bands, column_at);
+                    column_bands.clear();
+                    column_at = at;
+                }
+                column_bands.push(segment);
             }
             if !underlined {
                 continue;
@@ -555,14 +565,39 @@ impl Renderer {
             }
         }
         if let Some((segment, at)) = open {
-            self.draw_column_band(surface, paints, &segment, at);
+            if at != column_at {
+                self.draw_column_bands(surface, paints, &column_bands, column_at);
+                column_bands.clear();
+                column_at = at;
+            }
+            column_bands.push(segment);
         }
+        self.draw_column_bands(surface, paints, &column_bands, column_at);
+        column_bands.clear();
+        self.decoration_segments = column_bands;
     }
 
-    /// `segment` down the page, its baseline at `at` across it and its band to the left, the under side of a column.
-    fn draw_column_band(&mut self, surface: &mut Surface, paints: &[RunPaint], segment: &Segment, at: f32) {
+    /// One column's `segments` down the page, its baseline at `at` across it and their bands to the left, the under side
+    /// of a column; the `data-underline-line-band` ones in the band of the largest of them.
+    fn draw_column_bands(&mut self, surface: &mut Surface, paints: &[RunPaint], segments: &[Segment], at: f32) {
+        if segments.is_empty() {
+            return;
+        }
+        let mut largest: Option<&Segment> = None;
+        for segment in segments {
+            let line_band = paints.get(segment.paint).is_some_and(|paint| paint.decoration.underline_line_band);
+            if line_band && largest.is_none_or(|l| segment.font_size > l.font_size) {
+                largest = Some(segment);
+            }
+        }
+        let band = largest.and_then(|segment| {
+            let shape = paints.get(segment.paint)?.decoration.underline.as_ref()?;
+            Some(segment.band(shape))
+        });
         surface.push_transform(&Transform::from_row(0.0, 1.0, -1.0, 0.0, at, 0.0));
-        self.draw_decoration(surface, paints, segment, None);
+        for segment in segments {
+            self.draw_decoration(surface, paints, segment, band);
+        }
         surface.pop();
     }
 

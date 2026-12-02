@@ -1560,6 +1560,9 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             // The underline segments of data-underline-line-band runs, per paragraph, each with its baseline in client px
             // and its shape and colour.
             const lineBands = new Map<Element, { segment: Segment; baseline: number; look: string }[]>();
+            // The underline segments of data-underline-line-band runs stacked in columns, per paragraph, each with its run's
+            // font size in px.
+            const columnBands = new Map<Element, { segment: Segment; size: number }[]>();
 
             // All reads first, so the drawing below does not lay the document out again for each run.
             for (const run of drawn) {
@@ -1588,8 +1591,15 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     const found = columns ? columnSegments(run, band(offset, thickness)) : segments(run, band(offset, thickness), turn);
                     const paragraph = run.closest(".text-paragraph");
 
-                    // shortcut: stacked columns draw each run's own band; share a column's when a deck shows one.
-                    if (paragraph && run.hasAttribute("data-underline-line-band") && !columns) {
+                    if (paragraph && run.hasAttribute("data-underline-line-band") && columns) {
+                        const entries = columnBands.get(paragraph) ?? [];
+
+                        for (const segment of found) {
+                            entries.push({ segment, size });
+                        }
+
+                        columnBands.set(paragraph, entries);
+                    } else if (paragraph && run.hasAttribute("data-underline-line-band")) {
                         const look = `${run.getAttribute("data-underline") ?? ""}|${style.textDecorationColor}`;
                         const entries = lineBands.get(paragraph) ?? [];
 
@@ -1670,6 +1680,36 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                         segment.joined = true;
                     } else {
                         last = entry;
+                    }
+                }
+            }
+
+            // data-underline-line-band stacked in columns: the underlines down one column share the band of its largest run
+            // (the first on a tie). A segment is in a column when its middle across lies within half the narrower one's
+            // height of the column's first.
+            for (const found of columnBands.values()) {
+                const columns: { middle: number; height: number; largest: { segment: Segment; size: number }; members: Segment[] }[] = [];
+
+                for (const entry of found) {
+                    const { segment, size } = entry;
+                    const middle = segment.top + segment.height / 2;
+                    const column = columns.find(c => Math.abs(c.middle - middle) < Math.min(c.height, segment.height) / 2);
+
+                    if (!column) {
+                        columns.push({ middle, height: segment.height, largest: entry, members: [segment] });
+                        continue;
+                    }
+
+                    column.members.push(segment);
+
+                    if (size > column.largest.size) {
+                        column.largest = entry;
+                    }
+                }
+
+                for (const { largest, members } of columns) {
+                    for (const segment of members) {
+                        segment.band = largest.segment.band;
                     }
                 }
             }

@@ -464,7 +464,7 @@ describe("Puppeteer print workarounds", () => {
         }
     }, 60_000);
 
-    test("draws the underlines of a stacked column from the column's baseline, whatever their runs' sizes (#758)", async () => {
+    test("draws the underlines of a stacked column from the column's baseline in its largest run's band (#758, #761)", async () => {
         const presentation = new PuppeteerGenPowerPoint();
 
         // "Lo" at 12pt, then "rem" at 28pt in the same column and "ipsum" in the next.
@@ -497,28 +497,18 @@ describe("Puppeteer print workarounds", () => {
             bands.push({ top: Math.min(...ys), height: Math.max(...ys) - Math.min(...ys) });
         }
 
-        // Each band's baseline: its top less its run's offset, the run found by the band's thickness.
-        const baselines = (run: { size: number; thickness: number; offset: number }) => {
-            const found: number[] = [];
-
-            for (const { top, height } of bands) {
-                if (Math.abs(height - run.thickness * run.size) < 0.01) {
-                    found.push(top - run.offset * run.size);
-                }
-            }
-
-            return found;
-        };
         const [small, large] = runs;
 
         expect(runs).toHaveLength(2);
-        const [smallBaseline] = small ? baselines(small) : [];
-        const largeBaselines = large ? baselines(large) : [];
 
-        // One band for "Lo", two for "rem" and "ipsum"; "Lo" and "rem" share their column's baseline.
-        expect(smallBaseline).toBeNumber();
-        expect(largeBaselines).toHaveLength(2);
-        expect(Math.min(...largeBaselines.map(baseline => Math.abs(baseline - (smallBaseline ?? Infinity))))).toBeLessThan(0.1);
+        // One band each for "Lo", "rem" and "ipsum", all in the 28pt run's band, as PowerPoint draws a column's underline
+        // in its largest run's (#761): "Lo" and "rem" at one place across their column, on its baseline.
+        const thick = (run: { size: number; thickness: number }) => bands.filter(({ height }) => Math.abs(height - run.thickness * run.size) < 0.01);
+        const largeBands = large ? thick(large) : [];
+
+        expect(small ? thick(small) : []).toHaveLength(0);
+        expect(largeBands).toHaveLength(3);
+        expect(largeBands.filter(({ top }) => Math.abs(top - (largeBands[0]?.top ?? Infinity)) < 0.1)).toHaveLength(2);
     }, 60_000);
 
     test("runs a line-band underline's dash pattern on across runs of one look, and starts it again at a colour change (#397)", async () => {

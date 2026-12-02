@@ -1,5 +1,5 @@
 import type { NormalizedDecorationPiece, NormalizedShadow, NormalizedTextBox, NormalizedTextParagraph, NormalizedTextRun, Px } from "@pdflapas/model";
-import { cssPx } from "@pdflapas/model";
+import { cssPx, px } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { BREAK_MARKER, isSpaces, isWord, runPieces } from "#src/normalize/advanceGrid";
 import { isEastAsian } from "#src/normalize/fallback";
@@ -67,8 +67,10 @@ export function shrinkAttributes(): (readonly [name: string, value: string])[] {
  */
 export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: boolean): { attributes: Attribute[]; content: Html } {
     const [top, right, bottom, left] = text.margin;
+    // A bottom inset below 0 (stacked columns that run past the padding edge): no padding, a taller content instead.
+    const overrun = px(Math.max(0, -bottom));
 
-    css.set("padding", `${cssPx(top)} ${cssPx(right)} ${cssPx(bottom)} ${cssPx(left)}`);
+    css.set("padding", `${cssPx(top)} ${cssPx(right)} ${cssPx(px(bottom + overrun))} ${cssPx(left)}`);
     css.set("align-items", alignItemsCSS(text.verticalAlign));
     css.set("white-space", text.wrap ? "pre-wrap" : "pre");
     css.set("overflow-wrap", text.wrap ? "break-word" : "normal");
@@ -116,7 +118,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
         // `unsafe`: a block container's `align-content` would otherwise start them at the first column's side.
         contentCss.set("writing-mode", text.direction === "stackedColumns" ? "vertical-lr" : "vertical-rl");
         contentCss.set("text-orientation", "upright");
-        contentCss.set("height", "100%");
+        contentCss.set("height", overrun ? `calc(100% + ${cssPx(overrun)})` : "100%");
         contentCss.set("align-content", text.verticalAlign === "top" ? "start" : text.verticalAlign === "bottom" ? "unsafe end" : "unsafe center");
     } else if (text.direction === "eastAsianVertical" || text.direction === "mongolianVertical") {
         // Latin glyphs a quarter clockwise and East Asian ones upright, as PowerPoint draws `eaVert` and `mongolianVert`;

@@ -479,7 +479,10 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * character there to the cell foot of its last that is not a space, on the column's left, its band the face's below a
  * baseline 1.166 times the largest winDescent part from the column's left side (bands 1.08 to 2.40pt from the left at
  * 18pt Arial against 1.22 to 2.54 modelled, 3.84 to 5.64pt at 28pt Calibri, 1.2 to 1.8pt at 12pt Times New Roman, both
- * directions); its strike goes across each character's horizontal advance at the character's baseline, spaces too.
+ * directions), in the band of the column's largest run (a 12pt run before or after a 28pt one, or between two, is
+ * underlined 2.04pt thick at x 30.48pt with the 28pt run, where 12pt alone is 0.84pt, #761); its strike goes across each
+ * character's horizontal advance at the character's baseline, spaces too, in its own run's band (0.60pt at 12pt and
+ * 1.44pt at 28pt in one column).
  * It does not autofit stacked columns (`autofits` off): a `fit: "shrink"` box (a bare `<a:normAutofit/>`) and a
  * `fit: "resize"` box (`<a:spAutoFit/>`) draw them as one without fit, at its stored size, the columns wrapping at its
  * height and overflowing it across (in its PDF export of a synthetic deck, 267 glyphs of 18pt Arial and Calibri boxes,

@@ -290,7 +290,9 @@ reaches. Normalization writes the target's cell into those values (`RenderingTar
 a character's cell is 1.166 times its face's `winAscent + winDescent` at its size (times the line spacing multiple, or
 the exact spacing), and the mark's is the mark face's at the last run's size; the
 letter-spacing gains the cell less the line height, and the top `padding` gains the first run's room between the cell
-less winDescent and the line ascender, which the bottom gives back, as PowerPoint puts the room above each glyph;
+less winDescent and the line ascender, which the bottom gives back, as PowerPoint puts the room above each glyph (where
+the bottom inset is smaller than that room, the box has no bottom `padding` and `.text-content` is
+`height: calc(100% + <n>px)`, the columns running n px past the padding edge);
 each paragraph states it as `data-cell-room` (px a cell starts above its character's advance). A box whose text
 holds U+FE0F or U+20E3, and a box that takes its slot later (8 slots, which the deck's text boxes take in turn),
 PowerPoint stacks by glyph ink instead (#740), which normalization writes as runs of one character (with the variation
@@ -361,7 +363,8 @@ in the run's `color`.
 
 A segment is a run's part on one line: from its first glyph's start to its last glyph's end there. A dash pattern starts again with each segment. With `data-underline-line-band` the
 underline's band is its line's: the bands of the line's runs that carry it, averaged by their segments' widths, so a
-line mixing sizes or weights gets one band. Then such an underline segment continues the one before it on its line, as
+line mixing sizes or weights gets one band; stacked in columns (`stackedColumns`, `stackedColumnsRightToLeft`), its
+column's: the band of the largest `font-size` among the column's runs that carry it, the first on a tie. Then such an underline segment continues the one before it on its line, as
 one segment, when both runs carry `data-underline-line-band`, the same `data-underline` and the same
 `text-decoration-color`, sit on one baseline and touch, so a dash pattern or zigzag runs on across them.
 
@@ -992,7 +995,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | Field                                             | Status  | HTML                                                                                                                                       |
 | ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `NormalizedTextBox.paragraphs`                    | profile | `div.text-paragraph` children of `.text-content`.                                                                                          |
-| `NormalizedTextBox.margin`                        | profile | `padding: <top>px <right>px <bottom>px <left>px` on the box.                                                                               |
+| `NormalizedTextBox.margin`                        | profile | `padding: <top>px <right>px <bottom>px <left>px` on the box; a bottom below 0 as Text describes (stacked columns).                         |
 | `NormalizedTextBox.verticalAlign`                 | profile | `align-items: flex-start\|center\|flex-end`; also `vertical-align` on a table cell's `td`.                                                 |
 | `NormalizedTextBox.wrap`                          | profile | `white-space: pre-wrap\|pre` (and `overflow-wrap`).                                                                                        |
 | `NormalizedTextBox.fit`                           | profile | `data-text-fit`; a `shrink` box adds its rule, `data-text-fit-step`, `-max-steps` and `-tolerance`.                                        |

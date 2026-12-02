@@ -1,4 +1,4 @@
-// What diffDecks() reports: one tagged union of changes, each naming its slide and object in both decks.
+// What diffDecks() and diffHtml() report: one tagged union of changes, each naming its slide and object in both decks.
 import type { NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
 import type { PropertyChange } from "./value";
 
@@ -9,10 +9,27 @@ export type SlideRef = { a: number; b: number };
 export type ObjectRef = { a: number; b: number; kind: NormalizedSlideObject["kind"]; name: string };
 
 /**
- * A run's formatting: the run without its text and the spacing fields derived from that text (`wordCharacterSpacing`,
- * `spaceCharacterSpacing`, `columnCell`) or replaced by line-break operations (`softBreakBefore`).
+ * A run's fields that are not its formatting: its text, the spacing fields derived from that text
+ * (`wordCharacterSpacing`, `spaceCharacterSpacing`, `columnCell`) and what line-break operations replace (`softBreakBefore`).
  */
-export type TextRunFormat = Omit<NormalizedTextRun, "text" | "wordCharacterSpacing" | "spaceCharacterSpacing" | "columnCell" | "softBreakBefore">;
+export type RunTextField = "text" | "wordCharacterSpacing" | "spaceCharacterSpacing" | "columnCell" | "softBreakBefore";
+
+/** A run's formatting: the run without its RunTextField fields. */
+export type TextRunFormat = Omit<NormalizedTextRun, RunTextField>;
+
+/** What profile HTML says of a run's formatting (diffHtml): the run element's attributes (HtmlAttributes). */
+export type HtmlRunFormat = { html: HtmlAttributes };
+
+/**
+ * What profile HTML holds that diffHtml does not read into model fields, by element and attribute:
+ * `selector[attribute]` keys, the selector relative to the element that owns the map (empty for that element itself,
+ * `div.text-content`, `svg.shape-svg > rect.shape-geometry`), each inline CSS declaration as `[style.<property>]` and
+ * an element's text as `[#text]`.
+ */
+export type HtmlAttributes = Readonly<Record<string, string>>;
+
+/** What changed in profile HTML that diffHtml does not read into model fields (HtmlAttributes): its path and raw values. */
+export type AttributeChange = { path: string; before?: string; after?: string };
 
 /**
  * One operation of a word-level text diff, in reading order: text both versions have (`equal`), text only the first has
@@ -20,17 +37,19 @@ export type TextRunFormat = Omit<NormalizedTextRun, "text" | "wordCharacterSpaci
  * formatting changed is deleted in its old formatting and inserted in its new one. A line break is a run's
  * `softBreakBefore`; a paragraph break falls between two paragraphs.
  */
-export type TextOp = { op: "equal" | "delete" | "insert"; kind: "text"; text: string; format: TextRunFormat } | { op: "equal" | "delete" | "insert"; kind: "lineBreak" | "paragraphBreak" };
+export type TextOp<Format = TextRunFormat> = { op: "equal" | "delete" | "insert"; kind: "text"; text: string; format: Format } | { op: "equal" | "delete" | "insert"; kind: "lineBreak" | "paragraphBreak" };
 
 /** A change inside a table cell. Paths are relative to the cell (`fill.color`, `text.paragraphs[0].align`). */
-export type CellChange = { kind: "textChanged"; ops: TextOp[] } | ({ kind: "styleChanged" } & PropertyChange);
+export type CellChange<Format = TextRunFormat> = { kind: "textChanged"; ops: TextOp<Format>[] } | ({ kind: "styleChanged" } & PropertyChange) | ({ kind: "attributeChanged" } & AttributeChange);
 
 /**
  * One change between two versions of a deck. Indices are 0-based. `styleChanged` names the deck (no `slide`), a slide
  * (no `object`) or an object; its path starts at the deck (`pageSize.width`), the slide (`background`) or the object
- * (`style.fill.color`, `text.paragraphs[1].align`, a paragraph index of the second deck).
+ * (`style.fill.color`, `text.paragraphs[1].align`, a paragraph index of the second deck). `attributeChanged` comes only
+ * from diffHtml, and `Format` is a run's formatting as the decks state it: model fields (diffDecks) or HTML attributes
+ * (diffHtml, HtmlRunFormat).
  */
-export type DeckChange =
+export type DeckChange<Format = TextRunFormat> =
     | { kind: "slideAdded"; slide: number }
     | { kind: "slideRemoved"; slide: number }
     /** The slide is in another place relative to the slides around it. */
@@ -41,9 +60,14 @@ export type DeckChange =
     | { kind: "objectMoved"; slide: SlideRef; object: ObjectRef; before: { x: number; y: number }; after: { x: number; y: number } }
     /** Its frame's size changed, in px; a side without a size has none. */
     | { kind: "objectResized"; slide: SlideRef; object: ObjectRef; before: { width?: number; height?: number }; after: { width?: number; height?: number } }
-    | { kind: "textChanged"; slide: SlideRef; object: ObjectRef; ops: TextOp[] }
+    | { kind: "textChanged"; slide: SlideRef; object: ObjectRef; ops: TextOp<Format>[] }
     | ({ kind: "styleChanged"; slide?: SlideRef; object?: ObjectRef } & PropertyChange)
+    /**
+     * Profile HTML the diff does not read into model fields changed (diffHtml): the path is the model path of what owns
+     * it, if any, then its HtmlAttributes key (`[data-text-fit]`, `text.paragraphs[0] [style.text-align]`).
+     */
+    | ({ kind: "attributeChanged"; slide?: SlideRef; object?: ObjectRef } & AttributeChange)
     /** An image's source, or a chart extension's SVG, changed: its content hash (`contentHash`) before and after. */
     | { kind: "imageChanged"; slide: SlideRef; object: ObjectRef; before: string; after: string }
     /** A table cell and what changed inside it. Cells pair by position: `row` and `column` index both tables. */
-    | { kind: "tableCellChanged"; slide: SlideRef; object: ObjectRef; row: number; column: number; changes: CellChange[] };
+    | { kind: "tableCellChanged"; slide: SlideRef; object: ObjectRef; row: number; column: number; changes: CellChange<Format>[] };

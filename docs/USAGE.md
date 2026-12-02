@@ -1055,6 +1055,52 @@ slide 3 (was 2): table "Figures" cell (row 2, column 2) text -"amet" +"consectet
 5 changes
 ```
 
+### Diffing HTML
+
+`diffHtml(a, b)` diffs two documents in the [HTML profile](HTML_PROFILE.md), from `toHtml()` (its result or its
+`html`) or another producer, when the model was not kept:
+
+```typescript
+import { diffHtml } from "@pdflapas/diff";
+
+const changes = diffHtml(await lastQuarter.toHtml(), await thisQuarter.toHtml());
+```
+
+It reads each document with the profile's scanner (`readHtmlTree` in `@pdflapas/model`) into the slides, objects,
+paragraphs, runs and table cells `diffDecks` compares, then pairs and diffs them with the same code, so two `toHtml()`
+documents give the list `diffDecks` gives on their models, except where the HTML states a value differently:
+
+- **Model values**, reported as `diffDecks` reports them: the page size, the document properties (`metadata.*`),
+  a slide's `background` and `color`, an object's kind, `objectName` and frame (`objectMoved`, `objectResized`),
+  text with its paragraph and line breaks, an image's source (`imageChanged`, the same hash for a `data:` source),
+  a shape's preset name and table rows (`height`) and cells.
+- **Everything else is compared as written**, never dropped: every other attribute, inline CSS declaration,
+  element and text is an `attributeChanged` change. Its path is the model path of what holds it, if any, then
+  `selector[attribute]`: `[data-text-fit]` on the object itself, `svg.shape-svg > rect.shape-geometry[fill]` where
+  `diffDecks` says `style.fill.color`, `text.paragraphs[0] [style.text-align]` where it says
+  `text.paragraphs[0].align`, and `[#text]` for an element's text.
+- **A run's formatting** (a text operation's `format`) is its element's attributes,
+  `{ html: { "[style.font-weight]": "bold", … } }`, so a word whose formatting changed is deleted and inserted as
+  with models.
+
+Known gaps against `diffDecks` on the models: a hidden slide is not in the HTML, so slide indices count the shown
+slides and hiding one is `slideRemoved`; a chart and a chart extension are both one `.slide-chart` SVG, read as
+`chartExtension`, so a changed chart is an `imageChanged` of its SVG (a hash of the SVG as read) and not `chart.*`
+changes, and a component's props are only the markup they render; a resized shape's SVG (`viewBox`, path) is reported
+as changed, where `diffDecks` compares only the geometry kind; an image's `sizing` is its type, its box the `img`
+CSS; an image from a path or URL is hashed as the `data:` URI `toHtml()` inlined. What the HTML derives from the
+text stays out of the formatting, as in the model: word spans (`wordCharacterSpacing`), a stacked-column run's cell,
+`data-line-start-faces` and `data-empty`; a keycap run's text is its SVG, in its formatting.
+
+An invalid document throws an error that names it (`a` or `b`) and the problem: not profile HTML or another version,
+markup a browser would have to repair (`malformed HTML at offset 1234: </div> closes <span>`), elements nested
+deeper than `MAX_ELEMENT_DEPTH` (256), or a `.slide-element` without a kind class or a frame not in px. The command
+line takes two `.html` files as well, with the same output and exit codes:
+
+```bash
+bun run diff:decks before.html after.html [--json]
+```
+
 ### Blackline
 
 `blacklineModel(a, b)` returns deck `b` as a model with the changes from `a` marked, using only what every renderer

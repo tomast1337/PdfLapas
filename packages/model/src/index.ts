@@ -4,6 +4,7 @@ export * from "./renderer";
 export type * from "./types";
 export * from "./units";
 export * from "./htmlDocument";
+export { readHtmlTree, type HtmlElement, type HtmlNode, type HtmlText, type HtmlTree } from "./htmlScan";
 export * from "./sourceEdits";
 export * from "./missingFont";
 export * from "./link";

@@ -1,19 +1,22 @@
-// Blackline check (#730): what changed between two versions of a deck, from their model JSON (`getModel()` written
-// with JSON.stringify).
+// Blackline check (#730, #732): what changed between two versions of a deck, from their model JSON (`getModel()` written
+// with JSON.stringify) or their HTML in the PdfLapas profile (`toHtml()`'s `html`).
 //
 //   bun run diff:decks before.json after.json [--json]
+//   bun run diff:decks before.html after.html [--json]
 //
-// Prints one line per change (slides 1-based), or with --json the diffDecks() change list (indices 0-based).
-// Exits 0 when the decks are identical, 1 when they differ, 2 on a usage error or a file that is not a valid model.
+// Prints one line per change (slides 1-based), or with --json the diffDecks() or diffHtml() change list (indices
+// 0-based). Exits 0 when the decks are identical, 1 when they differ, 2 on a usage error or a file that is not a valid
+// model or profile document.
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { diffDecks, type ModelValue, type ObjectRef, type SlideRef, type TextOp } from "@pdflapas/diff";
+import { diffDecks, diffHtml, type DeckChange, type ModelValue, type ObjectRef, type SlideRef, type TextOp } from "@pdflapas/diff";
 import { parseModel } from "@pdflapas/pptxgenjs/html";
 
 /** A value longer than this is cut in the text report; --json has it whole. */
 const LISTED_VALUE_LENGTH = 60;
 
-const USAGE = "usage: bun run diff:decks before.json after.json [--json]";
+const USAGE = "usage: bun run diff:decks before.json after.json [--json], or two .html files in the PdfLapas profile";
+const HTML_FILE = /\.html?$/i;
 
 function value(input: ModelValue | undefined): string {
     const text = input === undefined ? "(none)" : JSON.stringify(input);
@@ -30,7 +33,7 @@ function objectName(object: ObjectRef): string {
 }
 
 /** The inserted and deleted text of a text diff, `-"old" +"new"`, breaks as ¶ (paragraph) and ↵ (line). */
-function textEdits(ops: readonly TextOp[]): string {
+function textEdits(ops: readonly TextOp<unknown>[]): string {
     const edits: string[] = [];
 
     for (const op of ops) {
@@ -58,24 +61,59 @@ if (options.positionals.length !== 2) {
     process.exit(2);
 }
 
-const decks = [];
+const html = options.positionals.filter(file => HTML_FILE.test(file)).length;
+
+if (html === 1) {
+    console.error(`diff:decks compares two model JSON files or two HTML files, not one of each\n${USAGE}`);
+    process.exit(2);
+}
+
+const texts: string[] = [];
 
 for (const file of options.positionals) {
     try {
-        decks.push(parseModel(JSON.parse(await readFile(file, "utf8"))));
+        texts.push(await readFile(file, "utf8"));
     } catch (error) {
         console.error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(2);
     }
 }
 
-const [before, after] = decks;
+const [beforeText, afterText] = texts;
 
-if (before === undefined || after === undefined) {
-    throw new Error("diff:decks read two decks above");
+if (beforeText === undefined || afterText === undefined) {
+    throw new Error("diff:decks read two files above");
 }
 
-const changes = diffDecks(before, after);
+let changes: DeckChange<unknown>[];
+
+if (html === 2) {
+    try {
+        changes = diffHtml(beforeText, afterText);
+    } catch (error) {
+        console.error(`${error instanceof Error ? error.message : String(error)} (document a is ${options.positionals[0]}, b is ${options.positionals[1]})`);
+        process.exit(2);
+    }
+} else {
+    const decks = [];
+
+    for (const [index, text] of texts.entries()) {
+        try {
+            decks.push(parseModel(JSON.parse(text)));
+        } catch (error) {
+            console.error(`${options.positionals[index]}: ${error instanceof Error ? error.message : String(error)}`);
+            process.exit(2);
+        }
+    }
+
+    const [before, after] = decks;
+
+    if (before === undefined || after === undefined) {
+        throw new Error("diff:decks read two decks above");
+    }
+
+    changes = diffDecks(before, after);
+}
 
 if (options.values.json) {
     console.log(JSON.stringify(changes, null, 2));
@@ -126,7 +164,8 @@ if (options.values.json) {
                 break;
             }
 
-            case "styleChanged": {
+            case "styleChanged":
+            case "attributeChanged": {
                 const where = change.slide === undefined ? "deck" : change.object === undefined ? slideName(change.slide) : `${slideName(change.slide)}: ${objectName(change.object)}`;
 
                 line = `${where}: ${change.path} ${value(change.before)} -> ${value(change.after)}`;

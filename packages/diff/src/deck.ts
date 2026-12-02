@@ -1,10 +1,43 @@
 // diffDecks(): the changes between two versions of a deck, as model values.
-import type { NormalizedPresentation, NormalizedShape } from "@pdflapas/model";
-import type { CellChange, DeckChange, ObjectRef, SlideRef } from "./change";
+import type { NormalizedPresentation, NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
+import type { CellChange, DeckChange, HtmlAttributes, ObjectRef, SlideRef } from "./change";
 import { myersDiff } from "./myers";
 import { pairItems, type PairingItem } from "./pairing";
-import { diffParagraphs, textWords } from "./text";
+import { diffParagraphs, textWords, type DiffParagraph, type DiffRun, type RunFormat } from "./text";
 import { canonicalJson, contentHash, diffValues, type PropertyChange } from "./value";
+
+/** What the diff reads of an object's style: its frame and name; every other field is a property. */
+type DiffStyle = { readonly geometry: { readonly x: number; readonly y: number; readonly width?: number; readonly height?: number }; readonly objectName: string };
+
+/** What the diff reads of a shape: its name and geometry kind (its size repeats the frame's). */
+type DiffShape = { readonly name: string; readonly width?: number; readonly height?: number; readonly geometry: { readonly kind: string } };
+
+type DiffTextBox<Run extends DiffRun> = { readonly paragraphs: readonly DiffParagraph<Run>[] };
+
+/**
+ * What the diff reads of a slide object, by kind; fields it does not name are compared as properties. `html` holds what
+ * profile HTML has that diffHtml does not read into model fields (a model object has none).
+ */
+export type DiffObject<Run extends DiffRun> = { readonly style: DiffStyle; readonly html?: HtmlAttributes } & (
+    | { readonly kind: "text"; readonly text: DiffTextBox<Run>; readonly shape?: DiffShape }
+    | { readonly kind: "shape"; readonly shape: DiffShape }
+    | { readonly kind: "image"; readonly image: { readonly source: string; readonly sizing: { readonly type: string } } }
+    | { readonly kind: "table"; readonly table: { readonly rows: readonly { readonly height?: number; readonly cells: readonly { readonly text: DiffTextBox<Run> }[] }[] } }
+    | { readonly kind: "chart"; readonly chart: unknown }
+    | { readonly kind: "chartExtension"; readonly svg: string; readonly altText?: string }
+    | { readonly kind: "component"; readonly component: unknown }
+);
+
+/**
+ * What the diff reads of a deck: a model deck (NormalizedPresentation) is one, and diffHtml reads one from profile HTML.
+ * A slide's fields but `objects` are its properties.
+ */
+export type DiffDeck<Run extends DiffRun> = {
+    readonly pageSize: unknown;
+    readonly metadata?: unknown;
+    readonly html?: HtmlAttributes;
+    readonly slides: readonly { readonly objects: readonly DiffObject<Run>[] }[];
+};
 
 /**
  * The changes from deck `a` to deck `b`, in a fixed order: the deck's own properties, removed slides, then each slide of
@@ -14,17 +47,23 @@ import { canonicalJson, contentHash, diffValues, type PropertyChange } from "./v
  * and are not modified.
  */
 export function diffDecks(a: NormalizedPresentation, b: NormalizedPresentation): DeckChange[] {
-    const changes: DeckChange[] = [];
+    return diffDeckValues<NormalizedTextRun>(a, b);
+}
+
+/** diffDecks over any DiffDeck: model decks, or decks diffHtml read from HTML. */
+export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDeck<Run>): DeckChange<RunFormat<Run>>[] {
+    const changes: DeckChange<RunFormat<Run>>[] = [];
     const deckProperties: PropertyChange[] = [];
 
     diffValues("pageSize", a.pageSize, b.pageSize, deckProperties);
     diffValues("metadata", a.metadata, b.metadata, deckProperties);
+    diffValues("html", a.html, b.html, deckProperties);
     for (const property of deckProperties) {
         changes.push({ kind: "styleChanged", ...property });
     }
 
     // Each object's pairing item, once, for pairing both the slides and their objects.
-    const objectItems = (deck: NormalizedPresentation): PairingItem[][] => {
+    const objectItems = (deck: DiffDeck<Run>): PairingItem[][] => {
         const slides: PairingItem[][] = [];
 
         for (const slide of deck.slides) {
@@ -87,7 +126,7 @@ export function diffDecks(a: NormalizedPresentation, b: NormalizedPresentation):
     const objectsA = objectItems(a);
     const objectsB = objectItems(b);
     // A slide pairs by its objects: unchanged as a whole, or edited when they share words and objects.
-    const slideItems = (deck: NormalizedPresentation, objects: PairingItem[][]): PairingItem[] => {
+    const slideItems = (deck: DiffDeck<Run>, objects: PairingItem[][]): PairingItem[] => {
         const items: PairingItem[] = [];
 
         for (const [index, slide] of deck.slides.entries()) {
@@ -206,7 +245,7 @@ export function diffDecks(a: NormalizedPresentation, b: NormalizedPresentation):
 
             diffValues("style", styleA, styleB, properties);
             // A shape's size repeats its frame's, and a resized shape's path data follows its size: only its geometry kind is compared then.
-            const diffShapes = (shapeA: NormalizedShape | undefined, shapeB: NormalizedShape | undefined): void => {
+            const diffShapes = (shapeA: DiffShape | undefined, shapeB: DiffShape | undefined): void => {
                 if (shapeA === undefined || shapeB === undefined) {
                     diffValues("shape", shapeA, shapeB, properties);
 
@@ -266,7 +305,7 @@ export function diffDecks(a: NormalizedPresentation, b: NormalizedPresentation):
                     for (let column = 0; column < Math.max(rowA?.cells.length ?? 0, rowB?.cells.length ?? 0); column++) {
                         const cellA = rowA?.cells[column];
                         const cellB = rowB?.cells[column];
-                        const cellChanges: CellChange[] = [];
+                        const cellChanges: CellChange<RunFormat<Run>>[] = [];
                         const text = diffParagraphs(cellA?.text.paragraphs ?? [], cellB?.text.paragraphs ?? [], "text");
 
                         if (text.changed) {
@@ -308,6 +347,7 @@ export function diffDecks(a: NormalizedPresentation, b: NormalizedPresentation):
                 diffValues("component", objectA.component, objectB.component, properties);
             }
 
+            diffValues("html", objectA.html, objectB.html, properties);
             for (const property of properties) {
                 changes.push({ kind: "styleChanged", slide, object, ...property });
             }

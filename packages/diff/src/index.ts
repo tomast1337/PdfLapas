@@ -4,3 +4,4 @@ export type * from "./change";
 export { diffDecks } from "./deck";
 export { myersDiff, pairInOrder, type EditStep } from "./myers";
 export { contentHash, type ModelValue, type PropertyChange } from "./value";
+export { BLACKLINE_DEFAULTS, blacklineModel, type BlacklineColors, type BlacklineOptions } from "./blackline";

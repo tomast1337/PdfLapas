@@ -1055,6 +1055,39 @@ slide 3 (was 2): table "Figures" cell (row 2, column 2) text -"amet" +"consectet
 5 changes
 ```
 
+### Blackline
+
+`blacklineModel(a, b)` returns deck `b` as a model with the changes from `a` marked, using only what every renderer
+already draws, so `modelToHtml` gives a blackline HTML page and any renderer a blackline PDF:
+
+```typescript
+import { blacklineModel } from "@pdflapas/diff";
+import { modelToHtml } from "@pdflapas/pptxgenjs/html";
+import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
+
+const document = await modelToHtml(blacklineModel(lastQuarter.getModel(), thisQuarter.getModel()));
+const pdf = await new PuppeteerPdfRenderer().render(document);
+```
+
+- inserted words are underlined and deleted words put back in place, struck through;
+- added objects are outlined, removed ones drawn faded at their old place and outlined, and moved, resized or
+  restyled objects and changed images outlined at their new place;
+- added, moved, restyled and removed slides carry a marker at their top left, and removed slides stay, faded,
+  at their old position;
+- slides appended at the end list every change the marks do not spell out (style, frame, image, slide changes),
+  each with its slide number in the blackline. `{ changeList: false }` leaves them out.
+
+The colours are `BLACKLINE_DEFAULTS.colors` (inserted blue, deleted red, changed orange); `{ colors: { inserted:
+"#00AA00" } }` overrides some of them, as `#RRGGBB`. Neither deck is modified, and the same decks give the same model.
+
+Known limits: deleted words put back widen their lines, so a blackline can wrap differently from both versions; an
+object without a frame size gets no outline (its change is still listed); a removed object or slide goes back at its
+old index, which approximates its old place among the second deck's.
+
+```bash
+bun run blackline before.json after.json --out blackline.pdf   # or .html; --no-change-list
+```
+
 ## Tips and Best Practices
 
 1. **Choose the right page size**: Use presentation formats (SCREEN_*) for slides and document formats (LETTER, A4) for reports.

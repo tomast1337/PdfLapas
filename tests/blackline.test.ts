@@ -1,0 +1,255 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { BLACKLINE_DEFAULTS, blacklineModel } from "../packages/diff/src/index";
+import { inches, inchesToPixels } from "../packages/model/src/units";
+import type { NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "../packages/model/src/types";
+import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
+import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
+import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+
+type SlideBuilder = (slide: PuppeteerSlide) => void;
+
+const text =
+    (words: string, y = 0.5, name?: string): SlideBuilder =>
+    slide => {
+        slide.addText(words, { x: 0.5, y, w: 9, h: 0.8, fontFace: "Arial", fontSize: 24, ...(name === undefined ? {} : { objectName: name }) });
+    };
+
+/** A synthetic deck: one slide per list of builders, Arial text. */
+function deck(slides: readonly (readonly SlideBuilder[])[]): NormalizedPresentation {
+    const pres = new PuppeteerGen();
+
+    for (const builders of slides) {
+        const slide = pres.addSlide();
+
+        for (const build of builders) {
+            build(slide);
+        }
+    }
+
+    return pres.getModel();
+}
+
+const box =
+    (x: number, color: string): SlideBuilder =>
+    slide => {
+        slide.addShape("rect", { x, y: 3, w: 2, h: 1, fill: { color }, objectName: "Box" });
+    };
+
+/** Before: an edited title, a box that moves and changes colour, a text box removed, a slide removed. */
+const BEFORE = deck([[text("Lorem ipsum dolor sit"), text("Sed do eiusmod", 1.8, "Note"), box(1, "4472C4")], [text("Ut enim ad minim")], [text("Duis aute irure")]]);
+
+/** After: the title edited, the note removed, the box moved and recoloured, a text box added; slide 2 removed, a slide added at the end. */
+const AFTER = deck([[text("Lorem magna dolor sit"), box(5, "70AD47"), text("Tempor incididunt", 4.5, "Added")], [text("Duis aute irure")], [text("Excepteur sint occaecat")]]);
+
+function runsOf(object: NormalizedSlideObject | undefined): NormalizedTextRun[] {
+    if (object?.kind !== "text") {
+        throw new Error(`expected a text object, got ${object?.kind}`);
+    }
+
+    const runs: NormalizedTextRun[] = [];
+
+    for (const paragraph of object.text.paragraphs) {
+        runs.push(...paragraph.runs);
+    }
+
+    return runs;
+}
+
+function named(slide: NormalizedSlide | undefined, prefix: string): NormalizedSlideObject[] {
+    const found: NormalizedSlideObject[] = [];
+
+    for (const object of slide?.objects ?? []) {
+        if (object.style.objectName.startsWith(prefix)) {
+            found.push(object);
+        }
+    }
+
+    return found;
+}
+
+function textOf(slide: NormalizedSlide | undefined): string {
+    const texts: string[] = [];
+
+    for (const object of slide?.objects ?? []) {
+        if (object.kind === "text") {
+            for (const run of runsOf(object)) {
+                texts.push(run.text);
+            }
+        }
+    }
+
+    return texts.join("\n");
+}
+
+describe("blacklineModel", () => {
+    const blackline = blacklineModel(BEFORE, AFTER);
+    const { inserted, deleted, changed } = BLACKLINE_DEFAULTS.colors;
+
+    test("inserted words are underlined and deleted words put back struck through, in their colours", () => {
+        const pieces: string[] = [];
+
+        for (const run of runsOf(blackline.slides[0]?.objects[0])) {
+            pieces.push(`${run.text}|${run.color}|${run.decoration.underline ? "u" : ""}${run.decoration.strike ? "s" : ""}|${run.decoration.underlineColor ?? ""}`);
+        }
+
+        expect(pieces).toEqual(["Lorem |#000000||", `ipsum|${deleted}|s|`, `magna|${inserted}|u|${inserted}`, " dolor sit|#000000||"]);
+    });
+
+    test("an added object is outlined, a removed one faded at its old place and outlined, a moved and restyled one outlined", () => {
+        const slide = blackline.slides[0];
+        const outlines = named(slide, "Blackline");
+        const colors: string[] = [];
+
+        for (const outline of outlines) {
+            if (outline.kind !== "shape" || outline.style.line === undefined) {
+                throw new Error("an outline is a shape with a line");
+            }
+
+            expect(outline.style.fill?.visible).toBe(false);
+            colors.push(`${outline.style.objectName} ${outline.style.line.color} ${outline.style.geometry.x}`);
+        }
+
+        // The box (object 1) moved to x 5in, the added text (object 2), the removed note at its old frame.
+        expect(colors).toEqual([`Blackline outline 1 ${changed} 480`, `Blackline outline 2 ${inserted} 48`, `Blackline removed outline 1 ${deleted} 48`]);
+        const note = named(slide, "Note")[0];
+
+        expect(note?.style.transform.opacity).toBe(BLACKLINE_DEFAULTS.fadedOpacity);
+        expect(note?.style.geometry.y).toBe(inchesToPixels(inches(1.8)));
+        expect(textOf(slide)).toContain("Sed do eiusmod");
+        // A slide with only object changes has no marker.
+        expect(named(slide, "Blackline marker")).toEqual([]);
+    });
+
+    test("a removed slide is kept, faded and marked, and an added slide is marked", () => {
+        expect(blackline.slides.length).toBe(5);
+        const removed = blackline.slides[1];
+
+        expect(textOf(removed)).toContain("Ut enim ad minim");
+        expect(textOf(removed)).toContain("Slide removed (was 2)");
+        for (const object of removed?.objects ?? []) {
+            if (!object.style.objectName.startsWith("Blackline")) {
+                expect(object.style.transform.opacity).toBe(BLACKLINE_DEFAULTS.fadedOpacity);
+            }
+        }
+
+        const marker = named(blackline.slides[3], "Blackline marker")[0];
+
+        expect(textOf(blackline.slides[3])).toContain("Slide added");
+        expect(marker?.style.fill?.color as string | undefined).toBe(inserted);
+        expect(textOf(blackline.slides[2])).toBe("Duis aute irure");
+    });
+
+    test("the change list slide lists what the marks do not spell out, by blackline slide number, and can be turned off", () => {
+        const list = textOf(blackline.slides[4]);
+
+        expect(list).toContain("Changes");
+        expect(list).toContain('Slide 1: shape "Box" moved (96, 288) -> (480, 288) px');
+        expect(list).toContain('Slide 1: shape "Box" style.fill.color "#4472C4" -> "#70AD47"');
+        expect(list).toContain('Slide 1: text "Note" removed');
+        expect(list).toContain("Slide 2: removed (slide 2 of the first deck)");
+        expect(list).toContain("Slide 4: added");
+        expect(list.indexOf("Slide 1:")).toBeLessThan(list.indexOf("Slide 2:"));
+        expect(list).not.toContain("magna");
+        expect(blacklineModel(BEFORE, AFTER, { changeList: false }).slides.length).toBe(4);
+        expect(blacklineModel(BEFORE, BEFORE)).toEqual(BEFORE);
+    });
+
+    test("a long change list continues on more slides", () => {
+        const many: SlideBuilder[] = [];
+        const moved: SlideBuilder[] = [];
+
+        for (let index = 0; index < 40; index++) {
+            many.push(text(`Lorem ${index}`, 0.1 * index, `Item ${index}`));
+            moved.push(text(`Lorem ${index}`, 0.1 * index + 0.05, `Item ${index}`));
+        }
+
+        const result = blacklineModel(deck([many]), deck([moved]));
+
+        expect(result.slides.length).toBe(3);
+        expect(textOf(result.slides[1])).toContain("Changes (1 of 2)");
+        expect(textOf(result.slides[2])).toContain("Changes (2 of 2)");
+    });
+
+    test("colours can be overridden, and an invalid one is an error that names it", () => {
+        const custom = blacklineModel(BEFORE, AFTER, { colors: { inserted: "#00AA00" } });
+        const colors: string[] = [];
+
+        for (const run of runsOf(custom.slides[0]?.objects[0])) {
+            colors.push(run.color);
+        }
+
+        expect(colors).toEqual(["#000000", deleted, "#00AA00", "#000000"]);
+        expect(() => blacklineModel(BEFORE, AFTER, { colors: { deleted: "red" } })).toThrow('colors.deleted must be a #RRGGBB colour such as "#0050C8", got "red"');
+    });
+
+    test("a changed table cell is marked in place", () => {
+        const table =
+            (word: string): SlideBuilder =>
+            slide => {
+                slide.addTable(
+                    [
+                        [{ text: "Lorem" }, { text: `Ipsum ${word}` }],
+                        [{ text: "Dolor" }, { text: "Sit" }],
+                    ],
+                    { x: 0.5, y: 0.5, w: 6, fontFace: "Arial" },
+                );
+            };
+        const result = blacklineModel(deck([[table("amet")]]), deck([[table("magna")]]), { changeList: false });
+        const object = result.slides[0]?.objects[0];
+
+        if (object?.kind !== "table") {
+            throw new Error("expected the table");
+        }
+
+        const pieces: string[] = [];
+
+        for (const run of object.table.rows[0]?.cells[1]?.text.paragraphs[0]?.runs ?? []) {
+            pieces.push(`${run.text}${run.decoration.strike ? "~" : ""}${run.decoration.underline ? "_" : ""}`);
+        }
+
+        expect(pieces).toEqual(["Ipsum ", "amet~", "magna_"]);
+    });
+
+    test("is deterministic, leaves its inputs as they were, and gives valid profile HTML", async () => {
+        const before = JSON.stringify(BEFORE);
+        const after = JSON.stringify(AFTER);
+        const first = await modelToHtml(blacklineModel(BEFORE, AFTER));
+        const second = await modelToHtml(blacklineModel(parseModel(JSON.parse(before)), parseModel(JSON.parse(after))));
+
+        expect(JSON.stringify(BEFORE)).toBe(before);
+        expect(JSON.stringify(AFTER)).toBe(after);
+        expect(second.html).toBe(first.html);
+        expect(parseModel(JSON.parse(JSON.stringify(blackline)))).toEqual(blackline);
+        expect(first.html).toContain("magna");
+        expect(first.html).toContain("Slide removed (was 2)");
+    });
+});
+
+describe("bun run blackline", () => {
+    test("writes the blackline HTML, and exits 2 on a usage error", async () => {
+        const directory = await mkdtemp(join(tmpdir(), "blackline-"));
+        const script = resolve(import.meta.dir, "../scripts/blackline.ts");
+
+        try {
+            const before = join(directory, "before.json");
+            const after = join(directory, "after.json");
+            const out = join(directory, "blackline.html");
+            const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { stdout: "pipe", stderr: "pipe" }).exitCode;
+
+            await writeFile(before, JSON.stringify(BEFORE));
+            await writeFile(after, JSON.stringify(AFTER));
+            expect(run(before, after, "--out", out)).toBe(0);
+            expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineModel(BEFORE, AFTER))).html);
+            expect(run(before, after, "--out", out, "--no-change-list")).toBe(0);
+            expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineModel(BEFORE, AFTER, { changeList: false }))).html);
+            expect(run(before, after)).toBe(2);
+            expect(run(before, after, "--out", join(directory, "x.png"))).toBe(2);
+            expect(run(before, join(directory, "missing.json"), "--out", out)).toBe(2);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, 30_000);
+});

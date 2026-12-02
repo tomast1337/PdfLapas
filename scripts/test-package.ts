@@ -142,7 +142,7 @@ import PuppeteerGen, {
     type PptxSlide,
     type PptxTextPropsOptions,
 } from "${names.main}";
-import { diffDecks } from "@pdflapas/diff";
+import { blacklineModel, diffDecks } from "@pdflapas/diff";
 
 const options: PptxTextPropsOptions = {
     x: 1, y: 1, w: 3, h: 1,
@@ -172,6 +172,7 @@ if (!(await modelToHtml(stored).then(() => false, error => error instanceof Inva
 const edited = parseModel(JSON.parse(JSON.stringify(presentation.getModel())));
 (edited.slides[0]!.objects[0]!.style.geometry as { x: number }).x += 10;
 if (diffDecks(presentation.getModel(), presentation.getModel()).length !== 0 || diffDecks(presentation.getModel(), edited)[0]?.kind !== "objectMoved") throw new Error("Built @pdflapas/diff did not diff the consumer deck");
+if (!(await modelToHtml(blacklineModel(presentation.getModel(), edited))).html.includes("Blackline outline")) throw new Error("Built @pdflapas/diff did not outline the moved object in the blackline");
 class ConsumerDeck extends PuppeteerGenPowerPoint {}
 for (const [Target, unkerned] of [[ConsumerDeck, true], [PuppeteerGenLibreOffice, false]] as const) {
     const deck = new Proxy(new Target(), {});

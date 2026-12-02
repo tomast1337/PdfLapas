@@ -97,7 +97,9 @@ root=$PWD
 # +1,802 B: each line start's East Asian faces drawn as PowerPoint picks them again at a wrap (#721: data-line-start-faces, its reader and the relayout in layout_text), 1,078,857 -> 1,080,659 B measured; budget = that size.
 # +298 B: a stacked column as wide as its cells' largest parts above and below the baseline added, and a stacked character stepping its word's letter-spacing (#746, #712: `ColumnExtent.descent`, the word spacing in `Columns::place`), 1,080,659 -> 1,080,957 B measured; budget = that size.
 # +130 B: an upright stacked glyph's advance and baseline from the face's vhea ascent and descent, as Chromium steps it (#756: `vertical_metrics` in Columns::place), 1,080,957 -> 1,081,087 B measured; budget = that size.
-GZIP_BUDGET=1081087
+# +467 B: a stacked column's underlines in its largest run's band and columns that run past a bottom inset smaller than
+# their cell room (#761, #765: `draw_column_bands` and the `.text-content` height read in `text_box`), 1,081,087 -> 1,081,554 B measured; budget = that size.
+GZIP_BUDGET=1081554
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

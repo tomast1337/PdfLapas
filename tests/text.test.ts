@@ -9,6 +9,8 @@ import { normalizeTable } from "../packages/pptxgenjs/src/normalize/table/index"
 import { normalizeText, paragraphLineBox } from "../packages/pptxgenjs/src/normalize/text";
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { presentationCSS } from "../packages/pptxgenjs/src/render/slide";
+import type { InlineStyle } from "../packages/pptxgenjs/src/render/css";
+import { renderText } from "../packages/pptxgenjs/src/render/text";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { pointsToPixels, px, pt } from "@pdflapas/model";
 import type { FontMetricsLookup } from "../packages/pptxgenjs/src/defaults";
@@ -1135,6 +1137,22 @@ describe("text DOM rendering", () => {
         expect(japanese?.characterSpacing).toBeCloseTo(1.758 * 24 - 24, 6);
         // Its baseline is the cell less the scaled winDescent below the cell's top.
         expect(japanese?.columnCell?.baseline).toBeCloseTo(1.758 * 24 - (1.166 * 535 * 24) / 2048, 6);
+
+        // #765: a room past the bottom inset takes the bottom inset below 0, so the column keeps its whole length (PowerPoint
+        // fits ten 28pt Yu Gothic cells in a 7in box), written as no bottom padding and a taller content.
+        const box = normalizeText("日日", { fontFace: "Times New Roman", fontSize: 28, vert: "wordArtVert" }, "powerpoint", fonts);
+        const room = box.paragraphs[0]?.lineBox.cellRoom ?? 0;
+        const [top, , bottom] = box.margin;
+
+        expect(room).toBeGreaterThan(4.8);
+        expect(top).toBeCloseTo(4.8 + room, 9);
+        expect(bottom).toBeCloseTo(4.8 - room, 9);
+
+        const css: InlineStyle = new Map();
+        const html = renderText(css, box, false).content;
+
+        expect(css.get("padding")).toBe(`${top}px ${box.margin[1]}px 0px ${box.margin[3]}px`);
+        expect(html).toContain(`height: calc(100% + ${-bottom}px);`);
     });
 
     // #654: PowerPoint turns `eaVert` and `mongolianVert` Latin glyphs a quarter clockwise and keeps East Asian ones upright,

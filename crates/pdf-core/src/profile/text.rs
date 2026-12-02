@@ -148,7 +148,7 @@ fn one_of<'v>(what: &str, value: &'v str, allowed: &[&str]) -> Result<&'v str, S
 pub(crate) fn text_box(dom: &Dom<'_>, element: &Element<'_>, style: &Style<'_>, content: &Element<'_>) -> Result<TextBox, String> {
     let padding = style.require("padding")?;
     let margin: Vec<f32> = padding.split_ascii_whitespace().map(px).collect::<Result<_, _>>()?;
-    let margin: [f32; 4] = margin
+    let [top, right, bottom, left]: [f32; 4] = margin
         .try_into()
         .map_err(|_| format!("CSS property 'padding': '{padding}' is not four px lengths"))?;
     let vertical_align = keyword(
@@ -169,6 +169,14 @@ pub(crate) fn text_box(dom: &Dom<'_>, element: &Element<'_>, style: &Style<'_>, 
     }
     let content_style = Style::of(content)?;
     allow(content, &content_style, &[], &[CONTENT_CSS])?;
+    // Stacked columns that run past the bottom padding (#765): `calc(100% + <n>px)`, a bottom inset n px below 0.
+    let overrun = match content_style.get("height") {
+        None | Some("100%") => 0.0,
+        Some(value) => match value.strip_prefix("calc(100% + ").and_then(|length| length.strip_suffix(')')) {
+            Some(length) => size_px(length)?,
+            None => return Err(format!("CSS property 'height' on .text-content: '{value}' is not 100% or calc(100% + <n>px)")),
+        },
+    };
     let mirrored = match content_style.get("transform") {
         None => false,
         Some("scaleX(-1)") => true,
@@ -191,7 +199,7 @@ pub(crate) fn text_box(dom: &Dom<'_>, element: &Element<'_>, style: &Style<'_>, 
         .collect::<Result<_, _>>()?;
     Ok(TextBox {
         paragraphs,
-        margin,
+        margin: [top, right, bottom - overrun, left],
         vertical_align,
         wrap,
         fit: match &*fit {
@@ -989,6 +997,23 @@ mod tests {
         assert_eq!(content("width: 100%;"), Ok(false));
         assert_eq!(content("width: 100%; transform: scaleX(-1);"), Ok(true));
         assert!(content("width: 100%; transform: rotate(1deg);").unwrap_err().contains("is not scaleX(-1)"));
+    }
+
+    #[test]
+    fn reads_columns_that_run_past_the_bottom_padding_as_a_bottom_inset_below_zero() {
+        let margin = |height: &str| {
+            let html = document(&format!(
+                r#"<div class="slide-element slide-text" data-object-name="T" data-text-fit="none" data-text-direction="stackedColumns" style="left: 0px; top: 0px; width: 100px; height: 50px; padding: 9px 1px 0px 2px; align-items: flex-start; white-space: pre-wrap; overflow-wrap: break-word; direction: ltr; border-radius: 0%;"><div class="text-content" style="width: 100%; writing-mode: vertical-lr; text-orientation: upright; height: {height}; align-content: start;"></div></div>"#
+            ));
+            parse(&html).map(|mut p| match p.slides.pop().and_then(|mut s| s.objects.pop()) {
+                Some(SlideObject::Text(object)) => object.text.map(|t| t.margin),
+                _ => None,
+            })
+        };
+        assert_eq!(margin("100%"), Ok(Some([9.0, 1.0, 0.0, 2.0])));
+        assert_eq!(margin("calc(100% + 1.5px)"), Ok(Some([9.0, 1.0, -1.5, 2.0])));
+        assert!(margin("calc(100% - 1.5px)").unwrap_err().contains("is not 100% or calc(100% + <n>px)"));
+        assert!(margin("calc(100% + -1.5px)").is_err());
     }
 
     #[test]

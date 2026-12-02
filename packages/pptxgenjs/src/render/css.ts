@@ -17,7 +17,7 @@ const CSS_FUNCTION = /([\w-]*)\(/g;
 // What sends a value through the checks below: a delimiter, a string or a function call.
 const CSS_NEEDS_CHECK = /[;{}\\"'(]/;
 // The functions the render code writes; url(), image-set() and the like would make Chromium fetch while printing.
-const CSS_FUNCTIONS: ReadonlySet<string> = new Set(["rotate", "scaleX", "scaleY", "rgba", "drop-shadow"]);
+const CSS_FUNCTIONS: ReadonlySet<string> = new Set(["rotate", "scaleX", "scaleY", "rgba", "drop-shadow", "calc"]);
 
 /** The `style` attribute, verbatim; an element without declarations gets none. */
 export function styleAttribute(style: InlineStyle): Attribute {

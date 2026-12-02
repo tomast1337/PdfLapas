@@ -312,6 +312,7 @@ export type NormalizedLineStartFaces = {
 
 export type NormalizedTextBox = {
     paragraphs: NormalizedTextParagraph[];
+    /** Top, right, bottom and left insets; stacked in columns, the bottom one goes below 0 where the columns run past it. */
     margin: [Px, Px, Px, Px];
     verticalAlign: "top" | "middle" | "bottom";
     wrap: boolean;

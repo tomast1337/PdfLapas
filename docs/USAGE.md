@@ -1052,7 +1052,9 @@ for (const change of diffDecks(lastQuarter.getModel(), thisQuarter.getModel())) 
 ```
 
 Each change is a tagged union entry that names its slide (`{ a, b }`: 0-based indices in each deck) and object:
-slides added, removed or moved; objects added, removed, moved or resized; `objectReordered` when an object's paint
+slides added, removed or moved; objects added, removed, moved or resized; `objectMovedToSlide` when an object removed from one slide was added to
+another unchanged, or sharing at least `CROSS_SLIDE_SIMILARITY` (0.8) of its words (its own changes follow, naming
+both slides: `slide 2 (was 1)`); `objectReordered` when an object's paint
 order flipped against an object it overlaps (`shape "Back" brought in front of shape "Front"`; an order change
 between objects apart is invisible and not reported); `textChanged` with word-level `insert`,
 `delete` and `equal` operations, each text piece keeping its run's formatting; `styleChanged` with a property path
@@ -1163,6 +1165,8 @@ const pdf = await modelToPdf(blacklineModel(lastQuarter.getModel(), thisQuarter.
 - inserted words are underlined and deleted words put back in place, struck through;
 - added objects are outlined, removed ones drawn faded at their old place and outlined, and moved, resized,
   reordered or restyled objects and changed images outlined at their new place;
+- an object moved to another slide stays faded on its old slide, outlined and labelled "Moved to slide N", and is
+  outlined and labelled "Moved from slide M" on its new one (slides numbered in their own deck);
 - a table's inserted rows and columns are underlined, its removed rows put back struck through at their old index,
   its moved rows and columns drawn in the changed colour, and a removed column listed with the table outlined;
 - added, moved, restyled and removed slides carry a marker at their top left, and removed slides stay, faded,

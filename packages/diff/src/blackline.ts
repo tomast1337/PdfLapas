@@ -277,7 +277,10 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
     type SlideMarks = {
         objects: NormalizedSlideObject[];
         outlines: Map<number, CssColor>;
-        removed: { index: number; object: NormalizedSlideObject }[];
+        /** Objects of `a` drawn faded at their old index: removed, or moved to another slide (outlined in `color`, labelled). */
+        removed: { index: number; object: NormalizedSlideObject; color: CssColor; label?: string }[];
+        /** Labels on objects of `b` by index: an object moved from another slide. */
+        objectLabels: Map<number, string>;
         labels: string[];
         labelColor?: CssColor;
         removedRows: Map<number, { row: NormalizedTableRow; index: number }[]>;
@@ -285,7 +288,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
     const marks: SlideMarks[] = [];
 
     for (const slide of b.slides) {
-        marks.push({ objects: [...slide.objects], outlines: new Map(), removed: [], labels: [], removedRows: new Map() });
+        marks.push({ objects: [...slide.objects], outlines: new Map(), removed: [], objectLabels: new Map(), labels: [], removedRows: new Map() });
     }
 
     // Change-list lines, each with the slide of `b` it is on (absent: the deck) or the removed slide of `a`.
@@ -330,6 +333,9 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                 comment(`r${change.slide.b}:${change.object}`, change);
             } else if (change.kind === "slideMoved") {
                 comment(`m${change.slide.b}`, change);
+            } else if (change.kind === "objectMovedToSlide") {
+                comment(`o${change.to.b}:${change.object.b}`, change);
+                comment(`r${change.from.b}:${change.object.a}`, change);
             } else if (change.slide === undefined) {
                 // The deck's own changes go on the first slide's marker, which says so.
                 label(0, "Deck properties changed", colors.changed);
@@ -372,7 +378,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                 const object = a.slides[change.slide.a]?.objects[change.object];
 
                 if (object !== undefined) {
-                    marks[change.slide.b]?.removed.push({ index: change.object, object });
+                    marks[change.slide.b]?.removed.push({ index: change.object, object, color: colors.deleted });
                 }
 
                 listed.push({ slide: change.slide, text: `${change.objectKind} "${change.name}" removed` });
@@ -382,6 +388,19 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
             case "objectMoved": {
                 outline(change.slide, change.object.b, colors.changed);
                 listed.push({ slide: change.slide, text: `${objectName(change.object)} moved (${listedPixels(change.before.x)}, ${listedPixels(change.before.y)}) -> (${listedPixels(change.after.x)}, ${listedPixels(change.after.y)}) px` });
+                break;
+            }
+
+            case "objectMovedToSlide": {
+                const object = a.slides[change.from.a]?.objects[change.object.a];
+
+                if (object !== undefined) {
+                    marks[change.from.b]?.removed.push({ index: change.object.a, object, color: colors.changed, label: `Moved to slide ${change.to.b + 1}` });
+                }
+
+                outline(change.slide, change.object.b, colors.changed);
+                marks[change.to.b]?.objectLabels.set(change.object.b, `Moved from slide ${change.from.a + 1}`);
+                listed.push({ slide: change.to, text: withoutSlide(change) });
                 break;
             }
 
@@ -508,6 +527,14 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
     // The slides of `b`, marked: removed objects faded at their paint position, outlines and the marker on top.
     const slides: { slide: NormalizedSlide; from: { b: number } | { removed: number } }[] = [];
+    // A label just above an object's top left corner (inside the page), white on `color`, so it hides none of the
+    // object: where a moved object went or came from.
+    const objectLabel = (object: NormalizedSlideObject, text: string, color: CssColor): NormalizedSlideObject => {
+        const { x, y } = object.style.geometry;
+        const label = ownTextBox("Blackline object label", x, y, pageWidth / 4, [ownRun(text, WHITE, BLACKLINE_DEFAULTS.listPt, true)], color);
+
+        return { ...label, style: { ...label.style, geometry: { ...label.style.geometry, y: px(Math.max(0, y - (label.style.geometry.height ?? 0))) } } };
+    };
     const marker = (labels: readonly string[], color: CssColor, key: string): NormalizedSlideObject =>
         withComments(ownTextBox("Blackline marker", 0, 0, pageWidth / 4, [ownRun(labels.join(", "), WHITE, BLACKLINE_DEFAULTS.markerPt, true)], color), comments.get(key));
 
@@ -557,10 +584,21 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
             }
         }
 
-        // Removed objects come in their first-deck order; each goes at its old index, which approximates its paint order.
-        for (const removed of slideMarks.removed) {
+        // Removed objects in their first-deck order; each goes at its old index, which approximates its paint order.
+        for (const removed of slideMarks.removed.toSorted((x, y) => x.index - y.index)) {
             objects.splice(Math.min(removed.index, objects.length), 0, faded(withComments(removed.object, comments.get(`r${index}:${removed.index}`)), BLACKLINE_DEFAULTS.fadedOpacity));
-            outlines.push(...outlineShape(removed.object, colors.deleted, `Blackline removed outline ${removed.index}`));
+            outlines.push(...outlineShape(removed.object, removed.color, `Blackline removed outline ${removed.index}`));
+            if (removed.label !== undefined) {
+                outlines.push(objectLabel(removed.object, removed.label, removed.color));
+            }
+        }
+
+        for (const [objectIndex, text] of slideMarks.objectLabels) {
+            const object = slideMarks.objects[objectIndex];
+
+            if (object !== undefined) {
+                outlines.push(objectLabel(object, text, colors.changed));
+            }
         }
 
         objects.push(...outlines);

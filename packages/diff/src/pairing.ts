@@ -3,6 +3,9 @@
 /** Two items whose shared words make up at least this share of their words (Dice's coefficient) are one item edited. */
 export const SIMILARITY_THRESHOLD = 0.5;
 
+/** An object removed from one slide and added to another is one object moved there when they share this share of words. */
+export const CROSS_SLIDE_SIMILARITY = 0.8;
+
 /**
  * The integer scores that align the items left in a gap between pairs kept in order (`pairItems`): any two items of a
  * group score PAIR_SCORE, so a rewritten item still pairs by its place, plus their word Dice's coefficient times
@@ -353,4 +356,39 @@ export function inOrderRun(pairs: readonly (readonly [number, number])[]): Set<n
     }
 
     return kept;
+}
+
+/**
+ * Pairs items removed from one list with items added to another (objects moved between slides), one to one: equal
+ * `exact` first, then equal `content`, then shared words at or above CROSS_SLIDE_SIMILARITY, best first, then the lower
+ * index in `removed`, then in `added`. Items of different groups never pair. Pairs as [index in removed, index in added].
+ */
+export function pairAcross(removed: readonly PairingItem[], added: readonly PairingItem[]): [number, number][] {
+    const candidates: { i: number; j: number; rank: number; similarity: number }[] = [];
+
+    for (const [i, itemA] of removed.entries()) {
+        for (const [j, itemB] of added.entries()) {
+            const similarity = dice(itemA, itemB);
+            const rank = itemA.exact === itemB.exact ? 2 : itemA.content === itemB.content ? 1 : 0;
+
+            if (itemA.group === itemB.group && (rank > 0 || similarity >= CROSS_SLIDE_SIMILARITY)) {
+                candidates.push({ i, j, rank, similarity });
+            }
+        }
+    }
+
+    candidates.sort((x, y) => y.rank - x.rank || y.similarity - x.similarity || x.i - y.i || x.j - y.j);
+    const takenA = new Set<number>();
+    const takenB = new Set<number>();
+    const pairs: [number, number][] = [];
+
+    for (const { i, j } of candidates) {
+        if (!takenA.has(i) && !takenB.has(j)) {
+            takenA.add(i);
+            takenB.add(j);
+            pairs.push([i, j]);
+        }
+    }
+
+    return pairs;
 }

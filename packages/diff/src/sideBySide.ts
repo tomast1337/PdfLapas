@@ -115,12 +115,21 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
     const removed: number[] = [];
     const added = new Set<number>();
 
+    // An object moved to another slide names its old slide in `a` and its new one in `b`, which are not a pair.
+    const acrossSlides = new Set<string>();
+
+    for (const change of changes) {
+        if (change.kind === "objectMovedToSlide") {
+            acrossSlides.add(`${change.slide.a}:${change.slide.b}`);
+        }
+    }
+
     for (const change of changes) {
         if (change.kind === "slideRemoved") {
             removed.push(change.slide);
         } else if (change.kind === "slideAdded") {
             added.add(change.slide);
-        } else if (change.slide !== undefined) {
+        } else if (change.slide !== undefined && !acrossSlides.has(`${change.slide.a}:${change.slide.b}`)) {
             partnerOfB.set(change.slide.b, change.slide.a);
             pairedA.add(change.slide.a);
         }
@@ -225,6 +234,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             }
 
             case "objectMoved":
+            case "objectMovedToSlide":
             case "objectReordered":
             case "objectResized":
             case "imageChanged": {

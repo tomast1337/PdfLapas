@@ -198,6 +198,15 @@ describe("blacklineModel inline style, moves", () => {
         expect(named(inline.slides[0]?.objects, "Figures").style.comments).toEqual(['slide 1: table "Figures" row 2 of the first table removed', 'slide 1: table "Figures" row 4 added', 'slide 1: table "Figures" row 2 (was 4) moved']);
     });
 
+    test("an object moved to another slide carries its change at both ends (#805)", () => {
+        const callout = text("Callout excepteur sint occaecat", 4, "Callout");
+        const inline = blacklineModel(deck([[text("Lorem ipsum", 0.5, "Title"), callout], [text("Dolor sit", 0.5, "Title")]]), deck([[text("Lorem ipsum", 0.5, "Title")], [text("Dolor sit", 0.5, "Title"), callout]]), { style: "inline" });
+        const line = 'slide 2: text "Callout" moved from slide 1';
+
+        expect(named(inline.slides[0]?.objects, "Callout").style.comments).toEqual([line]);
+        expect(named(inline.slides[1]?.objects, "Callout").style.comments).toEqual([line]);
+    });
+
     test("a reordered object carries its change as a comment (#802)", () => {
         const back = rect("Back", 2, 2, "4472C4");
         const front = rect("Front", 3, 2.5, "ED7D31");

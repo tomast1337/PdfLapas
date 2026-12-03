@@ -75,6 +75,10 @@ export function changeLine(change: DeckChange<unknown>): string {
             return `${slideName(change.slide)}: ${objectName(change.object)} moved (${listedPixels(change.before.x)}, ${listedPixels(change.before.y)}) -> (${listedPixels(change.after.x)}, ${listedPixels(change.after.y)}) px`;
         }
 
+        case "objectMovedToSlide": {
+            return `${slideName(change.to)}: ${objectName(change.object)} moved from ${slideName(change.from)}`;
+        }
+
         case "objectReordered": {
             return `${slideName(change.slide)}: ${objectName(change.object)} ${change.inFront ? "brought in front of" : "sent behind"} ${objectName(change.other)}`;
         }

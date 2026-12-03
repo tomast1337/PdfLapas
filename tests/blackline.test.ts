@@ -301,6 +301,27 @@ describe("blacklineModel moves", () => {
             slide.addShape("rect", { x, y, w: 3, h: 2, fill: { color }, objectName: name });
         };
 
+    test("an object moved to another slide is a faded, labelled ghost on its old slide and labelled on its new one (#805)", () => {
+        const callout = text("Callout excepteur sint occaecat", 4, "Callout");
+        const marked = blacklineModel(deck([[text("Lorem ipsum"), callout], [text("Dolor sit")]]), deck([[text("Lorem ipsum")], [text("Dolor sit"), callout]]));
+        const ghost = named(marked.slides[0], "Callout")[0];
+
+        expect(ghost?.style.transform.opacity).toBe(BLACKLINE_DEFAULTS.fadedOpacity);
+        expect(textOf({ ...marked.slides[0]!, objects: named(marked.slides[0], "Blackline object label") })).toBe("Moved to slide 2");
+        expect(named(marked.slides[0], "Blackline removed outline 1").map(outline => (outline.kind === "shape" ? String(outline.style.line?.color) : ""))).toEqual([changed]);
+        expect(named(marked.slides[1], "Callout")[0]?.style.transform.opacity).toBe(1);
+        expect(textOf({ ...marked.slides[1]!, objects: named(marked.slides[1], "Blackline object label") })).toBe("Moved from slide 1");
+        // Above the object, hiding none of it.
+        for (const slide of marked.slides.slice(0, 2)) {
+            const label = named(slide, "Blackline object label")[0];
+            const callout = named(slide, "Callout")[0];
+
+            expect((label?.style.geometry.y ?? 0) + (label?.style.geometry.height ?? 0)).toBeLessThanOrEqual(callout?.style.geometry.y ?? 0);
+        }
+
+        expect(textOf(marked.slides[2])).toContain('Slide 2: text "Callout" moved from slide 1');
+    });
+
     test("an object brought in front of one it overlaps is outlined and listed (#802)", () => {
         const back = rect("Back", 2, 2, "4472C4");
         const front = rect("Front", 3, 2.5, "ED7D31");

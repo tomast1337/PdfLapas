@@ -987,35 +987,46 @@ export function normalizeText(
             // glyphs are centred across it. Each run states its own cell (`columnCell`) in the face it is drawn in
             // (stackedFace); a renderer adds the largest part above the baseline and the largest below of the cells in each
             // column, a trailing space's too, and the paragraph's last column also holds the mark, in `markFontFace` at the
-            // last run's size, as PowerPoint widens it (`markHeight`, #712, #746). Stacked by ink
+            // last run's size, as PowerPoint widens it (`markHeight`, #712, #746), in cells centred on the last run's
+            // (`centresMark`, #785). Stacked by ink
             // (StackedInk), a keycap's cell is its emoji's (27.9pt at 18pt against Arial's 23.5pt). Measured against
             // PowerPoint's PDF export of synthetic decks (#740): a 12pt run's columns before a 28pt run's are 18.6pt (the
             // keycap's) and 36.5pt (its trailing space is the 28pt run's) wide, not 36.5pt each. The baseline is where
-            // the cells' ascent parts end, from the column's over side (its right), which PowerPoint's underline hangs
-            // below, on the column's left (#713). Where an emoji's cell and the mark's meet, PowerPoint's last column is
-            // 28.2pt: the emoji's part above plus the mark's part below, not the wider cell's 27.9pt (#746).
-            // shortcut: a column whose last run is smaller than its largest gets PowerPoint's underline about 0.13 of the
-            // largest size further right (3.6pt at 28pt Arial before 12 or 18pt, 4.5pt at 36pt before 14pt), whatever the
-            // smaller size, and as thick as the larger run's up to a size ratio of about 1.5 (28pt before 12 or 18pt draws
-            // 2.04pt, before 20pt 1.44pt), which no font metric measured so far explains: the band's centre is about 0.157
-            // of the mark's size from the column's left where the mark's descent is the largest and about 0.233 of the
-            // largest size where a run's is, but 28pt in other faces gives 3.1 to 5.6pt; place it once a rule fits (#769).
-            const cellOf = (cellRuns: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize" | "keycap">>) => {
-                const extents = stackedCellExtents(cellRuns, fontMetrics, { ...stackColumns, ink: byInk ? stackColumns.ink : undefined });
+            // the cells' ascent parts end, from the column's over side (its right). Where an emoji's cell and the mark's
+            // meet, PowerPoint's last column is 28.2pt: the emoji's part above plus the mark's part below, not the wider
+            // cell's 27.9pt (#746). The underline does not hang from it: the renderers draw it from the column's widest
+            // underlined character (docs/HTML_PROFILE.md, #769).
+            const cellFrom = (extents: { ascent: number; descent: number }) => {
                 const cells = extents.ascent + extents.descent;
                 const height = spacing === undefined ? cells : "exact" in spacing ? spacing.exact : (cells * spacing.em) / PPTX_DEFAULTS.text.singleLineEm;
 
                 return { height: px(height), baseline: px(cells > 0 ? (height * extents.ascent) / cells : height / 2) };
             };
+            const extentsOf = (cellRuns: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize" | "keycap">>) => stackedCellExtents(cellRuns, fontMetrics, { ...stackColumns, ink: byInk ? stackColumns.ink : undefined });
+            const stackedRuns = runs.map(run => (run.keycap ? run : { ...run, fontFace: stackedFace(run, fontMetrics) }));
             const celled: NormalizedTextRun[] = [];
 
-            for (const run of runs) {
-                celled.push({ ...run, columnCell: cellOf([run.keycap ? run : { ...run, fontFace: stackedFace(run, fontMetrics) }]) });
+            for (const [index, run] of runs.entries()) {
+                // `stackedRuns` maps `runs` one to one.
+                celled.push({ ...run, columnCell: cellFrom(extentsOf([stackedRuns[index] ?? run])) });
             }
 
             runs = celled;
             const markSize = markFontSize ?? runs.at(-1)?.fontSize ?? pointsToPixels(pt(PPTX_DEFAULTS.text.fontSizePt));
-            const markCell = cellOf([{ fontFace: markFontFace, fontSize: markSize }]);
+            // The mark's parts across the column. In cells (`centresMark`, #785) PowerPoint widens the last column to the
+            // larger of the last run's cell and the mark's, the mark's centred on the run's, so its baseline moves by half
+            // the difference; by ink, or on its own, the mark keeps its face's parts (#746).
+            let markExtents = extentsOf([{ fontFace: markFontFace, fontSize: markSize }]);
+            const lastRun = stackedRuns.at(-1);
+
+            if (stackColumns.centresMark && !byInk && lastRun) {
+                const last = extentsOf([lastRun]);
+                const grow = (markExtents.ascent + markExtents.descent - last.ascent - last.descent) / 2;
+
+                markExtents = { ascent: last.ascent + Math.max(0, grow), descent: last.descent + Math.max(0, grow) };
+            }
+
+            const markCell = cellFrom(markExtents);
             // The narrowest cell, the line height every column reaches; a paragraph without runs, the mark's.
             let own = celled[0]?.columnCell ?? markCell;
 
@@ -1051,9 +1062,8 @@ export function normalizeText(
                 // the middle or at the bottom, keeps up to the difference of the two (0.3pt at 18pt and 20pt); split them
                 // per column when a deck wraps such paragraphs.
                 const exact = spacing.exact;
-                const stackedRuns = runs.map(run => (run.keycap ? run : { ...run, fontFace: stackedFace(run, fontMetrics) }));
-                const natural = stackedCellExtents([...stackedRuns, ...(group.endsParagraph ? [{ fontFace: markFontFace, fontSize: markSize }] : [])], fontMetrics, { ...stackColumns, ink: undefined });
-                const own = group.endsParagraph ? stackedCellExtents(stackedRuns, fontMetrics, { ...stackColumns, ink: undefined }) : natural;
+                const own = extentsOf(stackedRuns);
+                const natural = group.endsParagraph ? { ascent: Math.max(own.ascent, markExtents.ascent), descent: Math.max(own.descent, markExtents.descent) } : own;
                 // How far a column of natural width `width` reaches left of its step, and its glyphs' middle right of the step's.
                 const reach = (width: number) => stackColumns.exactOverflow * Math.max(0, width - exact);
                 const middle = (width: number) => (width - exact) / 2 - reach(width);

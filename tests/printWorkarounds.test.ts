@@ -502,13 +502,49 @@ describe("Puppeteer print workarounds", () => {
         expect(runs).toHaveLength(2);
 
         // One band each for "Lo", "rem" and "ipsum", all in the 28pt run's band, as PowerPoint draws a column's underline
-        // in its largest run's (#761): "Lo" and "rem" at one place across their column, on its baseline.
+        // in the band of the run with its widest character, here the 28pt "m" (#761, #769): "Lo" and "rem" at one place
+        // across their column.
         const thick = (run: { size: number; thickness: number }) => bands.filter(({ height }) => Math.abs(height - run.thickness * run.size) < 0.01);
         const largeBands = large ? thick(large) : [];
 
         expect(small ? thick(small) : []).toHaveLength(0);
         expect(largeBands).toHaveLength(3);
         expect(largeBands.filter(({ top }) => Math.abs(top - (largeBands[0]?.top ?? Infinity)) < 0.1)).toHaveLength(2);
+    }, 60_000);
+
+    // #769: measured against PowerPoint's PDF export of synthetic decks, "Lore" at 28pt then "m" at 20pt in one stacked
+    // column draw one underline 1.44pt thick, the 20pt run's, whose "m" is the column's widest character, its band the
+    // face's underline position left of that character's advance.
+    test("draws the underlines of a stacked column from its widest character's advance in that run's band (#769)", async () => {
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText(
+            [
+                { text: "Lore", options: { fontSize: 28, underline: { style: "sng" } } },
+                { text: "m", options: { fontSize: 20, underline: { style: "sng" } } },
+            ],
+            { x: 1, y: 0.3, w: 2, h: 4, fontFace: "Arial", vert: "wordArtVert", valign: "top" },
+        );
+        const document = await presentation.toHtml();
+        const runs: { size: number; thickness: number }[] = [];
+
+        for (const [, size, thickness] of document.html.matchAll(/font-size: ([\d.]+)px;[^"]*?text-decoration-thickness: ([\d.]+)em;/g)) {
+            runs.push({ size: Number(size), thickness: Number(thickness) });
+        }
+
+        const content = pdfContentStreams(await new PuppeteerPdfRenderer().render(document)).join("\n");
+        const heights: number[] = [];
+
+        for (const [, height] of content.matchAll(/\n-?[\d.]+ -?[\d.]+ [\d.]+ ([\d.]+) re\nf\n/g)) {
+            heights.push(Number(height));
+        }
+
+        const [large, small] = runs;
+
+        expect(runs).toHaveLength(2);
+        // One band down the column: the two runs' segments join, as they share one look.
+        expect(heights.filter(height => small && Math.abs(height - small.thickness * small.size) < 0.01)).toHaveLength(1);
+        expect(heights.filter(height => large && Math.abs(height - large.thickness * large.size) < 0.01)).toHaveLength(0);
     }, 60_000);
 
     test("runs a line-band underline's dash pattern on across runs of one look, and starts it again at a colour change (#397)", async () => {

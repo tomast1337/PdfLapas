@@ -776,9 +776,10 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         }
     });
 
-    // #761: measured against PowerPoint's PDF export of synthetic decks, a 12pt run before a 28pt one in one stacked
-    // column, or after it, is underlined in the 28pt run's band (2.04pt thick), not its own (0.84pt).
-    test("underlines every run of a stacked column in its largest run's band", async () => {
+    // #761, #769: measured against PowerPoint's PDF export of synthetic decks, a 12pt run before a 28pt one in one stacked
+    // column, or after it, is underlined in the 28pt run's band (2.04pt thick), not its own (0.84pt): the band of the
+    // run with the column's widest character, here the 28pt "m".
+    test("underlines every run of a stacked column in the band of the run with its widest character", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
         const pres = new PuppeteerGenPowerPoint(PAGE);
 
@@ -806,6 +807,42 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         expect(lo).toEqual(rem ?? []);
         expect(ipsum?.slice(1)).toEqual(rem?.slice(1) ?? []);
         expect(ipsum?.[0]).not.toBe(rem?.[0]);
+    });
+
+    // #769: "Lore" at 28pt then "m" at 20pt in one stacked column: one underline in the 20pt run's band (1.44pt in
+    // PowerPoint's PDF export of synthetic decks), whose "m" is the column's widest character.
+    test("underlines a stacked column in its widest character's run's band, not its largest run's", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+        const pres = new PuppeteerGenPowerPoint(PAGE);
+
+        pres.addSlide().addText(
+            [
+                { text: "Lore", options: { fontSize: 28, underline: { style: "sng" } } },
+                { text: "m", options: { fontSize: 20, underline: { style: "sng" } } },
+            ],
+            { x: 1, y: 0.3, w: 2, h: 4, fontFace: "Arial", vert: "wordArtVert", valign: "top" },
+        );
+        const document = await pres.toHtml();
+        const thicknesses: number[] = [];
+
+        for (const [, size, thickness] of document.html.matchAll(/font-size: ([\d.]+)px;[^"]*?text-decoration-thickness: ([\d.]+)em;/g)) {
+            thicknesses.push(Number(size) * Number(thickness));
+        }
+
+        const content = pdfContentStreams(await renderer.render(document)).join("\n");
+        // Each band's top and bottom across its column, in its column's frame turned a quarter.
+        const bands: number[] = [];
+
+        for (const [, top, bottom] of content.matchAll(/q 0 -0\.75 -0\.75 0 [\d.]+ [\d.]+ cm 0 0 0 rg -?[\d.]+ (-?[\d.]+) m -?[\d.]+ \1 l -?[\d.]+ (-?[\d.]+) l/g)) {
+            bands.push(Math.abs(Number(bottom) - Number(top)));
+        }
+
+        expect(thicknesses).toHaveLength(2);
+        expect(bands).toHaveLength(2);
+
+        for (const band of bands) {
+            expect(band).toBeCloseTo(thicknesses[1] ?? 0, 3);
+        }
     });
 
     test("throws on unsupported objects by default and lists them", async () => {

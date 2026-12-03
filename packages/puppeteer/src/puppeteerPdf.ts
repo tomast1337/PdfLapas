@@ -1273,8 +1273,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     // a segment runs up and its band lies right of the baseline, as pdf-core draws both in its turned frame. Stacked in
     // columns (#713), a run's underline runs down each column from its first character to its last that is not a space
     // (its spaces too when the next run goes on in the column),
-    // its band left of the column's baseline (the largest data-line-baseline of the column's runs, and of the mark in
-    // the last column, from the column's right side, as #746 sizes the column), and its strike goes across each character's horizontal
+    // its band left of the column's baseline (the left side of the advance of the column's widest underlined character,
+    // whose run's band it takes, #769), and its strike goes across each character's horizontal
     // advance at the character's own baseline, as PowerPoint draws them.
     // A character's cell starts data-cell-room above its advance, the room the top padding holds above the first glyph.
     // shortcut: `stacked` text (one character per line) keeps Chromium's decorations at the same em bands, a line down
@@ -1465,11 +1465,13 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 return found;
             };
 
-            // Stacked in columns: each paragraph's columns, their middles (client px), widths and underline baselines.
-            const paragraphColumns = new Map<HTMLElement, { middle: number; width: number; across: number }[]>();
             // Stacked in columns: a character's horizontal advance in its run's font, CSS px.
             const measure = document.createElement("canvas").getContext("2d");
-            /** A stacked run's underline segments: its words' rects merged per column, each with its column's baseline. */
+            /**
+             * A stacked run's underline segments: its characters' rects merged per column, each with its baseline half its
+             * widest character's advance left of its middle (`across`, CSS px): the left side of that character's advance,
+             * as PowerPoint underlines a column (#769).
+             */
             const columnSegments = (run: HTMLElement, band: Band): Segment[] => {
                 const found: Segment[] = [];
                 const paragraph = run.closest<HTMLElement>(".text-paragraph");
@@ -1478,24 +1480,14 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     return found;
                 }
 
-                // A run's own cell (#740), else the paragraph's.
-                const cell = (cellRun: HTMLElement) => ({ height: parseFloat(cellRun.style.lineHeight || paragraph.style.lineHeight), baseline: parseFloat(cellRun.dataset.lineBaseline ?? paragraph.dataset.lineBaseline ?? "") });
-                const { height, baseline } = cell(run);
-                const markHeight = parseFloat(paragraph.dataset.markLineHeight ?? paragraph.style.lineHeight);
-                const markBaseline = parseFloat(paragraph.dataset.markBaseline ?? paragraph.dataset.lineBaseline ?? "");
                 // The cells start this far above the advances, client px.
                 // Less the run's own shift down its column (its relative `top`, from its baseline offset), which moves its
                 // glyphs in their cells but not the cells, as pdf-core lays them out.
                 const room = (parseFloat(paragraph.dataset.cellRoom ?? "0") + (parseFloat(run.style.top) || 0)) * zoom;
 
-                if (!(height > 0) || !Number.isFinite(baseline) || !(markHeight > 0) || !Number.isFinite(markBaseline) || !Number.isFinite(room)) {
-                    fail(run, "a stacked .text-paragraph without a px line-height and numeric data-line-baseline, data-mark-line-height, data-mark-baseline and data-cell-room");
+                if (!Number.isFinite(room)) {
+                    fail(run, "a stacked .text-paragraph without a numeric data-cell-room");
                 }
-
-                // The paragraph's last column: where its last rect lies across.
-                range.selectNodeContents(paragraph);
-                const lastRect = Array.from(range.getClientRects()).at(-1);
-                const lastMiddle = lastRect ? (lastRect.left + lastRect.right) / 2 : NaN;
 
                 // The run's last rect and the next run's first: trailing spaces count when that run goes on in the column.
                 range.selectNodeContents(run);
@@ -1508,69 +1500,37 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 }
 
                 const nextStart = next ? range.getClientRects()[0] : undefined;
-                // Each column's underline baseline (#758): its runs' largest parts right and left of their baselines, the
-                // mark's too in the last column, as the column's width adds them; `across` from its middle, CSS px.
-                let columns = paragraphColumns.get(paragraph);
+                const style = getComputedStyle(run);
 
-                if (!columns) {
-                    const built: { middle: number; width: number; above: number; below: number }[] = [];
-
-                    for (const each of runs) {
-                        const own = cell(each);
-
-                        range.selectNodeContents(each);
-
-                        for (const rect of Array.from(range.getClientRects())) {
-                            if (!(rect.bottom > rect.top) || !(own.height > 0) || !Number.isFinite(own.baseline)) {
-                                continue;
-                            }
-
-                            const middle = (rect.left + rect.right) / 2;
-                            const column = built.find(c => Math.abs(c.middle - middle) < (Math.min(c.width, own.height) * zoom) / 2);
-
-                            if (column) {
-                                column.above = Math.max(column.above, own.baseline);
-                                column.below = Math.max(column.below, own.height - own.baseline);
-                            } else {
-                                built.push({ middle, width: own.height, above: own.baseline, below: own.height - own.baseline });
-                            }
-                        }
-                    }
-
-                    const final = built.find(c => Math.abs(c.middle - lastMiddle) < (c.width * zoom) / 2);
-
-                    if (final) {
-                        final.above = Math.max(final.above, markBaseline);
-                        final.below = Math.max(final.below, markHeight - markBaseline);
-                    }
-
-                    columns = built.map(c => ({ middle: c.middle, width: c.width, across: (c.above - c.below) / 2 }));
-                    paragraphColumns.set(paragraph, columns);
+                if (measure) {
+                    measure.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
                 }
 
                 const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
 
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-                    for (const word of (node.textContent ?? "").matchAll(/\S+/g)) {
-                        range.setStart(node, word.index);
-                        range.setEnd(node, word.index + word[0].length);
+                    let offset = 0;
 
-                        for (const rect of Array.from(range.getClientRects())) {
-                            const middle = (rect.left + rect.right) / 2;
-                            const last = found.at(-1);
+                    for (const character of node.textContent ?? "") {
+                        range.setStart(node, offset);
+                        range.setEnd(node, offset + character.length);
+                        offset += character.length;
+                        const rect = range.getClientRects()[0];
 
-                            if (!(rect.bottom > rect.top)) {
-                                continue;
-                            }
+                        if (!character.trim() || !rect || !(rect.bottom > rect.top)) {
+                            continue;
+                        }
 
-                            if (last && Math.abs(-(last.top + last.height / 2) - middle) < rect.width / 2) {
-                                last.start = Math.min(last.start, rect.top - room);
-                                last.end = Math.max(last.end, rect.bottom - room);
-                            } else {
-                                const column = columns.find(c => Math.abs(c.middle - middle) < (Math.min(c.width, height) * zoom) / 2);
+                        const middle = (rect.left + rect.right) / 2;
+                        const half = (measure?.measureText(character).width ?? 0) / 2;
+                        const last = found.at(-1);
 
-                                found.push({ start: rect.top - room, end: rect.bottom - room, top: -rect.right, height: rect.width, band, joined: false, across: column ? column.across : baseline - height / 2 });
-                            }
+                        if (last && Math.abs(-(last.top + last.height / 2) - middle) < rect.width / 2) {
+                            last.start = Math.min(last.start, rect.top - room);
+                            last.end = Math.max(last.end, rect.bottom - room);
+                            last.across = Math.max(last.across ?? 0, half);
+                        } else {
+                            found.push({ start: rect.top - room, end: rect.bottom - room, top: -rect.right, height: rect.width, band, joined: false, across: half });
                         }
                     }
                 }
@@ -1618,9 +1578,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             // The underline segments of data-underline-line-band runs, per paragraph, each with its baseline in client px
             // and its shape and colour.
             const lineBands = new Map<Element, { segment: Segment; baseline: number; look: string }[]>();
-            // The underline segments of data-underline-line-band runs stacked in columns, per paragraph, each with its run's
-            // font size in px.
-            const columnBands = new Map<Element, { segment: Segment; size: number }[]>();
+            // The underline segments of data-underline-line-band runs stacked in columns, per paragraph.
+            const columnBands = new Map<Element, Segment[]>();
 
             // All reads first, so the drawing below does not lay the document out again for each run.
             for (const run of drawn) {
@@ -1654,10 +1613,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     if (paragraph && run.hasAttribute("data-underline-line-band") && columns) {
                         const entries = columnBands.get(paragraph) ?? [];
 
-                        for (const segment of found) {
-                            entries.push({ segment, size });
-                        }
-
+                        entries.push(...found);
                         columnBands.set(paragraph, entries);
                     } else if (paragraph && run.hasAttribute("data-underline-line-band")) {
                         const look = `${run.getAttribute("data-underline") ?? ""}|${style.textDecorationColor}`;
@@ -1744,32 +1700,32 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 }
             }
 
-            // data-underline-line-band stacked in columns: the underlines down one column share the band of its largest run
-            // (the first on a tie). A segment is in a column when its middle across lies within half the narrower one's
-            // height of the column's first.
+            // data-underline-line-band stacked in columns: the underlines down one column share the band and the baseline of
+            // the run with its widest character (the first on a tie), as PowerPoint draws them (#769). A segment is in a
+            // column when its middle across lies within half the narrower one's height of the column's first.
             for (const found of columnBands.values()) {
-                const columns: { middle: number; height: number; largest: { segment: Segment; size: number }; members: Segment[] }[] = [];
+                const columns: { middle: number; height: number; widest: Segment; members: Segment[] }[] = [];
 
-                for (const entry of found) {
-                    const { segment, size } = entry;
+                for (const segment of found) {
                     const middle = segment.top + segment.height / 2;
                     const column = columns.find(c => Math.abs(c.middle - middle) < Math.min(c.height, segment.height) / 2);
 
                     if (!column) {
-                        columns.push({ middle, height: segment.height, largest: entry, members: [segment] });
+                        columns.push({ middle, height: segment.height, widest: segment, members: [segment] });
                         continue;
                     }
 
                     column.members.push(segment);
 
-                    if (size > column.largest.size) {
-                        column.largest = entry;
+                    if ((segment.across ?? 0) > (column.widest.across ?? 0)) {
+                        column.widest = segment;
                     }
                 }
 
-                for (const { largest, members } of columns) {
+                for (const { widest, members } of columns) {
                     for (const segment of members) {
-                        segment.band = largest.segment.band;
+                        segment.band = widest.band;
+                        segment.across = widest.across;
                     }
                 }
             }

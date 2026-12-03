@@ -524,6 +524,19 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * 26.16pt below the top inset at 18pt (the cell less winDescent, 26.20 modelled) and its columns 49.2pt apart at 28pt.
  * shortcut: Yu Gothic's 1.758em fits no metric of the face; measure another face that misses the factor when a deck
  * shows one.
+ * The last column is as wide as the larger of its last run's cell and the mark's (`centresMark`, #785), the mark's
+ * centred on the run's, not their largest parts above and below the baseline added: in the same export the column of
+ * every face but Segoe UI, whose cell is the larger, is the Calibri mark's (1.166 x 1.2207em) at every size (Verdana at
+ * 28pt 40.07pt wide, 40.05 modelled, 41.64 with the parts added; Tahoma 36pt 51.30 against 51.39, 53.38 added; Courier
+ * New 36pt 51.33 against 51.39, 52.74 added), and Segoe UI's is its own (43.64pt at 28pt, 43.62 modelled). Over the 70
+ * columns the width is 0.22pt off PowerPoint's (root mean square), against 0.62pt with the parts added.
+ * Its underline hangs from neither cell's baseline but from the left side of the advance of the column's widest
+ * underlined character, in that run's band (#769, docs/HTML_PROFILE.md): in another synthetic export of Arial at 12
+ * to 40pt, with a 28pt run before 12, 16, 20 or 27pt ones and Times New Roman, Verdana, Courier New and Georgia at 28pt,
+ * every band's right side lies the face's `post` underlinePosition left of that side (2.97pt at 28pt Arial, 3.00 to
+ * 3.10 measured; 6.52pt in Courier New, 6.53 measured) and is as thick as that run's (28pt then 20pt draws 1.44pt, the
+ * 20pt run's `m` being the widest), the bands of all 60 boxes within 0.28pt of PowerPoint's, against up to 8pt with the
+ * column's largest baseline and run.
  *
  * With exact spacing (`exactOverflow`) a wrapped paragraph's columns before its last hold no mark: in the same export
  * 18pt Arial at 40pt sits 18.90pt from the box's left in its first column, 1.1pt left of the last column's place (the
@@ -547,7 +560,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     addsParagraphSpacing: true,
     spacesFirstParagraph: false,
     turnsDefaultInsets: false,
-    stackedText: { kind: "columns" as const, fontHeightScale: 1.166, faceCellEm: STACKED_FACE_CELL_EM, autofits: false, ink: STACKED_INK, spaceAfterLeft: true, exactOverflow: 0.25 },
+    stackedText: { kind: "columns" as const, fontHeightScale: 1.166, faceCellEm: STACKED_FACE_CELL_EM, autofits: false, ink: STACKED_INK, spaceAfterLeft: true, exactOverflow: 0.25, centresMark: true },
     winVerticalGlyphs: true,
     spacedLineBaseline: 0.75,
     fontLineBaseline: true,

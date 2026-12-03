@@ -495,9 +495,10 @@ impl Renderer {
     /// The underlines of a paragraph stacked in columns, as PowerPoint draws them (#713): one band down each column per
     /// run, from its first character's cell to the end of its last one that is not a space, or of its spaces too when
     /// another run's character follows them in the column, on the column's under
-    /// side (its left) below the column's underline baseline, in the run's shape and colour. A
-    /// character's cell starts `cell_room` above its glyph's advance. The `data-underline-line-band` runs of a column
-    /// share the band of its largest one, the first on a tie (#761); other runs keep their own.
+    /// side (its left) below the column's underline baseline, the left side of the advance of its widest underlined
+    /// character (#769), in the run's shape and colour. A character's cell starts `cell_room` above its glyph's advance.
+    /// The `data-underline-line-band` runs of a column share the band of the run with that widest character, the first
+    /// on a tie; other runs keep their own.
     fn draw_column_underlines(
         &mut self,
         surface: &mut Surface,
@@ -506,13 +507,17 @@ impl Renderer {
         (baselines, across, cells): (&[f32], &[f32], &[ColumnCell]),
         (ox, oy): (f32, f32),
     ) {
-        // The band being drawn, its column's underline baseline across the box, and where its trailing spaces end.
+        // The band being drawn, its column's left side across the box, and where its trailing spaces end; its widest
+        // character's advance and that advance's left side.
         let mut open: Option<(Segment, f32)> = None;
+        let mut open_widest = (0.0f32, 0.0f32);
         let mut spaces = 0.0f32;
-        // The column's closed bands, drawn together once it ends, and its underline baseline across the box.
+        // The column's closed bands, drawn together once it ends, its left side across the box, and its widest
+        // underlined character: its advance, that advance's left side and the band holding it.
         let mut column_bands = std::mem::take(&mut self.decoration_segments);
         column_bands.clear();
         let mut column_at = 0.0f32;
+        let mut widest: Option<(f32, f32, usize)> = None;
         for (line, ((&baseline, &x), cell)) in para.layout.lines().zip(baselines.iter().zip(across).zip(cells)) {
             let Some(glyph_run) = line.items().find_map(|item| match item {
                 PositionedLayoutItem::GlyphRun(glyph_run) => Some(glyph_run),
@@ -525,16 +530,19 @@ impl Renderer {
             let blank = para.text.get(line.text_range()).is_none_or(|t| t.trim().is_empty());
             let metrics = glyph_run.run().font_metrics();
             let top = oy + baseline - metrics.ascent - para.cell_room;
-            let column = ox + x + cell.under;
+            let column = ox + x;
             // Another run or column ends the band, past its trailing spaces when the column goes on.
             if let Some((mut segment, at)) = open.take_if(|(segment, at)| segment.paint != index || *at != column) {
                 if at == column {
                     segment.end = segment.end.max(spaces);
                 }
                 if at != column_at {
-                    self.draw_column_bands(surface, paints, &column_bands, column_at);
+                    self.draw_column_bands(surface, paints, &column_bands, widest.take());
                     column_bands.clear();
                     column_at = at;
+                }
+                if widest.is_none_or(|(advance, _, _)| open_widest.0 > advance) {
+                    widest = Some((open_widest.0, open_widest.1, column_bands.len()));
                 }
                 column_bands.push(segment);
             }
@@ -545,9 +553,18 @@ impl Renderer {
                 spaces = top + cell.pitch;
                 continue;
             }
+            // The glyphs lie centred across the column, so the widest one's advance starts furthest left.
+            let advance = glyph_run.advance();
+            let left = ox + x + glyph_run.offset();
             match &mut open {
-                Some((segment, _)) => segment.end = top + cell.pitch,
+                Some((segment, _)) => {
+                    segment.end = top + cell.pitch;
+                    if advance > open_widest.0 {
+                        open_widest = (advance, left);
+                    }
+                }
                 None => {
+                    open_widest = (advance, left);
                     let segment = Segment {
                         paint: index,
                         strike: false,
@@ -566,33 +583,29 @@ impl Renderer {
         }
         if let Some((segment, at)) = open {
             if at != column_at {
-                self.draw_column_bands(surface, paints, &column_bands, column_at);
+                self.draw_column_bands(surface, paints, &column_bands, widest.take());
                 column_bands.clear();
-                column_at = at;
+            }
+            if widest.is_none_or(|(advance, _, _)| open_widest.0 > advance) {
+                widest = Some((open_widest.0, open_widest.1, column_bands.len()));
             }
             column_bands.push(segment);
         }
-        self.draw_column_bands(surface, paints, &column_bands, column_at);
+        self.draw_column_bands(surface, paints, &column_bands, widest);
         column_bands.clear();
         self.decoration_segments = column_bands;
     }
 
-    /// One column's `segments` down the page, its baseline at `at` across it and their bands to the left, the under side
-    /// of a column; the `data-underline-line-band` ones in the band of the largest of them.
-    fn draw_column_bands(&mut self, surface: &mut Surface, paints: &[RunPaint], segments: &[Segment], at: f32) {
-        if segments.is_empty() {
+    /// One column's `segments` down the page and their bands to the left, the under side of a column, below its baseline:
+    /// the left side of its widest character's advance (`widest`: its advance, that side across the box and the segment
+    /// holding it). The segments take that segment's band when it is a `data-underline-line-band` one.
+    fn draw_column_bands(&mut self, surface: &mut Surface, paints: &[RunPaint], segments: &[Segment], widest: Option<(f32, f32, usize)>) {
+        let Some((_, at, holder)) = widest else {
             return;
-        }
-        let mut largest: Option<&Segment> = None;
-        for segment in segments {
-            let line_band = paints.get(segment.paint).is_some_and(|paint| paint.decoration.underline_line_band);
-            if line_band && largest.is_none_or(|l| segment.font_size > l.font_size) {
-                largest = Some(segment);
-            }
-        }
-        let band = largest.and_then(|segment| {
-            let shape = paints.get(segment.paint)?.decoration.underline.as_ref()?;
-            Some(segment.band(shape))
+        };
+        let band = segments.get(holder).and_then(|segment| {
+            let paint = paints.get(segment.paint).filter(|paint| paint.decoration.underline_line_band)?;
+            Some(segment.band(paint.decoration.underline.as_ref()?))
         });
         surface.push_transform(&Transform::from_row(0.0, 1.0, -1.0, 0.0, at, 0.0));
         for segment in segments {

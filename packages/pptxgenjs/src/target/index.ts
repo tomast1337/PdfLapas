@@ -111,7 +111,9 @@ export type RenderingTargetProfile = {
      * every column steps the spacing and its glyphs sit at its natural width's middle from where its step starts; a
      * column wider than the spacing reaches `exactOverflow` of the difference left of its step, except the last column
      * of left-to-right columns, and the columns' extent across the box takes that much more. A paragraph's columns
-     * before its last hold no mark, so their natural width is their runs' alone.
+     * before its last hold no mark, so their natural width is their runs' alone. `centresMark`: stacked in cells, the
+     * mark's cell is centred on the paragraph's last run's, so the last column is as wide as the larger of the two
+     * (else it adds the mark's parts above and below the baseline as a run's).
      */
     readonly stackedText:
         | { readonly kind: "characterPerLine" }
@@ -123,6 +125,7 @@ export type RenderingTargetProfile = {
               readonly ink: StackedInk | undefined;
               readonly spaceAfterLeft: boolean;
               readonly exactOverflow: number;
+              readonly centresMark: boolean;
           };
     /**
      * Whether an `eaVert` or `mongolianVert` box with East Asian text places its glyphs by their faces' winAscent and

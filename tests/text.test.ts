@@ -950,7 +950,10 @@ describe("text DOM rendering", () => {
         expect(run?.style.color).toBe("rgba(0, 0, 0, 0.6)");
     });
 
-    // #654: PowerPoint and LibreOffice turn a `vert` box's whole text area, East Asian glyphs too, and anchor across its lines.
+    // #654: PowerPoint and LibreOffice turn a `vert` box's whole text area, East Asian glyphs too, and anchor across its
+    // lines. #750: lines wider than the box overflow it from the anchor in both, half each side when centred and past
+    // the first line's side at the bottom (PowerPoint's PDF export of synthetic decks, `vert`, `vert270` and `eaVert`
+    // boxes 1in wide with 14pt Arial up to 1.3in past them), so the anchor is `unsafe`.
     test("turns vertical text sideways and anchors it across the lines, stacked text upright", () => {
         const presentation = new PuppeteerGen();
         const slide = presentation.addSlide();
@@ -958,12 +961,18 @@ describe("text DOM rendering", () => {
         slide.addText("Down 中文", { x: 1, y: 1, w: 1, h: 3, vert: "vert", valign: "middle" });
         slide.addText("Up", { x: 3, y: 1, w: 1, h: 3, vert: "vert270", valign: "bottom" });
         slide.addText("Stacked", { x: 5, y: 1, w: 1, h: 3, vert: "wordArtVert", valign: "bottom" });
+        slide.addText("East 中文", { x: 7, y: 1, w: 1, h: 3, vert: "eaVert", valign: "middle" });
+        slide.addText("East 中文", { x: 8, y: 1, w: 1, h: 3, vert: "eaVert", valign: "bottom" });
+        slide.addText("Top", { x: 9, y: 1, w: 1, h: 3, vert: "vert", valign: "top" });
         const styles = [...renderedPage(presentation).querySelectorAll<HTMLElement>(".text-content")].map(content => [content.style.writingMode, content.style.textOrientation, content.style.alignContent]);
 
         expect(styles).toEqual([
-            ["sideways-rl", "", "center"],
-            ["sideways-lr", "", "end"],
+            ["sideways-rl", "", "unsafe center"],
+            ["sideways-lr", "", "unsafe end"],
             ["vertical-lr", "upright", ""],
+            ["vertical-rl", "", "unsafe center"],
+            ["vertical-rl", "", "unsafe end"],
+            ["sideways-rl", "", "start"],
         ]);
     });
 
@@ -1259,9 +1268,9 @@ describe("text DOM rendering", () => {
 
         expect([...page.querySelectorAll<HTMLElement>(".slide-text")].map(box => box.dataset.textDirection)).toEqual(["eastAsianVertical", "eastAsianVertical", "mongolianVertical"]);
         expect(styles).toEqual([
-            ["vertical-rl", "sideways", "center"],
-            ["vertical-rl", "", "center"],
-            ["vertical-lr", "sideways", "end"],
+            ["vertical-rl", "sideways", "unsafe center"],
+            ["vertical-rl", "", "unsafe center"],
+            ["vertical-lr", "sideways", "unsafe end"],
         ]);
     });
 

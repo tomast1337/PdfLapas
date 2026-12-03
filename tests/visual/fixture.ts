@@ -2403,6 +2403,7 @@ export function populateParityFixture(presentation: Presentation): void {
     populateStackedInkFixture(presentation);
     populateStackedInkCarryFixture(presentation);
     populateStackedSpacingFixture(presentation);
+    populateVerticalOverflowFixture(presentation);
 }
 
 /**
@@ -4166,5 +4167,31 @@ export function populateStackedSpacingFixture(presentation: Presentation): void 
 
     for (const [index, options] of own.entries()) {
         slide.addText(text, { ...box, x: 0.3 + index * 1.6, ...options });
+    }
+}
+
+/**
+ * Vertical text wider than its box (#750): PowerPoint and LibreOffice overflow a `vert`, `vert270` or `eaVert` box's
+ * lines from the anchor, half each side when centred and past the first line's side when anchored at the bottom. Three
+ * 16pt Arial paragraphs in boxes 0.6in wide, centred and at the bottom. Page score only. A parity slide after the others
+ * (no page number moves).
+ */
+export function populateVerticalOverflowFixture(presentation: Presentation): void {
+    const slide = presentation.addSlide();
+    const cases = [
+        ["vert", "middle"],
+        ["vert", "bottom"],
+        ["vert270", "middle"],
+        ["vert270", "bottom"],
+        ["eaVert", "middle"],
+        ["eaVert", "bottom"],
+    ] as const;
+
+    slide.addText("Vertical text past its box", { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 });
+
+    for (const [index, [vert, valign]] of cases.entries()) {
+        const text = vert === "eaVert" ? "Lorem ipsum 日本語\nDolor sit\nAmet elit" : "Lorem ipsum\nDolor sit\nAmet elit";
+
+        slide.addText(text, { x: 0.7 + index * 1.55, y: 0.9, w: 0.6, h: 4.4, vert, valign, fontFace: "Arial", fontSize: 16, color: "363636", line: { color: "A6A6A6", width: 0.5 } });
     }
 }

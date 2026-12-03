@@ -92,7 +92,9 @@ const KEYCAP = Object.freeze({
  * An emoji with U+FE0F that the face lacks is Segoe UI Emoji's colour image, stepped by its emoji rooms (452 above, 305
  * below) and the image's ink (`emojiInk`, #745): in the same export (Arial at 10, 18 and 28pt, Calibri at 18pt,
  * "A❤️B" and the like) the step from A's ink foot to B's ink top less A's room below and B's room above is 757 plus
- * 2306 for ☺️ (Calibri), 2070 for ❤️ (2066 at 10pt, 2074 at 28pt), 2312 for ☀️ and 1698 for ✔️, the image's painted ink.
+ * 2306 for ☺️ (Calibri), 2070 for ❤️ (2066 at 10pt, 2074 at 28pt), 2312 for ☀️ and 1698 for ✔️, the image's painted
+ * ink. A second export gives ✈️ 2312, and puts ☀️ at 28pt, ✔️ at 10pt, ❤️ in bold Arial (2082) and ❤ without U+FE0F
+ * (Segoe UI Symbol's glyph ink) within 0.44pt of the model, ★ in Calibri at 28pt and Arial at 10pt within 0.63pt.
  * Neither Segoe UI Emoji's glyf nor its COLR clip boxes give them (2162 and 2050 for ☺️), and 1.143 times the ink
  * Chromium paints from the local face fits three but misses ❤️ by 0.7 to 1.05pt: PowerPoint's face is another version.
  * Another character the face lacks steps the glyph of the face it is drawn from, with that face's room below: ★ in an
@@ -112,8 +114,8 @@ const STACKED_INK = Object.freeze({
     }),
     emoji: Object.freeze({ winAscent: 2210 / EMOJI_UNITS_PER_EM, winDescent: 514 / EMOJI_UNITS_PER_EM }),
     emojiBelow: 305 / EMOJI_UNITS_PER_EM,
-    // ☺️ ❤️ ☀️ ✔️, each with its U+FE0F.
-    emojiInk: Object.freeze({ "\u263A\uFE0F": 2306 / EMOJI_UNITS_PER_EM, "\u2764\uFE0F": 2070 / EMOJI_UNITS_PER_EM, "\u2600\uFE0F": 2312 / EMOJI_UNITS_PER_EM, "\u2714\uFE0F": 1698 / EMOJI_UNITS_PER_EM }),
+    // ☺️ ❤️ ☀️ ✔️ ✈️, each with its U+FE0F.
+    emojiInk: Object.freeze({ "\u263A\uFE0F": 2306 / EMOJI_UNITS_PER_EM, "\u2764\uFE0F": 2070 / EMOJI_UNITS_PER_EM, "\u2600\uFE0F": 2312 / EMOJI_UNITS_PER_EM, "\u2714\uFE0F": 1698 / EMOJI_UNITS_PER_EM, "\u2708\uFE0F": 2312 / EMOJI_UNITS_PER_EM }),
     mark: Object.freeze({ size: 1434 / EMOJI_UNITS_PER_EM, stroke: 124 / EMOJI_UNITS_PER_EM }),
     carrySlots: 8,
 });

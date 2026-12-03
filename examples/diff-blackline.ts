@@ -5,7 +5,7 @@
 // `bun run blackline`, see examples/README.md).
 import { readFile, writeFile } from "node:fs/promises";
 import { blacklineModel, blacklineSideBySide, changeLine, diffDecks, diffHtml, sideBySideComponents, type SummaryTemplate } from "@pdflapas/diff";
-import pptxgen, { closeBrowser, modelToHtml, PuppeteerPdfRenderer } from "@pdflapas/pptxgenjs";
+import pptxgen, { closeBrowser, modelToHtml, modelToPdf } from "@pdflapas/pptxgenjs";
 import { createWasmRenderer, loadSystemFonts } from "@pdflapas/wasm";
 
 // Two versions of one deck: the second rewords the body, moves and recolours the box, changes a table cell and adds a slide.
@@ -60,25 +60,24 @@ const stored = diffHtml(await readFile("diff-before.html", "utf8"), await readFi
 
 console.log(`diffHtml: ${live.length} changes live, ${stored.length} from the files on disk`);
 
-// 3. blacklineModel(): deck b with the changes from a marked, as a model. modelToHtml() turns it into the HTML every
-//    renderer draws, so the blackline is a page to read and diff as well as a PDF.
-const chromium = new PuppeteerPdfRenderer();
+// 3. blacklineModel(): deck b with the changes from a marked, as a model. modelToPdf() draws it as toPdf() draws a
+//    deck (Chromium unless you pass a renderer), and modelToHtml() gives the HTML it draws, a page to read and diff.
 // Set up once and reuse: one WASM renderer draws every WASM blackline below.
 const wasm = await createWasmRenderer({ fonts: await loadSystemFonts() });
-const blackline = await modelToHtml(blacklineModel(a, b));
+const blackline = blacklineModel(a, b);
 
-await writeFile("blackline.html", blackline.html);
-await writeFile("blackline.pdf", await chromium.render(blackline));
-await writeFile("blackline-wasm.pdf", await wasm.render(blackline));
+await writeFile("blackline.html", (await modelToHtml(blackline)).html);
+await writeFile("blackline.pdf", await modelToPdf(blackline));
+await writeFile("blackline-wasm.pdf", await modelToPdf(blackline, { renderer: wasm }));
 // Without the change-list slides, and in your own colours (#RRGGBB; the others keep BLACKLINE_DEFAULTS.colors).
-await writeFile("blackline-no-change-list.pdf", await chromium.render(await modelToHtml(blacklineModel(a, b, { changeList: false }))));
-await writeFile("blackline-colors.pdf", await chromium.render(await modelToHtml(blacklineModel(a, b, { colors: { inserted: "#00AA00", changed: "#7030A0" } }))));
+await writeFile("blackline-no-change-list.pdf", await modelToPdf(blacklineModel(a, b, { changeList: false })));
+await writeFile("blackline-colors.pdf", await modelToPdf(blacklineModel(a, b, { colors: { inserted: "#00AA00", changed: "#7030A0" } })));
 
 // 4. blacklineSideBySide(): each slide pair old | new on one page, then summary slides. The summary is a component, so
-//    modelToHtml() needs sideBySideComponents(): the default template, or your own.
+//    modelToPdf() needs sideBySideComponents(): the default template, or your own.
 const sideBySide = blacklineSideBySide(a, b);
 
-await writeFile("blackline-side-by-side.pdf", await chromium.render(await modelToHtml(sideBySide, { components: sideBySideComponents() })));
+await writeFile("blackline-side-by-side.pdf", await modelToPdf(sideBySide, { components: sideBySideComponents() }));
 
 // A custom summary template: it gets the props as checked SideBySideSummaryProps and must escape every string (change
 // lines hold the decks' text). Its rows say how many changes go on each summary slide; pass it to blacklineSideBySide for that.
@@ -99,13 +98,13 @@ const plainSummary: SummaryTemplate = {
 };
 const stacked = blacklineSideBySide(a, b, { layout: "stacked", labels: { before: "Draft", after: "Final" }, summaryTemplate: plainSummary });
 
-await writeFile("blackline-stacked-custom.pdf", await chromium.render(await modelToHtml(stacked, { components: sideBySideComponents(plainSummary) })));
+await writeFile("blackline-stacked-custom.pdf", await modelToPdf(stacked, { components: sideBySideComponents(plainSummary) }));
 // WASM draws no HTML component with text, so its side-by-side summary is plain text boxes.
-await writeFile("blackline-side-by-side-wasm.pdf", await wasm.render(await modelToHtml(blacklineSideBySide(a, b, { summary: "text" }))));
+await writeFile("blackline-side-by-side-wasm.pdf", await modelToPdf(blacklineSideBySide(a, b, { summary: "text" }), { renderer: wasm }));
 
 // 5. The inline view: inserted words green, deleted red, and each change a PDF comment on its object, listed in a
 //    viewer's comments panel. Chromium writes the comments; the WASM renderer does not (it reports them as unsupported).
-await writeFile("blackline-inline.pdf", await chromium.render(await modelToHtml(blacklineModel(a, b, { style: "inline" }))));
+await writeFile("blackline-inline.pdf", await modelToPdf(blacklineModel(a, b, { style: "inline" })));
 
 console.log("Wrote diff-*.json, diff-*.html, blackline.html and blackline-*.pdf");
 await closeBrowser();

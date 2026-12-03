@@ -49,16 +49,16 @@ workflow on them:
 
 - `diffDecks(a, b)` on the two `getModel()` results, each change printed with `changeLine()`;
 - `diffHtml(a, b)` on two `toHtml()` documents, live and read back from disk;
-- `blacklineModel(a, b)`: deck `b` with the changes marked, turned into HTML by `modelToHtml()` and drawn by
-  Chromium and by WASM, then without the change-list slides (`changeList: false`) and in custom `colors`;
+- `blacklineModel(a, b)`: deck `b` with the changes marked, written as HTML by `modelToHtml()` and drawn by
+  `modelToPdf()` in Chromium and in WASM, then without the change-list slides (`changeList: false`) and in custom `colors`;
 - `blacklineSideBySide(a, b)`: each slide pair on one page, with the default summary template, a stacked layout with
   a custom template (`sideBySideComponents(template)`), and the plain-text summary WASM draws (`summary: "text"`);
 - `blacklineModel(a, b, { style: "inline" })`: inserted words green, deleted red, each change a PDF comment that a
   viewer lists in its comments panel (Chromium writes them; the WASM renderer does not).
 
-A blackline is a model, not a `PuppeteerGen`, so it goes through `modelToHtml()` and a renderer's `render()` instead of
-`toPdf()`. The example also writes `diff-before.json` and `diff-after.json`, the models as JSON, which the command line
-reads. An application runs it as the bins of `@pdflapas/diff`, `npx pdflapas-diff` and `npx pdflapas-blackline`, with
+A blackline is a model, not a `PuppeteerGen`, so `modelToPdf()` draws it with `toPdf()`'s defaults and options. The
+example also writes `diff-before.json` and `diff-after.json`, the models as JSON, which the command line reads. An
+application runs it as the bins of `@pdflapas/diff`, `npx pdflapas-diff` and `npx pdflapas-blackline`, with
 `@pdflapas/pptxgenjs` installed beside it; in this checkout the root scripts run the same commands from source:
 
 ```bash

@@ -19,7 +19,8 @@ import { checkedPageSize, DEFAULT_PAGE_SIZE, PPTX_LAYOUT_PAGE_SIZES } from "./pa
 import type { PptxAddSlideProps, PptxGenJSLike, PptxSectionProps, PptxSlideMasterProps, PptxTableToSlidesProps, PptxWriteBaseProps, PptxWriteFileProps, PptxWriteProps } from "./pptx";
 import { PuppeteerSlide } from "./PuppeteerSlide";
 import type { MasterPlaceholder, PlaceholderMargin, SlideContext, SlideMaster } from "./slideContext";
-import { type HtmlPresentationDocument, lazyDocument, type PresentationRenderer, resolveModelImages, trustedModelToHtml } from "./render/document";
+import { type HtmlPresentationDocument, lazyDocument, type PresentationRenderer, trustedModelToHtml } from "./render/document";
+import { checkedRenderer, trustedModelToPdf } from "./render/pdf";
 import { createBrowserDocument } from "./render/slide";
 
 /**
@@ -398,27 +399,9 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
 
     /** PDF bytes from the configured renderer; nothing is written to disk. */
     async toPdf(): Promise<Uint8Array> {
-        if (!this.renderer) {
-            throw new Error('toPdf() requires a renderer: pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for the Puppeteer default');
-        }
+        const renderer = checkedRenderer("toPdf()", this.renderer, 'pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for the Puppeteer default');
 
-        // A renderer with only renderModel() (the model input, removed in #69) would otherwise fail as "render is not a function".
-        if (typeof this.renderer.render !== "function") {
-            throw new Error("toPdf() renderer must implement render(document: HtmlPresentationDocument): every renderer reads the toHtml() document, renderModel(model) was removed (#69)");
-        }
-
-        const model = this.sharedModel();
-        // Component definitions are user functions, which cannot cross into another thread: such a deck builds its HTML here.
-        const hasComponents = model.slides.some(slide => !slide.hidden && slide.objects.some(object => object.kind === "component"));
-
-        if (this.htmlModule !== undefined && this.renderer.renderModelHtml !== undefined && !hasComponents) {
-            // The images are resolved here, with the injected resolver; the renderer builds the same HTML toHtml() does.
-            const images = await resolveModelImages(model, new Map(), this.resolveImage);
-
-            return this.renderer.renderModelHtml({ model, images, htmlModule: this.htmlModule });
-        }
-
-        return this.renderer.render(await trustedModelToHtml(model, { components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument }));
+        return trustedModelToPdf(this.sharedModel(), { renderer, components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, htmlModule: this.htmlModule });
     }
 
     /** PptxGenJS `writeFile()`: in a browser, downloads the PDF as PptxGenJS downloads its .pptx; returns the file name. */

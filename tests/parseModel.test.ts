@@ -83,6 +83,17 @@ describe("parseModel()", () => {
         }
     }, 120_000);
 
+    test("the pdfMetadata fields getModel() carries round-trip; a date not in toISOString() form is rejected", () => {
+        const pres = new PuppeteerGen(undefined, { pdfMetadata: { creator: "App", producer: "Lib", keywords: "lorem", creationDate: new Date("2026-11-19T12:34:56Z"), modificationDate: new Date("0001-01-01T00:00:00Z") } });
+
+        pres.addSlide();
+        const json = JSON.parse(JSON.stringify(pres.getModel()));
+
+        expect(parseModel(json)).toEqual(json);
+        expect(rejection(["metadata"], { creationDate: "2026-02-30T00:00:00.000Z" }).issues).toEqual([{ path: "model.metadata.creationDate", message: expect.stringContaining("toISOString()") }]);
+        expect(rejection(["metadata"], { modificationDate: "2026-11-19" }).issues[0]?.path).toBe("model.metadata.modificationDate");
+    });
+
     test("rejects a color that would add CSS declarations", () => {
         const error = rejection(["slides", 0, "objects", 0, "text", "paragraphs", 0, "runs", 0, "color"], "red;background:url(x)");
 

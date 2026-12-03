@@ -10,6 +10,9 @@ import type { FontMetricsResult, GlyphAdvancesResult, UnreadableFont } from "./d
 import { readFontWinMetrics, readGlyphAdvances } from "./fontMetrics";
 import { dataUri, IMAGE_SOURCE_LIMITS, type ImageSourceOptions, imageResolver, imageTooLargeError, MIME_TYPES, resolveRemoteImageSource } from "./normalize/image";
 import { resolveFileName } from "./output";
+import { parseModel } from "./modelSchema";
+import { type HtmlPresentationDocument, type ModelToHtmlOptions, trustedModelToHtml } from "./render/document";
+import { checkedRenderer, type ModelToPdfOptions, trustedModelToPdf } from "./render/pdf";
 import type { PageSizeInput } from "./pageLayouts";
 import type { PptxWriteFileProps } from "./pptx";
 import { PuppeteerGen as CorePuppeteerGen, type PuppeteerGenOptions } from "./PuppeteerGen";
@@ -283,6 +286,31 @@ export function checkPowerPointFonts(options: { readonly faces?: readonly string
 
 // The module a pooled renderer's workers build the HTML with: modelHtml.ts beside the sources, modelHtml.js in dist/.
 const MODEL_HTML_MODULE = new URL(`./modelHtml${extname(fileURLToPath(import.meta.url))}`, import.meta.url).href;
+
+/**
+ * modelToHtml() with the Node entry's defaults, those of toHtml(): file paths and file: URLs resolve (confined by
+ * `imageSources.baseDir`, refused with `allowLocalPaths: false`), and components get a jsdom document. The model is
+ * checked first (InvalidModelError) and not modified.
+ */
+export async function modelToHtml(model: unknown, options: ModelToHtmlOptions = {}): Promise<HtmlPresentationDocument> {
+    return trustedModelToHtml(parseModel(model), { components: options.components, resolveImage: imageResolver(options, resolveImageSource), createDocument: options.createDocument ?? createNodeDocument });
+}
+
+/**
+ * modelToPdf() with the Node entry's defaults, those of toPdf(): Puppeteer unless `renderer` is given, and the image
+ * paths and document of modelToHtml() above. The same model and options give the PDF of the same HTML.
+ */
+export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}): Promise<Uint8Array> {
+    const renderer = checkedRenderer("modelToPdf()", options.renderer ?? new PuppeteerPdfRenderer(), "pass { renderer } in its options");
+
+    return trustedModelToPdf(parseModel(model), {
+        renderer,
+        components: options.components,
+        resolveImage: imageResolver(options, resolveImageSource),
+        createDocument: options.createDocument ?? createNodeDocument,
+        htmlModule: MODEL_HTML_MODULE,
+    });
+}
 
 export class PuppeteerGen extends CorePuppeteerGen {
     constructor(pageSize?: PageSizeInput, options: PuppeteerGenOptions = {}) {

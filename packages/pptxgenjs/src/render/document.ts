@@ -1,6 +1,6 @@
 import type { DataUri, HtmlPresentationDocument, NormalizedPresentation, NormalizedSlideObject } from "@pdflapas/model";
 import { parseModel } from "#src/modelSchema";
-import { IMAGE_SOURCE_LIMITS, resolvedImageDataUri, resolveRemoteImageSource } from "#src/normalize/image";
+import { IMAGE_SOURCE_LIMITS, type ImageSourceOptions, imageResolver, resolvedImageDataUri, resolveRemoteImageSource } from "#src/normalize/image";
 import { componentImageSources, type RenderedComponent } from "./component";
 import { type ComponentLookup, createBrowserDocument, presentationHtml, renderComponents } from "./slide";
 
@@ -13,15 +13,23 @@ export type ModelToHtmlOptions = {
     components?: ComponentLookup;
     /**
      * Turns an image path or URL into a `data:image/…;base64,` URI; any other result throws UnresolvedImageError.
-     * Default: data URIs and http(s) URLs only.
+     * Default: data URIs and http(s) URLs only; from the Node entry, file paths as well, as toHtml() resolves them.
      */
     resolveImage?: (source: string) => Promise<string>;
     /**
+     * Limits and confinement of the default resolver, as PuppeteerGenOptions.imageSources (`baseDir` and
+     * `allowLocalPaths` apply in the Node entry, which reads file paths). Cannot be combined with `resolveImage`.
+     */
+    imageSources?: ImageSourceOptions;
+    /**
      * Creates the document a component's `context.document` returns, called only when a component reads it.
-     * Default: the global `document`'s implementation.
+     * Default: the global `document`'s implementation; from the Node entry, jsdom.
      */
     createDocument?: () => Document;
 };
+
+/** trustedModelToHtml()'s options: the resolver is the one to use, `imageSources` already applied to it. */
+export type TrustedModelToHtmlOptions = Omit<ModelToHtmlOptions, "imageSources">;
 
 /** One document per call, created on first use. */
 export function lazyDocument(createDocument: () => Document): () => Document {
@@ -42,11 +50,11 @@ export function unresolvedModelHtml(model: NormalizedPresentation, components?: 
  * not modified.
  */
 export async function modelToHtml(model: unknown, options: ModelToHtmlOptions = {}): Promise<HtmlPresentationDocument> {
-    return trustedModelToHtml(parseModel(model), options);
+    return trustedModelToHtml(parseModel(model), { components: options.components, resolveImage: imageResolver(options, resolveRemoteImageSource), createDocument: options.createDocument });
 }
 
 /** modelToHtml() without the check, for a model our own normalizer built (toHtml()): its values are already branded. */
-export async function trustedModelToHtml(model: NormalizedPresentation, options: ModelToHtmlOptions = {}): Promise<HtmlPresentationDocument> {
+export async function trustedModelToHtml(model: NormalizedPresentation, options: TrustedModelToHtmlOptions = {}): Promise<HtmlPresentationDocument> {
     const components = renderComponents(model, options.components, lazyDocument(options.createDocument ?? createBrowserDocument));
     const images = await resolveModelImages(model, components, options.resolveImage ?? resolveRemoteImageSource);
 

@@ -1,6 +1,6 @@
 import { deflateSync, inflateSync } from "node:zlib";
 import { type CffGlyph, type CffSegment, cffFont } from "./cffFont";
-import { appendObjects, objectOffsets, type PdfObject, pdfText, readTrailer } from "./pdfUpdate";
+import { appendObjects, object, objectOffsets, type PdfObject, pdfText, readTrailer } from "./pdfUpdate";
 
 /**
  * Skia, Chromium's PDF backend, embeds no font with CFF outlines: SkPDFFont::FontType turns `kCFF_Font` (an OpenType
@@ -63,7 +63,7 @@ export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string>
 
         for (const [, name = "", number = ""] of procedures.matchAll(CHAR_PROC)) {
             // The glyph procedure of the CharProcs stream, decoded.
-            const { dictionary, data } = object(text, offsets, Number(number));
+            const { dictionary, data } = object(text, offsets, Number(number), fontError);
 
             if (data === undefined) {
                 throw fontError(`glyph procedure ${Number(number)} is not a stream`);
@@ -152,7 +152,7 @@ export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string>
 
         const [llx = 0, lly = 0, urx = 0, ury = 0] = bbox;
         const box = [Math.min(llx * scale.x, urx * scale.x), Math.min(lly * scale.y, ury * scale.y), Math.max(llx * scale.x, urx * scale.x), Math.max(lly * scale.y, ury * scale.y)];
-        const descriptor = object(text, offsets, descriptorNumber).dictionary;
+        const descriptor = object(text, offsets, descriptorNumber, fontError).dictionary;
         const fontName = FONT_NAME.exec(descriptor)?.[1];
 
         if (fontName === undefined || !descriptor.endsWith(">>")) {
@@ -218,7 +218,7 @@ function descriptorFontName(text: string, offsets: ReadonlyMap<number, number>, 
         throw fontError(`its Type 3 font ${font.number} has no /FontDescriptor`);
     }
 
-    const fontName = FONT_NAME.exec(object(text, offsets, descriptorNumber).dictionary)?.[1];
+    const fontName = FONT_NAME.exec(object(text, offsets, descriptorNumber, fontError).dictionary)?.[1];
 
     if (fontName === undefined) {
         throw fontError(`the descriptor of its Type 3 font ${font.number} has no /FontName`);
@@ -252,7 +252,6 @@ const CAP_HEIGHT = /\/CapHeight\s+(-?[\d.]+)/;
 const X_HEIGHT = /\/XHeight\s+(-?[\d.]+)/;
 // The entries the rewritten descriptor writes itself.
 const REPLACED_DESCRIPTOR_ENTRIES = /\/(CapHeight|XHeight|FontBBox|Ascent|Descent|FontFile\d?)\s*(\[[^\]]*\]|-?[\d.]+|\d+\s+\d+\s+R)/g;
-const STREAM_LENGTH = /\/Length\s+(\d+)(?!\s+\d+\s+R)/;
 const FLATE = /\/Filter\s*\/FlateDecode\b/;
 const ANY_FILTER = /\/Filter\b/;
 const WHITESPACE_RUN = /\s+/;
@@ -281,34 +280,6 @@ function objectContaining(text: string, position: number, offsets: ReadonlyMap<n
     }
 
     return { kind: "newest", object: { number, body: text.slice(start + " obj".length, text.indexOf("endobj", start)).trim() } };
-}
-
-/** The dictionary of object `number`, and its stream's data when it has one (still filtered). */
-function object(text: string, offsets: ReadonlyMap<number, number>, number: number): { dictionary: string; data?: string } {
-    const offset = offsets.get(number);
-
-    if (offset === undefined) {
-        throw fontError(`object ${number} is not in its cross-reference table`);
-    }
-
-    const start = text.indexOf("obj", offset) + "obj".length;
-    const end = text.indexOf("endobj", start);
-    const streamAt = text.indexOf("stream", start);
-
-    if (streamAt < 0 || streamAt > end) {
-        return { dictionary: text.slice(start, end).trim() };
-    }
-
-    const dictionary = text.slice(start, streamAt).trim();
-    const length = Number(STREAM_LENGTH.exec(dictionary)?.[1] ?? Number.NaN);
-
-    if (!Number.isInteger(length)) {
-        throw fontError(`stream object ${number} has no direct /Length`);
-    }
-
-    const dataStart = streamAt + "stream".length + (text.startsWith("\r\n", streamAt + "stream".length) ? 2 : 1);
-
-    return { dictionary, data: text.slice(dataStart, dataStart + length) };
 }
 
 type Scale = {

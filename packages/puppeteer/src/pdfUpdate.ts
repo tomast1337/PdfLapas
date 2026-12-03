@@ -38,6 +38,7 @@ const PREV = /\/Prev\s+(\d+)/;
 const ROOT_REF = /\/Root\s+\d+\s+\d+\s+R/;
 const ID = /\/ID\s*\[[^\]]*\]/;
 const WHITESPACE = /\s/;
+const STREAM_LENGTH = /\/Length\s+(\d+)(?!\s+\d+\s+R)/;
 // Bounds the search for startxref: ISO 32000-1 7.5.5 puts it in the file's last lines.
 const TAIL_BYTES = 1024;
 
@@ -98,6 +99,34 @@ export function objectOffsets(text: string, fail: (problem: string) => Error): M
     }
 
     return offsets;
+}
+
+/** The dictionary of object `number` of `text` (offsets from `objectOffsets`), and its stream's data when it has one (still filtered). */
+export function object(text: string, offsets: ReadonlyMap<number, number>, number: number, fail: (problem: string) => Error): { dictionary: string; data?: string } {
+    const offset = offsets.get(number);
+
+    if (offset === undefined) {
+        throw fail(`object ${number} is not in its cross-reference table`);
+    }
+
+    const start = text.indexOf("obj", offset) + "obj".length;
+    const end = text.indexOf("endobj", start);
+    const streamAt = text.indexOf("stream", start);
+
+    if (streamAt < 0 || streamAt > end) {
+        return { dictionary: text.slice(start, end).trim() };
+    }
+
+    const dictionary = text.slice(start, streamAt).trim();
+    const length = Number(STREAM_LENGTH.exec(dictionary)?.[1] ?? Number.NaN);
+
+    if (!Number.isInteger(length)) {
+        throw fail(`stream object ${number} has no direct /Length`);
+    }
+
+    const dataStart = streamAt + "stream".length + (text.startsWith("\r\n", streamAt + "stream".length) ? 2 : 1);
+
+    return { dictionary, data: text.slice(dataStart, dataStart + length) };
 }
 
 /** `pdf` with `objects` appended as an update after `trailer` (read from `pdf`), its Info dictionary set to `info`. */

@@ -25,6 +25,12 @@ export const BLACKLINE_DEFAULTS = Object.freeze({
     // @pdflapas/pptxgenjs, which this package cannot import (AGENTS.md, packages depend in one direction).
     lineEm: 1.2,
     baselineEm: 1,
+    /**
+     * The text summary's assumed character width, in em of its line size, where it breaks a long change line: Arial's
+     * lowercase letters, digits and punctuation are at most 0.556 em but for m and w, so 0.6 keeps a line of them inside.
+     */
+    // shortcut: a line of capitals, m or w (up to 0.944 em) can still pass the right margin; measure with the face's widths when the package has them.
+    wrapCharEm: 0.6,
     /** The change list's margin around the page, in inches. */
     listMarginIn: 0.5,
     /** A listed value longer than this many characters is cut. */

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BLACKLINE_DEFAULTS, blacklineModel, blacklineSideBySide, changeLine, diffDecks, sideBySideComponents, type SideBySideSummaryProps } from "../packages/diff/src/index";
-import { pointsToPixels, pt } from "../packages/model/src/units";
+import { inches, inchesToPixels, pointsToPixels, pt } from "../packages/model/src/units";
 import type { ComponentProps, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject } from "../packages/model/src/types";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
 import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
@@ -240,6 +240,69 @@ describe("blacklineModel summary", () => {
         expect(runs[0]?.fontSize).toBe(pointsToPixels(pt(BLACKLINE_DEFAULTS.listTitlePt)));
         expect(runs).toContainEqual(expect.objectContaining({ text: `${changes.length} changes`, bold: true }));
         expect(removed?.link).toEqual({ href: "#slide-2", slide: 2 });
+    });
+
+    test("labels name the two versions in its header; they need a summary and must be strings", async () => {
+        const labelled = blacklineModel(BEFORE, AFTER, { summary: "component", labels: { before: "Draft" } });
+
+        expect(summaryOf(labelled.slides[4]).labels).toEqual({ before: "Draft", after: BLACKLINE_DEFAULTS.versionLabels.after });
+        expect((await modelToHtml(labelled, { components: sideBySideComponents() })).html).toContain("Draft → After");
+        expect(() => blacklineModel(BEFORE, AFTER, { labels: { before: "Draft" } })).toThrow('blacklineModel: labels name the versions in the summary; pass summary: "component" or "text" too');
+        // @ts-expect-error: an invalid label from untrusted input.
+        expect(() => blacklineModel(BEFORE, AFTER, { summary: "text", labels: { after: 2 } })).toThrow('blacklineModel: labels.after must be a string such as "Before", got 2');
+    });
+
+    test("a custom template says how many changes fit on each summary slide", () => {
+        const paged = blacklineModel(BEFORE, AFTER, { summary: "component", summaryTemplate: { render: () => "", rows: page => (page.first ? 1 : 2) } });
+        const counts: number[] = [];
+
+        for (const slide of paged.slides.slice(4)) {
+            counts.push(summaryOf(slide).changes.length);
+        }
+
+        // One change on the first summary slide, then two a slide, the last holding what is left.
+        const expected = [1];
+
+        for (let left = changes.length - 1; left > 0; left -= 2) {
+            expected.push(Math.min(2, left));
+        }
+
+        expect(counts).toEqual(expected);
+        expect(() => blacklineModel(BEFORE, AFTER, { summary: "text", summaryTemplate: { render: () => "" } })).toThrow('blacklineModel: summaryTemplate pages the summary component; it needs summary: "component"');
+        expect(() => blacklineModel(BEFORE, AFTER, { summary: "component", summaryTemplate: { render: () => "", rows: () => -1 } })).toThrow("blacklineModel: the summary template's rows must be a positive integer");
+    });
+
+    test('summary: "text" breaks a long change line at spaces, and a word longer than a line at the line\'s width', () => {
+        const word = "Lorem".repeat(50);
+        const after = deck([[text(`Lorem ipsum ${word} dolor sit amet`, 0.5, "Title")]]);
+        const before = deck([[text("Lorem ipsum", 0.5, "Title")]]);
+        const change = diffDecks(before, after)[0];
+        const object = blacklineModel(before, after, { summary: "text", labels: { before: "Draft" } }).slides[1]?.objects[0];
+        const lineChars = Math.floor(
+            (inchesToPixels(after.pageSize.width) - 2 * inchesToPixels(inches(BLACKLINE_DEFAULTS.listMarginIn)) - 2 * pointsToPixels(pt(BLACKLINE_DEFAULTS.textInsetPt))) / (BLACKLINE_DEFAULTS.wrapCharEm * pointsToPixels(pt(BLACKLINE_DEFAULTS.listPt))),
+        );
+
+        if (object?.kind !== "text" || change === undefined) {
+            throw new Error("the text summary is a text box, and the decks differ");
+        }
+
+        const lines: string[] = [];
+
+        for (const paragraph of object.text.paragraphs) {
+            for (const run of paragraph.runs) {
+                if (run.link !== undefined) {
+                    lines.push(run.text);
+                    expect(run.link).toEqual({ href: "#slide-1", slide: 1 });
+                }
+            }
+        }
+
+        expect(word.length).toBeGreaterThan(lineChars);
+        expect(lines.length).toBeGreaterThan(2);
+        expect(lines.join("").replaceAll(" ", "")).toBe(changeLine(change).replaceAll(" ", ""));
+        for (const line of lines) {
+            expect(line.length).toBeLessThanOrEqual(lineChars);
+        }
     });
 
     test("is drawn by the default template or a custom one, and its HTML is deterministic", async () => {

@@ -10,4 +10,16 @@ export { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 export { blacklineModel, type BlacklineColors, type BlacklineOptions, type BlacklineStyle } from "./blackline";
 export { blacklineSideBySide, SIDE_BY_SIDE_DEFAULTS, type SideBySideLayout, type SideBySideOptions } from "./sideBySide";
 export type { SummaryKind } from "./summarySlides";
-export { CHANGE_KINDS, SIDE_BY_SIDE_SUMMARY_COMPONENT, SUMMARY_TEMPLATE, sideBySideComponents, sideBySideSummaryTemplate, type ChangeTone, type SideBySideSummaryProps, type SummaryTemplate, type SummaryTemplateContext } from "./summary";
+export {
+    CHANGE_KINDS,
+    SIDE_BY_SIDE_SUMMARY_COMPONENT,
+    SUMMARY_TEMPLATE,
+    sideBySideComponents,
+    sideBySideSummaryTemplate,
+    type ChangeTone,
+    type SideBySideSummaryProps,
+    type SummaryComponent,
+    type SummaryPage,
+    type SummaryTemplate,
+    type SummaryTemplateContext,
+} from "./summary";

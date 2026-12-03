@@ -1162,7 +1162,7 @@ const document = await modelToHtml(view, { components: sideBySideComponents() })
 
 Options: `layout` (`"sideBySide"`, a page twice the slide's width, or `"stacked"`, twice its height, each side
 under a label band), `labels` (`{ before: "Before", after: "After" }`), `colors` as for `blacklineModel`, and
-`summary` (below). Neither deck is modified, and the same decks give the same model.
+`summary` and `summaryTemplate` (below). Neither deck is modified, and the same decks give the same model.
 
 #### The summary template
 
@@ -1193,29 +1193,39 @@ type SideBySideSummaryProps = {
 };
 ```
 
-The changes are paged across summary slides by the default template's row height (`SUMMARY_TEMPLATE`). To draw them
-your way, pass your own template, an object with `render(props, { idPrefix, width, height })` that returns HTML:
+To draw them your way, pass your own template, a `SummaryTemplate`: `render(props, { idPrefix, width, height })`
+returns HTML, and `props` is typed `SideBySideSummaryProps`, so a template is checked against the fields it reads.
+`sideBySideComponents(template)` checks a model's props field by field before `render` gets them (a model may be
+stored, or come from another producer) and throws a `TypeError` naming the field that is wrong.
+
+The changes are paged across summary slides when the view is built, by the template's optional `rows({ width, height,
+first })`: how many changes fit on a summary slide of that size in px, `first` for the one that also holds the counts
+(a positive integer). Without it, or without `summaryTemplate`, the default template's rows apply (`SUMMARY_TEMPLATE`).
+Pass the same template to the view and to `sideBySideComponents`:
 
 ```typescript
-// A plain template string.
+import type { SummaryTemplate } from "@pdflapas/diff";
+
+// A plain template string: 28 px rows under a 64 px title, inside 32 px of padding.
 const escape = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const plain = {
-    render: props => {
-        const summary = props as unknown as SideBySideSummaryProps;
+const plain: SummaryTemplate = {
+    render: summary => {
         let rows = "";
 
         for (const change of summary.changes) {
-            rows += `<li><a href="${change.href ?? ""}">${escape(change.text)}</a></li>`;
+            rows += `<li style="height:28px;overflow:hidden;white-space:nowrap"><a href="${change.href ?? ""}">${escape(change.text)}</a></li>`;
         }
 
-        return `<div style="font:16px Arial;padding:32px"><h1>${escape(summary.title)}</h1><ol>${rows}</ol></div>`;
+        return `<div style="font:16px Arial;padding:32px;box-sizing:border-box;height:100%"><h1 style="height:64px;margin:0">${escape(summary.title)}</h1><ol style="margin:0">${rows}</ol></div>`;
     },
+    rows: page => Math.max(1, Math.floor((page.height - 2 * 32 - 64) / 28)),
 };
+const view = blacklineSideBySide(a, b, { summaryTemplate: plain });
 await modelToHtml(view, { components: sideBySideComponents(plain) });
 
 // React: renderToStaticMarkup escapes text and attributes.
 import { renderToStaticMarkup } from "react-dom/server";
-const react = { render: props => renderToStaticMarkup(<Summary {...(props as unknown as SideBySideSummaryProps)} />) };
+const react: SummaryTemplate = { render: summary => renderToStaticMarkup(<Summary {...summary} />) };
 
 // Handlebars: {{text}} escapes, {{{text}}} does not, so use the double braces for every string.
 import Handlebars from "handlebars";
@@ -1227,14 +1237,18 @@ hold the decks' own text) and keep to inline or scoped styles, prefixing ids wit
 Handlebars are your application's dependencies, not PdfLapas's.
 
 `blacklineModel(a, b, { summary: "component" })` ends the marked deck, in either style, with the same summary
-instead of its change list: the same props (`layout` names the style, `labels` are `BLACKLINE_DEFAULTS.versionLabels`,
-the colours the style's) and the same templates through `sideBySideComponents()`, each change linked to the blackline
-slide it is on. It is opt-in there, unlike in the side-by-side view, because the component needs `modelToHtml`'s
+instead of its change list: the same props (`layout` names the style, `labels` are `BLACKLINE_DEFAULTS.versionLabels`
+or the `labels` option, `{ before: "Draft", after: "Final" }`, which needs `summary`; the colours are the style's) and
+the same templates through `sideBySideComponents()` and `summaryTemplate`, each change linked to the blackline slide it
+is on. It is opt-in there, unlike in the side-by-side view, because the component needs `modelToHtml`'s
 `components`, which existing blackline callers do not pass, and draws only in Chromium.
 
 The WASM and PDFKit renderers draw no HTML component with text (see [COMPONENTS.md](./COMPONENTS.md#wasm-backend)):
 for them, `{ summary: "text" }` writes the summary as plain text boxes, one line per change, each linked to its page,
-and `modelToHtml` needs no `components` (in `blacklineModel`, in the change list's text sizes).
+and `modelToHtml` needs no `components` (in `blacklineModel`, in the change list's text sizes). A change line wider
+than the page is broken at spaces (a longer word at the width) into several lines, each with the link; the width
+assumes Arial's characters average at most `BLACKLINE_DEFAULTS.wrapCharEm` (0.6 em), so a line of capitals can still
+reach past the right margin.
 
 Known limits: the input is two models; a deck stored only as profile HTML needs reading back into a model first,
 which `diffHtml` does not do (it reads only what it compares). Objects past their slide's edge are not clipped, a

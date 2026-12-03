@@ -46,6 +46,18 @@ function textEdits(ops: readonly TextOp<unknown>[]): string {
 }
 
 /**
+ * A textMoved change as one line, at its new place: `slide 3: text "Body" text moved from slide 2, text "Body": "…"`
+ * (the old slide numbered in the first deck), `from text "Left"` on the same slide, or `within it` in the same object.
+ */
+function textMovedLine(change: Extract<DeckChange<unknown>, { kind: "textMoved" }>): string {
+    const { from } = change;
+    const sameSlide = from.slide.b === change.slide.b;
+    const where = sameSlide && from.object.b === change.object.b ? "within it" : `from ${sameSlide ? "" : `slide ${from.slide.a + 1}, `}${from.object.kind} "${from.object.name}"`;
+
+    return `slide ${change.slide.b + 1}: ${change.object.kind} "${change.object.name}" text moved ${where}: ${listedValue(change.text)}`;
+}
+
+/**
  * `change` as one line, slides numbered from 1 in the second deck (`slide 3 (was 2)`), the first deck's for a removed
  * slide; values cut at LISTED_VALUE_LENGTH characters.
  */
@@ -85,6 +97,10 @@ export function changeLine(change: DeckChange<unknown>): string {
 
         case "objectResized": {
             return `${slideName(change.slide)}: ${objectName(change.object)} resized ${listedSize(change.before.width)} x ${listedSize(change.before.height)} -> ${listedSize(change.after.width)} x ${listedSize(change.after.height)} px`;
+        }
+
+        case "textMoved": {
+            return textMovedLine(change);
         }
 
         case "textChanged": {

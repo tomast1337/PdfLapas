@@ -31,7 +31,7 @@ export type SummarySlidesOptions = {
     /** The view the summary ends, and its two versions' names (the props' `layout` and `labels`). */
     view: SideBySideSummaryProps["layout"];
     labels: { before: string; after: string };
-    colors: { inserted: CssColor; deleted: CssColor; changed: CssColor };
+    colors: { inserted: CssColor; deleted: CssColor; changed: CssColor; moved: CssColor };
     /** The view's page size in px. */
     page: { width: number; height: number };
     /** The text summary's title and line sizes, in pt. */

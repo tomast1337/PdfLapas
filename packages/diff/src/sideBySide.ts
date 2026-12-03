@@ -310,7 +310,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
                         editTableRuns(
                             object,
                             (row, column) => (byRow ? row : column) === line,
-                            run => ({ ...run, color: colors.changed }),
+                            run => ({ ...run, color: colors.moved }),
                         ),
                     );
                 }

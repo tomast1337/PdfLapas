@@ -1029,7 +1029,9 @@ another unchanged, or sharing at least `CROSS_SLIDE_SIMILARITY` (0.8) of its wor
 both slides: `slide 2 (was 1)`); `objectReordered` when an object's paint
 order flipped against an object it overlaps (`shape "Back" brought in front of shape "Front"`; an order change
 between objects apart is invisible and not reported); `textChanged` with word-level `insert`,
-`delete` and `equal` operations, each text piece keeping its run's formatting; `styleChanged` with a property path
+`delete` and `equal` operations, each text piece keeping its run's formatting; `textMoved` when a deleted piece of
+text and an inserted one, in the same text box or any other, have the same words (`MOVED_TEXT_WORDS`, 3, or more;
+whitespace aside): it comes just before the inserting `textChanged`, and both operations carry its id as `move`; `styleChanged` with a property path
 (`style.fill.color`) and the value before and after; `imageChanged` with a content hash before and after; and
 `tableCellChanged` with the row and column in the second table, where it `was` in the first, and the text and style
 changes inside the cell; and `rowAdded`, `rowRemoved`, `rowMoved` (and `columnAdded`, `columnRemoved`, `columnMoved`)
@@ -1141,19 +1143,25 @@ const pdf = await new PuppeteerPdfRenderer().render(document);
 - an object moved to another slide stays faded on its old slide, outlined and labelled "Moved to slide N", and is
   outlined and labelled "Moved from slide M" on its new one (slides numbered in their own deck);
 - a table's inserted rows and columns are underlined, its removed rows put back struck through at their old index,
-  its moved rows and columns drawn in the changed colour, and a removed column listed with the table outlined;
+  its moved rows and columns drawn in the moved colour, and a removed column listed with the table outlined;
 - added, moved, restyled and removed slides carry a marker at their top left, and removed slides stay, faded,
   at their old position;
 - slides appended at the end list every change the marks do not spell out (style, frame, image, slide changes),
   each with its slide number in the blackline. `{ changeList: false }` leaves them out, and `{ summary: "component" }`
   (or `"text"`) puts the side-by-side view's summary in their place (see [the summary template](#the-summary-template)).
 
-The colours are `BLACKLINE_DEFAULTS.colors` (inserted blue, deleted red, changed orange); `{ colors: { inserted:
+Moved text is drawn as Word draws it: double struck at its old place and double underlined at its new one, in the
+`moved` colour (green; purple in the `inline` style, whose inserted text is green), each end listed or commented with
+the other's place. Moved table rows and columns take the `moved` colour as well.
+
+The colours are `BLACKLINE_DEFAULTS.colors` (inserted blue, deleted red, changed orange, moved green); `{ colors: { inserted:
 "#00AA00" } }` overrides some of them, as `#RRGGBB`. Neither deck is modified, and the same decks give the same model.
 
 Known limits: deleted words put back widen their lines, so a blackline can wrap differently from both versions; an
 object without a frame size gets no outline (its change is still listed); a removed object or slide goes back at its
-old index, which approximates its old place among the second deck's.
+old index, which approximates its old place among the second deck's; a move is found only when a whole deleted piece
+and a whole inserted piece have the same words, so text moved and edited, text moved into or out of a table cell, or
+part of a deleted piece moved, stays a deletion and an insertion.
 
 ```bash
 npx pdflapas-blackline before.json after.json --out blackline.pdf   # or .html; --no-change-list, or --summary
@@ -1178,7 +1186,8 @@ const document = await modelToHtml(view, { components: sideBySideComponents() })
   words and outlines added objects, and an object moved, resized, reordered, restyled or with a changed image is outlined on
   both sides, each at its own place;
 - a table's removed rows and columns are struck through on the left, its added ones underlined on the right, and
-  its moved ones drawn in the changed colour on both sides;
+  its moved ones drawn in the moved colour on both sides;
+- moved text is double struck on the left and double underlined on the right, in the moved colour;
 - each side is labelled with its slide number in its own version, coloured when the slide was added, removed,
   moved or restyled;
 - the summary counts each kind of change, then lists every change as `pdflapas-diff` prints it

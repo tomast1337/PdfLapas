@@ -6,6 +6,9 @@ export const SIMILARITY_THRESHOLD = 0.5;
 /** An object removed from one slide and added to another is one object moved there when they share this share of words. */
 export const CROSS_SLIDE_SIMILARITY = 0.8;
 
+/** Deleted and inserted text with the same words, this many or more, is one move (textMoved); fewer stay an edit. */
+export const MOVED_TEXT_WORDS = 3;
+
 /**
  * The integer scores that align the items left in a gap between pairs kept in order (`pairItems`): any two items of a
  * group score PAIR_SCORE, so a rewritten item still pairs by its place, plus their word Dice's coefficient times

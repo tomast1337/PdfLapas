@@ -498,6 +498,22 @@ describe("blacklineSideBySide moves", () => {
         expect(summaryOf(view.slides[1]).counts.map(count => `${count.label} ${count.count}`)).toEqual(["Table cell changes 1", "Table rows added 1", "Table rows removed 1"]);
     });
 
+    test("moved text is double struck on the left, double underlined on the right, with a summary row (#804)", () => {
+        const view = blacklineSideBySide(deck([[text("Alpha bravo charlie delta. Echo foxtrot golf hotel.", 0.5, "Body")]]), deck([[text("Echo foxtrot golf hotel. Alpha bravo charlie delta.", 0.5, "Body")]]));
+        const moved: string[] = [];
+
+        for (const object of named(view.slides[0], "Body")) {
+            for (const run of object.kind === "text" ? (object.text.paragraphs[0]?.runs ?? []) : []) {
+                if (run.color === BLACKLINE_DEFAULTS.colors.moved) {
+                    moved.push(`${run.text.trim()}|${run.decoration.doubleStrike ? "ss" : ""}${run.decoration.underline ? run.decoration.underlineStyle : ""}`);
+                }
+            }
+        }
+
+        expect(moved).toEqual(["Alpha bravo charlie delta.|ss", "Alpha bravo charlie delta.|double"]);
+        expect(summaryOf(view.slides[1]).changes).toMatchObject([{ kind: "textMoved", label: "Text moved", color: BLACKLINE_DEFAULTS.colors.moved }, { kind: "textChanged" }]);
+    });
+
     test("an object moved to another slide is outlined on each side's own page; the slides still pair; one summary row (#805)", () => {
         const callout = text("Callout excepteur sint occaecat", 4, "Callout");
         const view = blacklineSideBySide(deck([[text("Lorem ipsum"), callout], [text("Dolor sit")]]), deck([[text("Lorem ipsum")], [text("Dolor sit"), callout]]));

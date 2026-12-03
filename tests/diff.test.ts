@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { canonicalJson } from "../packages/diff/src/value";
+import { MOVED_TEXT_WORDS } from "../packages/diff/src/pairing";
 import { changeLine, diffDecks, myersDiff, pairInOrder, type DeckChange, type TextOp } from "../packages/diff/src/index";
 import type { NormalizedPresentation } from "../packages/model/src/types";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
@@ -423,6 +424,53 @@ describe("an object moved to another slide (#805)", () => {
             'slide 2 (was 1): text "Callout" text -"proident" +"culpa"',
         ]);
         expect(lines(callout("Callout excepteur sint occaecat"), callout("Callout sunt in culpa"))).toEqual(['slide 1: text "Callout" removed', 'slide 2: text "Callout" added']);
+    });
+});
+
+describe("moved text (#804)", () => {
+    const one = (words: string): SlideBuilder[] => [box(words, "Body")];
+    const moveIds = (changes: DeckChange[]): (number | undefined)[] => {
+        const ids: (number | undefined)[] = [];
+
+        for (const change of changes) {
+            if (change.kind === "textChanged") {
+                for (const op of change.ops) {
+                    if (op.kind === "text" && op.op !== "equal") {
+                        ids.push(op.move);
+                    }
+                }
+            }
+        }
+
+        return ids;
+    };
+
+    test("a sentence moved inside a box is one textMoved; its deleted and inserted ops carry the move's id", () => {
+        const changes = diffDecks(slides([one("Alpha bravo charlie delta. Echo foxtrot golf hotel.")]), slides([one("Echo foxtrot golf hotel. Alpha bravo charlie delta.")]));
+
+        expect(changes.map(changeLine)).toEqual(['slide 1: text "Body" text moved within it: "Alpha bravo charlie delta."', 'slide 1: text "Body" text -"Alpha bravo charlie delta. " +" Alpha bravo charlie delta."']);
+        expect(changes[0]).toMatchObject({ kind: "textMoved", move: 0, from: { slide: { a: 0, b: 0 }, op: 0 }, slide: { a: 0, b: 0 } });
+        expect(moveIds(changes)).toEqual([0, 0]);
+    });
+
+    test("between boxes and between slides, the line names the old box and slide", () => {
+        const sentence = "Echo foxtrot golf hotel.";
+        const between = diffDecks(
+            slides([[box(`Alpha bravo charlie delta. ${sentence}`, "Left"), box("India juliet kilo lima.", "Right", 0.5, 4)]]),
+            slides([[box("Alpha bravo charlie delta.", "Left"), box(`India juliet kilo lima. ${sentence}`, "Right", 0.5, 4)]]),
+        );
+        const across = diffDecks(slides([one(`Alpha bravo charlie delta. ${sentence}`), one("India juliet kilo lima.")]), slides([one("Alpha bravo charlie delta."), one(`India juliet kilo lima. ${sentence}`)]));
+
+        expect(between.map(changeLine)).toContain(`slide 1: text "Right" text moved from text "Left": "${sentence}"`);
+        expect(across.map(changeLine)).toContain(`slide 2: text "Body" text moved from slide 1, text "Body": "${sentence}"`);
+        expect(moveIds(across)).toEqual([0, 0]);
+    });
+
+    test(`fewer than MOVED_TEXT_WORDS (${MOVED_TEXT_WORDS}) words stay an edit`, () => {
+        const changes = diffDecks(slides([one("Alpha bravo. Charlie delta echo foxtrot.")]), slides([one("Charlie delta echo foxtrot. Alpha bravo.")]));
+
+        expect(changes.map(change => change.kind)).not.toContain("textMoved");
+        expect(moveIds(changes).every(id => id === undefined)).toBe(true);
     });
 });
 

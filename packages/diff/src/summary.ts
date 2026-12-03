@@ -7,7 +7,7 @@ import type { DeckChange } from "./change";
 export const SIDE_BY_SIDE_SUMMARY_COMPONENT = Object.freeze({ type: "pdflapas/diff-summary", version: 1 });
 
 /** Which BLACKLINE_DEFAULTS colour a kind of change is shown in. */
-export type ChangeTone = "inserted" | "deleted" | "changed";
+export type ChangeTone = "inserted" | "deleted" | "changed" | "moved";
 
 /** How the summary names each kind of change: its count's label, its chip in the change table and its colour. */
 export const CHANGE_KINDS: Readonly<Record<DeckChange["kind"], { readonly label: string; readonly chip: string; readonly tone: ChangeTone }>> = Object.freeze({
@@ -21,16 +21,17 @@ export const CHANGE_KINDS: Readonly<Record<DeckChange["kind"], { readonly label:
     objectResized: { label: "Objects resized", chip: "Resized", tone: "changed" },
     objectReordered: { label: "Objects reordered", chip: "Reordered", tone: "changed" },
     textChanged: { label: "Text changes", chip: "Text", tone: "changed" },
+    textMoved: { label: "Text moved", chip: "Text moved", tone: "moved" },
     styleChanged: { label: "Style changes", chip: "Style", tone: "changed" },
     attributeChanged: { label: "Attribute changes", chip: "Attribute", tone: "changed" },
     imageChanged: { label: "Image changes", chip: "Image", tone: "changed" },
     tableCellChanged: { label: "Table cell changes", chip: "Table cell", tone: "changed" },
     rowAdded: { label: "Table rows added", chip: "Row added", tone: "inserted" },
     rowRemoved: { label: "Table rows removed", chip: "Row removed", tone: "deleted" },
-    rowMoved: { label: "Table rows moved", chip: "Row moved", tone: "changed" },
+    rowMoved: { label: "Table rows moved", chip: "Row moved", tone: "moved" },
     columnAdded: { label: "Table columns added", chip: "Column added", tone: "inserted" },
     columnRemoved: { label: "Table columns removed", chip: "Column removed", tone: "deleted" },
-    columnMoved: { label: "Table columns moved", chip: "Column moved", tone: "changed" },
+    columnMoved: { label: "Table columns moved", chip: "Column moved", tone: "moved" },
 });
 
 /**

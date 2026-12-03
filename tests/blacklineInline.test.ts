@@ -114,7 +114,7 @@ describe("blacklineModel inline style", () => {
             pieces.push(`${run.text}|${run.color}|${run.decoration.underline ? "u" : ""}${run.decoration.strike ? "s" : ""}`);
         }
 
-        expect(BLACKLINE_DEFAULTS.inlineColors).toEqual({ inserted: "#008000", deleted: "#C00000", changed: "#D97000" });
+        expect(BLACKLINE_DEFAULTS.inlineColors).toEqual({ inserted: "#008000", deleted: "#C00000", changed: "#D97000", moved: "#7030A0" });
         expect(pieces).toEqual(["Lorem |#000000|", "ipsum|#C00000|s", "magna|#008000|u", " dolor sit|#000000|"]);
     });
 
@@ -196,6 +196,30 @@ describe("blacklineModel inline style, moves", () => {
         const inline = blacklineModel(deck([[grid([["Item"], ["Alpha"], ["Bravo"], ["Charlie"]])]]), deck([[grid([["Item"], ["Charlie"], ["Bravo"], ["Echo"]])]]), { style: "inline" });
 
         expect(named(inline.slides[0]?.objects, "Figures").style.comments).toEqual(['slide 1: table "Figures" row 2 of the first table removed', 'slide 1: table "Figures" row 4 added', 'slide 1: table "Figures" row 2 (was 4) moved']);
+    });
+
+    test("text moved between boxes is purple and carries its change at both ends (#804)", () => {
+        const sentence = "Echo foxtrot golf hotel.";
+        const inline = blacklineModel(
+            deck([[text(`Alpha bravo charlie delta. ${sentence}`, 0.5, "Left"), text("India juliet kilo lima.", 3, "Right")]]),
+            deck([[text("Alpha bravo charlie delta.", 0.5, "Left"), text(`India juliet kilo lima. ${sentence}`, 3, "Right")]]),
+            { style: "inline" },
+        );
+        const line = `slide 1: text "Right" text moved from text "Left": "${sentence}"`;
+        const purple: string[] = [];
+
+        for (const name of ["Left", "Right"]) {
+            const object = named(inline.slides[0]?.objects, name);
+
+            expect(object.style.comments).toContain(line);
+            for (const run of object.kind === "text" ? (object.text.paragraphs[0]?.runs ?? []) : []) {
+                if (run.color === BLACKLINE_DEFAULTS.inlineColors.moved) {
+                    purple.push(`${name}:${run.text.trim()}`);
+                }
+            }
+        }
+
+        expect(purple).toEqual([`Left:${sentence}`, `Right:${sentence}`]);
     });
 
     test("an object moved to another slide carries its change at both ends (#805)", () => {

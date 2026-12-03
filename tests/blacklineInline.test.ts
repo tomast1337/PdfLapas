@@ -1,0 +1,300 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { BLACKLINE_DEFAULTS, blacklineModel, changeLine, diffDecks } from "../packages/diff/src/index";
+import type { NormalizedPresentation, NormalizedSlideObject } from "../packages/model/src/types";
+import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
+import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
+import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
+import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { closeBrowser } from "../packages/puppeteer/src/browser";
+import { withPdfComments } from "../packages/puppeteer/src/pdfComments";
+import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
+import { createWasmRenderer } from "../packages/wasm/src/node";
+
+const hasQpdf = spawnSync("qpdf", ["--version"]).status === 0;
+
+afterAll(closeBrowser);
+
+type SlideBuilder = (slide: PuppeteerSlide) => void;
+
+const text =
+    (words: string, y: number, name: string): SlideBuilder =>
+    slide => {
+        slide.addText(words, { x: 0.5, y, w: 9, h: 0.8, fontFace: "Arial", fontSize: 24, objectName: name });
+    };
+
+const box =
+    (x: number, color: string): SlideBuilder =>
+    slide => {
+        slide.addShape("rect", { x, y: 3, w: 2, h: 1, fill: { color }, objectName: "Box" });
+    };
+
+/** A synthetic deck: one slide per list of builders, Arial text. */
+function deck(slides: readonly (readonly SlideBuilder[])[]): NormalizedPresentation {
+    const pres = new PuppeteerGen();
+
+    for (const builders of slides) {
+        const slide = pres.addSlide();
+
+        for (const build of builders) {
+            build(slide);
+        }
+    }
+
+    return pres.getModel();
+}
+
+/** Before: a title, a note that goes, a box that moves and changes colour; three slides, the second removed after. */
+const BEFORE = deck([[text("Lorem ipsum dolor sit", 0.5, "Title"), text("Sed do eiusmod", 1.8, "Note"), box(1, "4472C4")], [text("Ut enim ad minim", 0.5, "Title")], [text("Duis aute irure", 0.5, "Title")]]);
+
+/** After: the title edited, the note removed, the box moved and recoloured, a text added; slide 2 removed, a slide added. */
+const AFTER = deck([[text("Lorem magna dolor sit", 0.5, "Title"), box(5, "70AD47"), text("Tempor incididunt", 4.5, "Added")], [text("Duis aute irure", 0.5, "Title")], [text("Excepteur sint occaecat", 0.5, "Title")]]);
+
+function named(objects: readonly NormalizedSlideObject[] | undefined, name: string): NormalizedSlideObject {
+    const found = objects?.find(object => object.style.objectName === name);
+
+    if (found === undefined) {
+        throw new Error(`no object named '${name}'`);
+    }
+
+    return found;
+}
+
+/** `rect` (a PDF rectangle in pt) is within 0.5 pt of `expected`: Chromium lays out on its own grid. */
+function expectRect(rect: readonly number[] | undefined, expected: readonly number[]): void {
+    expect(rect?.length).toBe(expected.length);
+    for (const [index, value] of expected.entries()) {
+        expect(rect?.[index]).toBeCloseTo(value, 0);
+    }
+}
+
+/** The PDF's text annotations (sticky notes), as qpdf reads them through the incremental updates, in object order. */
+async function notes(pdf: Uint8Array, directory: string): Promise<{ contents: string; rect: number[] }[]> {
+    const path = join(directory, `${pdf.byteLength}.pdf`);
+
+    await writeFile(path, pdf);
+    const json = spawnSync("qpdf", ["--json=2", "--json-key=qpdf", path], { maxBuffer: 1 << 28 });
+
+    if (json.status !== 0) {
+        throw new Error(`qpdf failed: ${json.stderr}`);
+    }
+
+    // qpdf's JSON v2: [header, objects], each object's value a dictionary whose keys keep their slash, a text string "u:<text>".
+    const objects = (JSON.parse(json.stdout.toString()) as { qpdf: [unknown, Record<string, { value?: Record<string, unknown> }>] }).qpdf[1];
+    const found: { contents: string; number: number; rect: number[] }[] = [];
+
+    for (const [key, { value }] of Object.entries(objects)) {
+        if (value?.["/Subtype"] === "/Text") {
+            found.push({ contents: String(value["/Contents"]).replace(/^u:/, ""), number: Number(/obj:(\d+)/.exec(key)?.[1]), rect: value["/Rect"] as number[] });
+        }
+    }
+
+    found.sort((x, y) => x.number - y.number);
+
+    return found.map(({ contents, rect }) => ({ contents, rect }));
+}
+
+describe("blacklineModel inline style", () => {
+    const inline = blacklineModel(BEFORE, AFTER, { style: "inline" });
+    const lines = diffDecks(BEFORE, AFTER).map(change => changeLine(change));
+
+    test("marks inserted words green and underlined, deleted words red and struck through", () => {
+        const title = named(inline.slides[0]?.objects, "Title");
+        const pieces: string[] = [];
+
+        if (title?.kind !== "text") {
+            throw new Error("the title is a text object");
+        }
+
+        for (const run of title.text.paragraphs[0]?.runs ?? []) {
+            pieces.push(`${run.text}|${run.color}|${run.decoration.underline ? "u" : ""}${run.decoration.strike ? "s" : ""}`);
+        }
+
+        expect(BLACKLINE_DEFAULTS.inlineColors).toEqual({ inserted: "#008000", deleted: "#C00000", changed: "#D97000" });
+        expect(pieces).toEqual(["Lorem |#000000|", "ipsum|#C00000|s", "magna|#008000|u", " dolor sit|#000000|"]);
+    });
+
+    test("gives each change's line to the object it is on, the removed note, or the slide's marker", () => {
+        const [first, removed, , added] = inline.slides;
+        const comments: string[] = [];
+
+        for (const slide of inline.slides) {
+            for (const object of slide.objects) {
+                comments.push(...(object.style.comments ?? []));
+            }
+        }
+
+        // Every change once, none twice.
+        expect(comments.toSorted()).toEqual(lines.toSorted());
+        expect(named(first?.objects, "Title").style.comments).toEqual(['slide 1: text "Title" text -"ipsum" +"magna"']);
+        expect(named(first?.objects, "Box").style.comments).toEqual(['slide 1: shape "Box" moved (96, 288) -> (480, 288) px', 'slide 1: shape "Box": style.fill.color "#4472C4" -> "#70AD47"']);
+        expect(named(first?.objects, "Added").style.comments).toEqual(['slide 1: text "Added" added']);
+        // The removed note, faded at its old place.
+        expect(named(first?.objects, "Note").style.comments).toEqual(['slide 1: text "Note" removed']);
+        expect(named(removed?.objects, "Blackline marker").style.comments).toEqual(["slide 2 of the first deck: removed"]);
+        expect(named(added?.objects, "Blackline marker").style.comments).toEqual(["slide 3: added"]);
+    });
+
+    test("puts the deck's own changes on the first slide's marker, which says so", () => {
+        const taller = { ...AFTER, pageSize: { ...AFTER.pageSize, height: 6 } } as NormalizedPresentation;
+        const marker = named(blacklineModel(BEFORE, taller, { style: "inline" }).slides[0]?.objects, "Blackline marker");
+
+        expect(JSON.stringify(marker)).toContain("Deck properties changed");
+        expect(marker.style.comments).toEqual(["deck: pageSize.height 5.625 -> 6"]);
+    });
+
+    test("the marked style has no comments, and an unknown style is an error that names it", () => {
+        expect(JSON.stringify(blacklineModel(BEFORE, AFTER))).not.toContain('"comments"');
+        expect(() => blacklineModel(BEFORE, AFTER, { style: "redline" as "inline" })).toThrow('blacklineModel: style must be "marked" or "inline", got "redline"');
+    });
+
+    test("is deterministic, leaves its inputs as they were, and round-trips through parseModel", async () => {
+        const before = JSON.stringify(BEFORE);
+        const after = JSON.stringify(AFTER);
+        const first = await modelToHtml(inline);
+        const second = await modelToHtml(blacklineModel(parseModel(JSON.parse(before)), parseModel(JSON.parse(after)), { style: "inline" }));
+
+        expect(JSON.stringify(BEFORE)).toBe(before);
+        expect(JSON.stringify(AFTER)).toBe(after);
+        expect(second.html).toBe(first.html);
+        expect(parseModel(JSON.parse(JSON.stringify(inline)))).toEqual(inline);
+    });
+});
+
+describe("data-pdf-comment", () => {
+    test("holds an object's comments, one per line, and parseModel rejects an empty or multi-line one", async () => {
+        const model = deck([[box(1, "4472C4")]]);
+        const shape = model.slides[0]?.objects[0];
+
+        if (shape === undefined) {
+            throw new Error("the deck has a shape");
+        }
+
+        const commented = { ...model, slides: [{ ...model.slides[0], objects: [{ ...shape, style: { ...shape.style, comments: ["first & <one>", 'second "two"'] } }] }] } as NormalizedPresentation;
+        const { html } = await modelToHtml(commented);
+
+        expect(html).toContain('data-pdf-comment="first &amp; <one>\nsecond &quot;two&quot;"');
+        expect((await modelToHtml(model)).html).not.toContain("data-pdf-comment");
+
+        for (const comments of [[""], ["a\nb"]]) {
+            const bad = JSON.parse(JSON.stringify(commented)) as { slides: { objects: { style: { comments: string[] } }[] }[] };
+            const style = bad.slides[0]?.objects[0]?.style;
+
+            if (style !== undefined) {
+                style.comments = comments;
+            }
+
+            expect(() => parseModel(bad)).toThrow("holds a line break or is empty");
+        }
+    });
+});
+
+describe.skipIf(!hasQpdf)("PDF comments", () => {
+    test("Chromium's PDF has one sticky note per line over its object's box, and the same decks give the same bytes", async () => {
+        const directory = await mkdtemp(join(tmpdir(), "pdflapas-comments-"));
+
+        try {
+            const document = await modelToHtml(blacklineModel(BEFORE, AFTER, { style: "inline" }));
+            const renderer = new PuppeteerPdfRenderer();
+            const pdf = await renderer.render(document);
+            const found = await notes(pdf, directory);
+            const lines = diffDecks(BEFORE, AFTER).map(change => changeLine(change));
+
+            expect(found.length).toBe(lines.length);
+            expect(found.map(note => note.contents).toSorted()).toEqual(lines.toSorted());
+            // The box: x 5in, y 3in, 2 x 1in on a 10 x 5.625in page, in pt from the bottom left.
+            const boxNote = found.find(note => note.contents.includes('"Box" moved'));
+
+            expectRect(boxNote?.rect, [360, 117, 504, 189]);
+            expect(await renderer.render(document)).toEqual(pdf);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, 60_000);
+
+    test("a page's link annotations keep their place in its /Annots, and no comments leave the PDF as it is", async () => {
+        const directory = await mkdtemp(join(tmpdir(), "pdflapas-comments-"));
+
+        try {
+            const pres = new PuppeteerGen();
+
+            pres.addSlide().addShape("rect", { x: 1, y: 1, w: 2, h: 1, fill: { color: "4472C4" }, hyperlink: { url: "https://example.com/" }, objectName: "Linked" });
+            const model = pres.getModel();
+            const shape = model.slides[0]?.objects[0];
+
+            if (shape === undefined) {
+                throw new Error("the deck has a shape");
+            }
+
+            const commented = { ...model, slides: [{ ...model.slides[0], objects: [{ ...shape, style: { ...shape.style, comments: ["Lorem ipsum ¶ “dolor”"] } }] }] } as NormalizedPresentation;
+            const pdf = await new PuppeteerPdfRenderer().render(await modelToHtml(commented));
+            const annots = spawnSync("sh", ["-c", 'cat > "$0" && qpdf --qdf --object-streams=disable "$0" - | grep -ac "/Subtype /Link"', join(directory, "linked.pdf")], { input: pdf });
+
+            const found = await notes(pdf, directory);
+
+            expect(found.map(note => note.contents)).toEqual(["Lorem ipsum ¶ “dolor”"]);
+            expectRect(found[0]?.rect, [72, 261, 216, 333]);
+            expect(annots.stdout.toString().trim()).toBe("1");
+            expect(withPdfComments(pdf, [])).toBe(pdf);
+            expect(() => withPdfComments(pdf, [{ page: 1, text: "x", left: 0, top: 0, right: 1, bottom: 1 }])).toThrow("it has 1 pages, fewer than the document's slides with comments");
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, 60_000);
+
+    test("the PDFKit renderer writes them too", async () => {
+        const directory = await mkdtemp(join(tmpdir(), "pdflapas-comments-"));
+
+        try {
+            const renderer = await createPdfkitRenderer({ fonts: await loadSystemFonts() });
+            const pdf = await renderer.render(await modelToHtml(blacklineModel(BEFORE, AFTER, { style: "inline" })));
+            const found = await notes(pdf, directory);
+
+            expect(found.map(note => note.contents).toSorted()).toEqual(
+                diffDecks(BEFORE, AFTER)
+                    .map(change => changeLine(change))
+                    .toSorted(),
+            );
+            expect(found.find(note => note.contents.includes('"Box" moved'))?.rect).toEqual([360, 117, 504, 189]);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, 60_000);
+});
+
+describe("the WASM renderer", () => {
+    test("reports PDF comments it does not write, an error unless onUnsupported is warn", async () => {
+        const document = await modelToHtml(blacklineModel(BEFORE, AFTER, { style: "inline" }));
+        const fonts = await loadSystemFonts();
+        const warned = await createWasmRenderer({ fonts, onUnsupported: "warn" });
+
+        await expect((await createWasmRenderer({ fonts })).render(document)).rejects.toThrow("PDF comments (data-pdf-comment) not written");
+        expect((await warned.render(document)).byteLength).toBeGreaterThan(0);
+        expect(warned.warnings()).toContain("PDF comments (data-pdf-comment) not written");
+    }, 60_000);
+});
+
+describe("bun run blackline --inline", () => {
+    test("writes the inline blackline HTML, and --inline with --side-by-side is a usage error", async () => {
+        const directory = await mkdtemp(join(tmpdir(), "blackline-"));
+        const script = resolve(import.meta.dir, "../scripts/blackline.ts");
+
+        try {
+            const before = join(directory, "before.json");
+            const after = join(directory, "after.json");
+            const out = join(directory, "blackline.html");
+
+            await writeFile(before, JSON.stringify(BEFORE));
+            await writeFile(after, JSON.stringify(AFTER));
+            expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--inline"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+            expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineModel(BEFORE, AFTER, { style: "inline" }))).html);
+            // The inline style is the marked deck's, not the side-by-side view's.
+            expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--inline", "--side-by-side"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(2);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, 30_000);
+});

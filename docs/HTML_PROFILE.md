@@ -241,6 +241,29 @@ offset turned back by the object's rotation and flips (#624).
 
 There is no media, notes or master element: the model has no such kinds.
 
+### PDF comments
+
+`data-pdf-comment` on a `.slide-element` holds its review comments (`NormalizedObjectStyle.comments`), one
+per line, the lines separated by a line feed (`&#10;` or a literal one); a line is never empty. Each line is
+one PDF text annotation (a sticky note, `/Subtype /Text`, `/Name /Comment`) whose `/Contents` is the line
+and whose `/Rect` is the object's box on its page. It draws nothing on the page: viewers show an icon at
+the box's top left corner and list the comments in their comments panel. The blackline's `inline` style
+puts each change there (`@pdflapas/diff`, `docs/USAGE.md`).
+
+```html
+<div class="slide-element slide-shape" data-object-name="Box" data-pdf-comment='slide 1: shape "Box" moved (96, 288) -> (480, 288) px&#10;slide 1: shape "Box": style.fill.color "#4472C4" -> "#70AD47"' …>…</div>
+```
+
+- **Chromium** writes no annotation from HTML, so the Puppeteer renderer reads each commented object's
+  laid-out bounds on its slide container (a turned object: the bounds of its turned box) and appends the
+  annotations to the PDF in an incremental update (`packages/puppeteer/src/pdfComments.ts`), last, after
+  the other updates. The update is deterministic: coordinates rounded to 1/100 pt, `/Contents` a UTF-16BE
+  hex string, no date and no author.
+- **PDFKit** writes each line with `doc.note()` over the object's box before its turn.
+- **WASM (pdf-core)** reads the attribute and reports `PDF comments (data-pdf-comment) not written`
+  through `warnings()` (an error under the default `onUnsupported: "error"`): its PDF writer has no text
+  annotations yet.
+
 ### Text
 
 ```html
@@ -997,6 +1020,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedShadow.offsetY`         | profile | Second length of the shadow value, px.                                                                                                                                      |
 | `NormalizedShadow.inset`           | profile | `inset` in a `.slide-image` `box-shadow` (Image); `data-shadow-inset` on a run or shape SVG, never drawn.                                                                   |
 | `NormalizedObjectStyle.objectName` | profile | `data-object-name`.                                                                                                                                                         |
+| `NormalizedObjectStyle.comments`   | profile | `data-pdf-comment`, the lines joined by line feeds ([PDF comments](#pdf-comments)).                                                                                         |
 
 ### Text
 

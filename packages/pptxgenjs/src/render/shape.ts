@@ -4,7 +4,7 @@ import { cssColorParts } from "#src/color";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { type InlineStyle, styleAttribute } from "./css";
 import { type Attribute, element, type Html } from "./markup";
-import { applyGeometry, applyTransform, lineArrowAttributes, shadowInsetAttribute } from "./style";
+import { applyGeometry, applyTransform, lineArrowAttributes, pdfCommentAttribute, shadowInsetAttribute } from "./style";
 
 const MARKER_ID_DOTS = /\./g;
 const MARKER_ID_MINUS = /-/g;
@@ -167,6 +167,7 @@ export function renderShape(shape: NormalizedShape, style: NormalizedObjectStyle
             ["class", "slide-element slide-shape"],
             styleAttribute(css),
             ["data-object-name", style.objectName],
+            pdfCommentAttribute(style),
             ["data-shape", shape.name],
             ["href", link?.href],
             ["title", link?.tooltip || undefined],

@@ -6,7 +6,13 @@ use super::{allow, chart, component, image, shape, table, text};
 use crate::model::{ArrowKind, FillModel, Geometry, LineModel, Link, ObjectStyle, ShadowKind, ShapeObject, SlideObject, TableObject, TextObject, Transform2};
 
 /// Attributes every object box may carry.
-pub(crate) const BOX_ATTRS: &[&str] = &["data-object-name", "data-line-dash-array", "data-line-begin-arrow", "data-line-end-arrow"];
+pub(crate) const BOX_ATTRS: &[&str] = &[
+    "data-object-name",
+    "data-line-dash-array",
+    "data-line-begin-arrow",
+    "data-line-end-arrow",
+    "data-pdf-comment",
+];
 /// The common box's CSS (`applyObjectStyle`).
 pub(crate) const BOX_CSS: &[&str] = &[
     "left",
@@ -82,6 +88,7 @@ pub(crate) fn object_style(element: &Element<'_>, style: &Style<'_>, paint: BoxP
         line,
         shadow,
         object_name: element.attr("data-object-name")?.map(|n| n.into_owned()),
+        has_comments: element.has_attr("data-pdf-comment"),
     })
 }
 

@@ -149,6 +149,8 @@ pub(crate) struct ObjectStyle {
     pub(crate) shadow: Option<Shadow>,
     /// Names the object in errors; optional so hand-written models need not carry it.
     pub(crate) object_name: Option<String>,
+    /// Carries `data-pdf-comment`: review comments, which this renderer reports as not written.
+    pub(crate) has_comments: bool,
 }
 
 pub(crate) struct Geometry {
@@ -618,6 +620,7 @@ pub(crate) mod build {
             line: None,
             shadow: None,
             object_name: None,
+            has_comments: false,
         }
     }
 

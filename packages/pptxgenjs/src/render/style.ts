@@ -77,5 +77,10 @@ export function applyObjectStyle(css: InlineStyle, style: NormalizedObjectStyle)
     }
 
     // A box's line values that CSS borders cannot state: the dash pattern (only `dashed`) and the arrow types.
-    return [["data-line-dash-array", line?.dashArray || undefined], ...lineArrowAttributes(line), ["data-object-name", style.objectName]];
+    return [["data-line-dash-array", line?.dashArray || undefined], ...lineArrowAttributes(line), ["data-object-name", style.objectName], pdfCommentAttribute(style)];
+}
+
+/** The object's review comments, one per line, which renderers write as PDF text annotations over its box. */
+export function pdfCommentAttribute(style: NormalizedObjectStyle): Attribute {
+    return ["data-pdf-comment", style.comments?.length ? style.comments.join("\n") : undefined];
 }

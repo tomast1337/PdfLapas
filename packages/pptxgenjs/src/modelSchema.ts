@@ -22,6 +22,8 @@ const FONT_FACE = /^[^\u0000-\u001f\u007f;{}]*$/;
 const LANGUAGE = /^[a-z\d-]*$/i;
 // normalizeHyperlink's two forms: an allowed URL, or a jump to a slide's `id`.
 const SLIDE_LINK = /^#slide-\d+$/;
+// A comment line (NormalizedObjectStyle.comments): data-pdf-comment joins the lines with line feeds.
+const ONE_LINE = /^[^\r\n]+$/;
 
 const MODEL_FIX = "build the model with getModel() or match NormalizedPresentation from @pdflapas/model (docs/HTML_PROFILE.md)";
 
@@ -98,6 +100,7 @@ const objectStyle = z.strictObject({
         .optional(),
     shadow: shadow.optional(),
     objectName: z.string(),
+    comments: z.array(z.string().regex(ONE_LINE, { error: "holds a line break or is empty: write each comment as its own non-empty entry" })).optional(),
 });
 
 // A decoration's pieces in band thicknesses and its band in em (docs/HTML_PROFILE.md, `data-underline`).

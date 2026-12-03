@@ -18,6 +18,7 @@ import {
 import { withBrowser } from "./browser";
 import { DEFAULT_LAUNCH_OPTIONS, type PuppeteerLaunchOptions } from "./launchOptions";
 import { type DocumentInfo, withDocumentInfo } from "./pdfInfo";
+import { type PdfComment, withPdfComments } from "./pdfComments";
 import { LINK_PLACEHOLDER, withLinkUris } from "./pdfLinks";
 import { metricSubstitute, PRINT_ZOOM, printHtml } from "./printWorkarounds";
 import { restrictedFonts } from "./fontEmbedding";
@@ -106,6 +107,7 @@ export class PuppeteerPdfRenderer implements PresentationRenderer {
                 }
 
                 const uris = links.map(({ href }) => href);
+                const comments = await page.evaluate(pdfComments);
 
                 const pdf = await page.pdf({
                     width: `${pageSize.width}in`,
@@ -120,12 +122,12 @@ export class PuppeteerPdfRenderer implements PresentationRenderer {
                     margin: { top: 0, right: 0, bottom: 0, left: 0 },
                 });
                 // The links update reads the newest cross-reference section, so it follows the Info update, which needs the original
-                // one; the fonts and ToUnicode updates follow every section.
+                // one; the fonts, ToUnicode and comments updates follow every section.
                 const linked = withLinkUris(withDocumentInfo(pdf, await page.evaluate(documentInfo)), uris);
 
                 const embedded = withType1CFonts(linked, await restrictedFonts(type3FontNames(linked)));
 
-                return withUnifiedIdeographs(embedded, await page.evaluate(() => globalThis.document.documentElement.textContent ?? ""));
+                return withPdfComments(withUnifiedIdeographs(embedded, await page.evaluate(() => globalThis.document.documentElement.textContent ?? "")), comments);
             } finally {
                 await context.close();
             }
@@ -1899,6 +1901,32 @@ function placeLinkPlaceholders(placeholder: string): { href: string; object: str
     }
 
     return links;
+}
+
+/** Each line of each `data-pdf-comment`, with its object's box as fractions of its slide container (see withPdfComments). */
+function pdfComments(): PdfComment[] {
+    const comments: PdfComment[] = [];
+
+    for (const [page, slide] of Array.from(document.querySelectorAll(".slide-container")).entries()) {
+        const frame = slide.getBoundingClientRect();
+
+        for (const element of Array.from(slide.querySelectorAll<HTMLElement>(".slide-element[data-pdf-comment]"))) {
+            const box = element.getBoundingClientRect();
+
+            for (const text of (element.dataset.pdfComment ?? "").split("\n")) {
+                comments.push({
+                    page,
+                    text,
+                    left: (box.left - frame.left) / frame.width,
+                    top: (box.top - frame.top) / frame.height,
+                    right: (box.right - frame.left) / frame.width,
+                    bottom: (box.bottom - frame.top) / frame.height,
+                });
+            }
+        }
+    }
+
+    return comments;
 }
 
 /**

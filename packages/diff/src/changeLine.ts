@@ -12,6 +12,16 @@ export function listedValue(value: ModelValue | undefined): string {
     return text.length > LISTED_VALUE_LENGTH ? `${text.slice(0, LISTED_VALUE_LENGTH - 1)}…` : text;
 }
 
+/** A position or size in px as listed: rounded to 2 decimals, without trailing zeros (153.6, not 153.60000000000002). */
+export function listedPixels(value: number): string {
+    return String(Math.round(value * 100) / 100);
+}
+
+/** A frame side as listed: `auto` without a size. */
+export function listedSize(value: number | undefined): string {
+    return value === undefined ? "auto" : listedPixels(value);
+}
+
 function slideName(slide: SlideRef): string {
     return slide.a === slide.b ? `slide ${slide.b + 1}` : `slide ${slide.b + 1} (was ${slide.a + 1})`;
 }
@@ -62,11 +72,11 @@ export function changeLine(change: DeckChange<unknown>): string {
         }
 
         case "objectMoved": {
-            return `${slideName(change.slide)}: ${objectName(change.object)} moved (${change.before.x}, ${change.before.y}) -> (${change.after.x}, ${change.after.y}) px`;
+            return `${slideName(change.slide)}: ${objectName(change.object)} moved (${listedPixels(change.before.x)}, ${listedPixels(change.before.y)}) -> (${listedPixels(change.after.x)}, ${listedPixels(change.after.y)}) px`;
         }
 
         case "objectResized": {
-            return `${slideName(change.slide)}: ${objectName(change.object)} resized ${change.before.width ?? "auto"} x ${change.before.height ?? "auto"} -> ${change.after.width ?? "auto"} x ${change.after.height ?? "auto"} px`;
+            return `${slideName(change.slide)}: ${objectName(change.object)} resized ${listedSize(change.before.width)} x ${listedSize(change.before.height)} -> ${listedSize(change.after.width)} x ${listedSize(change.after.height)} px`;
         }
 
         case "textChanged": {

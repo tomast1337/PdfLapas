@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { canonicalJson } from "../packages/diff/src/value";
-import { diffDecks, myersDiff, pairInOrder, type DeckChange, type TextOp } from "../packages/diff/src/index";
+import { changeLine, diffDecks, myersDiff, pairInOrder, type DeckChange, type TextOp } from "../packages/diff/src/index";
 import type { NormalizedPresentation } from "../packages/model/src/types";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
@@ -268,6 +268,16 @@ describe("diffDecks", () => {
         }
 
         expect(kinds).toEqual(["slideRemoved", "slideMoved", "textChanged", "slideAdded"]);
+    });
+});
+
+describe("changeLine", () => {
+    test("changeLine lists positions and sizes rounded to 2 decimals", () => {
+        const slide = { a: 0, b: 0 };
+        const object = { a: 0, b: 0, kind: "shape" as const, name: "Box" };
+
+        expect(changeLine({ kind: "objectMoved", slide, object, before: { x: 48, y: 153.60000000000002 }, after: { x: 576.005, y: 153.6 } })).toBe('slide 1: shape "Box" moved (48, 153.6) -> (576.01, 153.6) px');
+        expect(changeLine({ kind: "objectResized", slide, object, before: { width: 240 }, after: { width: 57.599999999999994, height: 48 } })).toBe('slide 1: shape "Box" resized 240 x auto -> 57.6 x 48 px');
     });
 });
 

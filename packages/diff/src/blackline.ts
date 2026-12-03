@@ -3,7 +3,7 @@
 import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextParagraph, NormalizedTextRun } from "@pdflapas/model";
 import { inches, inchesToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
 import type { ObjectRef, SlideRef, TextOp } from "./change";
-import { LISTED_VALUE_LENGTH, listedValue } from "./changeLine";
+import { LISTED_VALUE_LENGTH, listedPixels, listedSize, listedValue } from "./changeLine";
 import { diffDecks } from "./deck";
 
 /** The colours a blackline marks changes in, `#RRGGBB`. */
@@ -308,13 +308,13 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
             case "objectMoved": {
                 outline(change.slide, change.object.b, colors.changed);
-                listed.push({ slide: change.slide, text: `${objectName(change.object)} moved (${change.before.x}, ${change.before.y}) -> (${change.after.x}, ${change.after.y}) px` });
+                listed.push({ slide: change.slide, text: `${objectName(change.object)} moved (${listedPixels(change.before.x)}, ${listedPixels(change.before.y)}) -> (${listedPixels(change.after.x)}, ${listedPixels(change.after.y)}) px` });
                 break;
             }
 
             case "objectResized": {
                 outline(change.slide, change.object.b, colors.changed);
-                listed.push({ slide: change.slide, text: `${objectName(change.object)} resized ${change.before.width ?? "auto"} x ${change.before.height ?? "auto"} -> ${change.after.width ?? "auto"} x ${change.after.height ?? "auto"} px` });
+                listed.push({ slide: change.slide, text: `${objectName(change.object)} resized ${listedSize(change.before.width)} x ${listedSize(change.before.height)} -> ${listedSize(change.after.width)} x ${listedSize(change.after.height)} px` });
                 break;
             }
 

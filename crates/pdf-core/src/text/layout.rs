@@ -306,8 +306,7 @@ impl Renderer {
             };
             // Each line start's faces (data-line-start-faces) as bytes of `s`, each with its run's family stack, the face
             // first among its fallback faces; the ones the last layout's line starts asked for, which this one draws.
-            // shortcut: stacked text keeps its runs' faces, unmeasured in PowerPoint; tabs that move a break
-            // (place_tabs) keep the faces of the lines before.
+            // Stacked text has none: normalization draws each stacked character in its own face (#756).
             let mut line_starts: Vec<(usize, Vec<FacedRange>)> = Vec::new();
             if !stacked {
                 // A run's text starts after its soft break, and each tab became TAB_PLACEHOLDER (as `word_spacing` below).
@@ -334,11 +333,19 @@ impl Renderer {
             }
             let mut start_faces: Vec<(Range<usize>, &str)> = Vec::new();
             let mut start_rounds = 0;
+            let ruler = TabRuler {
+                stops: &paragraph.tab_stops,
+                default_stop: paragraph.default_tab_stop,
+                indent,
+                max_w,
+            };
+            let mut clusters = std::mem::take(&mut self.tab_clusters);
+            let mut tabs_capped = false;
             let paints_start = paints.len();
             // What the second pass takes off each leading space: what justification adds to every space of the
             // first line, so they end at their advance and the line's other spaces share its slack.
             let mut lead_spacing = 0.0f32;
-            let mut layout: Layout<Brush> = loop {
+            let layout: Layout<Brush> = loop {
                 paints.truncate(paints_start);
                 let mut builder = self.layout_cx.ranged_builder(&mut self.fonts, &s, 1.0, false);
                 builder.set_base_direction(if paragraph.rtl { BaseDirection::Rtl } else { BaseDirection::Ltr });
@@ -445,6 +452,10 @@ impl Renderer {
                 );
                 let leads = s.get(..lead).map_or(0, |spaces| spaces.chars().count());
                 break_first_line(&mut layout, max_w, leads as f32 * lead_spacing, None);
+                // Tab stops move breaks, so the line starts are read after them.
+                if !tabs.is_empty() {
+                    tabs_capped = place_tabs(&mut layout, &s, &tabs, &ruler, &mut clusters).capped;
+                }
                 if !line_starts.is_empty() && start_rounds < MAX_LINE_START_RELAYOUTS {
                     // The faces each line start asks for, none past its line.
                     let mut wanted = Vec::new();
@@ -490,25 +501,16 @@ impl Renderer {
             };
             self.span_ranges = spans;
             self.span_families = families;
-            if !tabs.is_empty() {
-                if paragraph.rtl {
-                    // shortcut: stops are measured from the left; mirror them for RTL paragraphs when a deck needs it.
-                    self.warn("tab stops in right-to-left paragraphs measured from the left");
-                }
-                let ruler = TabRuler {
-                    stops: &paragraph.tab_stops,
-                    default_stop: paragraph.default_tab_stop,
-                    indent,
-                    max_w,
-                };
-                let mut clusters = std::mem::take(&mut self.tab_clusters);
-                if place_tabs(&mut layout, &s, &tabs, &ruler, &mut clusters).capped {
-                    // shortcut: past the budget a tab that should wrap is measured on its old line; raise it if a real deck needs more.
-                    self.warn(format!(
-                        "tab stops past {MAX_TAB_REBREAK_BYTES} bytes of re-broken text in one paragraph measured before their lines wrapped"
-                    ));
-                }
-                self.tab_clusters = clusters;
+            self.tab_clusters = clusters;
+            if !tabs.is_empty() && paragraph.rtl {
+                // shortcut: stops are measured from the left; mirror them for RTL paragraphs when a deck needs it.
+                self.warn("tab stops in right-to-left paragraphs measured from the left");
+            }
+            if tabs_capped {
+                // shortcut: past the budget a tab that should wrap is measured on its old line; raise it if a real deck needs more.
+                self.warn(format!(
+                    "tab stops past {MAX_TAB_REBREAK_BYTES} bytes of re-broken text in one paragraph measured before their lines wrapped"
+                ));
             }
             self.tab_indices = tabs;
 

@@ -69,6 +69,20 @@ describe.skipIf(!installed || !hasPdffonts)("a wrapped line's East Asian face, p
             expect(await fonts(4)).not.toContain("MS-Gothic");
         });
     }
+
+    // Measured against PowerPoint's PDF export of a synthetic deck (#754): the 0.8in tab stop keeps seven characters
+    // on the first line of a 2.4in box, so the second starts at 这, which keeps its face, and 是 stays in it. Laid out
+    // without the stops, the first line held eight and the second started at 是, which drew it in MS Gothic.
+    // Chromium has no tab stops (render/text.ts), so it is left out.
+    for (const [name, create] of renderers.filter(([name]) => name !== "Chromium")) {
+        test.skipIf(name === "WASM" && !wasmBuilt)(`${name} reads the line starts after the tab stops move a break`, async () => {
+            const presentation = new PuppeteerGenPowerPoint(undefined, await create());
+
+            presentation.addSlide().addText("这这\t这这是是是这是", { x: 0.5, y: 0.5, w: 2.4, h: 1.5, fontFace: "Arial", fontSize: 20, margin: 4, valign: "top", tabStops: [{ position: 0.8 }, { position: 1.6 }] });
+
+            expect(await pdfFonts(await presentation.toPdf())).not.toContain("MS-Gothic");
+        });
+    }
 });
 
 test("Chromium and PDFKit draw a paragraph's valid line start faces and name the object whose list is malformed", async () => {

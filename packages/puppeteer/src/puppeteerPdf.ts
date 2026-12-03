@@ -548,7 +548,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     // first; a changed face can move a later break, so the line starts are read again until the spans are the ones they
     // ask for. Usually the second reading finds the first's line starts; the spans are put in at most
     // maxLineStartRelayouts times, in case breaks swap back and forth.
-    // shortcut: horizontal and turned lines; stacked text keeps its runs' faces, unmeasured in PowerPoint.
+    // Horizontal and turned lines only: normalization already draws each stacked character in its own face (#756).
     {
         const ENTRY = /(0|[1-9]\d*)((?: [1-9]\d* "(?:[^"\\]|\\.)*")+)(?:, |$)/y;
         const FACE = / ([1-9]\d*) "((?:[^"\\]|\\.)*)"/g;

@@ -91,6 +91,8 @@ const RUN_ATTRS: &[&str] = &[
     "data-underline-line-band",
     "data-strike",
     "data-strike-band",
+    "data-decoration-left",
+    "data-italic-pivot",
     "data-vertical-align",
     "data-synthetic-bold",
     "data-synthetic-italic",
@@ -698,6 +700,16 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
         // `top` is the negated offset, omitted at 0.
         baseline_offset: style.px("top")?.map_or(0.0, |top| -top),
         left: style.px("left")?.unwrap_or(0.0),
+        decoration_left: element
+            .attr("data-decoration-left")?
+            .as_deref()
+            .map(|left| px(left).map_err(|e| format!("attribute 'data-decoration-left': {e}")))
+            .transpose()?,
+        italic_pivot_edge: match element.attr("data-italic-pivot")?.as_deref() {
+            Some("edge") => true,
+            Some(other) => return Err(format!("attribute 'data-italic-pivot': expected \"edge\", got {other:?}")),
+            None => false,
+        },
         character_spacing,
         word_spacing,
         // Omitted when kerned; the profile writes only `none`, CSS's other keywords kern.
@@ -1065,6 +1077,25 @@ mod tests {
         let text = text_object(&html).unwrap().text.expect("text");
         let bullet = text.paragraphs[0].bullet.as_ref().expect("bullet");
         assert_eq!((bullet.text_start, bullet.letter_spacing), (Some(62.5), 4.45));
+    }
+
+    #[test]
+    fn reads_where_an_upright_runs_decorations_go_and_how_its_italic_leans() {
+        let run = |attrs: &str| {
+            let html = format!(
+                r#"<div class="text-paragraph" data-line-baseline="16" style="{PARAGRAPH_STYLE}"><span class="text-run" {attrs} style="{RUN_STYLE}">a</span></div>"#
+            );
+            text_object(&html).map(|object| {
+                let run = &object.text.expect("text").paragraphs[0].runs[0];
+                (run.decoration_left, run.italic_pivot_edge)
+            })
+        };
+        assert_eq!(
+            run(r#"data-decoration-left="-5.25px" data-synthetic-italic="0.3333" data-italic-pivot="edge""#),
+            Ok((Some(-5.25), true))
+        );
+        assert_eq!(run(""), Ok((None, false)));
+        assert!(run(r#"data-italic-pivot="baseline""#).is_err_and(|e| e.contains("data-italic-pivot")));
     }
 
     #[test]

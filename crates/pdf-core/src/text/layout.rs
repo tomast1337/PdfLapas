@@ -62,9 +62,15 @@ pub(crate) struct RunPaint {
     pub(crate) keycap: Option<KeycapPaint>,
     /// East Asian glyphs stand upright on the turned line, their em box centred on it (`eaVert`, `mongolianVert`).
     pub(crate) upright_east_asian: bool,
+    /// A run's `data-italic-pivot="edge"`: synthetic italic leans an upright glyph about its advance's left edge, not the run's
+    /// baseline.
+    pub(crate) lean_from_edge: bool,
     /// How far the glyphs move along the line: a run's CSS `top` on a line of an `eaVert` or `mongolianVert` box with
     /// East Asian text, where Chromium moves them down the page; 0 elsewhere.
     pub(crate) along: f32,
+    /// The underline and strike's `baseline_offset` and `along` where they differ from the glyphs' (a run's
+    /// `data-decoration-left`); None elsewhere.
+    pub(crate) decoration_at: Option<(f32, f32)>,
 }
 
 /// A keycap run's keycap and its font size in px (scaled).
@@ -420,7 +426,12 @@ impl Renderer {
                             font_size: run.font_size * scale,
                         }),
                         upright_east_asian: matches!(text.direction, TextDirection::EastAsianVertical | TextDirection::MongolianVertical),
+                        lean_from_edge: run.italic_pivot_edge,
                         along: if central { -run.baseline_offset } else { 0.0 },
+                        decoration_at: match (centrals.get(r as usize), run.decoration_left) {
+                            (Some(central), Some(left)) => Some((left - central, 0.0)),
+                            _ => None,
+                        },
                     });
                     if let Some(keycap) = &run.keycap {
                         builder.push_inline_box(InlineBox {
@@ -591,7 +602,9 @@ impl Renderer {
                         glow: None,
                         keycap: None,
                         upright_east_asian: false,
+                        lean_from_edge: false,
                         along: 0.0,
+                        decoration_at: None,
                     });
                     mb.push_default(StyleProperty::FontFamily(family.as_str().into()));
                     mb.push_default(StyleProperty::FontSize(run.font_size * scale));

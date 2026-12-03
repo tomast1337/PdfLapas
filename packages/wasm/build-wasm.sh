@@ -105,7 +105,9 @@ root=$PWD
 # layout_text), 1,082,233 -> 1,082,280 B measured; budget = that size.
 # -17 B: a stacked column's underline on the advance of its widest underlined character, in that run's band (#769: the
 # widest-glyph tracking in draw_column_underlines, `ColumnCell.under` gone), 1,082,280 -> 1,082,263 B measured; budget = that size.
-GZIP_BUDGET=1082263
+# +368 B: an upright run's decorations on their own baseline (`data-decoration-left`) and its italic leaning about the glyph's
+# edge (`data-italic-pivot`, #714: line_segments, draw_glyphs), 1,082,263 -> 1,082,631 B measured; budget = that size.
+GZIP_BUDGET=1082631
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

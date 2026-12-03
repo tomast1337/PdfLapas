@@ -80,8 +80,9 @@ describe("rendering targets", () => {
         }
     });
 
-    // LibreOffice's synthetic bold and italic travel on the run; the PowerPoint target leaves the browser's (Chromium's).
-    test("the LibreOffice target writes its synthetic bold and italic on bold and italic runs, the PowerPoint target none", async () => {
+    // LibreOffice's synthetic bold and italic travel on the run; the PowerPoint target writes its italic shear (1/3, #714)
+    // and leaves bold to the browser (Chromium's).
+    test("the LibreOffice target writes its synthetic bold and italic on bold and italic runs, the PowerPoint target its italic", async () => {
         const run = (options: Parameters<typeof normalizeText>[1], target?: Parameters<typeof normalizeText>[2]) => normalizeText("x", options, target).paragraphs[0]?.runs[0];
 
         expect(run({ bold: true, italic: true })).toMatchObject({ syntheticBold: RENDERING_TARGETS.libreoffice.syntheticBoldStrokeEm, syntheticItalic: RENDERING_TARGETS.libreoffice.syntheticItalicShear });
@@ -94,7 +95,7 @@ describe("rendering targets", () => {
         const powerPoint = run({ bold: true, italic: true }, "powerpoint");
 
         expect(powerPoint).not.toHaveProperty("syntheticBold");
-        expect(powerPoint).not.toHaveProperty("syntheticItalic");
+        expect(powerPoint?.syntheticItalic).toBe(1 / 3);
         const html = async (presentation: PuppeteerGen) => {
             presentation.addSlide().addText([{ text: "Bold", options: { bold: true } }, { text: "Italic", options: { italic: true } }, { text: "Plain" }], { x: 1, y: 1, w: 3, h: 1 });
 
@@ -107,9 +108,12 @@ describe("rendering targets", () => {
         expect(italic).toContain(' data-synthetic-italic="0.3462535606"');
         expect(italic).not.toContain("data-synthetic-bold");
         expect(plain).not.toContain("data-synthetic");
-        for (const attributes of await html(new PuppeteerGenPowerPoint())) {
-            expect(attributes).not.toContain("data-synthetic");
-        }
+        const [powerPointBold, powerPointItalic, powerPointPlain] = await html(new PuppeteerGenPowerPoint());
+
+        expect(powerPointBold).not.toContain("data-synthetic");
+        expect(powerPointItalic).toContain(' data-synthetic-italic="0.3333333333333333"');
+        expect(powerPointItalic).not.toContain("data-synthetic-bold");
+        expect(powerPointPlain).not.toContain("data-synthetic");
     });
 
     // Measured against PowerPoint's PDF export: 18pt Arial with paraSpaceBefore 6 and paraSpaceAfter 18 has a

@@ -450,12 +450,10 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * It draws U+2011 NON-BREAKING HYPHEN with the face's U+002D glyph (`nonBreakingHyphen`), even in Times New Roman,
  * which has a U+2011 glyph of its own: in the same export it is glyph 16 in Arial and Times New Roman, the one
  * U+002D maps to, and Calibri's hyphen.
- * shortcut: its synthetic bold and italic are left to the browser (Chromium's, see `syntheticBoldStrokeEm`). Measured
- * against its PDF export of synthetic decks with regular-only East Asian faces (#714), PowerPoint fills and strokes a
- * bold glyph with a 0.0286 em line (0.7995pt at 28pt, 0.5726pt at 20pt) and shears an italic one by 1/3, to the right
- * on a horizontal line and, on an upright glyph of an eaVert line, along the line about the glyph's cell edge
- * (Tm 1 -0.3333 0 1), where Chromium leans it across; set both and lean upright glyphs along the line in the print step
- * when a deck shows one.
+ * shortcut: its synthetic bold is left to the browser (Chromium's, see `syntheticBoldStrokeEm`), and Chromium shears a
+ * horizontal italic by its own 0.25. Measured against its PDF export of synthetic decks with regular-only East Asian
+ * faces (#714), PowerPoint fills and strokes a bold glyph with a 0.0286 em line (0.7995pt at 28pt, 0.5726pt at 20pt);
+ * set it when a deck shows one. Its italic shear (`syntheticItalicShear`) is under `winVerticalGlyphs` below.
  * It draws a picture's inner shadow (`drawsPictureInnerShadow`), the Format Picture > Shadow > Inner effect, on the
  * side its angle points to with a Gaussian of sigma blurRad / 3 (`PPTX_DEFAULTS.shadow.innerSigmaPerBlur`).
  * It draws a chart marker's outline (`drawsChartMarkerOutline`), the Format Data Series > Marker > Border.
@@ -553,6 +551,19 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * (35.40pt from the right to its advance's left edge, 35.42 modelled; 22.67 and 22.77 at 18pt, 50.42 and 50.60 at
  * 40pt), and its baseline lies winAscent below its pen along the line (Microsoft JhengHei 30.16pt, 30.12 modelled),
  * where Chromium puts it its vhea ascender below (24.7pt).
+ * Their decorations follow the same win baselines (`NormalizedTextRun.verticalShift.decorationX`), measured in the same
+ * export (Calibri 24 and Arial 20, underline, double, heavy, strike and double strike on Han, kana and Latin): a strike
+ * is the drawing face's OS/2 band about its own win baseline (24pt Microsoft JhengHei 1.20pt thick from 3.05pt right of
+ * the Calibri baseline, 1.20 from 3.14 modelled; MS Gothic 1.20 from 4.49, 1.22 from 4.55; Calibri 1.56 from 4.37, 1.57
+ * from 4.43), and a line's underline is the run's own band about the lowest win baseline of its underlined runs, one
+ * band across their faces (24pt Calibri over Microsoft JhengHei, Calibri and MS Gothic: 1.56pt from 4.46pt left of the
+ * Calibri baseline, 1.57 from 4.38 modelled; 20pt Arial over Microsoft JhengHei alone 1.44 from 3.46pt left of where
+ * an Arial baseline would lie, 1.46 from 3.40), from
+ * where the run's glyphs start along the line before their move down it. Its synthetic italic shears by 1/3
+ * (`syntheticItalicShear`: `1 0 0.3333 1` text matrices for 28pt Microsoft JhengHei and MS Gothic in horizontal boxes),
+ * an upright glyph along the line about its advance's left edge (`1 -0.3333 0 1`, the glyph's origin in place).
+ * shortcut: which underlined runs share the lowest baseline (those of the line, of the paragraph or the first) was not
+ * told apart; the paragraph's are taken.
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,
@@ -581,7 +592,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     breaksAroundHanPunctuation: true,
     justifiesAtSpaces: true,
     syntheticBoldStrokeEm: undefined,
-    syntheticItalicShear: undefined,
+    syntheticItalicShear: 1 / 3,
     fallbackFaces: FALLBACK_FACES,
     eastAsianFallback: EAST_ASIAN_FALLBACK,
     // Measured against its PDF export of a synthetic deck (Arial 20pt, "这是这是这是这是这是这是" five to a line): each

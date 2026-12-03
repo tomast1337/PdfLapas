@@ -1,5 +1,5 @@
 import type PptxGenJS from "pptxgenjs";
-import { type FontBand, type FontMetricsLookup, type FontMetricsResult, PPTX_DEFAULTS } from "#src/defaults";
+import { type FontBand, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, PPTX_DEFAULTS } from "#src/defaults";
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, type StackedInk, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { NormalizedDecorationPiece, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
@@ -1498,25 +1498,68 @@ export function normalizeText(
         shifted = [];
 
         for (const paragraph of stacked) {
-            const runs: NormalizedTextRun[] = [];
+            // Each run's own face and the face that draws it, with the drawing face's half win pair in px: where its
+            // baseline lies before the line's middle. Undefined for a run that keeps its central placement.
+            const placed: ({ upright: boolean; face: string; own: FontWinMetrics; drawn: FontWinMetrics; half: Px } | undefined)[] = [];
+            // The underlines of a line share the baseline of the lowest of its underlined runs, the one furthest toward
+            // the under side (#714).
+            // shortcut: the lowest of the paragraph's underlined runs, not of the line's; split them per line when a
+            // wrapped paragraph shows the difference.
+            let lowest = -Infinity;
 
             for (const run of paragraph.runs) {
                 const upright = isEastAsian(run.text);
+                const face = upright ? stackedFace(run, fontMetrics) : run.fontFace;
                 const own = fontMetrics(run.fontFace);
-                const drawn = upright ? fontMetrics(stackedFace(run, fontMetrics)) : own;
+                const drawn = upright ? fontMetrics(face) : own;
 
                 if (own.kind === "unknown" || drawn.kind === "unknown" || run.baselineOffset || run.keycap) {
+                    placed.push(undefined);
+                    continue;
+                }
+
+                const half = px(((drawn.metrics.winAscent - drawn.metrics.winDescent) / 2 / drawn.metrics.unitsPerEm) * run.fontSize);
+
+                placed.push({ upright, face, own: own.metrics, drawn: drawn.metrics, half });
+
+                if (run.decoration.underline) {
+                    lowest = Math.max(lowest, half);
+                }
+            }
+
+            const runs: NormalizedTextRun[] = [];
+
+            for (const [index, run] of paragraph.runs.entries()) {
+                const place = placed[index];
+
+                if (!place) {
                     runs.push(run);
                     continue;
                 }
 
-                const ownLine = own.metrics.line ?? { ascent: own.metrics.winAscent, descent: own.metrics.winDescent };
-                const central = ((ownLine.ascent - ownLine.descent) / 2 / own.metrics.unitsPerEm) * run.fontSize;
-                const { unitsPerEm, winAscent, winDescent, line } = drawn.metrics;
-                const x = upright ? run.fontSize / 2 - (winAscent / unitsPerEm) * run.fontSize + central : central - ((winAscent - winDescent) / 2 / unitsPerEm) * run.fontSize;
+                const { upright, face, own, drawn, half } = place;
+                const ownLine = own.line ?? { ascent: own.winAscent, descent: own.winDescent };
+                const central = ((ownLine.ascent - ownLine.descent) / 2 / own.unitsPerEm) * run.fontSize;
+                const { unitsPerEm, winAscent, line } = drawn;
+                const x = upright ? run.fontSize / 2 - (winAscent / unitsPerEm) * run.fontSize + central : central - half;
                 const y = upright ? ((winAscent - (line?.ascent ?? winAscent)) / unitsPerEm) * run.fontSize : 0;
+                const { underline, strike, strikeShape } = run.decoration;
 
-                runs.push({ ...run, verticalShift: { x: px(x), y: px(y) } });
+                if (!underline && !strike) {
+                    runs.push({ ...run, verticalShift: { x: px(x), y: px(y) } });
+                    continue;
+                }
+
+                // Decorations (#714): about the drawing face's win baseline, not moved along the line, an underline about
+                // the line's lowest and a strike in the drawing face's OS/2 band, moved up by as much as the underline's
+                // baseline lies below its own.
+                const baseline = underline ? lowest : half;
+                const advances = upright ? fontMetrics.glyphAdvances?.(face, run.bold, run.italic) : undefined;
+                const drawnFace = advances?.kind === "advances" ? advances.advances : undefined;
+                const band = drawnFace?.strikeout ? { position: drawnFace.strikeout.position / drawnFace.unitsPerEm, thickness: drawnFace.strikeout.thickness / drawnFace.unitsPerEm } : strikeShape?.band;
+                const decoration = strikeShape && band ? { ...run.decoration, strikeShape: { ...strikeShape, band: { ...band, position: band.position + (baseline - half) / run.fontSize } } } : run.decoration;
+
+                runs.push({ ...run, decoration, verticalShift: { x: px(x), y: px(y), decorationX: px(central - baseline) } });
             }
 
             shifted.push({ ...paragraph, runs });

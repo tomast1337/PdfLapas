@@ -244,7 +244,7 @@ describe("diffHtml", () => {
 });
 
 describe("bun run diff:decks on HTML", () => {
-    const script = resolve(import.meta.dir, "../scripts/diff-decks.ts");
+    const script = resolve(import.meta.dir, "../packages/diff/src/cli/diffDecks.ts");
 
     test("diffs two profile documents as two models: same lines and exit codes", async () => {
         const directory = await mkdtemp(join(tmpdir(), "diff-html-"));

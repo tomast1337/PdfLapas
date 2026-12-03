@@ -57,8 +57,9 @@ workflow on them:
   viewer lists in its comments panel (Chromium writes them; the WASM renderer does not).
 
 A blackline is a model, not a `PuppeteerGen`, so it goes through `modelToHtml()` and a renderer's `render()` instead of
-`toPdf()`. The example also writes `diff-before.json` and `diff-after.json`, the models as JSON, which the repository's
-command line reads (run it from the checkout):
+`toPdf()`. The example also writes `diff-before.json` and `diff-after.json`, the models as JSON, which the command line
+reads. An application runs it as the bins of `@pdflapas/diff`, `npx pdflapas-diff` and `npx pdflapas-blackline`, with
+`@pdflapas/pptxgenjs` installed beside it; in this checkout the root scripts run the same commands from source:
 
 ```bash
 bun run diff:decks diff-before.json diff-after.json          # one line per change; --json for the list
@@ -68,7 +69,7 @@ bun run blackline diff-before.json diff-after.json --out blackline.pdf --inline 
 bun run blackline diff-before.json diff-after.json --out view.pdf --side-by-side       # --stacked
 ```
 
-`diff:decks` exits 0 when the decks are identical, 1 when they differ and 2 on a usage error or an invalid file, so a
+`diff:decks` (`pdflapas-diff`) exits 0 when the decks are identical, 1 when they differ and 2 on a usage error or an invalid file, so a
 CI job can fail when a deck changed and keep the blackline for review:
 
 ```bash
@@ -78,7 +79,7 @@ if ! bun run diff:decks expected.json actual.json; then
 fi
 ```
 
-`bun run blackline` exits 0 when it wrote the file and 2 on a usage error or an invalid model. See
+`bun run blackline` (`pdflapas-blackline`) exits 0 when it wrote the file and 2 on a usage error or an invalid model. See
 [docs/USAGE.md](../docs/USAGE.md#diffing-two-versions-of-a-deck) for the change kinds, the options and the known limits.
 
 ## Backends

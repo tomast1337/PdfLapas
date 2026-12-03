@@ -19,7 +19,8 @@ describe("publish:npm", () => {
         const manifests = await Promise.all(directories.map(entry => Bun.file(join(PACKAGES_DIR, entry.name, "package.json")).json() as Promise<Manifest>));
         const order = publishOrder(manifests.filter(manifest => manifest.private !== true)).map(batch => batch.map(manifest => manifest.name));
 
-        expect(order).toEqual([["@pdflapas/model"], ["@pdflapas/diff", "@pdflapas/pdfkit", "@pdflapas/puppeteer", "@pdflapas/wasm"], ["@pdflapas/pptxgenjs"], ["@pdflapas/react"]]);
+        // @pdflapas/diff after its command line's optional peer, @pdflapas/pptxgenjs (#789).
+        expect(order).toEqual([["@pdflapas/model"], ["@pdflapas/pdfkit", "@pdflapas/puppeteer", "@pdflapas/wasm"], ["@pdflapas/pptxgenjs"], ["@pdflapas/diff", "@pdflapas/react"]]);
     });
 
     test("publishes @pdflapas/native's platform packages before it, once they are public (#458)", async () => {

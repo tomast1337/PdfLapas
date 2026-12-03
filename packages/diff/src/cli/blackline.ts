@@ -1,21 +1,22 @@
-// Blackline (#731): the second version of a deck with the changes from the first marked, from their model JSON
-// (`getModel()` written with JSON.stringify), as profile HTML or a PDF drawn by Chromium.
+#!/usr/bin/env node
+// Blackline (#731), the package's pdflapas-blackline bin (#789): the second version of a deck with the changes from the
+// first marked, from their model JSON (`getModel()` written with JSON.stringify), as profile HTML or a PDF drawn by
+// Chromium. In the repository, `bun run blackline` runs this file.
 //
-//   bun run blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list | --summary] [--inline]
-//   bun run blackline before.json after.json --out blackline.pdf|blackline.html --side-by-side [--stacked]
+//   pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list | --summary] [--inline]
+//   pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html --side-by-side [--stacked]
 //
 // --inline marks inserted text green and deleted text red, and puts each change on its object as a PDF comment (#776).
 // --summary ends the marked deck with the side-by-side view's summary (default template) instead of the change list.
 // --side-by-side draws each slide pair old | new on one page (--stacked: old above new), then summary slides (#775).
 //
-// Exits 0 when written, 2 on a usage error or a file that is not a valid model.
+// Exits 0 when written, 2 on a usage error, a file that is not a valid model, or @pdflapas/pptxgenjs (an optional peer
+// dependency: it checks the models, builds the HTML and draws the PDF with Chromium) not installed.
 import { readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { blacklineModel, blacklineSideBySide, sideBySideComponents } from "@pdflapas/diff";
-import { modelToHtml, parseModel } from "@pdflapas/pptxgenjs/html";
-import { closeBrowser, PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
+import { blacklineModel, blacklineSideBySide, sideBySideComponents } from "#src/index";
 
-const USAGE = "usage: bun run blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list | --summary] [--inline] | --side-by-side [--stacked]";
+const USAGE = "usage: pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list | --summary] [--inline] | --side-by-side [--stacked]";
 
 let options: { values: { out?: string; "no-change-list"?: boolean; inline?: boolean; summary?: boolean; "side-by-side"?: boolean; stacked?: boolean }; positionals: string[] };
 
@@ -46,6 +47,17 @@ if (
     process.exit(2);
 }
 
+let pptxgenjs: typeof import("@pdflapas/pptxgenjs");
+
+try {
+    pptxgenjs = await import("@pdflapas/pptxgenjs");
+} catch (error) {
+    console.error(`pdflapas-blackline needs @pdflapas/pptxgenjs: install it (${error instanceof Error ? error.message : String(error)})`);
+    process.exit(2);
+}
+
+const { closeBrowser, modelToHtml, parseModel, PuppeteerPdfRenderer } = pptxgenjs;
+
 const decks = [];
 
 for (const file of options.positionals) {
@@ -60,7 +72,7 @@ for (const file of options.positionals) {
 const [before, after] = decks;
 
 if (before === undefined || after === undefined) {
-    throw new Error("blackline read two decks above");
+    throw new Error("pdflapas-blackline read two decks above");
 }
 
 // The summary is a component drawn by the default template (sideBySideSummaryTemplate).

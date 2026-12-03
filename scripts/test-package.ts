@@ -244,7 +244,7 @@ console.log(\`PDFKit package consumer generated a PDF under \${"Bun" in globalTh
     await run([process.execPath, "run", consumerSourcePath], consumerDirectory);
 
     const nodeConsumerSource = `
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import PuppeteerGen, { PAGE_SIZES, PuppeteerGenPowerPoint } from "${names.main}";
@@ -296,7 +296,28 @@ const onGrid = (px) => Math.round(px / grid) * grid;
 if (Math.abs(baseline - onGrid(liberationSans ? (28.8 * 1854) / 2288 : 24)) > 1e-3) {
     throw new Error(\`Packed package PowerPoint target placed the Liberation Sans baseline at \${baseline} (installed: \${liberationSans}) under Node.js\`);
 }
-console.log("Node.js package consumer generated a PDF");
+// The bins of @pdflapas/diff (#789) under Node.js, with @pdflapas/pptxgenjs as the optional peer that reads models and draws.
+const before = join(process.cwd(), "before.json");
+const after = join(process.cwd(), "after.json");
+// Text only: an image stored as a path needs a resolveImage that modelToHtml() does not get here.
+const diffDeck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+diffDeck.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 3, h: 1 });
+const edited = diffDeck.getModel();
+edited.slides[0].objects[0].style.geometry.x += 10;
+await writeFile(before, JSON.stringify(diffDeck.getModel()));
+await writeFile(after, JSON.stringify(edited));
+const bin = (name, ...args) => spawnSync("node", [join(process.cwd(), "node_modules/.bin", name), ...args], { encoding: "utf8" });
+const same = bin("pdflapas-diff", before, before);
+const moved = bin("pdflapas-diff", before, after);
+if (same.status !== 0 || same.stdout !== "The decks are identical.\\n" || moved.status !== 1 || !moved.stdout.includes("moved") || bin("pdflapas-diff", before).status !== 2) {
+    throw new Error(\`pdflapas-diff under Node.js: \${JSON.stringify([same, moved])}\`);
+}
+const blacklinePath = join(process.cwd(), "blackline.pdf");
+const blackline = bin("pdflapas-blackline", before, after, "--out", blacklinePath);
+if (blackline.status !== 0 || (await readFile(blacklinePath)).subarray(0, 4).toString() !== "%PDF") {
+    throw new Error(\`pdflapas-blackline under Node.js: \${blackline.stderr}\`);
+}
+console.log("Node.js package consumer generated a PDF and ran the diff bins");
 `;
     const nodeConsumerSourcePath = join(consumerDirectory, "consumer.mjs");
 

@@ -448,7 +448,7 @@ describe("blacklineSideBySide", () => {
 describe("bun run blackline --side-by-side", () => {
     test("writes the side-by-side HTML, stacked on request, and exits 2 on a usage error", async () => {
         const directory = await mkdtemp(join(tmpdir(), "blackline-side-by-side-"));
-        const script = resolve(import.meta.dir, "../scripts/blackline.ts");
+        const script = resolve(import.meta.dir, "../packages/diff/src/cli/blackline.ts");
 
         try {
             const before = join(directory, "before.json");

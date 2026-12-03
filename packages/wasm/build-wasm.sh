@@ -101,7 +101,9 @@ root=$PWD
 # their cell room (#761, #765: `draw_column_bands` and the `.text-content` height read in `text_box`), 1,081,087 -> 1,081,554 B measured; budget = that size.
 # +945 B: an `eaVert` or `mongolianVert` line with East Asian text on Chromium's central baseline, each run moved by its
 # `left` and `top` (#714: the primary face probe in layout_text, `RunPaint.along`), 1,081,288 -> 1,082,233 B measured; budget = that size.
-GZIP_BUDGET=1082233
+# +47 B: a wrapped stacked paragraph's columns before its last moved by its `data-wrap-shift` (#779: the column-shift loop in
+# layout_text), 1,082,233 -> 1,082,280 B measured; budget = that size.
+GZIP_BUDGET=1082280
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

@@ -721,20 +721,24 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     }
 
     // Raises the glyphs of each marked paragraph's last line by its mark raise and of each line ending in a soft break by
-    // its break raise. Which characters are on that line is known only after layout, so the text from the line's first
-    // character on is wrapped in relatively positioned spans, which move the glyphs and leave every line break as it is.
-    // A keycap's <svg> (docs/HTML_PROFILE.md, Text) counts as one character and is moved itself: its <text> stays SVG.
+    // its break raise, and moves the glyphs of each stacked paragraph's columns before its last right by its
+    // data-wrap-shift. Which characters are on that line is known only after layout, so the text from the line's first
+    // character on (before it, for a wrap shift) is wrapped in relatively positioned spans, which move the glyphs and
+    // leave every line break as it is. A keycap's <svg> (docs/HTML_PROFILE.md, Text) counts as one character and is
+    // moved itself: its <text> stays SVG.
     {
         // Client rects are in zoomed px (the print zoom on <html>), line heights in CSS px.
         const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
         const range = document.createRange();
-        const moves: { nodes: (Text | SVGSVGElement)[]; offset: number; raise: number; bullet?: HTMLElement }[] = [];
+        // `before`: the nodes up to `offset` in the last move, else from `offset` in the first; `left`: across stacked columns.
+        const moves: { nodes: (Text | SVGSVGElement)[]; offset: number; before: boolean; property: "top" | "left"; by: number; bullet?: HTMLElement }[] = [];
         const length = (node: Text | SVGSVGElement) => (node instanceof Text ? node.length : 1);
         /**
-         * The vertical centre of the character at `offset` in `node`, in client px, where its line puts it: without the
-         * `top` that raises or lowers its run (#298), which moves the glyph and not the line. None when it draws no box.
+         * The centre across its line of the character at `offset` in `node`, in client px, where its line puts it (its
+         * vertical centre, or its horizontal one in stacked columns): without the `top` that raises or lowers its run
+         * (#298), which moves the glyph and not the line. None when it draws no box.
          */
-        const centre = (node: Text | SVGSVGElement, offset: number): { kind: "centre"; y: number } | { kind: "none" } => {
+        const centre = (node: Text | SVGSVGElement, offset: number, columns: boolean): { kind: "centre"; at: number } | { kind: "none" } => {
             let rect: DOMRect | undefined;
 
             if (node instanceof Text) {
@@ -745,21 +749,83 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 rect = node.getBoundingClientRect();
             }
 
+            if (!rect) {
+                return { kind: "none" };
+            }
+
+            if (columns) {
+                return { kind: "centre", at: rect.left + rect.width / 2 };
+            }
+
             const shift = node.parentElement ? parseFloat(getComputedStyle(node.parentElement).top) || 0 : 0;
 
-            return rect ? { kind: "centre", y: rect.top + rect.height / 2 - shift * zoom } : { kind: "none" };
+            return { kind: "centre", at: rect.top + rect.height / 2 - shift * zoom };
         };
+        /**
+         * Where the line of the last character of `nodes` starts: the node index and offset of its first character. Each
+         * line is `height` CSS px across, so a character is on that line when its centre is within half of it of the last
+         * one's. None when the last character draws no box.
+         */
+        const lineStart = (nodes: (Text | SVGSVGElement)[], height: number, columns: boolean): { kind: "start"; index: number; offset: number } | { kind: "none" } => {
+            const band = (height * zoom) / 2;
+            const lastNode = nodes[nodes.length - 1];
 
-        // All reads first, so the wrapping below does not lay the document out again for each paragraph.
-        for (const { paragraph, mark, soft } of marked) {
-            const height = parseFloat(paragraph.style.lineHeight);
+            if (!lastNode) {
+                return { kind: "none" };
+            }
+
+            const last = centre(lastNode, length(lastNode) - 1, columns);
+
+            if (last.kind === "none") {
+                return { kind: "none" };
+            }
+
+            const onLine = (node: Text | SVGSVGElement, offset: number) => {
+                const at = centre(node, offset, columns);
+
+                return at.kind === "none" || Math.abs(at.at - last.at) < band;
+            };
+            let start = { index: nodes.length - 1, offset: length(lastNode) - 1 };
+
+            for (let nodeIndex = nodes.length - 1; nodeIndex >= 0; nodeIndex--) {
+                const node = nodes[nodeIndex];
+
+                if (!node || !onLine(node, length(node) - 1)) {
+                    break;
+                }
+
+                if (onLine(node, 0)) {
+                    start = { index: nodeIndex, offset: 0 };
+                    continue;
+                }
+
+                // Lines only move on through the text: offset `low` is on an earlier line, `high` on this one.
+                let [low, high] = [0, length(node) - 1];
+
+                while (high - low > 1) {
+                    const middle = Math.floor((low + high) / 2);
+
+                    if (onLine(node, middle)) {
+                        high = middle;
+                    } else {
+                        low = middle;
+                    }
+                }
+
+                start = { index: nodeIndex, offset: high };
+                break;
+            }
+
+            return { kind: "start", ...start };
+        };
+        /** The text nodes of `paragraph`'s runs (their words' spans', inside the print step's strike span or not) and keycaps, in order, split at its line feeds. */
+        const segmentsOf = (paragraph: HTMLElement) => {
             const segments: (Text | SVGSVGElement)[][] = [[]];
 
             for (const child of Array.from(paragraph.children)) {
                 if (child.tagName === "BR") {
                     segments.push([]);
                 } else if (child.classList.contains("text-run")) {
-                    // Its own text and its words' spans' (wordCharacterSpacing), inside the print step's strike span or not, in order.
                     const segment = segments[segments.length - 1];
                     const keycap = child.querySelector<SVGSVGElement>(":scope > svg.keycap");
 
@@ -778,6 +844,32 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 }
             }
 
+            return segments;
+        };
+
+        // All reads first, so the wrapping below does not lay the document out again for each paragraph.
+        for (const paragraph of Array.from(document.querySelectorAll<HTMLElement>(".text-paragraph[data-wrap-shift]"))) {
+            const shift = parseFloat(paragraph.dataset.wrapShift ?? "");
+            const height = parseFloat(paragraph.style.lineHeight);
+
+            if (!Number.isFinite(shift) || !(height > 0)) {
+                const name = paragraph.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed text box";
+
+                throw new Error(`Cannot print '${name}': a .text-paragraph with data-wrap-shift needs a numeric data-wrap-shift and a px line-height (PdfLapas HTML profile)`);
+            }
+
+            const nodes = segmentsOf(paragraph).flat();
+            const start = lineStart(nodes, height, true);
+
+            if (start.kind === "start" && (start.index > 0 || start.offset > 0)) {
+                moves.push({ nodes: nodes.slice(0, start.offset > 0 ? start.index + 1 : start.index), offset: start.offset, before: true, property: "left", by: shift });
+            }
+        }
+
+        for (const { paragraph, mark, soft } of marked) {
+            const height = parseFloat(paragraph.style.lineHeight);
+            const segments = segmentsOf(paragraph);
+
             for (const [index, nodes] of segments.entries()) {
                 const raise = (index === segments.length - 1 ? mark : soft) * height;
 
@@ -785,78 +877,39 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     continue;
                 }
 
-                // Where the line of the last character of `nodes` starts: the node index and offset of its first character.
-                // Each line is one line height tall, so a character is on that line when its centre is within half a line
-                // height of the last one's.
-                const band = (height * zoom) / 2;
-                const lastNode = nodes[nodes.length - 1];
+                const start = lineStart(nodes, height, false);
 
-                if (!lastNode) {
+                if (start.kind === "none") {
                     continue;
-                }
-
-                const last = centre(lastNode, length(lastNode) - 1);
-
-                if (last.kind === "none") {
-                    continue;
-                }
-
-                const onLine = (node: Text | SVGSVGElement, offset: number) => {
-                    const y = centre(node, offset);
-
-                    return y.kind === "none" || Math.abs(y.y - last.y) < band;
-                };
-                let start = { index: nodes.length - 1, offset: length(lastNode) - 1 };
-
-                for (let nodeIndex = nodes.length - 1; nodeIndex >= 0; nodeIndex--) {
-                    const node = nodes[nodeIndex];
-
-                    if (!node || !onLine(node, length(node) - 1)) {
-                        break;
-                    }
-
-                    if (onLine(node, 0)) {
-                        start = { index: nodeIndex, offset: 0 };
-                        continue;
-                    }
-
-                    // Lines only move down through the text: offset `low` is on an earlier line, `high` on this one.
-                    let [low, high] = [0, length(node) - 1];
-
-                    while (high - low > 1) {
-                        const middle = Math.floor((low + high) / 2);
-
-                        if (onLine(node, middle)) {
-                            high = middle;
-                        } else {
-                            low = middle;
-                        }
-                    }
-
-                    start = { index: nodeIndex, offset: high };
-                    break;
                 }
 
                 const onFirstLine = index === 0 && start.index === 0 && start.offset === 0;
                 const bullet = onFirstLine ? (paragraph.querySelector<HTMLElement>(":scope > .text-bullet") ?? undefined) : undefined;
 
-                moves.push({ nodes: nodes.slice(start.index), offset: start.offset, raise, bullet });
+                moves.push({ nodes: nodes.slice(start.index), offset: start.offset, before: false, property: "top", by: -raise, bullet });
             }
         }
 
-        for (const { nodes, offset, raise, bullet } of moves) {
+        for (const { nodes, offset, before, property, by, bullet } of moves) {
             for (const [index, node] of nodes.entries()) {
                 if (!(node instanceof Text)) {
                     node.style.position = "relative";
-                    node.style.top = `${-raise}px`;
+                    node.style[property] = `${by}px`;
                     continue;
                 }
 
                 const span = document.createElement("span");
 
                 span.style.position = "relative";
-                span.style.top = `${-raise}px`;
-                const moved = index === 0 && offset > 0 ? node.splitText(offset) : node;
+                span.style[property] = `${by}px`;
+                let moved = node;
+
+                if (!before && index === 0 && offset > 0) {
+                    moved = node.splitText(offset);
+                } else if (before && index === nodes.length - 1 && offset > 0) {
+                    // The rest of the node, from the last line's first character, stays where it is.
+                    node.splitText(offset);
+                }
 
                 moved.replaceWith(span);
                 span.append(moved);
@@ -864,7 +917,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
             if (bullet) {
                 bullet.style.position = "relative";
-                bullet.style.top = `${-raise}px`;
+                bullet.style[property] = `${by}px`;
             }
         }
     }

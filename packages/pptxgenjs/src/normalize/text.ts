@@ -996,7 +996,10 @@ export function normalizeText(
             // 28.2pt: the emoji's part above plus the mark's part below, not the wider cell's 27.9pt (#746).
             // shortcut: a column whose last run is smaller than its largest gets PowerPoint's underline about 0.13 of the
             // largest size further right (3.6pt at 28pt Arial before 12 or 18pt, 4.5pt at 36pt before 14pt), whatever the
-            // smaller size, which no font metric measured so far explains; place it once a rule fits (#769).
+            // smaller size, and as thick as the larger run's up to a size ratio of about 1.5 (28pt before 12 or 18pt draws
+            // 2.04pt, before 20pt 1.44pt), which no font metric measured so far explains: the band's centre is about 0.157
+            // of the mark's size from the column's left where the mark's descent is the largest and about 0.233 of the
+            // largest size where a run's is, but 28pt in other faces gives 3.1 to 5.6pt; place it once a rule fits (#769).
             const cellOf = (cellRuns: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize" | "keycap">>) => {
                 const extents = stackedCellExtents(cellRuns, fontMetrics, { ...stackColumns, ink: byInk ? stackColumns.ink : undefined });
                 const cells = extents.ascent + extents.descent;
@@ -1029,26 +1032,38 @@ export function normalizeText(
 
             if (spacing !== undefined && "exact" in spacing && !byInk) {
                 // Exact spacing (RenderingTargetProfile.stackedText.exactOverflow): every column steps the spacing and its
-                // glyphs sit at the middle of its natural width (its runs' and the mark's largest parts above and below the
-                // baseline) from where its step starts, with the underline at its natural place beside them; a column
-                // wider than the spacing reaches a quarter of the difference left of its step, except the last of
-                // left-to-right columns, and the columns' extent takes that quarter more on their left (`columnOverflow`).
+                // glyphs sit at the middle of its natural width (its runs' and, in the paragraph's last column, the mark's
+                // largest parts above and below the baseline) from where its step starts, with the underline at its natural
+                // place beside them; a column wider than the spacing reaches a quarter of the difference left of its step,
+                // except the last of left-to-right columns, and the columns' extent takes the first column's quarter on
+                // their left (`columnOverflow`), which moves every left-to-right column right by it.
                 // Measured against PowerPoint's PDF export of synthetic decks (18pt Arial, two and three paragraphs,
                 // exact spacing 20 and 40pt, both directions, three anchors): the first column's glyphs 11.5pt right of
                 // the left inset at 20pt (12.8 at 40pt), the next ones 20pt (40pt) apart, the last left-to-right one
                 // 12.9pt into its step; anchored in the middle and at the bottom, the columns' extent 41.4pt at 20pt.
-                // shortcut: one natural width per paragraph, its last column's (the mark's), so the other columns of a
-                // paragraph that wraps sit up to half the mark's extra width (1.1pt at 18pt Arial) right of PowerPoint's;
-                // split it per column when a deck wraps paragraphs with exact spacing.
-                const natural = stackedCellExtents([...runs.map(run => (run.keycap ? run : { ...run, fontFace: stackedFace(run, fontMetrics) })), ...(group.endsParagraph ? [{ fontFace: markFontFace, fontSize: markSize }] : [])], fontMetrics, {
-                    ...stackColumns,
-                    ink: undefined,
-                });
+                // A paragraph that wraps (#779): its columns before the last hold no mark, so their natural width is its
+                // runs' alone (`wrapShift`): the mark is in the theme's face (Calibri), wider than 18pt Arial (25.6 against
+                // 23.4pt), and wrapped 12, 18 and 28pt Arial columns at spacings from 12 to 50pt sit 0.7 to 4.8pt left of
+                // the last (1.1pt at 18pt and 40pt: 18.90pt from the box's left, 20.09 before), each within 0.1pt of
+                // this, in both directions.
+                // shortcut: the columns before the last take all the paragraph's runs, and the extent the first column's
+                // reach with the mark, so a paragraph whose runs differ in size, or a wrapped first paragraph anchored in
+                // the middle or at the bottom, keeps up to the difference of the two (0.3pt at 18pt and 20pt); split them
+                // per column when a deck wraps such paragraphs.
+                const exact = spacing.exact;
+                const stackedRuns = runs.map(run => (run.keycap ? run : { ...run, fontFace: stackedFace(run, fontMetrics) }));
+                const natural = stackedCellExtents([...stackedRuns, ...(group.endsParagraph ? [{ fontFace: markFontFace, fontSize: markSize }] : [])], fontMetrics, { ...stackColumns, ink: undefined });
+                const own = group.endsParagraph ? stackedCellExtents(stackedRuns, fontMetrics, { ...stackColumns, ink: undefined }) : natural;
+                // How far a column of natural width `width` reaches left of its step, and its glyphs' middle right of the step's.
+                const reach = (width: number) => stackColumns.exactOverflow * Math.max(0, width - exact);
+                const middle = (width: number) => (width - exact) / 2 - reach(width);
                 const width = natural.ascent + natural.descent;
-                const over = Math.max(0, width - spacing.exact);
-                const shift = over === 0 ? (width - spacing.exact) / 2 : columnsRightToLeft || index === groups.length - 1 ? stackColumns.exactOverflow * over : 0;
+                // Left to right every column moves right by the first column's reach (`columnOverflow`).
+                const lead = columnsRightToLeft ? 0 : index === 0 ? reach(width) : (columnOverflow[0] ?? 0);
+                const shift = middle(width) + (!columnsRightToLeft && index === groups.length - 1 ? reach(width) : 0) - lead;
+                const wrapShift = middle(own.ascent + own.descent) - lead - shift;
                 // Every run's cell is the step, its baseline the natural one from the glyphs' middle.
-                const cell = { height: spacing.exact, baseline: px(spacing.exact / 2 + (natural.ascent - natural.descent) / 2) };
+                const cell = { height: exact, baseline: px(exact / 2 + (natural.ascent - natural.descent) / 2) };
                 const exactRuns: NormalizedTextRun[] = [];
 
                 for (const run of runs) {
@@ -1056,8 +1071,8 @@ export function normalizeText(
                 }
 
                 runs = exactRuns;
-                lineBox = { ...cell, ...(shift ? { columnShift: px(shift) } : {}) };
-                columnOverflow.push(stackColumns.exactOverflow * over);
+                lineBox = { ...cell, ...(shift ? { columnShift: px(shift) } : {}), ...(wrapShift ? { wrapShift: px(wrapShift) } : {}) };
+                columnOverflow.push(reach(width));
             } else {
                 columnOverflow.push(0);
             }
@@ -1212,9 +1227,9 @@ export function normalizeText(
         // synthetic decks (three 18pt Arial paragraphs, single and 30pt spacing): a space after of 6, 12 and 24pt moves
         // the first column right by it and the second and third by twice it, a space before of 6 and 24pt moves only the
         // third, and in `wordArtVertRtl` a space after of 12pt moves only the second; with two paragraphs anchored in the
-        // middle or at the bottom the 12pt space after counts once (#770). The line end of horizontal text does not apply.
-        // shortcut: a space before of the last paragraph left to right lies after it, which counts in its extent unmeasured
-        // (only top-anchored boxes were); measure middle and bottom anchors when a deck needs them.
+        // middle or at the bottom the 12pt space after counts once (#770); a 24pt space before of the last of two
+        // paragraphs lies after it left to right and counts in their extent, anchored at the top, in the middle and at
+        // the bottom, in both directions, within 0.1pt (#779). The line end of horizontal text does not apply.
         const swaps = stackColumns.spaceAfterLeft && !columnsRightToLeft;
         // The columns' left end: the first paragraph's start left to right, the last one's end right to left.
         const overflow = (columnsRightToLeft ? columnOverflow.at(-1) : columnOverflow[0]) ?? 0;

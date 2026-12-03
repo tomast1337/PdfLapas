@@ -190,7 +190,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
                 const marks = marksB[change.slide];
 
                 if (marks !== undefined) {
-                    marks.status = " (added)";
+                    marks.status = change.copyOf === undefined ? " (added)" : ` (added, copy of slide ${change.copyOf + 1})`;
                     marks.labelColor = colors.inserted;
                 }
 

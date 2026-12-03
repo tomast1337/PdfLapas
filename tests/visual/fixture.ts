@@ -2404,6 +2404,7 @@ export function populateParityFixture(presentation: Presentation): void {
     populateStackedInkCarryFixture(presentation);
     populateStackedSpacingFixture(presentation);
     populateVerticalOverflowFixture(presentation);
+    populateEastAsianVerticalMixedFixture(presentation);
 }
 
 /**
@@ -4193,5 +4194,36 @@ export function populateVerticalOverflowFixture(presentation: Presentation): voi
         const text = vert === "eaVert" ? "Lorem ipsum 日本語\nDolor sit\nAmet elit" : "Lorem ipsum\nDolor sit\nAmet elit";
 
         slide.addText(text, { x: 0.7 + index * 1.55, y: 0.9, w: 0.6, h: 4.4, vert, valign, fontFace: "Arial", fontSize: 16, color: "363636", line: { color: "A6A6A6", width: 0.5 } });
+    }
+}
+
+/**
+ * Mixed Latin and East Asian eaVert and mongolianVert boxes (#714): 18, 28 and 40pt Calibri and Arial with Han in the
+ * Traditional Chinese and Japanese faces, the lines PowerPoint places by each face's win metrics. This parity slide, on
+ * the LibreOffice target, keeps Chromium's central placement (`winVerticalGlyphs` off); the PowerPoint target moves each
+ * run by its `verticalShift` (tests/text.test.ts). Page score only. A parity slide after the others (no page number moves).
+ */
+export function populateEastAsianVerticalMixedFixture(presentation: Presentation): void {
+    const slide = presentation.addSlide();
+    const text = [
+        { text: "Lorem ", options: {} },
+        { text: "这是", options: { lang: "zh-TW" } },
+        { text: " ipsum ", options: {} },
+        { text: "日本語", options: { lang: "ja-JP" } },
+    ];
+    const box = { y: 0.9, w: 1.4, h: 4.4, vert: "eaVert", valign: "top", color: "363636", line: { color: "A6A6A6", width: 0.5 } } as const;
+    const own = [
+        { fontFace: "Calibri", fontSize: 18 },
+        { fontFace: "Calibri", fontSize: 28 },
+        { fontFace: "Calibri", fontSize: 40 },
+        { fontFace: "Arial", fontSize: 28 },
+        { fontFace: "Calibri", fontSize: 28, vert: "mongolianVert" },
+        { fontFace: "Calibri", fontSize: 28, valign: "middle" },
+    ] as const;
+
+    slide.addText("East Asian vertical, mixed faces", { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 });
+
+    for (const [index, options] of own.entries()) {
+        slide.addText(text, { ...box, x: 0.3 + index * 1.6, ...options });
     }
 }

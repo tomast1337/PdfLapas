@@ -124,6 +124,14 @@ export type RenderingTargetProfile = {
               readonly exactOverflow: number;
           };
     /**
+     * Whether an `eaVert` or `mongolianVert` box with East Asian text places its glyphs by their faces' winAscent and
+     * winDescent: a turned (Latin) glyph's win height centred across its line, and an upright (East Asian) glyph's win
+     * height starting at the over edge of the em box centred on the line, centred across that height, its baseline
+     * winAscent below its pen along the line (`NormalizedTextRun.verticalShift`). Without, as the HTML profile's central
+     * placement: each glyph's em box centred on the line by its face's line ascent and descent.
+     */
+    readonly winVerticalGlyphs: boolean;
+    /**
      * With explicit line spacing (`lineSpacing`, or a `lineSpacingMultiple` other than 1), each line's baseline below its
      * top as a fraction of the line height; undefined keeps `text.lineDescentEm` above its bottom.
      */

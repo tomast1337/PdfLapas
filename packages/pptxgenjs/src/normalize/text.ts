@@ -7,7 +7,7 @@ import { inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPi
 import { inch2EmuToPixels } from "#src/units";
 import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
 import { breakAroundHanPunctuation, hangingMarkRuns, hangingSegments, languageHangingMarks } from "./eastAsianLineBreak";
-import { fallbackChain, type FallbackHold, type FallbackSegment, fallbackSegments, lineStartFaces } from "./fallback";
+import { fallbackChain, type FallbackHold, type FallbackSegment, fallbackSegments, isEastAsian, lineStartFaces } from "./fallback";
 import { normalizeTransform } from "./geometry";
 import { paragraphAlign, verticalAlign } from "./alignment";
 import { normalizeHyperlink } from "./link";
@@ -1457,8 +1457,49 @@ export function normalizeText(
         turned = [px(top + roomAbove), right, px(bottom - roomAbove), left];
     }
 
+    // An `eaVert` or `mongolianVert` box with East Asian text on a target that places its glyphs by their faces' win
+    // metrics (RENDERING_TARGETS.winVerticalGlyphs, #714): each run's shift from the HTML profile's central placement,
+    // where Chromium puts the run's baseline (ascent - descent) / 2 of its face's line pair left of the line's middle,
+    // an upright glyph centred across that baseline plus its own face's (ascent - descent) / 2, and the upright glyph's
+    // baseline its face's line ascent below its pen (the vhea ascender, where the face has one).
+    // shortcut: an upright face's hhea pair is taken as its win pair, as in Microsoft JhengHei, MS Gothic, Microsoft
+    // YaHei, Malgun Gothic and SimSun (Yu Gothic's is 0.01em off it); read the hhea pair when a deck shows the difference.
+    // shortcut: Chromium puts an upright glyph's baseline its vmtx top side bearing plus yMax below its pen, 0.5pt short
+    // of its vhea ascender in 28pt Microsoft JhengHei; a run moved by a super- or subscript, and a line start that picks
+    // another East Asian face (lineStartFaces), keep their run's central placement.
+    let shifted = stacked;
+
+    if ((direction === "eastAsianVertical" || direction === "mongolianVertical") && RENDERING_TARGETS[target].winVerticalGlyphs && stacked.some(paragraph => paragraph.runs.some(run => isEastAsian(run.text)))) {
+        shifted = [];
+
+        for (const paragraph of stacked) {
+            const runs: NormalizedTextRun[] = [];
+
+            for (const run of paragraph.runs) {
+                const upright = isEastAsian(run.text);
+                const own = fontMetrics(run.fontFace);
+                const drawn = upright ? fontMetrics(stackedFace(run, fontMetrics)) : own;
+
+                if (own.kind === "unknown" || drawn.kind === "unknown" || run.baselineOffset || run.keycap) {
+                    runs.push(run);
+                    continue;
+                }
+
+                const ownLine = own.metrics.line ?? { ascent: own.metrics.winAscent, descent: own.metrics.winDescent };
+                const central = ((ownLine.ascent - ownLine.descent) / 2 / own.metrics.unitsPerEm) * run.fontSize;
+                const { unitsPerEm, winAscent, winDescent, line } = drawn.metrics;
+                const x = upright ? run.fontSize / 2 - (winAscent / unitsPerEm) * run.fontSize + central : central - ((winAscent - winDescent) / 2 / unitsPerEm) * run.fontSize;
+                const y = upright ? ((winAscent - (line?.ascent ?? winAscent)) / unitsPerEm) * run.fontSize : 0;
+
+                runs.push({ ...run, verticalShift: { x: px(x), y: px(y) } });
+            }
+
+            shifted.push({ ...paragraph, runs });
+        }
+    }
+
     return {
-        paragraphs: stacked,
+        paragraphs: shifted,
         margin: turned,
         // Unset: a text box's <a:bodyPr> gets anchor="ctr" from PptxGenJS 4.0.1; a cell's <a:tcPr> gets no anchor, which
         // OOXML reads as top. Only a cell `valign` of 0 reaches here unset (inheritedCellOptions fills the other falsy ones).

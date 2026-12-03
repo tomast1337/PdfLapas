@@ -161,6 +161,7 @@ const textRun = z
             })
             .optional(),
         columnCell: z.strictObject({ height: nonNegativePx, baseline: pxValue }).optional(),
+        verticalShift: z.strictObject({ x: pxValue, y: pxValue }).optional(),
         highlight: cssColor.optional(),
         outline: z.strictObject({ color: cssColor, width: nonNegativePx }).optional(),
         glow: glow.optional(),

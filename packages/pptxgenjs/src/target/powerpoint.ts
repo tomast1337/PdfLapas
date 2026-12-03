@@ -450,8 +450,12 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * It draws U+2011 NON-BREAKING HYPHEN with the face's U+002D glyph (`nonBreakingHyphen`), even in Times New Roman,
  * which has a U+2011 glyph of its own: in the same export it is glyph 16 in Arial and Times New Roman, the one
  * U+002D maps to, and Calibri's hyphen.
- * shortcut: its synthetic bold and italic are left to the browser (Chromium's, see `syntheticBoldStrokeEm`), not
- * measured against PowerPoint's PDF export of a regular-only face; measure them when a deck needs one.
+ * shortcut: its synthetic bold and italic are left to the browser (Chromium's, see `syntheticBoldStrokeEm`). Measured
+ * against its PDF export of synthetic decks with regular-only East Asian faces (#714), PowerPoint fills and strokes a
+ * bold glyph with a 0.0286 em line (0.7995pt at 28pt, 0.5726pt at 20pt) and shears an italic one by 1/3, to the right
+ * on a horizontal line and, on an upright glyph of an eaVert line, along the line about the glyph's cell edge
+ * (Tm 1 -0.3333 0 1), where Chromium leans it across; set both and lean upright glyphs along the line in the print step
+ * when a deck shows one.
  * It draws a picture's inner shadow (`drawsPictureInnerShadow`), the Format Picture > Shadow > Inner effect, on the
  * side its angle points to with a Gaussian of sigma blurRad / 3 (`PPTX_DEFAULTS.shadow.innerSigmaPerBlur`).
  * It draws a chart marker's outline (`drawsChartMarkerOutline`), the Format Data Series > Marker > Border.
@@ -520,6 +524,17 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * 26.16pt below the top inset at 18pt (the cell less winDescent, 26.20 modelled) and its columns 49.2pt apart at 28pt.
  * shortcut: Yu Gothic's 1.758em fits no metric of the face; measure another face that misses the factor when a deck
  * shows one.
+ *
+ * It places the glyphs of an `eaVert` or `mongolianVert` box with East Asian text by their faces' win metrics
+ * (`winVerticalGlyphs`, #714): measured against its PDF export of synthetic decks (Calibri and Arial at 18, 28 and
+ * 40pt, mixed with Chinese in Microsoft JhengHei and Japanese in MS Gothic, lines 1.2em apart), a turned Latin
+ * glyph's baseline lies (winAscent - winDescent) / 2 left of the line's middle (Calibri 26.26pt from the line's right
+ * at 28pt, 26.38 modelled; Arial 26.45, 26.52 modelled), where Chromium's central baseline puts Calibri's by its hhea
+ * pair 2.5pt further right. An upright glyph's win height starts at the over edge of the em box centred on the line,
+ * so MS Gothic (win height 1em) is centred on the line and Microsoft JhengHei (1.33em) 4.7pt further left at 28pt
+ * (35.40pt from the right to its advance's left edge, 35.42 modelled; 22.67 and 22.77 at 18pt, 50.42 and 50.60 at
+ * 40pt), and its baseline lies winAscent below its pen along the line (Microsoft JhengHei 30.16pt, 30.12 modelled),
+ * where Chromium puts it its vhea ascender below (24.7pt).
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,
@@ -528,6 +543,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     spacesFirstParagraph: false,
     turnsDefaultInsets: false,
     stackedText: { kind: "columns" as const, fontHeightScale: 1.166, faceCellEm: STACKED_FACE_CELL_EM, autofits: false, ink: STACKED_INK, spaceAfterLeft: true, exactOverflow: 0.25 },
+    winVerticalGlyphs: true,
     spacedLineBaseline: 0.75,
     fontLineBaseline: true,
     emptyNumberedParagraph: "skipped",

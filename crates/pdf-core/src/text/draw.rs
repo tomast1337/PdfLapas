@@ -20,7 +20,7 @@ use crate::link::page_quad;
 use crate::model::{Decoration, DecorationPiece, DecorationShape, Synthesis, TextBox, TextDirection, VerticalAlign, ZigzagLine};
 use crate::path::{rect_path, stroke_width, to_path};
 use crate::text::layout::{
-    BoxLayout, Brush, BulletMarker, ColumnCell, EMPTY_PARAGRAPH_TEXT, KEYCAP_BOX_ID, KeycapPaint, ParaLayout, RunPaint, RunRef, TextStroke,
+    BoxLayout, Brush, BulletMarker, ColumnCell, EMPTY_PARAGRAPH_TEXT, KEYCAP_BOX_ID, KeycapPaint, ParaLayout, RunPaint, RunRef, TextStroke, vertical_metrics,
 };
 use crate::text::outline::glyph_outlines;
 
@@ -90,7 +90,7 @@ pub(crate) fn line_segments(line: &Line<'_, Brush>, paints: &[RunPaint], (ox, oy
         }
         let run = glyph_run.run();
         let metrics = run.font_metrics();
-        let start = ox + glyph_run.offset();
+        let start = ox + paint.along + glyph_run.offset();
         let segment = |strike: bool, start: f32, end: f32| Segment {
             paint: index,
             strike,
@@ -462,7 +462,7 @@ impl Renderer {
                         let paint = paints
                             .get(glyph_run.style().brush.0 as usize)
                             .expect("layout_text sets every brush to the index of the paint it pushes alongside");
-                        self.draw_glyph_run(surface, &glyph_run, paint, text, (ox, oy));
+                        self.draw_glyph_run(surface, &glyph_run, paint, text, (ox + paint.along, oy));
                     }
                     PositionedLayoutItem::InlineBox(b) => {
                         // A tab's box draws nothing; a keycap's names its run's paint.
@@ -641,6 +641,7 @@ impl Renderer {
             glow: None,
             keycap: None,
             upright_east_asian: false,
+            along: 0.0,
         };
         // SVG's text-anchor middle: the base's advance centred on the ring.
         let left = x + (k.left + k.size / 2.0) * em - layout.width() / 2.0;
@@ -815,26 +816,22 @@ impl Renderer {
         };
         let east_asian = |glyph: &KrillaGlyph| text.get(glyph.text_range()).is_some_and(|t| t.chars().any(is_east_asian));
         if paint.upright_east_asian && glyphs.iter().any(east_asian) {
-            // `eaVert` and `mongolianVert`: each East Asian glyph turned back upright, its em box (the face's ascent plus
-            // descent) from its pen along the line and centred across it, where PowerPoint draws it (#714); the others
-            // keep the line's turn. One glyph at a time, at its pen.
-            // shortcut: synthetic italic leans an upright glyph along the line, not across; fix when a deck shows one.
+            // `eaVert` and `mongolianVert`: each East Asian glyph turned back upright, as Chromium's `text-orientation:
+            // mixed` stands it: centred across the run's baseline moved by (ascent - descent) / 2 of its face, its
+            // baseline the face's vhea ascender (else its ascent) below its pen along the line; the others keep the
+            // line's turn. One glyph at a time, at its pen.
+            // shortcut: synthetic italic leans an upright glyph along the line about the run's baseline, where PowerPoint
+            // leans it by 1/3 about its cell's edge and Chromium across the line (target/powerpoint.ts); fix with the
+            // PowerPoint target's synthetic shear.
             let metrics = run.font_metrics();
-            let height = (metrics.ascent + metrics.descent).max(f32::EPSILON);
+            let below_pen = vertical_metrics(run.font().data.as_ref(), run.font().index).map_or(metrics.ascent, |(ascent, _)| ascent * size);
             let middle = baseline - (metrics.ascent - metrics.descent) / 2.0;
             for (g, glyph) in positioned.iter().zip(&glyphs) {
                 let single = [KrillaGlyph::new(GlyphId::new(g.id), g.advance / size, 0.0, 0.0, 0.0, glyph.text_range(), None)];
                 let pen = ox + g.x;
                 if east_asian(glyph) {
                     // Glyph x runs across the line (frame -v), glyph y along it (frame +u).
-                    surface.push_transform(&Transform::from_row(
-                        0.0,
-                        -1.0,
-                        1.0,
-                        0.0,
-                        pen + size * metrics.ascent / height,
-                        middle + g.advance / 2.0,
-                    ));
+                    surface.push_transform(&Transform::from_row(0.0, -1.0, 1.0, 0.0, pen + below_pen, middle + g.advance / 2.0));
                     draw(surface, Point::from_xy(0.0, 0.0), &single);
                     surface.pop();
                 } else {
@@ -863,7 +860,7 @@ impl Renderer {
 /// Han, kana, bopomofo, Hangul, the CJK symbols and compatibility blocks and the full- and half-width forms, as
 /// `isEastAsian` in normalize/fallback.ts: what `text-orientation: mixed` keeps upright.
 /// shortcut: the main blocks only, not UAX #50's full Vertical_Orientation table; take it when a deck needs more.
-fn is_east_asian(c: char) -> bool {
+pub(crate) fn is_east_asian(c: char) -> bool {
     matches!(c, '\u{1100}'..='\u{11FF}' | '\u{2E80}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7AF}' | '\u{F900}'..='\u{FAFF}' | '\u{FE30}'..='\u{FE4F}' | '\u{FF00}'..='\u{FFEF}' | '\u{20000}'..='\u{3FFFF}')
 }
 
@@ -1044,6 +1041,7 @@ mod tests {
             glow: None,
             keycap: None,
             upright_east_asian: false,
+            along: 0.0,
         };
         let black = Rgba(0, 0, 0, 1.0);
         // 0 and 1 alike, 2 another colour, 3 like 2 but solid, 4 like 3 without the line band.

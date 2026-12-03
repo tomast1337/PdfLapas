@@ -80,6 +80,8 @@ pub struct Renderer {
     table_layout: TableLayout,
     span_ranges: Vec<Range<usize>>,
     span_families: Vec<String>,
+    /// Each run's central baseline shift (layout_text), reused per paragraph.
+    run_centrals: Vec<f32>,
     tab_indices: Vec<usize>,
     /// Scratch for a paragraph stacked in columns (text::layout::Columns).
     column_lines: Vec<crate::text::layout::ColumnLine>,
@@ -123,6 +125,7 @@ impl Renderer {
             table_layout: TableLayout::default(),
             span_ranges: Vec::new(),
             span_families: Vec::new(),
+            run_centrals: Vec::new(),
             tab_indices: Vec::new(),
             column_lines: Vec::new(),
             column_lengths: Vec::new(),

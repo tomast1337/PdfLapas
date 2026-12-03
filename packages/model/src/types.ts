@@ -234,6 +234,12 @@ export type NormalizedTextRun = {
      * with that baseline (#740, #746).
      */
     columnCell?: { height: Px; baseline: Px };
+    /**
+     * In an `eastAsianVertical` or `mongolianVertical` box with East Asian text, on a target that places such glyphs by
+     * their faces' win metrics (`RenderingTargetProfile.winVerticalGlyphs`): how far its glyphs move from where the HTML
+     * profile's central placement puts them, in px, `x` toward the line's over side (right) and `y` down the line.
+     */
+    verticalShift?: { x: Px; y: Px };
     highlight?: CssColor;
     outline?: { color: CssColor; width: Px };
     glow?: NormalizedShadow;

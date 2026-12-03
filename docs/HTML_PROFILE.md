@@ -298,7 +298,13 @@ LibreOffice draw them, where a block container's `align-content` without `unsafe
 `eastAsianVertical` (`eaVert`) is `vertical-rl` and `mongolianVertical` (`mongolianVert`) `vertical-lr`, the first line
 at the right and at the left, both with the same `align-content` from that side: Latin glyphs lie a quarter clockwise and East Asian ones stand upright
 (`text-orientation: mixed`, which centres every glyph's em box on the line, or `sideways` when the box holds no East
-Asian text, which keeps the alphabetic baseline). `vertical-lr` with `text-orientation:
+Asian text, which keeps the alphabetic baseline). With East Asian text a line's runs sit on Chromium's central baseline:
+each run's baseline (ascent - descent) / 2 of its first installed face's line metrics (`hhea`, else `OS/2` typo) before
+the line's middle, an upright glyph centred across (ascent - descent) / 2 of the face that draws it past that baseline and
+its own baseline that face's `vhea` ascender below its pen. On a target that places such glyphs by their faces' win
+metrics (the PowerPoint target), a run carries `position: relative; left: <x>px; top: <y>px`
+(`NormalizedTextRun.verticalShift`): `left` moves its glyphs across the line to the page's right and `top` down the
+line, from that central placement. `vertical-lr` with `text-orientation:
 upright` is for `stacked` (one character per line in LibreOffice and pdf-core). Stacked text in columns, PowerPoint's
 `wordArtVert`, is `stackedColumns` (`vertical-lr`, the first column at the left) or `stackedColumnsRightToLeft`
 (`vertical-rl`, for `wordArtVertRtl`), both `text-orientation: upright` with `align-content` anchoring the columns
@@ -1126,6 +1132,9 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextLink.slide`                        | profile | `data-slide`.                                                                                                                              |
 | `NormalizedTextRun.softBreakBefore`               | profile | `data-soft-break-before` on the run; a `<br>` before it unless it is the first run.                                                        |
 | `NormalizedTextRun.keycap`                        | profile | The run's only child, an `<svg class="keycap">` whose geometry is the keycap's ([Text](#text)), omitted for text.                          |
+| `NormalizedTextRun.verticalShift`                 | profile | `position: relative; left: <x>px; top: <y>px` on an eaVert or mongolianVert run with East Asian text.                                      |
+| `NormalizedTextRun.verticalShift.x`               | profile | `left: <x>px` on the run (px, across the line to the right), verbatim.                                                                     |
+| `NormalizedTextRun.verticalShift.y`               | profile | `top: <y>px` on the run (px, down the line), verbatim.                                                                                     |
 | `NormalizedTextRun.columnCell`                    | profile | `line-height: <height>px` and `data-line-baseline` on a run in stacked columns, verbatim; omitted when absent.                             |
 | `NormalizedTextRun.columnCell.height`             | profile | `line-height: <height>px` on the run (px, its cell across a stacked column), verbatim.                                                     |
 | `NormalizedTextRun.columnCell.baseline`           | profile | `data-line-baseline` on the run (px from the right side of its cell), verbatim.                                                            |

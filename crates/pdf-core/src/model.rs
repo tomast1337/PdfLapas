@@ -426,8 +426,12 @@ pub(crate) struct Run {
     pub(crate) bold: bool,
     pub(crate) italic: bool,
     pub(crate) decoration: Decoration,
-    /// Super/subscript are already resolved into `font_size` and `baseline_offset`.
+    /// Super/subscript are already resolved into `font_size` and `baseline_offset`, the negated CSS `top`. On a line
+    /// of an `eaVert` or `mongolianVert` box with East Asian text `top` moves the glyphs down the page, along the line.
     pub(crate) baseline_offset: f32,
+    /// CSS `left` (`position: relative`), the glyphs' move to the page's right: across a line of an `eaVert` or
+    /// `mongolianVert` box with East Asian text (`NormalizedTextRun.verticalShift`), 0 elsewhere.
+    pub(crate) left: f32,
     pub(crate) character_spacing: f32,
     /// Byte ranges of `text` with their own letter spacing in px, in place of `character_spacing`: the
     /// words of a run whose spans each carry one (the PowerPoint target's advance grid, word by word).
@@ -709,6 +713,7 @@ pub(crate) mod build {
             italic: false,
             decoration: Decoration::default(),
             baseline_offset: 0.0,
+            left: 0.0,
             character_spacing: 0.0,
             word_spacing: Vec::new(),
             kerning: true,

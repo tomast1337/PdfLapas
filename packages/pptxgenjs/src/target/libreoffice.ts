@@ -213,6 +213,7 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     turnsDefaultInsets: true,
     // One character per line, the column overflowing the box (#570).
     stackedText: { kind: "characterPerLine" as const },
+    winVerticalGlyphs: false,
     spacedLineBaseline: undefined,
     fontLineBaseline: false,
     emptyNumberedParagraph: "restarts",

@@ -1,7 +1,7 @@
 // diffDecks(): the changes between two versions of a deck, as model values.
 import type { NormalizedPresentation, NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
 import type { CellChange, DeckChange, HtmlAttributes, ObjectRef, SlideRef } from "./change";
-import { inOrderRun, pairItems, type Pairing, type PairingItem } from "./pairing";
+import { inOrderRun, pairAcross, pairItems, type Pairing, type PairingItem } from "./pairing";
 import { diffParagraphs, textWords, type DiffParagraph, type DiffRun, type RunFormat } from "./text";
 import { canonicalJson, contentHash, diffValues, type PropertyChange } from "./value";
 
@@ -189,6 +189,51 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
         partnerOfB.set(j, i);
     }
 
+    // Each paired slide's objects paired, by its index in b; then the objects removed from one paired slide and added
+    // to another, paired across slides (pairAcross): one object moved to another slide.
+    const objectPairings = new Map<number, Pairing>();
+    const removedObjects: { slide: SlideRef; object: number; item: PairingItem }[] = [];
+    const addedObjects: { slide: SlideRef; object: number; item: PairingItem }[] = [];
+
+    for (const [i, j] of slides.pairs) {
+        const pairing = pairItems(objectsA[i] ?? [], objectsB[j] ?? []);
+
+        objectPairings.set(j, pairing);
+        for (const index of pairing.removed) {
+            const item = objectsA[i]?.[index];
+
+            if (item !== undefined) {
+                removedObjects.push({ slide: { a: i, b: j }, object: index, item });
+            }
+        }
+
+        for (const index of pairing.added) {
+            const item = objectsB[j]?.[index];
+
+            if (item !== undefined) {
+                addedObjects.push({ slide: { a: i, b: j }, object: index, item });
+            }
+        }
+    }
+
+    removedObjects.sort((x, y) => x.slide.a - y.slide.a || x.object - y.object);
+    // movedFrom: by `<slide of b>:<object>`, the slide pair and object it came from; movedAway: `<slide of a>:<object>`.
+    const movedFrom = new Map<string, { slide: SlideRef; object: number }>();
+    const movedAway = new Set<string>();
+
+    for (const [removedIndex, addedIndex] of pairAcross(
+        removedObjects.map(entry => entry.item),
+        addedObjects.map(entry => entry.item),
+    )) {
+        const from = removedObjects[removedIndex];
+        const to = addedObjects[addedIndex];
+
+        if (from !== undefined && to !== undefined && from.slide.b !== to.slide.b) {
+            movedFrom.set(`${to.slide.b}:${to.object}`, { slide: from.slide, object: from.object });
+            movedAway.add(`${from.slide.a}:${from.object}`);
+        }
+    }
+
     for (const [j, slideB] of b.slides.entries()) {
         const i = partnerOfB.get(j);
         const slideA = i === undefined ? undefined : a.slides[i];
@@ -213,12 +258,12 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
             changes.push({ kind: "styleChanged", slide, ...property });
         }
 
-        const objects = pairItems(objectsA[i] ?? [], objectsB[j] ?? []);
+        const objects = objectPairings.get(j) ?? { pairs: [], removed: [], added: [] };
 
         for (const index of objects.removed) {
             const object = objectsOfA[index];
 
-            if (object !== undefined) {
+            if (object !== undefined && !movedAway.has(`${i}:${index}`)) {
                 changes.push({ kind: "objectRemoved", slide, object: index, objectKind: object.kind, name: object.style.objectName });
             }
         }
@@ -258,8 +303,11 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
         }
 
         for (const [objectIndex, objectB] of objectsOfB.entries()) {
-            const partner = objectPartnerOfB.get(objectIndex);
-            const objectA = partner === undefined ? undefined : objectsOfA[partner];
+            // An object moved from another slide pairs with its old self there; its changes name that slide in `a`.
+            const movedHere = movedFrom.get(`${j}:${objectIndex}`);
+            const partner = movedHere === undefined ? objectPartnerOfB.get(objectIndex) : movedHere.object;
+            const objectA = partner === undefined ? undefined : (movedHere === undefined ? objectsOfA : (a.slides[movedHere.slide.a]?.objects ?? []))[partner];
+            const pairSlide: SlideRef = movedHere === undefined ? slide : { a: movedHere.slide.a, b: j };
 
             if (partner === undefined || objectA === undefined) {
                 changes.push({ kind: "objectAdded", slide, object: objectIndex, objectKind: objectB.kind, name: objectB.style.objectName });
@@ -268,25 +316,30 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
 
             // The pair's changes: frame, then content (text, image, cells), then every other property.
             const object: ObjectRef = { a: partner, b: objectIndex, kind: objectB.kind, name: objectB.style.objectName };
+
+            if (movedHere !== undefined) {
+                changes.push({ kind: "objectMovedToSlide", slide: pairSlide, object, from: movedHere.slide, to: slide });
+            }
+
             const { geometry: frameA, ...styleA } = objectA.style;
             const { geometry: frameB, ...styleB } = objectB.style;
             const resized = frameA.width !== frameB.width || frameA.height !== frameB.height;
             const properties: PropertyChange[] = [];
 
             if (frameA.x !== frameB.x || frameA.y !== frameB.y) {
-                changes.push({ kind: "objectMoved", slide, object, before: { x: frameA.x, y: frameA.y }, after: { x: frameB.x, y: frameB.y } });
+                changes.push({ kind: "objectMoved", slide: pairSlide, object, before: { x: frameA.x, y: frameA.y }, after: { x: frameB.x, y: frameB.y } });
             }
 
             if (resized) {
                 const size = (frame: typeof frameA) => ({ ...(frame.width === undefined ? {} : { width: frame.width }), ...(frame.height === undefined ? {} : { height: frame.height }) });
 
-                changes.push({ kind: "objectResized", slide, object, before: size(frameA), after: size(frameB) });
+                changes.push({ kind: "objectResized", slide: pairSlide, object, before: size(frameA), after: size(frameB) });
             }
 
             const order = reordered.get(objectIndex);
 
             if (order !== undefined) {
-                changes.push({ kind: "objectReordered", slide, object, ...order });
+                changes.push({ kind: "objectReordered", slide: pairSlide, object, ...order });
             }
 
             diffValues("style", styleA, styleB, properties);
@@ -310,7 +363,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                 const { paragraphs: paragraphsB, ...boxB } = objectB.text;
 
                 if (text.changed) {
-                    changes.push({ kind: "textChanged", slide, object, ops: text.ops });
+                    changes.push({ kind: "textChanged", slide: pairSlide, object, ops: text.ops });
                 }
 
                 properties.push(...text.styles);
@@ -326,7 +379,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                 const { source: sourceB, sizing: sizingB, ...imageB } = objectB.image;
 
                 if (before !== after) {
-                    changes.push({ kind: "imageChanged", slide, object, before, after });
+                    changes.push({ kind: "imageChanged", slide: pairSlide, object, before, after });
                 }
 
                 diffValues("image", { ...imageA, sizing: resized ? sizingA.type : sizingA }, { ...imageB, sizing: resized ? sizingB.type : sizingB }, properties);
@@ -432,16 +485,16 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                     const keptInOrder = inOrderRun(pairing.pairs);
 
                     for (const index of pairing.removed) {
-                        changes.push({ kind: line === "row" ? "rowRemoved" : "columnRemoved", slide, object, index });
+                        changes.push({ kind: line === "row" ? "rowRemoved" : "columnRemoved", slide: pairSlide, object, index });
                     }
 
                     for (const index of pairing.added) {
-                        changes.push({ kind: line === "row" ? "rowAdded" : "columnAdded", slide, object, index });
+                        changes.push({ kind: line === "row" ? "rowAdded" : "columnAdded", slide: pairSlide, object, index });
                     }
 
                     for (const [indexA, indexB] of pairing.pairs) {
                         if (!keptInOrder.has(indexA)) {
-                            changes.push({ kind: line === "row" ? "rowMoved" : "columnMoved", slide, object, index: { a: indexA, b: indexB } });
+                            changes.push({ kind: line === "row" ? "rowMoved" : "columnMoved", slide: pairSlide, object, index: { a: indexA, b: indexB } });
                         }
                     }
                 }
@@ -490,7 +543,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                         }
 
                         if (cellChanges.length > 0) {
-                            changes.push({ kind: "tableCellChanged", slide, object, row: indexB, column: columnB, was: { row: indexA, column: columnA }, changes: cellChanges });
+                            changes.push({ kind: "tableCellChanged", slide: pairSlide, object, row: indexB, column: columnB, was: { row: indexA, column: columnA }, changes: cellChanges });
                         }
                     }
                 }
@@ -501,7 +554,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                 const after = contentHash(objectB.svg);
 
                 if (before !== after) {
-                    changes.push({ kind: "imageChanged", slide, object, before, after });
+                    changes.push({ kind: "imageChanged", slide: pairSlide, object, before, after });
                 }
 
                 diffValues("altText", objectA.altText, objectB.altText, properties);
@@ -511,7 +564,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
 
             diffValues("html", objectA.html, objectB.html, properties);
             for (const property of properties) {
-                changes.push({ kind: "styleChanged", slide, object, ...property });
+                changes.push({ kind: "styleChanged", slide: pairSlide, object, ...property });
             }
         }
     }

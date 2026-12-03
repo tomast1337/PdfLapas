@@ -498,6 +498,16 @@ describe("blacklineSideBySide moves", () => {
         expect(summaryOf(view.slides[1]).counts.map(count => `${count.label} ${count.count}`)).toEqual(["Table cell changes 1", "Table rows added 1", "Table rows removed 1"]);
     });
 
+    test("an object moved to another slide is outlined on each side's own page; the slides still pair; one summary row (#805)", () => {
+        const callout = text("Callout excepteur sint occaecat", 4, "Callout");
+        const view = blacklineSideBySide(deck([[text("Lorem ipsum"), callout], [text("Dolor sit")]]), deck([[text("Lorem ipsum")], [text("Dolor sit"), callout]]));
+
+        expect([label(view.slides[0], "Before").text, label(view.slides[0], "After").text, label(view.slides[1], "Before").text, label(view.slides[1], "After").text]).toEqual(["Before: slide 1", "After: slide 1", "Before: slide 2", "After: slide 2"]);
+        expect(outlines(view.slides[0])).toEqual([`Side by side Before outline 1 ${changed} solid`]);
+        expect(outlines(view.slides[1])).toEqual([`Side by side After outline 1 ${changed} solid`]);
+        expect(summaryOf(view.slides[2]).changes).toMatchObject([{ kind: "objectMovedToSlide", before: 1, after: 2, page: 2, text: 'slide 2: text "Callout" moved from slide 1' }]);
+    });
+
     test("a reordered object is outlined on both sides and counted in the summary (#802)", () => {
         const back = rect("Back", 2, 2, "4472C4");
         const front = rect("Front", 3, 2.5, "ED7D31");

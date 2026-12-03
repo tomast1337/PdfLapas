@@ -17,6 +17,7 @@ export const CHANGE_KINDS: Readonly<Record<DeckChange["kind"], { readonly label:
     objectAdded: { label: "Objects added", chip: "Added", tone: "inserted" },
     objectRemoved: { label: "Objects removed", chip: "Removed", tone: "deleted" },
     objectMoved: { label: "Objects moved", chip: "Moved", tone: "changed" },
+    objectMovedToSlide: { label: "Objects moved to another slide", chip: "Moved to slide", tone: "changed" },
     objectResized: { label: "Objects resized", chip: "Resized", tone: "changed" },
     objectReordered: { label: "Objects reordered", chip: "Reordered", tone: "changed" },
     textChanged: { label: "Text changes", chip: "Text", tone: "changed" },

@@ -404,6 +404,28 @@ describe("table rows and columns paired by content (#801)", () => {
     });
 });
 
+describe("an object moved to another slide (#805)", () => {
+    const first = (callout: SlideBuilder[]): SlideBuilder[] => [title("Lorem ipsum dolor"), box("Minim veniam quis nostrud exercitation", "Body"), ...callout];
+    const second = (callout: SlideBuilder[]): SlideBuilder[] => [title("Sit amet consectetur"), box("Ullamco laboris nisi aliquip commodo", "Body"), ...callout];
+    const callout = (words: string): SlideBuilder => box(words, "Callout", 0.5, 4);
+    const lines = (before: SlideBuilder, after: SlideBuilder): string[] => diffDecks(slides([first([before]), second([])]), slides([first([]), second([after])])).map(changeLine);
+
+    test("unchanged, it is one move naming both slides", () => {
+        const changes = diffDecks(slides([first([callout("Callout excepteur sint occaecat cupidatat")]), second([])]), slides([first([]), second([callout("Callout excepteur sint occaecat cupidatat")])]));
+
+        expect(changes).toEqual([{ kind: "objectMovedToSlide", slide: { a: 0, b: 1 }, object: { a: 2, b: 2, kind: "text", name: "Callout" }, from: { a: 0, b: 0 }, to: { a: 1, b: 1 } }]);
+        expect(changes.map(changeLine)).toEqual(['slide 2: text "Callout" moved from slide 1']);
+    });
+
+    test("moved and edited, its own changes follow; below CROSS_SLIDE_SIMILARITY it stays removed and added", () => {
+        expect(lines(callout("Callout excepteur sint occaecat cupidatat non proident"), callout("Callout excepteur sint occaecat cupidatat non culpa"))).toEqual([
+            'slide 2: text "Callout" moved from slide 1',
+            'slide 2 (was 1): text "Callout" text -"proident" +"culpa"',
+        ]);
+        expect(lines(callout("Callout excepteur sint occaecat"), callout("Callout sunt in culpa"))).toEqual(['slide 1: text "Callout" removed', 'slide 2: text "Callout" added']);
+    });
+});
+
 describe("changeLine", () => {
     test("changeLine lists positions and sizes rounded to 2 decimals", () => {
         const slide = { a: 0, b: 0 };

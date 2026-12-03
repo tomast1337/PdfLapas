@@ -56,6 +56,11 @@ export type DeckChange<Format = TextRunFormat> =
     | { kind: "slideMoved"; slide: SlideRef }
     | { kind: "objectAdded"; slide: SlideRef; object: number; objectKind: NormalizedSlideObject["kind"]; name: string }
     | { kind: "objectRemoved"; slide: SlideRef; object: number; objectKind: NormalizedSlideObject["kind"]; name: string }
+    /**
+     * The object left slide `from` (a slide pair) for slide `to`, as one object: removed from one and added to the
+     * other, and alike (pairAcross). `slide` is `{ a: from.a, b: to.b }`, as in the object's own changes that follow.
+     */
+    | { kind: "objectMovedToSlide"; slide: SlideRef; object: ObjectRef; from: SlideRef; to: SlideRef }
     /** Its frame's top left corner moved, in px. */
     | { kind: "objectMoved"; slide: SlideRef; object: ObjectRef; before: { x: number; y: number }; after: { x: number; y: number } }
     /**

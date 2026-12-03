@@ -1139,7 +1139,8 @@ const pdf = await new PuppeteerPdfRenderer().render(document);
 
 - inserted words are underlined and deleted words put back in place, struck through;
 - added objects are outlined, removed ones drawn faded at their old place and outlined, and moved, resized,
-  reordered or restyled objects and changed images outlined at their new place;
+  reordered or restyled objects and changed images outlined at their new place; a moved or resized object also gets a
+  dashed outline at its old frame (`BLACKLINE_DEFAULTS.oldFrameDashes`, PowerPoint's `dash`), so both places show;
 - an object moved to another slide stays faded on its old slide, outlined and labelled "Moved to slide N", and is
   outlined and labelled "Moved from slide M" on its new one (slides numbered in their own deck);
 - a table's inserted rows and columns are underlined, its removed rows put back struck through at their old index,

@@ -15,6 +15,8 @@ export const BLACKLINE_DEFAULTS = Object.freeze({
     fadedOpacity: 0.35,
     /** Width of an object's outline, in pt. */
     outlinePt: 1.5,
+    /** The dashes of a moved or resized object's outline at its old frame, in outline widths: PowerPoint's `dash` preset. */
+    oldFrameDashes: Object.freeze([4, 3]),
     /** The blackline's own text (slide markers, change list): face, size in pt, and the line box. */
     fontFace: "Arial",
     markerPt: 12,

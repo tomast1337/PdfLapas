@@ -71,8 +71,9 @@ export function blacklineColors(overrides: Partial<BlacklineColors>): { kind: "c
 }
 
 /** An outline of `object`'s frame in `color`, named `name`: a separate rectangle on top, so its own border is never changed. */
-export function outlineShape(object: NormalizedSlideObject, color: CssColor, name: string): NormalizedSlideObject[] {
+export function outlineShape(object: NormalizedSlideObject, color: CssColor, name: string, dashes: readonly number[] = []): NormalizedSlideObject[] {
     const { x, y, width, height } = object.style.geometry;
+    const lineWidth = pointsToPixels(pt(BLACKLINE_DEFAULTS.outlinePt));
 
     // shortcut: an object without a frame size (auto-sized) gets no outline, only its change-list line; outline its laid-out box when the model carries one.
     if (width === undefined || height === undefined) {
@@ -86,7 +87,7 @@ export function outlineShape(object: NormalizedSlideObject, color: CssColor, nam
                 geometry: { x, y, width, height },
                 transform: { ...object.style.transform, opacity: 1 },
                 fill: { visible: false, color: "transparent" as CssColor },
-                line: { visible: true, color, width: pointsToPixels(pt(BLACKLINE_DEFAULTS.outlinePt)), style: "solid" },
+                line: { visible: true, color, width: lineWidth, ...(dashes.length === 0 ? { style: "solid" } : { style: "dashed", dashArray: dashes.map(dash => dash * lineWidth).join(" ") }) },
                 objectName: name,
             },
             shape: { name: "rect", width, height, geometry: { kind: "rect", radius: px(0) } },
@@ -293,6 +294,8 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
         removed: { index: number; object: NormalizedSlideObject; color: CssColor; label?: string }[];
         /** Labels on objects of `b` by index: an object moved from another slide. */
         objectLabels: Map<number, string>;
+        /** Objects of `a` by index in `b`: the old frame of a moved or resized object, outlined dashed. */
+        oldFrames: Map<number, NormalizedSlideObject>;
         labels: string[];
         labelColor?: CssColor;
         removedRows: Map<number, { row: NormalizedTableRow; index: number }[]>;
@@ -300,7 +303,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
     const marks: SlideMarks[] = [];
 
     for (const slide of b.slides) {
-        marks.push({ objects: [...slide.objects], outlines: new Map(), removed: [], objectLabels: new Map(), labels: [], removedRows: new Map() });
+        marks.push({ objects: [...slide.objects], outlines: new Map(), removed: [], objectLabels: new Map(), oldFrames: new Map(), labels: [], removedRows: new Map() });
     }
 
     // Change-list lines, each with the slide of `b` it is on (absent: the deck) or the removed slide of `a`.
@@ -313,6 +316,13 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
         // An added object keeps its colour over the changes of others.
         if (outlines !== undefined && outlines.get(object) !== colors.inserted) {
             outlines.set(object, color);
+        }
+    };
+    const oldFrame = (slide: SlideRef, object: ObjectRef): void => {
+        const old = a.slides[slide.a]?.objects[object.a];
+
+        if (old !== undefined) {
+            marks[slide.b]?.oldFrames.set(object.b, old);
         }
     };
     const label = (slide: number, text: string, color: CssColor): void => {
@@ -404,6 +414,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
             case "objectMoved": {
                 outline(change.slide, change.object.b, colors.changed);
+                oldFrame(change.slide, change.object);
                 listed.push({ slide: change.slide, text: `${objectName(change.object)} moved (${listedPixels(change.before.x)}, ${listedPixels(change.before.y)}) -> (${listedPixels(change.after.x)}, ${listedPixels(change.after.y)}) px` });
                 break;
             }
@@ -429,6 +440,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
             case "objectResized": {
                 outline(change.slide, change.object.b, colors.changed);
+                oldFrame(change.slide, change.object);
                 listed.push({ slide: change.slide, text: `${objectName(change.object)} resized ${listedSize(change.before.width)} x ${listedSize(change.before.height)} -> ${listedSize(change.after.width)} x ${listedSize(change.after.height)} px` });
                 break;
             }
@@ -598,6 +610,10 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
         const objects = slideMarks.objects.map((object, objectIndex) => withComments(object, comments.get(`o${index}:${objectIndex}`)));
         const outlines: NormalizedSlideObject[] = [];
+
+        for (const [objectIndex, old] of [...slideMarks.oldFrames].sort((x, y) => x[0] - y[0])) {
+            outlines.push(...outlineShape(old, colors.changed, `Blackline old frame ${objectIndex}`, BLACKLINE_DEFAULTS.oldFrameDashes));
+        }
 
         for (const [objectIndex, color] of [...slideMarks.outlines].sort((x, y) => x[0] - y[0])) {
             const object = slideMarks.objects[objectIndex];

@@ -1274,6 +1274,30 @@ describe("text DOM rendering", () => {
         ]);
     });
 
+    // #714: PowerPoint places an eaVert line's glyphs by their faces' win metrics, Chromium centres them by hhea; measured
+    // against its PDF export of synthetic decks, a 28pt Calibri Latin run's baseline sits (winAscent - winDescent) / 2 before
+    // the line's middle (26.26pt from the box's right against 26.38 modelled).
+    test("moves eaVert runs with East Asian text from Chromium's central placement to PowerPoint's", () => {
+        const runs = (target: "libreoffice" | "powerpoint", input: Parameters<typeof normalizeText>[0]) => normalizeText(input, { fontFace: "Calibri", fontSize: 28, vert: "eaVert" }, target).paragraphs[0]!.runs;
+        const mixed = [{ text: "Latin " }, { text: "中文" }];
+        const [latin, upright] = runs("powerpoint", mixed);
+        const size = pointsToPixels(pt(28));
+
+        // Calibri: hhea 1536/512, win 1950/550 of 2048 units.
+        expect(latin?.verticalShift?.x).toBeCloseTo((size * (1536 - 512)) / 2 / 2048 - (size * (1950 - 550)) / 2 / 2048, 6);
+        expect(latin?.verticalShift?.y).toBe(px(0));
+        expect(upright?.verticalShift?.y).toBeGreaterThan(0);
+        expect(runs("libreoffice", mixed).map(run => run.verticalShift)).toEqual([undefined, undefined]);
+        expect(runs("powerpoint", "Latin").map(run => run.verticalShift)).toEqual([undefined]);
+
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText(mixed, { x: 1, y: 1, w: 1, h: 3, fontFace: "Calibri", fontSize: 28, vert: "eaVert" });
+        const run = renderedPage(presentation).querySelector<HTMLElement>(".text-run");
+
+        expect([run?.style.position, run?.style.left, run?.style.top]).toEqual(["relative", `${latin?.verticalShift?.x}px`, "0px"]);
+    });
+
     // PptxGenJS 4.0.1 writes cy="0" without `h`; a box shorter than its insets centres the text area on its midline.
     test("defaults a text box to zero height and collapses its insets onto the midline", () => {
         const presentation = new PuppeteerGen();

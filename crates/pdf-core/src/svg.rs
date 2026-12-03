@@ -264,6 +264,7 @@ impl Renderer {
             glow: None,
             keycap: None,
             upright_east_asian: false,
+            along: 0.0,
         };
         if let Some(t) = text.transform {
             surface.push_transform(&transform_of(t));

@@ -14,6 +14,7 @@ use crate::Renderer;
 use crate::color::Rgba;
 use crate::effect::Effect;
 use crate::model::{Decoration, Keycap, LineBox, ParagraphAlign, Synthesis, TextBox, TextDirection, TextFit};
+use crate::text::draw::is_east_asian;
 use crate::text::tabs::{MAX_TAB_REBREAK_BYTES, TAB_PLACEHOLDER, TabRuler, place_tabs, tab_box};
 
 /// What an empty paragraph holds so it still lays out one line; its glyph is never drawn, so PDF text extraction does
@@ -61,6 +62,9 @@ pub(crate) struct RunPaint {
     pub(crate) keycap: Option<KeycapPaint>,
     /// East Asian glyphs stand upright on the turned line, their em box centred on it (`eaVert`, `mongolianVert`).
     pub(crate) upright_east_asian: bool,
+    /// How far the glyphs move along the line: a run's CSS `top` on a line of an `eaVert` or `mongolianVert` box with
+    /// East Asian text, where Chromium moves them down the page; 0 elsewhere.
+    pub(crate) along: f32,
 }
 
 /// A keycap run's keycap and its font size in px (scaled).
@@ -194,6 +198,9 @@ impl Renderer {
         let columns = text.direction.is_columns();
         // Every character on a line of its own; in columns, each line is one character Columns::place puts in its column.
         let stacked = text.direction == TextDirection::Stacked || columns;
+        // An `eaVert` or `mongolianVert` box with East Asian text lays its lines on Chromium's central baseline.
+        let central = matches!(text.direction, TextDirection::EastAsianVertical | TextDirection::MongolianVertical)
+            && text.paragraphs.iter().any(|p| p.runs.iter().any(|r| r.text.chars().any(is_east_asian)));
         for (p, paragraph) in (0u32..).zip(&text.paragraphs) {
             let (indent, marker_x) = match &paragraph.bullet {
                 Some(b) => (b.indent, b.indent / (b.level as f32 + 1.0) * b.level as f32),
@@ -274,6 +281,8 @@ impl Renderer {
             // shortcut: vertical text keeps one baseline on every line, as in the Puppeteer print step (stacked text
             // breaks after every character); give it the mark and break baselines once vertical text is measured.
             let horizontal = text.direction == TextDirection::Horizontal;
+            // Chromium's central baseline: the line's middle, each run moved off it by its paint's `baseline_offset`.
+            let baseline = if central { height / 2.0 } else { baseline };
             let line_box = LineBox {
                 height: height * scale,
                 baseline: baseline * scale,
@@ -341,6 +350,31 @@ impl Renderer {
             };
             let mut clusters = std::mem::take(&mut self.tab_clusters);
             let mut tabs_capped = false;
+            // A line of an `eaVert` or `mongolianVert` box with East Asian text has Chromium's central baseline: each run's
+            // baseline (ascent - descent) / 2 of its first face's line pair before the line's middle, moved across by its
+            // `left` and along by its `top` (HTML profile, Text direction). The first face is the stack's first that is
+            // installed, as Chromium's primary font, so a space is laid out in the stack.
+            let mut centrals = std::mem::take(&mut self.run_centrals);
+            centrals.clear();
+            if central {
+                for (run, family) in paragraph.runs.iter().zip(&families) {
+                    let mut builder = self.layout_cx.ranged_builder(&mut self.fonts, " ", 1.0, false);
+                    builder.push_default(StyleProperty::FontFamily(family.as_str().into()));
+                    builder.push_default(StyleProperty::FontSize(run.font_size * scale));
+                    builder.push_default(StyleProperty::FontWeight(if run.bold { FontWeight::BOLD } else { FontWeight::NORMAL }));
+                    builder.push_default(StyleProperty::FontStyle(if run.italic { FontStyle::Italic } else { FontStyle::Normal }));
+                    builder.push_default(StyleProperty::Brush(Brush(0)));
+                    let mut probe: Layout<Brush> = builder.build(" ");
+                    probe.break_all_lines(None);
+                    let pair = probe.lines().next().and_then(|line| {
+                        line.items().find_map(|item| match item {
+                            parley::PositionedLayoutItem::GlyphRun(glyphs) => Some(*glyphs.run().font_metrics()),
+                            parley::PositionedLayoutItem::InlineBox(_) => None,
+                        })
+                    });
+                    centrals.push(pair.map_or(0.0, |m| (m.ascent - m.descent) / 2.0));
+                }
+            }
             let paints_start = paints.len();
             // What the second pass takes off each leading space: what justification adds to every space of the
             // first line, so they end at their advance and the line's other spaces share its slack.
@@ -372,7 +406,10 @@ impl Renderer {
                             under: false,
                         }),
                         decoration: run.decoration.clone(),
-                        baseline_offset: run.baseline_offset,
+                        baseline_offset: match centrals.get(r as usize) {
+                            Some(central) => run.left - central,
+                            None => run.baseline_offset,
+                        },
                         synthesis: run.synthesis,
                         link: run.link.is_some().then_some(RunRef { paragraph: p, run: r }),
                         glow: run.glow.as_ref().and_then(Effect::glow),
@@ -381,6 +418,7 @@ impl Renderer {
                             font_size: run.font_size * scale,
                         }),
                         upright_east_asian: matches!(text.direction, TextDirection::EastAsianVertical | TextDirection::MongolianVertical),
+                        along: if central { -run.baseline_offset } else { 0.0 },
                     });
                     if let Some(keycap) = &run.keycap {
                         builder.push_inline_box(InlineBox {
@@ -501,6 +539,7 @@ impl Renderer {
             };
             self.span_ranges = spans;
             self.span_families = families;
+            self.run_centrals = centrals;
             self.tab_clusters = clusters;
             if !tabs.is_empty() && paragraph.rtl {
                 // shortcut: stops are measured from the left; mirror them for RTL paragraphs when a deck needs it.
@@ -550,6 +589,7 @@ impl Renderer {
                         glow: None,
                         keycap: None,
                         upright_east_asian: false,
+                        along: 0.0,
                     });
                     mb.push_default(StyleProperty::FontFamily(family.as_str().into()));
                     mb.push_default(StyleProperty::FontSize(run.font_size * scale));
@@ -744,7 +784,7 @@ type UprightMetrics = Option<(f32, f32)>;
 
 /// A font's vhea ascender and descender per em (the descender's size: fonts write it with either sign), when it has
 /// vertical metrics with an ascender above 0 (`readFontWinMetrics` in packages/pptxgenjs/src/fontMetrics.ts).
-fn vertical_metrics(data: &[u8], index: u32) -> UprightMetrics {
+pub(crate) fn vertical_metrics(data: &[u8], index: u32) -> UprightMetrics {
     use skrifa::raw::TableProvider;
     let font = skrifa::FontRef::from_index(data, index).ok()?;
     let units = f32::from(font.head().ok()?.units_per_em());
@@ -1060,5 +1100,39 @@ mod tests {
         break_lines(&mut layout, Some(width + 10.0));
         let offset = layout.lines().next().map(|line| line.metrics().offset);
         assert_eq!(offset, Some(10.0));
+    }
+
+    // #714: an eaVert line with East Asian text lies on Chromium's central baseline, the line's middle, each run's
+    // baseline (ascent - descent) / 2 of its first face before it and moved by its `left`; an upright run's `top` moves
+    // its glyphs along the line.
+    #[test]
+    fn lays_an_east_asian_vertical_line_on_the_central_baseline() {
+        let (Some(sans), Some(cjk)) = (crate::tests::liberation_sans(), crate::tests::noto_sans_cjk()) else {
+            return eprintln!("Liberation Sans or Noto Sans CJK not installed: central baseline not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(sans);
+        r.add_font(cjk);
+        let latin = crate::model::Run {
+            left: 2.0,
+            ..crate::model::build::run("Latin ", "Arial", 30.0)
+        };
+        let upright = crate::model::Run {
+            baseline_offset: -3.0,
+            ..crate::model::build::run("中文", "Arial", 30.0)
+        };
+        let text = TextBox {
+            direction: TextDirection::EastAsianVertical,
+            ..crate::model::build::text_box(vec![crate::model::build::paragraph(vec![latin, upright], 36.0, 30.0)])
+        };
+        let mut layout = BoxLayout::default();
+        r.fit_text(&text, 400.0, 100.0, &mut layout);
+        assert_eq!(layout.baselines.first().copied(), Some(18.0));
+        // Liberation Sans: hhea 0.905 and 0.212 em.
+        let central = 30.0 * (0.905 - 0.212) / 2.0;
+        let offsets: Vec<(f32, f32)> = layout.paints.iter().map(|p| (p.baseline_offset, p.along)).collect();
+        assert_eq!(offsets.len(), 2);
+        assert!((offsets[0].0 - (2.0 - central)).abs() < 0.01, "{offsets:?}");
+        assert!((offsets[1].0 + central).abs() < 0.01 && offsets[1].1 == 3.0, "{offsets:?}");
     }
 }

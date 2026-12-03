@@ -99,7 +99,9 @@ root=$PWD
 # +130 B: an upright stacked glyph's advance and baseline from the face's vhea ascent and descent, as Chromium steps it (#756: `vertical_metrics` in Columns::place), 1,080,957 -> 1,081,087 B measured; budget = that size.
 # +467 B: a stacked column's underlines in its largest run's band and columns that run past a bottom inset smaller than
 # their cell room (#761, #765: `draw_column_bands` and the `.text-content` height read in `text_box`), 1,081,087 -> 1,081,554 B measured; budget = that size.
-GZIP_BUDGET=1081977
+# +945 B: an `eaVert` or `mongolianVert` line with East Asian text on Chromium's central baseline, each run moved by its
+# `left` and `top` (#714: the primary face probe in layout_text, `RunPaint.along`), 1,081,288 -> 1,082,233 B measured; budget = that size.
+GZIP_BUDGET=1082233
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

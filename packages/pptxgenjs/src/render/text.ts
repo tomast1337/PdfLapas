@@ -240,6 +240,11 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             if (run.baselineOffset) {
                 runCss.set("position", "relative");
                 runCss.set("top", `${-run.baselineOffset}px`);
+            } else if (run.verticalShift) {
+                // Across and down a turned line: `left` and `top` are the page's, whatever the writing mode.
+                runCss.set("position", "relative");
+                runCss.set("left", cssPx(run.verticalShift.x));
+                runCss.set("top", cssPx(run.verticalShift.y));
             }
 
             if (run.characterSpacing) {

@@ -1578,8 +1578,10 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 const lines = run.dataset.printDecoration ?? "";
                 const direction = run.closest<HTMLElement>("[data-text-direction]")?.dataset.textDirection;
                 const columns = direction === "stackedColumns" || direction === "stackedColumnsRightToLeft";
-                // shortcut: an upright East Asian run in an `eastAsianVertical` or `mongolianVertical` box takes the turned band too,
-                // until a deck decorates one.
+                // shortcut: an upright East Asian run in an `eastAsianVertical` or `mongolianVertical` box takes the turned band too.
+                // Measured against PowerPoint's PDF export of synthetic decks (#714), PowerPoint draws one underline band across
+                // a mixed run's faces, about 1.5pt from where this draws the Latin part's at 24pt, a strike per face and a
+                // highlight as wide as the line (1.2 em); give upright runs those bands when the rule behind them is known.
                 const turn: Turn = direction === "vertical270" ? "counterclockwise" : direction === "vertical" || direction === "eastAsianVertical" || direction === "mongolianVertical" ? "clockwise" : "none";
 
                 if (!svg || !probe || !(size > 0)) {

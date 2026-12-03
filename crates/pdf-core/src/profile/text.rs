@@ -115,6 +115,7 @@ const RUN_CSS: &[&str] = &[
     "text-decoration-skip-ink",
     "position",
     "top",
+    "left",
     "letter-spacing",
     "font-kerning",
     "background-color",
@@ -691,6 +692,7 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
         },
         // `top` is the negated offset, omitted at 0.
         baseline_offset: style.px("top")?.map_or(0.0, |top| -top),
+        left: style.px("left")?.unwrap_or(0.0),
         character_spacing,
         word_spacing,
         // Omitted when kerned; the profile writes only `none`, CSS's other keywords kern.

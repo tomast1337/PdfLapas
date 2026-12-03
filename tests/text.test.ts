@@ -991,13 +991,17 @@ describe("text DOM rendering", () => {
         const room = cell - (2288 * 24) / 2048;
 
         expect(powerPoint.direction).toBe("stackedColumns");
-        // The column's baseline is where its cells' ascent parts end, from its right: 1854 of Arial's 2288 units, and in
-        // the last column Calibri's 1950 of its own and the mark's largest parts (1950 + 550).
+        // The column's baseline is where its cells' ascent parts end, from its right: 1854 of Arial's 2288 units. The
+        // mark's cell, Calibri's, is centred on the last run's, Arial's (#785), so its baseline lies half their
+        // difference further in.
+        const arialAscent = (cell * 1854) / 2288;
+        const arialDescent = cell - arialAscent;
+
         expect(powerPoint.paragraphs[0]?.lineBox).toEqual({
             height: expect.closeTo(cell, 6),
-            baseline: expect.closeTo((cell * 1854) / 2288, 6),
+            baseline: expect.closeTo(arialAscent, 6),
             markHeight: expect.closeTo(calibriCell, 6),
-            markBaseline: expect.closeTo((calibriCell * 1950) / 2500, 6),
+            markBaseline: expect.closeTo(arialAscent + (calibriCell - cell) / 2, 6),
             cellRoom: expect.closeTo(room, 6),
         });
         expect(run?.characterSpacing).toBeCloseTo(room, 6);
@@ -1007,14 +1011,11 @@ describe("text DOM rendering", () => {
             lineBox: { height: expect.closeTo(cell * 1.5, 6), markHeight: expect.closeTo(calibriCell * 1.5, 6) },
             runs: [{ characterSpacing: expect.closeTo(pointsToPixels(pt(4)) + room, 6) }],
         });
-        // Exact spacing steps the columns by it and centres the natural column (Calibri's ascent part and descent part,
-        // the largest) on it: the baseline lies half the step plus half their difference from the right (#762).
-        const calibriAscent = (calibriCell * 1950) / 2500;
-        const calibriDescent = calibriCell - calibriAscent;
-
+        // Exact spacing steps the columns by it and centres the natural column (the mark's cell centred on Arial's, the
+        // larger) on it: the baseline lies half the step plus half the difference of Arial's parts from the right (#762).
         expect(normalizeText("Stacked", { ...options, lineSpacing: 30 }, "powerpoint").paragraphs[0]?.lineBox).toEqual({
             height: px(40),
-            baseline: expect.closeTo(20 + (calibriAscent - calibriDescent) / 2, 6),
+            baseline: expect.closeTo(20 + (arialAscent - arialDescent) / 2, 6),
             columnShift: expect.closeTo((calibriCell - 40) / 2, 6),
             wrapShift: expect.closeTo((cell - calibriCell) / 2, 6),
             cellRoom: expect.closeTo(room, 6),
@@ -1211,6 +1212,53 @@ describe("text DOM rendering", () => {
         const paragraph = renderedPage(presentation).querySelector<HTMLElement>(".text-paragraph");
 
         expect(parseFloat(paragraph?.dataset.wrapShift ?? "")).toBeCloseTo((arial - natural) / 2, 3);
+    });
+
+    // #785: measured against PowerPoint's PDF export of synthetic decks, a paragraph's last stacked column is as wide as
+    // the larger of its last run's cell and the Calibri mark's (Verdana at 28pt 40.07pt, the mark's), not their largest
+    // parts above and below the baseline added (41.64pt): the mark's cell is centred on the run's.
+    test("centres the mark's cell on the last run's in a PowerPoint stacked column", () => {
+        // Synthetic faces: "Lorem Wide" a cell a little smaller than Calibri's but with a larger part above the
+        // baseline, "Lorem Tall" a cell larger than Calibri's.
+        const metrics: Readonly<Record<string, { unitsPerEm: number; winAscent: number; winDescent: number }>> = {
+            "Lorem Wide": { unitsPerEm: 2048, winAscent: 2059, winDescent: 430 },
+            "Lorem Tall": { unitsPerEm: 2048, winAscent: 2210, winDescent: 514 },
+            Calibri: { unitsPerEm: 2048, winAscent: 1950, winDescent: 550 },
+        };
+        const fonts: FontMetricsLookup = Object.assign(
+            (face: string) => {
+                const found = metrics[face];
+
+                return found ? ({ kind: "metrics", metrics: { ...found, pairKerning: false } } as const) : ({ kind: "unknown" } as const);
+            },
+            { glyphAdvances: () => ({ kind: "unknown" }) as const },
+        );
+        const lineBox = (fontFace: string) => normalizeText("Lorem", { fontFace, fontSize: 28, vert: "wordArtVert" }, "powerpoint", fonts).paragraphs[0]?.lineBox;
+        const em = (28 * 4) / 3;
+        const cell = (face: string) => {
+            const { unitsPerEm, winAscent, winDescent } = metrics[face] ?? { unitsPerEm: 1, winAscent: 0, winDescent: 0 };
+
+            return { height: (1.166 * (winAscent + winDescent) * em) / unitsPerEm, ascent: (1.166 * winAscent * em) / unitsPerEm };
+        };
+        const wide = cell("Lorem Wide");
+        const tall = cell("Lorem Tall");
+        const calibri = cell("Calibri");
+
+        // The mark's cell, the larger, half the difference further in than the run's baseline on each side: the column
+        // is the mark's cell wide (its baseline part plus the run's part below, grown alike).
+        expect(lineBox("Lorem Wide")).toMatchObject({
+            height: expect.closeTo(wide.height, 6),
+            baseline: expect.closeTo(wide.ascent, 6),
+            markHeight: expect.closeTo(calibri.height, 6),
+            markBaseline: expect.closeTo(wide.ascent + (calibri.height - wide.height) / 2, 6),
+        });
+        // The run's cell the larger: the mark takes the run's parts, so the column is the run's cell wide and the line
+        // box states no mark of its own.
+        expect(lineBox("Lorem Tall")).toEqual({
+            height: expect.closeTo(tall.height, 6),
+            baseline: expect.closeTo(tall.ascent, 6),
+            cellRoom: expect.any(Number),
+        });
     });
 
     // #756: measured against PowerPoint's PDF export of synthetic stacked boxes, "这是中文" in 18pt Arial draws 这 in

@@ -1429,8 +1429,6 @@ mod tests {
         // Characters laid out in 40px frames (the widest cell), each centred on its column: 0 to 40, then 40 to 60.
         assert_eq!(layout.line_x, [0.0, 0.0, 0.0, 30.0, 30.0]);
         assert_eq!(layout.height, 60.0);
-        // Each column's underline baseline from its right side, from the frame's left: 40 - 30, then 30 + 20 - 15 - 30.
-        assert_eq!(layout.cells.iter().map(|c| c.under).collect::<Vec<_>>(), [10.0, 10.0, 10.0, 15.0, 15.0]);
     }
 
     #[test]
@@ -1455,8 +1453,6 @@ mod tests {
         // Characters laid out in 20px frames (the widest cell), each centred on the 30px column.
         assert_eq!(layout.line_x, [5.0, 5.0, 5.0, 5.0]);
         assert_eq!(layout.height, 30.0);
-        // The column's underline baseline 15px from its right side, from the frame's left: (30 + 20) / 2 - 15.
-        assert_eq!(layout.cells.iter().map(|c| c.under).collect::<Vec<_>>(), [10.0, 10.0, 10.0, 10.0]);
     }
 
     #[test]

@@ -331,8 +331,8 @@ selector after it, if any): each one's `letter-spacing` makes its advance its fa
 height), its glyph's ink (glyf yMax to yMin; none for a space) and the room below, and its `position: relative; top`
 moves the glyph down the advance so its ink starts below the room above; a keycap is two runs, its emoji's `<svg>` and
 its U+20E3's, a square without a base (Keycaps). Such a box has no `data-cell-room`, and a keycap's cell is its emoji's.
-In columns the underline baseline lies the largest `data-line-baseline` of the column's runs (and of the mark, in the
-last column) left of the column's right side, as the column's width adds the parts (#758): a run's underline runs down each column from the cell top of its first character there to the cell foot of its
+In columns the underline baseline is the left side of the horizontal advance of the column's widest underlined
+character, which lies centred on the column (#769): a run's underline runs down each column from the cell top of its first character there to the cell foot of its
 last one that is not a space, its band below that baseline (toward the column's left), and its strike goes across each
 character's horizontal advance at that character's own baseline, spaces included, as PowerPoint draws them. A run's
 `position: relative; top` moves its glyphs down their cells, not the cells: normalization writes a run of another size
@@ -400,7 +400,8 @@ in the run's `color`.
 A segment is a run's part on one line: from its first glyph's start to its last glyph's end there. A dash pattern starts again with each segment. With `data-underline-line-band` the
 underline's band is its line's: the bands of the line's runs that carry it, averaged by their segments' widths, so a
 line mixing sizes or weights gets one band; stacked in columns (`stackedColumns`, `stackedColumnsRightToLeft`), its
-column's: the band of the largest `font-size` among the column's runs that carry it, the first on a tie. Then such an underline segment continues the one before it on its line, as
+column's: the band of the run with the column's widest underlined character among those that carry it, the first on
+a tie. Then such an underline segment continues the one before it on its line, as
 one segment, when both runs carry `data-underline-line-band`, the same `data-underline` and the same
 `text-decoration-color`, sit on one baseline and touch, so a dash pattern or zigzag runs on across them.
 

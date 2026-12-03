@@ -124,12 +124,10 @@ pub(crate) struct ParaLayout {
     pub(crate) wrap_shift: f32,
 }
 
-/// A character stacked in a column: its pitch down the column and where its column's underline baseline lies, from
-/// its `line_x` (the column's over side, at its right, less the line box's baseline).
+/// A character stacked in a column: its pitch down the column.
 #[derive(Clone, Copy)]
 pub(crate) struct ColumnCell {
     pub(crate) pitch: f32,
-    pub(crate) under: f32,
 }
 
 #[derive(Default)]
@@ -818,7 +816,7 @@ struct Columns<'a> {
     scale: f32,
     /// The width the characters are centred across in the layout.
     reference: f32,
-    /// The cell of a run without its own and the mark's: width and underline baseline from the column's right side.
+    /// The cell of a run without its own and the mark's: width and baseline from the column's right side.
     cell: (f32, f32),
     mark: (f32, f32),
     room: f32,
@@ -840,8 +838,8 @@ pub(crate) struct ColumnLine {
     column: usize,
 }
 
-/// A column: how far along it its last character that is not a space ends, its width and underline baseline (from
-/// its right side), and the largest part of its cells below that baseline.
+/// A column: how far along it its last character that is not a space ends, its width, the largest part of its cells
+/// above their baselines (from its right side) and the largest part below.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ColumnExtent {
     length: f32,
@@ -1004,10 +1002,7 @@ impl Columns<'_> {
         for line in lines.iter() {
             let extent = columns.get(line.column).copied().unwrap_or_default();
             line_x.push(extent.length + (extent.width - self.reference) / 2.0);
-            cells.push(ColumnCell {
-                pitch: line.pitch,
-                under: (extent.width + self.reference) / 2.0 - extent.baseline,
-            });
+            cells.push(ColumnCell { pitch: line.pitch });
         }
         (left - across, longest, first_shift)
     }

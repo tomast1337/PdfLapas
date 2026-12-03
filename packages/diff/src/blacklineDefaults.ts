@@ -3,9 +3,10 @@ import { LISTED_VALUE_LENGTH } from "./changeLine";
 
 /** The blackline's own values, named once. */
 export const BLACKLINE_DEFAULTS = Object.freeze({
-    colors: Object.freeze({ inserted: "#0050C8", deleted: "#C00000", changed: "#D97000" }),
-    /** The `inline` style's: the red and green of a redline. */
-    inlineColors: Object.freeze({ inserted: "#008000", deleted: "#C00000", changed: "#D97000" }),
+    /** `moved`: Word's green for moved text ("Moved from", "Moved to"), double struck at its old place, double underlined at its new one. */
+    colors: Object.freeze({ inserted: "#0050C8", deleted: "#C00000", changed: "#D97000", moved: "#008000" }),
+    /** The `inline` style's: the red and green of a redline, so moved text there is purple. */
+    inlineColors: Object.freeze({ inserted: "#008000", deleted: "#C00000", changed: "#D97000", moved: "#7030A0" }),
     changeList: true,
     /** The summary's title, and its names for the two versions. */
     summaryTitle: "Summary",

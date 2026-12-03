@@ -280,7 +280,7 @@ describe("blacklineModel moves", () => {
         return rows;
     };
 
-    test("an inserted row is underlined, a removed row put back struck, a moved row in the changed colour (#801)", () => {
+    test("an inserted row is underlined, a removed row put back struck, a moved row in the moved colour (#801, #804)", () => {
         const plain = (cells: readonly string[]): string => cells.map(cell => `${cell}|#000000|`).join(" ");
         const added = tableRows(blacklineModel(deck([[grid(FIVE)]]), deck([[grid([FIVE[0]!, FIVE[1]!, ["Echo", "15"], ...FIVE.slice(2)])]])).slides[0]?.objects[0]);
         const removed = tableRows(blacklineModel(deck([[grid(FIVE)]]), deck([[grid([FIVE[0]!, FIVE[1]!, FIVE[3]!, FIVE[4]!])]])).slides[0]?.objects[0]);
@@ -291,7 +291,7 @@ describe("blacklineModel moves", () => {
         expect(removed.length).toBe(5);
         expect(removed[2]).toBe(`Bravo|${deleted}|s 20|${deleted}|s`);
         expect(removed[3]).toBe(plain(FIVE[3]!));
-        expect(tableRows(moved.slides[0]?.objects[0])[4]).toBe(`Alpha|${changed}| 10|${changed}|`);
+        expect(tableRows(moved.slides[0]?.objects[0])[4]).toBe(`Alpha|${BLACKLINE_DEFAULTS.colors.moved}| 10|${BLACKLINE_DEFAULTS.colors.moved}|`);
         expect(textOf(moved.slides[1])).toContain('Slide 1: table "Figures" row 5 (was 2) moved');
     });
 
@@ -300,6 +300,21 @@ describe("blacklineModel moves", () => {
         slide => {
             slide.addShape("rect", { x, y, w: 3, h: 2, fill: { color }, objectName: name });
         };
+
+    test("moved text is double struck at its old place and double underlined at its new one, in the moved colour, and listed (#804)", () => {
+        const marked = blacklineModel(deck([[text("Alpha bravo charlie delta. Echo foxtrot golf hotel.", 0.5, "Body")]]), deck([[text("Echo foxtrot golf hotel. Alpha bravo charlie delta.", 0.5, "Body")]]));
+        const body = named(marked.slides[0], "Body")[0];
+        const pieces: string[] = [];
+
+        for (const run of body?.kind === "text" ? (body.text.paragraphs[0]?.runs ?? []) : []) {
+            if (run.color === BLACKLINE_DEFAULTS.colors.moved) {
+                pieces.push(`${run.text.trim()}|${run.decoration.doubleStrike ? "ss" : ""}${run.decoration.underline ? run.decoration.underlineStyle : ""}`);
+            }
+        }
+
+        expect(pieces).toEqual(["Alpha bravo charlie delta.|ss", "Alpha bravo charlie delta.|double"]);
+        expect(textOf(marked.slides[1])).toContain('Slide 1: text "Body" text moved within it: "Alpha bravo charlie delta."');
+    });
 
     test("an object moved to another slide is a faded, labelled ghost on its old slide and labelled on its new one (#805)", () => {
         const callout = text("Callout excepteur sint occaecat", 4, "Callout");

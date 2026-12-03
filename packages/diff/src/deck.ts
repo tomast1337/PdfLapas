@@ -1,7 +1,7 @@
 // diffDecks(): the changes between two versions of a deck, as model values.
 import type { NormalizedPresentation, NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
-import type { CellChange, DeckChange, HtmlAttributes, ObjectRef, SlideRef } from "./change";
-import { inOrderRun, pairAcross, pairItems, type Pairing, type PairingItem } from "./pairing";
+import type { CellChange, DeckChange, HtmlAttributes, ObjectRef, SlideRef, TextOp } from "./change";
+import { inOrderRun, MOVED_TEXT_WORDS, pairAcross, pairItems, type Pairing, type PairingItem } from "./pairing";
 import { diffParagraphs, textWords, type DiffParagraph, type DiffRun, type RunFormat } from "./text";
 import { canonicalJson, contentHash, diffValues, type PropertyChange } from "./value";
 
@@ -569,5 +569,80 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
         }
     }
 
-    return changes;
+    // Moved text: a deleted text op and an inserted one, in any text box of the deck, with the same words. Each pair is a
+    // textMoved change just before the inserting textChanged, and both ops carry its id. Deletes pair with inserts in
+    // change order, the first waiting delete first.
+    type End = { change: Extract<DeckChange<RunFormat<Run>>, { kind: "textChanged" }>; op: number };
+    const deletes = new Map<string, End[]>();
+
+    for (const change of changes) {
+        if (change.kind !== "textChanged") {
+            continue;
+        }
+
+        for (const [op, textOp] of change.ops.entries()) {
+            const key = textOp.kind === "text" && textOp.op === "delete" ? movedWords(textOp.text) : "";
+
+            if (key !== "") {
+                deletes.set(key, [...(deletes.get(key) ?? []), { change, op }]);
+            }
+        }
+    }
+
+    // The ops are this function's own: a textChanged gets a copy of its ops with `move` set on the moved ones.
+    const movedOps = new Map<DeckChange<RunFormat<Run>>, TextOp<RunFormat<Run>>[]>();
+    const movesBefore = new Map<DeckChange<RunFormat<Run>>, DeckChange<RunFormat<Run>>[]>();
+    let move = 0;
+
+    for (const change of changes) {
+        if (change.kind !== "textChanged") {
+            continue;
+        }
+
+        for (const [op, textOp] of change.ops.entries()) {
+            const text = textOp.kind === "text" && textOp.op === "insert" ? movedWords(textOp.text) : "";
+            const from = deletes.get(text)?.shift();
+
+            if (from === undefined) {
+                continue;
+            }
+
+            for (const end of [from, { change, op }]) {
+                const ops = movedOps.get(end.change) ?? [...end.change.ops];
+                const moved = ops[end.op];
+
+                if (moved?.kind === "text") {
+                    ops[end.op] = { ...moved, move };
+                }
+
+                movedOps.set(end.change, ops);
+            }
+
+            const textMoved: DeckChange<RunFormat<Run>> = { kind: "textMoved", move, text, slide: change.slide, object: change.object, op, from: { slide: from.change.slide, object: from.change.object, op: from.op } };
+
+            movesBefore.set(change, [...(movesBefore.get(change) ?? []), textMoved]);
+            move += 1;
+        }
+    }
+
+    if (move === 0) {
+        return changes;
+    }
+
+    const withMoves: DeckChange<RunFormat<Run>>[] = [];
+
+    for (const change of changes) {
+        const ops = movedOps.get(change);
+
+        withMoves.push(...(movesBefore.get(change) ?? []), ops !== undefined && change.kind === "textChanged" ? { ...change, ops } : change);
+    }
+
+    return withMoves;
+}
+
+/** `text`'s words, whitespace collapsed, when they are enough to call a move (MOVED_TEXT_WORDS or more); otherwise "". */
+function movedWords(text: string): string {
+    const words = text.trim().split(/\s+/u);
+
+    return words.length >= MOVED_TEXT_WORDS ? words.join(" ") : "";
 }

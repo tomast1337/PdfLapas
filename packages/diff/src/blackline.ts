@@ -18,7 +18,12 @@ export type BlacklineColors = {
     deleted: string;
     /** Moved, resized or restyled objects, changed images, moved or restyled slides. */
     changed: string;
+    /** Moved text (double struck at its old place, double underlined at its new one), moved table rows and columns. */
+    moved: string;
 };
+
+/** The colours as checked: BlacklineColors as CssColor. */
+export type CheckedColors = { inserted: CssColor; deleted: CssColor; changed: CssColor; moved: CssColor };
 
 /**
  * How a blackline shows the changes: `marked` (default) in BLACKLINE_DEFAULTS.colors; `inline` in
@@ -52,7 +57,7 @@ export type BlacklineOptions = {
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/u;
 
 /** BLACKLINE_DEFAULTS.colors with `overrides` over them, each checked to be #RRGGBB, or what is wrong with one. */
-export function blacklineColors(overrides: Partial<BlacklineColors>): { kind: "colors"; colors: { inserted: CssColor; deleted: CssColor; changed: CssColor } } | { kind: "invalid"; message: string } {
+export function blacklineColors(overrides: Partial<BlacklineColors>): { kind: "colors"; colors: CheckedColors } | { kind: "invalid"; message: string } {
     const colors = { ...BLACKLINE_DEFAULTS.colors, ...overrides };
 
     for (const [name, value] of Object.entries(colors)) {
@@ -62,7 +67,7 @@ export function blacklineColors(overrides: Partial<BlacklineColors>): { kind: "c
     }
 
     // Checked above to be #RRGGBB, one of the forms CssColor holds.
-    return { kind: "colors", colors: colors as { inserted: CssColor; deleted: CssColor; changed: CssColor } };
+    return { kind: "colors", colors: colors as CheckedColors };
 }
 
 /** An outline of `object`'s frame in `color`, named `name`: a separate rectangle on top, so its own border is never changed. */
@@ -101,7 +106,7 @@ export type MarkedText = "a" | "b" | "both";
  * was and a deleted break as a struck ¶ or ↵. Each paragraph keeps its own properties, without the line-start faces its
  * old text positions named.
  */
-export function markText(ops: readonly TextOp[], paragraphs: readonly NormalizedTextParagraph[], colors: { inserted: CssColor; deleted: CssColor }, side: MarkedText): NormalizedTextParagraph[] {
+export function markText(ops: readonly TextOp[], paragraphs: readonly NormalizedTextParagraph[], colors: { inserted: CssColor; deleted: CssColor; moved: CssColor }, side: MarkedText): NormalizedTextParagraph[] {
     const marked: NormalizedTextParagraph[] = [];
     let index = 0;
     let runs: NormalizedTextRun[] = [];
@@ -147,7 +152,9 @@ export function markText(ops: readonly TextOp[], paragraphs: readonly Normalized
 
         softBreak = false;
         lastFormat = op.format;
-        if (op.op === "insert") {
+        if (op.move !== undefined && op.op !== "equal") {
+            runs.push(movedRun(run, colors.moved, op.op === "insert"));
+        } else if (op.op === "insert") {
             runs.push(insertedRun(run, colors.inserted));
         } else if (op.op === "delete") {
             runs.push(deletedRun(run, colors.deleted));
@@ -211,6 +218,11 @@ export function insertedRun(run: NormalizedTextRun, color: CssColor): Normalized
 /** A run struck through in `color`: deleted text. */
 export function deletedRun(run: NormalizedTextRun, color: CssColor): NormalizedTextRun {
     return { ...run, color, decoration: { ...run.decoration, strike: true } };
+}
+
+/** A run of moved text in `color`: double underlined at its new place (`to`), double struck at its old one. */
+export function movedRun(run: NormalizedTextRun, color: CssColor, to: boolean): NormalizedTextRun {
+    return to ? { ...run, color, decoration: { ...run.decoration, underline: true, underlineStyle: "double", underlineColor: color } } : { ...run, color, decoration: { ...run.decoration, strike: true, doubleStrike: true } };
 }
 
 /** `object` drawn at `opacity` of its own: what the first deck had and the second has not. */
@@ -336,6 +348,11 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
             } else if (change.kind === "objectMovedToSlide") {
                 comment(`o${change.to.b}:${change.object.b}`, change);
                 comment(`r${change.from.b}:${change.object.a}`, change);
+            } else if (change.kind === "textMoved") {
+                comment(`o${change.slide.b}:${change.object.b}`, change);
+                if (change.from.slide.b !== change.slide.b || change.from.object.b !== change.object.b) {
+                    comment(`o${change.from.slide.b}:${change.from.object.b}`, change);
+                }
             } else if (change.slide === undefined) {
                 // The deck's own changes go on the first slide's marker, which says so.
                 label(0, "Deck properties changed", colors.changed);
@@ -416,6 +433,12 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                 break;
             }
 
+            // Its text is marked by the textChanged changes of both ends, whose ops carry the move.
+            case "textMoved": {
+                listed.push({ slide: change.slide, text: withoutSlide(change) });
+                break;
+            }
+
             case "textChanged": {
                 const slideMarks = marks[change.slide.b];
                 const object = slideMarks?.objects[change.object.b];
@@ -461,7 +484,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                     slideMarks.objects[change.object.b] = editTableRuns(
                         object,
                         (row, column) => (change.kind === "rowAdded" || change.kind === "rowMoved" ? row : column) === index,
-                        run => (added ? insertedRun(run, colors.inserted) : { ...run, color: colors.changed }),
+                        run => (added ? insertedRun(run, colors.inserted) : { ...run, color: colors.moved }),
                     );
                 }
 

@@ -149,6 +149,13 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box): void {
     }
 
     doc.restore();
+
+    // Each comment line as a sticky note over the box before its turn (Chromium covers the turned box's bounds).
+    if (hasAttribute(element, "data-pdf-comment")) {
+        for (const line of attribute(element, "data-pdf-comment", "").split("\n")) {
+            doc.note(box.x, box.y, box.width, box.height, line);
+        }
+    }
 }
 
 /** Draws the slide container `slide` on the current page. */
@@ -275,6 +282,7 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
                 "data-line-dash-array",
                 "data-line-begin-arrow",
                 "data-line-end-arrow",
+                "data-pdf-comment",
             ],
             report,
             BOX_LAYOUT,

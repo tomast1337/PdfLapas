@@ -93,6 +93,12 @@ export type NormalizedObjectStyle = {
     line?: NormalizedLine;
     shadow?: NormalizedShadow;
     objectName: string;
+    /**
+     * Review comments on the object, one line each (no line break), written into the PDF as text annotations (sticky
+     * notes) over the object's box: `data-pdf-comment` (docs/HTML_PROFILE.md, Slide objects). The blackline puts each
+     * change there.
+     */
+    comments?: readonly string[];
 };
 
 /**

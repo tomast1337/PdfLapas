@@ -6,6 +6,6 @@ export { diffDecks } from "./deck";
 export { diffHtml } from "./html";
 export { myersDiff, pairInOrder, type EditStep } from "./myers";
 export { contentHash, type ModelValue, type PropertyChange } from "./value";
-export { BLACKLINE_DEFAULTS, blacklineModel, type BlacklineColors, type BlacklineOptions } from "./blackline";
+export { BLACKLINE_DEFAULTS, blacklineModel, type BlacklineColors, type BlacklineOptions, type BlacklineStyle } from "./blackline";
 export { blacklineSideBySide, SIDE_BY_SIDE_DEFAULTS, type SideBySideLayout, type SideBySideOptions } from "./sideBySide";
 export { CHANGE_KINDS, SIDE_BY_SIDE_SUMMARY_COMPONENT, SUMMARY_TEMPLATE, sideBySideComponents, sideBySideSummaryTemplate, type ChangeTone, type SideBySideSummaryProps, type SummaryTemplate, type SummaryTemplateContext } from "./summary";

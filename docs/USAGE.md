@@ -1236,6 +1236,25 @@ own).
 bun run blackline before.json after.json --out view.pdf --side-by-side   # or .html; --stacked; default template
 ```
 
+### Inline blackline with PDF comments
+
+`blacklineModel(a, b, { style: "inline" })` is the same marked deck in the red and green of a redline
+(`BLACKLINE_DEFAULTS.inlineColors`: inserted words green and underlined, deleted words red and struck through, in
+place), and each change is also a PDF comment: a sticky note over the object it is on, whose text is the change's
+line as `bun run diff:decks` prints it (`slide 1: text "Title" text -"ipsum" +"magna"`). A slide's own changes go on
+its marker, the deck's on the first slide's marker ("Deck properties changed"). PDF viewers list the comments in their
+comments panel, where reviewers can filter and reply to them. The comments are in the model
+(`NormalizedObjectStyle.comments`) and in the HTML (`data-pdf-comment`, docs/HTML_PROFILE.md); the Puppeteer and
+PDFKit renderers write them, the WASM renderer reports them through `warnings()` (an error by default).
+
+```bash
+bun run blackline before.json after.json --out blackline.pdf --inline
+```
+
+Known limits: the comments have no author or date (the same decks give the same PDF bytes); several changes of one
+object share its box, so their icons lie on top of each other (the comments panel lists each); the inline view has
+no summary slides yet beyond the change list.
+
 ## Tips and Best Practices
 
 1. **Choose the right page size**: Use presentation formats (SCREEN_*) for slides and document formats (LETTER, A4) for reports.

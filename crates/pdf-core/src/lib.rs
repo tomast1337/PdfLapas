@@ -255,6 +255,11 @@ impl Renderer {
             ));
             return Ok(());
         }
+        // shortcut: krilla 0.8 writes link annotations only, so a comment is reported, not written; write text
+        // annotations when krilla has them or the PDF gets a post-processing step as Chromium's does.
+        if style.has_comments {
+            self.warn("PDF comments (data-pdf-comment) not written");
+        }
         let g = &style.geometry;
         let (x, y, w) = (g.x, g.y, g.width.unwrap_or(0.0));
         let mut h = g.height.unwrap_or(0.0);
@@ -394,6 +399,15 @@ mod tests {
         let pdf = r.render_html(&html).unwrap();
         assert!(pdf.starts_with(b"%PDF"));
         assert_eq!(r.warnings(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn reports_pdf_comments_it_does_not_write() {
+        let mut r = Renderer::new();
+        let html = profile::tests::document(&profile::tests::PROGRESS.replace("data-object-name", "data-pdf-comment=\"slide 1: moved\" data-object-name"));
+        let pdf = r.render_html(&html).unwrap();
+        assert!(pdf.starts_with(b"%PDF"));
+        assert_eq!(r.warnings(), vec!["PDF comments (data-pdf-comment) not written"]);
     }
 
     #[test]

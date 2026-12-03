@@ -2,8 +2,8 @@
 // (run colour, underline and strike, object opacity, rectangle shapes, text boxes), so every renderer draws it (#731).
 import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextParagraph, NormalizedTextRun } from "@pdflapas/model";
 import { inches, inchesToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
-import type { ObjectRef, SlideRef, TextOp } from "./change";
-import { LISTED_VALUE_LENGTH, listedPixels, listedSize, listedValue } from "./changeLine";
+import type { DeckChange, ObjectRef, SlideRef, TextOp } from "./change";
+import { changeLine, LISTED_VALUE_LENGTH, listedPixels, listedSize, listedValue } from "./changeLine";
 import { diffDecks } from "./deck";
 
 /** The colours a blackline marks changes in, `#RRGGBB`. */
@@ -16,8 +16,16 @@ export type BlacklineColors = {
     changed: string;
 };
 
+/**
+ * How a blackline shows the changes: `marked` (default) in BLACKLINE_DEFAULTS.colors; `inline` in
+ * BLACKLINE_DEFAULTS.inlineColors (inserted green, deleted red) with each change also a PDF comment on its object.
+ */
+export type BlacklineStyle = "marked" | "inline";
+
 export type BlacklineOptions = {
-    /** Overrides some of `BLACKLINE_DEFAULTS.colors`. */
+    /** Default `marked`. */
+    style?: BlacklineStyle;
+    /** Overrides some of the style's colours (`BLACKLINE_DEFAULTS.colors` or `inlineColors`). */
     colors?: Partial<BlacklineColors>;
     /** Whether to append slides listing every change the marks do not spell out (style, frame, image); default true. */
     changeList?: boolean;
@@ -26,6 +34,8 @@ export type BlacklineOptions = {
 /** The blackline's own values, named once. */
 export const BLACKLINE_DEFAULTS = Object.freeze({
     colors: Object.freeze({ inserted: "#0050C8", deleted: "#C00000", changed: "#D97000" }),
+    /** The `inline` style's: the red and green of a redline. */
+    inlineColors: Object.freeze({ inserted: "#008000", deleted: "#C00000", changed: "#D97000" }),
     changeList: true,
     /** Opacity of what the first deck had and the second has not: removed objects and slides, multiplied in. */
     fadedOpacity: 0.35,
@@ -215,6 +225,11 @@ export function markText(ops: readonly TextOp[], paragraphs: readonly Normalized
     return marked;
 }
 
+/** `object` with `lines` added to its review comments (NormalizedObjectStyle.comments), or as it is without any. */
+function withComments(object: NormalizedSlideObject, lines: readonly string[] | undefined): NormalizedSlideObject {
+    return lines === undefined ? object : { ...object, style: { ...object.style, comments: [...(object.style.comments ?? []), ...lines] } };
+}
+
 /** `object` drawn at `opacity` of its own: what the first deck had and the second has not. */
 export function faded(object: NormalizedSlideObject, opacity: number): NormalizedSlideObject {
     return { ...object, style: { ...object.style, transform: { ...object.style.transform, opacity: object.style.transform.opacity * opacity } } };
@@ -225,10 +240,19 @@ export function faded(object: NormalizedSlideObject, opacity: number): Normalize
  * underlined and deleted words struck through, in place; added objects outlined; removed objects faded at their old
  * place and outlined; moved, resized, restyled objects and changed images outlined; added, removed, moved and restyled
  * slides marked at their top left, removed slides kept faded where they were; and, unless `changeList` is false, slides
- * appended that list every change the marks do not spell out. Neither deck is modified; the same decks give the same model.
+ * appended that list every change the marks do not spell out. The `inline` style also gives each change, as its
+ * `changeLine`, to the object it is on as a review comment (`comments`, a PDF text annotation), or to the slide's marker
+ * for a slide's and the deck's own changes. Neither deck is modified; the same decks give the same model.
  */
 export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentation, options: BlacklineOptions = {}): NormalizedPresentation {
-    const checked = blacklineColors(options.colors ?? {});
+    const style = options.style ?? "marked";
+
+    if (style !== "marked" && style !== "inline") {
+        throw new TypeError(`blacklineModel: style must be "marked" or "inline", got ${JSON.stringify(style)}`);
+    }
+
+    const inline = style === "inline";
+    const checked = blacklineColors({ ...(inline ? BLACKLINE_DEFAULTS.inlineColors : {}), ...options.colors });
 
     if (checked.kind === "invalid") {
         throw new TypeError(`blacklineModel: ${checked.message}`);
@@ -267,7 +291,38 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
         }
     };
 
+    // shortcut: the inline style lists its changes on the change list slides only; give it the side-by-side view's
+    // summary component (pdflapas/diff-summary) once that is built outside blacklineSideBySide.
+    // The inline style's PDF comments, each change's line by what carries it: object `o<slide>:<index>` of `b`, removed
+    // object `r<slide>:<index>` of `a` on slide <slide> of `b`, the marker of slide `m<slide>` of `b` or of removed slide `s<index>`.
+    const comments = new Map<string, string[]>();
+    const comment = (key: string, change: DeckChange): void => {
+        comments.set(key, [...(comments.get(key) ?? []), changeLine(change)]);
+    };
+
     for (const change of diffDecks(a, b)) {
+        if (inline) {
+            if (change.kind === "slideAdded") {
+                comment(`m${change.slide}`, change);
+            } else if (change.kind === "slideRemoved") {
+                comment(`s${change.slide}`, change);
+            } else if (change.kind === "objectAdded") {
+                comment(`o${change.slide.b}:${change.object}`, change);
+            } else if (change.kind === "objectRemoved") {
+                comment(`r${change.slide.b}:${change.object}`, change);
+            } else if (change.kind === "slideMoved") {
+                comment(`m${change.slide.b}`, change);
+            } else if (change.slide === undefined) {
+                // The deck's own changes go on the first slide's marker, which says so.
+                label(0, "Deck properties changed", colors.changed);
+                comment("m0", change);
+            } else if (change.object === undefined) {
+                comment(`m${change.slide.b}`, change);
+            } else {
+                comment(`o${change.slide.b}:${change.object.b}`, change);
+            }
+        }
+
         switch (change.kind) {
             case "slideAdded": {
                 label(change.slide, "Slide added", colors.inserted);
@@ -386,7 +441,8 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
     // The slides of `b`, marked: removed objects faded at their paint position, outlines and the marker on top.
     const slides: { slide: NormalizedSlide; from: { b: number } | { removed: number } }[] = [];
-    const marker = (labels: readonly string[], color: CssColor): NormalizedSlideObject => ownTextBox("Blackline marker", 0, 0, pageWidth / 4, [ownRun(labels.join(", "), WHITE, BLACKLINE_DEFAULTS.markerPt, true)], color);
+    const marker = (labels: readonly string[], color: CssColor, key: string): NormalizedSlideObject =>
+        withComments(ownTextBox("Blackline marker", 0, 0, pageWidth / 4, [ownRun(labels.join(", "), WHITE, BLACKLINE_DEFAULTS.markerPt, true)], color), comments.get(key));
 
     for (const [index, slide] of b.slides.entries()) {
         const slideMarks = marks[index];
@@ -395,7 +451,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
             continue;
         }
 
-        const objects = [...slideMarks.objects];
+        const objects = slideMarks.objects.map((object, objectIndex) => withComments(object, comments.get(`o${index}:${objectIndex}`)));
         const outlines: NormalizedSlideObject[] = [];
 
         for (const [objectIndex, color] of [...slideMarks.outlines].sort((x, y) => x[0] - y[0])) {
@@ -408,13 +464,13 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
         // Removed objects come in their first-deck order; each goes at its old index, which approximates its paint order.
         for (const removed of slideMarks.removed) {
-            objects.splice(Math.min(removed.index, objects.length), 0, faded(removed.object, BLACKLINE_DEFAULTS.fadedOpacity));
+            objects.splice(Math.min(removed.index, objects.length), 0, faded(withComments(removed.object, comments.get(`r${index}:${removed.index}`)), BLACKLINE_DEFAULTS.fadedOpacity));
             outlines.push(...outlineShape(removed.object, colors.deleted, `Blackline removed outline ${removed.index}`));
         }
 
         objects.push(...outlines);
         if (slideMarks.labels.length > 0 && slideMarks.labelColor !== undefined) {
-            objects.push(marker(slideMarks.labels, slideMarks.labelColor));
+            objects.push(marker(slideMarks.labels, slideMarks.labelColor, `m${index}`));
         }
 
         slides.push({ slide: { ...slide, objects }, from: { b: index } });
@@ -434,7 +490,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
             objects.push(faded(object, BLACKLINE_DEFAULTS.fadedOpacity));
         }
 
-        objects.push(marker([`Slide removed (was ${removed + 1})`], colors.deleted));
+        objects.push(marker([`Slide removed (was ${removed + 1})`], colors.deleted, `s${removed}`));
         slides.splice(Math.min(removed, slides.length), 0, { slide: { ...slide, objects }, from: { removed } });
     }
 

@@ -357,6 +357,53 @@ describe("paint order (#802)", () => {
     });
 });
 
+describe("table rows and columns paired by content (#801)", () => {
+    const grid =
+        (rows: readonly (readonly string[])[]): SlideBuilder =>
+        slide => {
+            slide.addTable(
+                rows.map(row => row.map(text => ({ text }))),
+                { x: 0.5, y: 1.3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" },
+            );
+        };
+    const FIVE = [
+        ["Item", "Value"],
+        ["Alpha", "10"],
+        ["Bravo", "20"],
+        ["Charlie", "30"],
+        ["Delta", "40"],
+    ];
+    const lines = (rows: readonly (readonly string[])[]): string[] => diffDecks(deck([grid(FIVE)]), deck([grid(rows)])).map(changeLine);
+
+    test("an inserted, a deleted and a moved row are one change each", () => {
+        expect(lines([FIVE[0]!, FIVE[1]!, ["Echo", "15"], ...FIVE.slice(2)])).toEqual(['slide 1: table "Figures" row 3 added']);
+        expect(lines([FIVE[0]!, FIVE[1]!, FIVE[3]!, FIVE[4]!])).toEqual(['slide 1: table "Figures" row 3 of the first table removed']);
+        expect(lines([FIVE[0]!, FIVE[2]!, FIVE[3]!, FIVE[4]!, FIVE[1]!])).toEqual(['slide 1: table "Figures" row 5 (was 2) moved']);
+    });
+
+    test("an inserted column is one change, the paired columns' widths changes of their own", () => {
+        const before = [
+            ["Item", "Value"],
+            ["Alpha", "10"],
+            ["Bravo", "20"],
+        ];
+        const after = [
+            ["Item", "Unit", "Value"],
+            ["Alpha", "kg", "10"],
+            ["Bravo", "kg", "20"],
+        ];
+
+        expect(diffDecks(deck([grid(before)]), deck([grid(after)])).map(changeLine)).toEqual(['slide 1: table "Figures" column 2 added', 'slide 1: table "Figures": table.columns[0] 432 -> 288', 'slide 1: table "Figures": table.columns[2] 432 -> 288']);
+    });
+
+    test("a cell edited next to an inserted row names its place in both tables", () => {
+        const changes = diffDecks(deck([grid(FIVE)]), deck([grid([FIVE[0]!, ["Echo", "15"], FIVE[1]!, ["Bravo", "25"], FIVE[3]!, FIVE[4]!])]));
+
+        expect(changes.map(changeLine)).toEqual(['slide 1: table "Figures" row 2 added', 'slide 1: table "Figures" cell (row 4, column 2) (was row 3, column 2) text -"20" +"25"']);
+        expect(changes[1]).toMatchObject({ kind: "tableCellChanged", row: 3, column: 1, was: { row: 2, column: 1 } });
+    });
+});
+
 describe("changeLine", () => {
     test("changeLine lists positions and sizes rounded to 2 decimals", () => {
         const slide = { a: 0, b: 0 };

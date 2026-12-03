@@ -184,6 +184,20 @@ describe("blacklineModel inline style, moves", () => {
             slide.addShape("rect", { x, y, w: 3, h: 2, fill: { color }, objectName: name });
         };
 
+    test("a table's added, removed and moved rows are comments on the table (#801)", () => {
+        const grid =
+            (rows: readonly (readonly string[])[]): SlideBuilder =>
+            slide => {
+                slide.addTable(
+                    rows.map(row => row.map(cell => ({ text: cell }))),
+                    { x: 0.5, y: 1.3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" },
+                );
+            };
+        const inline = blacklineModel(deck([[grid([["Item"], ["Alpha"], ["Bravo"], ["Charlie"]])]]), deck([[grid([["Item"], ["Charlie"], ["Bravo"], ["Echo"]])]]), { style: "inline" });
+
+        expect(named(inline.slides[0]?.objects, "Figures").style.comments).toEqual(['slide 1: table "Figures" row 2 of the first table removed', 'slide 1: table "Figures" row 4 added', 'slide 1: table "Figures" row 2 (was 4) moved']);
+    });
+
     test("a reordered object carries its change as a comment (#802)", () => {
         const back = rect("Back", 2, 2, "4472C4");
         const front = rect("Front", 3, 2.5, "ED7D31");

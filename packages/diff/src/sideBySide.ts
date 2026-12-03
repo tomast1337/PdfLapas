@@ -3,7 +3,7 @@
 // objects, so every renderer draws it with no renderer code.
 import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject } from "@pdflapas/model";
 import { inchesToPixels, pixelsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
-import { blacklineColors, markText, outlineShape, type BlacklineColors } from "./blackline";
+import { blacklineColors, deletedRun, editTableRuns, insertedRun, markText, outlineShape, type BlacklineColors } from "./blackline";
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
 import { diffDecks } from "./deck";
@@ -260,6 +260,54 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
                 break;
             }
 
+            case "rowAdded":
+            case "columnAdded": {
+                const byRow = change.kind === "rowAdded";
+
+                mark(marksB[change.slide.b], change.object.b, object =>
+                    editTableRuns(
+                        object,
+                        (row, column) => (byRow ? row : column) === change.index,
+                        run => insertedRun(run, colors.inserted),
+                    ),
+                );
+                break;
+            }
+
+            case "rowRemoved":
+            case "columnRemoved": {
+                const byRow = change.kind === "rowRemoved";
+
+                mark(marksA[change.slide.a], change.object.a, object =>
+                    editTableRuns(
+                        object,
+                        (row, column) => (byRow ? row : column) === change.index,
+                        run => deletedRun(run, colors.deleted),
+                    ),
+                );
+                break;
+            }
+
+            case "rowMoved":
+            case "columnMoved": {
+                const byRow = change.kind === "rowMoved";
+
+                for (const [marks, index, line] of [
+                    [marksA[change.slide.a], change.object.a, change.index.a],
+                    [marksB[change.slide.b], change.object.b, change.index.b],
+                ] as const) {
+                    mark(marks, index, object =>
+                        editTableRuns(
+                            object,
+                            (row, column) => (byRow ? row : column) === line,
+                            run => ({ ...run, color: colors.changed }),
+                        ),
+                    );
+                }
+
+                break;
+            }
+
             case "tableCellChanged": {
                 for (const cellChange of change.changes) {
                     if (cellChange.kind !== "textChanged") {
@@ -268,14 +316,14 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
                         continue;
                     }
 
-                    // Cells pair by row and column, so the cell has the same place in both tables.
-                    for (const [marks, side, index] of [
-                        [marksA[change.slide.a], "a", change.object.a],
-                        [marksB[change.slide.b], "b", change.object.b],
+                    // The cell where it was on the left, where it is on the right.
+                    for (const [marks, side, index, place] of [
+                        [marksA[change.slide.a], "a", change.object.a, change.was],
+                        [marksB[change.slide.b], "b", change.object.b, change],
                     ] as const) {
                         mark(marks, index, object => {
-                            const row = object.kind === "table" ? object.table.rows[change.row] : undefined;
-                            const cell = row?.cells[change.column];
+                            const row = object.kind === "table" ? object.table.rows[place.row] : undefined;
+                            const cell = row?.cells[place.column];
 
                             if (object.kind !== "table" || row === undefined || cell === undefined) {
                                 return object;
@@ -284,8 +332,8 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
                             const rows = [...object.table.rows];
                             const cells = [...row.cells];
 
-                            cells[change.column] = { ...cell, text: { ...cell.text, paragraphs: markText(cellChange.ops, cell.text.paragraphs, colors, side) } };
-                            rows[change.row] = { ...row, cells };
+                            cells[place.column] = { ...cell, text: { ...cell.text, paragraphs: markText(cellChange.ops, cell.text.paragraphs, colors, side) } };
+                            rows[place.row] = { ...row, cells };
 
                             return { ...object, table: { ...object.table, rows } };
                         });

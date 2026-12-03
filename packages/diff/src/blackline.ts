@@ -1,6 +1,6 @@
 // blacklineModel(): deck `b` with diffDecks(a, b)'s changes marked using only what the HTML profile already draws
 // (run colour, underline and strike, object opacity, rectangle shapes, text boxes), so every renderer draws it (#731).
-import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextParagraph, NormalizedTextRun } from "@pdflapas/model";
+import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTableCell, NormalizedTableRow, NormalizedTextParagraph, NormalizedTextRun } from "@pdflapas/model";
 import { inches, inchesToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
 import type { DeckChange, ObjectRef, SlideRef, TextOp } from "./change";
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
@@ -148,9 +148,9 @@ export function markText(ops: readonly TextOp[], paragraphs: readonly Normalized
         softBreak = false;
         lastFormat = op.format;
         if (op.op === "insert") {
-            runs.push({ ...run, color: colors.inserted, decoration: { ...run.decoration, underline: true, underlineColor: colors.inserted } });
+            runs.push(insertedRun(run, colors.inserted));
         } else if (op.op === "delete") {
-            runs.push({ ...run, color: colors.deleted, decoration: { ...run.decoration, strike: true } });
+            runs.push(deletedRun(run, colors.deleted));
         } else {
             runs.push(run);
         }
@@ -159,9 +159,58 @@ export function markText(ops: readonly TextOp[], paragraphs: readonly Normalized
     return marked;
 }
 
+/** `change`'s line without the slide it starts with, for a list that names the slide itself. */
+function withoutSlide(change: DeckChange): string {
+    const line = changeLine(change);
+
+    return line.slice(line.indexOf(": ") + 2);
+}
+
 /** `object` with `lines` added to its review comments (NormalizedObjectStyle.comments), or as it is without any. */
 function withComments(object: NormalizedSlideObject, lines: readonly string[] | undefined): NormalizedSlideObject {
     return lines === undefined ? object : { ...object, style: { ...object.style, comments: [...(object.style.comments ?? []), ...lines] } };
+}
+
+/** `object`, a table, with every run of the cells `where` picks (by row and column index) rebuilt by `edit`; any other object as it is. */
+export function editTableRuns(object: NormalizedSlideObject, where: (row: number, column: number) => boolean, edit: (run: NormalizedTextRun) => NormalizedTextRun): NormalizedSlideObject {
+    if (object.kind !== "table") {
+        return object;
+    }
+
+    const rows: NormalizedTableRow[] = [];
+
+    for (const [rowIndex, row] of object.table.rows.entries()) {
+        const cells: NormalizedTableCell[] = [];
+
+        for (const [column, cell] of row.cells.entries()) {
+            if (!where(rowIndex, column)) {
+                cells.push(cell);
+                continue;
+            }
+
+            const paragraphs: NormalizedTextParagraph[] = [];
+
+            for (const paragraph of cell.text.paragraphs) {
+                paragraphs.push({ ...paragraph, runs: paragraph.runs.map(edit) });
+            }
+
+            cells.push({ ...cell, text: { ...cell.text, paragraphs } });
+        }
+
+        rows.push({ ...row, cells });
+    }
+
+    return { ...object, table: { ...object.table, rows } };
+}
+
+/** A run underlined in `color`: inserted text. */
+export function insertedRun(run: NormalizedTextRun, color: CssColor): NormalizedTextRun {
+    return { ...run, color, decoration: { ...run.decoration, underline: true, underlineColor: color } };
+}
+
+/** A run struck through in `color`: deleted text. */
+export function deletedRun(run: NormalizedTextRun, color: CssColor): NormalizedTextRun {
+    return { ...run, color, decoration: { ...run.decoration, strike: true } };
 }
 
 /** `object` drawn at `opacity` of its own: what the first deck had and the second has not. */
@@ -224,11 +273,19 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
     const pageHeight = inchesToPixels(b.pageSize.height);
 
     // What each slide of `b` gets: its objects (copied when marked), outlines by object, removed objects, a marker.
-    type SlideMarks = { objects: NormalizedSlideObject[]; outlines: Map<number, CssColor>; removed: { index: number; object: NormalizedSlideObject }[]; labels: string[]; labelColor?: CssColor };
+    // Removed table rows go back, struck, after every other mark: by object of `b`, the rows of `a` in increasing order.
+    type SlideMarks = {
+        objects: NormalizedSlideObject[];
+        outlines: Map<number, CssColor>;
+        removed: { index: number; object: NormalizedSlideObject }[];
+        labels: string[];
+        labelColor?: CssColor;
+        removedRows: Map<number, { row: NormalizedTableRow; index: number }[]>;
+    };
     const marks: SlideMarks[] = [];
 
     for (const slide of b.slides) {
-        marks.push({ objects: [...slide.objects], outlines: new Map(), removed: [], labels: [] });
+        marks.push({ objects: [...slide.objects], outlines: new Map(), removed: [], labels: [], removedRows: new Map() });
     }
 
     // Change-list lines, each with the slide of `b` it is on (absent: the deck) or the removed slide of `a`.
@@ -372,6 +429,49 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                 break;
             }
 
+            case "rowAdded":
+            case "columnAdded":
+            case "rowMoved":
+            case "columnMoved": {
+                const slideMarks = marks[change.slide.b];
+                const object = slideMarks?.objects[change.object.b];
+                const index = typeof change.index === "number" ? change.index : change.index.b;
+                const added = change.kind === "rowAdded" || change.kind === "columnAdded";
+
+                if (slideMarks !== undefined && object !== undefined) {
+                    slideMarks.objects[change.object.b] = editTableRuns(
+                        object,
+                        (row, column) => (change.kind === "rowAdded" || change.kind === "rowMoved" ? row : column) === index,
+                        run => (added ? insertedRun(run, colors.inserted) : { ...run, color: colors.changed }),
+                    );
+                }
+
+                if (!added) {
+                    listed.push({ slide: change.slide, text: withoutSlide(change) });
+                }
+
+                break;
+            }
+
+            case "rowRemoved": {
+                const row = a.slides[change.slide.a]?.objects[change.object.a];
+                const removedRow = row?.kind === "table" ? row.table.rows[change.index] : undefined;
+                const rows = marks[change.slide.b]?.removedRows;
+
+                if (removedRow !== undefined && rows !== undefined) {
+                    rows.set(change.object.b, [...(rows.get(change.object.b) ?? []), { row: removedRow, index: change.index }]);
+                }
+
+                break;
+            }
+
+            case "columnRemoved": {
+                // shortcut: a removed column is listed and its table outlined, not put back; put it back struck when a deck needs it.
+                outline(change.slide, change.object.b, colors.deleted);
+                listed.push({ slide: change.slide, text: withoutSlide(change) });
+                break;
+            }
+
             case "tableCellChanged": {
                 const slideMarks = marks[change.slide.b];
                 const object = slideMarks?.objects[change.object.b];
@@ -416,6 +516,34 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
         if (slideMarks === undefined) {
             continue;
+        }
+
+        // Each removed row back at its first-table index, which approximates its place, struck through; only where
+        // it has as many cells as the rows around it, so the columns still line up.
+        for (const [objectIndex, removedRows] of slideMarks.removedRows) {
+            const object = slideMarks.objects[objectIndex];
+
+            if (object?.kind !== "table") {
+                continue;
+            }
+
+            const rows = [...object.table.rows];
+
+            for (const removed of removedRows) {
+                const ghost = editTableRuns(
+                    { ...object, table: { ...object.table, rows: [removed.row] } },
+                    () => true,
+                    run => deletedRun(run, colors.deleted),
+                );
+
+                if (ghost.kind === "table" && ghost.table.rows[0] !== undefined && removed.row.cells.length === (rows[0]?.cells.length ?? 0)) {
+                    rows.splice(Math.min(removed.index, rows.length), 0, ghost.table.rows[0]);
+                } else {
+                    slideMarks.outlines.set(objectIndex, colors.deleted);
+                }
+            }
+
+            slideMarks.objects[objectIndex] = { ...object, table: { ...object.table, rows } };
         }
 
         const objects = slideMarks.objects.map((object, objectIndex) => withComments(object, comments.get(`o${index}:${objectIndex}`)));

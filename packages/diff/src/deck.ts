@@ -1,7 +1,7 @@
 // diffDecks(): the changes between two versions of a deck, as model values.
 import type { NormalizedPresentation, NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
 import type { CellChange, DeckChange, HtmlAttributes, ObjectRef, SlideRef } from "./change";
-import { inOrderRun, pairItems, type PairingItem } from "./pairing";
+import { inOrderRun, pairItems, type Pairing, type PairingItem } from "./pairing";
 import { diffParagraphs, textWords, type DiffParagraph, type DiffRun, type RunFormat } from "./text";
 import { canonicalJson, contentHash, diffValues, type PropertyChange } from "./value";
 
@@ -21,7 +21,13 @@ export type DiffObject<Run extends DiffRun> = { readonly style: DiffStyle; reado
     | { readonly kind: "text"; readonly text: DiffTextBox<Run>; readonly shape?: DiffShape }
     | { readonly kind: "shape"; readonly shape: DiffShape }
     | { readonly kind: "image"; readonly image: { readonly source: string; readonly sizing: { readonly type: string } } }
-    | { readonly kind: "table"; readonly table: { readonly rows: readonly { readonly height?: number; readonly cells: readonly { readonly text: DiffTextBox<Run> }[] }[] } }
+    | {
+          readonly kind: "table";
+          readonly table: {
+              readonly columns?: readonly number[];
+              readonly rows: readonly { readonly height?: number; readonly cells: readonly { readonly text: DiffTextBox<Run>; readonly colspan?: number; readonly rowspan?: number; readonly html?: HtmlAttributes }[] }[];
+          };
+      }
     | { readonly kind: "chart"; readonly chart: unknown }
     | { readonly kind: "chartExtension"; readonly svg: string; readonly altText?: string }
     | { readonly kind: "component"; readonly component: unknown }
@@ -325,26 +331,142 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
 
                 diffValues("image", { ...imageA, sizing: resized ? sizingA.type : sizingA }, { ...imageB, sizing: resized ? sizingB.type : sizingB }, properties);
             } else if (objectA.kind === "table" && objectB.kind === "table") {
-                const { rows: rowsA, ...tableA } = objectA.table;
-                const { rows: rowsB, ...tableB } = objectB.table;
+                const { rows: rowsA, columns: columnsA, ...tableA } = objectA.table;
+                const { rows: rowsB, columns: columnsB, ...tableB } = objectB.table;
+                // Rows pair by their cells' text and columns by theirs (pairItems), so an inserted row is one change.
+                // shortcut: a table with a merged cell pairs rows and columns by index, as its cells do not line up
+                // with its grid; pair them through the grid when a deck needs it.
+                let spanned = false;
 
-                diffValues("table", tableA, tableB, properties);
-                if (rowsA.length !== rowsB.length) {
-                    properties.push({ path: "table.rows.length", before: rowsA.length, after: rowsB.length });
+                for (const row of [...rowsA, ...rowsB]) {
+                    for (const cell of row.cells) {
+                        spanned ||= (cell.colspan ?? 1) > 1 || (cell.rowspan ?? 1) > 1 || Number(cell.html?.["[colspan]"] ?? 1) > 1 || Number(cell.html?.["[rowspan]"] ?? 1) > 1;
+                    }
                 }
 
-                // shortcut: cells pair by row and column, so an inserted row reports every later row's cells; pair rows by their text (pairInOrder) when a deck needs it.
-                for (let row = 0; row < Math.max(rowsA.length, rowsB.length); row++) {
-                    const rowA = rowsA[row];
-                    const rowB = rowsB[row];
+                const lines = (rows: typeof rowsA, columnCount: number): { rows: PairingItem[]; columns: PairingItem[] } => {
+                    const words: string[][][] = [];
 
-                    if (rowA !== undefined && rowB !== undefined) {
-                        diffValues(`table.rows[${row}].height`, rowA.height, rowB.height, properties);
+                    for (const row of rows) {
+                        const cells: string[][] = [];
+
+                        for (const cell of row.cells) {
+                            cells.push(textWords(cell.text.paragraphs));
+                        }
+
+                        words.push(cells);
                     }
 
-                    for (let column = 0; column < Math.max(rowA?.cells.length ?? 0, rowB?.cells.length ?? 0); column++) {
-                        const cellA = rowA?.cells[column];
-                        const cellB = rowB?.cells[column];
+                    const item = (group: string, exact: unknown, texts: readonly (readonly string[])[]): PairingItem => {
+                        const tokens = new Map<string, number>();
+                        let tokenCount = 0;
+
+                        for (const text of texts) {
+                            for (const word of text) {
+                                tokens.set(word, (tokens.get(word) ?? 0) + 1);
+                                tokenCount++;
+                            }
+                        }
+
+                        return { group, exact: canonicalJson(exact), content: canonicalJson(texts), tokens, tokenCount };
+                    };
+                    const rowItems: PairingItem[] = [];
+                    const columnItems: PairingItem[] = [];
+
+                    for (const [index, row] of rows.entries()) {
+                        rowItems.push(item("row", row, words[index] ?? []));
+                    }
+
+                    for (let column = 0; column < columnCount; column++) {
+                        const cells: unknown[] = [];
+                        const texts: string[][] = [];
+
+                        for (const [index, row] of rows.entries()) {
+                            cells.push(row.cells[column] ?? null);
+                            texts.push(words[index]?.[column] ?? []);
+                        }
+
+                        columnItems.push(item("column", cells, texts));
+                    }
+
+                    return { rows: rowItems, columns: columnItems };
+                };
+                const byIndex = (countA: number, countB: number): Pairing => {
+                    const pairs: [number, number][] = [];
+                    const removed: number[] = [];
+                    const added: number[] = [];
+
+                    for (let index = 0; index < Math.max(countA, countB); index++) {
+                        if (index >= countB) {
+                            removed.push(index);
+                        } else if (index >= countA) {
+                            added.push(index);
+                        } else {
+                            pairs.push([index, index]);
+                        }
+                    }
+
+                    return { pairs, removed, added };
+                };
+                let columnCountA = 0;
+                let columnCountB = 0;
+
+                for (const row of rowsA) {
+                    columnCountA = Math.max(columnCountA, row.cells.length);
+                }
+
+                for (const row of rowsB) {
+                    columnCountB = Math.max(columnCountB, row.cells.length);
+                }
+
+                const linesA = lines(rowsA, columnCountA);
+                const linesB = lines(rowsB, columnCountB);
+                const rowPairs = spanned ? byIndex(rowsA.length, rowsB.length) : pairItems(linesA.rows, linesB.rows);
+                const columnPairs = spanned ? byIndex(columnCountA, columnCountB) : pairItems(linesA.columns, linesB.columns);
+
+                diffValues("table", tableA, tableB, properties);
+                for (const [line, pairing] of [
+                    ["row", rowPairs],
+                    ["column", columnPairs],
+                ] as const) {
+                    const keptInOrder = inOrderRun(pairing.pairs);
+
+                    for (const index of pairing.removed) {
+                        changes.push({ kind: line === "row" ? "rowRemoved" : "columnRemoved", slide, object, index });
+                    }
+
+                    for (const index of pairing.added) {
+                        changes.push({ kind: line === "row" ? "rowAdded" : "columnAdded", slide, object, index });
+                    }
+
+                    for (const [indexA, indexB] of pairing.pairs) {
+                        if (!keptInOrder.has(indexA)) {
+                            changes.push({ kind: line === "row" ? "rowMoved" : "columnMoved", slide, object, index: { a: indexA, b: indexB } });
+                        }
+                    }
+                }
+
+                // Column widths of paired columns, then each paired row's height and cells.
+                if (columnsA === undefined || columnsB === undefined) {
+                    diffValues("table.columns", columnsA, columnsB, properties);
+                } else {
+                    for (const [columnA, columnB] of columnPairs.pairs) {
+                        diffValues(`table.columns[${columnB}]`, columnsA[columnA], columnsB[columnB], properties);
+                    }
+                }
+
+                for (const [indexA, indexB] of rowPairs.pairs) {
+                    const rowA = rowsA[indexA];
+                    const rowB = rowsB[indexB];
+
+                    if (rowA === undefined || rowB === undefined) {
+                        continue;
+                    }
+
+                    diffValues(`table.rows[${indexB}].height`, rowA.height, rowB.height, properties);
+                    for (const [columnA, columnB] of columnPairs.pairs) {
+                        const cellA = rowA.cells[columnA];
+                        const cellB = rowB.cells[columnB];
                         const cellChanges: CellChange<RunFormat<Run>>[] = [];
                         const text = diffParagraphs(cellA?.text.paragraphs ?? [], cellB?.text.paragraphs ?? [], "text");
 
@@ -352,7 +474,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                             cellChanges.push({ kind: "textChanged", ops: text.ops });
                         }
 
-                        // A cell only one table has is its text alone; the row count above reports the rest.
+                        // A cell only one row has (a merged cell's row) is its text alone.
                         if (cellA !== undefined && cellB !== undefined) {
                             const { text: textA, ...propertiesOfA } = cellA;
                             const { text: textB, ...propertiesOfB } = cellB;
@@ -368,7 +490,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                         }
 
                         if (cellChanges.length > 0) {
-                            changes.push({ kind: "tableCellChanged", slide, object, row, column, changes: cellChanges });
+                            changes.push({ kind: "tableCellChanged", slide, object, row: indexB, column: columnB, was: { row: indexA, column: columnA }, changes: cellChanges });
                         }
                     }
                 }

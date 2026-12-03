@@ -4,7 +4,7 @@
 // files to the working directory; diff-before.json and diff-after.json are the input of `bun run diff:decks` and
 // `bun run blackline`, see examples/README.md).
 import { readFile, writeFile } from "node:fs/promises";
-import { blacklineModel, blacklineSideBySide, changeLine, diffDecks, diffHtml, sideBySideComponents, type SideBySideSummaryProps, type SummaryTemplate } from "@pdflapas/diff";
+import { blacklineModel, blacklineSideBySide, changeLine, diffDecks, diffHtml, sideBySideComponents, type SummaryTemplate } from "@pdflapas/diff";
 import pptxgen, { closeBrowser, modelToHtml, PuppeteerPdfRenderer } from "@pdflapas/pptxgenjs";
 import { createWasmRenderer, loadSystemFonts } from "@pdflapas/wasm";
 
@@ -80,22 +80,24 @@ const sideBySide = blacklineSideBySide(a, b);
 
 await writeFile("blackline-side-by-side.pdf", await chromium.render(await modelToHtml(sideBySide, { components: sideBySideComponents() })));
 
-// A custom summary template: it gets the props as plain data and must escape every string (change lines hold the decks' text).
+// A custom summary template: it gets the props as checked SideBySideSummaryProps and must escape every string (change
+// lines hold the decks' text). Its rows say how many changes go on each summary slide; pass it to blacklineSideBySide for that.
 const escapeHtml = (value: string): string => value.replace(/[&<>"']/gu, character => `&#${character.charCodeAt(0)};`);
+// The template's sizes in px, named once: its styles and its rows read them.
+const plain = { padding: 32, title: 64, row: 28 } as const;
 const plainSummary: SummaryTemplate = {
-    render(props) {
-        // The component's props are SideBySideSummaryProps: blacklineSideBySide wrote them.
-        const summary = props as unknown as SideBySideSummaryProps;
+    render(summary) {
         let rows = "";
 
         for (const change of summary.changes) {
-            rows += `<li style="color:${change.color}"><a href="${change.href ?? ""}">${escapeHtml(change.text)}</a></li>`;
+            rows += `<li style="height:${plain.row}px;overflow:hidden;white-space:nowrap;color:${change.color}"><a href="${change.href ?? ""}">${escapeHtml(change.text)}</a></li>`;
         }
 
-        return `<div style="font:16px Arial;padding:32px"><h1>${escapeHtml(summary.title)}: ${summary.total} changes</h1><ol>${rows}</ol></div>`;
+        return `<div style="font:16px Arial;padding:${plain.padding}px;box-sizing:border-box;height:100%"><h1 style="height:${plain.title}px;margin:0">${escapeHtml(summary.title)}: ${summary.total} changes</h1><ol style="margin:0">${rows}</ol></div>`;
     },
+    rows: page => Math.max(1, Math.floor((page.height - 2 * plain.padding - plain.title) / plain.row)),
 };
-const stacked = blacklineSideBySide(a, b, { layout: "stacked", labels: { before: "Draft", after: "Final" } });
+const stacked = blacklineSideBySide(a, b, { layout: "stacked", labels: { before: "Draft", after: "Final" }, summaryTemplate: plainSummary });
 
 await writeFile("blackline-stacked-custom.pdf", await chromium.render(await modelToHtml(stacked, { components: sideBySideComponents(plainSummary) })));
 // WASM draws no HTML component with text, so its side-by-side summary is plain text boxes.

@@ -7,7 +7,8 @@ import { blacklineColors, markText, outlineShape, type BlacklineColors } from ".
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
 import { diffDecks } from "./deck";
-import { summarySlides, type SummaryKind } from "./summarySlides";
+import { checkSummaryTemplate, sideBySideSummaryTemplate, type SummaryTemplate } from "./summary";
+import { summarySlides, versionLabels, type SummaryKind } from "./summarySlides";
 
 /** Where the second version goes: right of the first (`sideBySide`) or below it (`stacked`). */
 export type SideBySideLayout = "sideBySide" | "stacked";
@@ -25,6 +26,11 @@ export type SideBySideOptions = {
      * component, such as WASM or PDFKit.
      */
     summary?: SummaryKind;
+    /**
+     * The template the summary component will be drawn with (pass the same one to `sideBySideComponents`): its `rows`
+     * says how many changes go on each summary slide. Default `sideBySideSummaryTemplate`; only with `summary: "component"`.
+     */
+    summaryTemplate?: SummaryTemplate;
 };
 
 /** The side-by-side view's own values, named once; colours, faces and the summary's text come from BLACKLINE_DEFAULTS. */
@@ -81,13 +87,24 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
         throw new TypeError(`blacklineSideBySide: summary must be "component" or "text", got ${JSON.stringify(summaryKind)}`);
     }
 
-    const labels = { ...SIDE_BY_SIDE_DEFAULTS.labels, ...options.labels };
+    const template = options.summaryTemplate ?? sideBySideSummaryTemplate;
+    const checkedTemplate = checkSummaryTemplate(template);
 
-    for (const [name, value] of Object.entries(labels)) {
-        if (typeof value !== "string") {
-            throw new TypeError(`blacklineSideBySide: labels.${name} must be a string such as "${SIDE_BY_SIDE_DEFAULTS.labels.before}", got ${JSON.stringify(value)}`);
-        }
+    if (checkedTemplate.kind === "invalid") {
+        throw new TypeError(`blacklineSideBySide: summaryTemplate: ${checkedTemplate.message}`);
     }
+
+    if (options.summaryTemplate !== undefined && summaryKind !== "component") {
+        throw new TypeError('blacklineSideBySide: summaryTemplate pages the summary component; it needs summary: "component", not "text"');
+    }
+
+    const checkedLabels = versionLabels(options.labels ?? {});
+
+    if (checkedLabels.kind === "invalid") {
+        throw new TypeError(`blacklineSideBySide: ${checkedLabels.message}`);
+    }
+
+    const labels = checkedLabels.labels;
 
     const changes = diffDecks(a, b);
 
@@ -355,17 +372,22 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
         slides.push({ background: WHITE, color, hidden: false, objects });
     }
 
-    slides.push(
-        ...summarySlides(changes, {
-            kind: summaryKind,
-            view: layout,
-            labels,
-            colors,
-            page: { width: pageWidth, height: pageHeight },
-            textPt: { title: SIDE_BY_SIDE_DEFAULTS.summaryTitlePt, line: SIDE_BY_SIDE_DEFAULTS.summaryLinePt },
-            pages: { a: pageOfA, b: pageOfB },
-        }),
-    );
+    const summary = summarySlides(changes, {
+        kind: summaryKind,
+        template,
+        view: layout,
+        labels,
+        colors,
+        page: { width: pageWidth, height: pageHeight },
+        textPt: { title: SIDE_BY_SIDE_DEFAULTS.summaryTitlePt, line: SIDE_BY_SIDE_DEFAULTS.summaryLinePt },
+        pages: { a: pageOfA, b: pageOfB },
+    });
+
+    if (summary.kind === "invalid") {
+        throw new TypeError(`blacklineSideBySide: ${summary.message}`);
+    }
+
+    slides.push(...summary.slides);
 
     return {
         pageSize: { width: pixelsToInches(px(pageWidth)), height: pixelsToInches(px(pageHeight)), name: "side-by-side" },

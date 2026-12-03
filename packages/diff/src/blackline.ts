@@ -7,7 +7,8 @@ import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 import { changeLine, listedPixels, listedSize, listedValue } from "./changeLine";
 import { diffDecks } from "./deck";
 import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
-import { summarySlides, type SummaryKind } from "./summarySlides";
+import { checkSummaryTemplate, sideBySideSummaryTemplate, type SummaryTemplate } from "./summary";
+import { summarySlides, versionLabels, type SummaryKind } from "./summarySlides";
 
 /** The colours a blackline marks changes in, `#RRGGBB`. */
 export type BlacklineColors = {
@@ -39,6 +40,13 @@ export type BlacklineOptions = {
      * the change list, which needs no `components`.
      */
     summary?: SummaryKind;
+    /** The summary's names for the two versions; default `BLACKLINE_DEFAULTS.versionLabels`. Only with `summary`. */
+    labels?: { before?: string; after?: string };
+    /**
+     * The template the summary component will be drawn with (pass the same one to `sideBySideComponents`): its `rows`
+     * says how many changes go on each summary slide. Default `sideBySideSummaryTemplate`; only with `summary: "component"`.
+     */
+    summaryTemplate?: SummaryTemplate;
 };
 
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/u;
@@ -181,6 +189,27 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
     if (summaryKind !== undefined && summaryKind !== "component" && summaryKind !== "text") {
         throw new TypeError(`blacklineModel: summary must be "component" or "text", got ${JSON.stringify(summaryKind)}`);
+    }
+
+    if (options.labels !== undefined && summaryKind === undefined) {
+        throw new TypeError('blacklineModel: labels name the versions in the summary; pass summary: "component" or "text" too');
+    }
+
+    const checkedLabels = versionLabels(options.labels ?? {});
+
+    if (checkedLabels.kind === "invalid") {
+        throw new TypeError(`blacklineModel: ${checkedLabels.message}`);
+    }
+
+    const template = options.summaryTemplate ?? sideBySideSummaryTemplate;
+    const checkedTemplate = checkSummaryTemplate(template);
+
+    if (checkedTemplate.kind === "invalid") {
+        throw new TypeError(`blacklineModel: summaryTemplate: ${checkedTemplate.message}`);
+    }
+
+    if (options.summaryTemplate !== undefined && summaryKind !== "component") {
+        throw new TypeError('blacklineModel: summaryTemplate pages the summary component; it needs summary: "component"');
     }
 
     const inline = style === "inline";
@@ -445,15 +474,20 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
     if (summaryKind !== undefined) {
         const summary = summarySlides(changes, {
             kind: summaryKind,
+            template,
             view: style,
-            labels: BLACKLINE_DEFAULTS.versionLabels,
+            labels: checkedLabels.labels,
             colors,
             page: { width: pageWidth, height: pageHeight },
             textPt: { title: BLACKLINE_DEFAULTS.listTitlePt, line: BLACKLINE_DEFAULTS.listPt },
             pages: { a: slideNumberOfRemoved, b: slideNumberOfB },
         });
 
-        return { ...b, slides: [...slides.map(entry => entry.slide), ...summary] };
+        if (summary.kind === "invalid") {
+            throw new TypeError(`blacklineModel: ${summary.message}`);
+        }
+
+        return { ...b, slides: [...slides.map(entry => entry.slide), ...summary.slides] };
     }
 
     // The change list: one line per change, as many slides as it fills, each line naming the blackline slide it is on.

@@ -92,15 +92,25 @@ function escapeHtml(text: string): string {
     return text.replace(HTML_ESCAPES, character => ENTITIES[character] ?? character);
 }
 
-/** `props` read as SideBySideSummaryProps, or what is wrong with them: they come from a model, which may be stored. */
+const LAYOUTS: ReadonlySet<unknown> = new Set<SideBySideSummaryProps["layout"]>(["sideBySide", "stacked", "marked", "inline"]);
+
+/**
+ * `props` read as SideBySideSummaryProps, or what is wrong with them: they come from a model, which may be stored, so
+ * every field a template reads is checked before it gets them (#790).
+ */
 function readSummaryProps(props: ComponentProps): { kind: "props"; props: SideBySideSummaryProps } | { kind: "invalid"; problem: string } {
     const value = props as Partial<Record<keyof SideBySideSummaryProps, unknown>>;
     const isRecord = (item: unknown): item is Record<string, unknown> => typeof item === "object" && item !== null && !Array.isArray(item);
+    const isKind = (item: unknown): boolean => typeof item === "string" && Object.hasOwn(CHANGE_KINDS, item);
     const labels = value.labels;
     const page = value.page;
 
     if (typeof value.title !== "string" || !isRecord(labels) || typeof labels.before !== "string" || typeof labels.after !== "string") {
         return { kind: "invalid", problem: "title, labels.before and labels.after must be strings" };
+    }
+
+    if (!LAYOUTS.has(value.layout)) {
+        return { kind: "invalid", problem: 'layout must be "sideBySide", "stacked", "marked" or "inline"' };
     }
 
     if (!isRecord(page) || !Number.isInteger(page.index) || !Number.isInteger(page.count) || !Number.isInteger(value.total)) {
@@ -112,8 +122,8 @@ function readSummaryProps(props: ComponentProps): { kind: "props"; props: SideBy
     }
 
     for (const count of value.counts) {
-        if (!isRecord(count) || typeof count.label !== "string" || !Number.isInteger(count.count) || typeof count.color !== "string" || !HEX_COLOR.test(count.color)) {
-            return { kind: "invalid", problem: "each count needs a label, an integer count and a #RRGGBB color" };
+        if (!isRecord(count) || !isKind(count.kind) || typeof count.label !== "string" || !Number.isInteger(count.count) || typeof count.color !== "string" || !HEX_COLOR.test(count.color)) {
+            return { kind: "invalid", problem: "each count needs a change kind, a label, an integer count and a #RRGGBB color" };
         }
     }
 
@@ -122,15 +132,17 @@ function readSummaryProps(props: ComponentProps): { kind: "props"; props: SideBy
 
         if (
             !isRecord(change) ||
+            !isKind(change.kind) ||
             typeof change.label !== "string" ||
             typeof change.text !== "string" ||
             typeof change.color !== "string" ||
             !HEX_COLOR.test(change.color) ||
             !slide(change.before) ||
             !slide(change.after) ||
+            !slide(change.page) ||
             !(change.href === null || (typeof change.href === "string" && SLIDE_HREF.test(change.href)))
         ) {
-            return { kind: "invalid", problem: "each change needs a label, a text, a #RRGGBB color, before and after slide numbers or null, and an href #slide-N or null" };
+            return { kind: "invalid", problem: "each change needs a change kind, a label, a text, a #RRGGBB color, before, after and page numbers or null, and an href #slide-N or null" };
         }
     }
 
@@ -141,11 +153,22 @@ function readSummaryProps(props: ComponentProps): { kind: "props"; props: SideBy
 /** What a summary template gets besides its props: the component's size in px and the prefix its element ids take. */
 export type SummaryTemplateContext = { readonly idPrefix: string; readonly width: number; readonly height: number };
 
+/** A summary slide's size in px, and whether it is the first, which holds the count tiles too. */
+export type SummaryPage = { readonly width: number; readonly height: number; readonly first: boolean };
+
 /**
- * A summary template: structurally a component definition (`ComponentDefinition` in @pdflapas/pptxgenjs) that returns
- * HTML text. Trusted code: it must escape every string of its props, as change lines hold the decks' own text.
+ * A summary template: `render` draws one summary slide's props as HTML text, and `rows`, if given, says how many
+ * changes fit on a summary slide (a positive integer; default the default template's). `sideBySideComponents(template)`
+ * checks the props a model holds before `render` gets them. Trusted code: it must escape every string of its props,
+ * as change lines hold the decks' own text.
  */
-export type SummaryTemplate = { readonly render: (props: ComponentProps, context: SummaryTemplateContext) => string };
+export type SummaryTemplate = {
+    readonly render: (props: SideBySideSummaryProps, context: SummaryTemplateContext) => string;
+    readonly rows?: (page: SummaryPage) => number;
+};
+
+/** What `sideBySideComponents` returns for the summary component: a component definition `modelToHtml` calls with the model's props. */
+export type SummaryComponent = { readonly render: (props: ComponentProps, context: SummaryTemplateContext) => string };
 
 /**
  * The default summary template, a component definition `modelToHtml`'s `components` lookup returns for
@@ -154,14 +177,7 @@ export type SummaryTemplate = { readonly render: (props: ComponentProps, context
  * Arial, inline styles only, every string escaped; the same props give the same markup.
  */
 export const sideBySideSummaryTemplate: SummaryTemplate = Object.freeze({
-    render(props: ComponentProps, context: SummaryTemplateContext): string {
-        const read = readSummaryProps(props);
-
-        if (read.kind === "invalid") {
-            throw new TypeError(`${SIDE_BY_SIDE_SUMMARY_COMPONENT.type}@${SIDE_BY_SIDE_SUMMARY_COMPONENT.version}: ${read.problem}`);
-        }
-
-        const summary = read.props;
+    render(summary: SideBySideSummaryProps, context: SummaryTemplateContext): string {
         const t = SUMMARY_TEMPLATE;
         const pageNote = summary.page.count > 1 ? ` · ${summary.page.index} of ${summary.page.count}` : "";
         let tiles = "";
@@ -207,16 +223,45 @@ export const sideBySideSummaryTemplate: SummaryTemplate = Object.freeze({
 
         return html;
     },
+    rows: (page: SummaryPage): number => summaryRows(page.height, page.first),
 });
+
+/** What is wrong with `template` as a SummaryTemplate, if anything: it may come from untyped code. */
+export function checkSummaryTemplate(template: SummaryTemplate): { kind: "valid" } | { kind: "invalid"; message: string } {
+    if (typeof template?.render !== "function") {
+        return { kind: "invalid", message: "the template must have a render(props, context) function that returns HTML text" };
+    }
+
+    if (template.rows !== undefined && typeof template.rows !== "function") {
+        return { kind: "invalid", message: "the template's rows must be a function of the summary page that returns how many changes fit" };
+    }
+
+    return { kind: "valid" };
+}
 
 /**
  * A `components` lookup for `modelToHtml` that knows the summary component, drawn by `template` (default
- * sideBySideSummaryTemplate): pass `sideBySideComponents()` or `sideBySideComponents(myTemplate)`.
+ * sideBySideSummaryTemplate): pass `sideBySideComponents()` or `sideBySideComponents(myTemplate)`. The model's props
+ * are checked to be SideBySideSummaryProps before the template gets them; invalid ones throw a TypeError naming the field.
  */
-export function sideBySideComponents(template: SummaryTemplate = sideBySideSummaryTemplate): { get: (type: string, version: number) => SummaryTemplate } {
-    if (typeof template?.render !== "function") {
-        throw new TypeError("sideBySideComponents: the template must have a render(props, context) function that returns HTML text");
+export function sideBySideComponents(template: SummaryTemplate = sideBySideSummaryTemplate): { get: (type: string, version: number) => SummaryComponent } {
+    const checked = checkSummaryTemplate(template);
+
+    if (checked.kind === "invalid") {
+        throw new TypeError(`sideBySideComponents: ${checked.message}`);
     }
+
+    const component: SummaryComponent = {
+        render(props, context) {
+            const read = readSummaryProps(props);
+
+            if (read.kind === "invalid") {
+                throw new TypeError(`${SIDE_BY_SIDE_SUMMARY_COMPONENT.type}@${SIDE_BY_SIDE_SUMMARY_COMPONENT.version}: ${read.problem}`);
+            }
+
+            return template.render(read.props, context);
+        },
+    };
 
     return {
         get(type, version) {
@@ -224,7 +269,7 @@ export function sideBySideComponents(template: SummaryTemplate = sideBySideSumma
                 throw new Error(`Unknown component: ${type}@${version} (sideBySideComponents knows only ${SIDE_BY_SIDE_SUMMARY_COMPONENT.type}@${SIDE_BY_SIDE_SUMMARY_COMPONENT.version})`);
             }
 
-            return template;
+            return component;
         },
     };
 }

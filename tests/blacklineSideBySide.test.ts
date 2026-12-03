@@ -2,7 +2,20 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BLACKLINE_DEFAULTS, blacklineSideBySide, CHANGE_KINDS, changeLine, diffDecks, SIDE_BY_SIDE_DEFAULTS, sideBySideComponents, sideBySideSummaryTemplate, type SideBySideSummaryProps } from "../packages/diff/src/index";
+import {
+    BLACKLINE_DEFAULTS,
+    blacklineSideBySide,
+    CHANGE_KINDS,
+    changeLine,
+    diffDecks,
+    SIDE_BY_SIDE_DEFAULTS,
+    SIDE_BY_SIDE_SUMMARY_COMPONENT,
+    sideBySideComponents,
+    sideBySideSummaryTemplate,
+    type SideBySideSummaryProps,
+    type SummaryTemplate,
+} from "../packages/diff/src/index";
+import { summaryRows } from "../packages/diff/src/summary";
 import { inches, inchesToPixels, pointsToPixels, pt } from "../packages/model/src/units";
 import type { ComponentProps, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "../packages/model/src/types";
 import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
@@ -219,8 +232,24 @@ describe("blacklineSideBySide", () => {
         expect(html).toContain("Slides added");
         expect(html).toContain("font-family:Arial");
         expect(sideBySideSummaryTemplate.render({ ...props }, { idPrefix: "s5-o0", width: 1920, height: 570 })).toBe(sideBySideSummaryTemplate.render({ ...props }, { idPrefix: "s5-o0", width: 1920, height: 570 }));
-        expect(() => sideBySideSummaryTemplate.render({ ...props, changes: [{ ...first, color: "red;background:url(x)" }] }, { idPrefix: "p", width: 1, height: 1 })).toThrow("#RRGGBB color");
-        expect(() => sideBySideSummaryTemplate.render({ ...props, changes: [{ ...first, href: "javascript:alert(1)" }] }, { idPrefix: "p", width: 1, height: 1 })).toThrow("#slide-N");
+    });
+
+    test("the components lookup checks a model's props before the template gets them", () => {
+        const props = summaryOf(view.slides[4]);
+        const first = props.changes[0];
+        const component = sideBySideComponents().get(SIDE_BY_SIDE_SUMMARY_COMPONENT.type, SIDE_BY_SIDE_SUMMARY_COMPONENT.version);
+        const context = { idPrefix: "p", width: 1, height: 1 };
+
+        if (first === undefined) {
+            throw new Error("the summary lists changes");
+        }
+
+        expect(component.render(props, context)).toBe(sideBySideSummaryTemplate.render(props, context));
+        expect(() => component.render({ ...props, changes: [{ ...first, color: "red;background:url(x)" }] }, context)).toThrow("#RRGGBB color");
+        expect(() => component.render({ ...props, changes: [{ ...first, href: "javascript:alert(1)" }] }, context)).toThrow("#slide-N");
+        expect(() => component.render({ ...props, changes: [{ ...first, kind: "lorem" }] }, context)).toThrow("change kind");
+        expect(() => component.render({ ...props, changes: [{ ...first, page: "1" }] }, context)).toThrow("page numbers or null");
+        expect(() => component.render({ ...props, layout: "grid" }, context)).toThrow("pdflapas/diff-summary@1: layout must be");
     });
 
     test("a deck's own change has no page or link, and a long summary pages its changes, the counts on the first page only", () => {
@@ -299,15 +328,93 @@ describe("blacklineSideBySide", () => {
     });
 
     test("a custom template replaces the default one; the summary needs a template to render", async () => {
-        const template = { render: (props: ComponentProps) => `<p>${String(props.total)} Lorem changes</p>` };
-        const html = (await modelToHtml(view, { components: sideBySideComponents(template) })).html;
+        // Typed: the template reads SideBySideSummaryProps with no cast, and a field the props lack does not compile (#790).
+        const typed: SummaryTemplate = { render: props => `<p>${props.total} Lorem changes, ${props.changes.length} here</p>` };
+        // @ts-expect-error: the props have no such field.
+        const misspelt: SummaryTemplate = { render: props => `<p>${props.totals}</p>` };
+        // A template written against the component contract's ComponentProps still fits.
+        const untyped: SummaryTemplate = { render: (props: ComponentProps) => `<p>${String(props.total)} Lorem changes</p>` };
+        const html = (await modelToHtml(view, { components: sideBySideComponents(typed) })).html;
+        const count = diffDecks(BEFORE, AFTER).length;
 
-        expect(html).toContain(`<p>${diffDecks(BEFORE, AFTER).length} Lorem changes</p>`);
+        expect(html).toContain(`<p>${count} Lorem changes, ${count} here</p>`);
+        expect((await modelToHtml(view, { components: sideBySideComponents(untyped) })).html).toContain(`<p>${count} Lorem changes</p>`);
+        expect(typeof misspelt.render).toBe("function");
         expect(html).toContain('data-component-type="pdflapas/diff-summary"');
         await expect(modelToHtml(view)).rejects.toThrow("requires its component registry");
         // @ts-expect-error: a template without render.
         expect(() => sideBySideComponents({})).toThrow("render(props, context)");
+        // @ts-expect-error: rows that is not a function.
+        expect(() => sideBySideComponents({ render: () => "", rows: 3 })).toThrow("rows must be a function");
         expect(() => sideBySideComponents().get("acme/metric", 1)).toThrow("Unknown component: acme/metric@1");
+    });
+
+    test("a custom template says how many changes fit on each summary slide", () => {
+        const many: (readonly SlideBuilder[])[] = [];
+
+        for (let index = 0; index < 12; index++) {
+            many.push([text(`Lorem ipsum ${index}`)]);
+        }
+
+        const before = deck(many);
+        const after = deck(many.map(slide => [...slide, box(1, "4472C4")]));
+        const seen: { width: number; height: number; first: boolean }[] = [];
+        const template: SummaryTemplate = {
+            render: props => `<p>${props.page.index}</p>`,
+            rows: page => {
+                seen.push({ ...page });
+
+                return page.first ? 2 : 4;
+            },
+        };
+        const pages = blacklineSideBySide(before, after, { summaryTemplate: template }).slides.slice(12).map(summaryOf);
+        const size = { width: 2 * WIDTH, height: inchesToPixels(blacklineSideBySide(before, after).pageSize.height) };
+
+        // 12 changes: 2 on the first summary slide, then 4, 4 and 2.
+        expect(pages.map(page => page.changes.length)).toEqual([2, 4, 4, 2]);
+        expect(seen).toEqual([
+            { ...size, first: true },
+            { ...size, first: false },
+        ]);
+        // The default template's paging without one, and a template without rows gets it too.
+        const byDefault = blacklineSideBySide(before, after).slides.slice(12).map(summaryOf);
+
+        expect(sideBySideSummaryTemplate.rows?.({ ...size, first: true })).toBe(summaryRows(size.height, true));
+        expect(byDefault[0]?.changes.length).toBe(Math.min(12, summaryRows(size.height, true)));
+        expect(
+            blacklineSideBySide(before, after, { summaryTemplate: { render: () => "" } })
+                .slides.slice(12)
+                .map(summaryOf),
+        ).toEqual(byDefault);
+        expect(() => blacklineSideBySide(before, after, { summaryTemplate: { ...template, rows: () => 0 } })).toThrow("blacklineSideBySide: the summary template's rows must be a positive integer, got 0");
+        expect(() => blacklineSideBySide(before, after, { summaryTemplate: { ...template, rows: () => 1.5 } })).toThrow("positive integer");
+        expect(() => blacklineSideBySide(before, after, { summary: "text", summaryTemplate: template })).toThrow('summaryTemplate pages the summary component; it needs summary: "component"');
+        // @ts-expect-error: a template without render.
+        expect(() => blacklineSideBySide(before, after, { summaryTemplate: {} })).toThrow("blacklineSideBySide: summaryTemplate: the template must have a render(props, context) function");
+    });
+
+    test('summary: "text" breaks a long change line into lines that fit the page, each linked to its page', () => {
+        const long = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua";
+        const before = deck([[text("Lorem")], [text(long)]]);
+        const after = deck([[text("Lorem")], [text(`${long} ${long.toUpperCase()} ${long.toLowerCase()}`)]]);
+        const change = diffDecks(before, after)[0];
+        const runs = runsOf(blacklineSideBySide(before, after, { summary: "text" }).slides.at(-1)?.objects[0]);
+        const lineChars = Math.floor(
+            (2 * WIDTH - 2 * inchesToPixels(inches(BLACKLINE_DEFAULTS.listMarginIn)) - 2 * pointsToPixels(pt(BLACKLINE_DEFAULTS.textInsetPt))) / (BLACKLINE_DEFAULTS.wrapCharEm * pointsToPixels(pt(SIDE_BY_SIDE_DEFAULTS.summaryLinePt))),
+        );
+        const lines = runs.filter(run => run.link !== undefined);
+
+        if (change === undefined) {
+            throw new Error("the decks differ");
+        }
+
+        expect(changeLine(change).length).toBeGreaterThan(lineChars);
+        expect(lines.length).toBeGreaterThan(1);
+        expect(lines.map(run => run.text).join(" ")).toBe(changeLine(change));
+        for (const run of lines) {
+            expect(run.text.length).toBeLessThanOrEqual(lineChars);
+            expect(run.link).toEqual({ href: "#slide-2", slide: 2 });
+        }
     });
 
     test("is deterministic, leaves its inputs as they were, and gives valid profile HTML and a PDF with its links", async () => {

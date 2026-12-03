@@ -33,6 +33,7 @@ network access and no files outside this folder.
 | [`wasm-backend.ts`](./wasm-backend.ts)                   | The same deck rendered with Puppeteer and with `@pdflapas/wasm`                                     | `wasm-backend-puppeteer.pdf`, `wasm-backend-wasm.pdf`                   |
 | [`html-output.ts`](./html-output.ts)                     | `toHtml()` to read and diff a deck (deterministic output), `getModel()` as JSON                     | `html-output.html`, `html-output.model.json`                            |
 | [`html-input.ts`](./html-input.ts)                       | Rendering stored, edited or hand-written HTML on both backends                                      | `html-*.pdf`, `html-edited-preview.html`                                |
+| [`diff-blackline.ts`](./diff-blackline.ts)               | `diffDecks`, `diffHtml`, blacklines marked, side by side and inline with PDF comments; the CLI      | `diff-*.json`, `diff-*.html`, `blackline.html`, `blackline-*.pdf`       |
 | [`rendering-targets.ts`](./rendering-targets.ts)         | Matching PowerPoint rendering or LibreOffice rendering (`target`, `PuppeteerGenPowerPoint`)         | `rendering-targets-libreoffice.pdf`, `rendering-targets-powerpoint.pdf` |
 | [`launch-options.ts`](./launch-options.ts)               | Puppeteer `launchOptions` on the renderer (sandbox, timeouts, executable)                           | `launch-options.pdf`                                                    |
 | [`react-component.ts`](./react-component.ts)             | A React component on a slide through `@pdflapas/react`                                              | `react-component.pdf`                                                   |
@@ -40,6 +41,45 @@ network access and no files outside this folder.
 | [`company-report.ts`](./company-report.ts)               | A 14-slide annual report: KPI cards, five chart types, a financial table, a roadmap, SVG images     | `company-report.pdf`, `company-report.html`                             |
 | [`comprehensive-example.ts`](./comprehensive-example.ts) | Page sizes, positioning, text, tables and layouts, written as both PDF and PPTX for comparison      | `example-*.pdf`, `example-*.pptx`                                       |
 | [`test.ts`](./test.ts)                                   | One deck function run through PptxGenJS and PdfLapas side by side                                   | `Hello-World-PdfLapas.pdf`, `Hello-World-PptxGenJS.pptx`                |
+
+## Diffing and blacklining decks
+
+[`diff-blackline.ts`](./diff-blackline.ts) builds two versions of a small deck and runs the whole `@pdflapas/diff`
+workflow on them:
+
+- `diffDecks(a, b)` on the two `getModel()` results, each change printed with `changeLine()`;
+- `diffHtml(a, b)` on two `toHtml()` documents, live and read back from disk;
+- `blacklineModel(a, b)`: deck `b` with the changes marked, turned into HTML by `modelToHtml()` and drawn by
+  Chromium and by WASM, then without the change-list slides (`changeList: false`) and in custom `colors`;
+- `blacklineSideBySide(a, b)`: each slide pair on one page, with the default summary template, a stacked layout with
+  a custom template (`sideBySideComponents(template)`), and the plain-text summary WASM draws (`summary: "text"`);
+- `blacklineModel(a, b, { style: "inline" })`: inserted words green, deleted red, each change a PDF comment that a
+  viewer lists in its comments panel (Chromium writes them; the WASM renderer does not).
+
+A blackline is a model, not a `PuppeteerGen`, so it goes through `modelToHtml()` and a renderer's `render()` instead of
+`toPdf()`. The example also writes `diff-before.json` and `diff-after.json`, the models as JSON, which the repository's
+command line reads (run it from the checkout):
+
+```bash
+bun run diff:decks diff-before.json diff-after.json          # one line per change; --json for the list
+bun run diff:decks diff-before.html diff-after.html          # the same from stored HTML
+bun run blackline diff-before.json diff-after.json --out blackline.pdf                 # or .html; --no-change-list
+bun run blackline diff-before.json diff-after.json --out blackline.pdf --inline        # PDF comments
+bun run blackline diff-before.json diff-after.json --out view.pdf --side-by-side       # --stacked
+```
+
+`diff:decks` exits 0 when the decks are identical, 1 when they differ and 2 on a usage error or an invalid file, so a
+CI job can fail when a deck changed and keep the blackline for review:
+
+```bash
+if ! bun run diff:decks expected.json actual.json; then
+  bun run blackline expected.json actual.json --out blackline.pdf
+  exit 1
+fi
+```
+
+`bun run blackline` exits 0 when it wrote the file and 2 on a usage error or an invalid model. See
+[docs/USAGE.md](../docs/USAGE.md#diffing-two-versions-of-a-deck) for the change kinds, the options and the known limits.
 
 ## Backends
 

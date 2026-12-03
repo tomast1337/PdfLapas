@@ -1012,6 +1012,8 @@ on a machine that has it.
 
 `@pdflapas/diff` lists what changed between two versions of a deck, from their models (`getModel()`), the
 first step of a blackline (#729). It depends only on `@pdflapas/model` and runs in a browser as well.
+[`examples/diff-blackline.ts`](../examples/diff-blackline.ts) runs the whole workflow below on two versions of a
+small deck ([Diffing and blacklining decks](../examples/README.md#diffing-and-blacklining-decks)).
 
 ```typescript
 import { diffDecks } from "@pdflapas/diff";

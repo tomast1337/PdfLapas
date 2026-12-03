@@ -25,6 +25,7 @@
       "name": "@pdflapas/examples",
       "version": "0.0.0",
       "dependencies": {
+        "@pdflapas/diff": "workspace:*",
         "@pdflapas/pptxgenjs": "workspace:*",
         "@pdflapas/react": "workspace:*",
         "@pdflapas/wasm": "workspace:*",

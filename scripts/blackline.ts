@@ -9,7 +9,7 @@
 // Exits 0 when written, 2 on a usage error or a file that is not a valid model.
 import { readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { blacklineModel, blacklineSideBySide } from "@pdflapas/diff";
+import { blacklineModel, blacklineSideBySide, sideBySideComponents } from "@pdflapas/diff";
 import { modelToHtml, parseModel } from "@pdflapas/pptxgenjs/html";
 import { closeBrowser, PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
 
@@ -51,7 +51,10 @@ if (before === undefined || after === undefined) {
     throw new Error("blackline read two decks above");
 }
 
-const document = await modelToHtml(sideBySide ? blacklineSideBySide(before, after, { layout: options.values.stacked ? "stacked" : "sideBySide" }) : blacklineModel(before, after, { changeList: !options.values["no-change-list"] }));
+// The side-by-side summary is a component drawn by the default template (sideBySideSummaryTemplate).
+const document = sideBySide
+    ? await modelToHtml(blacklineSideBySide(before, after, { layout: options.values.stacked ? "stacked" : "sideBySide" }), { components: sideBySideComponents() })
+    : await modelToHtml(blacklineModel(before, after, { changeList: !options.values["no-change-list"] }));
 
 if (out.endsWith(".html")) {
     await writeFile(out, document.html);

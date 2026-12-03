@@ -922,6 +922,57 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
         }
     }
 
+    // Leans each upright East Asian character of an italic run with data-italic-pivot="edge" (#714) along the line by its
+    // data-synthetic-italic, about its advance's left edge, as the profile states it (docs/HTML_PROFILE.md, Text):
+    // Chromium leans an upright glyph across the line. Each such character goes in an inline-block, centred on the line
+    // as the glyph is, sheared with Chromium's own synthesis turned off.
+    // shortcut: every upright character of such a run is taken as synthetic, as no East Asian face has an italic, and as
+    // an atomic inline it gives a break opportunity before and after it, also where line breaking rules forbid one (a
+    // closing mark); keep the text inline when a deck shows a line that breaks otherwise.
+    {
+        const UPRIGHT = /[\u{1100}-\u{11FF}\u{2E80}-\u{9FFF}\u{AC00}-\u{D7AF}\u{F900}-\u{FAFF}\u{FE30}-\u{FE4F}\u{FF00}-\u{FFEF}\u{20000}-\u{3FFFF}]/u;
+
+        for (const run of Array.from(document.querySelectorAll<HTMLElement>(".text-run[data-italic-pivot]"))) {
+            const shear = Number(run.dataset.syntheticItalic);
+
+            if (run.dataset.italicPivot !== "edge" || !Number.isFinite(shear)) {
+                throw new Error(
+                    `Cannot print '${run.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed object"}': a .text-run has data-italic-pivot="${run.dataset.italicPivot ?? ""}"; it takes "edge", with a numeric data-synthetic-italic (PdfLapas HTML profile, Text)`,
+                );
+            }
+
+            const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+            const nodes: Text[] = [];
+
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                nodes.push(node as Text); // `as`: SHOW_TEXT walks text nodes only.
+            }
+
+            for (const node of nodes) {
+                let rest: Text | undefined = node;
+
+                while (rest) {
+                    const at: number = rest.data.search(UPRIGHT);
+
+                    if (at < 0) {
+                        break;
+                    }
+
+                    const character: Text = at > 0 ? rest.splitText(at) : rest;
+                    const length = String.fromCodePoint(character.data.codePointAt(0) ?? 0).length;
+
+                    rest = character.data.length > length ? character.splitText(length) : undefined;
+
+                    const box = document.createElement("span");
+
+                    box.setAttribute("style", `display: inline-block; font-synthesis-style: none; transform: matrix(1, ${shear}, 0, 1, 0, 0); transform-origin: calc(50% - 0.5em) 0px;`);
+                    character.replaceWith(box);
+                    box.append(character);
+                }
+            }
+        }
+    }
+
     // Justifies each `text-justify: inter-word` paragraph (docs/HTML_PROFILE.md, Text) at its spaces only, which Chromium
     // has no `text-justify` for: its `auto` widens every Han character too. The paragraph is laid out left-aligned, which
     // moves no break, and each line that CSS justifies (not the last, not one ending in a soft break) gets the
@@ -1590,10 +1641,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 const lines = run.dataset.printDecoration ?? "";
                 const direction = run.closest<HTMLElement>("[data-text-direction]")?.dataset.textDirection;
                 const columns = direction === "stackedColumns" || direction === "stackedColumnsRightToLeft";
-                // shortcut: an upright East Asian run in an `eastAsianVertical` or `mongolianVertical` box takes the turned band too.
-                // Measured against PowerPoint's PDF export of synthetic decks (#714), PowerPoint draws one underline band across
-                // a mixed run's faces, about 1.5pt from where this draws the Latin part's at 24pt, a strike per face and a
-                // highlight as wide as the line (1.2 em); give upright runs those bands when the rule behind them is known.
+                // An upright East Asian run in an `eastAsianVertical` or `mongolianVertical` box takes the turned band too.
                 const turn: Turn = direction === "vertical270" ? "counterclockwise" : direction === "vertical" || direction === "eastAsianVertical" || direction === "mongolianVertical" ? "clockwise" : "none";
 
                 if (!svg || !probe || !(size > 0)) {
@@ -1602,12 +1650,35 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
                 const style = getComputedStyle(run);
                 const band = (offset: number, thickness: number): Band => ({ offset: offset * size, thickness: Math.max(thickness * size, MIN_BAND) });
+                // data-decoration-left (a turned line's run placed by its faces' win metrics, #714): its decorations go
+                // without the run's `left` and `top`, their baseline that far to the page's right instead.
+                const decorationLeft = run.dataset.decorationLeft;
+                const placedAt = (found: Segment[]): Segment[] => {
+                    if (decorationLeft === undefined) {
+                        return found;
+                    }
+
+                    const across = parseFloat(decorationLeft) - (parseFloat(run.style.left) || 0);
+                    const along = parseFloat(run.style.top) || 0;
+
+                    if (!PX.test(decorationLeft) || turn !== "clockwise") {
+                        fail(run, `data-decoration-left="${decorationLeft}" off a line of an eastAsianVertical or mongolianVertical box, or not a length in px`);
+                    }
+
+                    for (const segment of found) {
+                        segment.top -= across * zoom;
+                        segment.start -= along * zoom;
+                        segment.end -= along * zoom;
+                    }
+
+                    return found;
+                };
                 const decorations: Decoration[] = [];
 
                 if (lines.includes("underline")) {
                     const offset = em(run, run.style.textUnderlineOffset, "text-underline-offset");
                     const thickness = em(run, run.style.textDecorationThickness, "text-decoration-thickness");
-                    const found = columns ? columnSegments(run, band(offset, thickness)) : segments(run, band(offset, thickness), turn);
+                    const found = columns ? columnSegments(run, band(offset, thickness)) : placedAt(segments(run, band(offset, thickness), turn));
                     const paragraph = run.closest(".text-paragraph");
 
                     if (paragraph && run.hasAttribute("data-underline-line-band") && columns) {
@@ -1634,7 +1705,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     const [, offset = "", thickness = ""] = written.match(STRIKE_BAND) ?? fail(run, `data-strike-band="${written}", which is not '<offset>em <thickness>em'`);
 
                     const strikeBand = band(Number(offset), Number(thickness));
-                    const strike = { pieces: pieces(run, "data-strike"), color: style.color, segments: columns ? characterSegments(run, strikeBand) : segments(run, strikeBand, turn) };
+                    const strike = { pieces: pieces(run, "data-strike"), color: style.color, segments: columns ? characterSegments(run, strikeBand) : placedAt(segments(run, strikeBand, turn)) };
 
                     // Across each upright character, unturned.
                     if (columns) {

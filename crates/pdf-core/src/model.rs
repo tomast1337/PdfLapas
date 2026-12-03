@@ -435,6 +435,12 @@ pub(crate) struct Run {
     /// CSS `left` (`position: relative`), the glyphs' move to the page's right: across a line of an `eaVert` or
     /// `mongolianVert` box with East Asian text (`NormalizedTextRun.verticalShift`), 0 elsewhere.
     pub(crate) left: f32,
+    /// `data-decoration-left`: the `left` its underline and strike take in place of the glyphs' `left` and `top`, on a
+    /// line of such a box placed by its faces' win metrics; None elsewhere.
+    pub(crate) decoration_left: Option<f32>,
+    /// `data-italic-pivot="edge"`: its synthetic italic leans each upright glyph along the line about the glyph's
+    /// advance's left edge (its origin), not about the run's baseline.
+    pub(crate) italic_pivot_edge: bool,
     pub(crate) character_spacing: f32,
     /// Byte ranges of `text` with their own letter spacing in px, in place of `character_spacing`: the
     /// words of a run whose spans each carry one (the PowerPoint target's advance grid, word by word).
@@ -717,6 +723,8 @@ pub(crate) mod build {
             decoration: Decoration::default(),
             baseline_offset: 0.0,
             left: 0.0,
+            decoration_left: None,
+            italic_pivot_edge: false,
             character_spacing: 0.0,
             word_spacing: Vec::new(),
             kerning: true,

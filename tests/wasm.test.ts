@@ -689,8 +689,8 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         expect(powerPoint).not.toBe(await pdf(new PuppeteerGenLibreOffice(PAGE, { renderer })));
     });
 
-    // A regular-only face: bold and italic are synthesized, LibreOffice's way from the run's data-synthetic-* and
-    // Chromium's (a 1/32 em stroke, a 0.25 shear) on the PowerPoint target, which writes none.
+    // A regular-only face: bold and italic are synthesized, LibreOffice's way from the run's data-synthetic-*, and on the
+    // PowerPoint target with Chromium's 1/32 em stroke and its own 1/3 shear (#714), which it writes.
     test("strokes and shears a face without bold or italic as the target says", async () => {
         const renderer = await createWasmRenderer({ fonts: await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ }) });
         const content = async (pres: PuppeteerGen, options: PptxGenJS.TextPropsOptions) => {
@@ -713,7 +713,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         expect(await stroke(new PuppeteerGenLibreOffice(PAGE, { renderer }))).toBeCloseTo(48 / 30, 5);
         expect(await stroke(new PuppeteerGenPowerPoint(PAGE, { renderer }))).toBeCloseTo(48 / 32, 5);
         expect(await shear(new PuppeteerGenLibreOffice(PAGE, { renderer }))).toBeCloseTo(0.3462535606, 5);
-        expect(await shear(new PuppeteerGenPowerPoint(PAGE, { renderer }))).toBeCloseTo(0.25, 5);
+        expect(await shear(new PuppeteerGenPowerPoint(PAGE, { renderer }))).toBeCloseTo(1 / 3, 5);
     });
 
     // An empty run's U+200B only holds its line. Printed as a glyph, PDF text extraction reads it as a word and joins

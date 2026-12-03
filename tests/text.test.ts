@@ -13,7 +13,7 @@ import type { InlineStyle } from "../packages/pptxgenjs/src/render/css";
 import { renderText } from "../packages/pptxgenjs/src/render/text";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { pointsToPixels, px, pt } from "@pdflapas/model";
-import type { FontMetricsLookup } from "../packages/pptxgenjs/src/defaults";
+import type { FontMetricsLookup, FontWinMetrics } from "../packages/pptxgenjs/src/defaults";
 
 describe("text normalization", () => {
     test("accepts numbers and preserves empty hard-line paragraphs", () => {
@@ -1375,6 +1375,77 @@ describe("text DOM rendering", () => {
         const run = renderedPage(presentation).querySelector<HTMLElement>(".text-run");
 
         expect([run?.style.position, run?.style.left, run?.style.top]).toEqual(["relative", `${latin?.verticalShift?.x}px`, "0px"]);
+    });
+
+    // #714: PowerPoint underlines an eaVert line once, on the lowest win baseline of its underlined runs, strikes each run
+    // on its drawing face's own, and leans upright glyphs along the line about their advance's left edge by 1/3; measured
+    // against its PDF export of synthetic decks (24pt Calibri over Han, kana and Latin, `1 -0.3333 0 1` text matrices).
+    test("puts eaVert decorations on their faces' win baselines and leans upright italics about their edge", () => {
+        // Calibri's win and hhea pairs, and an East Asian face that draws 中文 with its own win pair and strikeout band.
+        const metrics: Readonly<Record<string, FontWinMetrics>> = {
+            Calibri: { unitsPerEm: 2048, winAscent: 1950, winDescent: 550, pairKerning: false, line: { ascent: 1536, descent: 512 } },
+            "Microsoft JhengHei": { unitsPerEm: 2048, winAscent: 2203, winDescent: 521, pairKerning: false },
+        };
+        const fonts: FontMetricsLookup = Object.assign(
+            (face: string) => {
+                const found = metrics[face];
+
+                return found ? ({ kind: "metrics", metrics: found } as const) : ({ kind: "unknown" } as const);
+            },
+            {
+                glyphAdvances: (face: string) => {
+                    const covered = face === "Calibri" ? "Latin" : face === "Microsoft JhengHei" ? "中文" : "";
+
+                    return covered
+                        ? ({
+                              kind: "advances",
+                              advances: { unitsPerEm: 2048, advances: new Map([...covered].map(character => [character.codePointAt(0) ?? 0, 1024])), ...(face === "Calibri" ? {} : { strikeout: { position: 512, thickness: 102 } }) },
+                          } as const)
+                        : ({ kind: "unknown" } as const);
+                },
+            },
+        );
+        const runs = (target: "libreoffice" | "powerpoint", options: PptxGenJS.TextPropsOptions) =>
+            normalizeText(
+                [
+                    { text: "Latin ", options },
+                    { text: "中文", options },
+                ],
+                { fontFace: "Calibri", fontSize: 24, vert: "eaVert" },
+                target,
+                fonts,
+            ).paragraphs[0]!.runs;
+        const size = pointsToPixels(pt(24));
+        const central = ((1536 - 512) / 2 / 2048) * size;
+        const [underlinedLatin, underlinedHan] = runs("powerpoint", { underline: { style: "sng" } });
+        const [struckLatin, struckHan] = runs("powerpoint", { strike: "sngStrike" });
+
+        // One underline band across the line on the lowest win baseline (the East Asian face's), a strike on each run's
+        // drawing face's own, in that face's band; none on a run without either.
+        expect(underlinedLatin?.verticalShift?.decorationX).toBeCloseTo(central - ((2203 - 521) / 2 / 2048) * size, 9);
+        expect(underlinedHan?.verticalShift?.decorationX).toBe(underlinedLatin?.verticalShift?.decorationX ?? px(0));
+        expect(struckLatin?.verticalShift?.decorationX).toBeCloseTo(central - ((1950 - 550) / 2 / 2048) * size, 9);
+        expect(struckHan?.verticalShift?.decorationX).toBe(underlinedLatin?.verticalShift?.decorationX ?? px(0));
+        expect(struckHan?.decoration.strikeShape?.band).toEqual({ position: 512 / 2048, thickness: 102 / 2048 });
+        expect(runs("powerpoint", {})[0]?.verticalShift?.decorationX).toBeUndefined();
+        expect(runs("libreoffice", { underline: { style: "sng" } }).map(run => run.verticalShift)).toEqual([undefined, undefined]);
+        expect(runs("powerpoint", { italic: true }).map(run => run.syntheticItalic)).toEqual([1 / 3, 1 / 3]);
+
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText(
+            [
+                { text: "Latin ", options: { underline: { style: "sng" }, italic: true } },
+                { text: "中文", options: { underline: { style: "sng" }, italic: true } },
+            ],
+            { x: 1, y: 1, w: 1, h: 3, fontFace: "Calibri", fontSize: 24, vert: "eaVert" },
+        );
+        presentation.addSlide().addText("中文", { x: 1, y: 1, w: 3, h: 1, italic: true });
+        const [latin, han, horizontal] = [...renderedPage(presentation).querySelectorAll<HTMLElement>(".text-run")];
+
+        expect([latin?.dataset.italicPivot, han?.dataset.italicPivot, horizontal?.dataset.italicPivot]).toEqual(["edge", "edge", undefined]);
+        expect(latin?.dataset.decorationLeft).toMatch(/^-?[\d.]+px$/);
+        expect(han?.dataset.decorationLeft).toBe(latin?.dataset.decorationLeft ?? "");
     });
 
     // PptxGenJS 4.0.1 writes cy="0" without `h`; a box shorter than its insets centres the text area on its midline.

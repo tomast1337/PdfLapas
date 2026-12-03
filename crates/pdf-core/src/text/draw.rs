@@ -90,13 +90,14 @@ pub(crate) fn line_segments(line: &Line<'_, Brush>, paints: &[RunPaint], (ox, oy
         }
         let run = glyph_run.run();
         let metrics = run.font_metrics();
-        let start = ox + paint.along + glyph_run.offset();
+        let (baseline_offset, along) = paint.decoration_at.unwrap_or((paint.baseline_offset, paint.along));
+        let start = ox + along + glyph_run.offset();
         let segment = |strike: bool, start: f32, end: f32| Segment {
             paint: index,
             strike,
             start,
             end,
-            baseline: oy + glyph_run.baseline() - paint.baseline_offset,
+            baseline: oy + glyph_run.baseline() - baseline_offset,
             face: if strike {
                 Band {
                     offset: metrics.strikethrough_offset,
@@ -654,7 +655,9 @@ impl Renderer {
             glow: None,
             keycap: None,
             upright_east_asian: false,
+            lean_from_edge: false,
             along: 0.0,
+            decoration_at: None,
         };
         // SVG's text-anchor middle: the base's advance centred on the ring.
         let left = x + (k.left + k.size / 2.0) * em - layout.width() / 2.0;
@@ -833,9 +836,8 @@ impl Renderer {
             // mixed` stands it: centred across the run's baseline moved by (ascent - descent) / 2 of its face, its
             // baseline the face's vhea ascender (else its ascent) below its pen along the line; the others keep the
             // line's turn. One glyph at a time, at its pen.
-            // shortcut: synthetic italic leans an upright glyph along the line about the run's baseline, where PowerPoint
-            // leans it by 1/3 about its cell's edge and Chromium across the line (target/powerpoint.ts); fix with the
-            // PowerPoint target's synthetic shear.
+            // Synthetic italic leans an upright glyph along the line about the run's baseline, or with
+            // `data-italic-pivot="edge"` about the glyph's advance's left edge (its origin), as PowerPoint does.
             let metrics = run.font_metrics();
             let below_pen = vertical_metrics(run.font().data.as_ref(), run.font().index).map_or(metrics.ascent, |(ascent, _)| ascent * size);
             let middle = baseline - (metrics.ascent - metrics.descent) / 2.0;
@@ -843,8 +845,15 @@ impl Renderer {
                 let single = [KrillaGlyph::new(GlyphId::new(g.id), g.advance / size, 0.0, 0.0, 0.0, glyph.text_range(), None)];
                 let pen = ox + g.x;
                 if east_asian(glyph) {
+                    let edge = middle + g.advance / 2.0;
+                    // The run's lean about `edge` in place of its baseline: a move along the line inside it.
+                    let lean = if skewed && paint.lean_from_edge {
+                        paint.synthesis.italic_shear * (edge - baseline)
+                    } else {
+                        0.0
+                    };
                     // Glyph x runs across the line (frame -v), glyph y along it (frame +u).
-                    surface.push_transform(&Transform::from_row(0.0, -1.0, 1.0, 0.0, pen + below_pen, middle + g.advance / 2.0));
+                    surface.push_transform(&Transform::from_row(0.0, -1.0, 1.0, 0.0, pen + below_pen + lean, edge));
                     draw(surface, Point::from_xy(0.0, 0.0), &single);
                     surface.pop();
                 } else {
@@ -1054,7 +1063,9 @@ mod tests {
             glow: None,
             keycap: None,
             upright_east_asian: false,
+            lean_from_edge: false,
             along: 0.0,
+            decoration_at: None,
         };
         let black = Rgba(0, 0, 0, 1.0);
         // 0 and 1 alike, 2 another colour, 3 like 2 but solid, 4 like 3 without the line band.

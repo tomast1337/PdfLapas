@@ -53,6 +53,10 @@ const PARAGRAPH_CSS: &[&str] = &[
     "direction",
     "margin-top",
     "margin-bottom",
+    "margin-block-start",
+    "margin-block-end",
+    "position",
+    "left",
     "line-height",
     "tab-size",
     "padding-left",
@@ -318,9 +322,21 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
                 Some(value) => number(&value).map_err(|e| format!("attribute 'data-cell-room': {e}"))?,
                 None => 0.0,
             },
+            column_shift: match style.get("position") {
+                Some("relative") => style.require_px("left")?,
+                Some(other) => return Err(format!("CSS property 'position': '{other}' is not 'relative'")),
+                None => 0.0,
+            },
         },
-        space_before: style.require_px("margin-top")?,
-        space_after: style.require_px("margin-bottom")?,
+        // Stacked in columns the spaces are logical, before the first column and after the last in the columns' order.
+        space_before: match style.px("margin-block-start")? {
+            Some(space) => space,
+            None => style.require_px("margin-top")?,
+        },
+        space_after: match style.px("margin-block-end")? {
+            Some(space) => space,
+            None => style.require_px("margin-bottom")?,
+        },
         tab_stops,
         default_tab_stop: style.require_px("tab-size")?,
         // With a bullet, `padding-left` is derived from `data-bullet-indent`.
@@ -1119,6 +1135,28 @@ mod tests {
         assert_eq!(line_box(""), Ok(Some((16.0, 16.0))));
         let error = line_box(r#" data-mark-baseline="high""#).err().unwrap_or_default();
         assert!(error.contains("attribute 'data-mark-baseline'"), "{error}");
+    }
+
+    #[test]
+    fn reads_the_logical_spaces_and_the_column_shift_of_a_paragraph_in_columns() {
+        let read = |style: &str| {
+            let html = format!(
+                r#"<div class="text-paragraph" data-line-baseline="16" style="text-align: left; direction: ltr; {style} line-height: 19.2px; tab-size: 96px;"></div>"#
+            );
+            text_object(&html).map(|o| {
+                o.text
+                    .and_then(|t| t.paragraphs.first().map(|p| (p.space_before, p.space_after, p.line_box.column_shift)))
+            })
+        };
+        assert_eq!(
+            read("margin-block-start: 3px; margin-block-end: 4px; position: relative; left: -2.5px;"),
+            Ok(Some((3.0, 4.0, -2.5)))
+        );
+        assert_eq!(read("margin-top: 1px; margin-bottom: 2px;"), Ok(Some((1.0, 2.0, 0.0))));
+        let error = read("margin-top: 1px; margin-bottom: 2px; position: absolute; left: 1px;")
+            .err()
+            .unwrap_or_default();
+        assert!(error.contains("'position'"), "{error}");
     }
 
     #[test]

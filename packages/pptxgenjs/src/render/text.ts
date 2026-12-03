@@ -466,9 +466,17 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             ["text-align", paragraph.align],
             ...(paragraph.textJustify ? ([["text-justify", paragraph.textJustify]] as const) : []),
             ["direction", paragraph.rtl ? "rtl" : "ltr"],
-            ["margin-top", cssPx(paragraph.spaceBefore)],
-            ["margin-bottom", cssPx(paragraph.spaceAfter)],
+            // Stacked in columns the spaces lie across them, before the first column and after the last in the order
+            // the columns run.
+            [inColumns ? "margin-block-start" : "margin-top", cssPx(paragraph.spaceBefore)],
+            [inColumns ? "margin-block-end" : "margin-bottom", cssPx(paragraph.spaceAfter)],
         ]);
+
+        // The characters moved across their columns, which stay where they are (`lineBox.columnShift`).
+        if (lineBox.columnShift !== undefined) {
+            paragraphCss.set("position", "relative");
+            paragraphCss.set("left", cssPx(lineBox.columnShift));
+        }
 
         // The line box. The stylesheet's strut and the print step's baseline shift draw it (docs/HTML_PROFILE.md).
         paragraphCss.set("line-height", cssPx(lineBox.height));

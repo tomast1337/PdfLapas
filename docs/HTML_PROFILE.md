@@ -248,7 +248,7 @@ There is no media, notes or master element: the model has no such kinds.
     <div class="text-content" style="width: 100%">
         <div
             class="text-paragraph"
-            style="text-align; text-justify; direction; margin-top; margin-bottom; line-height; tab-size; padding-left; text-indent"
+            style="text-align; text-justify; direction; margin-top; margin-bottom; position; left; line-height; tab-size; padding-left; text-indent"
             data-line-baseline="14.4"
             data-tab-stops="96:left,192:right"
             data-bullet-level="0"
@@ -306,7 +306,11 @@ last one that is not a space, its band below that baseline (toward the column's 
 character's horizontal advance at that character's own baseline, spaces included, as PowerPoint draws them. A run's
 `position: relative; top` moves its glyphs down their cells, not the cells: normalization writes a run of another size
 or face than the box's first one down by its own room past the first run's (`data-cell-room`), and the underline keeps
-to the cells. A bulleted
+to the cells. A paragraph's spaces lie across the columns: `margin-block-start` (in place of `margin-top`) before its
+first column and `margin-block-end` (in place of `margin-bottom`) after its last, in the order the columns run. A
+paragraph's `position: relative; left` moves its characters and their underline that far right across their columns
+(negative: left), the columns staying where they are; with exact spacing PowerPoint centres a column's characters on
+its natural width from where its step starts (#762). A bulleted
 paragraph in columns indents along them: `padding-inline-start` (in place of `padding-left`) is marL and `text-indent`
 the hanging indent, so the marker starts marL + indent down the first column and the other columns at marL; the marker
 is `inline-size` long (in place of `width`), where the first column's text starts after it (the hanging indent, or the
@@ -1012,8 +1016,9 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextParagraph.lineBox.breakBaseline`   | profile | `data-break-baseline` on the paragraph (px from the top of a line ending in a soft break), verbatim; omitted when absent.                  |
 | `NormalizedTextParagraph.lineBox.markHeight`      | profile | `data-mark-line-height` on the paragraph (px, the mark's cell across its last stacked column), verbatim; omitted when absent.              |
 | `NormalizedTextParagraph.lineBox.cellRoom`        | profile | `data-cell-room` on the paragraph (px a stacked cell starts above its character's advance), verbatim; omitted when absent.                 |
-| `NormalizedTextParagraph.spaceBefore`             | profile | `margin-top`; the PowerPoint target adds the previous paragraph's space after, and has `0px` on the first paragraph.                       |
-| `NormalizedTextParagraph.spaceAfter`              | profile | `margin-bottom`; `0px` on a box's last paragraph (PowerPoint: on all, but below 0 where spaced text ends early).                           |
+| `NormalizedTextParagraph.lineBox.columnShift`     | profile | `position: relative; left: <columnShift>px` on the paragraph (stacked columns); omitted when absent.                                       |
+| `NormalizedTextParagraph.spaceBefore`             | profile | `margin-top` (stacked columns: `margin-block-start`); PowerPoint adds the previous paragraph's space after, `0px` on the first.            |
+| `NormalizedTextParagraph.spaceAfter`              | profile | `margin-bottom` (stacked: `margin-block-end`); `0px` on a box's last paragraph (PowerPoint: on all, below 0 where spaced text ends early). |
 | `NormalizedTextParagraph.tabStops`                | profile | `data-tab-stops="<position>:<alignment>,…"`, omitted when empty.                                                                           |
 | `NormalizedTextParagraph.tabStops[].position`     | profile | `<position>` in `data-tab-stops`, px.                                                                                                      |
 | `NormalizedTextParagraph.tabStops[].alignment`    | profile | `<alignment>` in `data-tab-stops`.                                                                                                         |

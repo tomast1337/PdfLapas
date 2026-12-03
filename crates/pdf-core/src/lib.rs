@@ -1363,6 +1363,27 @@ mod tests {
     }
 
     #[test]
+    fn stacked_paragraph_spaces_lie_across_the_columns_and_the_shift_moves_only_the_characters() {
+        // "ab" and "c", 36px columns, the first paragraph 10px after, the second's characters 5px left (#762, #770).
+        let mut text = text_box(&[(&["ab"], 36.0, 18.0), (&["c"], 36.0, 18.0)]);
+        text.paragraphs[0].space_after = 10.0;
+        text.paragraphs[1].line_box.column_shift = -5.0;
+        text.direction = TextDirection::StackedColumns;
+        let mut r = Renderer::new();
+        let Some(font) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: stacked spaces not checked");
+        };
+        r.add_font(font);
+        let mut layout = BoxLayout::default();
+        r.fit_text(&text, 800.0, 800.0, &mut layout);
+        assert_eq!(layout.line_x, [0.0, 0.0, 41.0]);
+        assert_eq!(layout.height, 82.0);
+        text.direction = TextDirection::StackedColumnsRightToLeft;
+        r.fit_text(&text, 800.0, 800.0, &mut layout);
+        assert_eq!(layout.line_x, [46.0, 46.0, -5.0]);
+    }
+
+    #[test]
     fn a_stacked_column_is_as_wide_as_the_widest_cell_it_holds() {
         // "ab" in 20px cells, a space in a 40px one, then "cd" in 20px cells: the first column holds "ab" and the
         // space, which hangs, so it is 40px wide; the second holds "cd" alone and is 20px wide (#740).

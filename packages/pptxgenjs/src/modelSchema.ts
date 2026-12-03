@@ -210,7 +210,7 @@ const textBox = z.strictObject({
             align: z.enum(["left", "center", "right", "justify"]),
             textJustify: z.literal("inter-word").optional(),
             rtl: z.boolean(),
-            lineBox: z.strictObject({ height: nonNegativePx, baseline: pxValue, markBaseline: pxValue.optional(), breakBaseline: pxValue.optional(), markHeight: nonNegativePx.optional(), cellRoom: pxValue.optional() }),
+            lineBox: z.strictObject({ height: nonNegativePx, baseline: pxValue, markBaseline: pxValue.optional(), breakBaseline: pxValue.optional(), markHeight: nonNegativePx.optional(), cellRoom: pxValue.optional(), columnShift: pxValue.optional() }),
             spaceBefore: pxValue,
             spaceAfter: pxValue,
             tabStops: z.array(z.strictObject({ position: pxValue, alignment: z.enum(["left", "right", "center", "decimal"]) })),

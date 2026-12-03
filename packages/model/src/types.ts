@@ -279,10 +279,15 @@ export type NormalizedTextParagraph = {
      * cells, which every column reaches, and `markHeight` and `markBaseline` the paragraph mark's cell, which its last
      * column also holds; absent, they are `height` and `baseline`. `baseline` is the underline baseline from a column's
      * right side, and `cellRoom` how far each character's cell starts above its glyph's advance (the box's top padding
-     * holds it).
+     * holds it). `columnShift` moves the characters of every column and their underline that far right of the column's
+     * middle (negative: left) without moving the columns.
      */
-    lineBox: { height: Px; baseline: Px; markBaseline?: Px; breakBaseline?: Px; markHeight?: Px; cellRoom?: Px };
-    /** Adjacent spaces collapse to the larger (CSS margins); a producer that wants them added moves the space after here. */
+    lineBox: { height: Px; baseline: Px; markBaseline?: Px; breakBaseline?: Px; markHeight?: Px; cellRoom?: Px; columnShift?: Px };
+    /**
+     * Adjacent spaces collapse to the larger (CSS margins); a producer that wants them added moves the space after here.
+     * In stacked columns both lie across the columns, before the paragraph's first column and after its last in the
+     * order the columns run.
+     */
     spaceBefore: Px;
     /** 0 on a text box's last paragraph: PowerPoint and LibreOffice leave its space after out of the text height. */
     spaceAfter: Px;

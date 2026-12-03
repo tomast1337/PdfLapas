@@ -114,6 +114,8 @@ pub(crate) struct ParaLayout {
     pub(crate) column: f32,
     /// Stacked in columns: how far each character's cell starts above its glyph's advance.
     pub(crate) cell_room: f32,
+    /// Stacked in columns: how far right of its column's middle each character goes.
+    pub(crate) column_shift: f32,
 }
 
 /// A character stacked in a column: its pitch down the column and where its column's underline baseline lies, from
@@ -267,6 +269,7 @@ impl Renderer {
                 break_baseline,
                 mark_height,
                 cell_room,
+                column_shift,
             } = paragraph.line_box;
             // shortcut: vertical text keeps one baseline on every line, as in the Puppeteer print step (stacked text
             // breaks after every character); give it the mark and break baselines once vertical text is measured.
@@ -278,6 +281,7 @@ impl Renderer {
                 break_baseline: if horizontal { break_baseline } else { baseline } * scale,
                 mark_height: mark_height * scale,
                 cell_room: cell_room * scale,
+                column_shift: column_shift * scale,
             };
             let mut families = std::mem::take(&mut self.span_families);
             families.clear();
@@ -633,6 +637,7 @@ impl Renderer {
                 marker,
                 column: if columns { column_width } else { 0.0 },
                 cell_room: line_box.cell_room,
+                column_shift: if columns { line_box.column_shift } else { 0.0 },
             });
             y += height + paragraph.space_after;
         }
@@ -659,6 +664,19 @@ impl Renderer {
                     for x in &mut marker.across {
                         *x = y - *x - para.column;
                     }
+                }
+            }
+        }
+        // Each paragraph's characters moved across their columns, which stay where they are.
+        for para in &mut out.paras {
+            if let Some(xs) = out.line_x.get_mut(para.baselines.clone()) {
+                for x in xs {
+                    *x += para.column_shift;
+                }
+            }
+            if let Some(marker) = &mut para.marker {
+                for x in &mut marker.across {
+                    *x += para.column_shift;
                 }
             }
         }

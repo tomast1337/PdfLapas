@@ -1,6 +1,6 @@
 // Word-level text diff of two paragraph lists: Myers' diff on word and whitespace tokens that carry their run's
 // formatting, and the paragraph properties of paragraphs both versions have.
-import type { RunTextField, TextOp } from "./change";
+import type { DiffOptions, RunTextField, TextOp } from "./change";
 import { myersDiff, pairInOrder } from "./myers";
 import { canonicalJson, diffValues, type PropertyChange } from "./value";
 
@@ -8,6 +8,8 @@ import { canonicalJson, diffValues, type PropertyChange } from "./value";
 const WORD_OR_SPACE = /\s+|\S+/gu;
 
 const WORD = /\S+/gu;
+/** The key of every whitespace token and line break when whitespace is ignored: they all compare equal. */
+const WHITESPACE_KEY = "\u0000space";
 
 /**
  * What the text diff reads of a run: its text and line break, and as its formatting every other field but the
@@ -45,7 +47,7 @@ export function textWords(paragraphs: readonly DiffParagraph<DiffRun>[]): string
 }
 
 /** The paragraphs' tokens; `formats` numbers each distinct run formatting, shared by both sides so equal ids mean equal formatting. */
-function tokenize<Run extends DiffRun>(paragraphs: readonly DiffParagraph<Run>[], formats: Map<string, number>): Token<Run>[] {
+function tokenize<Run extends DiffRun>(paragraphs: readonly DiffParagraph<Run>[], formats: Map<string, number>, ignoreWhitespace: boolean): Token<Run>[] {
     const tokens: Token<Run>[] = [];
 
     for (const [index, paragraph] of paragraphs.entries()) {
@@ -55,7 +57,7 @@ function tokenize<Run extends DiffRun>(paragraphs: readonly DiffParagraph<Run>[]
 
         for (const run of paragraph.runs) {
             if (run.softBreakBefore) {
-                tokens.push({ key: "\u0000line", kind: "lineBreak" });
+                tokens.push({ key: ignoreWhitespace ? WHITESPACE_KEY : "\u0000line", kind: "lineBreak" });
             }
 
             const { text, wordCharacterSpacing, spaceCharacterSpacing, columnCell, softBreakBefore, ...format } = run;
@@ -64,7 +66,7 @@ function tokenize<Run extends DiffRun>(paragraphs: readonly DiffParagraph<Run>[]
 
             formats.set(formatKey, formatId);
             for (const match of text.matchAll(WORD_OR_SPACE)) {
-                tokens.push({ key: `${formatId}\u0000${match[0]}`, kind: "text", text: match[0], format, formatId });
+                tokens.push({ key: ignoreWhitespace && match[0].trim() === "" ? WHITESPACE_KEY : `${formatId}\u0000${match[0]}`, kind: "text", text: match[0], format, formatId });
             }
         }
     }
@@ -78,10 +80,11 @@ function tokenize<Run extends DiffRun>(paragraphs: readonly DiffParagraph<Run>[]
  * changed in the paragraphs both have, under `path` (`text` gives `text.paragraphs[1].align`). Paragraphs pair by their
  * text where it is equal, then in order inside a stretch of changed ones.
  */
-export function diffParagraphs<Run extends DiffRun>(a: readonly DiffParagraph<Run>[], b: readonly DiffParagraph<Run>[], path: string): { ops: TextOp<RunFormat<Run>>[]; changed: boolean; styles: PropertyChange[] } {
+export function diffParagraphs<Run extends DiffRun>(a: readonly DiffParagraph<Run>[], b: readonly DiffParagraph<Run>[], path: string, options: DiffOptions): { ops: TextOp<RunFormat<Run>>[]; changed: boolean; styles: PropertyChange[] } {
     const formats = new Map<string, number>();
-    const before = tokenize(a, formats);
-    const after = tokenize(b, formats);
+    const ignoreWhitespace = options.ignoreWhitespace === true;
+    const before = tokenize(a, formats, ignoreWhitespace);
+    const after = tokenize(b, formats, ignoreWhitespace);
     const beforeKeys: string[] = [];
     const afterKeys: string[] = [];
 
@@ -99,7 +102,8 @@ export function diffParagraphs<Run extends DiffRun>(a: readonly DiffParagraph<Ru
     let lastFormat = -1;
 
     for (const step of myersDiff(beforeKeys, afterKeys)) {
-        const token = step.kind === "insert" ? after[step.b] : before[step.a];
+        // Equal tokens are the same but for ignored whitespace, which is drawn as the second version has it.
+        const token = step.kind === "insert" || (step.kind === "equal" && ignoreWhitespace) ? after[step.b] : before[step.a];
 
         if (token === undefined) {
             throw new Error(`diffParagraphs: the edit script names token ${step.kind === "insert" ? step.b : step.a}, which does not exist`);

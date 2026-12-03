@@ -3,6 +3,7 @@
 // objects, so every renderer draws it with no renderer code.
 import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject } from "@pdflapas/model";
 import { inchesToPixels, pixelsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
+import type { DiffOptions } from "./change";
 import { blacklineColors, deletedRun, editTableRuns, insertedRun, markText, outlineShape, type BlacklineColors } from "./blackline";
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
@@ -13,7 +14,7 @@ import { summarySlides, versionLabels, type SummaryKind } from "./summarySlides"
 /** Where the second version goes: right of the first (`sideBySide`) or below it (`stacked`). */
 export type SideBySideLayout = "sideBySide" | "stacked";
 
-export type SideBySideOptions = {
+export type SideBySideOptions = DiffOptions & {
     /** Overrides some of `BLACKLINE_DEFAULTS.colors`. */
     colors?: Partial<BlacklineColors>;
     /** Default `SIDE_BY_SIDE_DEFAULTS.layout`. */
@@ -106,7 +107,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
 
     const labels = checkedLabels.labels;
 
-    const changes = diffDecks(a, b);
+    const changes = diffDecks(a, b, { ignoreWhitespace: options.ignoreWhitespace });
 
     // The pairs, in `b`'s order: a changed pair names both slides in its changes; the pairs no change names kept their
     // order in both decks (diffDecks reports every other pair as moved), so the slides left over pair in order.

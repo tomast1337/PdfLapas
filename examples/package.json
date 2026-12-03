@@ -5,6 +5,7 @@
   "description": "Runnable examples that use the @pdflapas packages the way an application does",
   "type": "module",
   "dependencies": {
+    "@pdflapas/diff": "workspace:*",
     "@pdflapas/pptxgenjs": "workspace:*",
     "@pdflapas/react": "workspace:*",
     "@pdflapas/wasm": "workspace:*",

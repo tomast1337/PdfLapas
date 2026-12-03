@@ -223,6 +223,34 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
             objectPartnerOfB.set(objectB, objectA);
         }
 
+        // Paint order: a paired object outside the longest run kept in order (the one that moved least) was reordered,
+        // reported against the first object of b it overlaps whose order to it flipped; without an overlap the change
+        // is invisible. shortcut: frames are compared unrotated; compare rotated boxes when a deck needs it.
+        const keptInOrder = inOrderRun(objects.pairs);
+        const reordered = new Map<number, { other: ObjectRef; inFront: boolean }>();
+
+        for (const [objectA, objectB] of objects.pairs) {
+            const frame = objectsOfB[objectB]?.style.geometry;
+
+            if (keptInOrder.has(objectA) || frame?.width === undefined || frame.height === undefined) {
+                continue;
+            }
+
+            for (const [otherA, otherB] of [...objects.pairs].sort((x, y) => x[1] - y[1])) {
+                const other = objectsOfB[otherB];
+                const otherFrame = other?.style.geometry;
+
+                if (other === undefined || otherFrame?.width === undefined || otherFrame.height === undefined || otherA < objectA === otherB < objectB) {
+                    continue;
+                }
+
+                if (frame.x < otherFrame.x + otherFrame.width && otherFrame.x < frame.x + frame.width && frame.y < otherFrame.y + otherFrame.height && otherFrame.y < frame.y + frame.height) {
+                    reordered.set(objectB, { other: { a: otherA, b: otherB, kind: other.kind, name: other.style.objectName }, inFront: objectB > otherB });
+                    break;
+                }
+            }
+        }
+
         for (const [objectIndex, objectB] of objectsOfB.entries()) {
             const partner = objectPartnerOfB.get(objectIndex);
             const objectA = partner === undefined ? undefined : objectsOfA[partner];
@@ -247,6 +275,12 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                 const size = (frame: typeof frameA) => ({ ...(frame.width === undefined ? {} : { width: frame.width }), ...(frame.height === undefined ? {} : { height: frame.height }) });
 
                 changes.push({ kind: "objectResized", slide, object, before: size(frameA), after: size(frameB) });
+            }
+
+            const order = reordered.get(objectIndex);
+
+            if (order !== undefined) {
+                changes.push({ kind: "objectReordered", slide, object, ...order });
             }
 
             diffValues("style", styleA, styleB, properties);

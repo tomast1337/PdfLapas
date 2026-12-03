@@ -58,6 +58,11 @@ export type DeckChange<Format = TextRunFormat> =
     | { kind: "objectRemoved"; slide: SlideRef; object: number; objectKind: NormalizedSlideObject["kind"]; name: string }
     /** Its frame's top left corner moved, in px. */
     | { kind: "objectMoved"; slide: SlideRef; object: ObjectRef; before: { x: number; y: number }; after: { x: number; y: number } }
+    /**
+     * Its paint order changed against `other`, an object its frame overlaps: now in front of it (`inFront`) or behind.
+     * Reported for the objects outside the longest run kept in paint order, against the first such object of b.
+     */
+    | { kind: "objectReordered"; slide: SlideRef; object: ObjectRef; other: ObjectRef; inFront: boolean }
     /** Its frame's size changed, in px; a side without a size has none. */
     | { kind: "objectResized"; slide: SlideRef; object: ObjectRef; before: { width?: number; height?: number }; after: { width?: number; height?: number } }
     | { kind: "textChanged"; slide: SlideRef; object: ObjectRef; ops: TextOp<Format>[] }

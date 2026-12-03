@@ -75,6 +75,10 @@ export function changeLine(change: DeckChange<unknown>): string {
             return `${slideName(change.slide)}: ${objectName(change.object)} moved (${listedPixels(change.before.x)}, ${listedPixels(change.before.y)}) -> (${listedPixels(change.after.x)}, ${listedPixels(change.after.y)}) px`;
         }
 
+        case "objectReordered": {
+            return `${slideName(change.slide)}: ${objectName(change.object)} ${change.inFront ? "brought in front of" : "sent behind"} ${objectName(change.other)}`;
+        }
+
         case "objectResized": {
             return `${slideName(change.slide)}: ${objectName(change.object)} resized ${listedSize(change.before.width)} x ${listedSize(change.before.height)} -> ${listedSize(change.after.width)} x ${listedSize(change.after.height)} px`;
         }

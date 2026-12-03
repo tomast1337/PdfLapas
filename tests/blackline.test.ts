@@ -240,6 +240,25 @@ describe("blacklineModel", () => {
     });
 });
 
+describe("blacklineModel moves", () => {
+    const { changed } = BLACKLINE_DEFAULTS.colors;
+    const rect =
+        (name: string, x: number, y: number, color: string): SlideBuilder =>
+        slide => {
+            slide.addShape("rect", { x, y, w: 3, h: 2, fill: { color }, objectName: name });
+        };
+
+    test("an object brought in front of one it overlaps is outlined and listed (#802)", () => {
+        const back = rect("Back", 2, 2, "4472C4");
+        const front = rect("Front", 3, 2.5, "ED7D31");
+        const marked = blacklineModel(deck([[back, front]]), deck([[front, back]]));
+        const outlines = named(marked.slides[0], "Blackline outline");
+
+        expect(outlines.map(outline => (outline.kind === "shape" ? `${outline.style.objectName} ${outline.style.line?.color}` : ""))).toEqual([`Blackline outline 1 ${changed}`]);
+        expect(textOf(marked.slides[1])).toContain('Slide 1: shape "Back" brought in front of shape "Front"');
+    });
+});
+
 describe("bun run blackline", () => {
     test("writes the blackline HTML, and exits 2 on a usage error", async () => {
         const directory = await mkdtemp(join(tmpdir(), "blackline-"));

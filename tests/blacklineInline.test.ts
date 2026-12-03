@@ -177,6 +177,22 @@ function summaryOf(slide: NormalizedSlide | undefined): SideBySideSummaryProps {
     return object.component.props as unknown as SideBySideSummaryProps;
 }
 
+describe("blacklineModel inline style, moves", () => {
+    const rect =
+        (name: string, x: number, y: number, color: string): SlideBuilder =>
+        slide => {
+            slide.addShape("rect", { x, y, w: 3, h: 2, fill: { color }, objectName: name });
+        };
+
+    test("a reordered object carries its change as a comment (#802)", () => {
+        const back = rect("Back", 2, 2, "4472C4");
+        const front = rect("Front", 3, 2.5, "ED7D31");
+        const inline = blacklineModel(deck([[back, front]]), deck([[front, back]]), { style: "inline" });
+
+        expect(named(inline.slides[0]?.objects, "Back").style.comments).toEqual(['slide 1: shape "Back" brought in front of shape "Front"']);
+    });
+});
+
 describe("blacklineModel summary", () => {
     const changes = diffDecks(BEFORE, AFTER);
     // The marked slides: slide 1, the removed slide (was 2), then slides 2 and 3 of the second deck.

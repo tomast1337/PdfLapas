@@ -3,8 +3,8 @@
 import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextParagraph, NormalizedTextRun } from "@pdflapas/model";
 import { inches, inchesToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
 import type { ObjectRef, SlideRef, TextOp } from "./change";
+import { LISTED_VALUE_LENGTH, listedValue } from "./changeLine";
 import { diffDecks } from "./deck";
-import type { ModelValue } from "./value";
 
 /** The colours a blackline marks changes in, `#RRGGBB`. */
 export type BlacklineColors = {
@@ -45,7 +45,7 @@ export const BLACKLINE_DEFAULTS = Object.freeze({
     /** The change list's margin around the page, in inches. */
     listMarginIn: 0.5,
     /** A listed value longer than this many characters is cut. */
-    listedValueLength: 60,
+    listedValueLength: LISTED_VALUE_LENGTH,
 });
 
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/u;
@@ -162,12 +162,6 @@ function markText(ops: readonly TextOp[], paragraphs: readonly NormalizedTextPar
 /** `object` drawn at `opacity` of its own: what the first deck had and the second has not. */
 function faded(object: NormalizedSlideObject, opacity: number): NormalizedSlideObject {
     return { ...object, style: { ...object.style, transform: { ...object.style.transform, opacity: object.style.transform.opacity * opacity } } };
-}
-
-function listedValue(value: ModelValue | undefined): string {
-    const text = value === undefined ? "(none)" : JSON.stringify(value);
-
-    return text.length > BLACKLINE_DEFAULTS.listedValueLength ? `${text.slice(0, BLACKLINE_DEFAULTS.listedValueLength - 1)}…` : text;
 }
 
 /**

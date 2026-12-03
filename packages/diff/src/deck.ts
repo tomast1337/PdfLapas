@@ -1,7 +1,7 @@
 // diffDecks(): the changes between two versions of a deck, as model values.
 import type { NormalizedPresentation, NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
 import type { CellChange, DeckChange, DiffOptions, HtmlAttributes, ObjectRef, SlideRef, TextOp } from "./change";
-import { inOrderRun, MOVED_TEXT_WORDS, pairAcross, pairItems, type Pairing, type PairingItem } from "./pairing";
+import { copySource, inOrderRun, MOVED_TEXT_WORDS, pairAcross, pairItems, type Pairing, type PairingItem } from "./pairing";
 import { diffParagraphs, textWords, type DiffParagraph, type DiffRun, type RunFormat } from "./text";
 import { canonicalJson, contentHash, diffValues, type PropertyChange } from "./value";
 
@@ -184,7 +184,9 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
 
         return items;
     };
-    const slides = pairItems(slideItems(a, objectsA), slideItems(b, objectsB));
+    const itemsA = slideItems(a, objectsA);
+    const itemsB = slideItems(b, objectsB);
+    const slides = pairItems(itemsA, itemsB);
 
     for (const index of slides.removed) {
         changes.push({ kind: "slideRemoved", slide: index });
@@ -248,7 +250,10 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
         const slideA = i === undefined ? undefined : a.slides[i];
 
         if (i === undefined || slideA === undefined) {
-            changes.push({ kind: "slideAdded", slide: j });
+            const item = itemsB[j];
+            const source = item === undefined ? { kind: "none" as const } : copySource(itemsA, item);
+
+            changes.push({ kind: "slideAdded", slide: j, ...(source.kind === "copy" ? { copyOf: source.index } : {}) });
             continue;
         }
 

@@ -498,6 +498,13 @@ describe("blacklineSideBySide moves", () => {
         expect(summaryOf(view.slides[1]).counts.map(count => `${count.label} ${count.count}`)).toEqual(["Table cell changes 1", "Table rows added 1", "Table rows removed 1"]);
     });
 
+    test("an added slide that copies one says which in its label and summary row (#810)", () => {
+        const view = blacklineSideBySide(deck([[text("Lorem ipsum")], [text("Dolor sit")]]), deck([[text("Lorem ipsum")], [text("Dolor sit")], [text("Lorem ipsum")]]));
+
+        expect(label(view.slides[2], "After").text).toBe("After: slide 3 (added, copy of slide 1)");
+        expect(summaryOf(view.slides[3]).changes).toMatchObject([{ kind: "slideAdded", after: 3, text: "slide 3: added (a copy of slide 1 of the first deck)" }]);
+    });
+
     test("an inserted paragraph break shows its mark, underlined, on the right only (#808)", () => {
         const view = blacklineSideBySide(
             deck([[text("Alpha bravo charlie delta", 0.5, "Body")]]),

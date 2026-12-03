@@ -503,6 +503,23 @@ describe("ignoreWhitespace (#809)", () => {
     });
 });
 
+describe("an added slide that copies one (#810)", () => {
+    const base = [
+        [title("Lorem ipsum dolor"), box("Minim veniam quis nostrud", "Body")],
+        [title("Sit amet consectetur"), box("Ullamco laboris nisi aliquip commodo", "Body")],
+    ];
+
+    test("names the slide it copies; a slide sharing most words, as one template's do, is no copy", () => {
+        const [first, second] = base;
+        const duplicated = diffDecks(slides(base), slides([first!, second!, second!]));
+        const templated = diffDecks(slides(base), slides([first!, second!, [title("Sit amet consectetur"), box("Ullamco laboris nisi aliquip commodo nine", "Body")]]));
+
+        expect(duplicated).toEqual([{ kind: "slideAdded", slide: 2, copyOf: 1 }]);
+        expect(duplicated.map(changeLine)).toEqual(["slide 3: added (a copy of slide 2 of the first deck)"]);
+        expect(templated).toEqual([{ kind: "slideAdded", slide: 2 }]);
+    });
+});
+
 describe("changeLine", () => {
     test("changeLine lists positions and sizes rounded to 2 decimals", () => {
         const slide = { a: 0, b: 0 };

@@ -64,7 +64,7 @@ function textMovedLine(change: Extract<DeckChange<unknown>, { kind: "textMoved" 
 export function changeLine(change: DeckChange<unknown>): string {
     switch (change.kind) {
         case "slideAdded": {
-            return `slide ${change.slide + 1}: added`;
+            return `slide ${change.slide + 1}: added${change.copyOf === undefined ? "" : ` (a copy of slide ${change.copyOf + 1} of the first deck)`}`;
         }
 
         case "slideRemoved": {

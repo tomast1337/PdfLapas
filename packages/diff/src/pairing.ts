@@ -362,6 +362,27 @@ export function inOrderRun(pairs: readonly (readonly [number, number])[]): Set<n
 }
 
 /**
+ * The item of `original` that `copy` copies: the first with an equal whole value, else the first with equal content
+ * (moved or restyled only). Shared words do not make a copy: slides from one template share most of theirs. Unlike
+ * pairAcross, several copies may name one original.
+ */
+export function copySource(original: readonly PairingItem[], copy: PairingItem): { kind: "copy"; index: number } | { kind: "none" } {
+    let content: number | undefined;
+
+    for (const [index, item] of original.entries()) {
+        if (item.group === copy.group && item.exact === copy.exact) {
+            return { kind: "copy", index };
+        }
+
+        if (content === undefined && item.group === copy.group && item.content === copy.content) {
+            content = index;
+        }
+    }
+
+    return content === undefined ? { kind: "none" } : { kind: "copy", index: content };
+}
+
+/**
  * Pairs items removed from one list with items added to another (objects moved between slides), one to one: equal
  * `exact` first, then equal `content`, then shared words at or above CROSS_SLIDE_SIMILARITY, best first, then the lower
  * index in `removed`, then in `added`. Items of different groups never pair. Pairs as [index in removed, index in added].

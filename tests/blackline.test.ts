@@ -329,6 +329,13 @@ describe("blacklineModel moves", () => {
         expect(marks(body([{ text: "Alpha bravo charlie" }, { text: "delta echo foxtrot", options: { softBreakBefore: true } }]))).toEqual(["0:Alpha bravo charlie", "0: -", "0:↵_", "0:|delta echo foxtrot"]);
     });
 
+    test("an added slide that copies one says which, on its marker and in the list (#810)", () => {
+        const marked = blacklineModel(deck([[text("Lorem ipsum")], [text("Dolor sit")]]), deck([[text("Lorem ipsum")], [text("Dolor sit")], [text("Lorem ipsum")]]));
+
+        expect(textOf(marked.slides[2])).toContain("Slide added (copy of 1)");
+        expect(textOf(marked.slides[3])).toContain("Slide 3: added (a copy of slide 1 of the first deck)");
+    });
+
     test("ignoreWhitespace draws the second version's spacing without marks (#809)", () => {
         const marked = blacklineModel(deck([[text("Alpha bravo charlie delta", 0.5, "Body")]]), deck([[text("Alpha  bravo charlie\tdelta", 0.5, "Body")]]), { ignoreWhitespace: true });
         const body = named(marked.slides[0], "Body")[0];

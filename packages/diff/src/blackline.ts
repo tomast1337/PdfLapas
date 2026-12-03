@@ -384,8 +384,8 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
         switch (change.kind) {
             case "slideAdded": {
-                label(change.slide, "Slide added", colors.inserted);
-                listed.push({ slide: { b: change.slide }, text: "added" });
+                label(change.slide, change.copyOf === undefined ? "Slide added" : `Slide added (copy of ${change.copyOf + 1})`, colors.inserted);
+                listed.push({ slide: { b: change.slide }, text: withoutSlide(change) });
                 break;
             }
 

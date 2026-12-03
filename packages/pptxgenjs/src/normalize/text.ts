@@ -1298,40 +1298,47 @@ export function normalizeText(
                     continue;
                 }
 
-                const found = fontMetrics(run.fontFace);
-                const glyphs = fontMetrics.glyphAdvances?.(run.fontFace, run.bold, run.italic);
-
-                if (found.kind !== "metrics" || glyphs?.kind !== "advances" || !glyphs.advances.ink) {
-                    inked = undefined;
-                    break paragraphs;
-                }
-
-                const { unitsPerEm, winAscent, winDescent, line = { ascent: winAscent, descent: winDescent } } = found.metrics;
-                const em = run.fontSize / unitsPerEm;
-                const above = (stackColumns.fontHeightScale - 1) * (winAscent + winDescent) * em;
-                const faceBelow = ink.faceBelow[run.fontFace.toLowerCase()];
-                const below = (faceBelow ? faceBelow[run.bold ? "bold" : "regular"] : ink.textBelow) * run.fontSize;
-                const glyphEm = run.fontSize / glyphs.advances.unitsPerEm;
+                const { emojiFace } = RENDERING_TARGETS[target];
+                const own = { found: fontMetrics(run.fontFace), glyphs: fontMetrics.glyphAdvances?.(run.fontFace, run.bold, run.italic) };
                 const { wordCharacterSpacing: _words, spaceCharacterSpacing: _spaces, ...character } = run;
                 let first = true;
 
                 for (const [text] of run.text.matchAll(SELECTED_CHARACTER)) {
                     const codePoint = text.codePointAt(0) ?? 0;
+                    // A character the run's face lacks is drawn in the fallback face that has it, with that face's room
+                    // below (`faceBelow`), save an emoji the target measured (`emojiInk`): its ink, drawn in the target's
+                    // emoji face, listed first so a renderer steps that face's advance and not its own emoji fallback's.
+                    const lacked = own.glyphs?.kind === "advances" && !own.glyphs.advances.advances.has(codePoint);
+                    const emoji = lacked && emojiFace !== undefined ? ink.emojiInk[text] : undefined;
+                    const drawn = !lacked ? run.fontFace : emoji !== undefined && emojiFace !== undefined ? emojiFace : stackedFace({ ...run, text }, fontMetrics);
+                    const { found, glyphs } = drawn === run.fontFace ? own : { found: fontMetrics(drawn), glyphs: fontMetrics.glyphAdvances?.(drawn, run.bold, run.italic) };
+                    const faceBelow = ink.faceBelow[drawn.toLowerCase()];
 
-                    if (!glyphs.advances.advances.has(codePoint)) {
+                    // Without the drawn face's metrics and outlines (not installed), the character or, in a fallback
+                    // face, its room below, the box keeps its cells.
+                    if (found.kind !== "metrics" || glyphs?.kind !== "advances" || !glyphs.advances.ink || !glyphs.advances.advances.has(codePoint) || (lacked && emoji === undefined && faceBelow === undefined)) {
                         inked = undefined;
                         break paragraphs;
                     }
 
+                    const { unitsPerEm, winAscent, winDescent, line = { ascent: winAscent, descent: winDescent } } = found.metrics;
+                    const em = run.fontSize / unitsPerEm;
+                    const glyphEm = run.fontSize / glyphs.advances.unitsPerEm;
                     // A character the face maps without ink (a space) has none: [0, 0].
                     const [yMin, yMax] = glyphs.advances.ink.get(codePoint) ?? [0, 0];
+                    const drawnInk = (yMax - yMin) * glyphEm;
+                    const above = emoji === undefined ? (stackColumns.fontHeightScale - 1) * (winAscent + winDescent) * em : emojiAbove * run.fontSize;
+                    const height = emoji === undefined ? drawnInk : emoji * run.fontSize;
+                    const below = (emoji === undefined ? (faceBelow ? faceBelow[run.bold ? "bold" : "regular"] : ink.textBelow) : ink.emojiBelow) * run.fontSize;
 
+                    // The drawn glyph's ink centred on the step's: its top the room above below the advance's start.
                     runs.push({
                         ...character,
+                        ...(drawn === run.fontFace ? {} : { fallbackFaces: [drawn, ...(run.fallbackFaces ?? []).filter(face => face !== drawn)] }),
                         text,
                         softBreakBefore: run.softBreakBefore && first,
-                        baselineOffset: px(run.baselineOffset - (above + yMax * glyphEm - line.ascent * em)),
-                        characterSpacing: px(run.characterSpacing + above + (yMax - yMin) * glyphEm + below - (line.ascent + line.descent) * em),
+                        baselineOffset: px(run.baselineOffset - (above + (height - drawnInk) / 2 + yMax * glyphEm - line.ascent * em)),
+                        characterSpacing: px(run.characterSpacing + above + height + below - (line.ascent + line.descent) * em),
                     });
                     first = false;
                 }

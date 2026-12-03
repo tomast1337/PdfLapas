@@ -335,7 +335,11 @@ PowerPoint stacks by glyph ink instead (#740), which normalization writes as run
 selector after it, if any): each one's `letter-spacing` makes its advance its face's room above (0.166 times its win
 height), its glyph's ink (glyf yMax to yMin; none for a space) and the room below, and its `position: relative; top`
 moves the glyph down the advance so its ink starts below the room above; a keycap is two runs, its emoji's `<svg>` and
-its U+20E3's, a square without a base (Keycaps). Such a box has no `data-cell-room`, and a keycap's cell is its emoji's.
+its U+20E3's, a square without a base (Keycaps). A character its face lacks takes the room above, ink and room below
+of the face it is drawn from; an emoji with U+FE0F the target measured (#745) takes the measured ink of PowerPoint's
+image instead, its glyph centred on it, and its run's `font-family` lists the target's emoji face right after the run's
+face, which Chromium and the WASM renderer take before their own emoji fallback (Noto Color Emoji) so they advance by
+that face's metrics. Such a box has no `data-cell-room`, and a keycap's cell is its emoji's.
 In columns the underline baseline is the left side of the horizontal advance of the column's widest underlined
 character, which lies centred on the column (#769): a run's underline runs down each column from the cell top of its first character there to the cell foot of its
 last one that is not a space, its band below that baseline (toward the column's left), and its strike goes across each

@@ -89,18 +89,31 @@ const KEYCAP = Object.freeze({
  * synthetic decks of 2 to 18 text boxes a slide, horizontal boxes and labels among them, every vertical box a multiple of 8
  * boxes after a marked one stacked by ink, across slides, and every other one in cells; a shape without text took no
  * slot.
- * shortcut: a table, a slide number and a box added to a slide after a later slide's take no slot, and a box with an
- * emoji its face lacks (❤️, ★), which PowerPoint draws from Segoe UI Emoji or Symbol, keeps its cells; measure them and
- * ship those faces' ink when a deck needs it.
+ * An emoji with U+FE0F that the face lacks is Segoe UI Emoji's colour image, stepped by its emoji rooms (452 above, 305
+ * below) and the image's ink (`emojiInk`, #745): in the same export (Arial at 10, 18 and 28pt, Calibri at 18pt,
+ * "A❤️B" and the like) the step from A's ink foot to B's ink top less A's room below and B's room above is 757 plus
+ * 2306 for ☺️ (Calibri), 2070 for ❤️ (2066 at 10pt, 2074 at 28pt), 2312 for ☀️ and 1698 for ✔️, the image's painted ink.
+ * Neither Segoe UI Emoji's glyf nor its COLR clip boxes give them (2162 and 2050 for ☺️), and 1.143 times the ink
+ * Chromium paints from the local face fits three but misses ❤️ by 0.7 to 1.05pt: PowerPoint's face is another version.
+ * Another character the face lacks steps the glyph of the face it is drawn from, with that face's room below: ★ in an
+ * 18pt Arial box carried by ink, Segoe UI Symbol's (452 above, its 1434 glyf ink, 305 below), 2197 between o's ink
+ * foot and r's room above in the same export, its baseline 0.01pt off the modelled one.
+ * shortcut: a table, a slide number and a box added to a slide after a later slide's take no slot, and an emoji not in
+ * `emojiInk` or a character drawn from a face without a measured room below (an East Asian face) keeps the box's
+ * cells; measure them when a deck needs them.
  */
 const STACKED_INK = Object.freeze({
     textBelow: 369 / EMOJI_UNITS_PER_EM,
     faceBelow: Object.freeze({
         arial: Object.freeze({ regular: 369 / EMOJI_UNITS_PER_EM, bold: 435 / EMOJI_UNITS_PER_EM }),
         "times new roman": Object.freeze({ regular: 315 / EMOJI_UNITS_PER_EM, bold: 400 / EMOJI_UNITS_PER_EM }),
+        // shortcut: bold unmeasured, its regular room; measure it when a deck stacks a bold ★.
+        "segoe ui symbol": Object.freeze({ regular: 305 / EMOJI_UNITS_PER_EM, bold: 305 / EMOJI_UNITS_PER_EM }),
     }),
     emoji: Object.freeze({ winAscent: 2210 / EMOJI_UNITS_PER_EM, winDescent: 514 / EMOJI_UNITS_PER_EM }),
     emojiBelow: 305 / EMOJI_UNITS_PER_EM,
+    // ☺️ ❤️ ☀️ ✔️, each with its U+FE0F.
+    emojiInk: Object.freeze({ "\u263A\uFE0F": 2306 / EMOJI_UNITS_PER_EM, "\u2764\uFE0F": 2070 / EMOJI_UNITS_PER_EM, "\u2600\uFE0F": 2312 / EMOJI_UNITS_PER_EM, "\u2714\uFE0F": 1698 / EMOJI_UNITS_PER_EM }),
     mark: Object.freeze({ size: 1434 / EMOJI_UNITS_PER_EM, stroke: 124 / EMOJI_UNITS_PER_EM }),
     carrySlots: 8,
 });

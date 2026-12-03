@@ -107,7 +107,9 @@ root=$PWD
 # widest-glyph tracking in draw_column_underlines, `ColumnCell.under` gone), 1,082,280 -> 1,082,263 B measured; budget = that size.
 # +368 B: an upright run's decorations on their own baseline (`data-decoration-left`) and its italic leaning about the glyph's
 # edge (`data-italic-pivot`, #714: line_segments, draw_glyphs), 1,082,263 -> 1,082,631 B measured; budget = that size.
-GZIP_BUDGET=1082631
+# +103 B: an emoji with U+FE0F drawn in its run's own emoji faces before Noto Color Emoji (#745: the emoji family stacks
+# in layout_text), 1,082,631 -> 1,082,734 B measured; budget = that size.
+GZIP_BUDGET=1082734
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

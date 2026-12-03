@@ -387,6 +387,24 @@ impl Renderer {
             // What the second pass takes off each leading space: what justification adds to every space of the
             // first line, so they end at their advance and the line's other spaces share its slack.
             let mut lead_spacing = 0.0f32;
+            // parley tries the run's own stack before the emoji family, so a text font that has U+2764 wins even with
+            // VS16. Force emoji presentation: base char + U+FE0F go to the emoji font, after the run's own emoji faces,
+            // as Chromium takes a listed colour face first (normalization lists one for an emoji stacked by ink, #745).
+            // shortcut: covers only `X U+FE0F`; ZWJ/keycap sequences already resolve via parley's emoji path.
+            let mut emoji_families: Vec<(Range<usize>, String)> = Vec::new();
+            for (i, _) in s.match_indices('\u{FE0F}') {
+                if let Some((start, _)) = s[..i].char_indices().next_back() {
+                    let run = spans.iter().position(|span| span.contains(&start)).and_then(|k| paragraph.runs.get(k));
+                    let mut family = String::new();
+                    for face in run.map_or(&[][..], |run| &run.fallback_faces[..]) {
+                        if face.to_ascii_lowercase().contains("emoji") {
+                            family.push_str(&format!("\"{face}\", "));
+                        }
+                    }
+                    family.push_str("\"Noto Color Emoji\"");
+                    emoji_families.push((start..i + 3, family));
+                }
+            }
             let layout: Layout<Brush> = loop {
                 paints.truncate(paints_start);
                 let mut builder = self.layout_cx.ranged_builder(&mut self.fonts, &s, 1.0, false);
@@ -475,13 +493,8 @@ impl Renderer {
                         builder.push(StyleProperty::FontFeatures((&NO_KERNING).into()), r.clone());
                     }
                 }
-                // parley tries the run's own stack before the emoji family, so a text font that has
-                // U+2764 wins even with VS16. Force emoji presentation: base char + U+FE0F go to the emoji font.
-                // shortcut: covers only `X U+FE0F`; ZWJ/keycap sequences already resolve via parley's emoji path.
-                for (i, _) in s.match_indices('\u{FE0F}') {
-                    if let Some((start, _)) = s[..i].char_indices().next_back() {
-                        builder.push(StyleProperty::FontFamily("\"Noto Color Emoji\"".into()), start..i + 3);
-                    }
+                for (range, family) in &emoji_families {
+                    builder.push(StyleProperty::FontFamily(family.as_str().into()), range.clone());
                 }
                 for (k, &index) in tabs.iter().enumerate() {
                     builder.push_inline_box(tab_box(k, index));

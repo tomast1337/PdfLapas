@@ -1057,9 +1057,13 @@ slides added, removed or moved; objects added, removed, moved or resized; `textC
 (`style.fill.color`) and the value before and after; `imageChanged` with a content hash before and after; and
 `tableCellChanged` with the row, the column and the text and style changes inside the cell.
 
-Slides and objects pair by content first (identical, then the same content restyled, then sharing at least half of
-their words), position second (the same frame, then the same place between unchanged neighbours), so a slide
-inserted in the middle is one insertion. A slide is reported moved when it falls outside the longest run of slides
+Slides and objects pair by content first (identical, then the same content restyled), which leaves gaps between the
+pairs kept in order. Items in different gaps that share at least half of their words pair as moved and edited; the
+items left inside a gap then align in order by an integer score: any two of a kind score `PAIR_SCORE`, plus their
+share of words times `DICE_SCALE`, plus `FRAME_BONUS` for the same frame, `LOOK_BONUS` for the same value apart from
+frame and name, `TITLE_BONUS` for a slide's same title (its first text box) and a small `NAME_BONUS` for the same
+`objectName` (named constants in `packages/diff/src/pairing.ts`). So a slide inserted in the middle is one insertion, a slide inserted
+before a rewritten one is the added one, and two boxes that swapped places are two moves. A slide is reported moved when it falls outside the longest run of slides
 kept in the same order in both decks; of equally long runs, the one whose slides moved least is kept, so swapping
 two slides marks those two and not the slide between them. The same decks always give the same list, and identical decks an empty one.
 The text diff is Myers' algorithm on words, with whitespace as its own token. A word whose formatting changed is

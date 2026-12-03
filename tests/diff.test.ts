@@ -280,6 +280,73 @@ describe("diffDecks", () => {
     });
 });
 
+/** A text box named `name` at `x`, `y` in, 4 in wide. */
+const box =
+    (words: string, name: string, x = 0.5, y = 1.5): SlideBuilder =>
+    slide => {
+        slide.addText(words, { x, y, w: 4, h: 1, fontFace: "Arial", fontSize: 18, objectName: name });
+    };
+
+/** A filled rectangle named `name` at `x`, `y` in. */
+const rect =
+    (name: string, x: number, y: number, color: string): SlideBuilder =>
+    slide => {
+        slide.addShape("rect", { x, y, w: 2, h: 1, fill: { color }, objectName: name });
+    };
+
+/** One slide per list of builders. */
+function slides(list: readonly (readonly SlideBuilder[])[]): NormalizedPresentation {
+    return deck(
+        list.map(builders => slide => {
+            for (const build of builders) {
+                build(slide);
+            }
+        }),
+    );
+}
+
+describe("pairing inside a gap by score (#803)", () => {
+    const lines = (a: NormalizedPresentation, b: NormalizedPresentation): string[] => diffDecks(a, b).map(changeLine);
+    const five = [
+        [title("Lorem ipsum dolor"), box("Minim veniam quis nostrud exercitation", "Body")],
+        [title("Sit amet consectetur"), box("Ullamco laboris nisi aliquip commodo", "Body")],
+        [title("Adipiscing elit sed"), box("Duis aute irure reprehenderit voluptate", "Body")],
+        [title("Do eiusmod tempor"), box("Velit esse cillum fugiat nulla", "Body")],
+    ];
+
+    test("a slide inserted before a rewritten one is the added one; the rewrite pairs with its old self", () => {
+        const fresh = [title("Brand new slide"), box("Quis autem vel eum iure", "Body")];
+        const rewritten = [title("Sit amet rewritten"), box("Completely different wording here now", "Body")];
+
+        expect(lines(slides(five), slides([five[0]!, fresh, rewritten, five[2]!, five[3]!]))[0]).toBe("slide 2: added");
+    });
+
+    test("a slide deleted next to a rewritten one: the rewrite pairs with the slide whose words it kept", () => {
+        const rewritten = [title("Adipiscing rewritten"), box("Completely different wording here now", "Body")];
+        const found = lines(slides(five), slides([five[0]!, rewritten, five[3]!]));
+
+        expect(found[0]).toBe("slide 2 of the first deck: removed");
+        expect(found[1]).toBe('slide 2 (was 3): text "Text 0" text -"elit sed" +"rewritten"');
+    });
+
+    test("most of one box's text moved into the box beside it: each box pairs with its old self by frame and name", () => {
+        const before = slides([[title("Lorem"), box("Alpha bravo charlie delta. Echo foxtrot golf hotel. India juliet kilo lima.", "Left"), box("Mike november.", "Right", 5)]]);
+        const after = slides([[title("Lorem"), box("Alpha bravo.", "Left"), box("Mike november. Charlie delta. Echo foxtrot golf hotel. India juliet kilo lima.", "Right", 5)]]);
+        const changes = diffDecks(before, after);
+
+        expect(changes.map(change => change.kind)).toEqual(["textChanged", "textChanged"]);
+        expect(changes[0]).toMatchObject({ object: { a: 1, b: 1, name: "Left" } });
+        expect(changes[1]).toMatchObject({ object: { a: 2, b: 2, name: "Right" } });
+    });
+
+    test("two identical boxes that swapped places pair by their look and name, as moves, not as recoloured", () => {
+        const before = slides([[title("Lorem"), rect("LeftBox", 0.5, 3, "4472C4"), rect("RightBox", 6, 3, "ED7D31")]]);
+        const after = slides([[title("Lorem"), rect("RightBox", 0.5, 3, "ED7D31"), rect("LeftBox", 6, 3, "4472C4")]]);
+
+        expect(lines(before, after)).toEqual(['slide 1: shape "RightBox" moved (576, 288) -> (48, 288) px', 'slide 1: shape "LeftBox" moved (48, 288) -> (576, 288) px']);
+    });
+});
+
 describe("changeLine", () => {
     test("changeLine lists positions and sizes rounded to 2 decimals", () => {
         const slide = { a: 0, b: 0 };

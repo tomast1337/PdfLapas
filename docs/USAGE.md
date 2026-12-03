@@ -1031,7 +1031,9 @@ slides added, removed or moved; objects added, removed, moved or resized; `textC
 
 Slides and objects pair by content first (identical, then the same content restyled, then sharing at least half of
 their words), position second (the same frame, then the same place between unchanged neighbours), so a slide
-inserted in the middle is one insertion. The same decks always give the same list, and identical decks an empty one.
+inserted in the middle is one insertion. A slide is reported moved when it falls outside the longest run of slides
+kept in the same order in both decks; of equally long runs, the one whose slides moved least is kept, so swapping
+two slides marks those two and not the slide between them. The same decks always give the same list, and identical decks an empty one.
 The text diff is Myers' algorithm on words, with whitespace as its own token. A word whose formatting changed is
 deleted in its old formatting and inserted in its new one.
 

@@ -103,6 +103,15 @@ describe("diffDecks", () => {
         expect(diffDecks(deck(BASE), deck([BASE[0]!, BASE[2]!, BASE[1]!, BASE[3]!]))).toEqual([{ kind: "slideMoved", slide: { a: 1, b: 2 } }]);
     });
 
+    test("of equally long in-order runs, the slides that moved least stay: a swap marks the two swapped slides (#806)", () => {
+        const five = [...BASE, title("Incididunt ut labore")];
+        const moved = (order: readonly number[]): string[] => diffDecks(deck(five), deck(order.map(index => five[index]!))).map(changeLine);
+
+        expect(moved([0, 3, 2, 1, 4])).toEqual(["slide 2 (was 4): moved", "slide 4 (was 2): moved"]);
+        expect(moved([4, 3, 2, 1, 0])).toEqual(["slide 1 (was 5): moved", "slide 2 (was 4): moved", "slide 4 (was 2): moved", "slide 5 (was 1): moved"]);
+        expect(moved([0, 2, 3, 1, 4])).toEqual(["slide 4 (was 2): moved"]);
+    });
+
     test("an edited slide pairs with its earlier version by its words, and a word changed inside a styled run keeps the run's formatting", () => {
         const runs =
             (word: string): SlideBuilder =>

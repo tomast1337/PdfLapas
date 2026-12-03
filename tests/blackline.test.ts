@@ -98,7 +98,7 @@ describe("blacklineModel", () => {
         expect(pieces).toEqual(["Lorem |#000000||", `ipsum|${deleted}|s|`, `magna|${inserted}|u|${inserted}`, " dolor sit|#000000||"]);
     });
 
-    test("an added object is outlined, a removed one faded at its old place and outlined, a moved and restyled one outlined", () => {
+    test("an added object is outlined, a removed one faded at its old place and outlined, a moved and restyled one outlined, dashed at its old frame (#807)", () => {
         const slide = blackline.slides[0];
         const outlines = named(slide, "Blackline");
         const colors: string[] = [];
@@ -109,11 +109,12 @@ describe("blacklineModel", () => {
             }
 
             expect(outline.style.fill?.visible).toBe(false);
-            colors.push(`${outline.style.objectName} ${outline.style.line.color} ${outline.style.geometry.x}`);
+            colors.push(`${outline.style.objectName} ${outline.style.line.color} ${outline.style.geometry.x} ${outline.style.line.dashArray ?? outline.style.line.style}`);
         }
 
-        // The box (object 1) moved to x 5in, the added text (object 2), the removed note at its old frame.
-        expect(colors).toEqual([`Blackline outline 1 ${changed} 480`, `Blackline outline 2 ${inserted} 48`, `Blackline removed outline 1 ${deleted} 48`]);
+        // The box (object 1) at its old frame (x 1in, dashed 4 and 3 outline widths of 2 px), moved to x 5in; the added
+        // text (object 2), the removed note at its old frame.
+        expect(colors).toEqual([`Blackline old frame 1 ${changed} 96 8 6`, `Blackline outline 1 ${changed} 480 solid`, `Blackline outline 2 ${inserted} 48 solid`, `Blackline removed outline 1 ${deleted} 48 solid`]);
         const note = named(slide, "Note")[0];
 
         expect(note?.style.transform.opacity).toBe(BLACKLINE_DEFAULTS.fadedOpacity);
@@ -300,6 +301,28 @@ describe("blacklineModel moves", () => {
         slide => {
             slide.addShape("rect", { x, y, w: 3, h: 2, fill: { color }, objectName: name });
         };
+
+    test("a resized object is outlined dashed at its old frame (#807)", () => {
+        const marked = blacklineModel(
+            deck([[rect("Box", 1, 1, "4472C4")]]),
+            deck([
+                [
+                    (slide): void => {
+                        slide.addShape("rect", { x: 1, y: 1, w: 5, h: 3, fill: { color: "4472C4" }, objectName: "Box" });
+                    },
+                ],
+            ]),
+        );
+        const frames: string[] = [];
+
+        for (const outline of named(marked.slides[0], "Blackline")) {
+            const { width, height } = outline.style.geometry;
+
+            frames.push(`${outline.style.objectName} ${width} x ${height} ${outline.kind === "shape" ? outline.style.line?.style : ""}`);
+        }
+
+        expect(frames).toEqual(["Blackline old frame 0 288 x 192 dashed", "Blackline outline 0 480 x 288 solid"]);
+    });
 
     test("moved text is double struck at its old place and double underlined at its new one, in the moved colour, and listed (#804)", () => {
         const marked = blacklineModel(deck([[text("Alpha bravo charlie delta. Echo foxtrot golf hotel.", 0.5, "Body")]]), deck([[text("Echo foxtrot golf hotel. Alpha bravo charlie delta.", 0.5, "Body")]]));

@@ -21,6 +21,7 @@ import { type DocumentInfo, withDocumentInfo } from "./pdfInfo";
 import { LINK_PLACEHOLDER, withLinkUris } from "./pdfLinks";
 import { metricSubstitute, PRINT_ZOOM, printHtml } from "./printWorkarounds";
 import { restrictedFonts } from "./fontEmbedding";
+import { withUnifiedIdeographs } from "./toUnicode";
 import { type3FontNames, withType1CFonts } from "./type3Fonts";
 
 /** Options for `PuppeteerPdfRenderer`. */
@@ -119,10 +120,12 @@ export class PuppeteerPdfRenderer implements PresentationRenderer {
                     margin: { top: 0, right: 0, bottom: 0, left: 0 },
                 });
                 // The links update reads the newest cross-reference section, so it follows the Info update, which needs the original
-                // one; the fonts update follows every section.
+                // one; the fonts and ToUnicode updates follow every section.
                 const linked = withLinkUris(withDocumentInfo(pdf, await page.evaluate(documentInfo)), uris);
 
-                return withType1CFonts(linked, await restrictedFonts(type3FontNames(linked)));
+                const embedded = withType1CFonts(linked, await restrictedFonts(type3FontNames(linked)));
+
+                return withUnifiedIdeographs(embedded, await page.evaluate(() => globalThis.document.documentElement.textContent ?? ""));
             } finally {
                 await context.close();
             }

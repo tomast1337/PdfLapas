@@ -142,6 +142,18 @@ describe("blacklineModel", () => {
         expect(textOf(blackline.slides[2])).toBe("Duis aute irure");
     });
 
+    test("two swapped slides carry the moved marker, the slide between them none (#806)", () => {
+        const slides = [[text("Lorem ipsum")], [text("Dolor sit")], [text("Amet consectetur")], [text("Adipiscing elit")]];
+        const swapped = blacklineModel(deck(slides), deck([slides[0] ?? [], slides[3] ?? [], slides[2] ?? [], slides[1] ?? []]), { changeList: false });
+        const markers: string[] = [];
+
+        for (const slide of swapped.slides) {
+            markers.push(textOf({ ...slide, objects: named(slide, "Blackline marker") }));
+        }
+
+        expect(markers).toEqual(["", "Slide moved (was 4)", "", "Slide moved (was 2)"]);
+    });
+
     test("the change list slide lists what the marks do not spell out, by blackline slide number, and can be turned off", () => {
         const list = textOf(blackline.slides[4]);
 

@@ -138,3 +138,76 @@ export function pairItems(a: readonly PairingItem[], b: readonly PairingItem[]):
 
     return { pairs, removed, added };
 }
+
+/**
+ * The pairs that keep their order in both lists: the longest run of `pairs` ([index in a, index in b]) increasing in
+ * both, as the set of their `a` indices. Of equally long runs it keeps the one whose items moved least (the sum of
+ * |rank in a - rank in b| over the run, ranks counted among the paired items so an insertion before them does not
+ * count; then the sum of |index in a - index in b|), then the one ending at, and coming from, the smaller `b` index.
+ * O(n²), for slides of a deck, objects of a slide or rows of a table.
+ */
+export function inOrderRun(pairs: readonly (readonly [number, number])[]): Set<number> {
+    // Rank of each pair in b's order, then the pairs in a's order.
+    const ranked: { a: number; b: number; rankB: number }[] = [];
+
+    for (const [rankB, [i, j]] of [...pairs].sort((x, y) => x[1] - y[1]).entries()) {
+        ranked.push({ a: i, b: j, rankB });
+    }
+
+    ranked.sort((x, y) => x.a - y.a);
+    // One integer per pair: the rank displacement, then the index displacement, which no sum of the latter reaches.
+    let largest = 0;
+
+    for (const pair of ranked) {
+        largest = Math.max(largest, pair.a, pair.b);
+    }
+
+    const scale = (ranked.length + 1) * (largest + 1);
+    // For the best run ending at each pair: its length, its total displacement and the pair before it (-1: none).
+    const length: number[] = [];
+    const displacement: number[] = [];
+    const previous: number[] = [];
+    let best = -1;
+
+    for (const [k, pair] of ranked.entries()) {
+        const own = Math.abs(k - pair.rankB) * scale + Math.abs(pair.a - pair.b);
+
+        length.push(1);
+        displacement.push(own);
+        previous.push(-1);
+        for (let l = 0; l < k; l++) {
+            const before = ranked[l];
+            const lengthL = (length[l] ?? 0) + 1;
+            const displacementL = (displacement[l] ?? 0) + own;
+            const current = previous[k] ?? -1;
+
+            if (before === undefined || before.b >= pair.b) {
+                continue;
+            }
+
+            if (lengthL > (length[k] ?? 0) || (lengthL === length[k] && (displacementL < (displacement[k] ?? 0) || (displacementL === displacement[k] && current !== -1 && before.b < (ranked[current]?.b ?? 0))))) {
+                length[k] = lengthL;
+                displacement[k] = displacementL;
+                previous[k] = l;
+            }
+        }
+
+        const bestPair = ranked[best];
+
+        if (bestPair === undefined || (length[k] ?? 0) > (length[best] ?? 0) || (length[k] === length[best] && ((displacement[k] ?? 0) < (displacement[best] ?? 0) || (displacement[k] === displacement[best] && pair.b < bestPair.b)))) {
+            best = k;
+        }
+    }
+
+    const kept = new Set<number>();
+
+    for (let k = best; k !== -1; k = previous[k] ?? -1) {
+        const pair = ranked[k];
+
+        if (pair !== undefined) {
+            kept.add(pair.a);
+        }
+    }
+
+    return kept;
+}

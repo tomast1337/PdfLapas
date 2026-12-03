@@ -1,8 +1,7 @@
 // diffDecks(): the changes between two versions of a deck, as model values.
 import type { NormalizedPresentation, NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
 import type { CellChange, DeckChange, HtmlAttributes, ObjectRef, SlideRef } from "./change";
-import { myersDiff } from "./myers";
-import { pairItems, type PairingItem } from "./pairing";
+import { inOrderRun, pairItems, type PairingItem } from "./pairing";
 import { diffParagraphs, textWords, type DiffParagraph, type DiffRun, type RunFormat } from "./text";
 import { canonicalJson, contentHash, diffValues, type PropertyChange } from "./value";
 
@@ -155,26 +154,12 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
         changes.push({ kind: "slideRemoved", slide: index });
     }
 
-    // A paired slide moved when the longest run of pairs in the same order in both decks leaves it out.
-    const inOrderA: string[] = [];
-    const inOrderB: string[] = [];
+    // A paired slide moved when the longest run of pairs in the same order in both decks, the one that moved least, leaves it out.
+    const kept = inOrderRun(slides.pairs);
     const partnerOfB = new Map<number, number>();
 
     for (const [i, j] of slides.pairs) {
-        inOrderB.push(String(i));
         partnerOfB.set(j, i);
-    }
-
-    for (const [i] of [...slides.pairs].sort((x, y) => x[0] - y[0])) {
-        inOrderA.push(String(i));
-    }
-
-    const kept = new Set<number>();
-
-    for (const step of myersDiff(inOrderA, inOrderB)) {
-        if (step.kind === "equal") {
-            kept.add(Number(inOrderA[step.a]));
-        }
     }
 
     for (const [j, slideB] of b.slides.entries()) {

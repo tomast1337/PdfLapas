@@ -332,6 +332,16 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * than the nearest step, a shrunk box's sizes (`fit: "shrink"`) are drawn unrounded, and so is a paragraph that breaks
  * without spaces (Han text, `breaksWithoutSpaces`), whose break markers would take a share of the letter-spacing;
  * model them when a deck shows the difference.
+ * shortcut: it breaks a character a fallback face draws 1em wide on the advance grid but draws it apart from that
+ * width. Measured against its PDF export of synthetic decks (Arial with Chinese, #754): in twelve boxes at 8 to 28pt
+ * whose widths separate the two models, every break is the grid's (tests/fullWidthFitCases.ts: 1em at 8 and 10pt fits
+ * exactly), none the drawn size's. It places the glyphs in 1/600 in steps near the drawn size, pulled back towards the
+ * grid by its run fitting, so a line's span lies between the two sums: Microsoft JhengHei's 这 spans 192.36pt over 24
+ * steps at 8pt (grid 192, drawn 192.96), 179.39pt over 18 at 10pt (180, 179.28) and 180.24pt over 9 at 20pt (180,
+ * 180.36). A face picked again at a line start before another face takes one more 1/600 in per glyph (MS Gothic's 是
+ * and kana 20.16pt at 20pt, 16.08pt at 16pt, 10.08pt at 10pt) where the drawn size is off the 1/600 in grid, and none
+ * at 12 or 24pt, on a line all in that face, or in Yu Gothic or Malgun Gothic. Neither sum places every glyph within
+ * 0.2pt; model the run fitting when a deck needs those 0.2-0.6pt.
  * It has no line break before an opening bracket that follows a closing one or "%" (`joinsOpeningBracket`, a
  * U+2060 WORD JOINER in the run text), where UAX #14 (Chromium, LibreOffice) has one: measured against its PDF
  * export of a synthetic deck (Arial 10pt, "lorem " then the token in text boxes 0.75-1.15 in wide, margin 0),

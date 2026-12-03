@@ -1503,8 +1503,8 @@ export function normalizeText(
             const placed: ({ upright: boolean; face: string; own: FontWinMetrics; drawn: FontWinMetrics; half: Px } | undefined)[] = [];
             // The underlines of a line share the baseline of the lowest of its underlined runs, the one furthest toward
             // the under side (#714).
-            // shortcut: the lowest of the paragraph's underlined runs, not of the line's; split them per line when a
-            // wrapped paragraph shows the difference.
+            // shortcut: the lowest of the paragraph's underlined runs, not of the line's (target/powerpoint.ts gives
+            // PowerPoint's rule, measured); take it per line in the renderers when a deck wraps such a paragraph.
             let lowest = -Infinity;
 
             for (const run of paragraph.runs) {

@@ -562,8 +562,11 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * where the run's glyphs start along the line before their move down it. Its synthetic italic shears by 1/3
  * (`syntheticItalicShear`: `1 0 0.3333 1` text matrices for 28pt Microsoft JhengHei and MS Gothic in horizontal boxes),
  * an upright glyph along the line about its advance's left edge (`1 -0.3333 0 1`, the glyph's origin in place).
- * shortcut: which underlined runs share the lowest baseline (those of the line, of the paragraph or the first) was not
- * told apart; the paragraph's are taken.
+ * shortcut: the lowest baseline is taken over the paragraph's underlined runs, each in the face of its first character,
+ * where PowerPoint takes it per line over the faces that draw the line's underlined glyphs (40pt Calibri, a wrapped
+ * paragraph opening with Han: its Latin-only lines underlined on Calibri's baseline, 2.69pt right of where the
+ * paragraph's takes them, a line of an MS Gothic character and Latin on MS Gothic's, 2.09pt right); which glyphs share a
+ * line is known only after layout, so do it in the renderers when a deck wraps such a paragraph.
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,

@@ -56,7 +56,7 @@ describe("stacked by glyph ink (#740)", () => {
             faceBelow: { arial: { regular: 369 / 2048, bold: 435 / 2048 }, "times new roman": { regular: 315 / 2048, bold: 400 / 2048 }, "segoe ui symbol": { regular: 305 / 2048, bold: 305 / 2048 } },
             emoji: { winAscent: 2210 / 2048, winDescent: 514 / 2048 },
             emojiBelow: 305 / 2048,
-            emojiInk: { "\u263A\uFE0F": 2306 / 2048, "\u2764\uFE0F": 2070 / 2048, "\u2600\uFE0F": 2312 / 2048, "\u2714\uFE0F": 1698 / 2048 },
+            emojiInk: { "\u263A\uFE0F": 2306 / 2048, "\u2764\uFE0F": 2070 / 2048, "\u2600\uFE0F": 2312 / 2048, "\u2714\uFE0F": 1698 / 2048, "\u2708\uFE0F": 2312 / 2048 },
             mark: { size: 1434 / 2048, stroke: 124 / 2048 },
             carrySlots: 8,
         });

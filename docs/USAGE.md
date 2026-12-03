@@ -1123,7 +1123,8 @@ const pdf = await new PuppeteerPdfRenderer().render(document);
 - added, moved, restyled and removed slides carry a marker at their top left, and removed slides stay, faded,
   at their old position;
 - slides appended at the end list every change the marks do not spell out (style, frame, image, slide changes),
-  each with its slide number in the blackline. `{ changeList: false }` leaves them out.
+  each with its slide number in the blackline. `{ changeList: false }` leaves them out, and `{ summary: "component" }`
+  (or `"text"`) puts the side-by-side view's summary in their place (see [the summary template](#the-summary-template)).
 
 The colours are `BLACKLINE_DEFAULTS.colors` (inserted blue, deleted red, changed orange); `{ colors: { inserted:
 "#00AA00" } }` overrides some of them, as `#RRGGBB`. Neither deck is modified, and the same decks give the same model.
@@ -1133,7 +1134,7 @@ object without a frame size gets no outline (its change is still listed); a remo
 old index, which approximates its old place among the second deck's.
 
 ```bash
-bun run blackline before.json after.json --out blackline.pdf   # or .html; --no-change-list
+bun run blackline before.json after.json --out blackline.pdf   # or .html; --no-change-list, or --summary
 ```
 
 ### Side-by-side blackline
@@ -1175,7 +1176,7 @@ coloured tile per kind of change and a change table, Arial, inline styles); with
 type SideBySideSummaryProps = {
     title: string; // "Summary"
     page: { index: number; count: number }; // this summary slide among them, from 1
-    layout: "sideBySide" | "stacked";
+    layout: "sideBySide" | "stacked" | "marked" | "inline"; // the view: side-by-side layout or blacklineModel style
     labels: { before: string; after: string };
     counts: { kind: string; label: string; count: number; color: string }[]; // first summary slide only
     total: number;
@@ -1225,9 +1226,15 @@ A template is trusted code, as every component renderer is: it must escape every
 hold the decks' own text) and keep to inline or scoped styles, prefixing ids with `context.idPrefix`. React and
 Handlebars are your application's dependencies, not PdfLapas's.
 
+`blacklineModel(a, b, { summary: "component" })` ends the marked deck, in either style, with the same summary
+instead of its change list: the same props (`layout` names the style, `labels` are `BLACKLINE_DEFAULTS.versionLabels`,
+the colours the style's) and the same templates through `sideBySideComponents()`, each change linked to the blackline
+slide it is on. It is opt-in there, unlike in the side-by-side view, because the component needs `modelToHtml`'s
+`components`, which existing blackline callers do not pass, and draws only in Chromium.
+
 The WASM and PDFKit renderers draw no HTML component with text (see [COMPONENTS.md](./COMPONENTS.md#wasm-backend)):
 for them, `{ summary: "text" }` writes the summary as plain text boxes, one line per change, each linked to its page,
-and `modelToHtml` needs no `components`.
+and `modelToHtml` needs no `components` (in `blacklineModel`, in the change list's text sizes).
 
 Known limits: the input is two models; a deck stored only as profile HTML needs reading back into a model first,
 which `diffHtml` does not do (it reads only what it compares). Objects past their slide's edge are not clipped, a
@@ -1250,12 +1257,12 @@ comments panel, where reviewers can filter and reply to them. The comments are i
 PDFKit renderers write them, the WASM renderer reports them through `warnings()` (an error by default).
 
 ```bash
-bun run blackline before.json after.json --out blackline.pdf --inline
+bun run blackline before.json after.json --out blackline.pdf --inline   # --summary: the summary slides
 ```
 
 Known limits: the comments have no author or date (the same decks give the same PDF bytes); several changes of one
-object share its box, so their icons lie on top of each other (the comments panel lists each); the inline view has
-no summary slides yet beyond the change list.
+object share its box, so their icons lie on top of each other (the comments panel lists each). `{ summary: "component" }`
+ends it with the side-by-side view's summary instead of the change list (see [the summary template](#the-summary-template)).
 
 ## Tips and Best Practices
 

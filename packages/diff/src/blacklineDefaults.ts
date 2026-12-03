@@ -1,0 +1,32 @@
+// The blackline's own values, named once; shared by blacklineModel, blacklineSideBySide and their summary.
+import { LISTED_VALUE_LENGTH } from "./changeLine";
+
+/** The blackline's own values, named once. */
+export const BLACKLINE_DEFAULTS = Object.freeze({
+    colors: Object.freeze({ inserted: "#0050C8", deleted: "#C00000", changed: "#D97000" }),
+    /** The `inline` style's: the red and green of a redline. */
+    inlineColors: Object.freeze({ inserted: "#008000", deleted: "#C00000", changed: "#D97000" }),
+    changeList: true,
+    /** The summary's title, and its names for the two versions. */
+    summaryTitle: "Summary",
+    versionLabels: Object.freeze({ before: "Before", after: "After" }),
+    /** Opacity of what the first deck had and the second has not: removed objects and slides, multiplied in. */
+    fadedOpacity: 0.35,
+    /** Width of an object's outline, in pt. */
+    outlinePt: 1.5,
+    /** The blackline's own text (slide markers, change list): face, size in pt, and the line box. */
+    fontFace: "Arial",
+    markerPt: 12,
+    listPt: 10,
+    listTitlePt: 14,
+    /** The inset of its text boxes, in pt. */
+    textInsetPt: 3,
+    // A single line 1.2 em tall, its baseline 1 em below its top: PPTX_DEFAULTS.text.singleLineEm and lineDescentEm in
+    // @pdflapas/pptxgenjs, which this package cannot import (AGENTS.md, packages depend in one direction).
+    lineEm: 1.2,
+    baselineEm: 1,
+    /** The change list's margin around the page, in inches. */
+    listMarginIn: 0.5,
+    /** A listed value longer than this many characters is cut. */
+    listedValueLength: LISTED_VALUE_LENGTH,
+});

@@ -14,6 +14,7 @@ import { generatePageCSS } from "./pageCss";
 import { completeProfileHtml, pptxHtmlDocument } from "./render/completion";
 import { InvalidModelError, parseModel } from "./modelSchema";
 import { modelToHtml } from "./render/document";
+import { modelToPdf } from "./render/pdf";
 import { IMAGE_SOURCE_LIMITS, UnresolvedImageError } from "./normalize/image";
 import { TABLE_HTML_LIMITS } from "./normalize/table/htmlLimits";
 import { POWERPOINT_FACES } from "./target";
@@ -45,6 +46,8 @@ export {
     InvalidModelError,
     // The model -> HTML step for producers that build the JSON model themselves (#69); checks the model first.
     modelToHtml,
+    // The model -> PDF step with modelToHtml()'s options and an injected renderer, for getModel(), parseModel() and @pdflapas/diff models (#788).
+    modelToPdf,
     PAGE_SIZES,
     // Checks model JSON from another producer and returns the typed model (#282).
     parseModel,
@@ -92,5 +95,6 @@ export type { PuppeteerSlide } from "./PuppeteerSlide";
 export type { Orientation, PageLayout, PageSize, PageSizeInput, PageSizeName } from "./pageLayouts";
 export type { PptxGenJSLike, PptxShapeProps, PptxSlide, PptxTableProps, PptxTableRow, PptxTextProps, PptxTextPropsOptions, PptxWriteFileProps, PptxWriteProps } from "./pptx";
 export type { HtmlPresentationDocument, ModelToHtmlOptions, PresentationRenderer } from "./render/document";
+export type { ModelToPdfOptions } from "./render/pdf";
 export type { ComponentLookup } from "./render/slide";
 export type { ColorProps } from "./color";

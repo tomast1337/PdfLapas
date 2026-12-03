@@ -608,13 +608,32 @@ const slideObject = z.discriminatedUnion(
     { error: "is not a slide object: kind must be text, shape, image, table, chart, chartExtension or component" },
 );
 
+const UTC_DATE_ERROR = "must be a UTC date as Date.prototype.toISOString() writes it, such as 2026-11-19T12:34:56.000Z, in the years 0 to 9999";
+// toISOString()'s form with a four-digit year, as normalizePdfMetadata() writes it; the round trip rejects 2026-02-30.
+const UTC_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const utcDate = z.string().refine(value => UTC_DATE.test(value) && new Date(value).toISOString() === value, { error: UTC_DATE_ERROR });
+
 const PAGE_LENGTH_ERROR = "must be a finite number of inches above 0";
 const pageLength = z.number({ error: PAGE_LENGTH_ERROR }).positive({ error: PAGE_LENGTH_ERROR }).transform(inches);
 
 // The annotation makes tsc check that every parsed value is a NormalizedPresentation.
 const presentation: z.ZodType<NormalizedPresentation> = z.strictObject({
     pageSize: z.strictObject({ width: pageLength, height: pageLength, name: z.string() }),
-    metadata: z.strictObject({ title: z.string().optional(), author: z.string().optional(), subject: z.string().optional(), company: z.string().optional(), revision: z.string().optional() }).optional(),
+    metadata: z
+        .strictObject({
+            title: z.string().optional(),
+            author: z.string().optional(),
+            subject: z.string().optional(),
+            company: z.string().optional(),
+            revision: z.string().optional(),
+            // The PuppeteerGen `pdfMetadata` option's fields, which getModel() carries (#788).
+            keywords: z.string().optional(),
+            creator: z.string().optional(),
+            producer: z.string().optional(),
+            creationDate: utcDate.optional(),
+            modificationDate: utcDate.optional(),
+        })
+        .optional(),
     slides: z.array(z.strictObject({ background: cssColor, color: cssColor, hidden: z.boolean(), objects: z.array(slideObject) })),
 });
 

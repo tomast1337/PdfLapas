@@ -19,6 +19,8 @@ The HTML is derived from the model alone: `toHtml()` is `modelToHtml(pres.getMod
 `modelToHtml` is exported for producers that build the model JSON themselves. That JSON is untrusted
 input, so `modelToHtml` first checks it with `parseModel`, which accepts plain JSON and throws an
 `InvalidModelError` naming each wrong value's path (`model.slides[0].background: is not a CssColor ...`).
+`modelToPdf` renders such a model with an injected renderer, through the same pipeline as `toPdf()`
+([USAGE.md](./USAGE.md#rendering-a-model-modeltopdf-modeltohtml)).
 Colors must be in the forms `colorToCSS` writes, page sizes finite and positive, links http(s), mailto or
 `#slide-<n>`, data images `data:image/...;base64,` URIs, and objects carry no unknown keys. `toHtml()` skips
 the check: its model comes from the normalizer.

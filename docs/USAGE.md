@@ -646,6 +646,34 @@ WASM also writes them to the XMP packet; Puppeteer writes no XMP.
       `.pptx` becomes `.pdf`, a `.pdf` name is kept and any other name gets `.pdf` appended. `fileName`
       is required: without it `writeFile()` throws a `TypeError` (PptxGenJS would use `Presentation.pptx`)
 
+### Rendering a model (`modelToPdf`, `modelToHtml`)
+
+A model from `getModel()`, `parseModel()` or `@pdflapas/diff` (`blacklineModel`, `blacklineSideBySide`) renders as a
+deck does, with no `PuppeteerGen` around it:
+
+```typescript
+import { modelToHtml, modelToPdf } from "@pdflapas/pptxgenjs";
+
+const pdf = await modelToPdf(model); // the PDF toPdf() gives for the deck the model came from
+const { html } = await modelToHtml(model); // the document toHtml() gives, byte for byte
+```
+
+- `modelToPdf(model: unknown, options?: ModelToPdfOptions): Promise<Uint8Array>`
+- `modelToHtml(model: unknown, options?: ModelToHtmlOptions): Promise<HtmlPresentationDocument>`
+
+The options are the constructor's that apply to a built model, with the same defaults: `renderer` (`modelToPdf`
+only: Puppeteer from `@pdflapas/pptxgenjs`, required from `@pdflapas/pptxgenjs/html`; pass a `WasmRenderer` or a
+`PdfkitRenderer` as to the constructor), `resolveImage` or `imageSources`, `createDocument`, and `components`, the
+definitions of the model's `component` objects (`{ get(type, version) }`, such as `sideBySideComponents()`). The
+document properties are the model's `metadata`, which `getModel()` fills from the presentation's `title`, `author`
+and the other fields and from `pdfMetadata`.
+
+The model is checked first, as untrusted input: an invalid one throws `InvalidModelError` naming each wrong value's
+path, before any image is read or the renderer called. It is not modified. From `@pdflapas/pptxgenjs`, image paths
+in the model resolve as `addImage({ path })` does, relative to the working directory: for a model from another
+producer, pass `imageSources: { baseDir }` to confine them or `{ allowLocalPaths: false }` to refuse them. The
+`@pdflapas/pptxgenjs/html` versions are browser-safe and resolve only data URIs and http(s) URLs.
+
 ### PuppeteerSlide Class
 
 #### Methods
@@ -1110,15 +1138,14 @@ npx pdflapas-diff before.html after.html [--json]
 ### Blackline
 
 `blacklineModel(a, b)` returns deck `b` as a model with the changes from `a` marked, using only what every renderer
-already draws, so `modelToHtml` gives a blackline HTML page and any renderer a blackline PDF:
+already draws, so [`modelToPdf`](#rendering-a-model-modeltopdf-modeltohtml) gives a blackline PDF and `modelToHtml` a
+blackline HTML page, with any renderer:
 
 ```typescript
 import { blacklineModel } from "@pdflapas/diff";
-import { modelToHtml } from "@pdflapas/pptxgenjs/html";
-import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
+import { modelToPdf } from "@pdflapas/pptxgenjs";
 
-const document = await modelToHtml(blacklineModel(lastQuarter.getModel(), thisQuarter.getModel()));
-const pdf = await new PuppeteerPdfRenderer().render(document);
+const pdf = await modelToPdf(blacklineModel(lastQuarter.getModel(), thisQuarter.getModel()));
 ```
 
 - inserted words are underlined and deleted words put back in place, struck through;
@@ -1151,7 +1178,7 @@ left and the second right, then summary slides. Each side is its slide's own obj
 import { blacklineSideBySide, sideBySideComponents } from "@pdflapas/diff";
 
 const view = blacklineSideBySide(lastQuarter.getModel(), thisQuarter.getModel(), { layout: "stacked" });
-const document = await modelToHtml(view, { components: sideBySideComponents() });
+const pdf = await modelToPdf(view, { components: sideBySideComponents() });
 ```
 
 - slides pair as `diffDecks` pairs them; a removed slide comes after the slide before it in the first version, and
@@ -1171,10 +1198,10 @@ under a label band), `labels` (`{ before: "Before", after: "After" }`), `colors`
 #### The summary template
 
 Each summary slide holds one [component](./COMPONENTS.md) object, `pdflapas/diff-summary` version 1, whose props are
-plain data (`SideBySideSummaryProps`); the template that draws them is code the caller passes to `modelToHtml`, so the
-model stays data. `sideBySideComponents()` supplies the default template (`sideBySideSummaryTemplate`: a header, a
+plain data (`SideBySideSummaryProps`); the template that draws them is code the caller passes to `modelToPdf` or `modelToHtml`,
+so the model stays data. `sideBySideComponents()` supplies the default template (`sideBySideSummaryTemplate`: a header, a
 coloured tile per kind of change and a change table, Arial, inline styles); without a `components` lookup,
-`modelToHtml` throws that the component needs its registry.
+`modelToPdf` and `modelToHtml` throw that the component needs its registry.
 
 ```typescript
 type SideBySideSummaryProps = {
@@ -1225,7 +1252,7 @@ const plain: SummaryTemplate = {
     rows: page => Math.max(1, Math.floor((page.height - 2 * 32 - 64) / 28)),
 };
 const view = blacklineSideBySide(a, b, { summaryTemplate: plain });
-await modelToHtml(view, { components: sideBySideComponents(plain) });
+await modelToPdf(view, { components: sideBySideComponents(plain) });
 
 // React: renderToStaticMarkup escapes text and attributes.
 import { renderToStaticMarkup } from "react-dom/server";
@@ -1244,12 +1271,12 @@ Handlebars are your application's dependencies, not PdfLapas's.
 instead of its change list: the same props (`layout` names the style, `labels` are `BLACKLINE_DEFAULTS.versionLabels`
 or the `labels` option, `{ before: "Draft", after: "Final" }`, which needs `summary`; the colours are the style's) and
 the same templates through `sideBySideComponents()` and `summaryTemplate`, each change linked to the blackline slide it
-is on. It is opt-in there, unlike in the side-by-side view, because the component needs `modelToHtml`'s
+is on. It is opt-in there, unlike in the side-by-side view, because the component needs `modelToPdf`'s
 `components`, which existing blackline callers do not pass, and draws only in Chromium.
 
 The WASM and PDFKit renderers draw no HTML component with text (see [COMPONENTS.md](./COMPONENTS.md#wasm-backend)):
 for them, `{ summary: "text" }` writes the summary as plain text boxes, one line per change, each linked to its page,
-and `modelToHtml` needs no `components` (in `blacklineModel`, in the change list's text sizes). A change line wider
+and `modelToPdf` needs no `components` (in `blacklineModel`, in the change list's text sizes). A change line wider
 than the page is broken at spaces (a longer word at the width) into several lines, each with the link; the width
 assumes Arial's characters average at most `BLACKLINE_DEFAULTS.wrapCharEm` (0.6 em), so a line of capitals can still
 reach past the right margin.

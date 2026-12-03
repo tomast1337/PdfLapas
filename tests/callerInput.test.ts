@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type PptxGenJS from "pptxgenjs";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { modelToHtml, modelToPdf, PuppeteerGen } from "../packages/pptxgenjs/src/node";
 
 // PdfLapas never modifies what the caller passes (AGENTS.md "Design"): every input below is deeply frozen, so a write
 // onto it throws in these strict-mode modules, and one object reused across calls draws as copies of it would.
@@ -235,6 +235,18 @@ describe("caller input", () => {
         scramble(input);
         expect(pres.getModel()).toEqual(model);
         expect((await pres.toHtml()).html).toBe(html);
+    });
+
+    test("modelToHtml() and modelToPdf() leave the caller's model as it was", async () => {
+        const pres = buildDeck(inputs());
+        const model = deepFreeze(pres.getModel());
+        const copy = structuredClone(model);
+        const renderer = { render: async () => new Uint8Array([37, 80, 68, 70]) };
+        const components = { get: () => ({ render: () => "<b>Card</b>" }) };
+
+        expect((await modelToHtml(model, { components })).html).toBe((await pres.toHtml()).html);
+        expect(await modelToPdf(model, { renderer, components })).toEqual(new Uint8Array([37, 80, 68, 70]));
+        expect(model).toEqual(copy);
     });
 
     test("a typed array given as chart values is left as it was", () => {

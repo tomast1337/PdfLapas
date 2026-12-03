@@ -134,6 +134,7 @@ try {
 import PuppeteerGen, {
     InvalidModelError,
     modelToHtml,
+    modelToPdf,
     PAGE_SIZES,
     parseModel,
     PuppeteerGenLibreOffice,
@@ -167,6 +168,9 @@ if (html.split('class="slide-element slide-chart"').length - 1 !== 1) {
 if (typeof modelToHtml !== "function") throw new Error("Built package does not export modelToHtml");
 const stored = JSON.parse(JSON.stringify(presentation.getModel()));
 if ((await modelToHtml(parseModel(stored))).html !== html) throw new Error("Built package: modelToHtml(parseModel(getModel() JSON)) is not toHtml()");
+const drawn: string[] = [];
+await modelToPdf(stored, { renderer: { render: async document => (drawn.push(document.html), new Uint8Array()) } });
+if (drawn[0] !== html) throw new Error("Built package: modelToPdf(getModel() JSON) did not draw toHtml() with the given renderer");
 stored.slides[0].background = "red;background:url(x)";
 if (!(await modelToHtml(stored).then(() => false, error => error instanceof InvalidModelError))) throw new Error("Built package: modelToHtml accepted a color that adds CSS declarations");
 const edited = parseModel(JSON.parse(JSON.stringify(presentation.getModel())));

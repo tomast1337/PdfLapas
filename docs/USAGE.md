@@ -1134,6 +1134,41 @@ old index, which approximates its old place among the second deck's.
 bun run blackline before.json after.json --out blackline.pdf   # or .html; --no-change-list
 ```
 
+### Side-by-side blackline
+
+`blacklineSideBySide(a, b)` returns both versions as one model: each slide pair on one page, the first version
+left and the second right, then summary slides. Each side is its slide's own objects, so the text stays text
+(searchable, copyable, diffable in `toHtml()`'s output):
+
+```typescript
+import { blacklineSideBySide } from "@pdflapas/diff";
+
+const document = await modelToHtml(blacklineSideBySide(lastQuarter.getModel(), thisQuarter.getModel(), { layout: "stacked" }));
+```
+
+- slides pair as `diffDecks` pairs them; a removed slide comes after the slide before it in the first version, and
+  an added or removed slide's other side is an empty grey frame;
+- the left side strikes through deleted words and outlines removed objects, the right side underlines inserted
+  words and outlines added objects, and an object moved, resized, restyled or with a changed image is outlined on
+  both sides, each at its own place;
+- each side is labelled with its slide number in its own version, coloured when the slide was added, removed,
+  moved or restyled;
+- the summary counts each kind of change, then lists every change as `bun run diff:decks` prints it
+  (`changeLine(change)`), each line a link to its pair's page.
+
+Options: `layout` (`"sideBySide"`, a page twice the slide's width, or `"stacked"`, twice its height, each side
+under a label band), `labels` (`{ before: "Before", after: "After" }`) and `colors` as for `blacklineModel`. Neither
+deck is modified, and the same decks give the same model.
+
+Known limits: the input is two models; a deck stored only as profile HTML needs reading back into a model first,
+which `diffHtml` does not do (it reads only what it compares). Objects past their slide's edge are not clipped, a
+link inside a slide keeps its deck's slide number, and the page has one inherited text colour (runs state their
+own).
+
+```bash
+bun run blackline before.json after.json --out view.pdf --side-by-side   # or .html; --stacked
+```
+
 ## Tips and Best Practices
 
 1. **Choose the right page size**: Use presentation formats (SCREEN_*) for slides and document formats (LETTER, A4) for reports.

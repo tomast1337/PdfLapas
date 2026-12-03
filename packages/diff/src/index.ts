@@ -7,3 +7,4 @@ export { diffHtml } from "./html";
 export { myersDiff, pairInOrder, type EditStep } from "./myers";
 export { contentHash, type ModelValue, type PropertyChange } from "./value";
 export { BLACKLINE_DEFAULTS, blacklineModel, type BlacklineColors, type BlacklineOptions } from "./blackline";
+export { blacklineSideBySide, SIDE_BY_SIDE_DEFAULTS, type SideBySideLayout, type SideBySideOptions } from "./sideBySide";

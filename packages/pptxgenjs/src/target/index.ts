@@ -106,9 +106,23 @@ export type RenderingTargetProfile = {
      * `ink`: how it stacks a box whose text holds U+FE0F or U+20E3 instead, and the boxes after it that take its
      * slot (StackedInk); undefined, in cells as any other. `faceCellEm`: the cell in em of the faces whose cell is not
      * `fontHeightScale` times their win height, by lower-case face name; its part below the baseline stays the scaled
-     * winDescent.
+     * winDescent. `spaceAfterLeft`: a paragraph's space after lies on its columns' left and its space before on their
+     * right, whichever way the columns run (else after them and before them). `exactOverflow`: with exact line spacing
+     * every column steps the spacing and its glyphs sit at its natural width's middle from where its step starts; a
+     * column wider than the spacing reaches `exactOverflow` of the difference left of its step, except the last column
+     * of left-to-right columns, and the columns' extent across the box takes that much more.
      */
-    readonly stackedText: { readonly kind: "characterPerLine" } | { readonly kind: "columns"; readonly fontHeightScale: number; readonly faceCellEm: Readonly<Record<string, number>>; readonly autofits: boolean; readonly ink: StackedInk | undefined };
+    readonly stackedText:
+        | { readonly kind: "characterPerLine" }
+        | {
+              readonly kind: "columns";
+              readonly fontHeightScale: number;
+              readonly faceCellEm: Readonly<Record<string, number>>;
+              readonly autofits: boolean;
+              readonly ink: StackedInk | undefined;
+              readonly spaceAfterLeft: boolean;
+              readonly exactOverflow: number;
+          };
     /**
      * With explicit line spacing (`lineSpacing`, or a `lineSpacingMultiple` other than 1), each line's baseline below its
      * top as a fraction of the line height; undefined keeps `text.lineDescentEm` above its bottom.

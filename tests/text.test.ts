@@ -998,10 +998,15 @@ describe("text DOM rendering", () => {
             lineBox: { height: expect.closeTo(cell * 1.5, 6), markHeight: expect.closeTo(calibriCell * 1.5, 6) },
             runs: [{ characterSpacing: expect.closeTo(pointsToPixels(pt(4)) + room, 6) }],
         });
+        // Exact spacing steps the columns by it and centres the natural column (Calibri's ascent part and descent part,
+        // the largest) on it: the baseline lies half the step plus half their difference from the right (#762).
+        const calibriAscent = (calibriCell * 1950) / 2500;
+        const calibriDescent = calibriCell - calibriAscent;
+
         expect(normalizeText("Stacked", { ...options, lineSpacing: 30 }, "powerpoint").paragraphs[0]?.lineBox).toEqual({
             height: px(40),
-            baseline: expect.closeTo((40 * 1854) / 2288, 6),
-            markBaseline: expect.closeTo((40 * 1950) / 2500, 6),
+            baseline: expect.closeTo(20 + (calibriAscent - calibriDescent) / 2, 6),
+            columnShift: expect.closeTo((calibriCell - 40) / 2, 6),
             cellRoom: expect.closeTo(room, 6),
         });
         // #715: PowerPoint neither shrinks stacked columns nor grows their box to them.
@@ -1084,6 +1089,88 @@ describe("text DOM rendering", () => {
         expect(parseFloat(marker?.style.inlineSize ?? "")).toBeCloseTo(2 * cell, 4);
         expect(parseFloat(marker?.style.letterSpacing ?? "")).toBeCloseTo(room, 4);
         expect([marker?.style.width, marker?.style.whiteSpace]).toEqual(["", "nowrap"]);
+    });
+
+    // #770: measured against PowerPoint's PDF export of synthetic decks (three 18pt Arial paragraphs), a space after moves
+    // the first column right by it and the next ones by twice it, left to right, and a space before only the third;
+    // right to left a space after moves only the second, and the last paragraph's space after and the line end of exact
+    // spacing count for nothing.
+    test("lays stacked paragraph spaces across the columns, a space after on their left", () => {
+        const text = [
+            { text: "Lorem", options: { breakLine: true } },
+            { text: "Ipsum", options: { breakLine: true } },
+            { text: "Dolor", options: {} },
+        ];
+        const spaces = (vert: "wordArtVert" | "wordArtVertRtl", more: PptxGenJS.TextPropsOptions) =>
+            normalizeText(text, { fontFace: "Arial", fontSize: 18, vert, ...more }, "powerpoint").paragraphs.map(paragraph => [Number(paragraph.spaceBefore), Number(paragraph.spaceAfter)]);
+        const a = pointsToPixels(pt(12));
+
+        expect(spaces("wordArtVert", { paraSpaceAfter: 12 })).toEqual([
+            [a, 0],
+            [a, 0],
+            [0, 0],
+        ]);
+        expect(spaces("wordArtVert", { paraSpaceBefore: 12 })).toEqual([
+            [0, 0],
+            [0, 0],
+            [a, a],
+        ]);
+        expect(spaces("wordArtVertRtl", { paraSpaceAfter: 12, lineSpacing: 30 })).toEqual([
+            [0, 0],
+            [a, 0],
+            [a, 0],
+        ]);
+
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText(text, { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", paraSpaceAfter: 12, x: 1, y: 1, w: 1, h: 3 });
+        const paragraph = renderedPage(presentation).querySelector<HTMLElement>(".text-paragraph");
+
+        expect([paragraph?.style.marginBlockStart, paragraph?.style.marginBlockEnd, paragraph?.style.marginTop]).toEqual([`${a}px`, "0px", ""]);
+    });
+
+    // #762: measured against PowerPoint's PDF export of synthetic decks (18pt Arial, its mark in Calibri, two paragraphs),
+    // exact spacing steps the columns by it and centres each column's characters on its natural width from where its
+    // step starts; a natural width past the step reaches a quarter of the difference left of it, except the last column
+    // left to right, and the columns take that quarter more on their left.
+    test("centres stacked columns with exact spacing on their natural width", () => {
+        const text = [
+            { text: "Lorem", options: { breakLine: true } },
+            { text: "Ipsum", options: {} },
+        ];
+        const box = (vert: "wordArtVert" | "wordArtVertRtl", lineSpacing: number) => normalizeText(text, { fontFace: "Arial", fontSize: 18, vert, lineSpacing }, "powerpoint").paragraphs;
+        const wide = box("wordArtVert", 40);
+        const natural = (wide[0]?.lineBox.height ?? 0) + 2 * (wide[0]?.lineBox.columnShift ?? 0);
+
+        // Natural width: the 18pt Arial column with its mark, 25.6pt as PowerPoint draws the single-spaced one.
+        expect(natural).toBeCloseTo(pointsToPixels(pt(25.62)), 1);
+        expect(wide.map(paragraph => [paragraph.lineBox.height, paragraph.runs[0]?.columnCell?.height])).toEqual([
+            [pointsToPixels(pt(40)), pointsToPixels(pt(40))],
+            [pointsToPixels(pt(40)), pointsToPixels(pt(40))],
+        ]);
+        expect(wide[0]?.lineBox.markBaseline).toBeUndefined();
+
+        const over = (natural - pointsToPixels(pt(20))) / 4;
+        const narrow = box("wordArtVert", 20);
+        const narrowRtl = box("wordArtVertRtl", 20);
+
+        expect(narrow.map(paragraph => paragraph.lineBox.columnShift ?? 0)).toEqual([0, expect.closeTo(over, 3)]);
+        expect(narrow.map(paragraph => [paragraph.spaceBefore, paragraph.spaceAfter])).toEqual([
+            [expect.closeTo(over, 3), 0],
+            [0, 0],
+        ]);
+        expect(narrowRtl.map(paragraph => paragraph.lineBox.columnShift)).toEqual([expect.closeTo(over, 3), expect.closeTo(over, 3)]);
+        expect(narrowRtl.map(paragraph => [paragraph.spaceBefore, paragraph.spaceAfter])).toEqual([
+            [0, 0],
+            [0, expect.closeTo(over, 3)],
+        ]);
+
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText(text, { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", lineSpacing: 40, x: 1, y: 1, w: 1, h: 3 });
+        const paragraph = renderedPage(presentation).querySelector<HTMLElement>(".text-paragraph");
+
+        expect([paragraph?.style.position, parseFloat(paragraph?.style.left ?? "")]).toEqual(["relative", expect.closeTo((natural - pointsToPixels(pt(40))) / 2, 3)]);
     });
 
     // #756: measured against PowerPoint's PDF export of synthetic stacked boxes, "这是中文" in 18pt Arial draws 这 in

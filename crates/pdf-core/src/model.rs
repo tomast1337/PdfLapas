@@ -392,6 +392,9 @@ pub(crate) struct LineBox {
     /// Stacked in columns: how far each character's cell starts above its glyph's advance (`data-cell-room`, 0 when
     /// the HTML gives none).
     pub(crate) cell_room: f32,
+    /// Stacked in columns: how far right of its column's middle each character and its underline go (the paragraph's
+    /// `position: relative; left`, 0 when the HTML gives none).
+    pub(crate) column_shift: f32,
 }
 
 pub(crate) struct Bullet {
@@ -730,6 +733,7 @@ pub(crate) mod build {
                 break_baseline: baseline,
                 mark_height: height,
                 cell_room: 0.0,
+                column_shift: 0.0,
             },
             space_before: 0.0,
             space_after: 0.0,

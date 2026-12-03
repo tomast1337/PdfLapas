@@ -628,6 +628,7 @@ export function normalizeText(
     // `wordArtVert` text the target stacks in columns (RENDERING_TARGETS.stackedText).
     const { stackedText } = RENDERING_TARGETS[target];
     const stackColumns = stackedText.kind === "columns" && (options.vert === "wordArtVert" || options.vert === "wordArtVertRtl") ? stackedText : undefined;
+    const columnsRightToLeft = options.vert === "wordArtVertRtl";
     const byInk = stackColumns?.ink !== undefined && writing.byInk === true;
     // Stacked in columns every character starts a line, so a target that picks the East Asian face again at a line
     // start picks it for each character: measured against PowerPoint's PDF export of synthetic decks (18pt Arial,
@@ -795,6 +796,8 @@ export function normalizeText(
     const { addsParagraphSpacing, spacesFirstParagraph, emptyNumberedParagraph } = RENDERING_TARGETS[target];
     let lists: readonly NumberSequence[] = [];
     const paragraphs: NormalizedTextParagraph[] = [];
+    // Stacked in columns with exact spacing: how far each paragraph's columns reach left of their steps (exactOverflow).
+    const columnOverflow: number[] = [];
 
     for (const [index, group] of groups.entries()) {
         // PowerPoint and LibreOffice give the empty text after a run's last line feed no size in a paragraph that holds
@@ -991,6 +994,9 @@ export function normalizeText(
             // the cells' ascent parts end, from the column's over side (its right), which PowerPoint's underline hangs
             // below, on the column's left (#713). Where an emoji's cell and the mark's meet, PowerPoint's last column is
             // 28.2pt: the emoji's part above plus the mark's part below, not the wider cell's 27.9pt (#746).
+            // shortcut: a column whose last run is smaller than its largest gets PowerPoint's underline about 0.13 of the
+            // largest size further right (3.6pt at 28pt Arial before 12 or 18pt, 4.5pt at 36pt before 14pt), whatever the
+            // smaller size, which no font metric measured so far explains; place it once a rule fits (#769).
             const cellOf = (cellRuns: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize" | "keycap">>) => {
                 const extents = stackedCellExtents(cellRuns, fontMetrics, { ...stackColumns, ink: byInk ? stackColumns.ink : undefined });
                 const cells = extents.ascent + extents.descent;
@@ -1020,6 +1026,41 @@ export function normalizeText(
             const mark = group.endsParagraph ? markCell : own;
 
             lineBox = { ...own, ...(mark.height !== own.height ? { markHeight: mark.height } : {}), ...(mark.baseline !== own.baseline ? { markBaseline: mark.baseline } : {}) };
+
+            if (spacing !== undefined && "exact" in spacing && !byInk) {
+                // Exact spacing (RenderingTargetProfile.stackedText.exactOverflow): every column steps the spacing and its
+                // glyphs sit at the middle of its natural width (its runs' and the mark's largest parts above and below the
+                // baseline) from where its step starts, with the underline at its natural place beside them; a column
+                // wider than the spacing reaches a quarter of the difference left of its step, except the last of
+                // left-to-right columns, and the columns' extent takes that quarter more on their left (`columnOverflow`).
+                // Measured against PowerPoint's PDF export of synthetic decks (18pt Arial, two and three paragraphs,
+                // exact spacing 20 and 40pt, both directions, three anchors): the first column's glyphs 11.5pt right of
+                // the left inset at 20pt (12.8 at 40pt), the next ones 20pt (40pt) apart, the last left-to-right one
+                // 12.9pt into its step; anchored in the middle and at the bottom, the columns' extent 41.4pt at 20pt.
+                // shortcut: one natural width per paragraph, its last column's (the mark's), so the other columns of a
+                // paragraph that wraps sit up to half the mark's extra width (1.1pt at 18pt Arial) right of PowerPoint's;
+                // split it per column when a deck wraps paragraphs with exact spacing.
+                const natural = stackedCellExtents([...runs.map(run => (run.keycap ? run : { ...run, fontFace: stackedFace(run, fontMetrics) })), ...(group.endsParagraph ? [{ fontFace: markFontFace, fontSize: markSize }] : [])], fontMetrics, {
+                    ...stackColumns,
+                    ink: undefined,
+                });
+                const width = natural.ascent + natural.descent;
+                const over = Math.max(0, width - spacing.exact);
+                const shift = over === 0 ? (width - spacing.exact) / 2 : columnsRightToLeft || index === groups.length - 1 ? stackColumns.exactOverflow * over : 0;
+                // Every run's cell is the step, its baseline the natural one from the glyphs' middle.
+                const cell = { height: spacing.exact, baseline: px(spacing.exact / 2 + (natural.ascent - natural.descent) / 2) };
+                const exactRuns: NormalizedTextRun[] = [];
+
+                for (const run of runs) {
+                    exactRuns.push({ ...run, columnCell: cell });
+                }
+
+                runs = exactRuns;
+                lineBox = { ...cell, ...(shift ? { columnShift: px(shift) } : {}) };
+                columnOverflow.push(stackColumns.exactOverflow * over);
+            } else {
+                columnOverflow.push(0);
+            }
         } else {
             lineBox = paragraphLineBox({ runs, spacing }, target, fontMetrics, themeFontFace, markFontFace, markFontSize);
         }
@@ -1159,9 +1200,37 @@ export function normalizeText(
     // CSS keeps only the larger of two adjacent margins; a target that adds them gets each space after moved onto
     // the next paragraph's space before, so the gap is their sum in every renderer. The last keeps its line end.
     const lastIndex = paragraphs.length - 1;
-    const spaced = addsParagraphSpacing
+    let spaced = addsParagraphSpacing
         ? paragraphs.map((paragraph, index) => ({ ...paragraph, spaceBefore: px(paragraph.spaceBefore + (paragraphs[index - 1]?.spaceAfter ?? 0)), spaceAfter: index === lastIndex ? paragraph.spaceAfter : px(0) }))
         : paragraphs;
+
+    if (stackColumns) {
+        // Stacked in columns the spaces lie across them, the first paragraph's space before and the last's space after
+        // left out, and a target that puts a space after on the columns' left and a space before on their right
+        // (`spaceAfterLeft`) swaps them where the columns run left to right; the columns' extent also takes the first
+        // column's reach left of its step (columnOverflow) on its left. Measured against PowerPoint's PDF export of
+        // synthetic decks (three 18pt Arial paragraphs, single and 30pt spacing): a space after of 6, 12 and 24pt moves
+        // the first column right by it and the second and third by twice it, a space before of 6 and 24pt moves only the
+        // third, and in `wordArtVertRtl` a space after of 12pt moves only the second; with two paragraphs anchored in the
+        // middle or at the bottom the 12pt space after counts once (#770). The line end of horizontal text does not apply.
+        // shortcut: a space before of the last paragraph left to right lies after it, which counts in its extent unmeasured
+        // (only top-anchored boxes were); measure middle and bottom anchors when a deck needs them.
+        const swaps = stackColumns.spaceAfterLeft && !columnsRightToLeft;
+        // The columns' left end: the first paragraph's start left to right, the last one's end right to left.
+        const overflow = (columnsRightToLeft ? columnOverflow.at(-1) : columnOverflow[0]) ?? 0;
+        const before = (at: number) => paragraphs[at]?.spaceBefore ?? 0;
+        const after = (at: number) => (at === lastIndex ? 0 : (paragraphs[at]?.spaceAfter ?? 0));
+        const across: NormalizedTextParagraph[] = [];
+
+        for (const [index, paragraph] of paragraphs.entries()) {
+            const start = (swaps ? before(index - 1) + after(index) : before(index) + after(index - 1)) + (!columnsRightToLeft && index === 0 ? overflow : 0);
+            const end = index !== lastIndex ? 0 : (swaps ? before(index) : 0) + (columnsRightToLeft ? overflow : 0);
+
+            across.push({ ...paragraph, spaceBefore: px(start), spaceAfter: px(end) });
+        }
+
+        spaced = across;
+    }
 
     // A box the target stacks by glyph ink (StackedInk, takeInkSlot, #740): each character is a run of its own, its
     // letter-spacing making its advance its face's room above, its ink and the room below, and its baseline shifted down

@@ -2402,6 +2402,7 @@ export function populateParityFixture(presentation: Presentation): void {
     populateVerticalKeycapFixture(presentation);
     populateStackedInkFixture(presentation);
     populateStackedInkCarryFixture(presentation);
+    populateStackedSpacingFixture(presentation);
 }
 
 /**
@@ -4140,5 +4141,30 @@ export function populateStackedInkCarryFixture(presentation: Presentation): void
     // The last box is the 9th after the title, 8 after the bold keycap box: it takes that box's slot.
     for (const [index, text] of texts.entries()) {
         slide.addText(text, { ...box, x: 0.3 + index * 1.05, ...own[index] });
+    }
+}
+
+/**
+ * Stacked columns with paragraph spaces and exact spacing (#762, #770): a paragraph's space after lies on its columns'
+ * left and its space before on their right, left to right or not, and exact spacing steps each column by it with its
+ * characters centred on the column's natural width from where its step starts (a quarter of the overflow left of it
+ * where the natural width is wider). Three 18pt Arial paragraphs with 12pt after, the same right to left, exact 20 and
+ * 40pt spacing anchored at the top, in the middle and right to left. This parity slide, on the LibreOffice target, keeps
+ * one character per line. Page score only. A parity slide after the others (no page number moves).
+ */
+export function populateStackedSpacingFixture(presentation: Presentation): void {
+    const slide = presentation.addSlide();
+    const box = { y: 0.9, w: 1.2, h: 4.4, vert: "wordArtVert", valign: "top", fontFace: "Arial", fontSize: 18, color: "363636", line: { color: "A6A6A6", width: 0.5 } } as const;
+    const text = [
+        { text: "Lorem", options: { breakLine: true } },
+        { text: "Ipsum", options: { breakLine: true } },
+        { text: "Dolor", options: {} },
+    ];
+    const own = [{ paraSpaceAfter: 12 }, { paraSpaceAfter: 12, vert: "wordArtVertRtl" }, { lineSpacing: 20 }, { lineSpacing: 40 }, { lineSpacing: 20, valign: "middle" }, { lineSpacing: 40, vert: "wordArtVertRtl" }] as const;
+
+    slide.addText("Stacked spaces and exact spacing", { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 });
+
+    for (const [index, options] of own.entries()) {
+        slide.addText(text, { ...box, x: 0.3 + index * 1.6, ...options });
     }
 }

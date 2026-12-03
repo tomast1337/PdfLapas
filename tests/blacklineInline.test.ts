@@ -3,8 +3,9 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BLACKLINE_DEFAULTS, blacklineModel, changeLine, diffDecks } from "../packages/diff/src/index";
-import type { NormalizedPresentation, NormalizedSlideObject } from "../packages/model/src/types";
+import { BLACKLINE_DEFAULTS, blacklineModel, blacklineSideBySide, changeLine, diffDecks, sideBySideComponents, type SideBySideSummaryProps } from "../packages/diff/src/index";
+import { pointsToPixels, pt } from "../packages/model/src/units";
+import type { ComponentProps, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject } from "../packages/model/src/types";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
 import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
@@ -164,6 +165,98 @@ describe("blacklineModel inline style", () => {
     });
 });
 
+/** The props of a summary slide's component. */
+function summaryOf(slide: NormalizedSlide | undefined): SideBySideSummaryProps {
+    const object = slide?.objects[0];
+
+    if (object?.kind !== "component") {
+        throw new Error(`expected a summary component, got ${object?.kind}`);
+    }
+
+    // blacklineModel writes SideBySideSummaryProps as the component's props.
+    return object.component.props as unknown as SideBySideSummaryProps;
+}
+
+describe("blacklineModel summary", () => {
+    const changes = diffDecks(BEFORE, AFTER);
+    // The marked slides: slide 1, the removed slide (was 2), then slides 2 and 3 of the second deck.
+    const summarized = blacklineModel(BEFORE, AFTER, { style: "inline", summary: "component" });
+
+    test("is opt-in: without it the deck ends with the change list, as before", () => {
+        const plain = blacklineModel(BEFORE, AFTER, { style: "inline" });
+
+        expect(plain.slides[4]?.objects[0]?.style.objectName).toBe("Blackline change list");
+        expect(JSON.stringify(plain)).not.toContain("pdflapas/diff-summary");
+    });
+
+    test("replaces the change list with the side-by-side view's summary, in the inline colours, each change linked to its slide", () => {
+        const props = summaryOf(summarized.slides[4]);
+        const view = blacklineSideBySide(BEFORE, AFTER);
+
+        expect(summarized.slides.length).toBe(5);
+        expect(props.layout).toBe("inline");
+        expect(props.title).toBe(BLACKLINE_DEFAULTS.summaryTitle);
+        expect(props.labels).toEqual(BLACKLINE_DEFAULTS.versionLabels);
+        expect(props.total).toBe(changes.length);
+        expect(props.changes.map(change => change.text)).toEqual(changes.map(change => changeLine(change)));
+        // The same rows as the side-by-side view's summary but for the page each change is on.
+        expect(props.counts.map(count => count.kind)).toEqual(summaryOf(view.slides.at(-1)).counts.map(count => count.kind));
+        expect(props.counts.find(count => count.kind === "objectAdded")?.color).toBe(BLACKLINE_DEFAULTS.inlineColors.inserted);
+        expect(props.changes.find(change => change.kind === "slideRemoved")).toMatchObject({ before: 2, after: null, page: 2, href: "#slide-2" });
+        expect(props.changes.find(change => change.kind === "slideAdded")).toMatchObject({ before: null, after: 3, page: 4, href: "#slide-4" });
+        expect(props.changes.find(change => change.kind === "textChanged")).toMatchObject({ before: 1, after: 1, page: 1, href: "#slide-1" });
+    });
+
+    test("the marked style takes it too, in its own colours; changeList: false still leaves it out; an unknown kind is an error", () => {
+        const marked = summaryOf(blacklineModel(BEFORE, AFTER, { summary: "component" }).slides[4]);
+
+        expect(marked.layout).toBe("marked");
+        expect(marked.counts.find(count => count.kind === "objectAdded")?.color).toBe(BLACKLINE_DEFAULTS.colors.inserted);
+        expect(blacklineModel(BEFORE, AFTER, { summary: "component", changeList: false }).slides.length).toBe(4);
+        expect(() => blacklineModel(BEFORE, AFTER, { summary: "table" as "text" })).toThrow('blacklineModel: summary must be "component" or "text", got "table"');
+    });
+
+    test("identical decks get a summary that says so, where the change list had nothing to list", () => {
+        expect(summaryOf(blacklineModel(BEFORE, BEFORE, { summary: "component" }).slides[3])).toMatchObject({ total: 0, counts: [], changes: [] });
+        expect(blacklineModel(BEFORE, BEFORE).slides.length).toBe(3);
+    });
+
+    test('summary: "text" draws it as text boxes in the change list\'s sizes, each line linked to its slide', () => {
+        const object = blacklineModel(BEFORE, AFTER, { style: "inline", summary: "text" }).slides[4]?.objects[0];
+
+        if (object?.kind !== "text") {
+            throw new Error("the text summary is a text box");
+        }
+
+        const runs = [];
+
+        for (const paragraph of object.text.paragraphs) {
+            runs.push(...paragraph.runs);
+        }
+
+        const removed = runs.find(run => run.text === "slide 2 of the first deck: removed");
+
+        expect(runs[0]?.text).toBe(BLACKLINE_DEFAULTS.summaryTitle);
+        expect(runs[0]?.fontSize).toBe(pointsToPixels(pt(BLACKLINE_DEFAULTS.listTitlePt)));
+        expect(runs).toContainEqual(expect.objectContaining({ text: `${changes.length} changes`, bold: true }));
+        expect(removed?.link).toEqual({ href: "#slide-2", slide: 2 });
+    });
+
+    test("is drawn by the default template or a custom one, and its HTML is deterministic", async () => {
+        const components = sideBySideComponents();
+        const first = await modelToHtml(summarized, { components });
+        const second = await modelToHtml(blacklineModel(parseModel(JSON.parse(JSON.stringify(BEFORE))), parseModel(JSON.parse(JSON.stringify(AFTER))), { style: "inline", summary: "component" }), { components });
+        const template = { render: (props: ComponentProps) => `<p>${String(props.total)} Lorem changes</p>` };
+
+        expect(second.html).toBe(first.html);
+        expect(first.html).toContain('data-component-type="pdflapas/diff-summary"');
+        expect(first.html).toContain('href="#slide-4"');
+        expect((await modelToHtml(summarized, { components: sideBySideComponents(template) })).html).toContain(`<p>${changes.length} Lorem changes</p>`);
+        expect(parseModel(JSON.parse(JSON.stringify(summarized)))).toEqual(summarized);
+        await expect(modelToHtml(summarized)).rejects.toThrow("requires its component registry");
+    });
+});
+
 describe("data-pdf-comment", () => {
     test("holds an object's comments, one per line, and parseModel rejects an empty or multi-line one", async () => {
         const model = deck([[box(1, "4472C4")]]);
@@ -278,7 +371,7 @@ describe("the WASM renderer", () => {
 });
 
 describe("bun run blackline --inline", () => {
-    test("writes the inline blackline HTML, and --inline with --side-by-side is a usage error", async () => {
+    test("writes the inline blackline HTML, with the summary on request, and --inline with --side-by-side is a usage error", async () => {
         const directory = await mkdtemp(join(tmpdir(), "blackline-"));
         const script = resolve(import.meta.dir, "../scripts/blackline.ts");
 
@@ -291,6 +384,11 @@ describe("bun run blackline --inline", () => {
             await writeFile(after, JSON.stringify(AFTER));
             expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--inline"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
             expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineModel(BEFORE, AFTER, { style: "inline" }))).html);
+            expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--inline", "--summary"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+            expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineModel(BEFORE, AFTER, { style: "inline", summary: "component" }), { components: sideBySideComponents() })).html);
+            // The summary takes the change list's place, and the side-by-side view always has it.
+            expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--summary", "--no-change-list"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(2);
+            expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--summary", "--side-by-side"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(2);
             // The inline style is the marked deck's, not the side-by-side view's.
             expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--inline", "--side-by-side"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(2);
         } finally {

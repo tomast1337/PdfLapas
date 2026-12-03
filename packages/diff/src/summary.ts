@@ -33,7 +33,8 @@ export type SideBySideSummaryProps = {
     title: string;
     /** This summary slide's number among the summary slides, and how many there are. */
     page: { index: number; count: number };
-    layout: "sideBySide" | "stacked";
+    /** The view the summary ends: the side-by-side layout, or blacklineModel's style. */
+    layout: "sideBySide" | "stacked" | "marked" | "inline";
     labels: { before: string; after: string };
     /** Every kind of change the decks have, in CHANGE_KINDS order; on the first summary slide only, else empty. */
     counts: { kind: DeckChange["kind"]; label: string; count: number; color: string }[];

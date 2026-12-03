@@ -1,13 +1,13 @@
 // blacklineSideBySide(): two versions of a deck as one model, each slide pair old | new on one page with the changes
 // marked on each side, then summary slides listing every change (#775). Text stays text: each side is its slide's own
 // objects, so every renderer draws it with no renderer code.
-import type { ComponentProps, CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
-import { inches, inchesToPixels, pixelsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
-import { BLACK, BLACKLINE_DEFAULTS, blacklineColors, markText, outlineShape, ownRun, ownTextBox, WHITE, type BlacklineColors } from "./blackline";
-import type { DeckChange } from "./change";
-import { changeLine } from "./changeLine";
+import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject } from "@pdflapas/model";
+import { inchesToPixels, pixelsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
+import { blacklineColors, markText, outlineShape, type BlacklineColors } from "./blackline";
+import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
+import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
 import { diffDecks } from "./deck";
-import { CHANGE_KINDS, SIDE_BY_SIDE_SUMMARY_COMPONENT, summaryRows, type SideBySideSummaryProps } from "./summary";
+import { summarySlides, type SummaryKind } from "./summarySlides";
 
 /** Where the second version goes: right of the first (`sideBySide`) or below it (`stacked`). */
 export type SideBySideLayout = "sideBySide" | "stacked";
@@ -24,13 +24,13 @@ export type SideBySideOptions = {
      * `components: sideBySideComponents()`), or as plain text boxes (`"text"`) for a renderer that draws no HTML
      * component, such as WASM or PDFKit.
      */
-    summary?: "component" | "text";
+    summary?: SummaryKind;
 };
 
 /** The side-by-side view's own values, named once; colours, faces and the summary's text come from BLACKLINE_DEFAULTS. */
 export const SIDE_BY_SIDE_DEFAULTS = Object.freeze({
     layout: "sideBySide" as SideBySideLayout,
-    labels: Object.freeze({ before: "Before", after: "After" }),
+    labels: BLACKLINE_DEFAULTS.versionLabels,
     /** The label above each side, in pt; its band is one line of it plus the text inset above and below. */
     labelPt: 14,
     /** The line around each side's slide, and its width in pt. */
@@ -38,8 +38,8 @@ export const SIDE_BY_SIDE_DEFAULTS = Object.freeze({
     framePt: 0.75,
     /** The fill of a side without a slide (an added or removed slide's other side). */
     emptyColor: "#F2F2F2",
-    summary: "component" as "component" | "text",
-    summaryTitle: "Summary",
+    summary: "component" as SummaryKind,
+    summaryTitle: BLACKLINE_DEFAULTS.summaryTitle,
     /** The text summary's title and lines, in pt: larger than the blackline's change list, as its page is twice a slide. */
     summaryTitlePt: 24,
     summaryLinePt: 14,
@@ -355,103 +355,17 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
         slides.push({ background: WHITE, color, hidden: false, objects });
     }
 
-    // The summary: the count of each kind of change, then each change's line, linked to its pair's page.
-    const counts = new Map<DeckChange["kind"], number>();
-
-    for (const change of changes) {
-        counts.set(change.kind, (counts.get(change.kind) ?? 0) + 1);
-    }
-
-    const countList: SideBySideSummaryProps["counts"] = [];
-
-    for (const [kind, named] of Object.entries(CHANGE_KINDS)) {
-        // Object.entries types its keys as string; CHANGE_KINDS's keys are the change kinds.
-        const count = counts.get(kind as DeckChange["kind"]);
-
-        if (count !== undefined) {
-            countList.push({ kind: kind as DeckChange["kind"], label: named.label, count, color: colors[named.tone] });
-        }
-    }
-
-    const changeList: SideBySideSummaryProps["changes"] = [];
-
-    for (const change of changes) {
-        const before = change.kind === "slideRemoved" ? change.slide : change.kind === "slideAdded" || change.slide === undefined ? undefined : change.slide.a;
-        const after = change.kind === "slideAdded" ? change.slide : change.kind === "slideRemoved" || change.slide === undefined ? undefined : change.slide.b;
-        const page = before !== undefined && after === undefined ? pageOfA.get(before) : after === undefined ? undefined : pageOfB.get(after);
-        const kind = CHANGE_KINDS[change.kind];
-
-        changeList.push({
-            kind: change.kind,
-            label: kind.chip,
-            color: colors[kind.tone],
-            before: before === undefined ? null : before + 1,
-            after: after === undefined ? null : after + 1,
-            text: changeLine(change),
-            page: page ?? null,
-            href: page === undefined ? null : `#slide-${page}`,
-        });
-    }
-
-    if (summaryKind === "component") {
-        // The first summary slide holds the count tiles, so fewer rows (SUMMARY_TEMPLATE's sizes).
-        const first = summaryRows(pageHeight, true);
-        const rest = summaryRows(pageHeight, false);
-        const pages = changeList.length <= first ? 1 : 1 + Math.ceil((changeList.length - first) / rest);
-
-        for (let page = 0; page < pages; page++) {
-            const start = page === 0 ? 0 : first + (page - 1) * rest;
-            const props: SideBySideSummaryProps = {
-                title: SIDE_BY_SIDE_DEFAULTS.summaryTitle,
-                page: { index: page + 1, count: pages },
-                layout,
-                labels,
-                counts: page === 0 ? countList : [],
-                total: changes.length,
-                changes: changeList.slice(start, start + (page === 0 ? first : rest)),
-            };
-            const component: NormalizedSlideObject = {
-                kind: "component",
-                style: {
-                    geometry: { x: px(0), y: px(0), width: px(pageWidth), height: px(pageHeight) },
-                    transform: { rotation: 0, flipH: false, flipV: false, opacity: 1 },
-                    objectName: "Side by side summary",
-                },
-                // SideBySideSummaryProps is plain JSON (strings, numbers, null, arrays and records), a ComponentProps.
-                component: { ...SIDE_BY_SIDE_SUMMARY_COMPONENT, props: props as unknown as ComponentProps },
-            };
-
-            slides.push({ background: WHITE, color: BLACK, hidden: false, objects: [component] });
-        }
-    } else {
-        const entries: { text: string; bold: boolean; page: number | null }[] = [];
-
-        for (const count of countList) {
-            entries.push({ text: `${count.label}: ${count.count}`, bold: false, page: null });
-        }
-
-        entries.push({ text: changes.length === 0 ? "The decks are identical." : `${changes.length} change${changes.length === 1 ? "" : "s"}`, bold: true, page: null });
-        for (const change of changeList) {
-            entries.push({ text: change.text, bold: false, page: change.page });
-        }
-
-        const margin = inchesToPixels(inches(BLACKLINE_DEFAULTS.listMarginIn));
-        const titleHeight = BLACKLINE_DEFAULTS.lineEm * pointsToPixels(pt(SIDE_BY_SIDE_DEFAULTS.summaryTitlePt));
-        const perPage = Math.max(1, Math.floor((pageHeight - 2 * margin - titleHeight) / (BLACKLINE_DEFAULTS.lineEm * pointsToPixels(pt(SIDE_BY_SIDE_DEFAULTS.summaryLinePt)))));
-        const summaryPages = Math.ceil(entries.length / perPage);
-
-        for (let page = 0; page < summaryPages; page++) {
-            const runs: NormalizedTextRun[] = [ownRun(`${SIDE_BY_SIDE_DEFAULTS.summaryTitle}${summaryPages > 1 ? ` (${page + 1} of ${summaryPages})` : ""}`, BLACK, SIDE_BY_SIDE_DEFAULTS.summaryTitlePt, true)];
-
-            for (const entry of entries.slice(page * perPage, (page + 1) * perPage)) {
-                const run = ownRun(entry.text, BLACK, SIDE_BY_SIDE_DEFAULTS.summaryLinePt, entry.bold);
-
-                runs.push(entry.page === null ? run : { ...run, link: { href: `#slide-${entry.page}`, slide: entry.page } });
-            }
-
-            slides.push({ background: WHITE, color: BLACK, hidden: false, objects: [ownTextBox("Side by side summary", margin, margin, pageWidth - 2 * margin, runs)] });
-        }
-    }
+    slides.push(
+        ...summarySlides(changes, {
+            kind: summaryKind,
+            view: layout,
+            labels,
+            colors,
+            page: { width: pageWidth, height: pageHeight },
+            textPt: { title: SIDE_BY_SIDE_DEFAULTS.summaryTitlePt, line: SIDE_BY_SIDE_DEFAULTS.summaryLinePt },
+            pages: { a: pageOfA, b: pageOfB },
+        }),
+    );
 
     return {
         pageSize: { width: pixelsToInches(px(pageWidth)), height: pixelsToInches(px(pageHeight)), name: "side-by-side" },

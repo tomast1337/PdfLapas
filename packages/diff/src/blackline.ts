@@ -3,8 +3,11 @@
 import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextParagraph, NormalizedTextRun } from "@pdflapas/model";
 import { inches, inchesToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
 import type { DeckChange, ObjectRef, SlideRef, TextOp } from "./change";
-import { changeLine, LISTED_VALUE_LENGTH, listedPixels, listedSize, listedValue } from "./changeLine";
+import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
+import { changeLine, listedPixels, listedSize, listedValue } from "./changeLine";
 import { diffDecks } from "./deck";
+import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
+import { summarySlides, type SummaryKind } from "./summarySlides";
 
 /** The colours a blackline marks changes in, `#RRGGBB`. */
 export type BlacklineColors = {
@@ -27,42 +30,18 @@ export type BlacklineOptions = {
     style?: BlacklineStyle;
     /** Overrides some of the style's colours (`BLACKLINE_DEFAULTS.colors` or `inlineColors`). */
     colors?: Partial<BlacklineColors>;
-    /** Whether to append slides listing every change the marks do not spell out (style, frame, image); default true. */
+    /** Whether to append slides listing the changes (the change list, or the summary); default true. */
     changeList?: boolean;
+    /**
+     * Ends the deck with the side-by-side view's summary instead of the change list: every change counted and listed,
+     * linked to its slide, as a component drawn by a template (`"component"`; `modelToHtml` then needs
+     * `components: sideBySideComponents()`) or as plain text boxes (`"text"`) for WASM or PDFKit. Absent (the default):
+     * the change list, which needs no `components`.
+     */
+    summary?: SummaryKind;
 };
 
-/** The blackline's own values, named once. */
-export const BLACKLINE_DEFAULTS = Object.freeze({
-    colors: Object.freeze({ inserted: "#0050C8", deleted: "#C00000", changed: "#D97000" }),
-    /** The `inline` style's: the red and green of a redline. */
-    inlineColors: Object.freeze({ inserted: "#008000", deleted: "#C00000", changed: "#D97000" }),
-    changeList: true,
-    /** Opacity of what the first deck had and the second has not: removed objects and slides, multiplied in. */
-    fadedOpacity: 0.35,
-    /** Width of an object's outline, in pt. */
-    outlinePt: 1.5,
-    /** The blackline's own text (slide markers, change list): face, size in pt, and the line box. */
-    fontFace: "Arial",
-    markerPt: 12,
-    listPt: 10,
-    listTitlePt: 14,
-    /** The inset of its text boxes, in pt. */
-    textInsetPt: 3,
-    // A single line 1.2 em tall, its baseline 1 em below its top: PPTX_DEFAULTS.text.singleLineEm and lineDescentEm in
-    // @pdflapas/pptxgenjs, which this package cannot import (AGENTS.md, packages depend in one direction).
-    lineEm: 1.2,
-    baselineEm: 1,
-    /** The change list's margin around the page, in inches. */
-    listMarginIn: 0.5,
-    /** A listed value longer than this many characters is cut. */
-    listedValueLength: LISTED_VALUE_LENGTH,
-});
-
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/u;
-
-/** White and black, the blackline's own text and page colours. */
-export const WHITE = "#FFFFFF" as CssColor;
-export const BLACK = "#000000" as CssColor;
 
 /** BLACKLINE_DEFAULTS.colors with `overrides` over them, each checked to be #RRGGBB, or what is wrong with one. */
 export function blacklineColors(overrides: Partial<BlacklineColors>): { kind: "colors"; colors: { inserted: CssColor; deleted: CssColor; changed: CssColor } } | { kind: "invalid"; message: string } {
@@ -100,59 +79,6 @@ export function outlineShape(object: NormalizedSlideObject, color: CssColor, nam
             shape: { name: "rect", width, height, geometry: { kind: "rect", radius: px(0) } },
         },
     ];
-}
-
-/** A text run in the blackline's own face: slide markers and the change list. */
-export function ownRun(text: string, color: CssColor, sizePt: number, bold: boolean): NormalizedTextRun {
-    return {
-        text,
-        fontFace: BLACKLINE_DEFAULTS.fontFace,
-        fontSize: pointsToPixels(pt(sizePt)),
-        color,
-        bold,
-        italic: false,
-        decoration: { underline: false, underlineStyle: "solid", strike: false, doubleStrike: false },
-        verticalAlign: "baseline",
-        baselineOffset: px(0),
-        characterSpacing: px(0),
-        language: "en-US",
-        softBreakBefore: false,
-    };
-}
-
-/** A text box at `x`, `y`, `width` px, one paragraph per run, unwrapped and top-aligned, its frame `fill`ed or not. */
-export function ownTextBox(name: string, x: number, y: number, width: number, runs: readonly NormalizedTextRun[], fill?: CssColor): NormalizedSlideObject {
-    const paragraphs: NormalizedTextParagraph[] = [];
-    let height = 0;
-
-    for (const run of runs) {
-        const lineHeight = BLACKLINE_DEFAULTS.lineEm * run.fontSize;
-
-        height += lineHeight;
-        paragraphs.push({
-            runs: [run],
-            align: "left",
-            rtl: false,
-            lineBox: { height: px(lineHeight), baseline: px(BLACKLINE_DEFAULTS.baselineEm * run.fontSize) },
-            spaceBefore: px(0),
-            spaceAfter: px(0),
-            tabStops: [],
-            defaultTabStop: inchesToPixels(inches(1)),
-        });
-    }
-
-    const margin = pointsToPixels(pt(BLACKLINE_DEFAULTS.textInsetPt));
-
-    return {
-        kind: "text",
-        style: {
-            geometry: { x: px(x), y: px(y), width: px(width), height: px(height + 2 * margin) },
-            transform: { rotation: 0, flipH: false, flipV: false, opacity: 1 },
-            ...(fill === undefined ? {} : { fill: { visible: true, color: fill } }),
-            objectName: name,
-        },
-        text: { paragraphs, margin: [margin, margin, margin, margin], verticalAlign: "top", wrap: false, fit: "none", direction: "horizontal", rtl: false },
-    };
 }
 
 /**
@@ -251,6 +177,12 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
         throw new TypeError(`blacklineModel: style must be "marked" or "inline", got ${JSON.stringify(style)}`);
     }
 
+    const summaryKind = options.summary;
+
+    if (summaryKind !== undefined && summaryKind !== "component" && summaryKind !== "text") {
+        throw new TypeError(`blacklineModel: summary must be "component" or "text", got ${JSON.stringify(summaryKind)}`);
+    }
+
     const inline = style === "inline";
     const checked = blacklineColors({ ...(inline ? BLACKLINE_DEFAULTS.inlineColors : {}), ...options.colors });
 
@@ -291,8 +223,6 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
         }
     };
 
-    // shortcut: the inline style lists its changes on the change list slides only; give it the side-by-side view's
-    // summary component (pdflapas/diff-summary) once that is built outside blacklineSideBySide.
     // The inline style's PDF comments, each change's line by what carries it: object `o<slide>:<index>` of `b`, removed
     // object `r<slide>:<index>` of `a` on slide <slide> of `b`, the marker of slide `m<slide>` of `b` or of removed slide `s<index>`.
     const comments = new Map<string, string[]>();
@@ -300,7 +230,9 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
         comments.set(key, [...(comments.get(key) ?? []), changeLine(change)]);
     };
 
-    for (const change of diffDecks(a, b)) {
+    const changes = diffDecks(a, b);
+
+    for (const change of changes) {
         if (inline) {
             if (change.kind === "slideAdded") {
                 comment(`m${change.slide}`, change);
@@ -494,11 +426,11 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
         slides.splice(Math.min(removed, slides.length), 0, { slide: { ...slide, objects }, from: { removed } });
     }
 
-    if (!(options.changeList ?? BLACKLINE_DEFAULTS.changeList) || listed.length === 0) {
+    if (!(options.changeList ?? BLACKLINE_DEFAULTS.changeList) || (summaryKind === undefined && listed.length === 0)) {
         return { ...b, slides: slides.map(entry => entry.slide) };
     }
 
-    // The change list: one line per change, as many slides as it fills, each line naming the blackline slide it is on.
+    // The blackline slide each slide of `b` and each removed slide of `a` became, numbered from 1.
     const slideNumberOfB = new Map<number, number>();
     const slideNumberOfRemoved = new Map<number, number>();
 
@@ -510,6 +442,21 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
         }
     }
 
+    if (summaryKind !== undefined) {
+        const summary = summarySlides(changes, {
+            kind: summaryKind,
+            view: style,
+            labels: BLACKLINE_DEFAULTS.versionLabels,
+            colors,
+            page: { width: pageWidth, height: pageHeight },
+            textPt: { title: BLACKLINE_DEFAULTS.listTitlePt, line: BLACKLINE_DEFAULTS.listPt },
+            pages: { a: slideNumberOfRemoved, b: slideNumberOfB },
+        });
+
+        return { ...b, slides: [...slides.map(entry => entry.slide), ...summary] };
+    }
+
+    // The change list: one line per change, as many slides as it fills, each line naming the blackline slide it is on.
     // In blackline slide order, the deck's own changes first; a stable sort keeps diffDecks' order inside a slide.
     const numbered: { number: number; text: string }[] = [];
 

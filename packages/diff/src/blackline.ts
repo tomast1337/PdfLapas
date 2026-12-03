@@ -50,8 +50,50 @@ export const BLACKLINE_DEFAULTS = Object.freeze({
 
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/u;
 
+/** White and black, the blackline's own text and page colours. */
+export const WHITE = "#FFFFFF" as CssColor;
+export const BLACK = "#000000" as CssColor;
+
+/** BLACKLINE_DEFAULTS.colors with `overrides` over them, each checked to be #RRGGBB, or what is wrong with one. */
+export function blacklineColors(overrides: Partial<BlacklineColors>): { kind: "colors"; colors: { inserted: CssColor; deleted: CssColor; changed: CssColor } } | { kind: "invalid"; message: string } {
+    const colors = { ...BLACKLINE_DEFAULTS.colors, ...overrides };
+
+    for (const [name, value] of Object.entries(colors)) {
+        if (typeof value !== "string" || !HEX_COLOR.test(value)) {
+            return { kind: "invalid", message: `colors.${name} must be a #RRGGBB colour such as "${BLACKLINE_DEFAULTS.colors.inserted}", got ${JSON.stringify(value)}` };
+        }
+    }
+
+    // Checked above to be #RRGGBB, one of the forms CssColor holds.
+    return { kind: "colors", colors: colors as { inserted: CssColor; deleted: CssColor; changed: CssColor } };
+}
+
+/** An outline of `object`'s frame in `color`, named `name`: a separate rectangle on top, so its own border is never changed. */
+export function outlineShape(object: NormalizedSlideObject, color: CssColor, name: string): NormalizedSlideObject[] {
+    const { x, y, width, height } = object.style.geometry;
+
+    // shortcut: an object without a frame size (auto-sized) gets no outline, only its change-list line; outline its laid-out box when the model carries one.
+    if (width === undefined || height === undefined) {
+        return [];
+    }
+
+    return [
+        {
+            kind: "shape",
+            style: {
+                geometry: { x, y, width, height },
+                transform: { ...object.style.transform, opacity: 1 },
+                fill: { visible: false, color: "transparent" as CssColor },
+                line: { visible: true, color, width: pointsToPixels(pt(BLACKLINE_DEFAULTS.outlinePt)), style: "solid" },
+                objectName: name,
+            },
+            shape: { name: "rect", width, height, geometry: { kind: "rect", radius: px(0) } },
+        },
+    ];
+}
+
 /** A text run in the blackline's own face: slide markers and the change list. */
-function ownRun(text: string, color: CssColor, sizePt: number, bold: boolean): NormalizedTextRun {
+export function ownRun(text: string, color: CssColor, sizePt: number, bold: boolean): NormalizedTextRun {
     return {
         text,
         fontFace: BLACKLINE_DEFAULTS.fontFace,
@@ -69,7 +111,7 @@ function ownRun(text: string, color: CssColor, sizePt: number, bold: boolean): N
 }
 
 /** A text box at `x`, `y`, `width` px, one paragraph per run, unwrapped and top-aligned, its frame `fill`ed or not. */
-function ownTextBox(name: string, x: number, y: number, width: number, runs: readonly NormalizedTextRun[], fill?: CssColor): NormalizedSlideObject {
+export function ownTextBox(name: string, x: number, y: number, width: number, runs: readonly NormalizedTextRun[], fill?: CssColor): NormalizedSlideObject {
     const paragraphs: NormalizedTextParagraph[] = [];
     let height = 0;
 
@@ -104,11 +146,18 @@ function ownTextBox(name: string, x: number, y: number, width: number, runs: rea
 }
 
 /**
- * Paragraphs `paragraphs` (the second version's) rebuilt from a word-level diff: inserted text underlined in
- * `inserted`, deleted text put back where it was, struck through in `deleted`, a deleted break as a struck ¶ or ↵.
- * Each paragraph keeps the second version's properties, without the line-start faces its old text positions named.
+ * Which version's text markText rebuilds: the first's with its deleted text marked (`a`), the second's with its inserted
+ * text marked (`b`), or the second's with both, deleted text put back (`both`).
  */
-function markText(ops: readonly TextOp[], paragraphs: readonly NormalizedTextParagraph[], colors: { inserted: CssColor; deleted: CssColor }): NormalizedTextParagraph[] {
+export type MarkedText = "a" | "b" | "both";
+
+/**
+ * Paragraphs `paragraphs` (of the version `side` names; the second's for `both`) rebuilt from a word-level diff: inserted
+ * text underlined in `inserted`, deleted text struck through in `deleted`, and for `both` deleted text put back where it
+ * was and a deleted break as a struck ¶ or ↵. Each paragraph keeps its own properties, without the line-start faces its
+ * old text positions named.
+ */
+export function markText(ops: readonly TextOp[], paragraphs: readonly NormalizedTextParagraph[], colors: { inserted: CssColor; deleted: CssColor }, side: MarkedText): NormalizedTextParagraph[] {
     const marked: NormalizedTextParagraph[] = [];
     let index = 0;
     let runs: NormalizedTextRun[] = [];
@@ -118,9 +167,16 @@ function markText(ops: readonly TextOp[], paragraphs: readonly NormalizedTextPar
     // A closing paragraph break ends the last paragraph as the others.
     const all: readonly TextOp[] = [...ops, { op: "equal", kind: "paragraphBreak" }];
 
+    // The other version's text is not on side `a` or `b`.
+    const skipped = side === "a" ? "insert" : side === "b" ? "delete" : undefined;
+
     for (const op of all) {
+        if (op.op === skipped) {
+            continue;
+        }
+
         if (op.kind !== "text") {
-            if (op.op === "delete") {
+            if (op.op === "delete" && side === "both") {
                 if (lastFormat !== undefined) {
                     runs.push({ ...lastFormat, text: op.kind === "paragraphBreak" ? "¶" : "↵", softBreakBefore: false, color: colors.deleted, decoration: { ...lastFormat.decoration, strike: true } });
                 }
@@ -160,7 +216,7 @@ function markText(ops: readonly TextOp[], paragraphs: readonly NormalizedTextPar
 }
 
 /** `object` drawn at `opacity` of its own: what the first deck had and the second has not. */
-function faded(object: NormalizedSlideObject, opacity: number): NormalizedSlideObject {
+export function faded(object: NormalizedSlideObject, opacity: number): NormalizedSlideObject {
     return { ...object, style: { ...object.style, transform: { ...object.style.transform, opacity: object.style.transform.opacity * opacity } } };
 }
 
@@ -172,19 +228,13 @@ function faded(object: NormalizedSlideObject, opacity: number): NormalizedSlideO
  * appended that list every change the marks do not spell out. Neither deck is modified; the same decks give the same model.
  */
 export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentation, options: BlacklineOptions = {}): NormalizedPresentation {
-    const colorOptions = { ...BLACKLINE_DEFAULTS.colors, ...options.colors };
+    const checked = blacklineColors(options.colors ?? {});
 
-    for (const [name, value] of Object.entries(colorOptions)) {
-        if (typeof value !== "string" || !HEX_COLOR.test(value)) {
-            throw new TypeError(`blacklineModel: colors.${name} must be a #RRGGBB colour such as "${BLACKLINE_DEFAULTS.colors.inserted}", got ${JSON.stringify(value)}`);
-        }
+    if (checked.kind === "invalid") {
+        throw new TypeError(`blacklineModel: ${checked.message}`);
     }
 
-    // Checked above to be #RRGGBB, one of the forms CssColor holds.
-    const colors = colorOptions as { inserted: CssColor; deleted: CssColor; changed: CssColor };
-    const white = "#FFFFFF" as CssColor;
-    const black = "#000000" as CssColor;
-    const outlineWidth = pointsToPixels(pt(BLACKLINE_DEFAULTS.outlinePt));
+    const colors = checked.colors;
     const pageWidth = inchesToPixels(b.pageSize.width);
     const pageHeight = inchesToPixels(b.pageSize.height);
 
@@ -273,7 +323,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                 const object = slideMarks?.objects[change.object.b];
 
                 if (slideMarks !== undefined && object?.kind === "text") {
-                    slideMarks.objects[change.object.b] = { ...object, text: { ...object.text, paragraphs: markText(change.ops, object.text.paragraphs, colors) } };
+                    slideMarks.objects[change.object.b] = { ...object, text: { ...object.text, paragraphs: markText(change.ops, object.text.paragraphs, colors, "both") } };
                 }
 
                 break;
@@ -323,7 +373,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                     if (row !== undefined) {
                         const cells = [...row.cells];
 
-                        cells[change.column] = { ...cell, text: { ...cell.text, paragraphs: markText(cellChange.ops, cell.text.paragraphs, colors) } };
+                        cells[change.column] = { ...cell, text: { ...cell.text, paragraphs: markText(cellChange.ops, cell.text.paragraphs, colors, "both") } };
                         rows[change.row] = { ...row, cells };
                         slideMarks.objects[change.object.b] = { ...object, table: { ...object.table, rows } };
                     }
@@ -336,29 +386,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
     // The slides of `b`, marked: removed objects faded at their paint position, outlines and the marker on top.
     const slides: { slide: NormalizedSlide; from: { b: number } | { removed: number } }[] = [];
-    const marker = (labels: readonly string[], color: CssColor): NormalizedSlideObject => ownTextBox("Blackline marker", 0, 0, pageWidth / 4, [ownRun(labels.join(", "), white, BLACKLINE_DEFAULTS.markerPt, true)], color);
-    const outlineShape = (object: NormalizedSlideObject, color: CssColor, name: string): NormalizedSlideObject[] => {
-        const { x, y, width, height } = object.style.geometry;
-
-        // shortcut: an object without a frame size (auto-sized) gets no outline, only its change-list line; outline its laid-out box when the model carries one.
-        if (width === undefined || height === undefined) {
-            return [];
-        }
-
-        return [
-            {
-                kind: "shape",
-                style: {
-                    geometry: { x, y, width, height },
-                    transform: { ...object.style.transform, opacity: 1 },
-                    fill: { visible: false, color: "transparent" as CssColor },
-                    line: { visible: true, color, width: outlineWidth, style: "solid" },
-                    objectName: name,
-                },
-                shape: { name: "rect", width, height, geometry: { kind: "rect", radius: px(0) } },
-            },
-        ];
-    };
+    const marker = (labels: readonly string[], color: CssColor): NormalizedSlideObject => ownTextBox("Blackline marker", 0, 0, pageWidth / 4, [ownRun(labels.join(", "), WHITE, BLACKLINE_DEFAULTS.markerPt, true)], color);
 
     for (const [index, slide] of b.slides.entries()) {
         const slideMarks = marks[index];
@@ -445,13 +473,13 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
     const listSlides: NormalizedSlide[] = [];
 
     for (let page = 0; page < pages; page++) {
-        const runs = [ownRun(`Changes${pages > 1 ? ` (${page + 1} of ${pages})` : ""}`, black, BLACKLINE_DEFAULTS.listTitlePt, true)];
+        const runs = [ownRun(`Changes${pages > 1 ? ` (${page + 1} of ${pages})` : ""}`, BLACK, BLACKLINE_DEFAULTS.listTitlePt, true)];
 
         for (const line of lines.slice(page * perSlide, (page + 1) * perSlide)) {
-            runs.push(ownRun(line, black, BLACKLINE_DEFAULTS.listPt, false));
+            runs.push(ownRun(line, BLACK, BLACKLINE_DEFAULTS.listPt, false));
         }
 
-        listSlides.push({ background: white, color: black, hidden: false, objects: [ownTextBox("Blackline change list", margin, margin, pageWidth - 2 * margin, runs)] });
+        listSlides.push({ background: WHITE, color: BLACK, hidden: false, objects: [ownTextBox("Blackline change list", margin, margin, pageWidth - 2 * margin, runs)] });
     }
 
     return { ...b, slides: [...slides.map(entry => entry.slide), ...listSlides] };

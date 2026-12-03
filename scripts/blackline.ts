@@ -2,20 +2,23 @@
 // (`getModel()` written with JSON.stringify), as profile HTML or a PDF drawn by Chromium.
 //
 //   bun run blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list]
+//   bun run blackline before.json after.json --out blackline.pdf|blackline.html --side-by-side [--stacked]
+//
+// --side-by-side draws each slide pair old | new on one page (--stacked: old above new), then summary slides (#775).
 //
 // Exits 0 when written, 2 on a usage error or a file that is not a valid model.
 import { readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { blacklineModel } from "@pdflapas/diff";
+import { blacklineModel, blacklineSideBySide } from "@pdflapas/diff";
 import { modelToHtml, parseModel } from "@pdflapas/pptxgenjs/html";
 import { closeBrowser, PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
 
-const USAGE = "usage: bun run blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list]";
+const USAGE = "usage: bun run blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list | --side-by-side [--stacked]]";
 
-let options: { values: { out?: string; "no-change-list"?: boolean }; positionals: string[] };
+let options: { values: { out?: string; "no-change-list"?: boolean; "side-by-side"?: boolean; stacked?: boolean }; positionals: string[] };
 
 try {
-    options = parseArgs({ options: { out: { type: "string" }, "no-change-list": { type: "boolean" } }, allowPositionals: true });
+    options = parseArgs({ options: { out: { type: "string" }, "no-change-list": { type: "boolean" }, "side-by-side": { type: "boolean" }, stacked: { type: "boolean" } }, allowPositionals: true });
 } catch (error) {
     console.error(`${error instanceof Error ? error.message : String(error)}\n${USAGE}`);
     process.exit(2);
@@ -23,7 +26,10 @@ try {
 
 const out = options.values.out;
 
-if (options.positionals.length !== 2 || out === undefined || !/\.(pdf|html)$/u.test(out)) {
+const sideBySide = options.values["side-by-side"] === true;
+
+// --no-change-list is the marked deck's; --stacked lays out the side-by-side view.
+if (options.positionals.length !== 2 || out === undefined || !/\.(pdf|html)$/u.test(out) || (sideBySide && options.values["no-change-list"]) || (!sideBySide && options.values.stacked)) {
     console.error(USAGE);
     process.exit(2);
 }
@@ -45,7 +51,7 @@ if (before === undefined || after === undefined) {
     throw new Error("blackline read two decks above");
 }
 
-const document = await modelToHtml(blacklineModel(before, after, { changeList: !options.values["no-change-list"] }));
+const document = await modelToHtml(sideBySide ? blacklineSideBySide(before, after, { layout: options.values.stacked ? "stacked" : "sideBySide" }) : blacklineModel(before, after, { changeList: !options.values["no-change-list"] }));
 
 if (out.endsWith(".html")) {
     await writeFile(out, document.html);

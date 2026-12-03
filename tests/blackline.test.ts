@@ -329,6 +329,19 @@ describe("blacklineModel moves", () => {
         expect(marks(body([{ text: "Alpha bravo charlie" }, { text: "delta echo foxtrot", options: { softBreakBefore: true } }]))).toEqual(["0:Alpha bravo charlie", "0: -", "0:↵_", "0:|delta echo foxtrot"]);
     });
 
+    test("ignoreWhitespace draws the second version's spacing without marks (#809)", () => {
+        const marked = blacklineModel(deck([[text("Alpha bravo charlie delta", 0.5, "Body")]]), deck([[text("Alpha  bravo charlie\tdelta", 0.5, "Body")]]), { ignoreWhitespace: true });
+        const body = named(marked.slides[0], "Body")[0];
+        const runs: string[] = [];
+
+        for (const run of body?.kind === "text" ? (body.text.paragraphs[0]?.runs ?? []) : []) {
+            runs.push(`${run.text}${run.decoration.underline || run.decoration.strike ? "*" : ""}`);
+        }
+
+        expect(runs.join("")).toBe("Alpha  bravo charlie\tdelta");
+        expect(marked.slides).toHaveLength(1);
+    });
+
     test("a resized object is outlined dashed at its old frame (#807)", () => {
         const marked = blacklineModel(
             deck([[rect("Box", 1, 1, "4472C4")]]),

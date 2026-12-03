@@ -1023,6 +1023,11 @@ for (const change of diffDecks(lastQuarter.getModel(), thisQuarter.getModel())) 
 }
 ```
 
+`{ ignoreWhitespace: true }` (default false; also an option of `diffHtml`, `blacklineModel` and
+`blacklineSideBySide`) compares text without its spacing: spaces, tabs and line breaks inside a paragraph all compare
+equal, so text reflowed or respaced is unchanged and drawn as the second version has it; a paragraph break still
+counts. The `blackline` script has no flag for it yet.
+
 Each change is a tagged union entry that names its slide (`{ a, b }`: 0-based indices in each deck) and object:
 slides added, removed or moved; objects added, removed, moved or resized; `objectMovedToSlide` when an object removed from one slide was added to
 another unchanged, or sharing at least `CROSS_SLIDE_SIMILARITY` (0.8) of its words (its own changes follow, naming

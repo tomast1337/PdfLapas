@@ -41,6 +41,13 @@ export type TextOp<Format = TextRunFormat> =
     /** `move`: the id of the textMoved change this deleted or inserted text is one end of. */
     { op: "equal" | "delete" | "insert"; kind: "text"; text: string; format: Format; move?: number } | { op: "equal" | "delete" | "insert"; kind: "lineBreak" | "paragraphBreak" };
 
+/**
+ * How diffDecks, diffHtml, blacklineModel and blacklineSideBySide compare. `ignoreWhitespace` (default false): spaces,
+ * tabs and line breaks inside a paragraph all compare equal, so text that differs only in them is unchanged; paragraph
+ * breaks still count.
+ */
+export type DiffOptions = { ignoreWhitespace?: boolean };
+
 /** One end of a moved text: the textChanged change's slide and object, and the index of its op in `ops`. */
 export type TextMoveEnd = { slide: SlideRef; object: ObjectRef; op: number };
 

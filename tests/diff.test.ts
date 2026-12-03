@@ -474,6 +474,35 @@ describe("moved text (#804)", () => {
     });
 });
 
+describe("ignoreWhitespace (#809)", () => {
+    const body =
+        (runs: { text: string; options?: { breakLine?: boolean; softBreakBefore?: boolean } }[]): SlideBuilder =>
+        slide => {
+            slide.addText(
+                runs.map(run => ({ text: run.text, options: { ...run.options, fontFace: "Arial" } })),
+                { x: 0.5, y: 0.5, w: 9, h: 2, objectName: "Body" },
+            );
+        };
+    const before = slides([[body([{ text: "Alpha bravo charlie delta" }])]]);
+
+    test("off by default; on, spaces, tabs and line breaks compare equal and paragraph breaks still count", () => {
+        const spaced = slides([[body([{ text: "Alpha  bravo charlie\tdelta" }])]]);
+        const softBreak = slides([[body([{ text: "Alpha bravo" }, { text: "charlie delta", options: { softBreakBefore: true } }])]]);
+        const split = slides([[body([{ text: "Alpha bravo", options: { breakLine: true } }, { text: "charlie delta" }])]]);
+
+        expect(diffDecks(before, spaced).map(changeLine)).toEqual(['slide 1: text "Body" text -" " +"  " -" " +"\\t"']);
+        expect(diffDecks(before, spaced, { ignoreWhitespace: true })).toEqual([]);
+        expect(diffDecks(before, softBreak, { ignoreWhitespace: true })).toEqual([]);
+        expect(diffDecks(before, split, { ignoreWhitespace: true }).map(changeLine)).toEqual(['slide 1: text "Body" text -" " +¶']);
+        expect(diffDecks(before, slides([[body([{ text: "Alpha  bravo charlie echo" }])]]), { ignoreWhitespace: true }).map(changeLine)).toEqual(['slide 1: text "Body" text -"delta" +"echo"']);
+    });
+
+    test("an option of the wrong type is an error that names it", () => {
+        // @ts-expect-error: an invalid option from untrusted input.
+        expect(() => diffDecks(before, before, { ignoreWhitespace: "yes" })).toThrow('ignoreWhitespace must be true or false, got "yes"');
+    });
+});
+
 describe("changeLine", () => {
     test("changeLine lists positions and sizes rounded to 2 decimals", () => {
         const slide = { a: 0, b: 0 };

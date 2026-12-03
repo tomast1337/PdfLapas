@@ -2,7 +2,7 @@
 // (run colour, underline and strike, object opacity, rectangle shapes, text boxes), so every renderer draws it (#731).
 import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTableCell, NormalizedTableRow, NormalizedTextParagraph, NormalizedTextRun } from "@pdflapas/model";
 import { inches, inchesToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
-import type { DeckChange, ObjectRef, SlideRef, TextOp } from "./change";
+import type { DeckChange, DiffOptions, ObjectRef, SlideRef, TextOp } from "./change";
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 import { changeLine, listedPixels, listedSize, listedValue } from "./changeLine";
 import { diffDecks } from "./deck";
@@ -31,7 +31,7 @@ export type CheckedColors = { inserted: CssColor; deleted: CssColor; changed: Cs
  */
 export type BlacklineStyle = "marked" | "inline";
 
-export type BlacklineOptions = {
+export type BlacklineOptions = DiffOptions & {
     /** Default `marked`. */
     style?: BlacklineStyle;
     /** Overrides some of the style's colours (`BLACKLINE_DEFAULTS.colors` or `inlineColors`). */
@@ -349,7 +349,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
         comments.set(key, [...(comments.get(key) ?? []), changeLine(change)]);
     };
 
-    const changes = diffDecks(a, b);
+    const changes = diffDecks(a, b, { ignoreWhitespace: options.ignoreWhitespace });
 
     for (const change of changes) {
         if (inline) {

@@ -1,6 +1,6 @@
 // diffDecks(): the changes between two versions of a deck, as model values.
 import type { NormalizedPresentation, NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
-import type { CellChange, DeckChange, HtmlAttributes, ObjectRef, SlideRef, TextOp } from "./change";
+import type { CellChange, DeckChange, DiffOptions, HtmlAttributes, ObjectRef, SlideRef, TextOp } from "./change";
 import { inOrderRun, MOVED_TEXT_WORDS, pairAcross, pairItems, type Pairing, type PairingItem } from "./pairing";
 import { diffParagraphs, textWords, type DiffParagraph, type DiffRun, type RunFormat } from "./text";
 import { canonicalJson, contentHash, diffValues, type PropertyChange } from "./value";
@@ -49,14 +49,23 @@ export type DiffDeck<Run extends DiffRun> = {
  * `b` in order (added, or moved and changed: its properties, removed objects, then each object of `b`'s slide).
  * Slides and objects pair by content first, position second (`pairItems`); identical decks give no changes, and the same
  * decks always the same list. The decks are model values (`getModel()`, or `parseModel()` for model JSON from elsewhere)
- * and are not modified.
+ * and are not modified. `options.ignoreWhitespace` compares text without its spacing (DiffOptions).
  */
-export function diffDecks(a: NormalizedPresentation, b: NormalizedPresentation): DeckChange[] {
-    return diffDeckValues<NormalizedTextRun>(a, b);
+export function diffDecks(a: NormalizedPresentation, b: NormalizedPresentation, options: DiffOptions = {}): DeckChange[] {
+    return diffDeckValues<NormalizedTextRun>(a, b, checkedDiffOptions(options));
+}
+
+/** `options` when each is of its type; throws, naming the option, otherwise: they come from the caller. */
+export function checkedDiffOptions(options: DiffOptions): DiffOptions {
+    if (options.ignoreWhitespace !== undefined && typeof options.ignoreWhitespace !== "boolean") {
+        throw new TypeError(`ignoreWhitespace must be true or false, got ${JSON.stringify(options.ignoreWhitespace)}`);
+    }
+
+    return options;
 }
 
 /** diffDecks over any DiffDeck: model decks, or decks diffHtml read from HTML. */
-export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDeck<Run>): DeckChange<RunFormat<Run>>[] {
+export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDeck<Run>, options: DiffOptions): DeckChange<RunFormat<Run>>[] {
     const changes: DeckChange<RunFormat<Run>>[] = [];
     const deckProperties: PropertyChange[] = [];
 
@@ -358,7 +367,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
             };
 
             if (objectA.kind === "text" && objectB.kind === "text") {
-                const text = diffParagraphs(objectA.text.paragraphs, objectB.text.paragraphs, "text");
+                const text = diffParagraphs(objectA.text.paragraphs, objectB.text.paragraphs, "text", options);
                 const { paragraphs: paragraphsA, ...boxA } = objectA.text;
                 const { paragraphs: paragraphsB, ...boxB } = objectB.text;
 
@@ -521,7 +530,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                         const cellA = rowA.cells[columnA];
                         const cellB = rowB.cells[columnB];
                         const cellChanges: CellChange<RunFormat<Run>>[] = [];
-                        const text = diffParagraphs(cellA?.text.paragraphs ?? [], cellB?.text.paragraphs ?? [], "text");
+                        const text = diffParagraphs(cellA?.text.paragraphs ?? [], cellB?.text.paragraphs ?? [], "text", options);
 
                         if (text.changed) {
                             cellChanges.push({ kind: "textChanged", ops: text.ops });

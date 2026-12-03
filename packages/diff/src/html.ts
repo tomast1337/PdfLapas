@@ -1,8 +1,8 @@
 // diffHtml(): the changes between two versions of a deck from their HTML in the PdfLapas profile (docs/HTML_PROFILE.md),
 // read into the slides, objects, paragraphs and runs diffDecks compares, then diffed by the same code.
 import { htmlDocument, PROFILE_META_PREFIX, readHtmlTree, type HtmlElement, type HtmlNode, type HtmlPresentationDocument, type PresentationMetadata } from "@pdflapas/model";
-import type { AttributeChange, CellChange, DeckChange, HtmlAttributes, HtmlRunFormat } from "./change";
-import { diffDeckValues, type DiffObject } from "./deck";
+import type { AttributeChange, CellChange, DeckChange, DiffOptions, HtmlAttributes, HtmlRunFormat } from "./change";
+import { checkedDiffOptions, diffDeckValues, type DiffObject } from "./deck";
 import type { DiffParagraph } from "./text";
 import { canonicalJson, type PropertyChange } from "./value";
 
@@ -295,9 +295,9 @@ function readParagraphs(content: HtmlElement, selector: string, bag: Map<string,
  * frames, text, images and table rows are model values; every other attribute and inline CSS declaration is compared as
  * written and reported as `attributeChanged`, and a run's formatting is its element's attributes (HtmlRunFormat).
  * Throws when either document is not profile HTML, naming the document (`a` or `b`) and the problem. The inputs are not
- * modified.
+ * modified. `options` as for diffDecks.
  */
-export function diffHtml(a: string | HtmlPresentationDocument, b: string | HtmlPresentationDocument): DeckChange<HtmlRunFormat>[] {
+export function diffHtml(a: string | HtmlPresentationDocument, b: string | HtmlPresentationDocument, options: DiffOptions = {}): DeckChange<HtmlRunFormat>[] {
     const decks: HtmlDeck[] = [];
 
     for (const [side, input] of [
@@ -608,7 +608,7 @@ export function diffHtml(a: string | HtmlPresentationDocument, b: string | HtmlP
     };
     const changes: DeckChange<HtmlRunFormat>[] = [];
 
-    for (const change of diffDeckValues(deckA, deckB)) {
+    for (const change of diffDeckValues(deckA, deckB, checkedDiffOptions(options))) {
         if (change.kind === "styleChanged") {
             const attribute = attributeChange(change);
 

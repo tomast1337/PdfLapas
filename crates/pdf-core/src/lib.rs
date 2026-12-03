@@ -1377,6 +1377,13 @@ mod tests {
         text.direction = TextDirection::StackedColumnsRightToLeft;
         r.fit_text(&text, 800.0, 3.5 * pitch, &mut layout);
         assert_eq!(layout.line_x, [74.0, 74.0, 74.0, 36.0, 36.0, 0.0]);
+        // The wrap shift (data-wrap-shift) moves the characters of every column but the paragraph's last (#779).
+        text.paragraphs[0].line_box.wrap_shift = 3.0;
+        r.fit_text(&text, 800.0, 3.5 * pitch, &mut layout);
+        assert_eq!(layout.line_x, [77.0, 77.0, 77.0, 36.0, 36.0, 0.0]);
+        text.direction = TextDirection::StackedColumns;
+        r.fit_text(&text, 800.0, 3.5 * pitch, &mut layout);
+        assert_eq!(layout.line_x, [1.0, 1.0, 1.0, 36.0, 36.0, 76.0]);
     }
 
     #[test]

@@ -110,7 +110,8 @@ export type RenderingTargetProfile = {
      * right, whichever way the columns run (else after them and before them). `exactOverflow`: with exact line spacing
      * every column steps the spacing and its glyphs sit at its natural width's middle from where its step starts; a
      * column wider than the spacing reaches `exactOverflow` of the difference left of its step, except the last column
-     * of left-to-right columns, and the columns' extent across the box takes that much more.
+     * of left-to-right columns, and the columns' extent across the box takes that much more. A paragraph's columns
+     * before its last hold no mark, so their natural width is their runs' alone.
      */
     readonly stackedText:
         | { readonly kind: "characterPerLine" }

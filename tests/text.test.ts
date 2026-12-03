@@ -1016,6 +1016,7 @@ describe("text DOM rendering", () => {
             height: px(40),
             baseline: expect.closeTo(20 + (calibriAscent - calibriDescent) / 2, 6),
             columnShift: expect.closeTo((calibriCell - 40) / 2, 6),
+            wrapShift: expect.closeTo((cell - calibriCell) / 2, 6),
             cellRoom: expect.closeTo(room, 6),
         });
         // #715: PowerPoint neither shrinks stacked columns nor grows their box to them.
@@ -1180,6 +1181,36 @@ describe("text DOM rendering", () => {
         const paragraph = renderedPage(presentation).querySelector<HTMLElement>(".text-paragraph");
 
         expect([paragraph?.style.position, parseFloat(paragraph?.style.left ?? "")]).toEqual(["relative", expect.closeTo((natural - pointsToPixels(pt(40))) / 2, 3)]);
+    });
+
+    // #779: measured against PowerPoint's PDF export of synthetic decks (wrapped 12, 18 and 28pt Arial paragraphs, exact
+    // spacing 12 to 50pt, both directions), the columns a paragraph wraps into before its last hold no mark, so each is
+    // centred on its runs' natural width alone: 18pt Arial at 40pt sits 1.1pt left of the last column, the Calibri
+    // mark's (25.6pt against 23.4pt).
+    test("centres the columns a stacked paragraph with exact spacing wraps into on their runs' natural width", () => {
+        const box = (vert: "wordArtVert" | "wordArtVertRtl", lineSpacing: number) => normalizeText("Lorem ipsum dolor", { fontFace: "Arial", fontSize: 18, vert, lineSpacing }, "powerpoint").paragraphs[0]?.lineBox;
+        const arial = (1.166 * pointsToPixels(pt(18)) * (1854 + 434)) / 2048;
+        const wide = box("wordArtVert", 40);
+        const step = pointsToPixels(pt(40));
+        const natural = step + 2 * (wide?.columnShift ?? 0);
+
+        expect(natural).toBeCloseTo(pointsToPixels(pt(25.62)), 1);
+        expect(wide?.wrapShift).toBeCloseTo((arial - natural) / 2, 6);
+
+        // Past the step each column reaches a quarter of its excess left of it; the last left-to-right one does not.
+        const narrowStep = pointsToPixels(pt(20));
+        const [over, ownOver] = [(natural - narrowStep) / 4, (arial - narrowStep) / 4];
+
+        expect(box("wordArtVert", 20)).toMatchObject({ columnShift: expect.closeTo(over, 6), wrapShift: expect.closeTo(ownOver - 2 * over, 6) });
+        expect(box("wordArtVertRtl", 20)).toMatchObject({ columnShift: expect.closeTo(over, 6), wrapShift: expect.closeTo(ownOver - over, 6) });
+        // LibreOffice stacks one character per line, so it has no columns to shift.
+        expect(normalizeText("Lorem ipsum dolor", { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", lineSpacing: 40 }).paragraphs[0]?.lineBox.wrapShift).toBeUndefined();
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText("Lorem ipsum dolor", { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", lineSpacing: 40, x: 1, y: 1, w: 1, h: 1.6 });
+        const paragraph = renderedPage(presentation).querySelector<HTMLElement>(".text-paragraph");
+
+        expect(parseFloat(paragraph?.dataset.wrapShift ?? "")).toBeCloseTo((arial - natural) / 2, 3);
     });
 
     // #756: measured against PowerPoint's PDF export of synthetic stacked boxes, "这是中文" in 18pt Arial draws 这 in

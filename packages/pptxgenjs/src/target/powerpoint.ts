@@ -525,6 +525,11 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * shortcut: Yu Gothic's 1.758em fits no metric of the face; measure another face that misses the factor when a deck
  * shows one.
  *
+ * With exact spacing (`exactOverflow`) a wrapped paragraph's columns before its last hold no mark: in the same export
+ * 18pt Arial at 40pt sits 18.90pt from the box's left in its first column, 1.1pt left of the last column's place (the
+ * Calibri mark's 25.6pt natural width against Arial's 23.4pt), and wrapped 12, 18 and 28pt Arial at spacings of 12 to
+ * 50pt sit 0.7 to 4.8pt left of it, within 0.1pt of the runs' own width, in both directions (#779).
+ *
  * It places the glyphs of an `eaVert` or `mongolianVert` box with East Asian text by their faces' win metrics
  * (`winVerticalGlyphs`, #714): measured against its PDF export of synthetic decks (Calibri and Arial at 18, 28 and
  * 40pt, mixed with Chinese in Microsoft JhengHei and Japanese in MS Gothic, lines 1.2em apart), a turned Latin

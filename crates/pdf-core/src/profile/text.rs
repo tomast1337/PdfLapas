@@ -37,6 +37,7 @@ const PARAGRAPH_ATTRS: &[&str] = &[
     "data-break-baseline",
     "data-mark-line-height",
     "data-cell-room",
+    "data-wrap-shift",
     "data-tab-stops",
     "data-bullet-level",
     "data-bullet-type",
@@ -327,6 +328,10 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
             column_shift: match style.get("position") {
                 Some("relative") => style.require_px("left")?,
                 Some(other) => return Err(format!("CSS property 'position': '{other}' is not 'relative'")),
+                None => 0.0,
+            },
+            wrap_shift: match element.attr("data-wrap-shift")? {
+                Some(value) => number(&value).map_err(|e| format!("attribute 'data-wrap-shift': {e}"))?,
                 None => 0.0,
             },
         },
@@ -1160,6 +1165,13 @@ mod tests {
             .err()
             .unwrap_or_default();
         assert!(error.contains("'position'"), "{error}");
+        let wrap = |value: &str| {
+            let html = format!(r#"<div class="text-paragraph" data-line-baseline="16" data-wrap-shift="{value}" style="{PARAGRAPH_STYLE}"></div>"#);
+            text_object(&html).map(|o| o.text.and_then(|t| t.paragraphs.first().map(|p| p.line_box.wrap_shift)))
+        };
+        assert_eq!(wrap("-1.5"), Ok(Some(-1.5)));
+        let error = wrap("left").err().unwrap_or_default();
+        assert!(error.contains("attribute 'data-wrap-shift'"), "{error}");
     }
 
     #[test]

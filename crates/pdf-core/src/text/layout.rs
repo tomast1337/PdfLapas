@@ -120,6 +120,8 @@ pub(crate) struct ParaLayout {
     pub(crate) cell_room: f32,
     /// Stacked in columns: how far right of its column's middle each character goes.
     pub(crate) column_shift: f32,
+    /// Stacked in columns: how much further right the characters of every column but the last go.
+    pub(crate) wrap_shift: f32,
 }
 
 /// A character stacked in a column: its pitch down the column and where its column's underline baseline lies, from
@@ -277,6 +279,7 @@ impl Renderer {
                 mark_height,
                 cell_room,
                 column_shift,
+                wrap_shift,
             } = paragraph.line_box;
             // shortcut: vertical text keeps one baseline on every line, as in the Puppeteer print step (stacked text
             // breaks after every character); give it the mark and break baselines once vertical text is measured.
@@ -291,6 +294,7 @@ impl Renderer {
                 mark_height: mark_height * scale,
                 cell_room: cell_room * scale,
                 column_shift: column_shift * scale,
+                wrap_shift: wrap_shift * scale,
             };
             let mut families = std::mem::take(&mut self.span_families);
             families.clear();
@@ -680,6 +684,7 @@ impl Renderer {
                 column: if columns { column_width } else { 0.0 },
                 cell_room: line_box.cell_room,
                 column_shift: if columns { line_box.column_shift } else { 0.0 },
+                wrap_shift: if columns { line_box.wrap_shift } else { 0.0 },
             });
             y += height + paragraph.space_after;
         }
@@ -709,11 +714,13 @@ impl Renderer {
                 }
             }
         }
-        // Each paragraph's characters moved across their columns, which stay where they are.
+        // Each paragraph's characters moved across their columns, which stay where they are, those of the columns
+        // before its last by its wrap shift more. A column's characters share its `line_x`.
         for para in &mut out.paras {
             if let Some(xs) = out.line_x.get_mut(para.baselines.clone()) {
+                let last = xs.last().copied();
                 for x in xs {
-                    *x += para.column_shift;
+                    *x += para.column_shift + if Some(*x) == last { 0.0 } else { para.wrap_shift };
                 }
             }
             if let Some(marker) = &mut para.marker {

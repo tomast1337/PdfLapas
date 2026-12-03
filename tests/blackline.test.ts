@@ -302,6 +302,33 @@ describe("blacklineModel moves", () => {
             slide.addShape("rect", { x, y, w: 3, h: 2, fill: { color }, objectName: name });
         };
 
+    test("an inserted paragraph break and line break show their mark, underlined, at the end of the line they end (#808)", () => {
+        const body =
+            (runs: { text: string; options?: { breakLine?: boolean; softBreakBefore?: boolean } }[]): SlideBuilder =>
+            slide => {
+                slide.addText(
+                    runs.map(run => ({ text: run.text, options: { ...run.options, fontFace: "Arial" } })),
+                    { x: 0.5, y: 0.5, w: 9, h: 2, objectName: "Body" },
+                );
+            };
+        const marks = (after: SlideBuilder): string[] => {
+            const marked = blacklineModel(deck([[body([{ text: "Alpha bravo charlie delta echo foxtrot" }])]]), deck([[after]]));
+            const pieces: string[] = [];
+            const object = named(marked.slides[0], "Body")[0];
+
+            for (const [index, paragraph] of (object?.kind === "text" ? object.text.paragraphs : []).entries()) {
+                for (const run of paragraph.runs) {
+                    pieces.push(`${index}:${run.softBreakBefore ? "|" : ""}${run.text}${run.decoration.underline ? "_" : ""}${run.decoration.strike ? "-" : ""}`);
+                }
+            }
+
+            return pieces;
+        };
+
+        expect(marks(body([{ text: "Alpha bravo charlie", options: { breakLine: true } }, { text: "delta echo foxtrot" }]))).toEqual(["0:Alpha bravo charlie", "0: -", "0:¶_", "1:delta echo foxtrot"]);
+        expect(marks(body([{ text: "Alpha bravo charlie" }, { text: "delta echo foxtrot", options: { softBreakBefore: true } }]))).toEqual(["0:Alpha bravo charlie", "0: -", "0:↵_", "0:|delta echo foxtrot"]);
+    });
+
     test("a resized object is outlined dashed at its old frame (#807)", () => {
         const marked = blacklineModel(
             deck([[rect("Box", 1, 1, "4472C4")]]),

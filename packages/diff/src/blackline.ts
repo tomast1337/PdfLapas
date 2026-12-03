@@ -126,9 +126,17 @@ export function markText(ops: readonly TextOp[], paragraphs: readonly Normalized
         }
 
         if (op.kind !== "text") {
+            // An inserted break shows its mark, underlined, at the end of the line it ends; a deleted one its mark, struck,
+            // in place of the break. shortcut: a break before any text has no format to draw its mark in and shows none.
+            const mark = op.kind === "paragraphBreak" ? "¶" : "↵";
+
+            if (op.op === "insert" && lastFormat !== undefined) {
+                runs.push(insertedRun({ ...lastFormat, text: mark, softBreakBefore: false }, colors.inserted));
+            }
+
             if (op.op === "delete" && side === "both") {
                 if (lastFormat !== undefined) {
-                    runs.push({ ...lastFormat, text: op.kind === "paragraphBreak" ? "¶" : "↵", softBreakBefore: false, color: colors.deleted, decoration: { ...lastFormat.decoration, strike: true } });
+                    runs.push(deletedRun({ ...lastFormat, text: mark, softBreakBefore: false }, colors.deleted));
                 }
             } else if (op.kind === "lineBreak") {
                 softBreak = true;

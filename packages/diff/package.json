@@ -6,6 +6,10 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "pdflapas-diff": "./dist/cli/diffDecks.js",
+    "pdflapas-blackline": "./dist/cli/blackline.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -52,5 +56,13 @@
   },
   "dependencies": {
     "@pdflapas/model": "workspace:*"
+  },
+  "peerDependencies": {
+    "@pdflapas/pptxgenjs": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@pdflapas/pptxgenjs": {
+      "optional": true
+    }
   }
 }

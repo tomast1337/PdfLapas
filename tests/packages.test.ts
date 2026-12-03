@@ -15,9 +15,12 @@ const ALLOWED: Record<string, string[]> = {
     react: ["@pdflapas/pptxgenjs"],
     native: ["@pdflapas/model"],
     // Diffs model values only (#730): a model producer's types or defaults would make it a second compat layer.
-    diff: ["@pdflapas/model"],
+    // Its command line (#789) reads model JSON and draws PDFs through the compat layer, an optional peer dependency.
+    diff: ["@pdflapas/model", "@pdflapas/pptxgenjs"],
 };
 const NODE_ONLY: Record<string, string[]> = { "@pdflapas/puppeteer": ["pptxgenjs/src/index.ts", "pptxgenjs/src/node.ts"] };
+// The diff library itself stays on model values: only its command line imports the compat layer.
+const DIFF_CLI = ["diff/src/cli/blackline.ts", "diff/src/cli/diffDecks.ts"];
 
 async function sources(directory: string): Promise<string[]> {
     const entries = await readdir(directory, { withFileTypes: true });
@@ -56,7 +59,7 @@ describe("workspace packages", () => {
                 return false;
             }
 
-            return !ALLOWED[pkg]!.includes(target) || (target in NODE_ONLY && !NODE_ONLY[target]!.includes(file));
+            return !ALLOWED[pkg]!.includes(target) || (target in NODE_ONLY && !NODE_ONLY[target]!.includes(file)) || (pkg === "diff" && target === "@pdflapas/pptxgenjs" && !DIFF_CLI.includes(file));
         });
 
         expect(wrong).toEqual([]);
@@ -96,7 +99,7 @@ describe("workspace packages", () => {
 
             expect({ pkg, workspace: dependencies.filter(name => workspaceName(name)).sort() }).toEqual({ pkg, workspace: [...allowed].sort() });
             for (const name of allowed) {
-                expect(manifest.dependencies[name]).toBe("workspace:*");
+                expect(manifest.dependencies[name] ?? manifest.peerDependencies[name]).toBe("workspace:*");
             }
         }
 
@@ -106,6 +109,23 @@ describe("workspace packages", () => {
         const versions = await Promise.all(Object.keys(ALLOWED).map(async pkg => JSON.parse(await readFile(join(PACKAGES_DIR, pkg, "package.json"), "utf8")).version));
 
         expect(new Set(versions).size).toBe(1);
+    });
+
+    test("@pdflapas/diff ships its command line as Node.js bins built from src/cli (#789)", async () => {
+        const manifest = JSON.parse(await readFile(join(PACKAGES_DIR, "diff/package.json"), "utf8"));
+        const build = await readFile(resolve(import.meta.dir, "../scripts/build.ts"), "utf8");
+        const sourcesOfBins = [];
+
+        for (const target of Object.values(manifest.bin as Record<string, string>)) {
+            const entry = target.replace(/^\.\/dist\/(.*)\.js$/, "$1");
+            const source = await readFile(join(PACKAGES_DIR, "diff/src", `${entry}.ts`), "utf8");
+
+            expect({ entry, built: build.includes(`"${entry}"`), shebang: source.startsWith("#!/usr/bin/env node\n") }).toEqual({ entry, built: true, shebang: true });
+            sourcesOfBins.push(`diff/src/${entry}.ts`);
+        }
+
+        expect(sourcesOfBins.sort()).toEqual(DIFF_CLI);
+        expect(manifest.peerDependenciesMeta).toEqual({ "@pdflapas/pptxgenjs": { optional: true } });
     });
 
     test("the root tsconfig paths point at the sources of each package's exports", async () => {

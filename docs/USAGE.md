@@ -1038,11 +1038,15 @@ deleted in its old formatting and inserted in its new one.
 Known limits: a heavily rewritten slide or object that moved may pair badly and show as removed and added; table
 cells pair by row and column, so an inserted row reports the cells of every row after it.
 
-From the command line, on model JSON written with `JSON.stringify(pres.getModel())`:
+From the command line, on model JSON written with `JSON.stringify(pres.getModel())`: `@pdflapas/diff` installs the
+`pdflapas-diff` and `pdflapas-blackline` bins (Node.js 22+ or Bun; `bunx` works as `npx`). They read model JSON and draw
+PDFs through `@pdflapas/pptxgenjs`, an optional peer dependency, so install it beside `@pdflapas/diff` (two `.html`
+files need only `@pdflapas/diff`). In a checkout of this repository, `bun run diff:decks` and `bun run blackline` run
+the same commands from source.
 
 ```bash
-bun run diff:decks before.json after.json         # one line per change, slides 1-based
-bun run diff:decks before.json after.json --json  # the diffDecks() list, indices 0-based
+npx pdflapas-diff before.json after.json         # one line per change, slides 1-based
+npx pdflapas-diff before.json after.json --json  # the diffDecks() list, indices 0-based
 ```
 
 It checks each file with `parseModel()` first and exits 0 when the decks are identical, 1 when they differ and 2
@@ -1100,7 +1104,7 @@ deeper than `MAX_ELEMENT_DEPTH` (256), or a `.slide-element` without a kind clas
 line takes two `.html` files as well, with the same output and exit codes:
 
 ```bash
-bun run diff:decks before.html after.html [--json]
+npx pdflapas-diff before.html after.html [--json]
 ```
 
 ### Blackline
@@ -1134,7 +1138,7 @@ object without a frame size gets no outline (its change is still listed); a remo
 old index, which approximates its old place among the second deck's.
 
 ```bash
-bun run blackline before.json after.json --out blackline.pdf   # or .html; --no-change-list, or --summary
+npx pdflapas-blackline before.json after.json --out blackline.pdf   # or .html; --no-change-list, or --summary
 ```
 
 ### Side-by-side blackline
@@ -1157,7 +1161,7 @@ const document = await modelToHtml(view, { components: sideBySideComponents() })
   both sides, each at its own place;
 - each side is labelled with its slide number in its own version, coloured when the slide was added, removed,
   moved or restyled;
-- the summary counts each kind of change, then lists every change as `bun run diff:decks` prints it
+- the summary counts each kind of change, then lists every change as `pdflapas-diff` prints it
   (`changeLine(change)`), each row a link to its pair's page.
 
 Options: `layout` (`"sideBySide"`, a page twice the slide's width, or `"stacked"`, twice its height, each side
@@ -1242,7 +1246,7 @@ link inside a slide keeps its deck's slide number, and the page has one inherite
 own).
 
 ```bash
-bun run blackline before.json after.json --out view.pdf --side-by-side   # or .html; --stacked; default template
+npx pdflapas-blackline before.json after.json --out view.pdf --side-by-side   # or .html; --stacked; default template
 ```
 
 ### Inline blackline with PDF comments
@@ -1250,14 +1254,14 @@ bun run blackline before.json after.json --out view.pdf --side-by-side   # or .h
 `blacklineModel(a, b, { style: "inline" })` is the same marked deck in the red and green of a redline
 (`BLACKLINE_DEFAULTS.inlineColors`: inserted words green and underlined, deleted words red and struck through, in
 place), and each change is also a PDF comment: a sticky note over the object it is on, whose text is the change's
-line as `bun run diff:decks` prints it (`slide 1: text "Title" text -"ipsum" +"magna"`). A slide's own changes go on
+line as `pdflapas-diff` prints it (`slide 1: text "Title" text -"ipsum" +"magna"`). A slide's own changes go on
 its marker, the deck's on the first slide's marker ("Deck properties changed"). PDF viewers list the comments in their
 comments panel, where reviewers can filter and reply to them. The comments are in the model
 (`NormalizedObjectStyle.comments`) and in the HTML (`data-pdf-comment`, docs/HTML_PROFILE.md); the Puppeteer and
 PDFKit renderers write them, the WASM renderer reports them through `warnings()` (an error by default).
 
 ```bash
-bun run blackline before.json after.json --out blackline.pdf --inline   # --summary: the summary slides
+npx pdflapas-blackline before.json after.json --out blackline.pdf --inline   # --summary: the summary slides
 ```
 
 Known limits: the comments have no author or date (the same decks give the same PDF bytes); several changes of one

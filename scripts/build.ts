@@ -11,9 +11,10 @@ const packagesDirectory = resolve(projectRoot, "packages");
 /** Source entrypoints (relative to the package's src/) per package, in dependency order. */
 const PACKAGES = [
     { name: "model", entrypoints: ["index"] },
-    { name: "diff", entrypoints: ["index"] },
     { name: "puppeteer", entrypoints: ["index"] },
     { name: "pptxgenjs", entrypoints: ["index", "html", "modelHtml"] },
+    // After pptxgenjs: its command line (the package's bins, #789) imports it, an optional peer dependency.
+    { name: "diff", entrypoints: ["index", "cli/diffDecks", "cli/blackline"] },
     { name: "wasm", entrypoints: ["browser", "node", "nodeWorker"] },
     { name: "pdfkit", entrypoints: ["browser", "node", "nodeWorker"] },
     { name: "react", entrypoints: ["index"] },

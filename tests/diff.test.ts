@@ -282,7 +282,7 @@ describe("changeLine", () => {
 });
 
 describe("bun run diff:decks", () => {
-    const script = resolve(import.meta.dir, "../scripts/diff-decks.ts");
+    const script = resolve(import.meta.dir, "../packages/diff/src/cli/diffDecks.ts");
 
     test("exits 0 for identical decks, 1 with a summary or JSON for changed ones, 2 on invalid input", async () => {
         const directory = await mkdtemp(join(tmpdir(), "diff-decks-"));

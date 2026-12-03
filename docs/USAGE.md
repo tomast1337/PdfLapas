@@ -1029,7 +1029,10 @@ order flipped against an object it overlaps (`shape "Back" brought in front of s
 between objects apart is invisible and not reported); `textChanged` with word-level `insert`,
 `delete` and `equal` operations, each text piece keeping its run's formatting; `styleChanged` with a property path
 (`style.fill.color`) and the value before and after; `imageChanged` with a content hash before and after; and
-`tableCellChanged` with the row, the column and the text and style changes inside the cell.
+`tableCellChanged` with the row and column in the second table, where it `was` in the first, and the text and style
+changes inside the cell; and `rowAdded`, `rowRemoved`, `rowMoved` (and `columnAdded`, `columnRemoved`, `columnMoved`)
+for a table's rows and columns, which pair by their cells' text as slides pair by their objects, so a row inserted in
+the middle is one change and not every later row's cells.
 
 Slides and objects pair by content first (identical, then the same content restyled), which leaves gaps between the
 pairs kept in order. Items in different gaps that share at least half of their words pair as moved and edited; the
@@ -1043,8 +1046,9 @@ two slides marks those two and not the slide between them. The same decks always
 The text diff is Myers' algorithm on words, with whitespace as its own token. A word whose formatting changed is
 deleted in its old formatting and inserted in its new one.
 
-Known limits: a heavily rewritten slide or object that moved may pair badly and show as removed and added; table
-cells pair by row and column, so an inserted row reports the cells of every row after it.
+Known limits: a heavily rewritten slide or object that moved may pair badly and show as removed and added; a table
+with a merged cell pairs its rows and columns by index, so an inserted row there reports the cells of every row after
+it.
 
 From the command line, on model JSON written with `JSON.stringify(pres.getModel())`: `@pdflapas/diff` installs the
 `pdflapas-diff` and `pdflapas-blackline` bins (Node.js 22+ or Bun; `bunx` works as `npx`). They read model JSON and draw
@@ -1132,6 +1136,8 @@ const pdf = await new PuppeteerPdfRenderer().render(document);
 - inserted words are underlined and deleted words put back in place, struck through;
 - added objects are outlined, removed ones drawn faded at their old place and outlined, and moved, resized,
   reordered or restyled objects and changed images outlined at their new place;
+- a table's inserted rows and columns are underlined, its removed rows put back struck through at their old index,
+  its moved rows and columns drawn in the changed colour, and a removed column listed with the table outlined;
 - added, moved, restyled and removed slides carry a marker at their top left, and removed slides stay, faded,
   at their old position;
 - slides appended at the end list every change the marks do not spell out (style, frame, image, slide changes),
@@ -1167,6 +1173,8 @@ const document = await modelToHtml(view, { components: sideBySideComponents() })
 - the left side strikes through deleted words and outlines removed objects, the right side underlines inserted
   words and outlines added objects, and an object moved, resized, reordered, restyled or with a changed image is outlined on
   both sides, each at its own place;
+- a table's removed rows and columns are struck through on the left, its added ones underlined on the right, and
+  its moved ones drawn in the changed colour on both sides;
 - each side is labelled with its slide number in its own version, coloured when the slide was added, removed,
   moved or restyled;
 - the summary counts each kind of change, then lists every change as `pdflapas-diff` prints it

@@ -74,5 +74,14 @@ export type DeckChange<Format = TextRunFormat> =
     | ({ kind: "attributeChanged"; slide?: SlideRef; object?: ObjectRef } & AttributeChange)
     /** An image's source, or a chart extension's SVG, changed: its content hash (`contentHash`) before and after. */
     | { kind: "imageChanged"; slide: SlideRef; object: ObjectRef; before: string; after: string }
-    /** A table cell and what changed inside it. Cells pair by position: `row` and `column` index both tables. */
-    | { kind: "tableCellChanged"; slide: SlideRef; object: ObjectRef; row: number; column: number; changes: CellChange<Format>[] };
+    /**
+     * A table cell and what changed inside it: its `row` and `column` in the second table, and where it `was` in the
+     * first. Rows pair by their cells' text and columns by theirs, so a row inserted above moves the cell down.
+     */
+    | { kind: "tableCellChanged"; slide: SlideRef; object: ObjectRef; row: number; column: number; was: { row: number; column: number }; changes: CellChange<Format>[] }
+    /** A table row or column only the second table has: its index there. */
+    | { kind: "rowAdded" | "columnAdded"; slide: SlideRef; object: ObjectRef; index: number }
+    /** A table row or column only the first table has: its index there. */
+    | { kind: "rowRemoved" | "columnRemoved"; slide: SlideRef; object: ObjectRef; index: number }
+    /** A table row or column in another place relative to those around it: its index in each table. */
+    | { kind: "rowMoved" | "columnMoved"; slide: SlideRef; object: ObjectRef; index: { a: number; b: number } };

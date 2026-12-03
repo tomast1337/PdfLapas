@@ -172,7 +172,15 @@ describe("diffHtml", () => {
         expect(html).toEqual([
             { kind: "attributeChanged", slide, object: shape, path: "svg.shape-svg > rect.shape-geometry[fill]", before: "#00FF00", after: "#0000FF" },
             { kind: "attributeChanged", slide, object: textBox, path: "text.paragraphs[0] [style.text-align]", before: "left", after: "right" },
-            { kind: "tableCellChanged", slide, object: { a: 2, b: 2, kind: "table" as const, name: "Table 0" }, row: 0, column: 0, changes: [{ kind: "attributeChanged", path: "[style.background-color]", before: "#FFFFFF", after: "#FFFF00" }] },
+            {
+                kind: "tableCellChanged",
+                slide,
+                object: { a: 2, b: 2, kind: "table" as const, name: "Table 0" },
+                row: 0,
+                column: 0,
+                was: { row: 0, column: 0 },
+                changes: [{ kind: "attributeChanged", path: "[style.background-color]", before: "#FFFFFF", after: "#FFFF00" }],
+            },
         ]);
     });
 

@@ -241,7 +241,60 @@ describe("blacklineModel", () => {
 });
 
 describe("blacklineModel moves", () => {
-    const { changed } = BLACKLINE_DEFAULTS.colors;
+    const { inserted, deleted, changed } = BLACKLINE_DEFAULTS.colors;
+    const grid =
+        (rows: readonly (readonly string[])[]): SlideBuilder =>
+        slide => {
+            slide.addTable(
+                rows.map(row => row.map(cell => ({ text: cell }))),
+                { x: 0.5, y: 1.3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" },
+            );
+        };
+    const FIVE = [
+        ["Item", "Value"],
+        ["Alpha", "10"],
+        ["Bravo", "20"],
+        ["Charlie", "30"],
+        ["Delta", "40"],
+    ];
+    /** Each table row as its runs, `text|colour|u` when underlined and `s` when struck. */
+    const tableRows = (object: NormalizedSlideObject | undefined): string[] => {
+        const rows: string[] = [];
+
+        if (object?.kind === "table") {
+            for (const row of object.table.rows) {
+                const pieces: string[] = [];
+
+                for (const cell of row.cells) {
+                    for (const paragraph of cell.text.paragraphs) {
+                        for (const run of paragraph.runs) {
+                            pieces.push(`${run.text}|${run.color}|${run.decoration.underline ? "u" : ""}${run.decoration.strike ? "s" : ""}`);
+                        }
+                    }
+                }
+
+                rows.push(pieces.join(" "));
+            }
+        }
+
+        return rows;
+    };
+
+    test("an inserted row is underlined, a removed row put back struck, a moved row in the changed colour (#801)", () => {
+        const plain = (cells: readonly string[]): string => cells.map(cell => `${cell}|#000000|`).join(" ");
+        const added = tableRows(blacklineModel(deck([[grid(FIVE)]]), deck([[grid([FIVE[0]!, FIVE[1]!, ["Echo", "15"], ...FIVE.slice(2)])]])).slides[0]?.objects[0]);
+        const removed = tableRows(blacklineModel(deck([[grid(FIVE)]]), deck([[grid([FIVE[0]!, FIVE[1]!, FIVE[3]!, FIVE[4]!])]])).slides[0]?.objects[0]);
+        const moved = blacklineModel(deck([[grid(FIVE)]]), deck([[grid([FIVE[0]!, FIVE[2]!, FIVE[3]!, FIVE[4]!, FIVE[1]!])]]));
+
+        expect(added[2]).toBe(`Echo|${inserted}|u 15|${inserted}|u`);
+        expect(added[3]).toBe(plain(FIVE[2]!));
+        expect(removed.length).toBe(5);
+        expect(removed[2]).toBe(`Bravo|${deleted}|s 20|${deleted}|s`);
+        expect(removed[3]).toBe(plain(FIVE[3]!));
+        expect(tableRows(moved.slides[0]?.objects[0])[4]).toBe(`Alpha|${changed}| 10|${changed}|`);
+        expect(textOf(moved.slides[1])).toContain('Slide 1: table "Figures" row 5 (was 2) moved');
+    });
+
     const rect =
         (name: string, x: number, y: number, color: string): SlideBuilder =>
         slide => {

@@ -105,7 +105,24 @@ export function changeLine(change: DeckChange<unknown>): string {
                 inside.push(cellChange.kind === "textChanged" ? `text ${textEdits(cellChange.ops)}` : `${cellChange.path} ${listedValue(cellChange.before)} -> ${listedValue(cellChange.after)}`);
             }
 
-            return `${slideName(change.slide)}: ${objectName(change.object)} cell (row ${change.row + 1}, column ${change.column + 1}) ${inside.join("; ")}`;
+            const was = change.was.row === change.row && change.was.column === change.column ? "" : ` (was row ${change.was.row + 1}, column ${change.was.column + 1})`;
+
+            return `${slideName(change.slide)}: ${objectName(change.object)} cell (row ${change.row + 1}, column ${change.column + 1})${was} ${inside.join("; ")}`;
+        }
+
+        case "rowAdded":
+        case "columnAdded": {
+            return `${slideName(change.slide)}: ${objectName(change.object)} ${change.kind === "rowAdded" ? "row" : "column"} ${change.index + 1} added`;
+        }
+
+        case "rowRemoved":
+        case "columnRemoved": {
+            return `${slideName(change.slide)}: ${objectName(change.object)} ${change.kind === "rowRemoved" ? "row" : "column"} ${change.index + 1} of the first table removed`;
+        }
+
+        case "rowMoved":
+        case "columnMoved": {
+            return `${slideName(change.slide)}: ${objectName(change.object)} ${change.kind === "rowMoved" ? "row" : "column"} ${change.index.b + 1} (was ${change.index.a + 1}) moved`;
         }
     }
 }

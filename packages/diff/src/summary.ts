@@ -24,6 +24,12 @@ export const CHANGE_KINDS: Readonly<Record<DeckChange["kind"], { readonly label:
     attributeChanged: { label: "Attribute changes", chip: "Attribute", tone: "changed" },
     imageChanged: { label: "Image changes", chip: "Image", tone: "changed" },
     tableCellChanged: { label: "Table cell changes", chip: "Table cell", tone: "changed" },
+    rowAdded: { label: "Table rows added", chip: "Row added", tone: "inserted" },
+    rowRemoved: { label: "Table rows removed", chip: "Row removed", tone: "deleted" },
+    rowMoved: { label: "Table rows moved", chip: "Row moved", tone: "changed" },
+    columnAdded: { label: "Table columns added", chip: "Column added", tone: "inserted" },
+    columnRemoved: { label: "Table columns removed", chip: "Column removed", tone: "deleted" },
+    columnMoved: { label: "Table columns moved", chip: "Column moved", tone: "changed" },
 });
 
 /**

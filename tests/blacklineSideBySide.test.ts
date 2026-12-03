@@ -464,6 +464,40 @@ describe("blacklineSideBySide moves", () => {
         return found;
     };
 
+    test("a removed row is struck on the left, an added one underlined on the right, both counted in the summary (#801)", () => {
+        const grid =
+            (rows: readonly (readonly string[])[]): SlideBuilder =>
+            slide => {
+                slide.addTable(
+                    rows.map(row => row.map(cell => ({ text: cell }))),
+                    { x: 0.5, y: 1.3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" },
+                );
+            };
+        const view = blacklineSideBySide(
+            deck([
+                [
+                    grid([
+                        ["Item", "Value"],
+                        ["Alpha", "10"],
+                        ["Bravo", "20"],
+                    ]),
+                ],
+            ]),
+            deck([
+                [
+                    grid([
+                        ["Item", "Value"],
+                        ["Bravo", "25"],
+                        ["Echo", "50"],
+                    ]),
+                ],
+            ]),
+        );
+
+        expect(marked(view.slides[0])).toEqual(["Before: slide 1", "Item", "Value", "Alpha~", "10~", "Bravo", "20~", "After: slide 1", "Item", "Value", "Bravo", "25_", "Echo_", "50_"]);
+        expect(summaryOf(view.slides[1]).counts.map(count => `${count.label} ${count.count}`)).toEqual(["Table cell changes 1", "Table rows added 1", "Table rows removed 1"]);
+    });
+
     test("a reordered object is outlined on both sides and counted in the summary (#802)", () => {
         const back = rect("Back", 2, 2, "4472C4");
         const front = rect("Front", 3, 2.5, "ED7D31");

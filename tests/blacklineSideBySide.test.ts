@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BLACKLINE_DEFAULTS, blacklineSideBySide, changeLine, diffDecks, SIDE_BY_SIDE_DEFAULTS } from "../packages/diff/src/index";
+import { BLACKLINE_DEFAULTS, blacklineSideBySide, CHANGE_KINDS, changeLine, diffDecks, SIDE_BY_SIDE_DEFAULTS, sideBySideComponents, sideBySideSummaryTemplate, type SideBySideSummaryProps } from "../packages/diff/src/index";
 import { inches, inchesToPixels, pointsToPixels, pt } from "../packages/model/src/units";
-import type { NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "../packages/model/src/types";
+import type { ComponentProps, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "../packages/model/src/types";
 import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
@@ -99,6 +99,18 @@ function marked(slide: NormalizedSlide | undefined): string[] {
     return pieces;
 }
 
+/** The props of a summary slide's component. */
+function summaryOf(slide: NormalizedSlide | undefined): SideBySideSummaryProps {
+    const object = slide?.objects[0];
+
+    if (object?.kind !== "component") {
+        throw new Error(`expected a summary component, got ${object?.kind}`);
+    }
+
+    // blacklineSideBySide writes SideBySideSummaryProps as the component's props.
+    return object.component.props as unknown as SideBySideSummaryProps;
+}
+
 function label(slide: NormalizedSlide | undefined, side: "Before" | "After"): { text: string; color: string } {
     const run = runsOf(named(slide, `Side by side ${side} label`)[0])[0];
 
@@ -161,42 +173,57 @@ describe("blacklineSideBySide", () => {
         expect(boxes.map(object => Number(object.style.geometry.y))).toEqual([inchesToPixels(inches(3)) + band, inchesToPixels(inches(3)) + band]);
     });
 
-    test("the summary counts each kind and lists diffDecks' changes as changeLine writes them, each linked to its pair's page", () => {
-        const summary = view.slides[4];
-        const runs = runsOf(summary?.objects[0]);
+    test("the summary slide is one component whose props count each kind and list diffDecks' changes, each with its pair's page", () => {
+        const props = summaryOf(view.slides[4]);
         const changes = diffDecks(BEFORE, AFTER);
 
         expect(view.slides.length).toBe(5);
-        expect(runs[0]?.text).toBe(SIDE_BY_SIDE_DEFAULTS.summaryTitle);
-        expect(runs.map(run => run.text)).toContain("Slides added: 1");
-        expect(runs.map(run => run.text)).toContain("Objects moved: 1");
-        expect(runs.map(run => run.text)).toContain(`${changes.length} changes`);
-        const lines: string[] = [];
-
-        for (const run of runs.slice(-changes.length)) {
-            lines.push(`${run.link?.href ?? ""} ${run.text}`);
-        }
-
-        const expected: string[] = [];
+        expect(view.slides[4]?.objects.length).toBe(1);
+        expect(view.slides[4]?.objects[0]?.kind).toBe("component");
+        expect(props.title).toBe(SIDE_BY_SIDE_DEFAULTS.summaryTitle);
+        expect(props.page).toEqual({ index: 1, count: 1 });
+        expect(props.labels).toEqual({ before: "Before", after: "After" });
+        expect(props.total).toBe(changes.length);
+        expect(props.counts).toContainEqual({ kind: "slideAdded", label: "Slides added", count: 1, color: inserted });
+        expect(props.counts).toContainEqual({ kind: "objectMoved", label: "Objects moved", count: 1, color: changed });
+        const expected: SideBySideSummaryProps["changes"] = [];
 
         for (const change of changes) {
             const page = change.kind === "slideRemoved" ? 2 : change.kind === "slideAdded" ? 4 : 1;
+            const before = change.kind === "slideRemoved" ? 2 : change.kind === "slideAdded" ? null : 1;
+            const after = change.kind === "slideRemoved" ? null : change.kind === "slideAdded" ? 3 : 1;
+            const kind = CHANGE_KINDS[change.kind];
 
-            expected.push(`#slide-${page} ${changeLine(change)}`);
+            expected.push({ kind: change.kind, label: kind.chip, color: BLACKLINE_DEFAULTS.colors[kind.tone], before, after, text: changeLine(change), page, href: `#slide-${page}` });
         }
 
-        expect(lines).toEqual(expected);
-        expect(runs.at(-1)?.link).toEqual({ href: "#slide-4", slide: 4 });
+        expect(props.changes).toEqual(expected);
     });
 
-    test("the summary's text is SIDE_BY_SIDE_DEFAULTS' size", () => {
-        const runs = runsOf(view.slides[4]?.objects[0]);
+    test("the default template draws a header, count tiles and a change table linked to each pair's page, escaping every string", () => {
+        const props = { ...summaryOf(view.slides[4]), title: "<b>Q&A</b>" };
+        const first = props.changes[0];
 
-        expect(runs[0]?.fontSize).toBe(pointsToPixels(pt(SIDE_BY_SIDE_DEFAULTS.summaryTitlePt)));
-        expect(runs[1]?.fontSize).toBe(pointsToPixels(pt(SIDE_BY_SIDE_DEFAULTS.summaryLinePt)));
+        if (first === undefined) {
+            throw new Error("the summary lists changes");
+        }
+
+        const html = sideBySideSummaryTemplate.render({ ...props, changes: [{ ...first, text: `text "<script>alert(1)</script>"` }] }, { idPrefix: "s5-o0", width: 1920, height: 570 });
+
+        expect(html.startsWith('<div id="s5-o0-summary"')).toBe(true);
+        expect(html).toContain("&lt;b&gt;Q&amp;A&lt;/b&gt;");
+        expect(html).toContain("text &quot;&lt;script&gt;alert(1)&lt;/script&gt;&quot;");
+        expect(html).not.toContain("<script>");
+        expect(html).toContain(`<a href="${first.href}"`);
+        expect(html).toContain(`background:${first.color}`);
+        expect(html).toContain("Slides added");
+        expect(html).toContain("font-family:Arial");
+        expect(sideBySideSummaryTemplate.render({ ...props }, { idPrefix: "s5-o0", width: 1920, height: 570 })).toBe(sideBySideSummaryTemplate.render({ ...props }, { idPrefix: "s5-o0", width: 1920, height: 570 }));
+        expect(() => sideBySideSummaryTemplate.render({ ...props, changes: [{ ...first, color: "red;background:url(x)" }] }, { idPrefix: "p", width: 1, height: 1 })).toThrow("#RRGGBB color");
+        expect(() => sideBySideSummaryTemplate.render({ ...props, changes: [{ ...first, href: "javascript:alert(1)" }] }, { idPrefix: "p", width: 1, height: 1 })).toThrow("#slide-N");
     });
 
-    test("a deck's own change is listed without a link, and a long summary continues on more slides", () => {
+    test("a deck's own change has no page or link, and a long summary pages its changes, the counts on the first page only", () => {
         const many: (readonly SlideBuilder[])[] = [];
 
         for (let index = 0; index < 40; index++) {
@@ -206,17 +233,32 @@ describe("blacklineSideBySide", () => {
         const before = deck(many);
         const after: NormalizedPresentation = { ...deck(many.map(slide => [...slide, box(1, "4472C4")])), metadata: { title: "Lorem" } };
         const long = blacklineSideBySide(before, after);
-        const titles: string[] = [];
+        const pages = long.slides.slice(40).map(summaryOf);
+        const listed: SideBySideSummaryProps["changes"] = [];
 
-        for (const slide of long.slides.slice(40)) {
-            titles.push(runsOf(slide.objects[0])[0]?.text ?? "");
+        for (const page of pages) {
+            listed.push(...page.changes);
         }
 
-        expect(titles.length).toBeGreaterThan(1);
-        expect(titles[0]).toBe(`Summary (1 of ${titles.length})`);
-        const deckLine = runsOf(long.slides[40]?.objects[0]).find(run => run.text.startsWith("deck: metadata"));
+        expect(pages.length).toBeGreaterThan(1);
+        expect(pages.map(page => page.page)).toEqual(pages.map((_, index) => ({ index: index + 1, count: pages.length })));
+        expect(pages[1]?.counts).toEqual([]);
+        expect(listed.length).toBe(diffDecks(before, after).length);
+        expect(listed[0]).toMatchObject({ kind: "styleChanged", before: null, after: null, page: null, href: null });
+        expect(listed.at(-1)).toMatchObject({ before: 40, after: 40, page: 40, href: "#slide-40" });
+    });
 
-        expect(deckLine?.link).toBeUndefined();
+    test('summary: "text" draws the summary as text boxes, for renderers without HTML components, each line linked to its page', () => {
+        const textual = blacklineSideBySide(BEFORE, AFTER, { summary: "text" });
+        const runs = runsOf(textual.slides[4]?.objects[0]);
+        const changes = diffDecks(BEFORE, AFTER);
+
+        expect(runs[0]?.text).toBe(SIDE_BY_SIDE_DEFAULTS.summaryTitle);
+        expect(runs[0]?.fontSize).toBe(pointsToPixels(pt(SIDE_BY_SIDE_DEFAULTS.summaryTitlePt)));
+        expect(runs.map(run => run.text)).toContain("Slides added: 1");
+        expect(runs.map(run => run.text)).toContain(`${changes.length} changes`);
+        expect(runs.at(-1)).toMatchObject({ text: changeLine(changes.at(-1) ?? { kind: "slideAdded", slide: 0 }), link: { href: "#slide-4", slide: 4 } });
+        expect(runsOf(blacklineSideBySide(BEFORE, BEFORE, { summary: "text" }).slides[3]?.objects[0]).map(run => run.text)).toEqual(["Summary", "The decks are identical."]);
     });
 
     test("lays the pair out side by side on a page twice as wide, or stacked on one twice as tall", () => {
@@ -245,21 +287,35 @@ describe("blacklineSideBySide", () => {
         expect(() => blacklineSideBySide(BEFORE, AFTER, { labels: { after: 2 } })).toThrow("labels.after must be a string");
     });
 
-    test("identical decks give pairs without marks and a summary that says so", () => {
+    test("identical decks give pairs without marks and a summary that says so", async () => {
         const same = blacklineSideBySide(BEFORE, BEFORE);
 
         expect(same.slides.length).toBe(4);
-        expect(runsOf(same.slides[3]?.objects[0]).map(run => run.text)).toEqual(["Summary", "The decks are identical."]);
+        expect(summaryOf(same.slides[3])).toMatchObject({ total: 0, counts: [], changes: [] });
+        expect((await modelToHtml(same, { components: sideBySideComponents() })).html).toContain("The decks are identical.");
         for (const slide of same.slides.slice(0, 3)) {
             expect(named(slide, "Side by side").filter(object => object.style.objectName.includes("outline"))).toEqual([]);
         }
     });
 
-    test("is deterministic, leaves its inputs as they were, and gives valid profile HTML and a PDF", async () => {
+    test("a custom template replaces the default one; the summary needs a template to render", async () => {
+        const template = { render: (props: ComponentProps) => `<p>${String(props.total)} Lorem changes</p>` };
+        const html = (await modelToHtml(view, { components: sideBySideComponents(template) })).html;
+
+        expect(html).toContain(`<p>${diffDecks(BEFORE, AFTER).length} Lorem changes</p>`);
+        expect(html).toContain('data-component-type="pdflapas/diff-summary"');
+        await expect(modelToHtml(view)).rejects.toThrow("requires its component registry");
+        // @ts-expect-error: a template without render.
+        expect(() => sideBySideComponents({})).toThrow("render(props, context)");
+        expect(() => sideBySideComponents().get("acme/metric", 1)).toThrow("Unknown component: acme/metric@1");
+    });
+
+    test("is deterministic, leaves its inputs as they were, and gives valid profile HTML and a PDF with its links", async () => {
         const before = JSON.stringify(BEFORE);
         const after = JSON.stringify(AFTER);
-        const first = await modelToHtml(view);
-        const second = await modelToHtml(blacklineSideBySide(parseModel(JSON.parse(before)), parseModel(JSON.parse(after))));
+        const components = sideBySideComponents();
+        const first = await modelToHtml(view, { components });
+        const second = await modelToHtml(blacklineSideBySide(parseModel(JSON.parse(before)), parseModel(JSON.parse(after))), { components });
 
         expect(JSON.stringify(BEFORE)).toBe(before);
         expect(JSON.stringify(AFTER)).toBe(after);
@@ -270,9 +326,12 @@ describe("blacklineSideBySide", () => {
 
         try {
             const pdf = Buffer.from(await new PuppeteerPdfRenderer().render(first)).toString("latin1");
+            const changes = diffDecks(BEFORE, AFTER).length;
 
             expect(pdf.startsWith("%PDF")).toBe(true);
             expect(pdf).toContain("/Dest /slide-4");
+            // Two links a row: its slides and its description.
+            expect(pdf.split("/Subtype /Link").length - 1).toBe(2 * changes);
         } finally {
             await closeBrowser();
         }
@@ -293,9 +352,9 @@ describe("bun run blackline --side-by-side", () => {
             await writeFile(before, JSON.stringify(BEFORE));
             await writeFile(after, JSON.stringify(AFTER));
             expect(run(before, after, "--out", out, "--side-by-side")).toBe(0);
-            expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineSideBySide(BEFORE, AFTER))).html);
+            expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineSideBySide(BEFORE, AFTER), { components: sideBySideComponents() })).html);
             expect(run(before, after, "--out", out, "--side-by-side", "--stacked")).toBe(0);
-            expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineSideBySide(BEFORE, AFTER, { layout: "stacked" }))).html);
+            expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineSideBySide(BEFORE, AFTER, { layout: "stacked" }), { components: sideBySideComponents() })).html);
             expect(run(before, after, "--out", out, "--stacked")).toBe(2);
             expect(run(before, after, "--out", out, "--side-by-side", "--no-change-list")).toBe(2);
         } finally {

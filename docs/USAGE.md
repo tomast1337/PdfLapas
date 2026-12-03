@@ -1141,9 +1141,10 @@ left and the second right, then summary slides. Each side is its slide's own obj
 (searchable, copyable, diffable in `toHtml()`'s output):
 
 ```typescript
-import { blacklineSideBySide } from "@pdflapas/diff";
+import { blacklineSideBySide, sideBySideComponents } from "@pdflapas/diff";
 
-const document = await modelToHtml(blacklineSideBySide(lastQuarter.getModel(), thisQuarter.getModel(), { layout: "stacked" }));
+const view = blacklineSideBySide(lastQuarter.getModel(), thisQuarter.getModel(), { layout: "stacked" });
+const document = await modelToHtml(view, { components: sideBySideComponents() });
 ```
 
 - slides pair as `diffDecks` pairs them; a removed slide comes after the slide before it in the first version, and
@@ -1154,11 +1155,77 @@ const document = await modelToHtml(blacklineSideBySide(lastQuarter.getModel(), t
 - each side is labelled with its slide number in its own version, coloured when the slide was added, removed,
   moved or restyled;
 - the summary counts each kind of change, then lists every change as `bun run diff:decks` prints it
-  (`changeLine(change)`), each line a link to its pair's page.
+  (`changeLine(change)`), each row a link to its pair's page.
 
 Options: `layout` (`"sideBySide"`, a page twice the slide's width, or `"stacked"`, twice its height, each side
-under a label band), `labels` (`{ before: "Before", after: "After" }`) and `colors` as for `blacklineModel`. Neither
-deck is modified, and the same decks give the same model.
+under a label band), `labels` (`{ before: "Before", after: "After" }`), `colors` as for `blacklineModel`, and
+`summary` (below). Neither deck is modified, and the same decks give the same model.
+
+#### The summary template
+
+Each summary slide holds one [component](./COMPONENTS.md) object, `pdflapas/diff-summary` version 1, whose props are
+plain data (`SideBySideSummaryProps`); the template that draws them is code the caller passes to `modelToHtml`, so the
+model stays data. `sideBySideComponents()` supplies the default template (`sideBySideSummaryTemplate`: a header, a
+coloured tile per kind of change and a change table, Arial, inline styles); without a `components` lookup,
+`modelToHtml` throws that the component needs its registry.
+
+```typescript
+type SideBySideSummaryProps = {
+    title: string; // "Summary"
+    page: { index: number; count: number }; // this summary slide among them, from 1
+    layout: "sideBySide" | "stacked";
+    labels: { before: string; after: string };
+    counts: { kind: string; label: string; count: number; color: string }[]; // first summary slide only
+    total: number;
+    changes: {
+        kind: string; // a DeckChange kind
+        label: string; // its chip ("Moved"), and its #RRGGBB colour
+        color: string;
+        before: number | null; // the slide in each version, from 1
+        after: number | null;
+        text: string; // changeLine(change)
+        page: number | null; // the view's page of its pair, and "#slide-N"; null for a deck change
+        href: string | null;
+    }[];
+};
+```
+
+The changes are paged across summary slides by the default template's row height (`SUMMARY_TEMPLATE`). To draw them
+your way, pass your own template, an object with `render(props, { idPrefix, width, height })` that returns HTML:
+
+```typescript
+// A plain template string.
+const escape = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const plain = {
+    render: props => {
+        const summary = props as unknown as SideBySideSummaryProps;
+        let rows = "";
+
+        for (const change of summary.changes) {
+            rows += `<li><a href="${change.href ?? ""}">${escape(change.text)}</a></li>`;
+        }
+
+        return `<div style="font:16px Arial;padding:32px"><h1>${escape(summary.title)}</h1><ol>${rows}</ol></div>`;
+    },
+};
+await modelToHtml(view, { components: sideBySideComponents(plain) });
+
+// React: renderToStaticMarkup escapes text and attributes.
+import { renderToStaticMarkup } from "react-dom/server";
+const react = { render: props => renderToStaticMarkup(<Summary {...(props as unknown as SideBySideSummaryProps)} />) };
+
+// Handlebars: {{text}} escapes, {{{text}}} does not, so use the double braces for every string.
+import Handlebars from "handlebars";
+const handlebars = { render: Handlebars.compile(`<h1>{{title}}</h1>{{#each changes}}<p><a href="{{href}}">{{text}}</a></p>{{/each}}`) };
+```
+
+A template is trusted code, as every component renderer is: it must escape every string of its props (change lines
+hold the decks' own text) and keep to inline or scoped styles, prefixing ids with `context.idPrefix`. React and
+Handlebars are your application's dependencies, not PdfLapas's.
+
+The WASM and PDFKit renderers draw no HTML component with text (see [COMPONENTS.md](./COMPONENTS.md#wasm-backend)):
+for them, `{ summary: "text" }` writes the summary as plain text boxes, one line per change, each linked to its page,
+and `modelToHtml` needs no `components`.
 
 Known limits: the input is two models; a deck stored only as profile HTML needs reading back into a model first,
 which `diffHtml` does not do (it reads only what it compares). Objects past their slide's edge are not clipped, a
@@ -1166,7 +1233,7 @@ link inside a slide keeps its deck's slide number, and the page has one inherite
 own).
 
 ```bash
-bun run blackline before.json after.json --out view.pdf --side-by-side   # or .html; --stacked
+bun run blackline before.json after.json --out view.pdf --side-by-side   # or .html; --stacked; default template
 ```
 
 ## Tips and Best Practices

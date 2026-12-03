@@ -142,7 +142,7 @@ import PuppeteerGen, {
     type PptxSlide,
     type PptxTextPropsOptions,
 } from "${names.main}";
-import { blacklineModel, blacklineSideBySide, changeLine, diffDecks, diffHtml } from "@pdflapas/diff";
+import { blacklineModel, blacklineSideBySide, changeLine, diffDecks, diffHtml, sideBySideComponents } from "@pdflapas/diff";
 
 const options: PptxTextPropsOptions = {
     x: 1, y: 1, w: 3, h: 1,
@@ -176,7 +176,7 @@ if (diffHtml(html, html).length !== 0 || diffHtml(html, await modelToHtml(edited
 if (!(await modelToHtml(blacklineModel(presentation.getModel(), edited))).html.includes("Blackline outline")) throw new Error("Built @pdflapas/diff did not outline the moved object in the blackline");
 const moved = diffDecks(presentation.getModel(), edited)[0];
 const sideBySide = blacklineSideBySide(presentation.getModel(), edited);
-if (moved === undefined || !JSON.stringify(sideBySide).includes(JSON.stringify(changeLine(moved))) || !(await modelToHtml(sideBySide)).html.includes('href="#slide-1"')) throw new Error("Built @pdflapas/diff did not list the moved object in the side-by-side summary");
+if (moved === undefined || !JSON.stringify(sideBySide).includes(JSON.stringify(changeLine(moved))) || !(await modelToHtml(sideBySide, { components: sideBySideComponents() })).html.includes('href="#slide-1"')) throw new Error("Built @pdflapas/diff did not list the moved object in the side-by-side summary");
 class ConsumerDeck extends PuppeteerGenPowerPoint {}
 for (const [Target, unkerned] of [[ConsumerDeck, true], [PuppeteerGenLibreOffice, false]] as const) {
     const deck = new Proxy(new Target(), {});

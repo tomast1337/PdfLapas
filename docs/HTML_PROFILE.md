@@ -506,7 +506,9 @@ none, the U+200B and U+2060 the target writes count one each), then one or more 
 CSS family name quoted as in `font-family`, covering that many code points from it. A renderer draws a line that
 starts at an entry's offset with each pair's face first among its run's fallback faces, for no further than
 that line, and lays the paragraph out again when that moves a break (both renderers stop after 4 layouts, in
-the last one's breaks). The attribute is omitted when no line start would change a face, and on LibreOffice.
+the last one's breaks). It reads the line starts after placing the tab stops, which can move a break. The
+attribute is omitted when no line start would change a face, and on LibreOffice. Stacked text has none: there
+PowerPoint draws each character in the first linked face that has it (#756), so normalization does already.
 
 On the LibreOffice target the list is the faces LibreOffice draws such a character in, in the visual image, by the
 run face's generic family (fontconfig's serif and monospace lists, every other face sans-serif) and the run's

@@ -1,0 +1,97 @@
+// One change as one line of text: what `bun run diff:decks` prints and the side-by-side blackline's summary lists.
+import type { DeckChange, ObjectRef, SlideRef, TextOp } from "./change";
+import type { ModelValue } from "./value";
+
+/** A listed value longer than this many characters is cut; the change itself has it whole. */
+export const LISTED_VALUE_LENGTH = 60;
+
+/** A property value as listed: its JSON, cut at LISTED_VALUE_LENGTH, `(none)` when absent. */
+export function listedValue(value: ModelValue | undefined): string {
+    const text = value === undefined ? "(none)" : JSON.stringify(value);
+
+    return text.length > LISTED_VALUE_LENGTH ? `${text.slice(0, LISTED_VALUE_LENGTH - 1)}…` : text;
+}
+
+function slideName(slide: SlideRef): string {
+    return slide.a === slide.b ? `slide ${slide.b + 1}` : `slide ${slide.b + 1} (was ${slide.a + 1})`;
+}
+
+function objectName(object: ObjectRef): string {
+    return `${object.kind} "${object.name}"`;
+}
+
+/** The inserted and deleted text of a text diff, `-"old" +"new"`, breaks as ¶ (paragraph) and ↵ (line). */
+function textEdits(ops: readonly TextOp<unknown>[]): string {
+    const edits: string[] = [];
+
+    for (const op of ops) {
+        if (op.op !== "equal") {
+            const sign = op.op === "insert" ? "+" : "-";
+
+            edits.push(op.kind === "text" ? `${sign}${JSON.stringify(op.text)}` : `${sign}${op.kind === "paragraphBreak" ? "¶" : "↵"}`);
+        }
+    }
+
+    return edits.join(" ");
+}
+
+/**
+ * `change` as one line, slides numbered from 1 in the second deck (`slide 3 (was 2)`), the first deck's for a removed
+ * slide; values cut at LISTED_VALUE_LENGTH characters.
+ */
+export function changeLine(change: DeckChange<unknown>): string {
+    switch (change.kind) {
+        case "slideAdded": {
+            return `slide ${change.slide + 1}: added`;
+        }
+
+        case "slideRemoved": {
+            return `slide ${change.slide + 1} of the first deck: removed`;
+        }
+
+        case "slideMoved": {
+            return `${slideName(change.slide)}: moved`;
+        }
+
+        case "objectAdded": {
+            return `${slideName(change.slide)}: ${change.objectKind} "${change.name}" added`;
+        }
+
+        case "objectRemoved": {
+            return `${slideName(change.slide)}: ${change.objectKind} "${change.name}" removed`;
+        }
+
+        case "objectMoved": {
+            return `${slideName(change.slide)}: ${objectName(change.object)} moved (${change.before.x}, ${change.before.y}) -> (${change.after.x}, ${change.after.y}) px`;
+        }
+
+        case "objectResized": {
+            return `${slideName(change.slide)}: ${objectName(change.object)} resized ${change.before.width ?? "auto"} x ${change.before.height ?? "auto"} -> ${change.after.width ?? "auto"} x ${change.after.height ?? "auto"} px`;
+        }
+
+        case "textChanged": {
+            return `${slideName(change.slide)}: ${objectName(change.object)} text ${textEdits(change.ops)}`;
+        }
+
+        case "styleChanged":
+        case "attributeChanged": {
+            const where = change.slide === undefined ? "deck" : change.object === undefined ? slideName(change.slide) : `${slideName(change.slide)}: ${objectName(change.object)}`;
+
+            return `${where}: ${change.path} ${listedValue(change.before)} -> ${listedValue(change.after)}`;
+        }
+
+        case "imageChanged": {
+            return `${slideName(change.slide)}: ${objectName(change.object)} image ${change.before} -> ${change.after}`;
+        }
+
+        case "tableCellChanged": {
+            const inside: string[] = [];
+
+            for (const cellChange of change.changes) {
+                inside.push(cellChange.kind === "textChanged" ? `text ${textEdits(cellChange.ops)}` : `${cellChange.path} ${listedValue(cellChange.before)} -> ${listedValue(cellChange.after)}`);
+            }
+
+            return `${slideName(change.slide)}: ${objectName(change.object)} cell (row ${change.row + 1}, column ${change.column + 1}) ${inside.join("; ")}`;
+        }
+    }
+}

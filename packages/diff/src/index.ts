@@ -1,6 +1,7 @@
 // Diffs two versions of a deck over the normalized model: slides, objects, word-level text, styles, images and table
 // cells (#729). Depends only on @pdflapas/model and runs in a browser as in Node or Bun.
 export type * from "./change";
+export { changeLine } from "./changeLine";
 export { diffDecks } from "./deck";
 export { diffHtml } from "./html";
 export { myersDiff, pairInOrder, type EditStep } from "./myers";

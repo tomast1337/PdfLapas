@@ -187,7 +187,8 @@ pub(crate) fn text_box(dom: &Dom<'_>, element: &Element<'_>, style: &Style<'_>, 
         Some(other) => return Err(format!("CSS property 'transform' on .text-content: '{other}' is not scaleX(-1)")),
     };
     // Chromium's anchor across a turned box's lines; pdf-core anchors from `align-items` and the direction, letting
-    // lines wider than the box overflow it either way (`unsafe`, which stacked columns state).
+    // lines wider than the box overflow it either way (`unsafe`, which the profile states on a centred or bottom
+    // anchor; plain `center` and `end` read the same).
     if let Some(value) = content_style.get("align-content") {
         one_of(
             "CSS property 'align-content' on .text-content",

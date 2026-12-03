@@ -125,7 +125,8 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
         // the first line at the right (`eaVert`) or at the left (`mongolianVert`), the anchor from its side (#654). Without
         // East Asian text the glyphs all lie sideways on the alphabetic baseline, as in a `vert` box. With it
         // (`text-orientation: mixed`) every glyph's em box is centred on the line, the Latin ones' too, as PowerPoint draws
-        // them (18pt Arial: Latin baseline 0.35em off the line's middle, East Asian em boxes centred; #714).
+        // them (18pt Arial: Latin baseline 0.35em off the line's middle, East Asian em boxes centred; #714). Lines wider
+        // than the box overflow it from the anchor (`unsafe`), as in a `vert` box (#750).
         contentCss.set("writing-mode", text.direction === "eastAsianVertical" ? "vertical-rl" : "vertical-lr");
 
         if (sideways) {
@@ -133,14 +134,17 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
         }
 
         contentCss.set("height", "100%");
-        contentCss.set("align-content", text.verticalAlign === "top" ? "start" : text.verticalAlign === "bottom" ? "end" : "center");
+        contentCss.set("align-content", text.verticalAlign === "top" ? "start" : text.verticalAlign === "bottom" ? "unsafe end" : "unsafe center");
     } else if (text.direction !== "horizontal") {
         // PowerPoint and LibreOffice turn the whole text area, so every glyph turns with it, East Asian ones too: `vert`
         // a quarter clockwise, its first line at the right; `vert270` a quarter counter-clockwise, read bottom to top,
-        // its first line at the left. The anchor stands across the lines, from the first line's side (#654).
+        // its first line at the left. The anchor stands across the lines, from the first line's side (#654). Lines wider
+        // than the box overflow it from the anchor, on both sides when centred and past the first line's side when
+        // anchored at the bottom, as PowerPoint and LibreOffice draw them (#750); a block container's `align-content`
+        // without `unsafe` would keep them at the first line's side.
         contentCss.set("writing-mode", text.direction === "vertical270" ? "sideways-lr" : "sideways-rl");
         contentCss.set("height", "100%");
-        contentCss.set("align-content", text.verticalAlign === "top" ? "start" : text.verticalAlign === "bottom" ? "end" : "center");
+        contentCss.set("align-content", text.verticalAlign === "top" ? "start" : text.verticalAlign === "bottom" ? "unsafe end" : "unsafe center");
     }
 
     if (mirrored) {

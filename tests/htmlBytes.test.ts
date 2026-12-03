@@ -13,9 +13,9 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
  * same PR, so the output change is visible in review; to see what changed, diff toHtml() against main.
  */
 const EXPECTED_SHA256: Record<string, string> = {
-    fixture: "cd543b1dd11b4f94a1c7bb1f39291ba5e22b1cdc360a6f16adc1ac5a5780f425",
-    "cross-runtime": "798182f82b52c487635c8b55eeb4f84ea1f3ea8f596f2f0d00a092b1a9fa9e3a",
-    "wasm-text": "670516601d17fd7ddae2afd72d48e73906c8a900a2f1b8180bb24a82194d33bd",
+    fixture: "c1e3f0a03f25a748c6f85a86261d37d493569a7888029266518fa062fac9ea9c",
+    "cross-runtime": "a9b63230f15c5690291954cee0f0e5dc22735283ec9454bb083c09fea63d76dd",
+    "wasm-text": "16f02348a6d2458e5c852b702a1ac42bbbbfb6c9a702459ec3dfdb99d9d3fb4a",
     "wasm-emoji": "5bf811cc1df11df761adc4a141badd8a8ac5af271b30af4141834160fc71eac1",
     "wasm-layout": "5fed0cde680e2902121480cb94b3427fe7cb4e5a3ce836df4a708da288e343b5",
     "wasm-shapes": "072352f989a8d088b0db27db4cf129dd7fb336a4552063c8106f71bd16c06d7a",

@@ -268,10 +268,12 @@ There is no media, notes or master element: the model has no such kinds.
 `render/text.ts`. The box is a flex container: `align-items` is the vertical anchor (`flex-start`,
 `center`, `flex-end`). Vertical text sets `writing-mode` on `.text-content`: `sideways-rl` for `vertical`
 (every glyph turned a quarter clockwise, the first line at the right), `sideways-lr` for `vertical270` (a quarter
-counter-clockwise, read bottom to top, the first line at the left), each with `align-content` (`start`, `center`,
-`end`) anchoring the lines across the box from the first line's side. `eastAsianVertical` (`eaVert`) is `vertical-rl`
-and `mongolianVertical` (`mongolianVert`) `vertical-lr`, the first line at the right and at the left, both with
-`align-content` from that side: Latin glyphs lie a quarter clockwise and East Asian ones stand upright
+counter-clockwise, read bottom to top, the first line at the left), each with `align-content` (`start`, `unsafe
+center`, `unsafe end`) anchoring the lines across the box from the first line's side: lines wider than the box overflow
+it from the anchor, half each side when centred and past the first line's side at the bottom, as PowerPoint and
+LibreOffice draw them, where a block container's `align-content` without `unsafe` keeps them at the start.
+`eastAsianVertical` (`eaVert`) is `vertical-rl` and `mongolianVertical` (`mongolianVert`) `vertical-lr`, the first line
+at the right and at the left, both with the same `align-content` from that side: Latin glyphs lie a quarter clockwise and East Asian ones stand upright
 (`text-orientation: mixed`, which centres every glyph's em box on the line, or `sideways` when the box holds no East
 Asian text, which keeps the alphabetic baseline). `vertical-lr` with `text-orientation:
 upright` is for `stacked` (one character per line in LibreOffice and pdf-core). Stacked text in columns, PowerPoint's

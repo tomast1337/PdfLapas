@@ -53,9 +53,10 @@ describe("stacked by glyph ink (#740)", () => {
     test("the PowerPoint target's values: the rooms below, the emoji's win metrics and room, the U+20E3 square, 8 slots", () => {
         expect(ink).toEqual({
             textBelow: 369 / 2048,
-            faceBelow: { arial: { regular: 369 / 2048, bold: 435 / 2048 }, "times new roman": { regular: 315 / 2048, bold: 400 / 2048 } },
+            faceBelow: { arial: { regular: 369 / 2048, bold: 435 / 2048 }, "times new roman": { regular: 315 / 2048, bold: 400 / 2048 }, "segoe ui symbol": { regular: 305 / 2048, bold: 305 / 2048 } },
             emoji: { winAscent: 2210 / 2048, winDescent: 514 / 2048 },
             emojiBelow: 305 / 2048,
+            emojiInk: { "\u263A\uFE0F": 2306 / 2048, "\u2764\uFE0F": 2070 / 2048, "\u2600\uFE0F": 2312 / 2048, "\u2714\uFE0F": 1698 / 2048 },
             mark: { size: 1434 / 2048, stroke: 124 / 2048 },
             carrySlots: 8,
         });
@@ -124,6 +125,62 @@ describe("stacked by glyph ink (#740)", () => {
         // U+FE0F after a character the face maps is written U+FE0E (selectsFaceText).
         expect(texts(runs)).toEqual(["L", "☺\uFE0E", "o"]);
         expect(runs[1]?.baselineOffset).toBeCloseTo(-(above + 1156 * em - 1854 * em), 9);
+    });
+
+    test("steps a character its face lacks by its drawn face's ink, an emoji by the target's measured ink (#745)", () => {
+        // Arial lacks ❤, ★ and 語, which these faces have: their win metrics and glyph ink are this test's own.
+        const fallback = (ink: readonly (readonly [string, number, number])[]): GlyphAdvances => ({
+            unitsPerEm: 2048,
+            advances: new Map(ink.map(([character]) => [codePoint(character), 1800])),
+            ink: new Map(ink.map(([character, yMin, yMax]) => [codePoint(character), [yMin, yMax] as const])),
+        });
+        const faces: Record<string, GlyphAdvances> = {
+            Arial: ARIAL_INK,
+            "Segoe UI Emoji": fallback([["❤", -100, 1500]]),
+            "Segoe UI Symbol": fallback([
+                ["❤", 0, 1400],
+                ["★", 0, 1434],
+            ]),
+            "MS Gothic": fallback([["語", -100, 1700]]),
+        };
+        const win = { unitsPerEm: 2048, winAscent: 2210, winDescent: 514 };
+        const fonts = fontMetricsLookup(
+            { "Segoe UI Emoji": win, "Segoe UI Symbol": win, "MS Gothic": win },
+            null,
+            (face: string) => {
+                const advances = faces[face];
+
+                return advances ? { kind: "advances", advances } : { kind: "unknown" };
+            },
+            NO_WARNINGS,
+        );
+        // A character's advance, its drawn face's win height (2724 units), plus its letter-spacing: within the advance
+        // grid's rounding of its run's own spacing (0.007px here).
+        const step = (run?: NormalizedTextRun) => 2724 * em + (run?.characterSpacing ?? 0);
+        const runs = stack("L❤️o", {}, fonts).paragraphs[0]?.runs ?? [];
+        const heart = runs[1];
+
+        expect(texts(runs)).toEqual(["L", "❤️", "o"]);
+        // Drawn in the emoji face, listed first, so a renderer steps its advance and not its own emoji fallback's.
+        expect(heart?.fallbackFaces?.[0]).toBe("Segoe UI Emoji");
+        expect(step(heart)).toBeCloseTo(emojiAbove * 24 + ((2070 + 305) / 2048) * 24, 1);
+        // The drawn ink (1600 units) centred on the measured 2070, under the room above; the baseline 2210 units down.
+        expect(heart?.baselineOffset).toBeCloseTo(-(emojiAbove * 24 + ((2070 - 1600) / 2) * em + 1500 * em - 2210 * em), 9);
+
+        // ★ (and ❤ without U+FE0F) steps the fallback face's room above, its glyph's ink and the face's room below.
+        const star = stack("Lo★m", {}, fonts).paragraphs[0]?.runs[2];
+
+        expect(star?.text).toBe("★");
+        expect(step(star)).toBeCloseTo(emojiAbove * 24 + ((1434 + 305) / 2048) * 24, 1);
+        expect(star?.baselineOffset).toBeCloseTo(-(emojiAbove * 24 + 1434 * em - 2210 * em), 9);
+
+        const celled = (text: string, lookupFonts = fonts) => stack(text, {}, lookupFonts).paragraphs[0]?.lineBox.cellRoom !== undefined;
+
+        expect(celled("L❤o")).toBe(false);
+        // A face without a measured room below (MS Gothic), and without the fallback faces (not installed): cells.
+        expect(celled("L語o")).toBe(true);
+        expect(celled("L❤️o", lookup)).toBe(true);
+        expect(celled("Lo★m", lookup)).toBe(true);
     });
 
     test("keeps cells unless the box stacks by ink, without the face's ink, with a bullet, and on LibreOffice", () => {

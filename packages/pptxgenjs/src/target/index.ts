@@ -62,13 +62,17 @@ export type GenericFallback = {
  * such boxes, which a column may part: its emoji, the ring, in a face of `emoji`'s win metrics (which also widen its
  * column) with `emojiBelow` under it, and its U+20E3, a square outline `mark` wide and tall, with the same room above
  * and below. `charSpacing` follows each box. A box is stacked so when its text holds U+FE0F or U+20E3, or when one did
- * in an earlier box that took its slot: text boxes take `carrySlots` slots in turn, deck-wide (InkCarry).
+ * in an earlier box that took its slot: text boxes take `carrySlots` slots in turn, deck-wide (InkCarry). A character
+ * the run's face lacks is the box of the face it is drawn from, whose `faceBelow` must be known, save an emoji with
+ * U+FE0F in `emojiInk` (keyed by the emoji and its U+FE0F): `emoji`'s room above, that ink height and `emojiBelow`.
+ * Any other keeps the box in cells.
  */
 export type StackedInk = {
     readonly textBelow: number;
     readonly faceBelow: Readonly<Record<string, { readonly regular: number; readonly bold: number }>>;
     readonly emoji: { readonly winAscent: number; readonly winDescent: number };
     readonly emojiBelow: number;
+    readonly emojiInk: Readonly<Record<string, number>>;
     readonly mark: { readonly size: number; readonly stroke: number };
     readonly carrySlots: number;
 };

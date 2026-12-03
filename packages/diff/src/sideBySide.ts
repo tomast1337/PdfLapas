@@ -225,6 +225,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             }
 
             case "objectMoved":
+            case "objectReordered":
             case "objectResized":
             case "imageChanged": {
                 marksA[change.slide.a]?.outlines.set(change.object.a, colors.changed);

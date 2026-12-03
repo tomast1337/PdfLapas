@@ -347,6 +347,16 @@ describe("pairing inside a gap by score (#803)", () => {
     });
 });
 
+describe("paint order (#802)", () => {
+    test("two overlapping shapes whose order swapped are reported once; two apart are not", () => {
+        const overlapping = [rect("Back", 2, 2, "4472C4"), rect("Front", 3, 2.5, "ED7D31")];
+        const apart = [rect("Back", 0.5, 2, "4472C4"), rect("Front", 6, 2, "ED7D31")];
+
+        expect(diffDecks(slides([[title("Lorem"), ...overlapping]]), slides([[title("Lorem"), overlapping[1]!, overlapping[0]!]])).map(changeLine)).toEqual(['slide 1: shape "Back" brought in front of shape "Front"']);
+        expect(diffDecks(slides([[title("Lorem"), ...apart]]), slides([[title("Lorem"), apart[1]!, apart[0]!]]))).toEqual([]);
+    });
+});
+
 describe("changeLine", () => {
     test("changeLine lists positions and sizes rounded to 2 decimals", () => {
         const slide = { a: 0, b: 0 };

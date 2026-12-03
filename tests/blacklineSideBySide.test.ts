@@ -445,6 +445,36 @@ describe("blacklineSideBySide", () => {
     }, 60_000);
 });
 
+describe("blacklineSideBySide moves", () => {
+    const { changed } = BLACKLINE_DEFAULTS.colors;
+    const rect =
+        (name: string, x: number, y: number, color: string): SlideBuilder =>
+        slide => {
+            slide.addShape("rect", { x, y, w: 3, h: 2, fill: { color }, objectName: name });
+        };
+    const outlines = (slide: NormalizedSlide | undefined): string[] => {
+        const found: string[] = [];
+
+        for (const object of named(slide, "Side by side")) {
+            if (object.style.objectName.includes("outline") && object.kind === "shape") {
+                found.push(`${object.style.objectName} ${object.style.line?.color} ${object.style.line?.style}`);
+            }
+        }
+
+        return found;
+    };
+
+    test("a reordered object is outlined on both sides and counted in the summary (#802)", () => {
+        const back = rect("Back", 2, 2, "4472C4");
+        const front = rect("Front", 3, 2.5, "ED7D31");
+        const view = blacklineSideBySide(deck([[back, front]]), deck([[front, back]]));
+
+        expect(outlines(view.slides[0])).toEqual([`Side by side Before outline 0 ${changed} solid`, `Side by side After outline 1 ${changed} solid`]);
+        expect(summaryOf(view.slides[1]).counts).toEqual([{ kind: "objectReordered", label: "Objects reordered", count: 1, color: changed }]);
+        expect(marked(blacklineSideBySide(deck([[back, front]]), deck([[front, back]]), { summary: "text" }).slides[1])).toContain("Objects reordered: 1");
+    });
+});
+
 describe("bun run blackline --side-by-side", () => {
     test("writes the side-by-side HTML, stacked on request, and exits 2 on a usage error", async () => {
         const directory = await mkdtemp(join(tmpdir(), "blackline-side-by-side-"));

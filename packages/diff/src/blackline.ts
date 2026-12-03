@@ -328,6 +328,12 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                 break;
             }
 
+            case "objectReordered": {
+                outline(change.slide, change.object.b, colors.changed);
+                listed.push({ slide: change.slide, text: `${objectName(change.object)} ${change.inFront ? "brought in front of" : "sent behind"} ${objectName(change.other)}` });
+                break;
+            }
+
             case "objectResized": {
                 outline(change.slide, change.object.b, colors.changed);
                 listed.push({ slide: change.slide, text: `${objectName(change.object)} resized ${listedSize(change.before.width)} x ${listedSize(change.before.height)} -> ${listedSize(change.after.width)} x ${listedSize(change.after.height)} px` });

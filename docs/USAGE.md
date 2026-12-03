@@ -1024,7 +1024,9 @@ for (const change of diffDecks(lastQuarter.getModel(), thisQuarter.getModel())) 
 ```
 
 Each change is a tagged union entry that names its slide (`{ a, b }`: 0-based indices in each deck) and object:
-slides added, removed or moved; objects added, removed, moved or resized; `textChanged` with word-level `insert`,
+slides added, removed or moved; objects added, removed, moved or resized; `objectReordered` when an object's paint
+order flipped against an object it overlaps (`shape "Back" brought in front of shape "Front"`; an order change
+between objects apart is invisible and not reported); `textChanged` with word-level `insert`,
 `delete` and `equal` operations, each text piece keeping its run's formatting; `styleChanged` with a property path
 (`style.fill.color`) and the value before and after; `imageChanged` with a content hash before and after; and
 `tableCellChanged` with the row, the column and the text and style changes inside the cell.
@@ -1128,8 +1130,8 @@ const pdf = await new PuppeteerPdfRenderer().render(document);
 ```
 
 - inserted words are underlined and deleted words put back in place, struck through;
-- added objects are outlined, removed ones drawn faded at their old place and outlined, and moved, resized or
-  restyled objects and changed images outlined at their new place;
+- added objects are outlined, removed ones drawn faded at their old place and outlined, and moved, resized,
+  reordered or restyled objects and changed images outlined at their new place;
 - added, moved, restyled and removed slides carry a marker at their top left, and removed slides stay, faded,
   at their old position;
 - slides appended at the end list every change the marks do not spell out (style, frame, image, slide changes),
@@ -1163,7 +1165,7 @@ const document = await modelToHtml(view, { components: sideBySideComponents() })
 - slides pair as `diffDecks` pairs them; a removed slide comes after the slide before it in the first version, and
   an added or removed slide's other side is an empty grey frame;
 - the left side strikes through deleted words and outlines removed objects, the right side underlines inserted
-  words and outlines added objects, and an object moved, resized, restyled or with a changed image is outlined on
+  words and outlines added objects, and an object moved, resized, reordered, restyled or with a changed image is outlined on
   both sides, each at its own place;
 - each side is labelled with its slide number in its own version, coloured when the slide was added, removed,
   moved or restyled;

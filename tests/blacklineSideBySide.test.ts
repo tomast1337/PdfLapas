@@ -498,6 +498,38 @@ describe("blacklineSideBySide moves", () => {
         expect(summaryOf(view.slides[1]).counts.map(count => `${count.label} ${count.count}`)).toEqual(["Table cell changes 1", "Table rows added 1", "Table rows removed 1"]);
     });
 
+    test("an inserted paragraph break shows its mark, underlined, on the right only (#808)", () => {
+        const view = blacklineSideBySide(
+            deck([[text("Alpha bravo charlie delta", 0.5, "Body")]]),
+            deck([
+                [
+                    (slide): void => {
+                        slide.addText(
+                            [
+                                { text: "Alpha bravo", options: { breakLine: true, fontFace: "Arial" } },
+                                { text: "charlie delta", options: { fontFace: "Arial" } },
+                            ],
+                            { x: 0.5, y: 0.5, w: 9, h: 2, objectName: "Body" },
+                        );
+                    },
+                ],
+            ]),
+        );
+        const marks: string[] = [];
+
+        for (const object of named(view.slides[0], "Body")) {
+            for (const paragraph of object.kind === "text" ? object.text.paragraphs : []) {
+                for (const run of paragraph.runs) {
+                    if (run.text === "¶") {
+                        marks.push(`${object.style.geometry.x < WIDTH ? "left" : "right"} ${run.decoration.underline ? "underlined" : ""}`);
+                    }
+                }
+            }
+        }
+
+        expect(marks).toEqual(["right underlined"]);
+    });
+
     test("moved text is double struck on the left, double underlined on the right, with a summary row (#804)", () => {
         const view = blacklineSideBySide(deck([[text("Alpha bravo charlie delta. Echo foxtrot golf hotel.", 0.5, "Body")]]), deck([[text("Echo foxtrot golf hotel. Alpha bravo charlie delta.", 0.5, "Body")]]));
         const moved: string[] = [];

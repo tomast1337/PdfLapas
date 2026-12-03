@@ -1137,7 +1137,9 @@ const document = await modelToHtml(blacklineModel(lastQuarter.getModel(), thisQu
 const pdf = await new PuppeteerPdfRenderer().render(document);
 ```
 
-- inserted words are underlined and deleted words put back in place, struck through;
+- inserted words are underlined and deleted words put back in place, struck through; an inserted paragraph break or
+  line break shows its mark (¶, ↵) underlined at the end of the line it ends, a deleted one its mark struck through
+  (on the right side of the side-by-side view, the inserted marks);
 - added objects are outlined, removed ones drawn faded at their old place and outlined, and moved, resized,
   reordered or restyled objects and changed images outlined at their new place; a moved or resized object also gets a
   dashed outline at its old frame (`BLACKLINE_DEFAULTS.oldFrameDashes`, PowerPoint's `dash`), so both places show;

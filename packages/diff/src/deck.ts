@@ -72,7 +72,8 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
             for (const object of slide.objects) {
                 const words: string[] = [];
                 let content = "";
-                let exact = "";
+                // The object as compared whole: an image's source and a chart extension's SVG by hash.
+                let whole: DiffObject<Run> = object;
 
                 if (object.kind === "text") {
                     words.push(...textWords(object.text.paragraphs));
@@ -96,14 +97,14 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                     content = canonicalJson(cells);
                 } else if (object.kind === "image") {
                     content = contentHash(object.image.source);
-                    exact = canonicalJson({ ...object, image: { ...object.image, source: content } });
+                    whole = { ...object, image: { ...object.image, source: content } };
                 } else if (object.kind === "shape") {
                     content = canonicalJson([object.shape.name, object.shape.geometry.kind]);
                 } else if (object.kind === "chart") {
                     content = canonicalJson(object.chart);
                 } else if (object.kind === "chartExtension") {
                     content = contentHash(object.svg);
-                    exact = canonicalJson({ ...object, svg: content });
+                    whole = { ...object, svg: content };
                 } else {
                     content = canonicalJson(object.component);
                 }
@@ -114,7 +115,18 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                     tokens.set(word, (tokens.get(word) ?? 0) + 1);
                 }
 
-                items.push({ group: object.kind, exact: exact || canonicalJson(object), content, tokens, tokenCount: words.length, frame: canonicalJson(object.style.geometry) });
+                const { geometry, objectName, ...look } = whole.style;
+
+                items.push({
+                    group: object.kind,
+                    exact: canonicalJson(whole),
+                    content,
+                    tokens,
+                    tokenCount: words.length,
+                    frame: canonicalJson(geometry),
+                    look: canonicalJson({ ...whole, style: look }),
+                    name: objectName,
+                });
             }
 
             slides.push(items);
@@ -142,8 +154,17 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
             }
 
             const slideExact = canonicalJson({ ...slide, objects: exact });
+            // Its title: the words of its first text object, if any.
+            let title: string | undefined;
 
-            items.push({ group: "slide", exact: slideExact, content: slideExact, tokens, tokenCount });
+            for (const object of slide.objects) {
+                if (object.kind === "text") {
+                    title = textWords(object.text.paragraphs).join(" ");
+                    break;
+                }
+            }
+
+            items.push({ group: "slide", exact: slideExact, content: slideExact, tokens, tokenCount, ...(title === undefined ? {} : { title }) });
         }
 
         return items;

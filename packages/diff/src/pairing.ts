@@ -3,6 +3,23 @@
 /** Two items whose shared words make up at least this share of their words (Dice's coefficient) are one item edited. */
 export const SIMILARITY_THRESHOLD = 0.5;
 
+/**
+ * The integer scores that align the items left in a gap between pairs kept in order (`pairItems`): any two items of a
+ * group score PAIR_SCORE, so a rewritten item still pairs by its place, plus their word Dice's coefficient times
+ * DICE_SCALE and a bonus for each thing they share; PAIR_SCORE is small, so one similar pair beats two unrelated ones.
+ * Integers, so equal totals are exactly equal and the tie-break decides.
+ */
+export const PAIR_SCORE = 100;
+export const DICE_SCALE = 1000;
+/** The same frame: an object drawn where the other was. */
+export const FRAME_BONUS = 500;
+/** The same value apart from frame and name: an object moved or renamed only. */
+export const LOOK_BONUS = 500;
+/** The same title (its first text object's words): a slide whose body was rewritten. */
+export const TITLE_BONUS = 500;
+/** The same `objectName`: small, as PptxGenJS names objects by their index when the caller does not. */
+export const NAME_BONUS = 100;
+
 /** What an item is compared by. */
 export type PairingItem = {
     /** Items of different groups (object kinds) never pair. */
@@ -16,24 +33,67 @@ export type PairingItem = {
     tokenCount: number;
     /** Where it is drawn; an object with the same frame as one of the same group in the other deck replaced it. Absent: not paired by place. */
     frame?: string;
+    /** The whole item but its frame and name (FRAME_BONUS, LOOK_BONUS). */
+    look?: string;
+    /** Its name (NAME_BONUS). */
+    name?: string;
+    /** A slide's title (TITLE_BONUS). */
+    title?: string;
 };
 
 /** Pairs as [index in a, index in b], in order of b, and the indices nobody paired. */
 export type Pairing = { pairs: [number, number][]; removed: number[]; added: number[] };
 
+/** The share of their words two items have in common (Dice's coefficient), 0 when either has none. */
+function dice(x: PairingItem, y: PairingItem): number {
+    if (x.tokenCount === 0 || y.tokenCount === 0) {
+        return 0;
+    }
+
+    let shared = 0;
+
+    for (const [token, count] of x.tokens) {
+        shared += Math.min(count, y.tokens.get(token) ?? 0);
+    }
+
+    return (2 * shared) / (x.tokenCount + y.tokenCount);
+}
+
+/** How well `x` and `y` match, an integer: PAIR_SCORE, their Dice's coefficient times DICE_SCALE, and the bonuses they earn. */
+function score(x: PairingItem, y: PairingItem): number {
+    const same = (field: "frame" | "look" | "name" | "title", bonus: number): number => (x[field] !== undefined && x[field] === y[field] ? bonus : 0);
+
+    return PAIR_SCORE + Math.round(DICE_SCALE * dice(x, y)) + same("frame", FRAME_BONUS) + same("look", LOOK_BONUS) + same("name", NAME_BONUS) + same("title", TITLE_BONUS);
+}
+
 /**
- * Pairs the items of `a` and `b`, each pass over what earlier ones left: equal `exact`, equal `content`, then shared
- * tokens at or above SIMILARITY_THRESHOLD (best first, then nearest in index, then lowest indices), then an equal
- * `frame`, then position: items left between the same two pairs, in order. Equal keys pair first come, first served
- * in index order. Deterministic: the same items give the same pairs.
+ * Pairs the items of `a` and `b`, each pass over what earlier ones left:
+ *
+ * 1. equal `exact` (unchanged), first come, first served in index order;
+ * 2. equal `content` (moved or restyled), each item of `b` taking the waiting one it scores best with (`score`), the
+ *    first on a tie;
+ * 3. the pairs so far that keep their order (`inOrderRun`) split both lists into gaps; items in different gaps whose
+ *    shared words reach SIMILARITY_THRESHOLD pair, best first, then nearest in index, then lowest indices (moved and
+ *    edited);
+ * 4. inside each gap, the items left align in order by the greatest total `score` (any two of a group may pair, so a
+ *    rewritten item still pairs by its place), the earliest pairs on a tie;
+ * 5. items left whose shared words reach SIMILARITY_THRESHOLD pair, as in 3 (swapped inside a gap);
+ * 6. items left with an equal `frame` (replaced in place), first come.
+ *
+ * Deterministic: integer scores and explicit tie-breaks, so the same items give the same pairs.
  */
 export function pairItems(a: readonly PairingItem[], b: readonly PairingItem[]): Pairing {
     // partnerOfA[i]: the b index paired with a[i], or -1.
     const partnerOfA: number[] = new Array<number>(a.length).fill(-1);
     const partnerOfB: number[] = new Array<number>(b.length).fill(-1);
+    const pair = (i: number, j: number): void => {
+        partnerOfA[i] = j;
+        partnerOfB[j] = i;
+    };
 
-    // Pairs the unpaired items with equal `field` (and group), first come, first served in index order.
-    const pairEqual = (field: "exact" | "content" | "frame"): void => {
+    // Pairs the unpaired items with equal `field` (and group): each item of b takes the best-scoring waiting one, the
+    // first on a tie; `scored` false takes the first.
+    const pairEqual = (field: "exact" | "content" | "frame", scored: boolean): void => {
         const waiting = new Map<string, number[]>();
 
         for (const [i, item] of a.entries()) {
@@ -49,75 +109,158 @@ export function pairItems(a: readonly PairingItem[], b: readonly PairingItem[]):
 
         for (const [j, item] of b.entries()) {
             const key = item[field];
-            const i = key === undefined || partnerOfB[j] !== -1 ? undefined : waiting.get(`${item.group}\u0000${key}`)?.shift();
+            const queue = key === undefined || partnerOfB[j] !== -1 ? undefined : waiting.get(`${item.group}\u0000${key}`);
+            let chosen = -1;
+            let best = -1;
+
+            for (const [position, i] of (queue ?? []).entries()) {
+                const value = scored ? score(a[i] ?? item, item) : 0;
+
+                if (value > best) {
+                    best = value;
+                    chosen = position;
+                }
+
+                if (!scored) {
+                    break;
+                }
+            }
+
+            const i = chosen === -1 ? undefined : queue?.splice(chosen, 1)[0];
 
             if (i !== undefined) {
-                partnerOfA[i] = j;
-                partnerOfB[j] = i;
+                pair(i, j);
             }
         }
     };
 
-    pairEqual("exact");
-    pairEqual("content");
-    // Edited items: every unpaired pair of one group scored by shared tokens, the best taken first.
-    const candidates: { i: number; j: number; score: number }[] = [];
+    // Pairs unpaired items of one group whose shared words reach SIMILARITY_THRESHOLD, best first, when `allowed`.
+    const pairSimilar = (allowed: (i: number, j: number) => boolean): void => {
+        const candidates: { i: number; j: number; similarity: number }[] = [];
 
-    for (const [i, itemA] of a.entries()) {
-        for (const [j, itemB] of b.entries()) {
-            if (partnerOfA[i] !== -1 || partnerOfB[j] !== -1 || itemA.group !== itemB.group || itemA.tokenCount === 0 || itemB.tokenCount === 0) {
-                continue;
-            }
+        for (const [i, itemA] of a.entries()) {
+            for (const [j, itemB] of b.entries()) {
+                if (partnerOfA[i] !== -1 || partnerOfB[j] !== -1 || itemA.group !== itemB.group || !allowed(i, j)) {
+                    continue;
+                }
 
-            let shared = 0;
+                const similarity = dice(itemA, itemB);
 
-            for (const [token, count] of itemA.tokens) {
-                shared += Math.min(count, itemB.tokens.get(token) ?? 0);
-            }
-
-            const score = (2 * shared) / (itemA.tokenCount + itemB.tokenCount);
-
-            if (score >= SIMILARITY_THRESHOLD) {
-                candidates.push({ i, j, score });
-            }
-        }
-    }
-
-    candidates.sort((x, y) => y.score - x.score || Math.abs(x.i - x.j) - Math.abs(y.i - y.j) || x.i - y.i || x.j - y.j);
-    for (const { i, j } of candidates) {
-        if (partnerOfA[i] === -1 && partnerOfB[j] === -1) {
-            partnerOfA[i] = j;
-            partnerOfB[j] = i;
-        }
-    }
-
-    pairEqual("frame");
-    // Position: what is left between the same two pairs (in order in both) pairs one to one in order, within a group.
-    const bounds: [number, number][] = [];
-
-    for (const [j, i] of partnerOfB.entries()) {
-        if (i > (bounds[bounds.length - 1]?.[0] ?? -1)) {
-            bounds.push([i, j]);
-        }
-    }
-
-    let previousA = -1;
-    let previousB = -1;
-
-    for (const [nextA, nextB] of [...bounds, [a.length, b.length] as [number, number]]) {
-        for (let j = previousB + 1; j < nextB; j++) {
-            for (let i = previousA + 1; i < nextA && partnerOfB[j] === -1; i++) {
-                if (partnerOfA[i] === -1 && a[i]?.group === b[j]?.group) {
-                    partnerOfA[i] = j;
-                    partnerOfB[j] = i;
+                if (similarity >= SIMILARITY_THRESHOLD) {
+                    candidates.push({ i, j, similarity });
                 }
             }
         }
 
-        previousA = nextA;
-        previousB = nextB;
+        candidates.sort((x, y) => y.similarity - x.similarity || Math.abs(x.i - x.j) - Math.abs(y.i - y.j) || x.i - y.i || x.j - y.j);
+        for (const { i, j } of candidates) {
+            if (partnerOfA[i] === -1 && partnerOfB[j] === -1) {
+                pair(i, j);
+            }
+        }
+    };
+
+    pairEqual("exact", false);
+    pairEqual("content", true);
+    // The gaps: gapOfA[i] counts the in-order pairs before a[i], so two items in one gap have equal counts.
+    const settled: [number, number][] = [];
+
+    for (const [j, i] of partnerOfB.entries()) {
+        if (i !== -1) {
+            settled.push([i, j]);
+        }
     }
 
+    const anchorsA = new Set(inOrderRun(settled));
+    const anchors: [number, number][] = [];
+
+    for (const [i, j] of settled) {
+        if (anchorsA.has(i)) {
+            anchors.push([i, j]);
+        }
+    }
+
+    // The anchors increase in both lists, so one walk along each list counts them.
+    const gapOfA: number[] = [];
+    const gapOfB: number[] = [];
+
+    for (const [side, gaps, length] of [
+        [0, gapOfA, a.length],
+        [1, gapOfB, b.length],
+    ] as const) {
+        let passed = 0;
+
+        for (let index = 0; index < length; index++) {
+            while ((anchors[passed]?.[side] ?? length) < index) {
+                passed++;
+            }
+
+            gaps.push(passed);
+        }
+    }
+
+    pairSimilar((i, j) => gapOfA[i] !== gapOfB[j]);
+    // Each gap's unpaired items aligned in order by the greatest total score: best[x][y] over a's items from x and b's
+    // from y, filled from the end so the walk from the start takes the earliest pairs on a tie.
+    for (let gap = 0; gap <= anchors.length; gap++) {
+        const inGapA: number[] = [];
+        const inGapB: number[] = [];
+
+        for (const [i, partner] of partnerOfA.entries()) {
+            if (partner === -1 && gapOfA[i] === gap) {
+                inGapA.push(i);
+            }
+        }
+
+        for (const [j, partner] of partnerOfB.entries()) {
+            if (partner === -1 && gapOfB[j] === gap) {
+                inGapB.push(j);
+            }
+        }
+
+        if (inGapA.length === 0 || inGapB.length === 0) {
+            continue;
+        }
+
+        const width = inGapB.length + 1;
+        const best = new Array<number>((inGapA.length + 1) * width).fill(0);
+        const pairScore = (x: number, y: number): number => {
+            const itemA = a[inGapA[x] ?? -1];
+            const itemB = b[inGapB[y] ?? -1];
+
+            return itemA === undefined || itemB === undefined || itemA.group !== itemB.group ? -1 : score(itemA, itemB);
+        };
+
+        for (let x = inGapA.length - 1; x >= 0; x--) {
+            for (let y = inGapB.length - 1; y >= 0; y--) {
+                const together = pairScore(x, y);
+
+                best[x * width + y] = Math.max(together < 0 ? 0 : together + (best[(x + 1) * width + y + 1] ?? 0), best[(x + 1) * width + y] ?? 0, best[x * width + y + 1] ?? 0);
+            }
+        }
+
+        // The walk: pair when pairing reaches the best total, else skip a's item, else b's.
+        let x = 0;
+        let y = 0;
+
+        while (x < inGapA.length && y < inGapB.length) {
+            const together = pairScore(x, y);
+            const here = best[x * width + y] ?? 0;
+
+            if (together >= 0 && together + (best[(x + 1) * width + y + 1] ?? 0) === here) {
+                pair(inGapA[x] ?? 0, inGapB[y] ?? 0);
+                x++;
+                y++;
+            } else if ((best[(x + 1) * width + y] ?? 0) === here) {
+                x++;
+            } else {
+                y++;
+            }
+        }
+    }
+
+    pairSimilar(() => true);
+    pairEqual("frame", false);
     const pairs: [number, number][] = [];
     const removed: number[] = [];
     const added: number[] = [];

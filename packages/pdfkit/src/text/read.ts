@@ -24,9 +24,11 @@ export type Decoration = {
     /**
      * `data-underline-line-band`: the underline takes its line's averaged band, its thickness rounded to `grid` px
      * when above 0 and then each line piece's height, up or `down` (draw.ts `decorate`), and continues the one before
-     * it on its line when both have one `look` (their `data-underline` and colour as written).
+     * it on its line when both have one `look` (their `data-underline` and colour as written). `eastAsian`
+     * (`data-underline-east-asian`): the pieces it takes, rounded down, on a line whose first such run has
+     * `eastAsianStart` (`data-underline-east-asian-start`).
      */
-    readonly lineBand?: { readonly look: string; readonly grid: number; readonly down: boolean };
+    readonly lineBand?: { readonly look: string; readonly grid: number; readonly down: boolean; readonly eastAsian?: readonly DecorationPiece[]; readonly eastAsianStart: boolean };
 };
 
 export type Run = {
@@ -536,11 +538,10 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 }
             }
 
-            // data-underline-line-band="<grid>px[ down]": the grid the line's averaged band thickness rounds to, then the
-            // line pieces' heights, down when stated; empty, none.
+            // data-underline-line-band="<grid>px": the grid the line's averaged band thickness rounds to, then the line
+            // pieces' heights; empty, none.
             const lineBandValue = attribute(child, "data-underline-line-band", "");
-            const down = lineBandValue.endsWith(" down");
-            const lineGrid = lineBandValue === "" ? { kind: "parsed" as const, value: 0 } : px(down ? lineBandValue.slice(0, -" down".length) : lineBandValue);
+            const lineGrid = lineBandValue === "" ? { kind: "parsed" as const, value: 0 } : px(lineBandValue);
             let grid = 0;
 
             if (lineGrid.kind === "invalid" || lineGrid.value < 0 || (lineBandValue !== "" && lineGrid.value === 0)) {
@@ -555,7 +556,17 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 color: decorationColor,
                 pieces: decorationPieces(child, "data-underline", report),
                 ...(band ? { band } : {}),
-                ...(hasAttribute(child, "data-underline-line-band") ? { lineBand: { look: `${attribute(child, "data-underline", "")}|${decorationColor.rgb.join(",")},${decorationColor.alpha}`, grid, down: down && grid > 0 } } : {}),
+                ...(hasAttribute(child, "data-underline-line-band")
+                    ? {
+                          lineBand: {
+                              look: `${attribute(child, "data-underline", "")}|${decorationColor.rgb.join(",")},${decorationColor.alpha}`,
+                              grid,
+                              down: false,
+                              ...(hasAttribute(child, "data-underline-east-asian") ? { eastAsian: decorationPieces(child, "data-underline-east-asian", report) } : {}),
+                              eastAsianStart: hasAttribute(child, "data-underline-east-asian-start"),
+                          },
+                      }
+                    : {}),
             };
             const strike: Decoration = { color: runColor, pieces: decorationPieces(child, "data-strike", report), ...(strikeBand ? { band: strikeBand } : {}) };
             const decorations: Pick<Run, "underline" | "strike"> = {
@@ -622,6 +633,8 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 "data-underline-style",
                 "data-underline",
                 "data-underline-line-band",
+                "data-underline-east-asian",
+                "data-underline-east-asian-start",
                 "data-strike",
                 "data-strike-band",
                 "data-highlight-band",

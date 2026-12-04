@@ -959,6 +959,30 @@ describe("PDFKit renderer", () => {
         ]);
 
         expect(mixedDouble.heights).toEqual([expect.closeTo(6 * grid, 3), expect.closeTo(6 * grid, 3)]);
+        // A line starting with East Asian text takes the East Asian double, its pieces rounded down (0.84pt, not 0.96, at
+        // 24pt), whichever run each piece is under; one starting with Latin keeps `dbl` (#794). Liberation Sans has no Han:
+        // the boxes are drawn with that reported.
+        const lineStart = async (runs: PptxGenJS.TextProps[]) => {
+            const pres = new PuppeteerGen(PAGE, { renderer: await createPdfkitRenderer({ fonts, onUnsupported: "warn" }), createDocument, target: "powerpoint" });
+
+            pres.addSlide().addText(runs, { x: 1, y: 1, w: 8, h: 1, fontFace: "Arial", fontSize: 24, margin: 0, valign: "top" });
+            const content = pageContents(await pres.toPdf())[0] ?? "";
+
+            return [...content.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re/g)].slice(1).map(match => Number(match[4]));
+        };
+
+        expect(
+            await lineStart([
+                { text: "中文 ", options: { underline: { style: "dbl" } } },
+                { text: "Lorem", options: { underline: { style: "dbl" } } },
+            ]),
+        ).toEqual([expect.closeTo(7 * grid, 3), expect.closeTo(7 * grid, 3)]);
+        expect(
+            await lineStart([
+                { text: "Lorem ", options: { underline: { style: "dbl" } } },
+                { text: "中文", options: { underline: { style: "dbl" } } },
+            ]),
+        ).toEqual([expect.closeTo(8 * grid, 3), expect.closeTo(8 * grid, 3)]);
         // Dashes under a 24pt then a 12pt run run on as one pattern of 3T on, 2T off in the line's band; a colour change
         // starts a new one at its run (#397).
         const dashed = await underlined([

@@ -89,6 +89,8 @@ const RUN_ATTRS: &[&str] = &[
     "data-underline-style",
     "data-underline",
     "data-underline-line-band",
+    "data-underline-east-asian",
+    "data-underline-east-asian-start",
     "data-strike",
     "data-strike-band",
     "data-highlight-band",
@@ -654,6 +656,8 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
     for (attr, needs) in [
         ("data-underline", underlined),
         ("data-underline-line-band", underlined),
+        ("data-underline-east-asian", underlined),
+        ("data-underline-east-asian-start", underlined),
         ("data-strike", struck),
         ("data-strike-band", struck),
     ] {
@@ -719,11 +723,17 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
             underline_line_band: element.has_attr("data-underline-line-band"),
             underline_line_grid: match line_grid.as_deref() {
                 None | Some("") => None,
-                Some(grid) => Some(px(grid.strip_suffix(" down").unwrap_or(grid)).ok().filter(|g| *g > 0.0).ok_or_else(|| {
-                    format!("attribute 'data-underline-line-band': '{grid}' is neither empty nor a px length above 0, optionally followed by ' down'")
-                })?),
+                Some(grid) => Some(
+                    px(grid)
+                        .ok()
+                        .filter(|g| *g > 0.0)
+                        .ok_or_else(|| format!("attribute 'data-underline-line-band': '{grid}' is neither empty nor a px length above 0"))?,
+                ),
             },
-            underline_pieces_down: line_grid.as_deref().is_some_and(|grid| grid.ends_with(" down")),
+            underline_east_asian: (underlined && element.has_attr("data-underline-east-asian"))
+                .then(|| shape("data-underline-east-asian", underline_band))
+                .transpose()?,
+            underline_east_asian_start: element.has_attr("data-underline-east-asian-start"),
             strike: struck.then(|| shape("data-strike", strike_band)).transpose()?,
         },
         // `top` is the negated offset, omitted at 0.
@@ -1180,17 +1190,12 @@ mod tests {
             );
             text_object(&html).map(|object| {
                 let run = &object.text.expect("text").paragraphs[0].runs[0];
-                (
-                    run.decoration.underline_line_band,
-                    run.decoration.underline_line_grid,
-                    run.decoration.underline_pieces_down,
-                )
+                (run.decoration.underline_line_band, run.decoration.underline_line_grid)
             })
         };
-        assert_eq!(grid(""), Ok((true, None, false)));
-        assert_eq!(grid("0.16px"), Ok((true, Some(0.16), false)));
-        assert_eq!(grid("0.16px down"), Ok((true, Some(0.16), true)));
-        for bad in ["0px", "-0.16px", "0.16", "0.16px up", "down"] {
+        assert_eq!(grid(""), Ok((true, None)));
+        assert_eq!(grid("0.16px"), Ok((true, Some(0.16))));
+        for bad in ["0px", "-0.16px", "0.16", "0.16px down", "down"] {
             assert!(grid(bad).is_err_and(|e| e.contains("data-underline-line-band")), "{bad}");
         }
     }

@@ -977,18 +977,19 @@ describe("text DOM rendering", () => {
         ]);
         expect(RENDERING_TARGETS.libreoffice.decoration.eastAsianDoubleUnderline).toBeUndefined();
 
-        // A run starting with East Asian text takes it, spaces before it aside; one starting with Latin keeps `dbl`.
-        const pieces = (text: string) =>
-            normalizeText([{ text, options: { underline: { style: "dbl" } } }], { fontFace: "Arial", fontSize: 24 }, "powerpoint").paragraphs[0]!.runs[0]?.decoration.underlineShape?.pieces.map(piece => (piece.kind === "line" ? piece.top : NaN));
-
-        expect(pieces(" 这是 Lorem")).toEqual([0, 1]);
-        expect(pieces("Lorem 这是")?.[0]).toBeLessThan(0);
-        // Their heights are the renderers' to round at the line's band: down under East Asian text, up otherwise.
+        // Every double underline carries `dbl` and the East Asian pieces, which a line takes when its first run starts with
+        // East Asian text, spaces before it aside; the renderers pick per line (measured: target/powerpoint.ts).
         const decoration = (text: string) => normalizeText([{ text, options: { underline: { style: "dbl" } } }], { fontFace: "Arial", fontSize: 24 }, "powerpoint").paragraphs[0]!.runs[0]?.decoration;
 
-        expect(decoration("这是")?.underlinePieceRounding).toBe("down");
-        expect(decoration("Lorem")?.underlinePieceRounding).toBeUndefined();
-        expect(decoration("这是")?.underlineShape?.pieces).toEqual(eastAsianDoubleUnderline?.pieces ?? []);
+        for (const text of [" 这是 Lorem", "Lorem 这是"]) {
+            expect(decoration(text)?.underlineShape?.pieces).toEqual(RENDERING_TARGETS.powerpoint.decoration.underlines.dbl?.pieces ?? []);
+            expect(decoration(text)?.underlineEastAsianPieces).toEqual(eastAsianDoubleUnderline?.pieces ?? []);
+        }
+
+        expect(decoration(" 这是 Lorem")?.underlineEastAsianStart).toBe(true);
+        expect(decoration("Lorem 这是")?.underlineEastAsianStart).toBeUndefined();
+        expect(normalizeText([{ text: "这是", options: { underline: { style: "sng" } } }], { fontFace: "Arial", fontSize: 24 }, "powerpoint").paragraphs[0]!.runs[0]?.decoration.underlineEastAsianPieces).toBeUndefined();
+        expect(normalizeText([{ text: "这是", options: { underline: { style: "dbl" } } }], { fontFace: "Arial", fontSize: 24 }, "libreoffice").paragraphs[0]!.runs[0]?.decoration.underlineEastAsianStart).toBeUndefined();
     });
 
     test("draws wavyHeavy's zigzag line T/2 of the band it is drawn around, the line's shared one (#569, #397)", () => {

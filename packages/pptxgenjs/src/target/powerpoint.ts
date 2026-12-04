@@ -215,8 +215,14 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * 2T double (14, 24 and 44pt "Lorem" then Chinese or Japanese then "ipsum": 0.60 + 0.96 + 0.60, 0.96 + 1.68 + 0.96,
  * 1.68 + 3.12 + 1.68); an eaVert line starting with Chinese, then Latin, takes the East Asian one (14pt 0.48 + 0.60 +
  * 0.48).
- * shortcut: a run's first character but spaces picks the shape, where PowerPoint may pick it per line or by the line's
- * most text; a deck with a Latin run before an East Asian one on a line would tell.
+ * The line's first character picks it, for every double underline of the line (`underlineEastAsianPieces`, drawn by
+ * the renderers per laid-out line). Measured against its PDF export of a synthetic deck (Arial over Japanese drawn in
+ * MS Gothic, 24 and 44pt, horizontal and eaVert): "Lorem " then a Japanese run is one 2T double across both runs (24pt
+ * 0.96 + 1.68 + 0.96), a Japanese run then "Lorem ipsum" one East Asian double across both (0.84 + 0.96 + 0.84; 44pt
+ * 1.56 + 1.68 + 1.56), and one run wrapping from Latin into Japanese, or from Japanese into Latin, changes shape at
+ * the first line that starts with the other: 2T on the Latin-led lines, 1.5T on the Japanese-led ones.
+ * shortcut: the first run carrying the line's band, not its first character, picks it: a line whose first run is not
+ * underlined, or one run mixing Latin and East Asian characters in one face, was not measured.
  */
 const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
     bands: Object.freeze({ kind: "font" as const }),

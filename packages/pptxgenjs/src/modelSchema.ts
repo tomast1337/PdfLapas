@@ -104,25 +104,23 @@ const objectStyle = z.strictObject({
 });
 
 // A decoration's pieces in band thicknesses and its band in em (docs/HTML_PROFILE.md, `data-underline`).
-const decorationShape = z.strictObject({
-    band: z.strictObject({ position: finite, thickness: z.number().positive() }).optional(),
-    pieces: z.array(
-        z.discriminatedUnion("kind", [
-            z.strictObject({
-                kind: z.literal("line"),
-                top: finite,
-                height: z.number().positive(),
-                dashes: z
-                    .array(z.number().positive())
-                    .min(2)
-                    .refine(dashes => dashes.length % 2 === 0, { error: "must hold on and off lengths in pairs" })
-                    .optional(),
-            }),
-            z.strictObject({ kind: z.literal("wave"), centre: finite, amplitude: finite, halfPeriod: z.number().positive(), stroke: z.number().positive() }),
-            z.strictObject({ kind: z.literal("zigzag"), top: finite, height: z.number().positive(), thickness: z.number().positive(), thicknessUnit: z.literal("band").optional() }),
-        ]),
-    ),
-});
+const decorationPieces = z.array(
+    z.discriminatedUnion("kind", [
+        z.strictObject({
+            kind: z.literal("line"),
+            top: finite,
+            height: z.number().positive(),
+            dashes: z
+                .array(z.number().positive())
+                .min(2)
+                .refine(dashes => dashes.length % 2 === 0, { error: "must hold on and off lengths in pairs" })
+                .optional(),
+        }),
+        z.strictObject({ kind: z.literal("wave"), centre: finite, amplitude: finite, halfPeriod: z.number().positive(), stroke: z.number().positive() }),
+        z.strictObject({ kind: z.literal("zigzag"), top: finite, height: z.number().positive(), thickness: z.number().positive(), thicknessUnit: z.literal("band").optional() }),
+    ]),
+);
+const decorationShape = z.strictObject({ band: z.strictObject({ position: finite, thickness: z.number().positive() }).optional(), pieces: decorationPieces });
 
 const textRun = z
     .strictObject({
@@ -141,7 +139,8 @@ const textRun = z
             underlineShape: decorationShape.optional(),
             underlineLineBand: z.literal(true).optional(),
             underlineLineGrid: z.number().positive().finite().transform(px).optional(),
-            underlinePieceRounding: z.literal("down").optional(),
+            underlineEastAsianPieces: decorationPieces.optional(),
+            underlineEastAsianStart: z.literal(true).optional(),
             strike: z.boolean(),
             doubleStrike: z.boolean(),
             strikeShape: decorationShape.optional(),

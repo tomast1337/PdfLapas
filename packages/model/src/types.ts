@@ -157,8 +157,14 @@ export type NormalizedTextDecoration = {
      * up (keeping its edge at the band's foot when it reaches it, its top otherwise); omitted: none.
      */
     underlineLineGrid?: Px;
-    /** "down": the straight pieces' heights round down to `underlineLineGrid` instead, at least one step, keeping their tops. */
-    underlinePieceRounding?: "down";
+    /**
+     * The pieces the underline takes in place of `underlineShape`'s on a line that starts with East Asian text (its first
+     * `underlineLineBand` run has `underlineEastAsianStart`), their straight pieces' heights rounded down to
+     * `underlineLineGrid` instead, at least one step, keeping their tops; omitted: the same shape on every line.
+     */
+    underlineEastAsianPieces?: readonly NormalizedDecorationPiece[];
+    /** The run's text starts with an East Asian character, spaces aside: a line it starts takes `underlineEastAsianPieces`. */
+    underlineEastAsianStart?: true;
     strike: boolean;
     doubleStrike: boolean;
     /** The strike's geometry; omitted: a solid line on the face's OS/2 strikeout band. */

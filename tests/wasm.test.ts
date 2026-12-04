@@ -921,6 +921,71 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         }
     });
 
+    test("takes a line's double underline shape from its first character, East Asian or not (#794)", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+        // Arial's metrics and post band stated, and its advances Liberation Sans's (no Han, so East Asian text falls back
+        // to another face's run), so the HTML does not depend on which fonts the machine has.
+        const fontMetrics = { Arial: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } };
+        const advances = installedAdvances("Liberation Sans");
+
+        if (!advances) {
+            throw new Error("Liberation Sans is not installed");
+        }
+
+        const presentation = new PuppeteerGenPowerPoint(undefined, {
+            fontMetrics,
+            resolveFontMetrics: null,
+            resolveGlyphAdvances: face => (face === "Arial" ? { kind: "advances", advances } : { kind: "unknown" }),
+        });
+        const box = { x: 1, y: 1, w: 2.6, h: 3, fontFace: "Arial", fontSize: 24, margin: 0, valign: "top" } as const;
+
+        // A Latin run then an East Asian one, the other way round, and one run whose wrapped lines start East Asian.
+        presentation.addSlide().addText(
+            [
+                { text: "Lorem ", options: { underline: { style: "dbl" } } },
+                { text: "中文", options: { underline: { style: "dbl" } } },
+            ],
+            { ...box },
+        );
+        presentation.addSlide().addText(
+            [
+                { text: "中文 ", options: { underline: { style: "dbl" } } },
+                { text: "Lorem", options: { underline: { style: "dbl" } } },
+            ],
+            { ...box },
+        );
+        presentation.addSlide().addText([{ text: "Lorem ipsum 中文中文中文中文中文中文中文中文中文中文", options: { underline: { style: "dbl" } } }], { ...box });
+        const streams = pdfContentStreams(await renderer.render(await presentation.toHtml()));
+        const heights: number[][] = [];
+
+        for (const content of streams) {
+            const found: number[] = [];
+
+            for (const match of content.matchAll(/(-?[\d.]+) (-?[\d.]+) m (-?[\d.]+) \2 l \3 (-?[\d.]+) l (-?[\d.]+) \4 l\n/g)) {
+                found.push(Number((Number(match[4]) - Number(match[2])).toFixed(2)));
+            }
+
+            if (found.length) {
+                heights.push(found);
+            }
+        }
+
+        // Its pieces among the box's other fills: the page's background is far taller.
+        for (const [index, page] of heights.entries()) {
+            heights[index] = page.filter(height => height < 3);
+        }
+
+        // 24pt Arial's pieces in px: 0.96pt on a line starting with Latin, 0.84pt on one starting with East Asian text.
+        const [latin, eastAsian] = [1.28, 1.12];
+
+        expect(heights).toHaveLength(3);
+        expect(heights[0]?.every(height => height === latin)).toBe(true);
+        expect(heights[1]?.every(height => height === eastAsian)).toBe(true);
+        expect(heights[2]?.filter(height => height === latin)).toHaveLength(2);
+        expect(heights[2]?.filter(height => height === eastAsian).length).toBeGreaterThanOrEqual(2);
+        expect(heights[2]?.every(height => height === latin || height === eastAsian)).toBe(true);
+    });
+
     test("throws on unsupported objects by default and lists them", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
         const pres = new PuppeteerGen(PAGE);

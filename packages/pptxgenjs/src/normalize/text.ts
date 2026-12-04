@@ -182,8 +182,7 @@ function runFontSize(options: PptxGenJS.TextPropsOptions): Px {
 
 /**
  * `cursor`: where the paragraph's earlier runs end on the advance grid (GridCursor), moved to this run's end; `after`:
- * the text of the next runs PowerPoint kerns with this one (normalizeText); `eastAsianStart`: the PptxGenJS run this
- * text is from starts with an East Asian character but spaces (DecorationRules.eastAsianDoubleUnderline).
+ * the text of the next runs PowerPoint kerns with this one (normalizeText).
  */
 export function normalizeTextRun(
     text: string,
@@ -192,7 +191,6 @@ export function normalizeTextRun(
     fontMetrics: FontMetricsLookup = builtInFontMetrics,
     cursor: GridCursor = { rounded: 0, laidOut: 0 },
     after = "",
-    eastAsianStart = false,
 ): NormalizedTextRun {
     // The `u` PptxGenJS 4.0.1 genXmlTextRunProperties writes for a run: `underline.style`, a string as given (deprecated
     // since 3.5.0, still written), or `sng` for a hyperlink. addTextDefinition turns `underline: true` on a text box or its
@@ -235,8 +233,10 @@ export function normalizeTextRun(
     }
 
     // `as`: checked against UNDERLINE_TYPE_NAMES above.
-    const eastAsianDouble = underline === "dbl" && eastAsianStart ? decorationRules.eastAsianDoubleUnderline : undefined;
-    const underlineShape = underline === undefined || underline === "" || underline === "none" ? undefined : (eastAsianDouble ?? decorationRules.underlines[underline as UnderlineType]);
+    const underlineShape = underline === undefined || underline === "" || underline === "none" ? undefined : decorationRules.underlines[underline as UnderlineType];
+    // A double underline on a line that starts with East Asian text takes the target's East Asian shape, the line's
+    // renderer choosing (DecorationRules.eastAsianDoubleUnderline, #794).
+    const eastAsianDouble = underline === "dbl" ? decorationRules.eastAsianDoubleUnderline : undefined;
     const underlined = underlineShape !== undefined;
     const fontFace = options.fontFace ?? PPTX_DEFAULTS.text.fontFace;
     const fallbacks = fallbackChain(fontFace, options.lang ?? PPTX_DEFAULTS.theme.language, target);
@@ -302,7 +302,9 @@ export function normalizeTextRun(
                   ...(decorationRules.bands.kind === "font"
                       ? {
                             underlineLineBand: true,
-                            ...(decorationRules.gridPerInch === undefined ? {} : { underlineLineGrid: px(PPTX_DEFAULTS.units.cssDpi / decorationRules.gridPerInch), ...(eastAsianDouble ? { underlinePieceRounding: "down" as const } : {}) }),
+                            ...(decorationRules.gridPerInch === undefined ? {} : { underlineLineGrid: px(PPTX_DEFAULTS.units.cssDpi / decorationRules.gridPerInch) }),
+                            ...(eastAsianDouble ? { underlineEastAsianPieces: eastAsianDouble.pieces } : {}),
+                            ...(decorationRules.eastAsianDoubleUnderline && isEastAsian([...text.trimStart()][0] ?? "") ? { underlineEastAsianStart: true as const } : {}),
                         }
                       : {}),
               }
@@ -502,20 +504,9 @@ const TAB_ALIGNMENT_MAP: Record<string, "left" | "right" | "center" | "decimal">
  * The runs of `text`, one per stretch drawn from its own fallback face (normalize/fallback.ts). `kernedText` is the
  * text after `text` that PowerPoint kerns with it; only the last stretch takes it, since a face change ends kerning.
  * `byInk`: the box stacks by glyph ink, where `charSpacing` spaces a keycap too (StackedInk). `holds`: an East Asian
- * character keeps the face the one before it was drawn in (fallbackSegments). `eastAsianStart`: as normalizeTextRun's.
+ * character keeps the face the one before it was drawn in (fallbackSegments).
  */
-function fallbackRuns(
-    text: string,
-    options: PptxGenJS.TextPropsOptions,
-    target: RenderingTarget,
-    fontMetrics: FontMetricsLookup,
-    cursor: GridCursor,
-    kernedText: string,
-    hold: FallbackHold,
-    byInk: boolean,
-    holds: boolean,
-    eastAsianStart: boolean,
-): NormalizedTextRun[] {
+function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target: RenderingTarget, fontMetrics: FontMetricsLookup, cursor: GridCursor, kernedText: string, hold: FallbackHold, byInk: boolean, holds: boolean): NormalizedTextRun[] {
     const fontFace = options.fontFace ?? PPTX_DEFAULTS.text.fontFace;
     const bold = options.bold ?? PPTX_DEFAULTS.text.bold;
     const italic = options.italic ?? PPTX_DEFAULTS.text.italic;
@@ -560,7 +551,7 @@ function fallbackRuns(
     const runs: NormalizedTextRun[] = [];
 
     for (const [index, { text: stretch, fallbackFaces, keycap: isKeycap }] of stretches.entries()) {
-        const normalized = normalizeTextRun(stretch, options, target, fontMetrics, cursor, index === stretches.length - 1 ? kernedText : "", eastAsianStart);
+        const normalized = normalizeTextRun(stretch, options, target, fontMetrics, cursor, index === stretches.length - 1 ? kernedText : "");
         // Only the first stretch starts after the piece's soft break.
         const first = index ? { softBreakBefore: false } : {};
         // A stretch the run's face lacks is struck in the OS/2 band of the face that draws it (#798, target/powerpoint.ts).
@@ -971,10 +962,9 @@ export function normalizeText(
 
             const marks = languageHangingMarks(runOptions.lang ?? PPTX_DEFAULTS.theme.language, RENDERING_TARGETS[target].hangingMarks);
             const pieceStart = normalizedRuns.length;
-            const eastAsianStart = isEastAsian([...piece.text.trimStart()][0] ?? "");
 
             if (marks.kind === "none") {
-                normalizedRuns.push(...fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold, byInk, holdsFallback, eastAsianStart));
+                normalizedRuns.push(...fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold, byInk, holdsFallback));
             } else {
                 const next = paragraphPieces[pieceIndex + 1];
                 const after = next && !next.options.softBreakBefore ? [...next.text][0] : undefined;
@@ -986,7 +976,7 @@ export function normalizeText(
                     // A word does not go on into a mark that hangs: the mark's advance is cancelled and its U+3000 laid out apart.
                     const kernedWith = segments[segmentIndex + 1]?.hangs ? "" : wordAfter(`${rest.join("")}${kernedText}`);
 
-                    for (const run of fallbackRuns(text, runOptions, target, fontMetrics, cursor, kernedWith, hold, byInk, holdsFallback, eastAsianStart)) {
+                    for (const run of fallbackRuns(text, runOptions, target, fontMetrics, cursor, kernedWith, hold, byInk, holdsFallback)) {
                         // Only the piece's first stretch starts after its soft break.
                         const segment = segmentIndex ? { ...run, softBreakBefore: false } : run;
 

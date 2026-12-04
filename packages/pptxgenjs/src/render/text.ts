@@ -449,14 +449,9 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                         ["data-double-strike", run.decoration.doubleStrike ? "" : undefined],
                         ["data-underline-style", run.decoration.doubleStrike ? run.decoration.underlineStyle : undefined],
                         ["data-underline", underlineShape ? piecesAttribute(underlineShape.pieces) : undefined],
-                        [
-                            "data-underline-line-band",
-                            underlineShape && run.decoration.underlineLineBand
-                                ? run.decoration.underlineLineGrid === undefined
-                                    ? ""
-                                    : `${cssPx(run.decoration.underlineLineGrid)}${run.decoration.underlinePieceRounding === "down" ? " down" : ""}`
-                                : undefined,
-                        ],
+                        ["data-underline-line-band", underlineShape && run.decoration.underlineLineBand ? (run.decoration.underlineLineGrid === undefined ? "" : cssPx(run.decoration.underlineLineGrid)) : undefined],
+                        ["data-underline-east-asian", underlineShape && run.decoration.underlineEastAsianPieces ? piecesAttribute(run.decoration.underlineEastAsianPieces) : undefined],
+                        ["data-underline-east-asian-start", underlineShape && run.decoration.underlineEastAsianStart ? "" : undefined],
                         ["data-strike", strikeShape ? piecesAttribute(strikeShape.pieces) : undefined],
                         ["data-strike-band", strikeShape?.band ? `${decimal(-strikeShape.band.position)}em ${decimal(strikeShape.band.thickness)}em` : undefined],
                         ["data-highlight-band", run.highlight && run.highlightBand ? `${decimal(-run.highlightBand.position)}em ${decimal(run.highlightBand.thickness)}em` : undefined],

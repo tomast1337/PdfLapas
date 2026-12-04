@@ -402,11 +402,17 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
                 }
             }
 
+            // The line's first line-band underline picks its double underlines' shape (#794), as pdf-core's `draw_layout`.
+            const eastAsianLine = runs.find(stretch => stretch.run.underline?.lineBand)?.run.underline?.lineBand?.eastAsianStart ?? false;
+
             for (const stretch of runs) {
                 const { run, face, size } = stretch;
                 const underline = underlines.get(stretch);
+                const lineBand = run.underline?.lineBand;
 
-                if (run.underline && underline) {
+                if (run.underline && underline && eastAsianLine && lineBand?.eastAsian) {
+                    decorate(paint, { ...run.underline, pieces: lineBand.eastAsian, lineBand: { ...lineBand, down: true } }, underline.band, { ...stretch, end: underline.end });
+                } else if (run.underline && underline) {
                     decorate(paint, run.underline, underline.band, { ...stretch, end: underline.end });
                 }
 

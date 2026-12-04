@@ -3,6 +3,7 @@
 // last line at `data-mark-baseline`, a line before a soft break at `data-break-baseline`), as pdf-core's `stack_lines`
 // draws them, so only the breaks and the x positions are measured here.
 import { BREAK_UNITS_PER_PX, MAX_LINE_START_RELAYOUTS } from "@pdflapas/model";
+import bidiFactory from "bidi-js";
 import type { Face } from "#src/fonts";
 import { breakOpportunities } from "#src/lineBreak";
 import type { Bullet, Run, TextBox } from "./read";
@@ -44,6 +45,10 @@ export type BoxLayout = {
     readonly tabsCapped: boolean;
 };
 
+/** UAX #9 (bidi-js): built once and never written, its tables are a module constant. */
+const BIDI = bidiFactory();
+/** Letters of the right-to-left scripts (Hebrew, Arabic, Syriac, Thaana, NKo, …, and their presentation forms). */
+const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 /** Characters that take part in breaking but draw nothing: U+200B (an empty run's text) and U+2060 (the profile's no-break). */
 const INVISIBLE: ReadonlySet<string> = new Set(["\u200B", "\u2060"]);
 const TAB = "\t";
@@ -75,6 +80,8 @@ type Piece = {
      * paragraph with line start faces, whose pieces end at each U+200B and U+2060 they leave out.
      */
     readonly start: number;
+    /** Its characters' UAX #9 embedding level: a piece holds one level, a tab its paragraph's. */
+    readonly level: number;
 };
 
 /** The text a tab aligns on a right, center or decimal stop: its width and how far into it the first '.' is. */
@@ -120,6 +127,11 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
         const lineHeight = paragraph.lineHeight * scale;
         const firstStart = paragraph.indent + (paragraph.bullet ? 0 : paragraph.textIndent);
         const tracked = paragraph.lineStartFaces.size > 0;
+        // The UAX #9 embedding level of each UTF-16 unit of the runs' text (bidi-js), when it holds right-to-left text or
+        // runs right to left; else every character is at level 0.
+        const paragraphText = paragraph.runs.map(run => run.text).join("");
+        const base = paragraph.rtl ? 1 : 0;
+        const levels = paragraph.rtl || RTL_LETTER.test(paragraphText) ? BIDI.getEmbeddingLevels(paragraphText, paragraph.rtl ? "rtl" : "ltr").levels : undefined;
         const chunks: Run[][] = [];
 
         for (const [index, run] of paragraph.runs.entries()) {
@@ -197,7 +209,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                             const tabFace = shaper.chain(run.face).faces[0];
 
                             if (tabFace) {
-                                word.push({ run, face: tabFace, text: "", size, features: runFeatures, width: 0, inkWidth: 0, tab: true, spaces: 0, start: segment.start });
+                                word.push({ run, face: tabFace, text: "", size, features: runFeatures, width: 0, inkWidth: 0, tab: true, spaces: 0, start: segment.start, level: base });
                             }
 
                             previous = undefined;
@@ -211,7 +223,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                             missing(run);
                         }
 
-                        const faceRuns: { face: Face; text: string; start: number }[] = [];
+                        const faceRuns: { face: Face; text: string; start: number; level: number }[] = [];
                         let at = segment.start;
                         let cut = false;
 
@@ -237,11 +249,12 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                             }
 
                             const last = faceRuns.at(-1);
+                            const level = levels?.[charStart] ?? base;
 
-                            if (last?.face === face && !cut) {
+                            if (last?.face === face && last.level === level && !cut) {
                                 faceRuns[faceRuns.length - 1] = { ...last, text: last.text + char };
                             } else {
-                                faceRuns.push({ face, text: char, start: charStart });
+                                faceRuns.push({ face, text: char, start: charStart, level });
                             }
 
                             cut = false;
@@ -253,7 +266,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                             const inkWidth = trimmed.length === piece.text.length ? pieceWidth : shaper.width(piece.face, trimmed, size, runFeatures, run.letterSpacing);
                             const before = previous && previous.word[previous.index];
 
-                            if (previous && before?.face === piece.face) {
+                            if (previous && before?.face === piece.face && before.level === piece.level) {
                                 const pair = shaper.kern(piece.face, Array.from(before.text).at(-1) ?? "", Array.from(piece.text)[0] ?? "", size, runFeatures);
 
                                 if (pair) {
@@ -261,7 +274,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                                 }
                             }
 
-                            word.push({ run, face: piece.face, text: piece.text, size, features: runFeatures, width: pieceWidth, inkWidth, tab: false, spaces: piece.text.length - trimmed.length, start: piece.start });
+                            word.push({ run, face: piece.face, text: piece.text, size, features: runFeatures, width: pieceWidth, inkWidth, tab: false, spaces: piece.text.length - trimmed.length, start: piece.start, level: piece.level });
                             previous = { word, index: word.length - 1 };
                         }
                     }
@@ -352,7 +365,8 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                                 // The width of a tab at `pos` that brings its text to its stop: left starts it there, right ends it,
                                 // center centres it, decimal puts its '.' there. The stop is the first explicit one past `pos`, else
                                 // the next multiple of the tab size, as pdf-core's `next_stop`.
-                                const pos = start(filled.length - 1) + line.width;
+                                // A right-to-left line counts its stops from its start, the text area's right edge.
+                                const pos = (paragraph.rtl ? 0 : start(filled.length - 1)) + line.width;
                                 const aligned = onLine.get(piece) ?? measure(tabSegments.get(piece) ?? [], () => true);
                                 const past = pos + ON_STOP;
                                 const stop = paragraph.tabStops.find(candidate => candidate.position > past) ?? (paragraph.tabSize > 0 ? { position: (Math.floor(past / paragraph.tabSize) + 1) * paragraph.tabSize, alignment: "left" as const } : undefined);
@@ -486,18 +500,71 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
 
                     const extra = justify && spaces > 0 ? (lineAvailable - draft.inkWidth) / spaces : 0;
                     let spacesBefore = 0;
-                    // A right-to-left line mirrors its words in the span they fill, so the first ends at its right edge.
-                    const right = left + draft.inkWidth + extra * spaces;
+                    // Each piece where it starts in reading order, and how far it advances. The line's last one hangs its
+                    // trailing spaces past the span the line fills.
+                    const placed: { piece: Piece; x: number; width: number; hang: number }[] = [];
+                    let [highest, lowest] = [base, base];
+
+                    for (const [pieceIndex, { piece, x }] of draft.pieces.entries()) {
+                        const last = pieceIndex === draft.pieces.length - 1;
+
+                        placed.push({ piece, x: left + x + extra * spacesBefore, width: last ? piece.width : piece.width + extra * piece.spaces, hang: last ? piece.width - piece.inkWidth : 0 });
+                        spacesBefore += piece.spaces;
+                        highest = Math.max(highest, piece.level);
+                        lowest = Math.min(lowest, piece.level);
+                    }
+
+                    // UAX #9 rule L2: from the highest level down to the lowest odd one, each run of pieces at that level or
+                    // above is reversed, every piece mirrored in the span the run fills (a right-to-left line, all of it).
+                    for (let level = highest; level >= Math.max(1, lowest + (lowest % 2 ? 0 : 1)); level--) {
+                        for (let first = 0; first < placed.length;) {
+                            if ((placed[first]?.piece.level ?? 0) < level) {
+                                first++;
+                                continue;
+                            }
+
+                            let after = first;
+
+                            while ((placed[after]?.piece.level ?? -1) >= level) {
+                                after++;
+                            }
+
+                            const run = placed.slice(first, after);
+                            const end = run.at(-1);
+                            const [from, to] = [run[0]?.x ?? 0, end ? end.x + end.width - end.hang : 0];
+
+                            run.reverse();
+                            for (const [offset, item] of run.entries()) {
+                                placed[first + offset] = { ...item, x: from + to - item.x - item.width, hang: 0 };
+                            }
+
+                            first = after;
+                        }
+                    }
+
                     const fragments: Fragment[] = [];
 
-                    for (const { piece, x } of draft.pieces) {
-                        const ltrX = left + x + extra * spacesBefore;
-
-                        if (piece.text) {
-                            fragments.push({ run: piece.run, face: piece.face, text: piece.text, size: piece.size, features: piece.features, x: paragraph.rtl ? left + right - ltrX - piece.width : ltrX, width: piece.width });
+                    for (const { piece, x, width: advance } of placed) {
+                        if (!piece.text) {
+                            continue;
                         }
 
-                        spacesBefore += piece.spaces;
+                        // A right-to-left piece draws its characters mirrored (UAX #9 rule L4) and, without a right-to-left
+                        // letter that makes fontkit shape it right to left, in reverse.
+                        let text = piece.text;
+
+                        if (piece.level % 2) {
+                            const mirrored: string[] = [];
+
+                            for (const char of piece.text) {
+                                mirrored.push(BIDI.getMirroredCharacter(char) ?? char);
+                            }
+
+                            text = (RTL_LETTER.test(piece.text) ? mirrored : mirrored.reverse()).join("");
+                        }
+
+                        // Justified, the room a piece gains after its spaces lies past its end in reading order: left of a right-to-left one.
+                        fragments.push({ run: piece.run, face: piece.face, text, size: piece.size, features: piece.features, x: piece.level % 2 ? x + advance - piece.width : x, width: piece.width });
                     }
 
                     lines.push({ fragments, top: y, height: lineHeight, baseline: y + baseline });

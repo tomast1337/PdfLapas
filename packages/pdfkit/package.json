@@ -53,6 +53,7 @@
   },
   "dependencies": {
     "@pdflapas/model": "workspace:*",
+    "bidi-js": "1.1.0",
     "fontkit": "2.0.4",
     "image-in-browser": "3.8.0",
     "linebreak": "1.1.0",

@@ -1220,16 +1220,86 @@ describe("PDFKit renderer", () => {
         }
     });
 
-    test("runs a right-to-left paragraph's words from the right, and reports mixed directions", async () => {
-        const renderer = await createPdfkitRenderer({ fonts: await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ }), onUnsupported: "warn" });
+    test("runs a right-to-left paragraph's words from the right", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: liberationSans, onUnsupported: "warn" });
         const pdf = await render(renderer, pres => pres.addSlide().addText("שלום עולם", { x: 1, y: 1, w: 5, h: 1, fontFace: "Arial", align: "right", rtlMode: true }));
 
         expect(renderer.warnings()).toEqual([]);
         const [first, second] = texts(pageContents(pdf)[0] ?? "");
 
-        expect(first?.x ?? 0).toBeGreaterThan(second?.x ?? 0);
-        await render(renderer, pres => pres.addSlide().addText("PDF שלום", { x: 1, y: 1, w: 5, h: 1, fontFace: "Arial", rtlMode: true }));
-        expect(renderer.warnings()).toEqual(["slide 1: object 'Text 0': left-to-right words in a right-to-left paragraph are ordered in the paragraph's direction"]);
+        // Drawn left to right: the second word first.
+        expect(second?.x ?? 0).toBeGreaterThan(first?.x ?? 0);
+        await render(renderer, pres => pres.addSlide().addText("PDF שלום\tא", { x: 1, y: 1, w: 5, h: 1, fontFace: "Arial", rtlMode: true }));
+        expect(renderer.warnings()).toEqual([]);
+    });
+
+    describe("mixed directions (UAX #9, #648)", () => {
+        const color = { rgb: [0, 0, 0], alpha: 1 } as const;
+        const run = { text: "", face: { family: "Liberation Sans", fallbacks: [], bold: false, italic: false }, size: 24, color, letterSpacing: 0, kerning: true, shift: 0, softBreakBefore: false, synthesis: { boldStroke: 0, italicShear: 0 } };
+        const paragraph = {
+            runs: [run],
+            align: "left",
+            rtl: false,
+            lineHeight: 28.8,
+            baseline: 22,
+            markBaseline: 22,
+            breakBaseline: 22,
+            spaceBefore: 0,
+            spaceAfter: 0,
+            tabSize: 96,
+            tabStops: [],
+            indent: 0,
+            textIndent: 0,
+            lineStartFaces: new Map(),
+        } as const;
+        const shaper = createShaper(parseFonts(liberationSans));
+        // The fragments of `text` laid out in 300 px, left to right.
+        const lay = (text: string, options: { rtl?: boolean; align?: "left" | "right"; tabStops?: readonly { position: number; alignment: "left" }[] } = {}) =>
+            layoutText({ paragraphs: [{ ...paragraph, ...options, runs: [{ ...run, text }] }], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false }, 300, 1, shaper, () => {}).lines[0]?.fragments.toSorted(
+                (a, b) => a.x - b.x,
+            ) ?? [];
+        // The words drawn, left to right.
+        const words = (fragments: readonly { text: string }[]) => {
+            const drawn: string[] = [];
+
+            for (const fragment of fragments) {
+                if (fragment.text.trim()) {
+                    drawn.push(fragment.text.trim());
+                }
+            }
+
+            return drawn;
+        };
+
+        test("reverses the right-to-left words of a left-to-right paragraph, in place", () => {
+            const fragments = lay("abc שלום עולם def");
+
+            expect(words(fragments)).toEqual(["abc", "עולם", "שלום", "def"]);
+            // Each fragment starts where the one left of it ends, the line as wide as before.
+            for (const [index, fragment] of fragments.slice(1).entries()) {
+                const left = fragments[index];
+
+                expect(fragment.x).toBeCloseTo((left?.x ?? 0) + (left?.width ?? 0), 6);
+            }
+
+            expect(fragments[0]?.x).toBe(0);
+        });
+
+        test("keeps a left-to-right word's order in a right-to-left paragraph, and mirrors brackets and neutrals", () => {
+            // "PDF ok" reads left to right, right of the Hebrew word that follows it.
+            expect(words(lay("PDF ok שלום", { rtl: true, align: "right" }))).toEqual(["שלום", "PDF", "ok"]);
+            // The brackets are mirrored, and fontkit shapes the Hebrew right to left; "?!" has no letter, so it is reversed here.
+            expect(lay("(שלום)", { rtl: true, align: "right" }).map(fragment => fragment.text)).toEqual([")שלום("]);
+            expect(lay("שלום ?!", { rtl: true, align: "right" }).map(fragment => fragment.text)).toEqual(["!?", "שלום "]);
+        });
+
+        test("measures a right-to-left paragraph's tab stops from the right", () => {
+            const [after, before] = lay("א\tב", { rtl: true, align: "right", tabStops: [{ position: 96, alignment: "left" }] });
+
+            // The text after the tab starts 96 px from the right edge of the 300 px text area, the first letter at the edge.
+            expect((after?.x ?? 0) + (after?.width ?? 0)).toBeCloseTo(300 - 96, 6);
+            expect((before?.x ?? 0) + (before?.width ?? 0)).toBeCloseTo(300, 6);
+        });
     });
 
     test("synthesizes bold and italic where the face has neither, as the HTML says", async () => {

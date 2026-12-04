@@ -646,14 +646,14 @@ const HIGHLIGHT_BAND = Object.freeze({
  * band across their faces (24pt Calibri over Microsoft JhengHei, Calibri and MS Gothic: 1.56pt from 4.46pt left of the
  * Calibri baseline, 1.57 from 4.38 modelled; 20pt Arial over Microsoft JhengHei alone 1.44 from 3.46pt left of where
  * an Arial baseline would lie, 1.46 from 3.40), from
- * where the run's glyphs start along the line before their move down it. Its synthetic italic shears by 1/3
+ * where the run's glyphs start along the line before their move down it. The lowest baseline is the line's, not the
+ * paragraph's: a wrapped paragraph opening with Han (40pt Calibri) underlines its Latin-only lines on Calibri's baseline,
+ * 2.69pt right of the paragraph's lowest, and a line of an MS Gothic character and Latin on MS Gothic's, 2.09pt right;
+ * the renderers take it per laid-out line (#797). Its synthetic italic shears by 1/3
  * (`syntheticItalicShear`: `1 0 0.3333 1` text matrices for 28pt Microsoft JhengHei and MS Gothic in horizontal boxes),
  * an upright glyph along the line about its advance's left edge (`1 -0.3333 0 1`, the glyph's origin in place).
- * shortcut: the lowest baseline is taken over the paragraph's underlined runs, each in the face of its first character,
- * where PowerPoint takes it per line over the faces that draw the line's underlined glyphs (40pt Calibri, a wrapped
- * paragraph opening with Han: its Latin-only lines underlined on Calibri's baseline, 2.69pt right of where the
- * paragraph's takes them, a line of an MS Gothic character and Latin on MS Gothic's, 2.09pt right); which glyphs share a
- * line is known only after layout, so do it in the renderers when a deck wraps such a paragraph.
+ * shortcut: each run's baseline is that of the face of its first character, where PowerPoint takes the faces that draw
+ * the line's underlined glyphs; a fallback glyph inside a run keeps its run's, until #797's line-start fallback is done.
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,

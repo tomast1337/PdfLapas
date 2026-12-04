@@ -162,6 +162,25 @@ pub(crate) fn join_line_band(segments: &mut Vec<Segment>, paints: &[RunPaint]) {
     segments.truncate(kept);
 }
 
+/// Moves the `data-underline-line-band` underlines of a line's upright runs (`data-decoration-left`, each about its own
+/// win baseline) to the lowest
+/// of their baselines, the one furthest toward the under side (the largest in the turned frame), as PowerPoint draws
+/// them per line (#797).
+pub(crate) fn lower_upright_underlines(segments: &mut [Segment], paints: &[RunPaint]) {
+    let upright = |segment: &Segment| {
+        !segment.strike
+            && paints
+                .get(segment.paint)
+                .is_some_and(|paint| paint.decoration_at.is_some() && paint.decoration.underline_line_band)
+    };
+    let lowest = segments.iter().filter(|s| upright(s)).map(|s| s.baseline).fold(f32::NEG_INFINITY, f32::max);
+    for segment in segments.iter_mut() {
+        if upright(segment) {
+            segment.baseline = lowest;
+        }
+    }
+}
+
 /// The band of a line's `data-underline-line-band` underlines: their own bands averaged by their segments' widths (a
 /// 12pt then a 24pt Arial run on the PowerPoint target: 1.44pt thick, its top 2.06pt below the baseline, where 12pt
 /// alone is 0.84/1.27 and 24pt alone 1.80/2.42, measured against its PDF export of a synthetic deck), its thickness
@@ -536,6 +555,7 @@ impl Renderer {
             if !across.is_empty() {
                 segments.retain(|segment| segment.strike);
             }
+            lower_upright_underlines(&mut segments, paints);
             let band = line_band(&segments, paints);
             join_line_band(&mut segments, paints);
             for segment in &segments {

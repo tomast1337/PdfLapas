@@ -1742,7 +1742,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             const placed: Placed[] = [];
             // The underline segments of data-underline-line-band runs, per paragraph, each with its baseline in client px,
             // its shape and colour, and the grid in px its line's thickness rounds to (0: none).
-            const lineBands = new Map<Element, { segment: Segment; baseline: number; look: string; grid: number }[]>();
+            // Upright: placed by data-decoration-left, about the run's own baseline.
+            const lineBands = new Map<Element, { segment: Segment; baseline: number; look: string; grid: number; upright: boolean }[]>();
             // The underline segments of data-underline-line-band runs stacked in columns, per paragraph.
             const columnBands = new Map<Element, Segment[]>();
 
@@ -1813,7 +1814,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                         const entries = lineBands.get(paragraph) ?? [];
 
                         for (const segment of found) {
-                            entries.push({ segment, baseline: segment.top + segment.height * probe.baseline, look, grid });
+                            entries.push({ segment, baseline: segment.top + segment.height * probe.baseline, look, grid, upright: decorationLeft !== undefined });
                         }
 
                         lineBands.set(paragraph, entries);
@@ -1883,6 +1884,23 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     let offset = 0;
                     let thickness = 0;
                     let grid = 0;
+                    // A turned line's upright runs underline on the lowest of their baselines, the one furthest toward the
+                    // under side (the page's left, the largest across the turned frame), as pdf-core's
+                    // `lower_upright_underlines` (#797).
+                    let lowest = -Infinity;
+
+                    for (const { baseline, upright } of line) {
+                        if (upright) {
+                            lowest = Math.max(lowest, baseline);
+                        }
+                    }
+
+                    for (const entry of line) {
+                        if (entry.upright) {
+                            entry.segment.top += lowest - entry.baseline;
+                            entry.baseline = lowest;
+                        }
+                    }
 
                     for (const { segment, grid: stated } of line) {
                         const { start, end, band } = segment;

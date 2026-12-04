@@ -872,6 +872,55 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         }
     });
 
+    // #797: each line on the lowest win baseline of its own underlined runs, as the print step draws it.
+    test("underlines each eaVert line on the lowest baseline of its own underlined runs", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+        // Each face's metrics stated, the machine's fonts not read, so the HTML is the same wherever it runs: the East
+        // Asian run's win baseline lies left of the Latin runs' (synthetic 1950/550 of 2048 against 220/36 of 256).
+        const fontMetrics = {
+            Calibri: { unitsPerEm: 2048, winAscent: 1950, winDescent: 550, underline: { position: -113, thickness: 134 } },
+            "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, underline: { position: -24, thickness: 13 } },
+        };
+        const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics, resolveFontMetrics: null, resolveGlyphAdvances: null });
+        const box = { x: 1, y: 0.3, w: 5, h: 3, fontFace: "Calibri", fontSize: 40, vert: "eaVert", valign: "top", margin: 0 } as const;
+        const latin = " Lorem ipsum dolor sit amet consectetur";
+
+        // The same wrapped paragraph, its East Asian characters underlined on the first slide only.
+        presentation.addSlide().addText(
+            [
+                { text: "中文", options: { fontFace: "MS Gothic", underline: { style: "sng" } } },
+                { text: latin, options: { underline: { style: "sng" } } },
+            ],
+            { ...box },
+        );
+        presentation.addSlide().addText(
+            [
+                { text: "中文", options: { fontFace: "MS Gothic" } },
+                { text: latin, options: { underline: { style: "sng" } } },
+            ],
+            { ...box },
+        );
+        const streams = pdfContentStreams(await renderer.render(await presentation.toHtml()));
+        // Each page's underlines that start their line, by where they start and end: the wrapped lines of Latin alone.
+        const pages: string[][] = [];
+
+        for (const content of streams) {
+            const lines = [...content.matchAll(/\s0 (-?[\d.]+) m\s+(-?[\d.]+) \1 l\s/g)].map(([, across = "", end = ""]) => `${across} ${end}`);
+
+            if (lines.length) {
+                pages.push(lines);
+            }
+        }
+
+        const [first, second] = pages;
+
+        expect(second?.length).toBeGreaterThanOrEqual(2);
+
+        for (const line of second ?? []) {
+            expect(first).toContain(line);
+        }
+    });
+
     test("throws on unsupported objects by default and lists them", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
         const pres = new PuppeteerGen(PAGE);

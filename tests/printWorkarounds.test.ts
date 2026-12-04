@@ -669,6 +669,55 @@ describe("Puppeteer print workarounds", () => {
         ]);
     }, 60_000);
 
+    // #797: PowerPoint underlines each line of an eaVert paragraph on the lowest win baseline of that line's underlined
+    // runs, so a wrapped line of Latin alone sits on the Latin face's, not on the East Asian face's of the first line.
+    test("underlines each eaVert line on the lowest baseline of its own underlined runs (#797)", async () => {
+        // Each face's metrics stated, the machine's fonts not read, so the HTML is the same wherever it runs: the East
+        // Asian run's win baseline lies left of the Latin runs' (synthetic 1950/550 of 2048 against 220/36 of 256).
+        const fontMetrics = {
+            Calibri: { unitsPerEm: 2048, winAscent: 1950, winDescent: 550, underline: { position: -113, thickness: 134 } },
+            "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, underline: { position: -24, thickness: 13 } },
+        };
+        const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics, resolveFontMetrics: null, resolveGlyphAdvances: null });
+        const box = { x: 1, y: 0.3, w: 5, h: 3, fontFace: "Calibri", fontSize: 40, vert: "eaVert", valign: "top", margin: 0 } as const;
+        const latin = " Lorem ipsum dolor sit amet consectetur";
+
+        // The same wrapped paragraph, its East Asian characters underlined on the first slide only.
+        presentation.addSlide().addText(
+            [
+                { text: "中文", options: { fontFace: "MS Gothic", underline: { style: "sng" } } },
+                { text: latin, options: { underline: { style: "sng" } } },
+            ],
+            { ...box },
+        );
+        presentation.addSlide().addText(
+            [
+                { text: "中文", options: { fontFace: "MS Gothic" } },
+                { text: latin, options: { underline: { style: "sng" } } },
+            ],
+            { ...box },
+        );
+        const streams = pdfContentStreams(await new PuppeteerPdfRenderer().render(await presentation.toHtml()));
+        // Each page's underlines that start their line, by where they start and end: the wrapped lines of Latin alone.
+        const pages: string[][] = [];
+
+        for (const content of streams) {
+            const lines = [...content.matchAll(/\s0 (-?[\d.]+) m\s+(-?[\d.]+) \1 l\s/g)].map(([, across = "", end = ""]) => `${across} ${end}`);
+
+            if (lines.length) {
+                pages.push(lines);
+            }
+        }
+
+        const [first, second] = pages;
+
+        expect(second?.length).toBeGreaterThanOrEqual(2);
+
+        for (const line of second ?? []) {
+            expect(first).toContain(line);
+        }
+    }, 60_000);
+
     test("shears a horizontal italic run's East Asian characters by data-synthetic-italic about the baseline (#798)", async () => {
         // In the frame of the box's first `cm`: a sheared glyph is drawn under a `cm` of the scale and the shear, its
         // origin on the baseline at the `Tm`; upright glyphs under one plain scale.

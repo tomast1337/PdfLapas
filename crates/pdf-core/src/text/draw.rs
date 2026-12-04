@@ -439,9 +439,9 @@ impl Renderer {
                 {
                     if across.is_empty() {
                         let first = layout.baselines.get(para.baselines.start..para.baselines.start + 1).unwrap_or_default();
-                        r.draw_layout(surface, marker, text, &layout.paints, (*x, v0 + para.y), (first, &[]));
+                        r.draw_layout(surface, marker, text, &layout.paints, (*x, v0 + para.y), (first, &[], None));
                     } else {
-                        r.draw_layout(surface, marker, text, &layout.paints, (u0, v0), (baselines, across));
+                        r.draw_layout(surface, marker, text, &layout.paints, (u0, v0), (baselines, across, None));
                     }
                 }
                 let baselines = layout.baselines.get(para.baselines.clone()).unwrap_or_default();
@@ -452,7 +452,7 @@ impl Renderer {
                     &para.text,
                     &layout.paints,
                     (u0 + para.x, v0 + para.y),
-                    (baselines, across),
+                    (baselines, across, Some(v0)),
                 );
                 if let Some(cells) = layout.cells.get(para.baselines.clone()).filter(|cells| !cells.is_empty()) {
                     r.draw_column_underlines(surface, para, &layout.paints, (baselines, across, cells), (u0 + para.x, v0 + para.y));
@@ -523,8 +523,9 @@ impl Renderer {
         text: &str,
         paints: &[RunPaint],
         (ox, oy): (f32, f32),
-        // Each line's baseline, and where a line stacked in columns starts across (BoxLayout::line_x; empty otherwise).
-        (baselines, across): (&[f32], &[f32]),
+        // Each line's baseline, where a line stacked in columns starts across (BoxLayout::line_x; empty otherwise), and
+        // the text block's top, which a grid underline band's top floors to the grid from (draw_decoration).
+        (baselines, across, block): (&[f32], &[f32], Option<f32>),
     ) {
         let mut segments = std::mem::take(&mut self.decoration_segments);
         for (index, (line, baseline)) in layout.lines().zip(baselines).enumerate() {
@@ -571,7 +572,7 @@ impl Renderer {
             let band = line_band(&segments, paints);
             join_line_band(&mut segments, paints);
             for segment in &segments {
-                self.draw_decoration(surface, paints, segment, band);
+                self.draw_decoration(surface, paints, segment, band, block);
             }
         }
         self.decoration_segments = segments;
@@ -696,7 +697,7 @@ impl Renderer {
         });
         surface.push_transform(&Transform::from_row(0.0, 1.0, -1.0, 0.0, at, 0.0));
         for segment in segments {
-            self.draw_decoration(surface, paints, segment, band);
+            self.draw_decoration(surface, paints, segment, band, None);
         }
         surface.pop();
     }
@@ -754,13 +755,14 @@ impl Renderer {
             text,
             std::slice::from_ref(&base_paint),
             (left, baseline - base.rise * em),
-            (&[0.0], &[]),
+            (&[0.0], &[], None),
         );
     }
 
     /// One segment's underline or strike: its pieces around its band (the line's `band` for a line-band underline), the
     /// underline in its colour, the strike in the run's.
-    fn draw_decoration(&mut self, surface: &mut Surface, paints: &[RunPaint], segment: &Segment, band: Option<Band>) {
+    /// On a grid, a line-band underline's top is floored to it from `block`, the text block's top (#794).
+    fn draw_decoration(&mut self, surface: &mut Surface, paints: &[RunPaint], segment: &Segment, band: Option<Band>, block: Option<f32>) {
         let Some(paint) = paints.get(segment.paint) else { return };
         let decoration = &paint.decoration;
         let east_asian = decoration.underline_east_asian.as_ref().filter(|_| segment.east_asian && !segment.strike);
@@ -776,11 +778,16 @@ impl Renderer {
         if segment.end <= segment.start {
             return;
         }
-        let (top, t) = (segment.baseline - band.offset, band.size.max(MIN_DECORATION_PX));
+        let t = band.size.max(MIN_DECORATION_PX);
         let grid = decoration
             .underline_line_grid
             .filter(|_| !segment.strike)
             .map(|step| (step, east_asian.is_some()));
+        let top = segment.baseline - band.offset;
+        let top = match (grid, block) {
+            (Some((step, _)), Some(block)) if decoration.underline_line_band => block + ((top - block) / step + GRID_EPSILON).floor() * step,
+            _ => top,
+        };
         let count: f64 = shape.pieces.iter().map(|piece| piece_count(piece, segment.end - segment.start, t)).sum();
         // Not a finite count within the budget (a huge letter-spacing makes millions): reported, not drawn.
         let total = self.decoration_pieces as f64 + count;

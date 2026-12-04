@@ -397,7 +397,11 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
                 if (head && Math.abs(stretch.start - head.end) < JOIN_PX) {
                     head.end = stretch.end;
                 } else {
-                    underlines.set(stretch, { band: { top: bandTop / bandWidth, thickness: lineThickness }, end: stretch.end });
+                    // On a grid, its top floored to it from the text block's top, as pdf-core's `draw_decoration` (#794).
+                    const unsnapped = stretch.y + bandTop / bandWidth;
+                    const snapped = bandGrid > 0 ? top + Math.floor((unsnapped - top) / bandGrid + GRID_EPSILON) * bandGrid : unsnapped;
+
+                    underlines.set(stretch, { band: { top: snapped - stretch.y, thickness: lineThickness }, end: stretch.end });
                     last = { stretch, look: underline.lineBand.look };
                 }
             }

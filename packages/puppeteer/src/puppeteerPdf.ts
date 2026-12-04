@@ -1470,8 +1470,9 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             // run's probe baseline. `eastAsian`: its line starts with East Asian text (data-underline-east-asian-start).
             type Segment = { start: number; end: number; top: number; height: number; band: Band; joined: boolean; across?: number; eastAsian?: boolean };
             // `under`: a highlight band, drawn under the box's glyphs. `grid`: the CSS px each line piece's height rounds
-            // to (data-underline-line-band). `eastAsian`: the pieces an `eastAsian` segment takes, rounded down.
-            type Decoration = { pieces: Piece[]; color: string; segments: Segment[]; under?: boolean; grid?: number; eastAsian?: Piece[] };
+            // to (data-underline-line-band), and its band's top floors to from `block`, the text block's top in client px
+            // in the line's across axis. `eastAsian`: the pieces an `eastAsian` segment takes, rounded down.
+            type Decoration = { pieces: Piece[]; color: string; segments: Segment[]; under?: boolean; grid?: number; block?: number; eastAsian?: Piece[] };
             // How a run's glyphs lie: upright, or turned a quarter clockwise (`vertical`) or counter-clockwise (`vertical270`).
             type Turn = "none" | "clockwise" | "counterclockwise";
             type Placed = { run: HTMLElement; svg: SVGSVGElement; under: SVGSVGElement | undefined; origin: DOMRect; turn: Turn; baseline: number; decorations: Decoration[] };
@@ -1826,11 +1827,15 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                         lineBands.set(paragraph, entries);
                     }
 
+                    const content = run.closest(".text-content")?.getBoundingClientRect();
+                    const block = content && (turn === "clockwise" ? -content.right : turn === "counterclockwise" ? content.left : content.top);
+
                     decorations.push({
                         pieces: pieces(run, "data-underline"),
                         color: style.textDecorationColor,
                         segments: found,
                         ...(grid > 0 ? { grid } : {}),
+                        ...(grid > 0 && block !== undefined && !columns ? { block } : {}),
                         ...(run.hasAttribute("data-underline-east-asian") ? { eastAsian: pieces(run, "data-underline-east-asian") } : {}),
                     });
                 }
@@ -1990,7 +1995,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     run.style.backgroundColor = "transparent";
                 }
 
-                for (const { pieces: ownPieces, color, segments: found, under: below, grid, eastAsian } of decorations) {
+                for (const { pieces: ownPieces, color, segments: found, under: below, grid, block, eastAsian } of decorations) {
                     const root = below && under ? under : svg;
                     let layer = layers.get(root);
 
@@ -2015,7 +2020,10 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                         // The segment in the SVG's CSS px, P its band's top and t its thickness.
                         const start = (segment.start - originStart) / zoom;
                         const end = (segment.end - originStart) / zoom;
-                        const p = (segment.across === undefined ? (segment.top + segment.height * baseline - originTop) / zoom : (segment.top + segment.height / 2 - originTop) / zoom + segment.across) + segment.band.offset;
+                        const unsnapped = (segment.across === undefined ? (segment.top + segment.height * baseline - originTop) / zoom : (segment.top + segment.height / 2 - originTop) / zoom + segment.across) + segment.band.offset;
+                        // On a grid, floored to it from the text block's top, as pdf-core's `draw_decoration` (#794).
+                        const from = block === undefined ? 0 : (block - originTop) / zoom;
+                        const p = grid && block !== undefined ? from + Math.floor((unsnapped - from) / grid + GRID_EPSILON) * grid : unsnapped;
                         const t = segment.band.thickness;
                         // On a line starting with East Asian text, its East Asian pieces, rounded down.
                         const down = segment.eastAsian === true && eastAsian !== undefined;

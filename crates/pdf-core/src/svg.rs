@@ -272,7 +272,7 @@ impl Renderer {
         if let Some(t) = text.transform {
             surface.push_transform(&transform_of(t));
         }
-        self.draw_layout(surface, &layout, &text.text, slice::from_ref(&paint), (x, y), (&[0.0], &[]));
+        self.draw_layout(surface, &layout, &text.text, slice::from_ref(&paint), (x, y), (&[0.0], &[], None));
         if text.transform.is_some() {
             surface.pop();
         }

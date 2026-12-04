@@ -27,7 +27,8 @@ export type DecorationRules = {
     /**
      * The grid, in steps per inch, each band's thickness T is rounded to at the run's size (at least one step), and each
      * straight piece's height rounded up to, the piece keeping its edge at the band's foot when it reaches it and its
-     * top otherwise; undefined: T as the font states it and the pieces as the shape states them.
+     * top otherwise, and a line-band underline's top floored to, counted from the text block's top along the block axis;
+     * undefined: T as the font states it, the pieces as the shape states them, and the band where the font puts it.
      */
     readonly gridPerInch: number | undefined;
     /**

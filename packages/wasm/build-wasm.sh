@@ -122,7 +122,9 @@ root=$PWD
 # +320 B: a line's double underlines in the East Asian shape when its first run starts with East Asian text (#794:
 # `data-underline-east-asian` and its start flag read, the line's pick in draw_layout), 1,084,764 -> 1,085,084 B
 # measured; budget = that size.
-GZIP_BUDGET=1085084
+# +36 B: a line-band underline's top floored to the 1/600 in grid from the text block's top (#794), 1,085,084 ->
+# 1,085,120 B measured; budget = that size.
+GZIP_BUDGET=1085120
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

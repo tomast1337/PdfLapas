@@ -931,12 +931,14 @@ describe("PDFKit renderer", () => {
         // The band on the 1/600 in grid (0.16px), each piece T/2 rounded up to it, the second ending 2T down (#794).
         const grid = 96 / 600;
         const [gridded, piece] = [Math.round(t / grid) * grid, Math.ceil(t / 2 / grid) * grid];
+        // The band's top floored to the grid from the text block's top, the box's at 1 in (#794).
+        const floored = (top: number) => 96 + Math.floor((top - 96) / grid + 1e-3) * grid;
 
-        expect(double.tops).toEqual([expect.closeTo(double.baseline + p - gridded, 2), expect.closeTo(double.baseline + p + gridded - piece, 2)]);
+        expect(double.tops).toEqual([expect.closeTo(floored(double.baseline + p - gridded), 2), expect.closeTo(floored(double.baseline + p - gridded) + 2 * gridded - piece, 2)]);
         expect(double.heights).toEqual([expect.closeTo(piece, 2), expect.closeTo(piece, 2)]);
         const heavy = await underlined([{ text: "Heavy", options: { fontSize: 18, underline: { style: "heavy" } } }]);
 
-        expect(heavy.tops).toEqual([expect.closeTo(heavy.baseline + p - gridded, 2)]);
+        expect(heavy.tops).toEqual([expect.closeTo(floored(heavy.baseline + p - gridded), 2)]);
         expect(heavy.heights).toEqual([expect.closeTo(Math.ceil((1.5 * gridded) / grid) * grid, 2)]);
         // A 12pt then a 24pt run: one band for the line, between the two runs' own, the same under both.
         const mixed = await underlined([
@@ -983,6 +985,15 @@ describe("PDFKit renderer", () => {
                 { text: "中文", options: { underline: { style: "dbl" } } },
             ]),
         ).toEqual([expect.closeTo(8 * grid, 3), expect.closeTo(8 * grid, 3)]);
+        // Its top a whole number of steps from the text block's top, here the box's top and its 5.3pt inset (#794).
+        const inset = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+
+        inset.addSlide().addText("Lorem ipsum", { x: 1, y: 1.0137, w: 3, h: 1, fontFace: "Arial", fontSize: 24, margin: 5.3, valign: "top", underline: { style: "sng" } });
+        // The first rect is the slide background.
+        const [, insetTop] = [...(pageContents(await inset.toPdf())[0] ?? "").matchAll(/([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re/g)].map(match => Number(match[2]));
+        const insetSteps = ((insetTop ?? 0) - 1.0137 * 96 - (5.3 * 96) / 72) / grid;
+
+        expect(Math.abs(insetSteps - Math.round(insetSteps))).toBeLessThan(1e-3);
         // Dashes under a 24pt then a 12pt run run on as one pattern of 3T on, 2T off in the line's band; a colour change
         // starts a new one at its run (#397).
         const dashed = await underlined([
@@ -1030,8 +1041,10 @@ describe("PDFKit renderer", () => {
         // 45 and 72 of 2048 units at 24px.
         const [p, t] = [(45 * 24) / font.unitsPerEm, (72 * 24) / font.unitsPerEm];
         const band = await underlined({ position: -45, thickness: 72 });
+        // The band's top floored to the 1/600 in grid from the text block's top, the box's at 1 in (#794).
+        const floored = (top: number) => 96 + Math.floor((top - 96) / (96 / 600) + 1e-3) * (96 / 600);
 
-        expect(band.tops).toEqual([expect.closeTo(band.baseline + p, 2)]);
+        expect(band.tops).toEqual([expect.closeTo(floored(band.baseline + p), 2)]);
         // On PowerPoint's 1/600 in grid (#794): T 0.63pt is drawn 0.60, the heavy line's 1.5T (0.90pt) rounded up to 0.96.
         const grid = pointsToPixels(pt(0.6));
 
@@ -1039,7 +1052,7 @@ describe("PDFKit renderer", () => {
         expect(band.heights).toEqual([expect.closeTo(grid, 2)]);
         const heavy = await underlined({ position: -45, thickness: 72 }, { style: "heavy" });
 
-        expect(heavy.tops).toEqual([expect.closeTo(heavy.baseline + p - grid, 2)]);
+        expect(heavy.tops).toEqual([expect.closeTo(floored(heavy.baseline + p - grid), 2)]);
         expect(heavy.heights).toEqual([expect.closeTo(pointsToPixels(pt(0.96)), 2)]);
         // The face's own post values, given explicitly, draw what the post band draws (to the 6 decimals of em the HTML writes).
         const post = await underlined({ position: font.underlinePosition, thickness: font.underlineThickness });

@@ -696,6 +696,15 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
             underline: underlined.then(|| shape("data-underline", underline_band)).transpose()?,
             underline_color: style.color("text-decoration-color")?,
             underline_line_band: element.has_attr("data-underline-line-band"),
+            underline_line_grid: match element.attr("data-underline-line-band")?.as_deref() {
+                None | Some("") => None,
+                Some(grid) => Some(
+                    px(grid)
+                        .ok()
+                        .filter(|g| *g > 0.0)
+                        .ok_or_else(|| format!("attribute 'data-underline-line-band': '{grid}' is neither empty nor a px length above 0"))?,
+                ),
+            },
             strike: struck.then(|| shape("data-strike", strike_band)).transpose()?,
         },
         // `top` is the negated offset, omitted at 0.
@@ -1113,6 +1122,24 @@ mod tests {
             run(r#"data-synthetic-italic="0.3333" data-italic-pivot="edge" data-italic-pivot-offset="wide""#)
                 .is_err_and(|e| e.contains("data-italic-pivot-offset"))
         );
+    }
+
+    #[test]
+    fn reads_the_grid_a_line_bands_thickness_rounds_to() {
+        let grid = |value: &str| {
+            let html = format!(
+                r#"<div class="text-paragraph" data-line-baseline="16" style="{PARAGRAPH_STYLE}"><span class="text-run" data-underline-line-band="{value}" style="{RUN_STYLE} text-decoration-line: underline; text-decoration-thickness: from-font; text-underline-position: from-font; text-decoration-skip-ink: none;">a</span></div>"#
+            );
+            text_object(&html).map(|object| {
+                let run = &object.text.expect("text").paragraphs[0].runs[0];
+                (run.decoration.underline_line_band, run.decoration.underline_line_grid)
+            })
+        };
+        assert_eq!(grid(""), Ok((true, None)));
+        assert_eq!(grid("0.16px"), Ok((true, Some(0.16))));
+        for bad in ["0px", "-0.16px", "0.16"] {
+            assert!(grid(bad).is_err_and(|e| e.contains("data-underline-line-band")), "{bad}");
+        }
     }
 
     #[test]

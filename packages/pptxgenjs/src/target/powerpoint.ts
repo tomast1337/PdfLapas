@@ -200,8 +200,12 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * 1.68 from 8.30 (1.628 from 8.267); at 48pt from 12.51, 12.03 and 12.42 (12.43, 12.01, 12.38); a double strike the
  * same two lines around each part's band; parts whose rounded bands agree are one stroke (12pt Arial and MS Gothic,
  * both 0.60 from 3.12). A 12pt Arial underline over Chinese is 0.84pt, Arial's, not Microsoft JhengHei's 0.72.
- * shortcut: each run's band is rounded at its own size, where PowerPoint rounds a line's shared band, its runs' bands
- * averaged; a line mixing sizes can be a step off. Measure a mixed line before rounding in the renderers.
+ * A line's shared band is rounded again once averaged (`data-underline-line-band="<grid>px"`, #794). Measured against
+ * its PDF export of a synthetic deck (Arial runs of two sizes on one line, single and double underlines): 12 then 24pt
+ * 1.32pt, 14 then 20pt 1.20, 10 then 30pt 1.68 (the runs' rounded bands average 1.36, 1.24 and 1.63), and a double's
+ * pieces T/2 of that band rounded up (0.72 + 1.20 + 0.72, 0.60 + 1.20 + 0.60, 0.84 + 1.68 + 0.84).
+ * shortcut: a double's pieces stay T/2 of each run's own band rounded up, so where the line's band differs they are a
+ * fraction of a step off (12 then 24pt: 0.75 and 0.70, not 0.72); round them in the renderers if a deck shows it.
  * A double underline under East Asian text is 1.5T, not 2T, from the single band's top: a piece, a gap and a piece,
  * the second piece starting T down, each piece T/2 rounded down and the gap the rest of T (`eastAsianDoubleUnderline`).
  * Measured against its PDF export of a synthetic deck (Arial over Chinese at 12 to 60pt, horizontal and eaVert):

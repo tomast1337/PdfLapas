@@ -111,7 +111,9 @@ root=$PWD
 # in layout_text), 1,082,631 -> 1,082,734 B measured; budget = that size.
 # +483 B: an upright italic run's `data-italic-pivot-offset` accepted and checked as a length (#797: the run attribute list and
 # its check in the profile reader), 1,082,734 -> 1,083,217 B measured; budget = that size.
-GZIP_BUDGET=1083217
+# +401 B: `data-underline-line-band="<grid>px"` read and a line's averaged band rounded to it (#794: the profile reader's
+# check and line_band), 1,083,217 -> 1,083,618 B measured; budget = that size.
+GZIP_BUDGET=1083618
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

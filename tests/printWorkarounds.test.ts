@@ -578,6 +578,36 @@ describe("Puppeteer print workarounds", () => {
         expect(restarts.length).toBe(1);
     }, 60_000);
 
+    test("rounds a line-band underline's averaged thickness to the grid the HTML states (#794)", async () => {
+        // As above, Arial's post band through fontMetrics; a 10pt then a 30pt run on one line.
+        const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { Lorem: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } } });
+
+        presentation.addSlide().addText(
+            [
+                { text: "Lorem ipsum ", options: { fontSize: 10, underline: { style: "sng" } } },
+                { text: "dolor sit", options: { fontSize: 30, underline: { style: "sng" } } },
+            ],
+            { x: 1, y: 1, w: 6, h: 1, fontFace: "Lorem", margin: 0, valign: "top" },
+        );
+        const html = await presentation.toHtml();
+        const content = pdfContentStreams(await new PuppeteerPdfRenderer().render(html)).join("\n");
+        // The underline is a rect in the box's CSS px; the others are the page's and the background's.
+        const heights: number[] = [];
+
+        for (const [, height] of content.matchAll(/\n[\d.]+ [\d.]+ [\d.]+ ([\d.]+) re\n/g)) {
+            if (Number(height) < 10) {
+                heights.push(Number(height));
+            }
+        }
+
+        const grid = 96 / 600;
+
+        expect(html.html).toContain(`data-underline-line-band="${grid}px"`);
+        // One band for the line, its runs joined, on the grid: 14 steps (1.68pt), as PowerPoint draws it, not the runs'
+        // 1.634pt average.
+        expect(heights.map(height => Number((height / grid).toFixed(3)))).toEqual([14]);
+    }, 60_000);
+
     test("shears a horizontal italic run's East Asian characters by data-synthetic-italic about the baseline (#798)", async () => {
         // In the frame of the box's first `cm`: a sheared glyph is drawn under a `cm` of the scale and the shear, its
         // origin on the baseline at the `Tm`; upright glyphs under one plain scale.

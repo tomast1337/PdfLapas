@@ -527,6 +527,8 @@ pub(crate) struct Decoration {
     pub(crate) underline_color: Option<Rgba>,
     /// `data-underline-line-band`: the underline takes its line's band, the width-weighted average of its runs'.
     pub(crate) underline_line_band: bool,
+    /// `data-underline-line-band="<grid>px"`: the line's averaged band thickness rounded to that grid, at least one step.
+    pub(crate) underline_line_grid: Option<f32>,
     /// `line-through` in `text-decoration-line`, or `data-double-strike`: `data-strike` around `data-strike-band`.
     pub(crate) strike: Option<DecorationShape>,
 }

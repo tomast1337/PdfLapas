@@ -835,13 +835,13 @@ describe("text DOM rendering", () => {
             }));
         };
 
-        // The PowerPoint target's measured shapes around the post band, one band per line; the LibreOffice target's
-        // around the band from the descent, one per run.
+        // The PowerPoint target's measured shapes around the post band, one band per line, rounded to its 1/600 in grid
+        // (#794); the LibreOffice target's around the band from the descent, one per run.
         expect(decorations("powerpoint")).toEqual([
-            { skipInk: "none", underline: "line(0 1)", lineBand: "", strike: undefined },
+            { skipInk: "none", underline: "line(0 1)", lineBand: "0.16px", strike: undefined },
             { skipInk: "", underline: undefined, lineBand: undefined, strike: "line(0 1)" },
             // 1.5T rounded up to the 1/600 in grid: 2.04pt of 18pt Arial's 1.32pt band (#794).
-            { skipInk: "none", underline: "line(-1 1.545455)", lineBand: "", strike: undefined },
+            { skipInk: "none", underline: "line(-1 1.545455)", lineBand: "0.16px", strike: undefined },
         ]);
         expect(decorations("libreoffice")).toEqual([
             { skipInk: "none", underline: "line(0 1)", lineBand: undefined, strike: undefined },

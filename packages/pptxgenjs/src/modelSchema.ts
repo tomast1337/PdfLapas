@@ -140,6 +140,7 @@ const textRun = z
             underlineColor: cssColor.optional(),
             underlineShape: decorationShape.optional(),
             underlineLineBand: z.literal(true).optional(),
+            underlineLineGrid: z.number().positive().finite().transform(px).optional(),
             strike: z.boolean(),
             doubleStrike: z.boolean(),
             strikeShape: decorationShape.optional(),

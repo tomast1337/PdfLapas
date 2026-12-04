@@ -1243,6 +1243,33 @@ mod tests {
     }
 
     #[test]
+    fn a_line_band_underline_rounds_the_averaged_thickness_to_its_grid() {
+        // 1/600 in in CSS px, PowerPoint's grid (#794).
+        const GRID: f32 = 0.16;
+        let run = |text, size, grid| {
+            let mut run = build::run(text, "Liberation Sans", size);
+            run.decoration.underline = Some(model::DecorationShape::solid());
+            run.decoration.underline_line_band = true;
+            run.decoration.underline_line_grid = grid;
+            run
+        };
+        let band = |grid| {
+            let text = build::text_box(vec![build::paragraph(
+                vec![run("Small run ", 16.0, grid), run("Large run", 32.0, grid)],
+                40.0,
+                32.0,
+            )]);
+            laid_out(&text).map(|layout| first_line_segments(&layout).1.expect("an underlined line"))
+        };
+        let (Some(averaged), Some(gridded)) = (band(None), band(Some(GRID))) else {
+            return eprintln!("Liberation Sans not installed: the line's rounded band not checked");
+        };
+        assert!((gridded.size - (averaged.size / GRID).round() * GRID).abs() < 1e-4);
+        assert!(((gridded.size / GRID) - (gridded.size / GRID).round()).abs() < 1e-3);
+        assert_eq!(gridded.offset, averaged.offset);
+    }
+
+    #[test]
     fn an_underline_with_an_em_band_takes_it_in_place_of_the_post_band() {
         let band_of = |band: Option<model::EmBand>| {
             let mut run = build::run("Band", "Liberation Sans", 20.0);

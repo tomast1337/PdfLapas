@@ -298,7 +298,7 @@ export function normalizeTextRun(
         ...(underlineShape
             ? {
                   underlineShape: underlineBand ? gridDecoration(underlineBand, underlineShape.pieces, bandSizePt, decorationRules.gridPerInch, eastAsianDouble ? "down" : "up") : { pieces: underlineShape.pieces },
-                  ...(decorationRules.bands.kind === "font" ? { underlineLineBand: true } : {}),
+                  ...(decorationRules.bands.kind === "font" ? { underlineLineBand: true, ...(decorationRules.gridPerInch === undefined ? {} : { underlineLineGrid: px(PPTX_DEFAULTS.units.cssDpi / decorationRules.gridPerInch) }) } : {}),
               }
             : {}),
         strike,

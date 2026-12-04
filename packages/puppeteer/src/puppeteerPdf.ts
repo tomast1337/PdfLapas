@@ -1717,9 +1717,9 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             };
 
             const placed: Placed[] = [];
-            // The underline segments of data-underline-line-band runs, per paragraph, each with its baseline in client px
-            // and its shape and colour.
-            const lineBands = new Map<Element, { segment: Segment; baseline: number; look: string }[]>();
+            // The underline segments of data-underline-line-band runs, per paragraph, each with its baseline in client px,
+            // its shape and colour, and the grid in px its line's thickness rounds to (0: none).
+            const lineBands = new Map<Element, { segment: Segment; baseline: number; look: string; grid: number }[]>();
             // The underline segments of data-underline-line-band runs stacked in columns, per paragraph.
             const columnBands = new Map<Element, Segment[]>();
 
@@ -1780,9 +1780,15 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     } else if (paragraph && run.hasAttribute("data-underline-line-band")) {
                         const look = `${run.getAttribute("data-underline") ?? ""}|${style.textDecorationColor}`;
                         const entries = lineBands.get(paragraph) ?? [];
+                        const written = run.getAttribute("data-underline-line-band") ?? "";
+                        const grid = written === "" ? 0 : parseFloat(written);
+
+                        if (written !== "" && !(PX.test(written) && grid > 0)) {
+                            fail(run, `data-underline-line-band="${written}", which is neither empty nor a length in px above 0`);
+                        }
 
                         for (const segment of found) {
-                            entries.push({ segment, baseline: segment.top + segment.height * probe.baseline, look });
+                            entries.push({ segment, baseline: segment.top + segment.height * probe.baseline, look, grid });
                         }
 
                         lineBands.set(paragraph, entries);
@@ -1816,19 +1822,21 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             }
 
             // data-underline-line-band: the underlines on one line of a paragraph share one band, their bands averaged by
-            // their segments' widths. A segment is on a line when it overlaps the line's first one by more than half.
+            // their segments' widths, its thickness rounded to the grid a run states (at least one step). A segment is on
+            // a line when it overlaps the line's first one by more than half.
             // Then a segment continues the one before it on its line when both have one shape and colour, sit on one
             // baseline and touch, so a dash pattern or zigzag runs on across runs (pdf-core's `join_line_band`).
             for (const found of lineBands.values()) {
-                const lines: Segment[][] = [];
+                const lines: (typeof found)[number][][] = [];
 
-                for (const { segment } of found) {
-                    const line = lines.find(([first]) => first && Math.min(first.top + first.height, segment.top + segment.height) - Math.max(first.top, segment.top) > Math.min(first.height, segment.height) / 2);
+                for (const entry of found) {
+                    const { segment } = entry;
+                    const line = lines.find(([first]) => first && Math.min(first.segment.top + first.segment.height, segment.top + segment.height) - Math.max(first.segment.top, segment.top) > Math.min(first.segment.height, segment.height) / 2);
 
                     if (line) {
-                        line.push(segment);
+                        line.push(entry);
                     } else {
-                        lines.push([segment]);
+                        lines.push([entry]);
                     }
                 }
 
@@ -1836,15 +1844,21 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     let width = 0;
                     let offset = 0;
                     let thickness = 0;
+                    let grid = 0;
 
-                    for (const { start, end, band } of line) {
+                    for (const { segment, grid: stated } of line) {
+                        const { start, end, band } = segment;
+
                         width += end - start;
                         offset += band.offset * (end - start);
                         thickness += band.thickness * (end - start);
+                        grid ||= stated;
                     }
 
-                    for (const segment of line) {
-                        segment.band = { offset: offset / width, thickness: thickness / width };
+                    const averaged = thickness / width;
+
+                    for (const { segment } of line) {
+                        segment.band = { offset: offset / width, thickness: grid ? Math.max(1, Math.round(averaged / grid)) * grid : averaged };
                     }
                 }
 

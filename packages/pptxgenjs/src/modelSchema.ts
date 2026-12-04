@@ -162,7 +162,7 @@ const textRun = z
             })
             .optional(),
         columnCell: z.strictObject({ height: nonNegativePx, baseline: pxValue }).optional(),
-        verticalShift: z.strictObject({ x: pxValue, y: pxValue, decorationX: pxValue.optional() }).optional(),
+        verticalShift: z.strictObject({ x: pxValue, y: pxValue, decorationX: pxValue.optional(), italicPivot: pxValue.optional() }).optional(),
         highlight: cssColor.optional(),
         highlightBand: z.strictObject({ position: finite, thickness: z.number().positive() }).optional(),
         outline: z.strictObject({ color: cssColor, width: nonNegativePx }).optional(),

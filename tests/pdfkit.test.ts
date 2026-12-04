@@ -17,6 +17,7 @@ import { breakOpportunities } from "../packages/pdfkit/src/lineBreak";
 import { record, strokeOutline } from "../packages/pdfkit/src/path";
 import { layoutText } from "../packages/pdfkit/src/text/layout";
 import { createShaper } from "../packages/pdfkit/src/text/shaper";
+import { parseFonts } from "../packages/pdfkit/src/fonts";
 import { populateWebpDeck } from "./visual/wasm/format-deck";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
@@ -28,6 +29,7 @@ const GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABA
 const WEBP = "data:image/webp;base64,UklGRhwAAABXRUJQVlA4TA8AAAAvAQAAAAcQ/Y/+ByKi/wEA";
 const createDocument = () => new JSDOM("<!DOCTYPE html><html><head></head><body></body></html>").window.document;
 const systemFonts = await loadSystemFonts();
+const liberationSans = await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ });
 
 /** The inflated content streams of every page, in page order (PDFKit starts each with its y flip). */
 function pageContents(pdf: Uint8Array): string[] {
@@ -1089,15 +1091,53 @@ describe("PDFKit renderer", () => {
         expect((decimal?.x ?? 0) + width("12")).toBeCloseTo(96 + 288, 2);
     });
 
-    test("reports text on a right tab stop that wraps, which it aligns by its whole width (#460)", async () => {
-        const renderer = await createPdfkitRenderer({ fonts: await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ }), onUnsupported: "warn" });
-        const tabStops = [{ position: 1.5, alignment: "r" }] as PptxGenJS.TextPropsOptions["tabStops"]; // `as`: as above
-        const options = { x: 1, y: 1, w: 2, h: 1, fontFace: "Arial", fontSize: 18, margin: 0, tabStops };
+    test("aligns wrapping text on a right, center or decimal stop by its part on the stop's line, as pdf-core (#649)", () => {
+        const faces = parseFonts(liberationSans);
+        const color = { rgb: [0, 0, 0], alpha: 1 } as const;
+        const run = { text: "", face: { family: "Liberation Sans", fallbacks: [], bold: false, italic: false }, size: 24, color, letterSpacing: 0, kerning: true, shift: 0, softBreakBefore: false, synthesis: { boldStroke: 0, italicShear: 0 } };
+        const paragraph = {
+            runs: [run],
+            align: "left",
+            rtl: false,
+            lineHeight: 28.8,
+            baseline: 22,
+            markBaseline: 22,
+            breakBaseline: 22,
+            spaceBefore: 0,
+            spaceAfter: 0,
+            tabSize: 96,
+            tabStops: [{ position: 144, alignment: "right" }],
+            indent: 0,
+            textIndent: 0,
+            lineStartFaces: new Map(),
+        } as const;
+        const shaper = createShaper(faces);
+        const lay = (text: string, alignment: "right" | "center" | "decimal") =>
+            layoutText({ paragraphs: [{ ...paragraph, runs: [{ ...run, text }], tabStops: [{ position: 144, alignment }] }], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false }, 192, 1, shaper, () => {});
+        // The end of the line's ink: its last fragment's end less its trailing spaces.
+        const lineEnd = (fragments: readonly { text: string; x: number; face: (typeof faces)[number] }[]) => {
+            const last = fragments.at(-1);
 
-        await render(renderer, pres => pres.addSlide().addText("a\tbb", options));
-        expect(renderer.warnings()).toEqual([]);
-        await render(renderer, pres => pres.addSlide().addText("a\tbb cc dd ee ff gg hh ii jj kk", options));
-        expect(renderer.warnings()).toEqual(["slide 1: object 'Text 0': text on a right, center or decimal tab stop wraps; it is aligned by its whole width, not by the part on the stop's line"]);
+            return last ? last.x + shaper.width(last.face, last.text.trimEnd(), 24, {}, 0) : 0;
+        };
+        const right = lay("a\tbb cc dddddddddd", "right");
+        const [first, second] = right.lines;
+
+        // "bb cc" is the part on the stop's line, the long word wrapping past the 192 px edge: that part ends on the
+        // 144 px stop, where its whole width would start it at the tab.
+        expect(right.lines.length).toBe(2);
+        expect(lineEnd(first?.fragments.slice(1) ?? [])).toBeCloseTo(144, 2);
+        expect(second?.fragments[0]?.x).toBe(0);
+        expect(right.tabsCapped).toBe(false);
+        // Centred: the part on the line has its middle on the stop.
+        const center = lay("a\tbb cc dddddddddd", "center").lines[0]?.fragments.slice(1) ?? [];
+
+        expect(((center[0]?.x ?? 0) + lineEnd(center)) / 2).toBeCloseTo(144, 2);
+        // Text that does not wrap is aligned by its whole width, as before.
+        const short = lay("a\tbb", "right").lines;
+
+        expect(short.length).toBe(1);
+        expect(lineEnd(short[0]?.fragments.slice(1) ?? [])).toBeCloseTo(144, 2);
     });
 
     test("refuses elements nested past the renderer's depth instead of exhausting the stack (#448)", async () => {

@@ -10,6 +10,9 @@ const ADVANCE_GRID_PER_INCH = 576;
 const PAGE_GRID_PER_INCH = 600;
 // PowerPoint's grid for each kern pair, 1/14400 in, 0.005pt (`kernGridPt`).
 const KERN_GRID_PER_INCH = 14400;
+// How it pulls glyphs inside a word toward the layout's positions, in 600 dpi px (`inWordDeviceAdvances`, #699): fitted
+// against its PDF export of synthetic decks (see POWERPOINT), not explained.
+const IN_WORD_DEVICE_ADVANCES = Object.freeze({ dotsPerInch: PAGE_GRID_PER_INCH, catchUpPx: 5.5, catchUpLimitPx: 4.5, holdBackPx: 4.5, leadLimitPx: 3.5, tiePx: 1024 });
 /** Its font fallback chain (`fallbackFaces`), first to last. */
 const FALLBACK_FACES = Object.freeze(["Arial", "Cambria Math", "Segoe UI Symbol"]);
 /** The East Asian faces it links to Arial, Calibri and the other sans-serif faces measured (`eastAsianFallback`). */
@@ -390,8 +393,24 @@ const HIGHLIGHT_BAND = Object.freeze({
  * and 14pt, in those contexts plus right-to-left), right-aligned and justified lines end at the floored width, and a
  * left-aligned right-to-left line starts at the left inset whatever the remainder, so the remainder goes right there
  * too. shortcut: a right-aligned right-to-left line was not measured; measure it when a deck needs it.
- * Inside a word it draws glyphs at hinted 600 dpi widths, which never moves a word start or a
- * line break, so the PDF does not copy them. Wrapping tests the line without its trailing space against the box, with
+ * Inside a word it draws glyphs at 600 dpi device widths pulled toward the layout's positions (`inWordDeviceAdvances`,
+ * #699), which never moves a word start or a line break: measured against its PDF export of synthetic decks (one glyph
+ * repeated, x n m M 2 i in Arial regular and bold at 6 to 30pt in 0.5pt steps, 588 boxes; mixed Arial words, 300
+ * boxes; and a held-out deck of words, digits and punctuation in Times New Roman, Georgia, Tahoma, Calibri, Verdana and
+ * Arial italic at 7 to 22pt, left and right aligned, 250 boxes), each glyph steps the face's hdmx width at ppem = the
+ * drawn size x 600/72 (Arial 12pt: x 49, n 56, m 84 px), else its advance scaled to the ppem and rounded, plus each
+ * kern pair from 12pt in whole px; a px is added when the next glyph's end would fall 5.5px or more behind the
+ * layout's, then while the glyph starts more than 4.5px behind, and taken when the next end would run 4.5px or more
+ * ahead, then while the glyph starts more than 3.5px ahead; a position exactly on a threshold counts below it before
+ * 1024px from the run's start and above it after. The sums of PowerPoint's TJ groups (it writes a TJ number only at
+ * some glyphs) come out exact in every box of the first two decks and 248 of 250 of the held-out one; the misses are
+ * Verdana 10.5pt, whose line carries a small character spacing, which the rule leaves on the layout's advances. The
+ * thresholds and the 1024px tie point are fitted, not explained. Alignment does not change the advances.
+ * shortcut: where the face has no hdmx width at a ppem, PowerPoint takes the hinted advance below the glyph's LTSH
+ * threshold; the target takes the rounded advance there (no TrueType interpreter), and it counts the run's start from
+ * the paragraph's or tab's, not the line's; bold in faces other than Arial, CFF fonts, kerning under 12pt and centred
+ * and justified text were not measured. Measure them when a deck shows a difference.
+ * Wrapping tests the line without its trailing space against the box, with
  * no tolerance: rounded advances exactly as wide as the box fit, 0.125pt wider wrap. Each word therefore takes its own
  * letter-spacing (`advanceGridWordSpacing`), so its end, not only the run's, is PowerPoint's.
  * It puts each baseline on a 1/600 in grid, 0.12pt (`baselineGridPerInch`): measured against its PDF export of
@@ -675,6 +694,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     advanceGridPt: PPTX_DEFAULTS.units.pointsPerInch / ADVANCE_GRID_PER_INCH,
     kernGridPt: PPTX_DEFAULTS.units.pointsPerInch / KERN_GRID_PER_INCH,
     glyphSizeGridPerInch: PAGE_GRID_PER_INCH,
+    inWordDeviceAdvances: IN_WORD_DEVICE_ADVANCES,
     baselineGridPerInch: PAGE_GRID_PER_INCH,
     wrapWidthGridPt: PPTX_DEFAULTS.units.pointsPerInch / ADVANCE_GRID_PER_INCH,
     joinsOpeningBracket: true,

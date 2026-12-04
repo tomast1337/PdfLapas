@@ -455,7 +455,8 @@ same form whose text is those spaces. A span's `letter-spacing` replaces the run
 run's applies to its bare text. A run with word spans has one per word (`wordCharacterSpacing`, the run's
 text split at spaces and tabs) and is never `data-empty`; a reader rejects any other element in a run. A word
 may be several word spans side by side, one per piece (on the PowerPoint target, each kern pair's left
-character is a piece of its own, so the pair moves only the glyphs after it): nothing separates them, so they
+character is a piece of its own, so the pair moves only the glyphs after it, and a word is cut where its glyphs'
+600 dpi device advances change, #699): nothing separates them, so they
 add no line break opportunity, and a reader lays them out as one word.
 
 **Keycaps** (`NormalizedTextRun.keycap`, measured against PowerPoint's PDF export of synthetic decks). PowerPoint
@@ -1160,7 +1161,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextRun.verticalAlign`                 | profile | `data-vertical-align="sub                                                                                                                  | super"`, omitted at `baseline`. |
 | `NormalizedTextRun.baselineOffset`                | profile | `position: relative; top: <-offset>px`, omitted at 0; it moves the glyphs only, the line box is the paragraph's.                           |
 | `NormalizedTextRun.characterSpacing`              | profile | `letter-spacing`, omitted at 0.                                                                                                            |
-| `NormalizedTextRun.wordCharacterSpacing`          | profile | Each word, or each piece of one cut at its kern pairs, in a word span of its own `letter-spacing` (PowerPoint target).                     |
+| `NormalizedTextRun.wordCharacterSpacing`          | profile | Each word, or each piece of one cut at its kern pairs or device advances, in a word span of its own `letter-spacing` (PowerPoint target).  |
 | `NormalizedWordPiece.characters`                  | profile | The text in one word span: a piece of a word, so a word may be several word spans side by side.                                            |
 | `NormalizedWordPiece.spacing`                     | profile | That word span's `letter-spacing`.                                                                                                         |
 | `NormalizedTextRun.spaceCharacterSpacing`         | profile | A stretch of spaces in a span of its own `letter-spacing` where it differs from the run's, omitted when none does.                         |

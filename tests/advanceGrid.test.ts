@@ -6,7 +6,7 @@ import { FontFileError, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readGly
 import type { GlyphAdvances, GlyphAdvancesResult } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
-import { advanceGridWordSpacing, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
+import { advanceGridWordSpacing, devicePositions, type InWordAdvances, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
 import { floorTextWrapWidth, normalizeText } from "../packages/pptxgenjs/src/normalize/text";
 import { installedAdvances } from "./installedFonts";
 import { pdfContentStreams } from "./pdfContentStreams";
@@ -15,6 +15,7 @@ import { BREAK_UNITS_PER_PX, inchesToPixels, LAYOUT_UNITS_PER_PX, type Normalize
 import { type BoxFloorCase, boxFloorCases, boxFloorDeck, contextFloorCases } from "./boxFloorCases";
 import { kernWrapCases, kernWrapDeck } from "./kernWrapCases";
 import { wrapLimitCases, wrapLimitDeck } from "./wrapLimitCases";
+import { DEVICE_ADVANCE_CASES } from "./deviceAdvanceCases";
 
 // The `warn` of a lookup whose resolvers never report an unreadable font file.
 const NO_WARNINGS = (): void => {};
@@ -35,6 +36,15 @@ const drawnAt = (sizePt: number) => {
 if (GRID === undefined) {
     throw new Error("The PowerPoint target has no advance grid (advanceGridPt in target/powerpoint.ts).");
 }
+
+const DEVICE_RULE = RENDERING_TARGETS.powerpoint.inWordDeviceAdvances;
+
+if (DEVICE_RULE === undefined) {
+    throw new Error("The PowerPoint target draws no glyph inside a word at device widths (inWordDeviceAdvances in target/powerpoint.ts).");
+}
+
+// PowerPoint's in-word positions, as normalizeText asks advanceGridWordSpacing for them.
+const DEVICE: InWordAdvances = { kind: "device", rule: DEVICE_RULE };
 
 // Arial's (and Liberation Sans's) unitsPerEm and advances: space 569, "a" 1139, "i" 455.
 const ARIAL: GlyphAdvances = { unitsPerEm: 2048, advances: new Map([..." ai"].map((character, index) => [character.codePointAt(0) ?? 0, [569, 1139, 455][index] ?? 0])) };
@@ -798,7 +808,7 @@ describe("kerning from the kern table only on the PowerPoint target", () => {
         for (const fontSize of [12, 18]) {
             expect(run(fontSize, "powerpoint", GPOS_ONLY)?.kerning).toBe(false);
             // The word grid adds no pair: "A " and " T" leave the words as an unkerned run's.
-            const unkerned = wordSpacing("A To", fontSize, KERNED, GRID, 0, NO_PAIRS)?.words ?? [];
+            const unkerned = wordSpacing("A To", fontSize, KERNED, GRID, 0, NO_PAIRS, undefined, "", drawnAt(fontSize), DEVICE)?.words ?? [];
 
             expect(run(fontSize, "powerpoint", GPOS_ONLY)?.wordCharacterSpacing).toEqual(unkerned);
             expect(run(fontSize, "powerpoint", KERNED)?.wordCharacterSpacing).not.toEqual(unkerned);
@@ -835,8 +845,8 @@ describe("kerning from the kern table only on the PowerPoint target", () => {
         ).paragraphs[0]?.runs[0];
 
         expect(kerned?.kerning).toBe(false);
-        expect(kerned?.wordCharacterSpacing).toEqual(wordSpacing("A To", 12, arial, GRID, 0, PAIRS)?.words);
-        expect(kerned?.wordCharacterSpacing).not.toEqual(wordSpacing("A To", 12, arial, GRID, 0, NO_PAIRS)?.words);
+        expect(kerned?.wordCharacterSpacing).toEqual(wordSpacing("A To", 12, arial, GRID, 0, PAIRS, undefined, "", 12, DEVICE)?.words);
+        expect(kerned?.wordCharacterSpacing).not.toEqual(wordSpacing("A To", 12, arial, GRID, 0, NO_PAIRS, undefined, "", 12, DEVICE)?.words);
     });
 
     // Noto Sans kerns from GPOS alone (no kern table).
@@ -950,9 +960,9 @@ describe("a kerned run on the PowerPoint grid in Chromium", () => {
     const SIZES = [12, 18, 36];
 
     // From 12pt PowerPoint puts each word at the run's advances rounded to the grid plus every kern pair rounded to its own,
-    // "A " and " T" too, which Chromium leaves out across a word span's edge, and each glyph after a pair inside a word
-    // at the pair on its left glyph (#577): the word is cut there, a span per piece.
-    test.skipIf(!font?.kerning?.size)("starts each word, and each glyph after a pair inside one, where PowerPoint's rounded advances and kern pairs put it, with the installed Arial", async () => {
+    // "A " and " T" too, which Chromium leaves out across a word span's edge. Inside a word the glyphs are at device widths
+    // (`inWordDeviceAdvances`, tested below), each pair on its left glyph's (#577).
+    test.skipIf(!font?.kerning?.size)("starts each word where PowerPoint's rounded advances and kern pairs put it, with the installed Arial", async () => {
         if (!font) {
             throw new Error("unreachable: skipped without Arial");
         }
@@ -974,9 +984,21 @@ describe("a kerned run on the PowerPoint grid in Chromium", () => {
                 return await page.evaluate(() =>
                     Array.from(document.querySelectorAll<HTMLElement>(".text-run"), run => {
                         const left = run.getBoundingClientRect().left;
-                        const words = Array.from(run.querySelectorAll("span")).filter(span => span.textContent?.trim());
+                        // The span that starts each word: the first after a space, a word being a span per piece.
+                        const starts: number[] = [];
+                        let afterSpace = true;
 
-                        return words.map(word => word.getBoundingClientRect().left - left);
+                        for (const node of Array.from(run.childNodes)) {
+                            const text = node.textContent ?? "";
+
+                            if (node instanceof HTMLElement && afterSpace && text.trim()) {
+                                starts.push(node.getBoundingClientRect().left - left);
+                            }
+
+                            afterSpace = text.endsWith(" ");
+                        }
+
+                        return starts;
                     }),
                 );
             } finally {
@@ -996,16 +1018,10 @@ describe("a kerned run on the PowerPoint grid in Chromium", () => {
 
                 return Math.sign(pairPt) * Math.round(Math.abs(pairPt) / kernGrid) * kernGrid;
             };
-            // Whether each expected start is a word's (else a piece's after a pair inside a word).
-            const wordStarts: boolean[] = [];
 
             for (const [at, character] of characters.entries()) {
-                const previous = characters[at - 1];
-                const wordStart = at === 0 || previous === " ";
-
-                if (character !== " " && (wordStart || pair(previous, character) !== 0)) {
+                if (character !== " " && (at === 0 || characters[at - 1] === " ")) {
                     expected.push(pointsToPixels(pt(x)));
-                    wordStarts.push(wordStart);
                 }
 
                 x += Math.round(units(font.advances.get(character.codePointAt(0) ?? 0) ?? 0) / GRID) * GRID + pair(character, characters[at + 1]);
@@ -1013,7 +1029,7 @@ describe("a kerned run on the PowerPoint grid in Chromium", () => {
 
             const drawn = (starts[index] ?? []).map(start => start / PRINT_ZOOM);
 
-            // A word's or a piece's start within two break units of PowerPoint's (advanceGridWordSpacing: a word ends floored to
+            // A word's start within two break units of PowerPoint's (advanceGridWordSpacing: a word ends floored to
             // one, a stretch of spaces rounded up to one).
             expect(drawn.map((start, word) => ({ fontSize, word, within: Math.abs(start - (expected[word] ?? Number.NaN)) < 2 / BREAK_UNITS_PER_PX }))).toEqual(expected.map((_, word) => ({ fontSize, word, within: true })));
         }
@@ -1064,7 +1080,8 @@ describe("kerning across a run edge in Chromium", () => {
                 return await page.evaluate(() =>
                     Array.from(document.querySelectorAll(".slide-text"), box => {
                         const left = box.querySelector(".text-run")?.getBoundingClientRect().left ?? Number.NaN;
-                        const xo = Array.from(box.querySelectorAll(".text-run span")).find(word => word.textContent === "xo");
+                        // "xo"'s first piece: only it has an "x".
+                        const xo = Array.from(box.querySelectorAll(".text-run span")).find(word => word.textContent?.startsWith("x"));
 
                         return (xo?.getBoundingClientRect().left ?? Number.NaN) - left;
                     }),
@@ -1098,10 +1115,11 @@ describe("a kerned line at the wrap limit in Chromium", () => {
                 return await page.evaluate(() =>
                     Array.from(document.querySelectorAll(".slide-text"), box => {
                         const words = Array.from(box.querySelectorAll(".text-run span"));
-                        const top = (text: string) => words.find(word => word.textContent === text)?.getBoundingClientRect().top;
+                        // The first piece of the word starting with `letter`: a word is a span per piece (#577, #699).
+                        const top = (letter: string) => words.find(word => word.textContent?.startsWith(letter))?.getBoundingClientRect().top;
 
-                        // "AVAVA" is cut at its pairs (#577), a span per letter; only it has an "A".
-                        return top("A") === top("Lorem");
+                        // Only "AVAVA" has an "A", only "Lorem" an "L".
+                        return top("A") === top("L");
                     }),
                 );
             } finally {
@@ -1128,7 +1146,20 @@ describe("a line in a box whose width inside the insets is off the 1/576 in grid
 
                 return await page.evaluate(() =>
                     Array.from(document.querySelectorAll(".slide-container"), box => {
-                        const words = Array.from(box.querySelectorAll(".text-run span")).filter(word => word.textContent?.trim());
+                        // The span that starts each word: the first after a space, a word being a span per piece (#577, #699).
+                        const words: Element[] = [];
+                        let afterSpace = true;
+
+                        for (const node of Array.from(box.querySelectorAll(".text-run")).flatMap(run => Array.from(run.childNodes))) {
+                            const text = node.textContent ?? "";
+
+                            if (node instanceof Element && afterSpace && text.trim()) {
+                                words.push(node);
+                            }
+
+                            afterSpace = text.endsWith(" ");
+                        }
+
                         const top = (word: Element | undefined) => word?.getBoundingClientRect().top;
 
                         return top(words.at(-2)) === top(words[0]);
@@ -1206,5 +1237,138 @@ describe("the PowerPoint target's wrap limit in Chromium", () => {
         expect(cases.map(({ fontSize, bold, lines, steps }, index) => ({ fontSize, bold, lines, steps, drawn: drawn[index] }))).toEqual(
             cases.map(({ fontSize, bold, lines, steps, expectedLines }) => ({ fontSize, bold, lines, steps, drawn: expectedLines })),
         );
+    });
+});
+
+describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvances, #699)", () => {
+    // 600 dpi px per 1/8 pt.
+    const EIGHTH = 600 / 576;
+
+    test("devicePositions gives every measured TJ group's total within half a px", () => {
+        for (const { face, text, device, eighths, groups } of DEVICE_ADVANCE_CASES) {
+            // Each glyph's position from the run's start: each word from its layout start, the space after it where the word ends.
+            const positions: number[] = [];
+            let ideal = 0;
+            let start = 0;
+
+            while (start < text.length) {
+                const space = text.indexOf(" ", start);
+                const end = space < 0 ? text.length : space + 1;
+                const glyphs = [...text.slice(start, end)].map(character => ({ device: device[character] ?? Number.NaN, ideal: (eighths[character] ?? Number.NaN) * EIGHTH }));
+                const word = devicePositions(glyphs, ideal, DEVICE_RULE);
+
+                positions.push(...word);
+                for (const glyph of glyphs) {
+                    ideal += glyph.ideal;
+                }
+
+                start = end;
+            }
+
+            const drawn = groups.map(([from, to, measured]) => ({ face, from, near: Math.abs((positions[to] ?? Number.NaN) - (positions[from] ?? Number.NaN) - measured) <= 0.5 }));
+
+            expect(drawn).toEqual(groups.map(([from]) => ({ face, from, near: true })));
+        }
+    });
+
+    test("devicePositions catches up a glyph narrower than its layout advance a px at a time, and holds one wider back", () => {
+        // Arial "x" at 6pt: 24px wide at 50 ppem, 25px on the layout: a px is added each time the next glyph's end lags 5.5px.
+        expect(
+            devicePositions(
+                Array.from({ length: 8 }, () => ({ device: 24, ideal: 24 * EIGHTH })),
+                0,
+                DEVICE_RULE,
+            ),
+        ).toEqual([0, 24, 48, 72, 96, 121, 146, 171]);
+        // Arial bold "n" at 12pt: 61px wide, 61.46px on the layout, so it stays at 61 until the lead passes 4.5px.
+        expect(
+            devicePositions(
+                Array.from({ length: 4 }, () => ({ device: 61, ideal: 59 * EIGHTH })),
+                0,
+                DEVICE_RULE,
+            ),
+        ).toEqual([0, 61, 122, 183]);
+        // A word starts on its layout position rounded to the px.
+        expect(devicePositions([{ device: 10, ideal: 10 }], 99.4, DEVICE_RULE)).toEqual([99]);
+    });
+
+    // Arial "x": 1024 of 2048 units, 24px wide at 50 ppem (6pt) in its hdmx, 25px rounded.
+    const X_FONT: GlyphAdvances = {
+        unitsPerEm: 2048,
+        advances: new Map([
+            [codePoint(" "), 569],
+            [codePoint("x"), 1024],
+        ]),
+        deviceWidths: new Map([[50, new Map([[codePoint("x"), 24]])]]),
+    };
+
+    test("cuts a word where its glyphs' advance changes, each piece ending at the next glyph's device position, and keeps the word's end", () => {
+        const layout = wordSpacing("xxxxxxxx x", 6, X_FONT, GRID, 0, NO_PAIRS);
+        const device = wordSpacing("xxxxxxxx x", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE);
+        const [pieces] = device.words;
+
+        if (typeof pieces === "number" || pieces === undefined) {
+            throw new Error(`the word is not cut: ${JSON.stringify(device.words)}`);
+        }
+
+        // 24, 24, 24, 24 px, then 25, 25, 25, then the last glyph to the word's end.
+        expect(pieces.map(piece => piece.characters)).toEqual([4, 3, 1]);
+        // Each piece's width: its glyphs' natural advances (6pt "x" is 4px) and letter-spacing.
+        const natural = pointsToPixels(pt(6 / 2));
+        const ends: number[] = [];
+        let end = 0;
+
+        for (const piece of pieces) {
+            end += piece.characters * (natural + piece.spacing);
+            ends.push(end);
+        }
+
+        // 96 and 171 px at 600 dpi, floored to a break unit, then the layout's end: 8 glyphs of 3pt, 32px.
+        expect(ends.map(value => Math.round(value * BREAK_UNITS_PER_PX))).toEqual([Math.floor((96 / 6.25) * BREAK_UNITS_PER_PX), Math.floor((171 / 6.25) * BREAK_UNITS_PER_PX), 32 * BREAK_UNITS_PER_PX]);
+        // A one-glyph word, and the spaces, as on the layout.
+        expect(device.words.slice(1)).toEqual(layout.words.slice(1));
+        expect(device.space).toBe(layout.space);
+    });
+
+    test("keeps the layout's advances inside a word with character spacing, or a character the font lacks", () => {
+        expect(wordSpacing("xxxxxxxx", 6, X_FONT, GRID, 1, NO_PAIRS, undefined, "", 6, DEVICE)).toEqual(wordSpacing("xxxxxxxx", 6, X_FONT, GRID, 1, NO_PAIRS));
+        expect(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE)).toEqual(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS));
+    });
+
+    test("writes a span per piece of the word on the PowerPoint target, and none on LibreOffice's", async () => {
+        const html = async (presentation: PuppeteerGenPowerPoint | PuppeteerGenLibreOffice) => {
+            presentation.addSlide().addText("xxxxxxxx", { fontFace: "My Brand Sans", fontSize: 6, margin: 0 });
+
+            return (await presentation.toHtml()).html;
+        };
+        const options = { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT) };
+
+        expect(await html(new PuppeteerGenPowerPoint(undefined, options))).toMatch(
+            /class="text-run"[^>]*><span style="letter-spacing: [-\d.]+px;">xxxx<\/span><span style="letter-spacing: [-\d.]+px;">xxx<\/span><span style="letter-spacing: [-\d.]+px;">x<\/span><\/span>/,
+        );
+        expect(await html(new PuppeteerGenLibreOffice(undefined, options))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
+    });
+});
+
+describe("readGlyphAdvances's hdmx device widths", () => {
+    // hdmx: version 0, two records of 8 bytes (pixelSize, maxWidth, a width per glyph of 4, padded to 4 bytes).
+    const hdmx = (records: number, recordSize: number, ...bytes: number[]) => ({ tag: "hdmx", bytes: new Uint8Array([0, 0, 0, records, 0, 0, 0, recordSize, ...bytes]) });
+
+    test("keeps each width that differs from the advance scaled to its ppem and rounded, by ppem then character", () => {
+        // "A" 500, "B" 600, "C" 700 units of 1000: at 10 ppem 5, 6 and 7 px rounded, at 20 ppem 10, 12 and 14.
+        const font = readGlyphAdvances(sfnt({ cmap: CMAP_FORMAT_4, advances: [0, 500, 600, 700], glyphs: 4, extra: [hdmx(2, 8, 10, 7, 0, 5, 7, 7, 0, 0, 20, 15, 0, 10, 12, 15, 0, 0)] }));
+
+        expect(font.deviceWidths).toEqual(
+            new Map([
+                [10, new Map([[codePoint("B"), 7]])],
+                [20, new Map([[codePoint("C"), 15]])],
+            ]),
+        );
+        expect(readGlyphAdvances(sfnt({ cmap: CMAP_FORMAT_4, advances: [0, 500, 600, 700], glyphs: 4, extra: [hdmx(1, 8, 10, 7, 0, 5, 6, 7, 0, 0)] }))).not.toHaveProperty("deviceWidths");
+    });
+
+    test("throws FontFileError on records too short for the glyphs or past the table", () => {
+        expect(() => readGlyphAdvances(sfnt({ cmap: CMAP_FORMAT_4, advances: [0, 500, 600, 700], glyphs: 4, extra: [hdmx(1, 4, 10, 7, 0, 5)] }))).toThrow(FontFileError);
+        expect(() => readGlyphAdvances(sfnt({ cmap: CMAP_FORMAT_4, advances: [0, 500, 600, 700], glyphs: 4, extra: [hdmx(2, 8, 10, 7, 0, 5, 6, 7, 0, 0)] }))).toThrow(FontFileError);
     });
 });

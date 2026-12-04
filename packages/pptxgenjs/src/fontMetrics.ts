@@ -262,6 +262,12 @@ const KERN_HORIZONTAL = 0x0001;
 // Format 0: nPairs, then uint16 searchRange, entrySelector and rangeShift, then 6-byte pairs (uint16 left and right glyph, FWORD value).
 const KERN_FORMAT_0_PAIRS = 14;
 const KERN_PAIR_SIZE = 6;
+// hdmx: uint16 version, int16 numRecords at 2, uint32 sizeDeviceRecord at 4, then the records from 8, each a uint8
+// pixelSize, a uint8 maxWidth and a uint8 width per glyph from 2.
+const HDMX_RECORD_COUNT = 2;
+const HDMX_RECORD_SIZE = 4;
+const HDMX_RECORDS = 8;
+const HDMX_WIDTHS = 2;
 /** U+0020 SPACE, which PowerPoint kerns as itself whatever else its glyph maps (readGlyphAdvances). */
 const SPACE_CODE_POINT = 0x20;
 
@@ -337,7 +343,7 @@ type TableField = (table: string, offset: number, what: string) => number;
 type FontReader = "readFontWinMetrics" | "readGlyphAdvances";
 
 /** The tables of the font at `faceIndex` in `bytes` (a single font or a TrueType collection), errors naming `reader`. */
-function sfntTables(bytes: Uint8Array, faceIndex: number, reader: FontReader): { tables: ReadonlyMap<string, unknown>; field: TableField; field32: TableField } {
+function sfntTables(bytes: Uint8Array, faceIndex: number, reader: FontReader): { tables: ReadonlyMap<string, unknown>; field: TableField; field32: TableField; field8: TableField } {
     if (!(bytes instanceof Uint8Array)) {
         throw new FontFileError("expected the font file's bytes as a Uint8Array", reader);
     }
@@ -347,9 +353,13 @@ function sfntTables(bytes: Uint8Array, faceIndex: number, reader: FontReader): {
     }
 
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const read = (offset: number, size: 2 | 4, what: string): number => {
+    const read = (offset: number, size: 1 | 2 | 4, what: string): number => {
         if (offset + size > view.byteLength) {
             throw new FontFileError(`${what} at byte ${offset} is past the end of the ${view.byteLength}-byte file; the font is truncated`, reader);
+        }
+
+        if (size === 1) {
+            return view.getUint8(offset);
         }
 
         return size === 2 ? view.getUint16(offset) : view.getUint32(offset);
@@ -382,7 +392,7 @@ function sfntTables(bytes: Uint8Array, faceIndex: number, reader: FontReader): {
     }
 
     const field =
-        (size: 2 | 4): TableField =>
+        (size: 1 | 2 | 4): TableField =>
         (table, offset, what) => {
             const entry = tables.get(table);
 
@@ -397,9 +407,10 @@ function sfntTables(bytes: Uint8Array, faceIndex: number, reader: FontReader): {
             return read(entry.offset + offset, size, `${table} ${what}`);
         };
 
-    return { tables, field: field(2), field32: field(4) };
+    return { tables, field: field(2), field32: field(4), field8: field(1) };
 }
 
+const DEVICE_WIDTHS_ERROR = "must be a Map from ppem to a Map from code point to the glyph's hdmx width in whole pixels";
 const KERNING_ERROR = "must be a Map from the left character's code point to a Map from the right one's to the pair's kerning in font units";
 const CODE_POINT = z
     .int()
@@ -412,6 +423,7 @@ const GLYPH_ADVANCES_SCHEMA = z.strictObject({
     underline: FONT_BAND_SCHEMA.optional(),
     strikeout: FONT_BAND_SCHEMA.optional(),
     ink: z.map(CODE_POINT, z.tuple([z.number().finite(), z.number().finite()]), { error: "must be a Map from code point to the glyph's [yMin, yMax] in font units" }).optional(),
+    deviceWidths: z.map(integer(1, "a positive integer (a ppem)"), z.map(CODE_POINT, z.int().min(0), { error: DEVICE_WIDTHS_ERROR }), { error: DEVICE_WIDTHS_ERROR }).optional(),
 });
 const GLYPH_ADVANCES_RESULT_SCHEMA = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("advances"), advances: GLYPH_ADVANCES_SCHEMA }), z.strictObject({ kind: z.literal("unknown") }), UNREADABLE_SCHEMA], {
     error: RESULT_ERROR("advances"),
@@ -426,11 +438,12 @@ const GLYPH_ADVANCES_RESULT_SCHEMA = z.discriminatedUnion("kind", [z.strictObjec
  * only as the last of them, and as the space; it is left out without one. `underline` (post underlinePosition and
  * underlineThickness) and `strikeout` (OS/2 yStrikeoutPosition and yStrikeoutSize) are the face's decoration bands,
  * left out without the table or a positive thickness. `ink` holds each character's glyph ink (glyf yMin and yMax),
- * for the PowerPoint target's ink stacking (StackedInk), left out without glyf outlines. A TrueType collection (.ttc) gives the face at
+ * for the PowerPoint target's ink stacking (StackedInk), left out without glyf outlines. `deviceWidths` holds the hdmx table's device widths, the ones that differ from the
+ * advance scaled to their ppem and rounded, for the PowerPoint target's in-word positions (`inWordDeviceAdvances`). A TrueType collection (.ttc) gives the face at
  * `faceIndex`; WOFF and WOFF2 are not read. Browser-safe: bytes in.
  */
 export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvances {
-    const { tables, field, field32 } = sfntTables(bytes, faceIndex, "readGlyphAdvances");
+    const { tables, field, field32, field8 } = sfntTables(bytes, faceIndex, "readGlyphAdvances");
     const unitsPerEm = field("head", HEAD_UNITS_PER_EM, "unitsPerEm");
 
     if (unitsPerEm === 0) {
@@ -613,6 +626,41 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvanc
         }
     }
 
+    // Each hdmx device width that differs from its glyph's advance scaled to the record's ppem and rounded, by ppem then
+    // character: the widths the PowerPoint target draws glyphs inside a word at (`inWordDeviceAdvances`), the rounded
+    // advance standing for any width left out.
+    const deviceWidths = new Map<number, Map<number, number>>();
+
+    if (tables.has("hdmx")) {
+        const records = int16(field("hdmx", HDMX_RECORD_COUNT, "numRecords"));
+        const recordSize = field32("hdmx", HDMX_RECORD_SIZE, "sizeDeviceRecord");
+
+        if (records > 0 && recordSize < HDMX_WIDTHS + glyphCount) {
+            throw new FontFileError(`hdmx records are ${recordSize} bytes, too short for ${glyphCount} glyphs`, "readGlyphAdvances");
+        }
+
+        for (let index = 0; index < records; index++) {
+            const record = HDMX_RECORDS + index * recordSize;
+            const ppem = field8("hdmx", record, `record ${index} pixelSize`);
+            const widths = new Map<number, number>();
+
+            for (const [glyph, codePoints] of characters) {
+                const width = field8("hdmx", record + HDMX_WIDTHS + glyph, `record ${index} glyph ${glyph}'s width`);
+                const advance = field("hmtx", HMTX_RECORD_SIZE * Math.min(glyph, longMetrics - 1), `glyph ${glyph}'s advanceWidth`);
+
+                if (width !== Math.round((advance * ppem) / unitsPerEm)) {
+                    for (const codePoint of codePoints) {
+                        widths.set(codePoint, width);
+                    }
+                }
+            }
+
+            if (widths.size) {
+                deviceWidths.set(ppem, widths);
+            }
+        }
+    }
+
     // The face's own underline and strikeout bands, each kept only with a positive thickness.
     const underline = tables.has("post") ? { position: int16(field("post", POST_UNDERLINE_POSITION, "underlinePosition")), thickness: int16(field("post", POST_UNDERLINE_THICKNESS, "underlineThickness")) } : undefined;
     const strikeout = tables.has("OS/2") ? { position: int16(field("OS/2", OS2_STRIKEOUT_POSITION, "yStrikeoutPosition")), thickness: int16(field("OS/2", OS2_STRIKEOUT_SIZE, "yStrikeoutSize")) } : undefined;
@@ -621,6 +669,7 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvanc
         unitsPerEm,
         advances,
         ...(kerning.size ? { kerning } : {}),
+        ...(deviceWidths.size ? { deviceWidths } : {}),
         ...(underline && underline.thickness > 0 ? { underline } : {}),
         ...(strikeout && strikeout.thickness > 0 ? { strikeout } : {}),
         ...(ink ? { ink } : {}),

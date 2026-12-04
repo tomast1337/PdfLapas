@@ -318,7 +318,7 @@ export function normalizeTextRun(
     // size it is drawn at, reduced when escaped, carrying the paragraph's rounding in `cursor`, and kerned with the text
     // `after` it. A run of one word takes that word's; without a grid, or advances for the run's face, weight and style,
     // every character takes `charSpacing`.
-    const { advanceGridPt, kernGridPt, escapementSizeRatio, glyphSizeGridPerInch } = RENDERING_TARGETS[target];
+    const { advanceGridPt, kernGridPt, escapementSizeRatio, glyphSizeGridPerInch, inWordDeviceAdvances } = RENDERING_TARGETS[target];
     const charSpacing = options.charSpacing ?? 0;
     const charSpacingLimit = PPTX_DEFAULTS.limits.charSpacingPt;
 
@@ -344,7 +344,18 @@ export function normalizeTextRun(
     if (advanceGridPt !== undefined && advances?.kind === "advances") {
         const kerning: PairKerning = kerned(options, target, fontMetrics) ? { kind: "kerned", grid: kernGridPt === undefined ? { kind: "unrounded" } : { kind: "rounded", gridPt: kernGridPt } } : { kind: "none" };
 
-        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt);
+        grid = advanceGridWordSpacing(
+            drawn,
+            sizePt,
+            advances.advances,
+            advanceGridPt,
+            charSpacing,
+            kerning,
+            cursor,
+            after,
+            drawnSizePt,
+            inWordDeviceAdvances === undefined || cursor.layoutInWord === true ? { kind: "layout" } : { kind: "device", rule: inWordDeviceAdvances },
+        );
     } else {
         // Without a grid or the face's advances the paragraph's sums start again, as at a tab.
         Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined });
@@ -898,7 +909,8 @@ export function normalizeText(
         const runless = paragraphPieces.every(piece => piece.noRun);
         const pieceOptions = (piece: TextPiece) => inheritedOptions(options, runless ? { ...piece.options, fontSize: group.markFontSize ?? PPTX_DEFAULTS.text.fontSizePt } : piece.options);
         // One advance grid sum for the paragraph's runs, in order (GridCursor).
-        const cursor: GridCursor = { rounded: 0, laidOut: 0, ...(paragraphPieces.some(piece => breaksWithoutSpaces(piece.text)) ? { atRunSize: true } : {}) };
+        const atRunSize = paragraphPieces.some(piece => breaksWithoutSpaces(piece.text));
+        const cursor: GridCursor = { rounded: 0, laidOut: 0, ...(atRunSize ? { atRunSize } : {}), ...(atRunSize || stackColumns ? { layoutInWord: true } : {}) };
         const normalizedRuns: NormalizedTextRun[] = [];
         // The East Asian face the last piece ended in, and that piece's options (FallbackHold); for each run, whether it
         // goes on with the face held at the end of the one before (lineStartFaces).

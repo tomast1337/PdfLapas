@@ -703,6 +703,7 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
         }
         None => None,
     };
+    let line_grid = element.attr("data-underline-line-band")?;
     Ok(Run {
         text,
         font_face,
@@ -716,15 +717,13 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
             underline: underlined.then(|| shape("data-underline", underline_band)).transpose()?,
             underline_color: style.color("text-decoration-color")?,
             underline_line_band: element.has_attr("data-underline-line-band"),
-            underline_line_grid: match element.attr("data-underline-line-band")?.as_deref() {
+            underline_line_grid: match line_grid.as_deref() {
                 None | Some("") => None,
-                Some(grid) => Some(
-                    px(grid)
-                        .ok()
-                        .filter(|g| *g > 0.0)
-                        .ok_or_else(|| format!("attribute 'data-underline-line-band': '{grid}' is neither empty nor a px length above 0"))?,
-                ),
+                Some(grid) => Some(px(grid.strip_suffix(" down").unwrap_or(grid)).ok().filter(|g| *g > 0.0).ok_or_else(|| {
+                    format!("attribute 'data-underline-line-band': '{grid}' is neither empty nor a px length above 0, optionally followed by ' down'")
+                })?),
             },
+            underline_pieces_down: line_grid.as_deref().is_some_and(|grid| grid.ends_with(" down")),
             strike: struck.then(|| shape("data-strike", strike_band)).transpose()?,
         },
         // `top` is the negated offset, omitted at 0.
@@ -1181,12 +1180,17 @@ mod tests {
             );
             text_object(&html).map(|object| {
                 let run = &object.text.expect("text").paragraphs[0].runs[0];
-                (run.decoration.underline_line_band, run.decoration.underline_line_grid)
+                (
+                    run.decoration.underline_line_band,
+                    run.decoration.underline_line_grid,
+                    run.decoration.underline_pieces_down,
+                )
             })
         };
-        assert_eq!(grid(""), Ok((true, None)));
-        assert_eq!(grid("0.16px"), Ok((true, Some(0.16))));
-        for bad in ["0px", "-0.16px", "0.16"] {
+        assert_eq!(grid(""), Ok((true, None, false)));
+        assert_eq!(grid("0.16px"), Ok((true, Some(0.16), false)));
+        assert_eq!(grid("0.16px down"), Ok((true, Some(0.16), true)));
+        for bad in ["0px", "-0.16px", "0.16", "0.16px up", "down"] {
             assert!(grid(bad).is_err_and(|e| e.contains("data-underline-line-band")), "{bad}");
         }
     }

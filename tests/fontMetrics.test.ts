@@ -198,7 +198,7 @@ describe("fontMetrics option", () => {
         expect(decoration("My Brand Sans", "powerpoint", {})?.underlineShape).toBeUndefined();
         expect(decoration("My Brand Sans", "libreoffice")?.underlineShape?.band).toEqual({ position: 0.03125 - 0.125, thickness: 0.0625 });
         // The heavy band derives from the same band.
-        expect(decoration("My Brand Sans", "powerpoint", { underline: { style: "heavy" } })?.underlineShape).toEqual({ band: { position: -0.045, thickness: (11 * step) / 18 }, pieces: [{ kind: "line", top: -1, height: (17 * step) / (11 * step) }] });
+        expect(decoration("My Brand Sans", "powerpoint", { underline: { style: "heavy" } })?.underlineShape).toEqual({ band: { position: -0.045, thickness: (11 * step) / 18 }, pieces: [{ kind: "line", top: -1, height: 1.5 }] });
 
         const html = async (presentation: PuppeteerGen) => {
             presentation.addSlide().addText(

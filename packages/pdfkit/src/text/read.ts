@@ -23,10 +23,10 @@ export type Decoration = {
     readonly band?: { readonly top: number; readonly thickness: number };
     /**
      * `data-underline-line-band`: the underline takes its line's averaged band, its thickness rounded to `grid` px
-     * when above 0, and continues the one before it on its line when both have one `look` (their `data-underline` and
-     * colour as written).
+     * when above 0 and then each line piece's height, up or `down` (draw.ts `decorate`), and continues the one before
+     * it on its line when both have one `look` (their `data-underline` and colour as written).
      */
-    readonly lineBand?: { readonly look: string; readonly grid: number };
+    readonly lineBand?: { readonly look: string; readonly grid: number; readonly down: boolean };
 };
 
 export type Run = {
@@ -536,9 +536,11 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 }
             }
 
-            // data-underline-line-band="<grid>px": the grid the line's averaged band thickness rounds to; empty, none.
+            // data-underline-line-band="<grid>px[ down]": the grid the line's averaged band thickness rounds to, then the
+            // line pieces' heights, down when stated; empty, none.
             const lineBandValue = attribute(child, "data-underline-line-band", "");
-            const lineGrid = lineBandValue === "" ? { kind: "parsed" as const, value: 0 } : px(lineBandValue);
+            const down = lineBandValue.endsWith(" down");
+            const lineGrid = lineBandValue === "" ? { kind: "parsed" as const, value: 0 } : px(down ? lineBandValue.slice(0, -" down".length) : lineBandValue);
             let grid = 0;
 
             if (lineGrid.kind === "invalid" || lineGrid.value < 0 || (lineBandValue !== "" && lineGrid.value === 0)) {
@@ -553,7 +555,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 color: decorationColor,
                 pieces: decorationPieces(child, "data-underline", report),
                 ...(band ? { band } : {}),
-                ...(hasAttribute(child, "data-underline-line-band") ? { lineBand: { look: `${attribute(child, "data-underline", "")}|${decorationColor.rgb.join(",")},${decorationColor.alpha}`, grid } } : {}),
+                ...(hasAttribute(child, "data-underline-line-band") ? { lineBand: { look: `${attribute(child, "data-underline", "")}|${decorationColor.rgb.join(",")},${decorationColor.alpha}`, grid, down: down && grid > 0 } } : {}),
             };
             const strike: Decoration = { color: runColor, pieces: decorationPieces(child, "data-strike", report), ...(strikeBand ? { band: strikeBand } : {}) };
             const decorations: Pick<Run, "underline" | "strike"> = {

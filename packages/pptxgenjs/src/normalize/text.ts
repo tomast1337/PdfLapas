@@ -297,8 +297,14 @@ export function normalizeTextRun(
         underlineColor,
         ...(underlineShape
             ? {
-                  underlineShape: underlineBand ? gridDecoration(underlineBand, underlineShape.pieces, bandSizePt, decorationRules.gridPerInch, eastAsianDouble ? "down" : "up") : { pieces: underlineShape.pieces },
-                  ...(decorationRules.bands.kind === "font" ? { underlineLineBand: true, ...(decorationRules.gridPerInch === undefined ? {} : { underlineLineGrid: px(PPTX_DEFAULTS.units.cssDpi / decorationRules.gridPerInch) }) } : {}),
+                  // Taking its line's band on a grid, the renderers round the pieces to the line's thickness (#794).
+                  underlineShape: underlineBand ? { band: gridDecoration(underlineBand, [], bandSizePt, decorationRules.gridPerInch).band, pieces: underlineShape.pieces } : { pieces: underlineShape.pieces },
+                  ...(decorationRules.bands.kind === "font"
+                      ? {
+                            underlineLineBand: true,
+                            ...(decorationRules.gridPerInch === undefined ? {} : { underlineLineGrid: px(PPTX_DEFAULTS.units.cssDpi / decorationRules.gridPerInch), ...(eastAsianDouble ? { underlinePieceRounding: "down" as const } : {}) }),
+                        }
+                      : {}),
               }
             : {}),
         strike,

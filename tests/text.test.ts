@@ -855,8 +855,8 @@ describe("text DOM rendering", () => {
         expect(decorations("powerpoint")).toEqual([
             { skipInk: "none", underline: "line(0 1)", lineBand: "0.16px", strike: undefined },
             { skipInk: "", underline: undefined, lineBand: undefined, strike: "line(0 1)" },
-            // 1.5T rounded up to the 1/600 in grid: 2.04pt of 18pt Arial's 1.32pt band (#794).
-            { skipInk: "none", underline: "line(-1 1.545455)", lineBand: "0.16px", strike: undefined },
+            // 1.5T, which the renderers round up to the 1/600 in grid at the line's band (#794).
+            { skipInk: "none", underline: "line(-1 1.5)", lineBand: "0.16px", strike: undefined },
         ]);
         expect(decorations("libreoffice")).toEqual([
             { skipInk: "none", underline: "line(0 1)", lineBand: undefined, strike: undefined },
@@ -908,19 +908,9 @@ describe("text DOM rendering", () => {
         ]);
         // As PowerPoint's PDF export draws them (target/powerpoint.ts): one dash pattern in T for the light and the heavy
         // line, `wavyHeavy`'s zigzag line T/2 of the band it is drawn around, `words` unbroken under the spaces, the
-        // double strike two lines of the strike's thickness around its band; each heavy line 1.5T rounded up to the grid
-        // (18pt Arial: 2.04pt of T 1.32).
-        expect(pieces("powerpoint")).toEqual([
-            "line(0 1 1 1)",
-            "line(-1 1.545455 3 2)",
-            "line(-1 1.545455 7 4)",
-            "line(0 1 3 2 1 2 1 2)",
-            "zigzag(-0.5 2 0.16px)",
-            "zigzag(-0.5 2 0.5)",
-            "zigzag(-1 1 0.16px) zigzag(0 1 0.16px)",
-            "line(0 1)",
-            "line(-1 1) line(1 1)",
-        ]);
+        // double strike two lines of the strike's thickness around its band; each heavy line 1.5T, which the renderers round
+        // up to the grid at the line's band (18pt Arial: 2.04pt of T 1.32).
+        expect(pieces("powerpoint")).toEqual(["line(0 1 1 1)", "line(-1 1.5 3 2)", "line(-1 1.5 7 4)", "line(0 1 3 2 1 2 1 2)", "zigzag(-0.5 2 0.16px)", "zigzag(-0.5 2 0.5)", "zigzag(-1 1 0.16px) zigzag(0 1 0.16px)", "line(0 1)", "line(-1 1) line(1 1)"]);
     });
 
     test("rounds the PowerPoint target's bands to its 1/600 in grid, each double piece up (#794)", () => {
@@ -993,6 +983,12 @@ describe("text DOM rendering", () => {
 
         expect(pieces(" 这是 Lorem")).toEqual([0, 1]);
         expect(pieces("Lorem 这是")?.[0]).toBeLessThan(0);
+        // Their heights are the renderers' to round at the line's band: down under East Asian text, up otherwise.
+        const decoration = (text: string) => normalizeText([{ text, options: { underline: { style: "dbl" } } }], { fontFace: "Arial", fontSize: 24 }, "powerpoint").paragraphs[0]!.runs[0]?.decoration;
+
+        expect(decoration("这是")?.underlinePieceRounding).toBe("down");
+        expect(decoration("Lorem")?.underlinePieceRounding).toBeUndefined();
+        expect(decoration("这是")?.underlineShape?.pieces).toEqual(eastAsianDoubleUnderline?.pieces ?? []);
     });
 
     test("draws wavyHeavy's zigzag line T/2 of the band it is drawn around, the line's shared one (#569, #397)", () => {

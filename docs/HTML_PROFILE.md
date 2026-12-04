@@ -415,8 +415,10 @@ in the run's `color`.
 A segment is a run's part on one line: from its first glyph's start to its last glyph's end there. A dash pattern starts again with each segment. With `data-underline-line-band` the
 underline's band is its line's: the bands of the line's runs that carry it, averaged by their segments' widths, so a
 line mixing sizes or weights gets one band, its thickness rounded to the nearest multiple of the grid the attribute
-states (`data-underline-line-band="0.16px"`, at least one step; empty, unrounded). pdf-core rejects another value, and
-the PDFKit renderer reports it; stacked in columns (`stackedColumns`, `stackedColumnsRightToLeft`), its
+states (`data-underline-line-band="0.16px"`, at least one step; empty, unrounded), and then each `line` piece's height
+at that thickness rounded up to the grid, the piece keeping its edge at the band's foot when it reaches it (its top
+plus its height at least 1) and its top otherwise, or with `down` after the grid (`"0.16px down"`) rounded down, at
+least one step, keeping its top. pdf-core rejects another value, and the PDFKit renderer reports it; stacked in columns (`stackedColumns`, `stackedColumnsRightToLeft`), its
 column's: the band of the run with the column's widest underlined character among those that carry it, the first on
 a tie. Then such an underline segment continues the one before it on its line, as
 one segment, when both runs carry `data-underline-line-band`, the same `data-underline` and the same
@@ -440,9 +442,10 @@ PowerPoint target's are the face's `post` band and the OS/2 band of the face tha
 a stretch the run's face lacks, #798), read from the installed font per weight (or a `fontMetrics`
 entry's `underline`, #391), with `data-underline-line-band="0.16px"`, each band's thickness rounded to its 1/600 in grid at the
 run's size, and the line's averaged one again (a 10pt then a 30pt Arial run: 1.68pt, where the runs' 0.72 and 2.16
-average 1.63), and each `line` piece's height rounded up to it, the piece keeping its edge at the band's foot when it
-reaches it (a double underline's pieces T/2 rounded up, its gap the rest of 2T, or under a run starting with East Asian text
-1.5T from the band's top, its pieces T/2 rounded down and the second T down; `heavy`'s 1.5T rounded up, #794). Chromium draws a run's decorations itself, in the page
+average 1.63), its pieces as written and rounded by the renderer at the line's thickness (a double underline's pieces
+T/2 rounded up, its gap the rest of 2T, 0.72 + 1.20 + 0.72pt on a 12 then a 24pt run's line, or under a run starting
+with East Asian text, `"0.16px down"`, 1.5T from the band's top, its pieces T/2 rounded down and the second T down;
+`heavy`'s 1.5T rounded up, #794). Chromium draws a run's decorations itself, in the page
 (Renderer workarounds), when each of them states its band in em; a run with a `from-font` band keeps Chromium's own
 drawing (its explicit thickness at least 1px, its double gap 1px, its wave at least 5px tall).
 
@@ -1154,6 +1157,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedDecorationPiece<zigzag>.thicknessUnit` | profile | `band`: its last number written without `px`.                                                                                              |
 | `NormalizedTextDecoration.underlineLineBand`      | profile | `data-underline-line-band` on the run.                                                                                                     |
 | `NormalizedTextDecoration.underlineLineGrid`      | profile | `data-underline-line-band`'s value, `<grid>px`.                                                                                            |
+| `NormalizedTextDecoration.underlinePieceRounding` | profile | `down` after `data-underline-line-band`'s grid.                                                                                            |
 | `NormalizedTextDecoration.strikeShape`            | profile | The strike's `data-strike-band` and `data-strike`, on a struck run.                                                                        |
 | `NormalizedTextDecoration.strike`                 | profile | `line-through` in `text-decoration-line`.                                                                                                  |
 | `NormalizedTextDecoration.doubleStrike`           | profile | `data-double-strike` on the run (`text-decoration-style: double` draws it).                                                                |

@@ -630,6 +630,45 @@ describe("Puppeteer print workarounds", () => {
         expect(heights.map(height => Number((height / grid).toFixed(3)))).toEqual([14]);
     }, 60_000);
 
+    test("rounds a line-band double underline's pieces to the grid at the line's thickness, down when the HTML says (#794)", async () => {
+        const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { Lorem: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } } });
+
+        // A 12 then a 24pt run, double underlined: the line's band 1.32pt (11 steps), as PowerPoint draws it.
+        presentation.addSlide().addText(
+            [
+                { text: "Lorem ipsum ", options: { fontSize: 12, underline: { style: "dbl" } } },
+                { text: "dolor sit", options: { fontSize: 24, underline: { style: "dbl" } } },
+            ],
+            { x: 1, y: 1, w: 6, h: 1, fontFace: "Lorem", margin: 0, valign: "top" },
+        );
+        // 14pt East Asian text: T 1.08pt (9 steps), its pieces T/2 rounded down.
+        presentation.addSlide().addText([{ text: "中文", options: { fontSize: 14, underline: { style: "dbl" } } }], { x: 1, y: 1, w: 6, h: 1, fontFace: "Lorem", margin: 0, valign: "top" });
+        const html = await presentation.toHtml();
+        const grid = 96 / 600;
+        const streams = pdfContentStreams(await new PuppeteerPdfRenderer().render(html));
+        // Each piece is a subpath of the box's CSS px: m, then l along, then l down its height.
+        const heights: number[][] = [];
+
+        for (const content of streams) {
+            const found: number[] = [];
+
+            for (const [, top = "", bottom = ""] of content.matchAll(/\n[\d.]+ ([\d.]+) m\n[\d.]+ [\d.]+ l\n[\d.]+ ([\d.]+) l\n/g)) {
+                found.push(Number(((Number(bottom) - Number(top)) / grid).toFixed(3)));
+            }
+
+            if (found.length) {
+                heights.push(found);
+            }
+        }
+
+        expect(html.html).toContain(`data-underline-line-band="${grid}px down"`);
+        // 0.72 + 1.20 + 0.72pt, PowerPoint's, where each run's own band gave 0.75 and 0.70; 0.48 + 0.60 + 0.48 down.
+        expect(heights).toEqual([
+            [6, 6],
+            [4, 4],
+        ]);
+    }, 60_000);
+
     test("shears a horizontal italic run's East Asian characters by data-synthetic-italic about the baseline (#798)", async () => {
         // In the frame of the box's first `cm`: a sheared glyph is drawn under a `cm` of the scale and the shear, its
         // origin on the baseline at the `Tm`; upright glyphs under one plain scale.

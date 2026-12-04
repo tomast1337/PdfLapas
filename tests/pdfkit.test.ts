@@ -928,12 +928,16 @@ describe("PDFKit renderer", () => {
         const [p, t] = band(24);
         const double = await underlined([{ text: "Double", options: { fontSize: 18, underline: { style: "dbl" } } }]);
 
-        expect(double.tops).toEqual([expect.closeTo(double.baseline + p - t, 2), expect.closeTo(double.baseline + p + t / 2, 2)]);
-        expect(double.heights).toEqual([expect.closeTo(t / 2, 2), expect.closeTo(t / 2, 2)]);
+        // The band on the 1/600 in grid (0.16px), each piece T/2 rounded up to it, the second ending 2T down (#794).
+        const grid = 96 / 600;
+        const [gridded, piece] = [Math.round(t / grid) * grid, Math.ceil(t / 2 / grid) * grid];
+
+        expect(double.tops).toEqual([expect.closeTo(double.baseline + p - gridded, 2), expect.closeTo(double.baseline + p + gridded - piece, 2)]);
+        expect(double.heights).toEqual([expect.closeTo(piece, 2), expect.closeTo(piece, 2)]);
         const heavy = await underlined([{ text: "Heavy", options: { fontSize: 18, underline: { style: "heavy" } } }]);
 
-        expect(heavy.tops).toEqual([expect.closeTo(heavy.baseline + p - t, 2)]);
-        expect(heavy.heights).toEqual([expect.closeTo(1.5 * t, 2)]);
+        expect(heavy.tops).toEqual([expect.closeTo(heavy.baseline + p - gridded, 2)]);
+        expect(heavy.heights).toEqual([expect.closeTo(Math.ceil((1.5 * gridded) / grid) * grid, 2)]);
         // A 12pt then a 24pt run: one band for the line, between the two runs' own, the same under both.
         const mixed = await underlined([
             { text: "Small run ", options: { fontSize: 12, underline: { style: "sng" } } },
@@ -948,6 +952,13 @@ describe("PDFKit renderer", () => {
         const steps = (mixed.heights[0] ?? 0) / 0.12;
 
         expect(Math.abs(steps - Math.round(steps))).toBeLessThan(1e-3);
+        // A double's pieces T/2 of that band rounded up, 0.72pt, as PowerPoint draws them, not each run's (0.75, 0.70).
+        const mixedDouble = await underlined([
+            { text: "Small run ", options: { fontSize: 12, underline: { style: "dbl" } } },
+            { text: "Large run", options: { fontSize: 24, underline: { style: "dbl" } } },
+        ]);
+
+        expect(mixedDouble.heights).toEqual([expect.closeTo(6 * grid, 3), expect.closeTo(6 * grid, 3)]);
         // Dashes under a 24pt then a 12pt run run on as one pattern of 3T on, 2T off in the line's band; a colour change
         // starts a new one at its run (#397).
         const dashed = await underlined([

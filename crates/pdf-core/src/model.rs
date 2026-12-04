@@ -530,8 +530,11 @@ pub(crate) struct Decoration {
     pub(crate) underline_color: Option<Rgba>,
     /// `data-underline-line-band`: the underline takes its line's band, the width-weighted average of its runs'.
     pub(crate) underline_line_band: bool,
-    /// `data-underline-line-band="<grid>px"`: the line's averaged band thickness rounded to that grid, at least one step.
+    /// `data-underline-line-band="<grid>px"`: the line's averaged band thickness rounded to that grid, at least one step,
+    /// then each straight piece's height up to it (`grid_piece`).
     pub(crate) underline_line_grid: Option<f32>,
+    /// `data-underline-line-band="<grid>px down"`: the straight pieces' heights round down instead.
+    pub(crate) underline_pieces_down: bool,
     /// `line-through` in `text-decoration-line`, or `data-double-strike`: `data-strike` around `data-strike-band`.
     pub(crate) strike: Option<DecorationShape>,
 }

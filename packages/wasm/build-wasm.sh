@@ -115,7 +115,9 @@ root=$PWD
 # check and line_band), 1,083,217 -> 1,083,618 B measured; budget = that size.
 # +920 B: a highlight drawn as a band under its box's glyphs, about its decorations' baseline (#819: `data-highlight-band`,
 # its reader and checks, the band pass in draw_text), 1,083,618 -> 1,084,538 B measured; budget = that size.
-GZIP_BUDGET=1084538
+# +61 B: a line-band underline's straight pieces rounded to its grid at the line's thickness, up or `down` (#794:
+# grid_piece and the reader's ` down`), 1,084,538 -> 1,084,599 B measured; budget = that size.
+GZIP_BUDGET=1084599
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

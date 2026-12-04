@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { pointsToPixels, pt } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { InvalidModelError, parseModel } from "../packages/pptxgenjs/src/modelSchema";
-import { createNodeDocument, PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { createNodeDocument, PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { modelToHtml } from "../packages/pptxgenjs/src/render/document";
 import type { ComponentLookup } from "../packages/pptxgenjs/src/render/slide";
 import { buildCrossRuntimeDeck } from "./crossRuntimeDeck";
@@ -82,6 +82,23 @@ describe("parseModel()", () => {
             }
         }
     }, 120_000);
+
+    test("an upright italic run's italicPivot round-trips, and modelToHtml() of it is toHtml() (#823)", async () => {
+        const pres = new PuppeteerGenPowerPoint();
+
+        pres.addSlide().addText("Lorem 中文", { x: 1, y: 1, w: 1, h: 3, fontFace: "Calibri", fontSize: 24, vert: "eaVert", italic: true });
+        const json = JSON.parse(JSON.stringify(pres.getModel()));
+        const parsed = parseModel(json);
+
+        expect(JSON.stringify(json)).toContain('"italicPivot"');
+        expect(parsed).toEqual(json);
+        // `as`: the registry and resolver are private; toHtml() hands the same objects to modelToHtml().
+        const { components, resolveImage } = pres as unknown as { components: ComponentLookup; resolveImage: (source: string) => Promise<string> };
+        const html = (await modelToHtml(parsed, { components, resolveImage, createDocument: createNodeDocument })).html;
+
+        expect(html).toContain("data-italic-pivot-offset");
+        expect(html === (await pres.toHtml()).html).toBe(true);
+    });
 
     test("the pdfMetadata fields getModel() carries round-trip; a date not in toISOString() form is rejected", () => {
         const pres = new PuppeteerGen(undefined, { pdfMetadata: { creator: "App", producer: "Lib", keywords: "lorem", creationDate: new Date("2026-11-19T12:34:56Z"), modificationDate: new Date("0001-01-01T00:00:00Z") } });

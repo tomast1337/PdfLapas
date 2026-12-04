@@ -1099,8 +1099,9 @@ npx pdflapas-diff before.json after.json         # one line per change, slides 1
 npx pdflapas-diff before.json after.json --json  # the diffDecks() list, indices 0-based
 ```
 
-It checks each file with `parseModel()` first and exits 0 when the decks are identical, 1 when they differ and 2
-on a usage error or a file that is not a valid model:
+Both bins take `--ignore-whitespace`, the `ignoreWhitespace` option above: a change of spaces, tabs or line breaks
+alone is not reported or marked. It checks each file with `parseModel()` first and exits 0 when the decks are
+identical, 1 when they differ and 2 on a usage error or a file that is not a valid model:
 
 ```text
 slide 1: text "Body" text -"ipsum" +"magna"
@@ -1202,6 +1203,10 @@ part of a deleted piece moved, stays a deletion and an insertion.
 ```bash
 npx pdflapas-blackline before.json after.json --out blackline.pdf   # or .html; --no-change-list, or --summary
 ```
+
+Image paths in the models (`addImage({ path })`) resolve relative to the directory of the JSON file each model was
+read from, as `toPdf()` resolved them from the deck's directory. `pdflapas-blackline` exits 0 when it wrote the file and
+2 on a usage error, an invalid model, or an image or render error, with a message that names it.
 
 ### Side-by-side blackline
 

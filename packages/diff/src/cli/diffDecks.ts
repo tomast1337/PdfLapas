@@ -3,24 +3,25 @@
 // from their model JSON (`getModel()` written with JSON.stringify) or their HTML in the PdfLapas profile (`toHtml()`'s
 // `html`). In the repository, `bun run diff:decks` runs this file.
 //
-//   pdflapas-diff before.json after.json [--json]
-//   pdflapas-diff before.html after.html [--json]
+//   pdflapas-diff before.json after.json [--json] [--ignore-whitespace]
+//   pdflapas-diff before.html after.html [--json] [--ignore-whitespace]
 //
 // Prints one line per change (slides 1-based), or with --json the diffDecks() or diffHtml() change list (indices
-// 0-based). Exits 0 when the decks are identical, 1 when they differ, 2 on a usage error or a file that is not a valid
+// 0-based). --ignore-whitespace compares text without its spacing, so a change of spaces, tabs or line breaks alone
+// is not a change. Exits 0 when the decks are identical, 1 when they differ, 2 on a usage error or a file that is not a valid
 // model or profile document. Model JSON is checked with parseModel() of @pdflapas/pptxgenjs, an optional peer dependency
 // that two HTML files do not need.
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { changeLine, diffDecks, diffHtml, type DeckChange } from "#src/index";
 
-const USAGE = "usage: pdflapas-diff before.json after.json [--json], or two .html files in the PdfLapas profile";
+const USAGE = "usage: pdflapas-diff before.json after.json [--json] [--ignore-whitespace], or two .html files in the PdfLapas profile";
 const HTML_FILE = /\.html?$/i;
 
-let options: { values: { json?: boolean }; positionals: string[] };
+let options: { values: { json?: boolean; "ignore-whitespace"?: boolean }; positionals: string[] };
 
 try {
-    options = parseArgs({ options: { json: { type: "boolean" } }, allowPositionals: true });
+    options = parseArgs({ options: { json: { type: "boolean" }, "ignore-whitespace": { type: "boolean" } }, allowPositionals: true });
 } catch (error) {
     console.error(`${error instanceof Error ? error.message : String(error)}\n${USAGE}`);
     process.exit(2);
@@ -55,11 +56,12 @@ if (beforeText === undefined || afterText === undefined) {
     throw new Error("pdflapas-diff read two files above");
 }
 
+const diffOptions = { ignoreWhitespace: options.values["ignore-whitespace"] === true };
 let changes: DeckChange<unknown>[];
 
 if (html === 2) {
     try {
-        changes = diffHtml(beforeText, afterText);
+        changes = diffHtml(beforeText, afterText, diffOptions);
     } catch (error) {
         console.error(`${error instanceof Error ? error.message : String(error)} (document a is ${options.positionals[0]}, b is ${options.positionals[1]})`);
         process.exit(2);
@@ -91,7 +93,7 @@ if (html === 2) {
         throw new Error("pdflapas-diff read two decks above");
     }
 
-    changes = diffDecks(before, after);
+    changes = diffDecks(before, after, diffOptions);
 }
 
 if (options.values.json) {

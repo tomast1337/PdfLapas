@@ -250,6 +250,7 @@ console.log(\`PDFKit package consumer generated a PDF under \${"Bun" in globalTh
     const nodeConsumerSource = `
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import PuppeteerGen, { PAGE_SIZES, PuppeteerGenPowerPoint } from "${names.main}";
 
@@ -303,14 +304,16 @@ if (Math.abs(baseline - onGrid(liberationSans ? (28.8 * 1854) / 2288 : 24)) > 1e
 // The bins of @pdflapas/diff (#789) under Node.js, with @pdflapas/pptxgenjs as the optional peer that reads models and draws.
 const before = join(process.cwd(), "before.json");
 const after = join(process.cwd(), "after.json");
-// Text only: an image stored as a path needs a resolveImage that modelToHtml() does not get here.
+// The image path is relative: pdflapas-blackline resolves it against the model file's directory, not its working directory.
 const diffDeck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
-diffDeck.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 3, h: 1 });
+const diffSlide = diffDeck.addSlide();
+diffSlide.addText("Lorem ipsum", { x: 1, y: 1, w: 3, h: 1 });
+diffSlide.addImage({ path: "node-consumer.svg", x: 5, y: 1, w: 1, h: 1 });
 const edited = diffDeck.getModel();
 edited.slides[0].objects[0].style.geometry.x += 10;
 await writeFile(before, JSON.stringify(diffDeck.getModel()));
 await writeFile(after, JSON.stringify(edited));
-const bin = (name, ...args) => spawnSync("node", [join(process.cwd(), "node_modules/.bin", name), ...args], { encoding: "utf8" });
+const bin = (name, ...args) => spawnSync("node", [join(process.cwd(), "node_modules/.bin", name), ...args], { encoding: "utf8", cwd: tmpdir() });
 const same = bin("pdflapas-diff", before, before);
 const moved = bin("pdflapas-diff", before, after);
 if (same.status !== 0 || same.stdout !== "The decks are identical.\\n" || moved.status !== 1 || !moved.stdout.includes("moved") || bin("pdflapas-diff", before).status !== 2) {

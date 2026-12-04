@@ -283,6 +283,7 @@ describe("bun run diff:decks on HTML", () => {
             expect(run("before.html", "before.html")).toEqual({ exitCode: 0, stdout: "The decks are identical.\n", stderr: "" });
             expect(changed).toEqual({ exitCode: 1, stdout: 'slide 1: text "Text 0" text +" dolor"\nslide 2: added\n2 changes\n', stderr: "" });
             expect(changed.stdout).toBe(run("before.json", "after.json").stdout);
+            expect(run("before.html", "after.html", "--ignore-whitespace")).toEqual(changed);
             expect(run("before.html", "invalid.html").exitCode).toBe(2);
             expect(run("before.html", "invalid.html").stderr).toContain("diffHtml: document b: invalid PdfLapas HTML");
             expect(run("before.html", "after.json").exitCode).toBe(2);

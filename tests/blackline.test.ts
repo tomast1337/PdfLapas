@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BLACKLINE_DEFAULTS, blacklineModel } from "../packages/diff/src/index";
@@ -442,4 +442,66 @@ describe("bun run blackline", () => {
             await rm(directory, { recursive: true, force: true });
         }
     }, 30_000);
+
+    test("--ignore-whitespace leaves a spacing change unmarked and still marks a word change", async () => {
+        const directory = await mkdtemp(join(tmpdir(), "blackline-"));
+        const script = resolve(import.meta.dir, "../packages/diff/src/cli/blackline.ts");
+
+        try {
+            const files = { before: join(directory, "before.json"), spaced: join(directory, "spaced.json"), edited: join(directory, "edited.json") };
+            const decks = { before: deck([[text("Alpha bravo charlie")]]), spaced: deck([[text("Alpha  bravo\tcharlie")]]), edited: deck([[text("Alpha  bravo delta")]]) };
+            const out = join(directory, "blackline.html");
+
+            for (const name of ["before", "spaced", "edited"] as const) {
+                await writeFile(files[name], JSON.stringify(decks[name]));
+            }
+
+            for (const name of ["spaced", "edited"] as const) {
+                expect(Bun.spawnSync([process.execPath, script, files.before, files[name], "--out", out, "--ignore-whitespace"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+                expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineModel(decks.before, decks[name], { ignoreWhitespace: true }))).html);
+            }
+
+            expect(blacklineModel(decks.before, decks.spaced, { ignoreWhitespace: true })).toEqual(decks.spaced);
+            expect(blacklineModel(decks.before, decks.edited, { ignoreWhitespace: true })).not.toEqual(decks.edited);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    test("draws a deck of path images relative to the model file to a PDF, and names an image it cannot read", async () => {
+        const directory = await mkdtemp(join(tmpdir(), "blackline-"));
+        const script = resolve(import.meta.dir, "../packages/diff/src/cli/blackline.ts");
+
+        try {
+            // The models and the image sit in a subdirectory; the bin runs from the parent, so a path relative to the
+            // working directory would not find the image.
+            const decks = join(directory, "decks");
+            const image =
+                (path: string): SlideBuilder =>
+                slide => {
+                    slide.addImage({ path, x: 1, y: 2, w: 2, h: 2 });
+                };
+
+            await mkdir(decks);
+            await copyFile(resolve(import.meta.dir, "visual/wasm/images/sample.png"), join(decks, "sample.png"));
+            await writeFile(join(decks, "before.json"), JSON.stringify(deck([[text("Lorem ipsum"), image("sample.png")]])));
+            await writeFile(join(decks, "after.json"), JSON.stringify(deck([[text("Lorem dolor"), image("sample.png")]])));
+            await writeFile(join(decks, "broken.json"), JSON.stringify(deck([[text("Lorem dolor"), image("missing.png")]])));
+            const run = (...args: string[]) => {
+                const child = Bun.spawnSync([process.execPath, script, ...args], { cwd: directory, stdout: "pipe", stderr: "pipe" });
+
+                return { exitCode: child.exitCode, stderr: child.stderr.toString() };
+            };
+
+            expect(run("decks/before.json", "decks/after.json", "--out", "blackline.pdf")).toEqual({ exitCode: 0, stderr: "" });
+            expect((await readFile(join(directory, "blackline.pdf"))).subarray(0, 5).toString()).toBe("%PDF-");
+            const failed = run("decks/before.json", "decks/broken.json", "--out", "broken.pdf");
+
+            expect(failed.exitCode).toBe(2);
+            expect(failed.stderr).toContain("missing.png");
+            expect(failed.stderr).not.toContain("    at ");
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, 60_000);
 });

@@ -560,6 +560,18 @@ describe("bun run diff:decks", () => {
             expect(run(before).exitCode).toBe(2);
             expect(run(before, after, "--yaml").exitCode).toBe(2);
             expect(run(before, join(directory, "missing.json")).exitCode).toBe(2);
+            // --ignore-whitespace: a spacing change alone is no change, a word change still is.
+            const spaced = join(directory, "spaced.json");
+            const edited = join(directory, "edited.json");
+
+            await writeFile(spaced, JSON.stringify(deck([title("Lorem  ipsum\tdolor"), ...BASE.slice(1)])));
+            await writeFile(edited, JSON.stringify(deck([title("Lorem  ipsum amet"), ...BASE.slice(1)])));
+            expect(run(before, spaced).exitCode).toBe(1);
+            expect(run(before, spaced, "--ignore-whitespace")).toEqual({ exitCode: 0, stdout: "The decks are identical.\n", stderr: "" });
+            const word = run(before, edited, "--ignore-whitespace");
+
+            expect(word.exitCode).toBe(1);
+            expect(word.stdout).toContain('-"dolor"');
         } finally {
             await rm(directory, { recursive: true, force: true });
         }

@@ -62,9 +62,9 @@ application runs it as the bins of `@pdflapas/diff`, `npx pdflapas-diff` and `np
 `@pdflapas/pptxgenjs` installed beside it; in this checkout the root scripts run the same commands from source:
 
 ```bash
-bun run diff:decks diff-before.json diff-after.json          # one line per change; --json for the list
+bun run diff:decks diff-before.json diff-after.json          # one line per change; --json for the list, --ignore-whitespace
 bun run diff:decks diff-before.html diff-after.html          # the same from stored HTML
-bun run blackline diff-before.json diff-after.json --out blackline.pdf                 # or .html; --no-change-list
+bun run blackline diff-before.json diff-after.json --out blackline.pdf                 # or .html; --no-change-list, --ignore-whitespace
 bun run blackline diff-before.json diff-after.json --out blackline.pdf --inline        # PDF comments
 bun run blackline diff-before.json diff-after.json --out view.pdf --side-by-side       # --stacked
 ```
@@ -79,7 +79,8 @@ if ! bun run diff:decks expected.json actual.json; then
 fi
 ```
 
-`bun run blackline` (`pdflapas-blackline`) exits 0 when it wrote the file and 2 on a usage error or an invalid model. See
+`bun run blackline` (`pdflapas-blackline`) exits 0 when it wrote the file and 2 on a usage error, an invalid model or an image it cannot read
+(image paths resolve relative to the model file). See
 [docs/USAGE.md](../docs/USAGE.md#diffing-two-versions-of-a-deck) for the change kinds, the options and the known limits.
 
 ## Backends

@@ -534,8 +534,11 @@ pub(crate) struct Decoration {
     /// `data-underline-line-band="<grid>px"`: the line's averaged band thickness rounded to that grid, at least one step,
     /// then each straight piece's height up to it (`grid_piece`).
     pub(crate) underline_line_grid: Option<f32>,
-    /// `data-underline-line-band="<grid>px down"`: the straight pieces' heights round down instead.
-    pub(crate) underline_pieces_down: bool,
+    /// `data-underline-east-asian`: the shape the underline takes on a line that starts with East Asian text, its
+    /// straight pieces' heights rounded down to the grid instead (`grid_piece`).
+    pub(crate) underline_east_asian: Option<DecorationShape>,
+    /// `data-underline-east-asian-start`: a line this run starts takes its runs' `underline_east_asian`.
+    pub(crate) underline_east_asian_start: bool,
     /// `line-through` in `text-decoration-line`, or `data-double-strike`: `data-strike` around `data-strike-band`.
     pub(crate) strike: Option<DecorationShape>,
 }

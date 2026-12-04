@@ -1445,7 +1445,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             const STRIKE_BAND = new RegExp(`^(${NUMBER})em (${NUMBER})em$`);
             const PIECE = new RegExp(`^(line|wave|zigzag)\\(([^()]*)\\)$`);
             const PX = new RegExp(`^${NUMBER}px$`);
-            const LINE_GRID = new RegExp(`^(${NUMBER})px( down)?$`);
+            const LINE_GRID = new RegExp(`^(${NUMBER})px$`);
             // The smallest dash, height, half-wave, stroke or zigzag line the profile accepts (docs/HTML_PROFILE.md).
             const MIN_LENGTH = 0.01;
             const PLAIN = new RegExp(`^${NUMBER}$`);
@@ -1467,11 +1467,11 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             // clockwise line's across axis points left, so its top is minus the rects' right edge, and its along axis points
             // down; a counter-clockwise one's across axis points right and its along axis up.
             // `across`, in a stacked column: the band's baseline from the segment's middle across, in CSS px, in place of the
-            // run's probe baseline.
-            type Segment = { start: number; end: number; top: number; height: number; band: Band; joined: boolean; across?: number };
+            // run's probe baseline. `eastAsian`: its line starts with East Asian text (data-underline-east-asian-start).
+            type Segment = { start: number; end: number; top: number; height: number; band: Band; joined: boolean; across?: number; eastAsian?: boolean };
             // `under`: a highlight band, drawn under the box's glyphs. `grid`: the CSS px each line piece's height rounds
-            // to, up or `down` (data-underline-line-band).
-            type Decoration = { pieces: Piece[]; color: string; segments: Segment[]; under?: boolean; grid?: { step: number; down: boolean } };
+            // to (data-underline-line-band). `eastAsian`: the pieces an `eastAsian` segment takes, rounded down.
+            type Decoration = { pieces: Piece[]; color: string; segments: Segment[]; under?: boolean; grid?: number; eastAsian?: Piece[] };
             // How a run's glyphs lie: upright, or turned a quarter clockwise (`vertical`) or counter-clockwise (`vertical270`).
             type Turn = "none" | "clockwise" | "counterclockwise";
             type Placed = { run: HTMLElement; svg: SVGSVGElement; under: SVGSVGElement | undefined; origin: DOMRect; turn: Turn; baseline: number; decorations: Decoration[] };
@@ -1743,7 +1743,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             // The underline segments of data-underline-line-band runs, per paragraph, each with its baseline in client px,
             // its shape and colour, and the grid in px its line's thickness rounds to (0: none).
             // Upright: placed by data-decoration-left, about the run's own baseline.
-            const lineBands = new Map<Element, { segment: Segment; baseline: number; look: string; grid: number; upright: boolean }[]>();
+            const lineBands = new Map<Element, { segment: Segment; baseline: number; look: string; grid: number; upright: boolean; eastAsianStart: boolean }[]>();
             // The underline segments of data-underline-line-band runs stacked in columns, per paragraph.
             const columnBands = new Map<Element, Segment[]>();
 
@@ -1797,15 +1797,21 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     const found = columns ? columnSegments(run, band(offset, thickness)) : placedAt(segments(run, band(offset, thickness), turn));
                     const paragraph = run.closest(".text-paragraph");
                     const written = run.getAttribute("data-underline-line-band") ?? "";
-                    const [, step = "0", down] = written === "" ? [] : (written.match(LINE_GRID) ?? []);
+                    const [, step = "0"] = written === "" ? [] : (written.match(LINE_GRID) ?? []);
+                    const eastAsianStart = run.hasAttribute("data-underline-east-asian-start");
                     const grid = Number(step);
 
                     if (written !== "" && !(grid > 0)) {
-                        fail(run, `data-underline-line-band="${written}", which is neither empty nor a length in px above 0, optionally followed by ' down'`);
+                        fail(run, `data-underline-line-band="${written}", which is neither empty nor a length in px above 0`);
                     }
 
                     if (paragraph && run.hasAttribute("data-underline-line-band") && columns) {
                         const entries = columnBands.get(paragraph) ?? [];
+
+                        // shortcut: a stacked column takes the shape of its run's own start, as no deck has measured one.
+                        for (const segment of found) {
+                            segment.eastAsian = eastAsianStart;
+                        }
 
                         entries.push(...found);
                         columnBands.set(paragraph, entries);
@@ -1814,13 +1820,19 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                         const entries = lineBands.get(paragraph) ?? [];
 
                         for (const segment of found) {
-                            entries.push({ segment, baseline: segment.top + segment.height * probe.baseline, look, grid, upright: decorationLeft !== undefined });
+                            entries.push({ segment, baseline: segment.top + segment.height * probe.baseline, look, grid, upright: decorationLeft !== undefined, eastAsianStart });
                         }
 
                         lineBands.set(paragraph, entries);
                     }
 
-                    decorations.push({ pieces: pieces(run, "data-underline"), color: style.textDecorationColor, segments: found, ...(grid > 0 ? { grid: { step: grid, down: down !== undefined } } : {}) });
+                    decorations.push({
+                        pieces: pieces(run, "data-underline"),
+                        color: style.textDecorationColor,
+                        segments: found,
+                        ...(grid > 0 ? { grid } : {}),
+                        ...(run.hasAttribute("data-underline-east-asian") ? { eastAsian: pieces(run, "data-underline-east-asian") } : {}),
+                    });
                 }
 
                 if (lines.includes("line-through")) {
@@ -1900,6 +1912,9 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                             entry.segment.top += lowest - entry.baseline;
                             entry.baseline = lowest;
                         }
+
+                        // The line's first run picks its double underlines' shape (#794), as pdf-core's `line_segments`.
+                        entry.segment.eastAsian = line[0]?.eastAsianStart ?? false;
                     }
 
                     for (const { segment, grid: stated } of line) {
@@ -1975,7 +1990,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     run.style.backgroundColor = "transparent";
                 }
 
-                for (const { pieces: drawnPieces, color, segments: found, under: below, grid } of decorations) {
+                for (const { pieces: ownPieces, color, segments: found, under: below, grid, eastAsian } of decorations) {
                     const root = below && under ? under : svg;
                     let layer = layers.get(root);
 
@@ -2002,14 +2017,17 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                         const end = (segment.end - originStart) / zoom;
                         const p = (segment.across === undefined ? (segment.top + segment.height * baseline - originTop) / zoom : (segment.top + segment.height / 2 - originTop) / zoom + segment.across) + segment.band.offset;
                         const t = segment.band.thickness;
+                        // On a line starting with East Asian text, its East Asian pieces, rounded down.
+                        const down = segment.eastAsian === true && eastAsian !== undefined;
+                        const drawnPieces = down ? eastAsian : ownPieces;
 
                         for (const piece of drawnPieces) {
                             if (piece.kind === "line") {
                                 // On a grid, the height rounded to it at the band's thickness on it, as pdf-core's `grid_piece`.
-                                const tg = grid ? Math.max(1, Math.round(t / grid.step)) * grid.step : t;
-                                const steps = (piece.height * tg) / (grid?.step ?? 1);
-                                const height = grid ? (grid.down ? Math.max(1, Math.floor(steps + GRID_EPSILON)) : Math.ceil(steps - GRID_EPSILON)) * grid.step : piece.height * t;
-                                const top = grid && !grid.down && piece.top + piece.height >= 1 ? p + (piece.top + piece.height) * tg - height : p + piece.top * tg;
+                                const tg = grid ? Math.max(1, Math.round(t / grid)) * grid : t;
+                                const steps = (piece.height * tg) / (grid ?? 1);
+                                const height = grid ? (down ? Math.max(1, Math.floor(steps + GRID_EPSILON)) : Math.ceil(steps - GRID_EPSILON)) * grid : piece.height * t;
+                                const top = grid && !down && piece.top + piece.height >= 1 ? p + (piece.top + piece.height) * tg - height : p + piece.top * tg;
                                 const bottom = top + height;
                                 const period = piece.dashes.map(length => length * t);
                                 // Without a dash pattern, or one with no length, the stripe is whole.

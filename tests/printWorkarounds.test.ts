@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { installedAdvances } from "./installedFonts";
 import { pdfContentStreams } from "./pdfContentStreams";
 import { JSDOM } from "jsdom";
 import type PptxGenJS from "pptxgenjs";
@@ -630,7 +631,7 @@ describe("Puppeteer print workarounds", () => {
         expect(heights.map(height => Number((height / grid).toFixed(3)))).toEqual([14]);
     }, 60_000);
 
-    test("rounds a line-band double underline's pieces to the grid at the line's thickness, down when the HTML says (#794)", async () => {
+    test("rounds a line-band double underline's pieces to the grid at the line's thickness, down on an East Asian line (#794)", async () => {
         const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { Lorem: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } } });
 
         // A 12 then a 24pt run, double underlined: the line's band 1.32pt (11 steps), as PowerPoint draws it.
@@ -661,7 +662,7 @@ describe("Puppeteer print workarounds", () => {
             }
         }
 
-        expect(html.html).toContain(`data-underline-line-band="${grid}px down"`);
+        expect(html.html).toContain("data-underline-east-asian-start");
         // 0.72 + 1.20 + 0.72pt, PowerPoint's, where each run's own band gave 0.75 and 0.70; 0.48 + 0.60 + 0.48 down.
         expect(heights).toEqual([
             [6, 6],
@@ -716,6 +717,66 @@ describe("Puppeteer print workarounds", () => {
         for (const line of second ?? []) {
             expect(first).toContain(line);
         }
+    }, 60_000);
+
+    // As PowerPoint's PDF export of synthetic decks draws it, horizontal and eaVert, at 24 and 44pt (target/powerpoint.ts).
+    test("takes a line's double underline shape from its first character, East Asian or not (#794)", async () => {
+        // Arial's metrics and post band stated, and its advances Liberation Sans's (no Han, so East Asian text falls back
+        // to another face's run), so the HTML does not depend on which fonts the machine has.
+        const fontMetrics = { Arial: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } };
+        const advances = installedAdvances("Liberation Sans");
+
+        if (!advances) {
+            throw new Error("Liberation Sans is not installed");
+        }
+
+        const presentation = new PuppeteerGenPowerPoint(undefined, {
+            fontMetrics,
+            resolveFontMetrics: null,
+            resolveGlyphAdvances: face => (face === "Arial" ? { kind: "advances", advances } : { kind: "unknown" }),
+        });
+        const box = { x: 1, y: 1, w: 2.6, h: 3, fontFace: "Arial", fontSize: 24, margin: 0, valign: "top" } as const;
+
+        // A Latin run then an East Asian one, the other way round, and one run whose wrapped lines start East Asian.
+        presentation.addSlide().addText(
+            [
+                { text: "Lorem ", options: { underline: { style: "dbl" } } },
+                { text: "中文", options: { underline: { style: "dbl" } } },
+            ],
+            { ...box },
+        );
+        presentation.addSlide().addText(
+            [
+                { text: "中文 ", options: { underline: { style: "dbl" } } },
+                { text: "Lorem", options: { underline: { style: "dbl" } } },
+            ],
+            { ...box },
+        );
+        presentation.addSlide().addText([{ text: "Lorem ipsum 中文中文中文中文中文中文中文中文中文中文", options: { underline: { style: "dbl" } } }], { ...box });
+        const streams = pdfContentStreams(await new PuppeteerPdfRenderer().render(await presentation.toHtml()));
+        const heights: number[][] = [];
+
+        for (const content of streams) {
+            const found: number[] = [];
+
+            for (const match of content.matchAll(/\n[\d.]+ ([\d.]+) m\n[\d.]+ [\d.]+ l\n[\d.]+ ([\d.]+) l\n/g)) {
+                found.push(Number((Number(match[2]) - Number(match[1])).toFixed(2)));
+            }
+
+            if (found.length) {
+                heights.push(found);
+            }
+        }
+
+        // 24pt Arial's pieces in px: 0.96pt on a line starting with Latin, 0.84pt on one starting with East Asian text.
+        const [latin, eastAsian] = [1.28, 1.12];
+
+        expect(heights).toHaveLength(3);
+        expect(heights[0]?.every(height => height === latin)).toBe(true);
+        expect(heights[1]?.every(height => height === eastAsian)).toBe(true);
+        expect(heights[2]?.filter(height => height === latin)).toHaveLength(2);
+        expect(heights[2]?.filter(height => height === eastAsian).length).toBeGreaterThanOrEqual(2);
+        expect(heights[2]?.every(height => height === latin || height === eastAsian)).toBe(true);
     }, 60_000);
 
     test("shears a horizontal italic run's East Asian characters by data-synthetic-italic about the baseline (#798)", async () => {

@@ -418,8 +418,11 @@ underline's band is its line's: the bands of the line's runs that carry it, aver
 line mixing sizes or weights gets one band, its thickness rounded to the nearest multiple of the grid the attribute
 states (`data-underline-line-band="0.16px"`, at least one step; empty, unrounded), and then each `line` piece's height
 at that thickness rounded up to the grid, the piece keeping its edge at the band's foot when it reaches it (its top
-plus its height at least 1) and its top otherwise, or with `down` after the grid (`"0.16px down"`) rounded down, at
-least one step, keeping its top. pdf-core rejects another value, and the PDFKit renderer reports it; stacked in columns (`stackedColumns`, `stackedColumnsRightToLeft`), its
+plus its height at least 1) and its top otherwise. A run with `data-underline-east-asian="<pieces>"` (same syntax as
+`data-underline`) draws those pieces instead on a line whose first run carrying `data-underline-line-band` has
+`data-underline-east-asian-start` (its text starts with an East Asian character, spaces aside), their heights rounded
+down, at least one step, keeping their tops; stacked in columns, on its own when it has that flag. pdf-core rejects
+another value, and the PDFKit renderer reports it; stacked in columns (`stackedColumns`, `stackedColumnsRightToLeft`), its
 column's: the band of the run with the column's widest underlined character among those that carry it, the first on
 a tie. Then such an underline segment continues the one before it on its line, as
 one segment, when both runs carry `data-underline-line-band`, the same `data-underline` and the same
@@ -444,8 +447,9 @@ a stretch the run's face lacks, #798), read from the installed font per weight (
 entry's `underline`, #391), with `data-underline-line-band="0.16px"`, each band's thickness rounded to its 1/600 in grid at the
 run's size, and the line's averaged one again (a 10pt then a 30pt Arial run: 1.68pt, where the runs' 0.72 and 2.16
 average 1.63), its pieces as written and rounded by the renderer at the line's thickness (a double underline's pieces
-T/2 rounded up, its gap the rest of 2T, 0.72 + 1.20 + 0.72pt on a 12 then a 24pt run's line, or under a run starting
-with East Asian text, `"0.16px down"`, 1.5T from the band's top, its pieces T/2 rounded down and the second T down;
+T/2 rounded up, its gap the rest of 2T, 0.72 + 1.20 + 0.72pt on a 12 then a 24pt run's line, or on a line starting
+with East Asian text, `data-underline-east-asian`, 1.5T from the band's top, its pieces T/2 rounded down and the second
+T down;
 `heavy`'s 1.5T rounded up, #794). Chromium draws a run's decorations itself, in the page
 (Renderer workarounds), when each of them states its band in em; a run with a `from-font` band keeps Chromium's own
 drawing (its explicit thickness at least 1px, its double gap 1px, its wave at least 5px tall).
@@ -1081,131 +1085,132 @@ object-valued field covers the field's presence; its own fields have their own r
 
 ### Text
 
-| Field                                             | Status  | HTML                                                                                                                                       |
-| ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `NormalizedTextBox.paragraphs`                    | profile | `div.text-paragraph` children of `.text-content`.                                                                                          |
-| `NormalizedTextBox.margin`                        | profile | `padding: <top>px <right>px <bottom>px <left>px` on the box; a bottom below 0 as Text describes (stacked columns).                         |
-| `NormalizedTextBox.verticalAlign`                 | profile | `align-items: flex-start\|center\|flex-end`; also `vertical-align` on a table cell's `td`.                                                 |
-| `NormalizedTextBox.wrap`                          | profile | `white-space: pre-wrap\|pre` (and `overflow-wrap`).                                                                                        |
-| `NormalizedTextBox.fit`                           | profile | `data-text-fit`; a `shrink` box adds its rule, `data-text-fit-step`, `-max-steps` and `-tolerance`.                                        |
-| `NormalizedTextBox.direction`                     | profile | `data-text-direction` (plus `writing-mode`/`text-orientation` on `.text-content`).                                                         |
-| `NormalizedTextBox.rtl`                           | profile | `direction: rtl\|ltr` on the box.                                                                                                          |
-| `NormalizedTextParagraph.runs`                    | profile | `.text-run` children (`span`, or `a` when linked).                                                                                         |
-| `NormalizedTextParagraph.align`                   | profile | `text-align`.                                                                                                                              |
-| `NormalizedTextParagraph.textJustify`             | profile | `text-justify: inter-word` on the paragraph.                                                                                               |
-| `NormalizedTextParagraph.rtl`                     | profile | `direction: rtl\|ltr` on the paragraph.                                                                                                    |
-| `NormalizedTextParagraph.lineBox`                 | profile | `line-height` and `data-line-baseline` on the paragraph; the strut and the shift are [workarounds](#renderer-workarounds).                 |
-| `NormalizedTextParagraph.lineBox.height`          | profile | `line-height: <height>px` on the paragraph.                                                                                                |
-| `NormalizedTextParagraph.lineBox.baseline`        | profile | `data-line-baseline` on the paragraph (px from the line top), verbatim; the target decides it (`spacedLineBaseline`).                      |
-| `NormalizedTextParagraph.lineBox.markBaseline`    | profile | `data-mark-baseline` on the paragraph (px from the last line's top), verbatim; omitted when absent.                                        |
-| `NormalizedTextParagraph.lineBox.breakBaseline`   | profile | `data-break-baseline` on the paragraph (px from the top of a line ending in a soft break), verbatim; omitted when absent.                  |
-| `NormalizedTextParagraph.lineBox.markHeight`      | profile | `data-mark-line-height` on the paragraph (px, the mark's cell across its last stacked column), verbatim; omitted when absent.              |
-| `NormalizedTextParagraph.lineBox.cellRoom`        | profile | `data-cell-room` on the paragraph (px a stacked cell starts above its character's advance), verbatim; omitted when absent.                 |
-| `NormalizedTextParagraph.lineBox.columnShift`     | profile | `position: relative; left: <columnShift>px` on the paragraph (stacked columns); omitted when absent.                                       |
-| `NormalizedTextParagraph.lineBox.wrapShift`       | profile | `data-wrap-shift` on the paragraph (px more on every stacked column but its last), verbatim; omitted when absent.                          |
-| `NormalizedTextParagraph.spaceBefore`             | profile | `margin-top` (stacked columns: `margin-block-start`); PowerPoint adds the previous paragraph's space after, `0px` on the first.            |
-| `NormalizedTextParagraph.spaceAfter`              | profile | `margin-bottom` (stacked: `margin-block-end`); `0px` on a box's last paragraph (PowerPoint: on all, below 0 where spaced text ends early). |
-| `NormalizedTextParagraph.tabStops`                | profile | `data-tab-stops="<position>:<alignment>,…"`, omitted when empty.                                                                           |
-| `NormalizedTextParagraph.tabStops[].position`     | profile | `<position>` in `data-tab-stops`, px.                                                                                                      |
-| `NormalizedTextParagraph.tabStops[].alignment`    | profile | `<alignment>` in `data-tab-stops`.                                                                                                         |
-| `NormalizedTextParagraph.defaultTabStop`          | profile | `tab-size: <n>px`.                                                                                                                         |
-| `NormalizedTextParagraph.lineStartFaces`          | profile | `data-line-start-faces` on the paragraph: each entry's `start` (code points), then its `faces` as `<length> "<face>"`; omitted when empty. |
-| `NormalizedLineStartFaces.start`                  | profile | Each `data-line-start-faces` entry's first number: the code point a line would start at, in the paragraph's run text.                      |
-| `NormalizedLineStartFaces.faces`                  | profile | The entry's `<length> "<face>"` pairs, in order.                                                                                           |
-| `NormalizedLineStartFaces.faces[].face`           | profile | The pair's quoted face, escaped as in `font-family`.                                                                                       |
-| `NormalizedLineStartFaces.faces[].length`         | profile | The pair's number: how many code points from the last pair's end it covers.                                                                |
-| `NormalizedTextParagraph.marginLeft`              | profile | `padding-left` on a paragraph without a bullet (px), omitted when absent.                                                                  |
-| `NormalizedTextParagraph.bullet`                  | profile | `span.text-bullet` first child and `data-bullet-*`.                                                                                        |
-| `NormalizedTextBullet.kind`                       | profile | `data-bullet-type="bullet\|number"`.                                                                                                       |
-| `NormalizedTextBullet.marker`                     | profile | `.text-bullet` text, minus the trailing U+00A0.                                                                                            |
-| `NormalizedTextBullet.indent`                     | profile | `data-bullet-indent` (px); `padding-left` is it, the marker `width` and minus `text-indent` are `indent / (level + 1)`.                    |
-| `NormalizedTextBullet.level`                      | profile | `data-bullet-level`.                                                                                                                       |
-| `NormalizedTextBullet.start`                      | profile | `data-bullet-start`; the marker text is already numbered from it.                                                                          |
-| `NormalizedTextBullet.numberType`                 | profile | `data-bullet-number-type`, the PptxGenJS name (`arabicPeriod`, `romanLcParenR`, …), omitted when unset.                                    |
-| `NormalizedTextBullet.column`                     | profile | Stacked in columns: the two values below; omitted otherwise.                                                                               |
-| `NormalizedTextBullet.column.letterSpacing`       | profile | `letter-spacing` on a stacked marker (px), omitted when absent.                                                                            |
-| `NormalizedTextBullet.column.textStart`           | profile | `inline-size` on a stacked marker (px), with `padding-inline-start` on the paragraph.                                                      |
-| `NormalizedTextRun.text`                          | profile | Run text content. An empty run holds U+200B and has `data-empty`; the PowerPoint target's U+2060 is in the model text.                     |
-| `NormalizedTextRun.fontFace`                      | profile | `font-family`: its first CSS string (unescape `\\` and `\"`); bare names are a [workaround](#renderer-workarounds).                        |
-| `NormalizedTextRun.fallbackFaces`                 | profile | The CSS strings after the face in `font-family` (each target's chain), omitted when none.                                                  |
-| `NormalizedTextRun.fontSize`                      | profile | `font-size: <n>px` (already the sub/superscript size), unless `drawnFontSize`.                                                             |
-| `NormalizedTextRun.drawnFontSize`                 | profile | `font-size: <n>px` in place of `fontSize`; the run's letter-spacing already keeps its advances at `fontSize`'s.                            |
-| `NormalizedTextRun.color`                         | profile | `color`.                                                                                                                                   |
-| `NormalizedTextRun.bold`                          | profile | `font-weight: bold\|normal`.                                                                                                               |
-| `NormalizedTextRun.italic`                        | profile | `font-style: italic\|normal`.                                                                                                              |
-| `NormalizedTextRun.decoration`                    | profile | `text-decoration-*`.                                                                                                                       |
-| `NormalizedTextDecoration.underline`              | profile | `underline` in `text-decoration-line`.                                                                                                     |
-| `NormalizedTextDecoration.underlineStyle`         | profile | `text-decoration-style`; `data-underline-style` when `data-double-strike` replaced it with `double`.                                       |
-| `NormalizedTextDecoration.underlineColor`         | profile | `text-decoration-color`.                                                                                                                   |
-| `NormalizedTextDecoration.underlineShape`         | profile | The underline's band and `data-underline` (below), on an underlined run.                                                                   |
-| `NormalizedDecorationShape.band`                  | profile | Its band in em; omitted, `from-font` (underline) or no `data-strike-band` (strike).                                                        |
-| `NormalizedUnderlineBand.position`                | profile | `text-underline-offset: <-position>em`; the first value of `data-strike-band`, negated.                                                    |
-| `NormalizedUnderlineBand.thickness`               | profile | `text-decoration-thickness: <thickness>em`; the second value of `data-strike-band`.                                                        |
-| `NormalizedDecorationShape.pieces`                | profile | `data-underline` or `data-strike`: `line(...)`, `wave(...)`, `zigzag(...)`.                                                                |
-| `NormalizedDecorationPiece<line>.kind`            | profile | `line(...)`.                                                                                                                               |
-| `NormalizedDecorationPiece<line>.top`             | profile | Its first number.                                                                                                                          |
-| `NormalizedDecorationPiece<line>.height`          | profile | Its second number.                                                                                                                         |
-| `NormalizedDecorationPiece<line>.dashes`          | profile | Its numbers after the second.                                                                                                              |
-| `NormalizedDecorationPiece<wave>.kind`            | profile | `wave(...)`.                                                                                                                               |
-| `NormalizedDecorationPiece<wave>.centre`          | profile | Its first number.                                                                                                                          |
-| `NormalizedDecorationPiece<wave>.amplitude`       | profile | Its second number.                                                                                                                         |
-| `NormalizedDecorationPiece<wave>.halfPeriod`      | profile | Its third number.                                                                                                                          |
-| `NormalizedDecorationPiece<wave>.stroke`          | profile | Its last, `<stroke>px`.                                                                                                                    |
-| `NormalizedDecorationPiece<zigzag>.kind`          | profile | `zigzag(...)`.                                                                                                                             |
-| `NormalizedDecorationPiece<zigzag>.top`           | profile | Its first number.                                                                                                                          |
-| `NormalizedDecorationPiece<zigzag>.height`        | profile | Its second number.                                                                                                                         |
-| `NormalizedDecorationPiece<zigzag>.thickness`     | profile | Its last, `<thickness>px`, or `<thickness>` in thicknesses.                                                                                |
-| `NormalizedDecorationPiece<zigzag>.thicknessUnit` | profile | `band`: its last number written without `px`.                                                                                              |
-| `NormalizedTextDecoration.underlineLineBand`      | profile | `data-underline-line-band` on the run.                                                                                                     |
-| `NormalizedTextDecoration.underlineLineGrid`      | profile | `data-underline-line-band`'s value, `<grid>px`.                                                                                            |
-| `NormalizedTextDecoration.underlinePieceRounding` | profile | `down` after `data-underline-line-band`'s grid.                                                                                            |
-| `NormalizedTextDecoration.strikeShape`            | profile | The strike's `data-strike-band` and `data-strike`, on a struck run.                                                                        |
-| `NormalizedTextDecoration.strike`                 | profile | `line-through` in `text-decoration-line`.                                                                                                  |
-| `NormalizedTextDecoration.doubleStrike`           | profile | `data-double-strike` on the run (`text-decoration-style: double` draws it).                                                                |
-| `NormalizedTextRun.verticalAlign`                 | profile | `data-vertical-align="sub                                                                                                                  | super"`, omitted at `baseline`. |
-| `NormalizedTextRun.baselineOffset`                | profile | `position: relative; top: <-offset>px`, omitted at 0; it moves the glyphs only, the line box is the paragraph's.                           |
-| `NormalizedTextRun.characterSpacing`              | profile | `letter-spacing`, omitted at 0.                                                                                                            |
-| `NormalizedTextRun.wordCharacterSpacing`          | profile | Each word, or each piece of one cut at its kern pairs, in a word span of its own `letter-spacing` (PowerPoint target).                     |
-| `NormalizedWordPiece.characters`                  | profile | The text in one word span: a piece of a word, so a word may be several word spans side by side.                                            |
-| `NormalizedWordPiece.spacing`                     | profile | That word span's `letter-spacing`.                                                                                                         |
-| `NormalizedTextRun.spaceCharacterSpacing`         | profile | A stretch of spaces in a span of its own `letter-spacing` where it differs from the run's, omitted when none does.                         |
-| `NormalizedTextRun.kerning`                       | profile | `font-kerning: none` when `false` (PowerPoint target), omitted when kerned.                                                                |
-| `NormalizedTextRun.syntheticBold`                 | profile | `data-synthetic-bold` on a bold run (LibreOffice target), omitted for the renderer's own synthetic bold.                                   |
-| `NormalizedTextRun.syntheticItalic`               | profile | `data-synthetic-italic` on an italic run (LibreOffice and PowerPoint targets), omitted for the renderer's own synthetic italic.            |
-| `NormalizedTextRun.nonBreakingHyphen`             | profile | `data-non-breaking-hyphen="hyphen-minus"` (PowerPoint) or `"hyphen"` (LibreOffice) on a run with U+2011, omitted otherwise.                |
-| `NormalizedTextRun.highlight`                     | profile | `background-color` on the run.                                                                                                             |
-| `NormalizedTextRun.highlightBand`                 | profile | `data-highlight-band="<-position>em <thickness>em"` on a highlighted run.                                                                  |
-| `NormalizedTextRun.outline`                       | profile | `-webkit-text-stroke: <width>px <color>`.                                                                                                  |
-| `NormalizedTextRun.outline.color`                 | profile | Color of `-webkit-text-stroke`.                                                                                                            |
-| `NormalizedTextRun.outline.width`                 | profile | Width of `-webkit-text-stroke`, px.                                                                                                        |
-| `NormalizedTextRun.glow`                          | profile | The `text-shadow` entry that `data-text-shadow` names `glow`.                                                                              |
-| `NormalizedTextRun.shadow`                        | profile | The `text-shadow` entry that `data-text-shadow` names `shadow`: the box's where the box has no fill; never a run's.                        |
-| `NormalizedTextRun.language`                      | profile | `lang`.                                                                                                                                    |
-| `NormalizedTextRun.link`                          | profile | The run is an `a`.                                                                                                                         |
-| `NormalizedTextLink.href`                         | profile | `href`.                                                                                                                                    |
-| `NormalizedTextLink.tooltip`                      | profile | `title`.                                                                                                                                   |
-| `NormalizedTextLink.slide`                        | profile | `data-slide`.                                                                                                                              |
-| `NormalizedTextRun.softBreakBefore`               | profile | `data-soft-break-before` on the run; a `<br>` before it unless it is the first run.                                                        |
-| `NormalizedTextRun.keycap`                        | profile | The run's only child, an `<svg class="keycap">` whose geometry is the keycap's ([Text](#text)), omitted for text.                          |
-| `NormalizedTextRun.verticalShift`                 | profile | `position: relative; left: <x>px; top: <y>px` on an eaVert or mongolianVert run with East Asian text.                                      |
-| `NormalizedTextRun.verticalShift.x`               | profile | `left: <x>px` on the run (px, across the line to the right), verbatim.                                                                     |
-| `NormalizedTextRun.verticalShift.y`               | profile | `top: <y>px` on the run (px, down the line), verbatim.                                                                                     |
-| `NormalizedTextRun.verticalShift.decorationX`     | profile | `data-decoration-left="<n>px"` on an underlined or struck run, verbatim; with `syntheticItalic`, `data-italic-pivot="edge"`.               |
-| `NormalizedTextRun.verticalShift.italicPivot`     | profile | `data-italic-pivot-offset="<n>px"` on an upright run with `syntheticItalic`, verbatim.                                                     |
-| `NormalizedTextRun.columnCell`                    | profile | `line-height: <height>px` and `data-line-baseline` on a run in stacked columns, verbatim; omitted when absent.                             |
-| `NormalizedTextRun.columnCell.height`             | profile | `line-height: <height>px` on the run (px, its cell across a stacked column), verbatim.                                                     |
-| `NormalizedTextRun.columnCell.baseline`           | profile | `data-line-baseline` on the run (px from the right side of its cell), verbatim.                                                            |
-| `NormalizedKeycap.advance`                        | profile | The viewBox's width, and the `<svg>`'s `width` in em.                                                                                      |
-| `NormalizedKeycap.ring`                           | profile | The `<rect>`.                                                                                                                              |
-| `NormalizedKeycap.ring.left`                      | profile | The `<rect>`'s `x` less half its `stroke-width`.                                                                                           |
-| `NormalizedKeycap.ring.descent`                   | profile | The ring's `size` plus the viewBox's y, and the `<svg>`'s bottom margin negated on a horizontal line.                                      |
-| `NormalizedKeycap.ring.size`                      | profile | The `<rect>`'s size plus its `stroke-width`, the viewBox's height and the `<svg>`'s `height` in em.                                        |
-| `NormalizedKeycap.ring.stroke`                    | profile | The `<rect>`'s `stroke-width`.                                                                                                             |
-| `NormalizedKeycap.base`                           | profile | The `<text>`, whose only content is the run's base character; omitted without one (U+20E3 alone).                                          |
-| `NormalizedKeycap.base.fontFace`                  | profile | The `<text>`'s `font-family`, one quoted family.                                                                                           |
-| `NormalizedKeycap.base.fontWeight`                | profile | The `<text>`'s numeric `font-weight`.                                                                                                      |
-| `NormalizedKeycap.base.size`                      | profile | The `<text>`'s `font-size`, in em of the run's.                                                                                            |
-| `NormalizedKeycap.base.rise`                      | profile | The `<text>`'s `y` negated.                                                                                                                |
+| Field                                               | Status  | HTML                                                                                                                                       |
+| --------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NormalizedTextBox.paragraphs`                      | profile | `div.text-paragraph` children of `.text-content`.                                                                                          |
+| `NormalizedTextBox.margin`                          | profile | `padding: <top>px <right>px <bottom>px <left>px` on the box; a bottom below 0 as Text describes (stacked columns).                         |
+| `NormalizedTextBox.verticalAlign`                   | profile | `align-items: flex-start\|center\|flex-end`; also `vertical-align` on a table cell's `td`.                                                 |
+| `NormalizedTextBox.wrap`                            | profile | `white-space: pre-wrap\|pre` (and `overflow-wrap`).                                                                                        |
+| `NormalizedTextBox.fit`                             | profile | `data-text-fit`; a `shrink` box adds its rule, `data-text-fit-step`, `-max-steps` and `-tolerance`.                                        |
+| `NormalizedTextBox.direction`                       | profile | `data-text-direction` (plus `writing-mode`/`text-orientation` on `.text-content`).                                                         |
+| `NormalizedTextBox.rtl`                             | profile | `direction: rtl\|ltr` on the box.                                                                                                          |
+| `NormalizedTextParagraph.runs`                      | profile | `.text-run` children (`span`, or `a` when linked).                                                                                         |
+| `NormalizedTextParagraph.align`                     | profile | `text-align`.                                                                                                                              |
+| `NormalizedTextParagraph.textJustify`               | profile | `text-justify: inter-word` on the paragraph.                                                                                               |
+| `NormalizedTextParagraph.rtl`                       | profile | `direction: rtl\|ltr` on the paragraph.                                                                                                    |
+| `NormalizedTextParagraph.lineBox`                   | profile | `line-height` and `data-line-baseline` on the paragraph; the strut and the shift are [workarounds](#renderer-workarounds).                 |
+| `NormalizedTextParagraph.lineBox.height`            | profile | `line-height: <height>px` on the paragraph.                                                                                                |
+| `NormalizedTextParagraph.lineBox.baseline`          | profile | `data-line-baseline` on the paragraph (px from the line top), verbatim; the target decides it (`spacedLineBaseline`).                      |
+| `NormalizedTextParagraph.lineBox.markBaseline`      | profile | `data-mark-baseline` on the paragraph (px from the last line's top), verbatim; omitted when absent.                                        |
+| `NormalizedTextParagraph.lineBox.breakBaseline`     | profile | `data-break-baseline` on the paragraph (px from the top of a line ending in a soft break), verbatim; omitted when absent.                  |
+| `NormalizedTextParagraph.lineBox.markHeight`        | profile | `data-mark-line-height` on the paragraph (px, the mark's cell across its last stacked column), verbatim; omitted when absent.              |
+| `NormalizedTextParagraph.lineBox.cellRoom`          | profile | `data-cell-room` on the paragraph (px a stacked cell starts above its character's advance), verbatim; omitted when absent.                 |
+| `NormalizedTextParagraph.lineBox.columnShift`       | profile | `position: relative; left: <columnShift>px` on the paragraph (stacked columns); omitted when absent.                                       |
+| `NormalizedTextParagraph.lineBox.wrapShift`         | profile | `data-wrap-shift` on the paragraph (px more on every stacked column but its last), verbatim; omitted when absent.                          |
+| `NormalizedTextParagraph.spaceBefore`               | profile | `margin-top` (stacked columns: `margin-block-start`); PowerPoint adds the previous paragraph's space after, `0px` on the first.            |
+| `NormalizedTextParagraph.spaceAfter`                | profile | `margin-bottom` (stacked: `margin-block-end`); `0px` on a box's last paragraph (PowerPoint: on all, below 0 where spaced text ends early). |
+| `NormalizedTextParagraph.tabStops`                  | profile | `data-tab-stops="<position>:<alignment>,…"`, omitted when empty.                                                                           |
+| `NormalizedTextParagraph.tabStops[].position`       | profile | `<position>` in `data-tab-stops`, px.                                                                                                      |
+| `NormalizedTextParagraph.tabStops[].alignment`      | profile | `<alignment>` in `data-tab-stops`.                                                                                                         |
+| `NormalizedTextParagraph.defaultTabStop`            | profile | `tab-size: <n>px`.                                                                                                                         |
+| `NormalizedTextParagraph.lineStartFaces`            | profile | `data-line-start-faces` on the paragraph: each entry's `start` (code points), then its `faces` as `<length> "<face>"`; omitted when empty. |
+| `NormalizedLineStartFaces.start`                    | profile | Each `data-line-start-faces` entry's first number: the code point a line would start at, in the paragraph's run text.                      |
+| `NormalizedLineStartFaces.faces`                    | profile | The entry's `<length> "<face>"` pairs, in order.                                                                                           |
+| `NormalizedLineStartFaces.faces[].face`             | profile | The pair's quoted face, escaped as in `font-family`.                                                                                       |
+| `NormalizedLineStartFaces.faces[].length`           | profile | The pair's number: how many code points from the last pair's end it covers.                                                                |
+| `NormalizedTextParagraph.marginLeft`                | profile | `padding-left` on a paragraph without a bullet (px), omitted when absent.                                                                  |
+| `NormalizedTextParagraph.bullet`                    | profile | `span.text-bullet` first child and `data-bullet-*`.                                                                                        |
+| `NormalizedTextBullet.kind`                         | profile | `data-bullet-type="bullet\|number"`.                                                                                                       |
+| `NormalizedTextBullet.marker`                       | profile | `.text-bullet` text, minus the trailing U+00A0.                                                                                            |
+| `NormalizedTextBullet.indent`                       | profile | `data-bullet-indent` (px); `padding-left` is it, the marker `width` and minus `text-indent` are `indent / (level + 1)`.                    |
+| `NormalizedTextBullet.level`                        | profile | `data-bullet-level`.                                                                                                                       |
+| `NormalizedTextBullet.start`                        | profile | `data-bullet-start`; the marker text is already numbered from it.                                                                          |
+| `NormalizedTextBullet.numberType`                   | profile | `data-bullet-number-type`, the PptxGenJS name (`arabicPeriod`, `romanLcParenR`, …), omitted when unset.                                    |
+| `NormalizedTextBullet.column`                       | profile | Stacked in columns: the two values below; omitted otherwise.                                                                               |
+| `NormalizedTextBullet.column.letterSpacing`         | profile | `letter-spacing` on a stacked marker (px), omitted when absent.                                                                            |
+| `NormalizedTextBullet.column.textStart`             | profile | `inline-size` on a stacked marker (px), with `padding-inline-start` on the paragraph.                                                      |
+| `NormalizedTextRun.text`                            | profile | Run text content. An empty run holds U+200B and has `data-empty`; the PowerPoint target's U+2060 is in the model text.                     |
+| `NormalizedTextRun.fontFace`                        | profile | `font-family`: its first CSS string (unescape `\\` and `\"`); bare names are a [workaround](#renderer-workarounds).                        |
+| `NormalizedTextRun.fallbackFaces`                   | profile | The CSS strings after the face in `font-family` (each target's chain), omitted when none.                                                  |
+| `NormalizedTextRun.fontSize`                        | profile | `font-size: <n>px` (already the sub/superscript size), unless `drawnFontSize`.                                                             |
+| `NormalizedTextRun.drawnFontSize`                   | profile | `font-size: <n>px` in place of `fontSize`; the run's letter-spacing already keeps its advances at `fontSize`'s.                            |
+| `NormalizedTextRun.color`                           | profile | `color`.                                                                                                                                   |
+| `NormalizedTextRun.bold`                            | profile | `font-weight: bold\|normal`.                                                                                                               |
+| `NormalizedTextRun.italic`                          | profile | `font-style: italic\|normal`.                                                                                                              |
+| `NormalizedTextRun.decoration`                      | profile | `text-decoration-*`.                                                                                                                       |
+| `NormalizedTextDecoration.underline`                | profile | `underline` in `text-decoration-line`.                                                                                                     |
+| `NormalizedTextDecoration.underlineStyle`           | profile | `text-decoration-style`; `data-underline-style` when `data-double-strike` replaced it with `double`.                                       |
+| `NormalizedTextDecoration.underlineColor`           | profile | `text-decoration-color`.                                                                                                                   |
+| `NormalizedTextDecoration.underlineShape`           | profile | The underline's band and `data-underline` (below), on an underlined run.                                                                   |
+| `NormalizedDecorationShape.band`                    | profile | Its band in em; omitted, `from-font` (underline) or no `data-strike-band` (strike).                                                        |
+| `NormalizedUnderlineBand.position`                  | profile | `text-underline-offset: <-position>em`; the first value of `data-strike-band`, negated.                                                    |
+| `NormalizedUnderlineBand.thickness`                 | profile | `text-decoration-thickness: <thickness>em`; the second value of `data-strike-band`.                                                        |
+| `NormalizedDecorationShape.pieces`                  | profile | `data-underline` or `data-strike`: `line(...)`, `wave(...)`, `zigzag(...)`.                                                                |
+| `NormalizedDecorationPiece<line>.kind`              | profile | `line(...)`.                                                                                                                               |
+| `NormalizedDecorationPiece<line>.top`               | profile | Its first number.                                                                                                                          |
+| `NormalizedDecorationPiece<line>.height`            | profile | Its second number.                                                                                                                         |
+| `NormalizedDecorationPiece<line>.dashes`            | profile | Its numbers after the second.                                                                                                              |
+| `NormalizedDecorationPiece<wave>.kind`              | profile | `wave(...)`.                                                                                                                               |
+| `NormalizedDecorationPiece<wave>.centre`            | profile | Its first number.                                                                                                                          |
+| `NormalizedDecorationPiece<wave>.amplitude`         | profile | Its second number.                                                                                                                         |
+| `NormalizedDecorationPiece<wave>.halfPeriod`        | profile | Its third number.                                                                                                                          |
+| `NormalizedDecorationPiece<wave>.stroke`            | profile | Its last, `<stroke>px`.                                                                                                                    |
+| `NormalizedDecorationPiece<zigzag>.kind`            | profile | `zigzag(...)`.                                                                                                                             |
+| `NormalizedDecorationPiece<zigzag>.top`             | profile | Its first number.                                                                                                                          |
+| `NormalizedDecorationPiece<zigzag>.height`          | profile | Its second number.                                                                                                                         |
+| `NormalizedDecorationPiece<zigzag>.thickness`       | profile | Its last, `<thickness>px`, or `<thickness>` in thicknesses.                                                                                |
+| `NormalizedDecorationPiece<zigzag>.thicknessUnit`   | profile | `band`: its last number written without `px`.                                                                                              |
+| `NormalizedTextDecoration.underlineLineBand`        | profile | `data-underline-line-band` on the run.                                                                                                     |
+| `NormalizedTextDecoration.underlineLineGrid`        | profile | `data-underline-line-band`'s value, `<grid>px`.                                                                                            |
+| `NormalizedTextDecoration.underlineEastAsianPieces` | profile | `data-underline-east-asian` on an underlined run, written as `data-underline`.                                                             |
+| `NormalizedTextDecoration.underlineEastAsianStart`  | profile | `data-underline-east-asian-start` on an underlined run.                                                                                    |
+| `NormalizedTextDecoration.strikeShape`              | profile | The strike's `data-strike-band` and `data-strike`, on a struck run.                                                                        |
+| `NormalizedTextDecoration.strike`                   | profile | `line-through` in `text-decoration-line`.                                                                                                  |
+| `NormalizedTextDecoration.doubleStrike`             | profile | `data-double-strike` on the run (`text-decoration-style: double` draws it).                                                                |
+| `NormalizedTextRun.verticalAlign`                   | profile | `data-vertical-align="sub                                                                                                                  | super"`, omitted at `baseline`. |
+| `NormalizedTextRun.baselineOffset`                  | profile | `position: relative; top: <-offset>px`, omitted at 0; it moves the glyphs only, the line box is the paragraph's.                           |
+| `NormalizedTextRun.characterSpacing`                | profile | `letter-spacing`, omitted at 0.                                                                                                            |
+| `NormalizedTextRun.wordCharacterSpacing`            | profile | Each word, or each piece of one cut at its kern pairs, in a word span of its own `letter-spacing` (PowerPoint target).                     |
+| `NormalizedWordPiece.characters`                    | profile | The text in one word span: a piece of a word, so a word may be several word spans side by side.                                            |
+| `NormalizedWordPiece.spacing`                       | profile | That word span's `letter-spacing`.                                                                                                         |
+| `NormalizedTextRun.spaceCharacterSpacing`           | profile | A stretch of spaces in a span of its own `letter-spacing` where it differs from the run's, omitted when none does.                         |
+| `NormalizedTextRun.kerning`                         | profile | `font-kerning: none` when `false` (PowerPoint target), omitted when kerned.                                                                |
+| `NormalizedTextRun.syntheticBold`                   | profile | `data-synthetic-bold` on a bold run (LibreOffice target), omitted for the renderer's own synthetic bold.                                   |
+| `NormalizedTextRun.syntheticItalic`                 | profile | `data-synthetic-italic` on an italic run (LibreOffice and PowerPoint targets), omitted for the renderer's own synthetic italic.            |
+| `NormalizedTextRun.nonBreakingHyphen`               | profile | `data-non-breaking-hyphen="hyphen-minus"` (PowerPoint) or `"hyphen"` (LibreOffice) on a run with U+2011, omitted otherwise.                |
+| `NormalizedTextRun.highlight`                       | profile | `background-color` on the run.                                                                                                             |
+| `NormalizedTextRun.highlightBand`                   | profile | `data-highlight-band="<-position>em <thickness>em"` on a highlighted run.                                                                  |
+| `NormalizedTextRun.outline`                         | profile | `-webkit-text-stroke: <width>px <color>`.                                                                                                  |
+| `NormalizedTextRun.outline.color`                   | profile | Color of `-webkit-text-stroke`.                                                                                                            |
+| `NormalizedTextRun.outline.width`                   | profile | Width of `-webkit-text-stroke`, px.                                                                                                        |
+| `NormalizedTextRun.glow`                            | profile | The `text-shadow` entry that `data-text-shadow` names `glow`.                                                                              |
+| `NormalizedTextRun.shadow`                          | profile | The `text-shadow` entry that `data-text-shadow` names `shadow`: the box's where the box has no fill; never a run's.                        |
+| `NormalizedTextRun.language`                        | profile | `lang`.                                                                                                                                    |
+| `NormalizedTextRun.link`                            | profile | The run is an `a`.                                                                                                                         |
+| `NormalizedTextLink.href`                           | profile | `href`.                                                                                                                                    |
+| `NormalizedTextLink.tooltip`                        | profile | `title`.                                                                                                                                   |
+| `NormalizedTextLink.slide`                          | profile | `data-slide`.                                                                                                                              |
+| `NormalizedTextRun.softBreakBefore`                 | profile | `data-soft-break-before` on the run; a `<br>` before it unless it is the first run.                                                        |
+| `NormalizedTextRun.keycap`                          | profile | The run's only child, an `<svg class="keycap">` whose geometry is the keycap's ([Text](#text)), omitted for text.                          |
+| `NormalizedTextRun.verticalShift`                   | profile | `position: relative; left: <x>px; top: <y>px` on an eaVert or mongolianVert run with East Asian text.                                      |
+| `NormalizedTextRun.verticalShift.x`                 | profile | `left: <x>px` on the run (px, across the line to the right), verbatim.                                                                     |
+| `NormalizedTextRun.verticalShift.y`                 | profile | `top: <y>px` on the run (px, down the line), verbatim.                                                                                     |
+| `NormalizedTextRun.verticalShift.decorationX`       | profile | `data-decoration-left="<n>px"` on an underlined or struck run, verbatim; with `syntheticItalic`, `data-italic-pivot="edge"`.               |
+| `NormalizedTextRun.verticalShift.italicPivot`       | profile | `data-italic-pivot-offset="<n>px"` on an upright run with `syntheticItalic`, verbatim.                                                     |
+| `NormalizedTextRun.columnCell`                      | profile | `line-height: <height>px` and `data-line-baseline` on a run in stacked columns, verbatim; omitted when absent.                             |
+| `NormalizedTextRun.columnCell.height`               | profile | `line-height: <height>px` on the run (px, its cell across a stacked column), verbatim.                                                     |
+| `NormalizedTextRun.columnCell.baseline`             | profile | `data-line-baseline` on the run (px from the right side of its cell), verbatim.                                                            |
+| `NormalizedKeycap.advance`                          | profile | The viewBox's width, and the `<svg>`'s `width` in em.                                                                                      |
+| `NormalizedKeycap.ring`                             | profile | The `<rect>`.                                                                                                                              |
+| `NormalizedKeycap.ring.left`                        | profile | The `<rect>`'s `x` less half its `stroke-width`.                                                                                           |
+| `NormalizedKeycap.ring.descent`                     | profile | The ring's `size` plus the viewBox's y, and the `<svg>`'s bottom margin negated on a horizontal line.                                      |
+| `NormalizedKeycap.ring.size`                        | profile | The `<rect>`'s size plus its `stroke-width`, the viewBox's height and the `<svg>`'s `height` in em.                                        |
+| `NormalizedKeycap.ring.stroke`                      | profile | The `<rect>`'s `stroke-width`.                                                                                                             |
+| `NormalizedKeycap.base`                             | profile | The `<text>`, whose only content is the run's base character; omitted without one (U+20E3 alone).                                          |
+| `NormalizedKeycap.base.fontFace`                    | profile | The `<text>`'s `font-family`, one quoted family.                                                                                           |
+| `NormalizedKeycap.base.fontWeight`                  | profile | The `<text>`'s numeric `font-weight`.                                                                                                      |
+| `NormalizedKeycap.base.size`                        | profile | The `<text>`'s `font-size`, in em of the run's.                                                                                            |
+| `NormalizedKeycap.base.rise`                        | profile | The `<text>`'s `y` negated.                                                                                                                |
 
 ### Shapes
 

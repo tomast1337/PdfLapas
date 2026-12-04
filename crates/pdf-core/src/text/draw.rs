@@ -61,6 +61,8 @@ pub(crate) struct Segment {
     /// The face's own band for this decoration: `post` for the underline, OS/2 for the strike.
     pub(crate) face: Band,
     pub(crate) font_size: f32,
+    /// Its line starts with East Asian text: an underline takes its run's `underline_east_asian`, if any.
+    pub(crate) east_asian: bool,
 }
 
 impl Segment {
@@ -110,6 +112,7 @@ pub(crate) fn line_segments(line: &Line<'_, Brush>, paints: &[RunPaint], (ox, oy
                 }
             },
             font_size: run.font_size(),
+            east_asian: false,
         };
         if decoration.strike.is_some() {
             join_segment(out, segment(true, start, start + glyph_run.advance()));
@@ -556,6 +559,15 @@ impl Renderer {
                 segments.retain(|segment| segment.strike);
             }
             lower_upright_underlines(&mut segments, paints);
+            // The line's first underline picks its double underlines' shape (#794).
+            let east_asian = segments
+                .iter()
+                .find(|s| !s.strike)
+                .and_then(|s| paints.get(s.paint))
+                .is_some_and(|paint| paint.decoration.underline_east_asian_start);
+            for segment in &mut segments {
+                segment.east_asian = east_asian;
+            }
             let band = line_band(&segments, paints);
             join_line_band(&mut segments, paints);
             for segment in &segments {
@@ -649,6 +661,8 @@ impl Renderer {
                             size: metrics.underline_size,
                         },
                         font_size: glyph_run.run().font_size(),
+                        // shortcut: a stacked column takes the shape of its run's own start, as no deck has measured one.
+                        east_asian: paints.get(index).is_some_and(|paint| paint.decoration.underline_east_asian_start),
                     };
                     open = Some((segment, column));
                 }
@@ -749,7 +763,8 @@ impl Renderer {
     fn draw_decoration(&mut self, surface: &mut Surface, paints: &[RunPaint], segment: &Segment, band: Option<Band>) {
         let Some(paint) = paints.get(segment.paint) else { return };
         let decoration = &paint.decoration;
-        let (shape, color, band) = match (segment.strike, &decoration.strike, &decoration.underline) {
+        let east_asian = decoration.underline_east_asian.as_ref().filter(|_| segment.east_asian && !segment.strike);
+        let (shape, color, band) = match (segment.strike, &decoration.strike, east_asian.or(decoration.underline.as_ref())) {
             (true, Some(shape), _) => (shape, paint.color, segment.band(shape)),
             (false, _, Some(shape)) => {
                 let own = segment.band(shape);
@@ -765,7 +780,7 @@ impl Renderer {
         let grid = decoration
             .underline_line_grid
             .filter(|_| !segment.strike)
-            .map(|step| (step, decoration.underline_pieces_down));
+            .map(|step| (step, east_asian.is_some()));
         let count: f64 = shape.pieces.iter().map(|piece| piece_count(piece, segment.end - segment.start, t)).sum();
         // Not a finite count within the budget (a huge letter-spacing makes millions): reported, not drawn.
         let total = self.decoration_pieces as f64 + count;
@@ -1118,6 +1133,7 @@ mod tests {
             baseline: 0.0,
             face: Band { offset: 0.0, size: 1.0 },
             font_size: 10.0,
+            east_asian: false,
         };
         let mut out = Vec::new();
         join_segment(&mut out, segment(0, false, 0.0, 10.0));
@@ -1181,6 +1197,7 @@ mod tests {
             baseline: 0.0,
             face: Band { offset: 0.0, size: 1.0 },
             font_size: 10.0,
+            east_asian: false,
         };
         let mut segments = vec![
             segment(0, false, 0.0, 10.0),

@@ -119,7 +119,10 @@ root=$PWD
 # grid_piece and the reader's ` down`), 1,084,538 -> 1,084,599 B measured; budget = that size.
 # +165 B: a line's upright underlines moved to the lowest of their runs' win baselines (#797: lower_upright_underlines),
 # 1,084,599 -> 1,084,764 B measured; budget = that size.
-GZIP_BUDGET=1084764
+# +320 B: a line's double underlines in the East Asian shape when its first run starts with East Asian text (#794:
+# `data-underline-east-asian` and its start flag read, the line's pick in draw_layout), 1,084,764 -> 1,085,084 B
+# measured; budget = that size.
+GZIP_BUDGET=1085084
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

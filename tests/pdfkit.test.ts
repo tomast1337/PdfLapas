@@ -174,6 +174,37 @@ describe("PDFKit renderer", () => {
         expect(renderer.warnings()).toEqual(["slide 1: object 'Text 0': upright East Asian characters in eastAsianVertical text are not drawn"]);
     });
 
+    test("draws a chart's SVG in its box, clipped to it, as pdf-core draws it (#651)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const deck = new NodePuppeteerGen(PAGE);
+
+        deck.addSlide().addChart("bar", [{ name: "Lorem", labels: ["ipsum", "dolor"], values: [1, 2] }], { x: 1, y: 1, w: 4, h: 3 });
+        const content = pageContents(await renderer.render(await deck.toHtml()))[0] ?? "";
+
+        // The 384 x 288 px box at (96, 96) clips the drawing, whose axis labels are text.
+        expect(content).toContain("96 96 384 288 re\nW n");
+        expect(texts(content).length).toBeGreaterThan(2);
+        expect(renderer.warnings()).toEqual([]);
+    });
+
+    test("draws a component's nested sized boxes and reports markup that needs CSS flow layout (#651)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+        const deck = new NodePuppeteerGen(PAGE);
+
+        deck.registerComponent("test/bar", 1, { render: () => `<div style="width:100%;height:100%;background:#E0E0E0"><div style="width:75%;height:200%;background:#4472C4"></div></div>` });
+        deck.registerComponent("test/text", 1, { render: () => `<div style="width:100%;height:100%;background:#E0E0E0"><strong>Lorem</strong></div>` });
+        deck.addSlide().addComponent({ type: "test/bar", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 0.5 });
+        deck.addSlide().addComponent({ type: "test/text", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 0.5 });
+        const [bar = "", text = ""] = pageContents(await renderer.render(await deck.toHtml()));
+
+        // Each box at the component's top-left, the inner one 75% wide and 200% tall, clipped to the 384 x 48 px box.
+        expect(bar).toContain("96 96 384 48 re\nW n");
+        expect(bar).toMatch(/0\.87843\d* 0\.87843\d* 0\.87843\d* scn\n\/Gs1 gs\n96 96 384 48 re\nf/);
+        expect(bar).toContain("96 96 288 96 re\nf");
+        expect(text).toContain("96 96 384 48 re\nf");
+        expect(renderer.warnings()).toEqual(["slide 2: object 'Component 0': component markup other than nested <div> boxes styled inline (<strong>) is not drawn"]);
+    });
+
     test("turns vertical text a quarter, its lines down or up the box as pdf-core's draw_text does (#647)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         // A 1 x 3 in box at (1 in, 1 in): 96 x 288 px from (96, 96), two lines of 18 pt Arial, top-anchored.

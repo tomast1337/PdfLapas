@@ -104,15 +104,15 @@ describe("createPdfkitRendererPool", () => {
     });
 
     test("applies onUnsupported and onMissingFont as one PdfkitRenderer does", async () => {
-        const chart = new PuppeteerGen(PAGE);
+        const stacked = new PuppeteerGen(PAGE);
 
-        chart.addSlide().addChart("bar", [{ name: "A", labels: ["x", "y"], values: [1, 2] }], { x: 1, y: 1, w: 4, h: 3 });
-        const document = await chart.toHtml();
+        stacked.addSlide().addText("Lorem", { x: 1, y: 1, w: 1, h: 3, vert: "wordArtVert" });
+        const document = await stacked.toHtml();
         const strict = await createPdfkitRendererPool({ fonts, workers: 1, onMissingFont: "ignore" });
         const expected = await (await createPdfkitRenderer({ fonts, onMissingFont: "ignore" })).render(document).catch((error: unknown) => error);
 
         expect(await strict.render(document).catch((error: unknown) => error)).toEqual(expected);
-        expect(strict.warnings()).toEqual(["slide 1: object 'Chart 0': charts are not drawn by the PDFKit renderer"]);
+        expect(strict.warnings()).toEqual(["slide 1: object 'Text 0': stacked text is not drawn"]);
         await strict.close();
         const missing = new PuppeteerGen(PAGE);
 

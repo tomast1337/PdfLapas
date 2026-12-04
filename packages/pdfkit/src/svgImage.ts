@@ -322,7 +322,10 @@ function inherit(reader: Reader, element: Element, css: Style, parent: Inherited
 function reportOthers(reader: Reader, element: Element, css: Style, allowed: readonly ReadonlySet<string>[]): void {
     const known = (name: string) => allowed.some(set => set.has(name));
 
-    for (const { name } of element.attrs) {
+    for (const { name: local, prefix } of element.attrs) {
+        // parse5 splits a foreign element's `xmlns:xlink` and `xml:space` into a prefix and a name.
+        const name = prefix ? `${prefix}:${local}` : local;
+
         if (name !== "style" && !INERT_ATTRIBUTES.has(name) && !name.startsWith("xmlns:") && !known(name)) {
             reader.report(`attribute '${name}' on <${element.tagName}> in an SVG image is not drawn`);
         }
@@ -762,7 +765,7 @@ function drawChildren(reader: Reader, parent: Element, inherited: Inherited): vo
             const anchor = attribute(child, "text-anchor", "start");
             const baseline = attribute(child, "dominant-baseline", "auto");
             const order = attribute(child, "paint-order", "normal");
-            const space = attribute(child, "xml:space", "default");
+            const space = child.attrs.find(({ name, prefix }) => (prefix ? `${prefix}:${name}` : name) === "xml:space")?.value ?? "default";
             const [x, y] = [svgNumber(attribute(child, "x", "0"), 0), svgNumber(attribute(child, "y", "0"), 0)];
             const raw = textContent(child);
             // CSS white space: `preserve` keeps every space (a newline or tab is one), the default collapses runs.
@@ -936,6 +939,38 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame): void {
 
     doc.save();
     doc.transform(sx, 0, 0, sy, tx, ty);
+    drawChildren(reader, svg, inherited);
+    doc.restore();
+}
+
+/**
+ * Draws a chart object's `<svg>` (`.slide-chart`, docs/HTML_PROFILE.md) into its box, clipped to it (`overflow:
+ * hidden`): 100% of the box, its viewBox centred and met as Chromium lays it out, read by the same subset as a picture.
+ */
+export function drawSvgChart(svg: Element, paint: Paint, box: Frame): void {
+    const reader: Reader = { paint, report: paint.report, gradients: new Map(), clips: new Map() };
+    const css = readStyle(svg);
+    const doc = paint.doc;
+
+    if (svg.tagName !== "svg" || attribute(svg, "width", "") !== "100%" || attribute(svg, "height", "") !== "100%") {
+        throw new Error(`invalid PdfLapas HTML: a chart object must hold one <svg width="100%" height="100%">, found <${svg.tagName}>`);
+    }
+
+    reportOthers(reader, svg, css, [new Set(["width", "height", "viewBox", "data-chart-type", "data-bar3d-shape"]), PAINT_PROPERTIES, FONT_PROPERTIES]);
+    readDefinitions(reader, svg);
+    const inherited = inherit(reader, svg, css, INITIAL);
+    const list = numberList(attribute(svg, "viewBox", ""));
+    const [vx = 0, vy = 0, vw = 0, vh = 0] = list.kind === "numbers" ? list.numbers : [];
+
+    if (hasAttribute(svg, "viewBox") && (list.kind === "invalid" || list.numbers.length !== 4 || !(vw > 0 && vh > 0))) {
+        throw new Error(`invalid PdfLapas HTML: a chart's viewBox '${attribute(svg, "viewBox", "")}' is not four numbers with a positive size`);
+    }
+
+    const scale = vw > 0 && vh > 0 ? Math.min(box.width / vw, box.height / vh) : 1;
+
+    doc.save();
+    doc.rect(box.x, box.y, box.width, box.height).clip();
+    doc.transform(scale, 0, 0, scale, box.x + (vw > 0 ? (box.width - vw * scale) / 2 : 0) - vx * scale, box.y + (vh > 0 ? (box.height - vh * scale) / 2 : 0) - vy * scale);
     drawChildren(reader, svg, inherited);
     doc.restore();
 }

@@ -263,6 +263,15 @@ describe("PDFKit renderer", () => {
             expect(renderer.warnings()).toEqual([]);
         });
 
+        test("keeps the height of a row a merged cell ends in, which the HTML carries as its cells' text min-height", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+            const pdf = await render(renderer, pres => pres.addSlide().addTable([[{ text: "", options: { rowspan: 2 } }, { text: "" }], [{ text: "", options: { fill: { color: "0000FF" } } }]], grid));
+
+            // The second row ends the merged cell: its <tr> has no height and its cells' text min-height is 48 px.
+            expect(pageContents(pdf)[0] ?? "").toContain("0 0 1 scn\n/Gs1 gs\n192 144 96 48 re\nf");
+            expect(renderer.warnings()).toEqual([]);
+        });
+
         test("strokes each shared grid edge once, a run of equal edges as one line centred on the grid line", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts });
             const pdf = await render(renderer, pres =>

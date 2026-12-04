@@ -449,6 +449,9 @@ pub(crate) struct Run {
     pub(crate) kerning: bool,
     pub(crate) synthesis: Synthesis,
     pub(crate) highlight: Option<Rgba>,
+    /// `data-highlight-band`: the highlight fills this band about the run's decorations' baseline, along each of its
+    /// parts, under every glyph of its box; None, its line box.
+    pub(crate) highlight_band: Option<EmBand>,
     pub(crate) outline: Option<Outline>,
     pub(crate) glow: Option<Shadow>,
     // The run's `shadow` is not read: PptxGenJS writes no run shadow, only the object's (`style.shadow`).
@@ -732,6 +735,7 @@ pub(crate) mod build {
             kerning: true,
             synthesis: Synthesis::default(),
             highlight: None,
+            highlight_band: None,
             outline: None,
             glow: None,
             link: None,

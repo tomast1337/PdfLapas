@@ -113,7 +113,9 @@ root=$PWD
 # its check in the profile reader), 1,082,734 -> 1,083,217 B measured; budget = that size.
 # +401 B: `data-underline-line-band="<grid>px"` read and a line's averaged band rounded to it (#794: the profile reader's
 # check and line_band), 1,083,217 -> 1,083,618 B measured; budget = that size.
-GZIP_BUDGET=1083618
+# +920 B: a highlight drawn as a band under its box's glyphs, about its decorations' baseline (#819: `data-highlight-band`,
+# its reader and checks, the band pass in draw_text), 1,083,618 -> 1,084,538 B measured; budget = that size.
+GZIP_BUDGET=1084538
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

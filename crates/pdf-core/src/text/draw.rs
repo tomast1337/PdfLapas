@@ -362,6 +362,28 @@ impl Renderer {
         };
         let mut lines = |r: &mut Self, surface: &mut Surface| {
             surface.push_transform(&frame);
+            // Highlight bands (`data-highlight-band`, #819) first, under every glyph of the box, as PowerPoint draws
+            // them: each glyph run's advance, about its decorations' baseline and from where they start along the line.
+            for para in &layout.paras {
+                let baselines = layout.baselines.get(para.baselines.clone()).unwrap_or_default();
+                for (line, baseline) in para.layout.lines().zip(baselines) {
+                    let oy = v0 + para.y + baseline - line.metrics().baseline;
+                    for item in line.items() {
+                        let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
+                        let Some(paint) = layout.paints.get(glyph_run.style().brush.0 as usize) else {
+                            continue;
+                        };
+                        let (Some(color), Some(band)) = (paint.highlight, paint.highlight_band) else {
+                            continue;
+                        };
+                        let (baseline_offset, along) = paint.decoration_at.unwrap_or((paint.baseline_offset, paint.along));
+                        let size = glyph_run.run().font_size();
+                        let top = oy + glyph_run.baseline() - baseline_offset - band.offset * size;
+                        let start = u0 + para.x + along + glyph_run.offset();
+                        r.fill(surface, &rect_path(start, top, glyph_run.advance(), band.size * size, 0.0), color);
+                    }
+                }
+            }
             for para in &layout.paras {
                 if let Some(BulletMarker {
                     text,
@@ -655,6 +677,7 @@ impl Renderer {
         let base_paint = RunPaint {
             color: paint.color,
             highlight: None,
+            highlight_band: None,
             outline: None,
             decoration: Decoration::default(),
             baseline_offset: 0.0,
@@ -739,7 +762,9 @@ impl Renderer {
                 self.link_quads.push(LinkQuad { run: link, quad });
             }
         }
-        if let Some(hl) = paint.highlight {
+        if let Some(hl) = paint.highlight
+            && paint.highlight_band.is_none()
+        {
             self.fill(
                 surface,
                 &rect_path(start, baseline - metrics.ascent, advance, metrics.ascent + metrics.descent, 0.0),
@@ -1059,6 +1084,7 @@ mod tests {
         let paint = |color: Rgba, shape: &DecorationShape, line_band: bool| RunPaint {
             color,
             highlight: None,
+            highlight_band: None,
             outline: None,
             decoration: Decoration {
                 underline: Some(shape.clone()),

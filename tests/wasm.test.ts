@@ -809,6 +809,32 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         expect(ipsum?.[0]).not.toBe(rem?.[0]);
     });
 
+    // #819: measured against PowerPoint's PDF export of synthetic decks, PowerPoint's highlight is a band 1.222 em tall over Latin text
+    // whose top is 0.957 em above the baseline, under the glyphs; LibreOffice's fills the face's line box.
+    test("draws a highlight in the target's band before the glyphs", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+        // The yellow fill's top and bottom, and the baseline the text is drawn on, in the box's px frame.
+        const highlight = async (pres: PuppeteerGen) => {
+            pres.addSlide().addText("Lorem", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 24, highlight: "FFFF00", valign: "top" });
+            const content = pdfContentStreams(await renderer.render(await pres.toHtml())).join("\n");
+            const fill = content.match(/ 1 1 0 rg -?[\d.]+ (-?[\d.]+) m [^\n]* -?[\d.]+ (-?[\d.]+) l\n/);
+            const baseline = content.match(/1 0 0 -1 [\d.]+ (-?[\d.]+) Tm/);
+
+            expect(fill?.index ?? Infinity).toBeLessThan(content.indexOf("BT"));
+
+            return { top: Number(fill?.[1]), bottom: Number(fill?.[2]), baseline: Number(baseline?.[1]) };
+        };
+        const powerPoint = await highlight(new PuppeteerGenPowerPoint(PAGE));
+        const size = pointsToPixels(pt(24));
+
+        expect(powerPoint.baseline - powerPoint.top).toBeCloseTo(0.957 * size, 3);
+        expect(powerPoint.bottom - powerPoint.top).toBeCloseTo(1.222 * size, 3);
+        const libreOffice = await highlight(new PuppeteerGenLibreOffice(PAGE));
+
+        // Arial's line box: its hhea ascent and descent, 0.905 em and 0.212 em.
+        expect(libreOffice.bottom - libreOffice.top).toBeCloseTo(1.117 * size, 1);
+    });
+
     // #769: "Lore" at 28pt then "m" at 20pt in one stacked column: one underline in the 20pt run's band (1.44pt in
     // PowerPoint's PDF export of synthetic decks), whose "m" is the column's widest character.
     test("underlines a stacked column in its widest character's run's band, not its largest run's", async () => {

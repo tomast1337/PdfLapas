@@ -713,6 +713,23 @@ describe("text DOM rendering", () => {
         expect(link?.title).toBe("Example");
     });
 
+    // #819: measured against PowerPoint's PDF export of synthetic decks, PowerPoint's highlight is a band 1.222 em tall
+    // from 0.957 em above the baseline over Latin text, 1.365 em from 1.1 em over East Asian text, whatever the face's line
+    // box; LibreOffice's fills the line box.
+    test("writes the PowerPoint target's highlight band on the run, beside its background", () => {
+        const run = (presentation: PuppeteerGen, options: PptxGenJS.TextPropsOptions, text = "Lorem") => {
+            presentation.addSlide().addText([{ text, options }], { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 24 });
+
+            return renderedPage(presentation).querySelector<HTMLElement>(".text-run");
+        };
+        const powerPoint = run(new PuppeteerGenPowerPoint(), { highlight: "FFFF00" });
+
+        expect([powerPoint?.dataset.highlightBand, powerPoint?.style.backgroundColor]).toEqual(["-0.957em 1.222em", "rgb(255, 255, 0)"]);
+        expect(run(new PuppeteerGenPowerPoint(), { highlight: "FFFF00" }, "这是")?.dataset.highlightBand).toBe("-1.1em 1.365em");
+        expect(run(new PuppeteerGenPowerPoint(), {})?.dataset.highlightBand).toBeUndefined();
+        expect(run(new PuppeteerGen(), { highlight: "FFFF00" })?.dataset.highlightBand).toBeUndefined();
+    });
+
     test("writes one paragraph element per paragraph PptxGenJS groups (genXmlTextBody STEP 4/5)", () => {
         const presentation = new PuppeteerGen();
         const slide = presentation.addSlide();
@@ -1465,7 +1482,7 @@ describe("text DOM rendering", () => {
     // #714: PowerPoint underlines an eaVert line once, on the lowest win baseline of its underlined runs, strikes each run
     // on its drawing face's own, and leans upright glyphs along the line about their advance's left edge by 1/3; measured
     // against its PDF export of synthetic decks (24pt Calibri over Han, kana and Latin, `1 -0.3333 0 1` text matrices).
-    test("puts eaVert decorations on their faces' win baselines and leans upright italics about their edge", () => {
+    test("puts eaVert decorations and highlights on their faces' win baselines and leans upright italics about their edge", () => {
         // Calibri's win and hhea pairs, and an East Asian face that draws 中文 with its own win pair and strikeout band.
         const metrics: Readonly<Record<string, FontWinMetrics>> = {
             Calibri: { unitsPerEm: 2048, winAscent: 1950, winDescent: 550, pairKerning: false, line: { ascent: 1536, descent: 512 } },
@@ -1524,6 +1541,21 @@ describe("text DOM rendering", () => {
         expect(italicLatin?.verticalShift?.italicPivot).toBeUndefined();
         expect(italicHan?.verticalShift?.italicPivot).toBeCloseTo(((2203 - 521 - (1536 - 512)) / 2 / 2048) * size, 9);
         expect(underlinedHan?.verticalShift?.italicPivot).toBeUndefined();
+        // A highlight (#819) is a band about each run's decorations' baseline, 1.137 em above it and 1.4 em thick: about
+        // its drawing face's own win baseline, or, underlined, about the line's lowest, its top raised by the difference.
+        const [highlightedLatin, highlightedHan] = runs("powerpoint", { highlight: "FFFF00" });
+        const [bothLatin, bothHan] = runs("powerpoint", { highlight: "FFFF00", underline: { style: "sng" } });
+        const half = (winAscent: number, winDescent: number) => ((winAscent - winDescent) / 2 / 2048) * size;
+
+        expect(highlightedLatin?.verticalShift?.decorationX).toBeCloseTo(central - half(1950, 550), 9);
+        expect(highlightedLatin?.highlightBand).toEqual({ position: 1.137, thickness: 1.4 });
+        expect(highlightedHan?.verticalShift?.decorationX).toBeCloseTo(central - half(2203, 521), 9);
+        expect(highlightedHan?.highlightBand).toEqual({ position: 1.137, thickness: 1.4 });
+        expect(bothLatin?.verticalShift?.decorationX).toBe(underlinedLatin?.verticalShift?.decorationX ?? px(0));
+        expect(bothLatin?.highlightBand?.position).toBeCloseTo(1.137 + (half(2203, 521) - half(1950, 550)) / size, 9);
+        expect(bothHan?.highlightBand).toEqual({ position: 1.137, thickness: 1.4 });
+        expect(runs("libreoffice", { highlight: "FFFF00" }).map(run => run.highlightBand)).toEqual([undefined, undefined]);
+        expect(runs("powerpoint", {}).map(run => run.highlightBand)).toEqual([undefined, undefined]);
 
         const presentation = new PuppeteerGenPowerPoint();
 

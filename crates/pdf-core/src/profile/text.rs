@@ -91,6 +91,7 @@ const RUN_ATTRS: &[&str] = &[
     "data-underline-line-band",
     "data-strike",
     "data-strike-band",
+    "data-highlight-band",
     "data-decoration-left",
     "data-italic-pivot",
     "data-italic-pivot-offset",
@@ -206,7 +207,12 @@ pub(crate) fn text_box(dom: &Dom<'_>, element: &Element<'_>, style: &Style<'_>, 
         .into_iter()
         .enumerate()
         .map(|(i, p)| paragraph(dom, p).map_err(|e| format!("paragraph {}: {e}", i + 1)))
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<Vec<Paragraph>, _>>()?;
+    if direction.starts_with("stacked") && paragraphs.iter().any(|p| p.runs.iter().any(|r| r.highlight_band.is_some())) {
+        return Err(format!(
+            "attribute 'data-highlight-band' on a run of a {direction} box: only a horizontal, vertical, vertical270, eastAsianVertical or mongolianVertical line takes it"
+        ));
+    }
     Ok(TextBox {
         paragraphs,
         margin: [top, right, bottom - overrun, left],
@@ -549,12 +555,13 @@ fn decoration_pieces(what: &str, value: &str) -> Result<Vec<DecorationPiece>, St
     Ok(pieces)
 }
 
-/// `data-strike-band`: `<O>em <T>em`, the band's top O below the baseline (above when negative) and its thickness T.
-fn strike_band(value: &str) -> Result<EmBand, String> {
+/// `data-strike-band` or `data-highlight-band` (`attr`): `<O>em <T>em`, the band's top O below the baseline (above when
+/// negative) and its thickness T.
+fn em_band(attr: &str, value: &str) -> Result<EmBand, String> {
     let em = |n: &str| n.strip_suffix("em").and_then(|n| number(n).ok());
     match value.split_once(' ').map(|(top, size)| (em(top), em(size))) {
         Some((Some(top), Some(size))) if size > 0.0 => Ok(EmBand { offset: -top, size }),
-        _ => Err(format!("attribute 'data-strike-band': '{value}' is not '<n>em <positive n>em'")),
+        _ => Err(format!("attribute '{attr}': '{value}' is not '<n>em <positive n>em'")),
     }
 }
 
@@ -670,7 +677,20 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
             },
         })
     };
-    let strike_band = element.attr("data-strike-band")?.as_deref().map(strike_band).transpose()?;
+    let strike_band = element
+        .attr("data-strike-band")?
+        .as_deref()
+        .map(|band| em_band("data-strike-band", band))
+        .transpose()?;
+    let highlight = style.color("background-color")?;
+    let highlight_band = element
+        .attr("data-highlight-band")?
+        .as_deref()
+        .map(|band| em_band("data-highlight-band", band))
+        .transpose()?;
+    if highlight_band.is_some() && highlight.is_none() {
+        return Err("attribute 'data-highlight-band' bands no highlight: the run has no background-color".into());
+    }
     let outline = match style.get("-webkit-text-stroke") {
         Some(stroke) => {
             let (width, color) = stroke
@@ -737,7 +757,8 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
             .transpose()?
             != Some("none"),
         synthesis: synthesis(element)?,
-        highlight: style.color("background-color")?,
+        highlight,
+        highlight_band,
         outline,
         glow: glow(element, &style)?,
         link: link(element)?,
@@ -1095,6 +1116,34 @@ mod tests {
         let text = text_object(&html).unwrap().text.expect("text");
         let bullet = text.paragraphs[0].bullet.as_ref().expect("bullet");
         assert_eq!((bullet.text_start, bullet.letter_spacing), (Some(62.5), 4.45));
+    }
+
+    #[test]
+    fn reads_a_highlight_band_and_rejects_one_without_a_highlight_or_on_a_stacked_line() {
+        let paragraph = |attrs: &str, style: &str| {
+            format!(
+                r#"<div class="text-paragraph" data-line-baseline="16" style="{PARAGRAPH_STYLE}"><span class="text-run" {attrs} style="{RUN_STYLE}{style}">a</span></div>"#
+            )
+        };
+        let band = |attrs: &str, style: &str| {
+            text_object(&paragraph(attrs, style)).map(|object| {
+                let run = &object.text.expect("text").paragraphs[0].runs[0];
+                (run.highlight.is_some(), run.highlight_band)
+            })
+        };
+        let yellow = " background-color: #ffff00;";
+        assert_eq!(
+            band(r#"data-highlight-band="-1.1em 1.365em""#, yellow),
+            Ok((true, Some(EmBand { offset: 1.1, size: 1.365 })))
+        );
+        assert_eq!(band("", yellow), Ok((true, None)));
+        assert!(band(r#"data-highlight-band="-1.1em 1.365em""#, "").is_err_and(|e| e.contains("bands no highlight")));
+        assert!(band(r#"data-highlight-band="-1.1em 0em""#, yellow).is_err_and(|e| e.contains("attribute 'data-highlight-band': '-1.1em 0em' is not")));
+        let stacked = document(&format!(
+            r#"<div class="slide-element slide-text" data-object-name="T" data-text-fit="none" data-text-direction="stacked" style="left: 0px; top: 0px; width: 100px; height: 50px; padding: 0px 0px 0px 0px; align-items: flex-end; white-space: pre-wrap; overflow-wrap: break-word; direction: ltr; border-radius: 0%;"><div class="text-content" style="width: 100%;">{}</div></div>"#,
+            paragraph(r#"data-highlight-band="-1.1em 1.365em""#, yellow)
+        ));
+        assert!(parse(&stacked).is_err_and(|e| e.contains("on a run of a stacked box")));
     }
 
     #[test]

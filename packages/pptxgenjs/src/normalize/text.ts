@@ -1582,6 +1582,9 @@ export function normalizeText(
     // of its vhea ascender in 28pt Microsoft JhengHei; a run moved by a super- or subscript, and a line start that picks
     // another East Asian face (lineStartFaces), keep their run's central placement.
     let shifted = stacked;
+    // A highlight drawn as a band (RENDERING_TARGETS.highlightBand, #819), on the lines whose band is measured.
+    const highlightBands = RENDERING_TARGETS[target].highlightBand;
+    const highlightBand = highlightBands === undefined ? undefined : direction === "horizontal" ? highlightBands.horizontal : direction === "eastAsianVertical" || direction === "mongolianVertical" ? highlightBands.eastAsianVertical : undefined;
 
     if ((direction === "eastAsianVertical" || direction === "mongolianVertical") && RENDERING_TARGETS[target].winVerticalGlyphs && stacked.some(paragraph => paragraph.runs.some(run => isEastAsian(run.text)))) {
         shifted = [];
@@ -1637,15 +1640,16 @@ export function normalizeText(
                 const drawnLine = line ?? { ascent: winAscent, descent: drawn.winDescent };
                 const pivot = upright && run.syntheticItalic !== undefined ? { italicPivot: px(((drawnLine.ascent - drawnLine.descent) / 2 / unitsPerEm) * run.fontSize - central) } : {};
                 const { underline, strike, strikeShape } = run.decoration;
+                const highlighted = run.highlight !== undefined && highlightBand !== undefined;
 
-                if (!underline && !strike) {
+                if (!underline && !strike && !highlighted) {
                     runs.push({ ...run, verticalShift: { x: px(x), y: px(y), ...pivot } });
                     continue;
                 }
 
                 // Decorations (#714): about the drawing face's win baseline, not moved along the line, an underline about
                 // the line's lowest and a strike in the drawing face's OS/2 band, moved up by as much as the underline's
-                // baseline lies below its own.
+                // baseline lies below its own, and so the highlight band (#819).
                 const baseline = underline ? lowest : half;
                 const advances = upright ? fontMetrics.glyphAdvances?.(face, run.bold, run.italic) : undefined;
                 const drawnFace = advances?.kind === "advances" ? advances.advances : undefined;
@@ -1656,15 +1660,37 @@ export function normalizeText(
                 const band = drawnBand ?? strikeShape?.band;
                 const decoration = strikeShape && band ? { ...run.decoration, strikeShape: { ...strikeShape, band: { ...band, position: band.position + (baseline - half) / run.fontSize } } } : run.decoration;
 
-                runs.push({ ...run, decoration, verticalShift: { x: px(x), y: px(y), decorationX: px(central - baseline), ...pivot } });
+                const raised = highlighted ? { highlightBand: { ...highlightBand, position: highlightBand.position + (baseline - half) / run.fontSize } } : {};
+
+                runs.push({ ...run, decoration, ...raised, verticalShift: { x: px(x), y: px(y), decorationX: px(central - baseline), ...pivot } });
             }
 
             shifted.push({ ...paragraph, runs });
         }
     }
 
+    // Every other highlighted run's band lies about its own baseline.
+    let banded = shifted;
+
+    if (highlightBand) {
+        banded = [];
+
+        for (const paragraph of shifted) {
+            const runs: NormalizedTextRun[] = [];
+
+            for (const run of paragraph.runs) {
+                // A horizontal run with East Asian text takes the taller band its East Asian face draws.
+                const own = direction === "horizontal" && highlightBands && isEastAsian(run.text) ? highlightBands.horizontalEastAsian : highlightBand;
+
+                runs.push(run.highlight !== undefined && !run.highlightBand ? { ...run, highlightBand: own } : run);
+            }
+
+            banded.push({ ...paragraph, runs });
+        }
+    }
+
     return {
-        paragraphs: shifted,
+        paragraphs: banded,
         margin: turned,
         // Unset: a text box's <a:bodyPr> gets anchor="ctr" from PptxGenJS 4.0.1; a cell's <a:tcPr> gets no anchor, which
         // OOXML reads as top. Only a cell `valign` of 0 reaches here unset (inheritedCellOptions fills the other falsy ones).

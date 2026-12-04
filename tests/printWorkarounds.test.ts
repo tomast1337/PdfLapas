@@ -439,6 +439,28 @@ describe("Puppeteer print workarounds", () => {
         expect([underlineHeight, strikeHeight].map(value => Number(value).toFixed(3))).toEqual([thickness, strikeThickness].map(value => (Number(value) * size).toFixed(3)));
     }, 60_000);
 
+    test("draws the PowerPoint target's highlight as the band the run states, under the glyphs and in place of the run's background (#819)", async () => {
+        const presentation = new PuppeteerGenPowerPoint();
+
+        presentation.addSlide().addText([{ text: "Lorem", options: { highlight: "FFFF00" } }], { x: 1, y: 1.07, w: 6, h: 1, fontFace: "Arial", fontSize: 24 });
+        const document = await presentation.toHtml();
+        const [, offset = "", thickness = ""] = document.html.match(/data-highlight-band="(-[\d.]+)em ([\d.]+)em"/) ?? [];
+        const content = pdfContentStreams(await new PuppeteerPdfRenderer().render(document)).join("\n");
+        // The under SVG's `scale 0 0 scale x y cm` and its yellow fill in CSS px, then the text, whose baseline is its
+        // `Tm`'s y at 1 / PRINT_ZOOM of the SVG's scale.
+        const [, scale = "", y = "", top = "", height = ""] = content.match(/\n([\d.]+) 0 0 \1 [\d.]+ ([\d.]+) cm\n1 1 0 RG 1 1 0 rg\n(?:(?!Q\n).*\n)*?[\d.]+ ([\d.]+) [\d.]+ ([\d.]+) re\nf\n(?:.*\n)*?BT\n/) ?? [];
+        const [, text = ""] = content.match(/\n1 0 0 -1 [\d.]+ ([\d.]+) Tm\n/) ?? [];
+        const baseline = ((Number(text) * Number(scale)) / PRINT_ZOOM - Number(y)) / Number(scale);
+        const size = inchesToPixels(pointsToInches(pt(24)));
+
+        expect([offset, thickness]).toEqual(["-0.957", "1.222"]);
+        // Chromium paints the baseline at a whole print device px, 1 / PRINT_ZOOM CSS px: half of it, and float noise.
+        expect(Math.abs(Number(top) - baseline - Number(offset) * size)).toBeLessThanOrEqual(0.5 / PRINT_ZOOM + 0.01);
+        expect(Number(height)).toBeCloseTo(Number(thickness) * size, 2);
+        // One yellow fill: the run's line-box background is not painted as well.
+        expect(content.match(/1 1 0 rg/g)).toHaveLength(1);
+    }, 60_000);
+
     test("draws a vertical box's underline and strike across its line, on the glyphs' under side of the baseline (#570, #654)", async () => {
         for (const vert of ["vert", "vert270"] as const) {
             const presentation = new PuppeteerGen();

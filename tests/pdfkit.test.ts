@@ -782,6 +782,42 @@ describe("PDFKit renderer", () => {
         expect((api?.x ?? 0) - (same?.x ?? 0)).toBeCloseTo(kerned * 24, 3);
     });
 
+    // #819: the PowerPoint target's highlight is the band `data-highlight-band` states, filled before every glyph of the box;
+    // LibreOffice's fills the face's line box.
+    test("fills a highlight band about the baseline under the glyphs, and the line box without one", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ }), onUnsupported: "warn" });
+        const highlighted = async (target: "powerpoint" | "libreoffice", edit: (html: string) => string = html => html) => {
+            const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target });
+
+            pres.addSlide().addText("Ab cd", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 18, highlight: "FFFF00", margin: 0, valign: "top" });
+            const document = await pres.toHtml();
+            const content = pageContents(await renderer.render({ ...document, html: edit(document.html) }))[0] ?? "";
+            const [text] = texts(content);
+            // The first rect is the slide background.
+            const [rect = []] = [...content.matchAll(/([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+) re/g)].slice(1).map(match => match.slice(1).map(Number));
+
+            return { html: document.html, content, top: (rect[1] ?? 0) - (text?.baseline ?? 0), height: rect[3] ?? 0, warnings: renderer.warnings() };
+        };
+        const band = await highlighted("powerpoint");
+
+        expect(band.html).toContain('data-highlight-band="-0.957em 1.222em"');
+        expect(band.top).toBeCloseTo(-0.957 * 24, 3);
+        expect(band.height).toBeCloseTo(1.222 * 24, 3);
+        expect(band.content.indexOf(" re")).toBeLessThan(band.content.indexOf("BT"));
+        expect(band.warnings).toEqual([]);
+        const lineBox = await highlighted("libreoffice");
+
+        expect(lineBox.html).not.toContain("data-highlight-band");
+        // Liberation Sans's line box: its hhea ascent and descent, 0.905 em and 0.212 em.
+        expect(lineBox.top).toBeCloseTo(-0.905 * 24, 1);
+        expect(lineBox.height).toBeCloseTo(1.117 * 24, 1);
+        const malformed = await highlighted("powerpoint", html => html.replace('data-highlight-band="-0.957em 1.222em"', 'data-highlight-band="1em"'));
+
+        expect(malformed.warnings).toEqual(["slide 1: object 'Text 0': attribute 'data-highlight-band' '1em' is not drawn: it is '<top>em <thickness>em' with a positive thickness (drawn on the face's line box)"]);
+        expect(malformed.height).toBeCloseTo(lineBox.height, 3);
+        await expect(highlighted("powerpoint", html => html.replace("background-color: #FFFF00;", ""))).rejects.toThrow("attribute 'data-highlight-band' bands no highlight");
+    });
+
     describe("underline and strike geometry (docs/HTML_PROFILE.md)", () => {
         // "Ab cd" at 24px underlined on the LibreOffice target, its HTML rewritten by `edit`; its band and the drawn rects.
         const underlined = async (edit: (html: string) => string = html => html, options: PptxGenJS.TextPropsOptions = {}) => {

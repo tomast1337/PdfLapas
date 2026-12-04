@@ -1421,12 +1421,18 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     // A character's cell starts data-cell-room above its advance, the room the top padding holds above the first glyph.
     // shortcut: `stacked` text (one character per line) keeps Chromium's decorations at the same em bands, a line down
     // the column, where LibreOffice and pdf-core decorate each character (#654).
+    // A run's `data-highlight-band` (#819) is drawn the same way, as one stripe filling the band in its background
+    // colour, into a second SVG per text box, before its .text-content, so that every band lies under the box's glyphs.
     {
         const drawn: HTMLElement[] = [];
 
-        for (const run of Array.from(document.querySelectorAll<HTMLElement>(".text-run[data-print-decoration]"))) {
+        for (const run of Array.from(document.querySelectorAll<HTMLElement>(".text-run[data-print-decoration], .text-run[data-highlight-band]"))) {
             if (run.closest<HTMLElement>("[data-text-direction]")?.dataset.textDirection !== "stacked") {
                 drawn.push(run);
+            } else if (run.hasAttribute("data-highlight-band")) {
+                throw new Error(
+                    `Cannot print '${run.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed object"}': a .text-run of a stacked box has data-highlight-band, which only a horizontal, vertical, vertical270, eastAsianVertical or mongolianVertical line takes (PdfLapas HTML profile, Text)`,
+                );
             } else {
                 run.style.textDecorationLine = run.dataset.printDecoration ?? "";
             }
@@ -1460,10 +1466,11 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             // `across`, in a stacked column: the band's baseline from the segment's middle across, in CSS px, in place of the
             // run's probe baseline.
             type Segment = { start: number; end: number; top: number; height: number; band: Band; joined: boolean; across?: number };
-            type Decoration = { pieces: Piece[]; color: string; segments: Segment[] };
+            // `under`: a highlight band, drawn under the box's glyphs.
+            type Decoration = { pieces: Piece[]; color: string; segments: Segment[]; under?: boolean };
             // How a run's glyphs lie: upright, or turned a quarter clockwise (`vertical`) or counter-clockwise (`vertical270`).
             type Turn = "none" | "clockwise" | "counterclockwise";
-            type Placed = { run: HTMLElement; svg: SVGSVGElement; origin: DOMRect; turn: Turn; baseline: number; decorations: Decoration[] };
+            type Placed = { run: HTMLElement; svg: SVGSVGElement; under: SVGSVGElement | undefined; origin: DOMRect; turn: Turn; baseline: number; decorations: Decoration[] };
             const fail: (run: HTMLElement, what: string) => never = (run, what) => {
                 throw new Error(`Cannot print '${run.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed object"}': a .text-run has ${what} (PdfLapas HTML profile, Text, Underline and strike geometry)`);
             };
@@ -1510,25 +1517,37 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
             flat.textContent = "* { transform: none !important; }";
             document.head.append(flat);
-            // One SVG per text box, in first, so its origin is read with the runs.
+            // One SVG per text box, in first, so its origin is read with the runs; and one for its highlight bands, at the
+            // same place, before the .text-content and in its layer (z-index 1, the stylesheet's), under its glyphs.
             const hosts = new Map<Element, SVGSVGElement>();
+            const unders = new Map<Element, SVGSVGElement>();
 
             for (const run of drawn) {
                 const content = run.closest<HTMLElement>(".text-content");
                 const host = content?.parentElement;
 
-                if (content && host && !hosts.has(host)) {
-                    const svg = document.createElementNS(SVG, "svg");
+                for (const [svgs, banded] of [
+                    [hosts, true],
+                    [unders, run.hasAttribute("data-highlight-band")],
+                ] as const) {
+                    if (content && host && banded && !svgs.has(host)) {
+                        const svg = document.createElementNS(SVG, "svg");
 
-                    svg.setAttribute("style", "position: absolute; left: 0px; top: 0px; width: 1px; height: 1px; overflow: visible; pointer-events: none;");
-                    // A mirrored .text-content (#627) mirrors its lines with it, about its own middle.
-                    if (content.style.transform) {
-                        svg.style.transformOrigin = `${content.offsetLeft + content.offsetWidth / 2}px 0px`;
-                        svg.style.transform = content.style.transform;
+                        svg.setAttribute("style", `position: absolute; left: 0px; top: 0px; width: 1px; height: 1px; overflow: visible; pointer-events: none;${svgs === unders ? " z-index: 1;" : ""}`);
+                        // A mirrored .text-content (#627) mirrors its lines with it, about its own middle.
+                        if (content.style.transform) {
+                            svg.style.transformOrigin = `${content.offsetLeft + content.offsetWidth / 2}px 0px`;
+                            svg.style.transform = content.style.transform;
+                        }
+
+                        if (svgs === unders) {
+                            content.before(svg);
+                        } else {
+                            host.append(svg);
+                        }
+
+                        svgs.set(host, svg);
                     }
-
-                    host.append(svg);
-                    hosts.set(host, svg);
                 }
             }
 
@@ -1727,6 +1746,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             for (const run of drawn) {
                 const host = run.closest(".text-content")?.parentElement;
                 const svg = host && hosts.get(host);
+                const under = host ? unders.get(host) : undefined;
                 const probe = probes.get(fontKey(run));
                 const size = parseFloat(run.style.fontSize);
                 const lines = run.dataset.printDecoration ?? "";
@@ -1806,14 +1826,27 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
                     // Across each upright character, unturned.
                     if (columns) {
-                        placed.push({ run, svg, origin: svg.getBoundingClientRect(), turn: "none", baseline: probe.baseline, decorations: [strike] });
+                        placed.push({ run, svg, under, origin: svg.getBoundingClientRect(), turn: "none", baseline: probe.baseline, decorations: [strike] });
                     } else {
                         decorations.push(strike);
                     }
                 }
 
+                // data-highlight-band (#819): one stripe filling the band, in the run's background colour, which goes.
+                const highlightBand = run.dataset.highlightBand;
+
+                if (highlightBand !== undefined) {
+                    const [, offset = "", thickness = ""] = highlightBand.match(STRIKE_BAND) ?? fail(run, `data-highlight-band="${highlightBand}", which is not '<offset>em <thickness>em'`);
+
+                    if (columns || !(Number(thickness) > 0)) {
+                        fail(run, `data-highlight-band="${highlightBand}" with a thickness not above 0, or on a line stacked in columns`);
+                    }
+
+                    decorations.push({ pieces: [{ kind: "line", top: 0, height: 1, dashes: [] }], color: style.backgroundColor, segments: placedAt(segments(run, band(Number(offset), Number(thickness)), turn)), under: true });
+                }
+
                 // A stacked run's underline runs down its columns: turned a quarter clockwise, as a `vertical` run's.
-                placed.push({ run, svg, origin: svg.getBoundingClientRect(), turn: columns ? "clockwise" : turn, baseline: probe.baseline, decorations });
+                placed.push({ run, svg, under, origin: svg.getBoundingClientRect(), turn: columns ? "clockwise" : turn, baseline: probe.baseline, decorations });
             }
 
             flat.remove();
@@ -1908,19 +1941,32 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
             const number = (value: number) => String(Number(value.toFixed(4)));
 
-            for (const { run, svg, origin, turn, baseline, decorations } of placed) {
+            for (const { run, svg, under, origin, turn, baseline, decorations } of placed) {
                 // The SVG's origin in the segments' axes; a turned run's pieces are drawn in its line's axes, turned back
-                // a quarter into the SVG's.
+                // a quarter into the SVG's. The highlight SVG lies where the other does.
                 const originStart = turn === "clockwise" ? origin.top : turn === "counterclockwise" ? -origin.top : origin.left;
                 const originTop = turn === "clockwise" ? -origin.left : turn === "counterclockwise" ? origin.left : origin.top;
-                const layer = turn === "none" ? svg : document.createElementNS(SVG, "g");
+                const layers = new Map<SVGSVGElement, SVGElement>();
 
-                if (turn !== "none") {
-                    layer.setAttribute("transform", turn === "clockwise" ? "matrix(0 1 -1 0 0 0)" : "matrix(0 -1 1 0 0 0)");
-                    svg.append(layer);
+                if (run.hasAttribute("data-highlight-band")) {
+                    run.style.backgroundColor = "transparent";
                 }
 
-                for (const { pieces: drawnPieces, color, segments: found } of decorations) {
+                for (const { pieces: drawnPieces, color, segments: found, under: below } of decorations) {
+                    const root = below && under ? under : svg;
+                    let layer = layers.get(root);
+
+                    if (!layer) {
+                        layer = turn === "none" ? root : document.createElementNS(SVG, "g");
+
+                        if (turn !== "none") {
+                            layer.setAttribute("transform", turn === "clockwise" ? "matrix(0 1 -1 0 0 0)" : "matrix(0 -1 1 0 0 0)");
+                            root.append(layer);
+                        }
+
+                        layers.set(root, layer);
+                    }
+
                     let fill = "";
 
                     for (const segment of found) {
@@ -2003,7 +2049,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 run.removeAttribute("data-print-decoration");
             }
 
-            for (const svg of hosts.values()) {
+            for (const svg of [...hosts.values(), ...unders.values()]) {
                 if (!svg.childElementCount) {
                     svg.remove();
                 }

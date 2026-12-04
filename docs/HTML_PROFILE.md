@@ -418,7 +418,9 @@ underline's band is its line's: the bands of the line's runs that carry it, aver
 line mixing sizes or weights gets one band, its thickness rounded to the nearest multiple of the grid the attribute
 states (`data-underline-line-band="0.16px"`, at least one step; empty, unrounded), and then each `line` piece's height
 at that thickness rounded up to the grid, the piece keeping its edge at the band's foot when it reaches it (its top
-plus its height at least 1) and its top otherwise. A run with `data-underline-east-asian="<pieces>"` (same syntax as
+plus its height at least 1) and its top otherwise, and the band's top floored to the grid, counted from the text
+block's top (`.text-content`'s top, its right edge in a clockwise box, its left edge in a `vertical270` one) across the
+line; stacked in columns, unfloored. A run with `data-underline-east-asian="<pieces>"` (same syntax as
 `data-underline`) draws those pieces instead on a line whose first run carrying `data-underline-line-band` has
 `data-underline-east-asian-start` (its text starts with an East Asian character, spaces aside), their heights rounded
 down, at least one step, keeping their tops; stacked in columns, on its own when it has that flag. pdf-core rejects

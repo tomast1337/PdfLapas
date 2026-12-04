@@ -193,6 +193,15 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * 2.76 from 2.70, 48pt 5.28 from 5.22), and each strike is its OS/2 band's thickness rounded (24pt Arial 1.20 from
  * 1.196, 32pt 1.56 from 1.597, 48pt 2.40 from 2.392, 60pt 3.00 from 2.99, Calibri Bold 60pt 5.40 from 5.45, 24pt MS
  * Gothic 1.20 from 1.22).
+ * It places each underline band on that grid too, from the text block's top: measured against its PDF export of a
+ * synthetic deck (24pt Arial, boxes 0.0137 in off the grid), every band edge lies a whole number of steps from the
+ * block's top through 5.3pt and 7.2pt insets, top, middle and bottom anchoring, wrapped lines 31pt apart and a second
+ * paragraph; stacked, its anchored column block moves the band 217.583 steps across with it, not onto the box's grid.
+ * The band's top is floored there: post's band, rounded, would start 210.19 steps down, PowerPoint's starts at 210;
+ * eaVert bands (Latin and Japanese) land on the step toward the baseline in all 7 lines, one of them from
+ * 0.53 steps past it, where rounding would go the other way.
+ * shortcut: a strike's band, on the same grid in that deck (137.24 steps to 137), keeps its place: no shape names the
+ * strike's grid yet; a stacked column's band lies 1.16 steps from PowerPoint's for a reason not yet measured.
  * A run mixing faces is struck in each face's own OS/2 band, the underline staying the run's face's (#798). Measured
  * against its PDF export of a synthetic deck (Arial and Calibri at 12, 20, 32 and 48pt over Chinese drawn in Microsoft
  * JhengHei and Japanese in MS Gothic, single and double strikes): at 32pt the Arial part 1.56pt from 8.30pt above the

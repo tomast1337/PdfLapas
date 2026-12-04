@@ -986,6 +986,32 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         expect(heights[2]?.every(height => height === latin || height === eastAsian)).toBe(true);
     });
 
+    // As PowerPoint's PDF export of synthetic decks draws it: each band edge a whole number of 1/600 in steps from the
+    // text block's top, through insets and anchoring, horizontal and eaVert (target/powerpoint.ts).
+    test("floors a line-band underline's top to the grid from the text block's top (#794)", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+        const presentation = new PuppeteerGenPowerPoint();
+
+        // Off the grid: the box's top 0.0137 in, its inset 5.3pt.
+        presentation.addSlide().addText("Lorem ipsum", { x: 1, y: 1.0137, w: 3, h: 1, fontFace: "Arial", fontSize: 24, margin: 5.3, valign: "top", underline: { style: "sng" } });
+        const tops: number[] = [];
+
+        // The pieces are drawn in the text area's frame, its top-left at the origin, in CSS px.
+        for (const content of pdfContentStreams(await renderer.render(await presentation.toHtml()))) {
+            // The slide's background starts at 0 0.
+            for (const match of content.matchAll(/ 0 ([\d.]+) m ([\d.]+) \1 l /g)) {
+                if (Number(match[1]) > 0) {
+                    tops.push(Number(match[1]));
+                }
+            }
+        }
+
+        const grid = 0.16;
+
+        expect(tops).toHaveLength(1);
+        expect(Math.abs((tops[0] ?? 0) / grid - Math.round((tops[0] ?? 0) / grid))).toBeLessThan(1e-3);
+    });
+
     test("throws on unsupported objects by default and lists them", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
         const pres = new PuppeteerGen(PAGE);

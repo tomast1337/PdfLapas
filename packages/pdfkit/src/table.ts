@@ -223,7 +223,7 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
                 }
             }
 
-            const height = checkLength("row", rowHeight);
+            let height = checkLength("row", rowHeight);
             const cells: Cell[] = [];
 
             for (const cell of tds) {
@@ -254,6 +254,10 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
 
                 const textStyle = readStyle(textBox);
                 const text = readTextBox(textBox, textStyle, report);
+
+                // A row a merged cell ends in carries its height as its cells' text `min-height` (render/table.ts),
+                // the larger of the two winning, as pdf-core's profile/table.rs reads it.
+                height = Math.max(height, checkLength("cell text min-height", takePx(textStyle, "min-height", 0)));
 
                 reportUnread(textBox, textStyle, ["data-text-fit", "data-text-direction"], report, CELL_TEXT_LAYOUT);
                 reportUnread(cell, cellStyle, CELL_ATTRIBUTES, report, CELL_LAYOUT);

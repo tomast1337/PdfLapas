@@ -1445,6 +1445,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             const STRIKE_BAND = new RegExp(`^(${NUMBER})em (${NUMBER})em$`);
             const PIECE = new RegExp(`^(line|wave|zigzag)\\(([^()]*)\\)$`);
             const PX = new RegExp(`^${NUMBER}px$`);
+            const LINE_GRID = new RegExp(`^(${NUMBER})px( down)?$`);
             // The smallest dash, height, half-wave, stroke or zigzag line the profile accepts (docs/HTML_PROFILE.md).
             const MIN_LENGTH = 0.01;
             const PLAIN = new RegExp(`^${NUMBER}$`);
@@ -1453,6 +1454,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             // Widest gap, client px, between two underline segments of a line that one continues: rects of adjacent
             // runs meet up to layout rounding.
             const JOIN_PX = 0.05;
+            // Slack, in grid steps, for a height that floating point puts a hair past a step (pdf-core's GRID_EPSILON).
+            const GRID_EPSILON = 1e-3;
             const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
 
             type Piece =
@@ -1466,8 +1469,9 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             // `across`, in a stacked column: the band's baseline from the segment's middle across, in CSS px, in place of the
             // run's probe baseline.
             type Segment = { start: number; end: number; top: number; height: number; band: Band; joined: boolean; across?: number };
-            // `under`: a highlight band, drawn under the box's glyphs.
-            type Decoration = { pieces: Piece[]; color: string; segments: Segment[]; under?: boolean };
+            // `under`: a highlight band, drawn under the box's glyphs. `grid`: the CSS px each line piece's height rounds
+            // to, up or `down` (data-underline-line-band).
+            type Decoration = { pieces: Piece[]; color: string; segments: Segment[]; under?: boolean; grid?: { step: number; down: boolean } };
             // How a run's glyphs lie: upright, or turned a quarter clockwise (`vertical`) or counter-clockwise (`vertical270`).
             type Turn = "none" | "clockwise" | "counterclockwise";
             type Placed = { run: HTMLElement; svg: SVGSVGElement; under: SVGSVGElement | undefined; origin: DOMRect; turn: Turn; baseline: number; decorations: Decoration[] };
@@ -1791,6 +1795,13 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     const thickness = em(run, run.style.textDecorationThickness, "text-decoration-thickness");
                     const found = columns ? columnSegments(run, band(offset, thickness)) : placedAt(segments(run, band(offset, thickness), turn));
                     const paragraph = run.closest(".text-paragraph");
+                    const written = run.getAttribute("data-underline-line-band") ?? "";
+                    const [, step = "0", down] = written === "" ? [] : (written.match(LINE_GRID) ?? []);
+                    const grid = Number(step);
+
+                    if (written !== "" && !(grid > 0)) {
+                        fail(run, `data-underline-line-band="${written}", which is neither empty nor a length in px above 0, optionally followed by ' down'`);
+                    }
 
                     if (paragraph && run.hasAttribute("data-underline-line-band") && columns) {
                         const entries = columnBands.get(paragraph) ?? [];
@@ -1800,12 +1811,6 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     } else if (paragraph && run.hasAttribute("data-underline-line-band")) {
                         const look = `${run.getAttribute("data-underline") ?? ""}|${style.textDecorationColor}`;
                         const entries = lineBands.get(paragraph) ?? [];
-                        const written = run.getAttribute("data-underline-line-band") ?? "";
-                        const grid = written === "" ? 0 : parseFloat(written);
-
-                        if (written !== "" && !(PX.test(written) && grid > 0)) {
-                            fail(run, `data-underline-line-band="${written}", which is neither empty nor a length in px above 0`);
-                        }
 
                         for (const segment of found) {
                             entries.push({ segment, baseline: segment.top + segment.height * probe.baseline, look, grid });
@@ -1814,7 +1819,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                         lineBands.set(paragraph, entries);
                     }
 
-                    decorations.push({ pieces: pieces(run, "data-underline"), color: style.textDecorationColor, segments: found });
+                    decorations.push({ pieces: pieces(run, "data-underline"), color: style.textDecorationColor, segments: found, ...(grid > 0 ? { grid: { step: grid, down: down !== undefined } } : {}) });
                 }
 
                 if (lines.includes("line-through")) {
@@ -1952,7 +1957,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     run.style.backgroundColor = "transparent";
                 }
 
-                for (const { pieces: drawnPieces, color, segments: found, under: below } of decorations) {
+                for (const { pieces: drawnPieces, color, segments: found, under: below, grid } of decorations) {
                     const root = below && under ? under : svg;
                     let layer = layers.get(root);
 
@@ -1982,8 +1987,12 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
                         for (const piece of drawnPieces) {
                             if (piece.kind === "line") {
-                                const top = p + piece.top * t;
-                                const bottom = top + piece.height * t;
+                                // On a grid, the height rounded to it at the band's thickness on it, as pdf-core's `grid_piece`.
+                                const tg = grid ? Math.max(1, Math.round(t / grid.step)) * grid.step : t;
+                                const steps = (piece.height * tg) / (grid?.step ?? 1);
+                                const height = grid ? (grid.down ? Math.max(1, Math.floor(steps + GRID_EPSILON)) : Math.ceil(steps - GRID_EPSILON)) * grid.step : piece.height * t;
+                                const top = grid && !grid.down && piece.top + piece.height >= 1 ? p + (piece.top + piece.height) * tg - height : p + piece.top * tg;
+                                const bottom = top + height;
                                 const period = piece.dashes.map(length => length * t);
                                 // Without a dash pattern, or one with no length, the stripe is whole.
                                 const dashed = period.some(length => length > 0);

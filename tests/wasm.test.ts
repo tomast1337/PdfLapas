@@ -866,8 +866,9 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         expect(thicknesses).toHaveLength(2);
         expect(bands).toHaveLength(2);
 
+        // On the PowerPoint target's 1/600 in grid (0.16px), as its line pieces are drawn (#794).
         for (const band of bands) {
-            expect(band).toBeCloseTo(thicknesses[1] ?? 0, 3);
+            expect(band).toBeCloseTo(Math.round((thicknesses[1] ?? 0) / 0.16) * 0.16, 3);
         }
     });
 

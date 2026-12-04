@@ -191,12 +191,34 @@ pub(crate) fn line_band(segments: &[Segment], paints: &[RunPaint]) -> Option<Ban
     })
 }
 
-/// `piece` from `start` to `end` around the band `t` px thick from `top` (y down): the path, and the width it is stroked
-/// with, or None when it is filled.
-fn piece_path(piece: &DecorationPiece, start: f32, end: f32, top: f32, t: f32) -> (BezPath, Option<f32>) {
+/// Slack, in grid steps, for a height that f32 arithmetic puts a hair past a step (a step is 0.16 px, far above it).
+const GRID_EPSILON: f32 = 1e-3;
+
+/// A `line` piece `at` thicknesses down from the band's top and `height` tall, on a band `t` px thick: its offset from
+/// the band's top and its height in px. On a `grid` (`data-underline-line-band`, step px and whether it rounds down)
+/// the band's thickness is taken to the nearest step first (a stacked column's band is its widest run's own, stated
+/// in em of a font size off the grid), then the height is rounded to it, up keeping the piece's edge at the band's
+/// foot when it reaches it and its top otherwise, or down, at least one step, keeping its top (#794).
+fn grid_piece(at: f32, height: f32, t: f32, grid: Option<(f32, bool)>) -> (f32, f32) {
+    let Some((step, down)) = grid else { return (at * t, height * t) };
+    let t = (t / step).round().max(1.0) * step;
+    let steps = height * t / step;
+    let gridded = if down {
+        (steps + GRID_EPSILON).floor().max(1.0)
+    } else {
+        (steps - GRID_EPSILON).ceil()
+    } * step;
+    let y = if !down && at + height >= 1.0 { (at + height) * t - gridded } else { at * t };
+    (y, gridded)
+}
+
+/// `piece` from `start` to `end` around the band `t` px thick from `top` (y down), a line's height on `grid`
+/// (`grid_piece`): the path, and the width it is stroked with, or None when it is filled.
+fn piece_path(piece: &DecorationPiece, start: f32, end: f32, top: f32, t: f32, grid: Option<(f32, bool)>) -> (BezPath, Option<f32>) {
     match piece {
         DecorationPiece::Line { top: at, height, dashes } => {
-            let (y, h) = (top + at * t, height * t);
+            let (offset, h) = grid_piece(*at, *height, t, grid);
+            let y = top + offset;
             if dashes.is_empty() {
                 return (rect_path(start, y, end - start, h, 0.0), None);
             }
@@ -720,6 +742,10 @@ impl Renderer {
             return;
         }
         let (top, t) = (segment.baseline - band.offset, band.size.max(MIN_DECORATION_PX));
+        let grid = decoration
+            .underline_line_grid
+            .filter(|_| !segment.strike)
+            .map(|step| (step, decoration.underline_pieces_down));
         let count: f64 = shape.pieces.iter().map(|piece| piece_count(piece, segment.end - segment.start, t)).sum();
         // Not a finite count within the budget (a huge letter-spacing makes millions): reported, not drawn.
         let total = self.decoration_pieces as f64 + count;
@@ -732,7 +758,7 @@ impl Renderer {
         // A whole count within the budget, so the cast is exact.
         self.decoration_pieces += count as usize;
         for piece in &shape.pieces {
-            match piece_path(piece, segment.start, segment.end, top, t) {
+            match piece_path(piece, segment.start, segment.end, top, t, grid) {
                 (path, None) => self.fill(surface, &path, color),
                 (path, Some(width)) => {
                     if let (Some(stroke), Some(pdf)) = (stroke_of(color, width), to_path(&path))
@@ -963,7 +989,7 @@ mod tests {
 
     /// `piece` from 10 to 110 around a band 2px thick from 20, as filled boxes.
     fn filled(piece: &DecorationPiece) -> Vec<(f64, f64, f64, f64)> {
-        let (path, stroke) = piece_path(piece, 10.0, 110.0, 20.0, 2.0);
+        let (path, stroke) = piece_path(piece, 10.0, 110.0, 20.0, 2.0, None);
         assert_eq!(stroke, None);
         pieces(&path)
     }
@@ -977,9 +1003,25 @@ mod tests {
     }
 
     #[test]
+    fn line_pieces_round_to_the_grid_at_the_line_band_thickness() {
+        let close = |(y, h): (f32, f32), (ey, eh): (f32, f32)| assert!((y - ey).abs() < 1e-4 && (h - eh).abs() < 1e-4, "{y} {h}");
+        // A 12 then 24pt line's band, 1.32pt (11 steps of 0.16px): a double's pieces T/2 rounded up, 0.72pt, the first
+        // keeping its top, the second its foot, as PowerPoint's PDF export of a synthetic deck draws them (#794).
+        let t = 11.0 * 0.16;
+        close(grid_piece(-1.0, 0.5, t, Some((0.16, false))), (-t, 6.0 * 0.16));
+        close(grid_piece(0.5, 0.5, t, Some((0.16, false))), (t - 6.0 * 0.16, 6.0 * 0.16));
+        // Down (an East Asian double): 5 steps, keeping its top; a height already on the grid stays.
+        close(grid_piece(1.0, 0.5, t, Some((0.16, true))), (t, 5.0 * 0.16));
+        close(grid_piece(0.0, 1.0, t, Some((0.16, false))), (0.0, t));
+        close(grid_piece(0.0, 1.0, t, Some((0.16, true))), (0.0, t));
+        // No grid: as written.
+        close(grid_piece(0.5, 0.5, t, None), (0.5 * t, 0.5 * t));
+    }
+
+    #[test]
     fn dash_patterns_cycle_from_the_segment_start_and_cut_the_last_dash() {
         // dotDash on a 1px band: dash 4, gap 2, dot 1, gap 2, then the dash again, cut at 12.
-        let (path, _) = piece_path(&line(0.0, 1.0, &[4.0, 2.0, 1.0, 2.0]), 0.0, 12.0, 0.0, 1.0);
+        let (path, _) = piece_path(&line(0.0, 1.0, &[4.0, 2.0, 1.0, 2.0]), 0.0, 12.0, 0.0, 1.0, None);
         assert_eq!(pieces(&path), [(0.0, 0.0, 4.0, 1.0), (6.0, 0.0, 7.0, 1.0), (9.0, 0.0, 12.0, 1.0)]);
     }
 
@@ -991,7 +1033,7 @@ mod tests {
             half: 4.0,
             stroke: 0.25,
         };
-        let (path, stroke) = piece_path(&wave, 0.0, 10.0, 20.0, 1.0);
+        let (path, stroke) = piece_path(&wave, 0.0, 10.0, 20.0, 1.0, None);
         assert_eq!(stroke, Some(0.25));
         // Three half-waves cover 10px of 4px halves; the last runs past the end.
         let elements = path.elements();
@@ -1147,7 +1189,7 @@ mod tests {
     #[test]
     fn a_zigzag_line_in_thicknesses_scales_with_its_band() {
         let zigzag = |line: ZigzagLine| {
-            piece_path(&DecorationPiece::Zigzag { top: 0.0, height: 2.0, line }, 0.0, 10.0, 0.0, 2.0)
+            piece_path(&DecorationPiece::Zigzag { top: 0.0, height: 2.0, line }, 0.0, 10.0, 0.0, 2.0, None)
                 .0
                 .bounding_box()
         };

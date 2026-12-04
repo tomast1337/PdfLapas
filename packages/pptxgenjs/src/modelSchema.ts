@@ -141,6 +141,7 @@ const textRun = z
             underlineShape: decorationShape.optional(),
             underlineLineBand: z.literal(true).optional(),
             underlineLineGrid: z.number().positive().finite().transform(px).optional(),
+            underlinePieceRounding: z.literal("down").optional(),
             strike: z.boolean(),
             doubleStrike: z.boolean(),
             strikeShape: decorationShape.optional(),

@@ -80,6 +80,8 @@ function metrics(face: Face, size: number) {
 
 /** The thinnest decoration band, px, as pdf-core draws it. */
 const MIN_THICKNESS = 0.5;
+/** Slack, in grid steps, for a height that floating point puts a hair past a step (pdf-core's GRID_EPSILON). */
+const GRID_EPSILON = 1e-3;
 /** Widest gap, px, between two underline stretches of a line that one continues (pdf-core's SEGMENT_JOIN_PX). */
 const JOIN_PX = 1e-3;
 /**
@@ -180,7 +182,12 @@ function decorate(paint: Paint, decoration: Decoration, band: Band, stretch: Str
     const trace = (pen: PDFKit.PDFDocument) => {
         for (const piece of filled) {
             if (piece.kind === "line") {
-                const [pieceTop, height] = [top + piece.top * t, piece.height * t];
+                // On a line band's grid, the height rounded to it at the band's thickness on it, as pdf-core's `grid_piece`.
+                const grid = decoration.lineBand?.grid ?? 0;
+                const tg = grid > 0 ? Math.max(1, Math.round(t / grid)) * grid : t;
+                const steps = grid > 0 ? (piece.height * tg) / grid : 0;
+                const height = grid > 0 ? (decoration.lineBand?.down ? Math.max(1, Math.floor(steps + GRID_EPSILON)) : Math.ceil(steps - GRID_EPSILON)) * grid : piece.height * t;
+                const pieceTop = grid > 0 && !decoration.lineBand?.down && piece.top + piece.height >= 1 ? top + (piece.top + piece.height) * tg - height : top + piece.top * tg;
 
                 if (!piece.dashes.length) {
                     pen.rect(start, pieceTop, width, height);

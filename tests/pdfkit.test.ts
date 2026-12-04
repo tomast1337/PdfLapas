@@ -908,6 +908,10 @@ describe("PDFKit renderer", () => {
         expect(new Set(mixed.heights).size).toBe(1);
         expect(mixed.heights[0]).toBeGreaterThan(band(16)[1]);
         expect(mixed.heights[0]).toBeLessThan(band(32)[1]);
+        // Its thickness on the PowerPoint target's 1/600 in grid (0.12pt), as the line's averaged band is (#794).
+        const steps = (mixed.heights[0] ?? 0) / 0.12;
+
+        expect(Math.abs(steps - Math.round(steps))).toBeLessThan(1e-3);
         // Dashes under a 24pt then a 12pt run run on as one pattern of 3T on, 2T off in the line's band; a colour change
         // starts a new one at its run (#397).
         const dashed = await underlined([

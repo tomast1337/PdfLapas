@@ -152,6 +152,8 @@ export type NormalizedTextDecoration = {
     underlineShape?: NormalizedDecorationShape;
     /** Its band is its line's: the bands of the line's underlines that have this, averaged by their widths. */
     underlineLineBand?: boolean;
+    /** The grid the line's averaged band thickness is rounded to, at least one step; omitted: none. */
+    underlineLineGrid?: Px;
     strike: boolean;
     doubleStrike: boolean;
     /** The strike's geometry; omitted: a solid line on the face's OS/2 strikeout band. */

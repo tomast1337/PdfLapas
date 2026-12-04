@@ -164,22 +164,30 @@ pub(crate) fn join_line_band(segments: &mut Vec<Segment>, paints: &[RunPaint]) {
 
 /// The band of a line's `data-underline-line-band` underlines: their own bands averaged by their segments' widths (a
 /// 12pt then a 24pt Arial run on the PowerPoint target: 1.44pt thick, its top 2.06pt below the baseline, where 12pt
-/// alone is 0.84/1.27 and 24pt alone 1.80/2.42, measured against its PDF export of a synthetic deck). None when the
-/// line has no such underline.
+/// alone is 0.84/1.27 and 24pt alone 1.80/2.42, measured against its PDF export of a synthetic deck), its thickness
+/// rounded to the grid a run states (`underline_line_grid`), at least one step. None when the line has no such
+/// underline.
 pub(crate) fn line_band(segments: &[Segment], paints: &[RunPaint]) -> Option<Band> {
-    let (mut width, mut offset, mut size) = (0.0, 0.0, 0.0);
+    let (mut width, mut offset, mut size, mut grid) = (0.0, 0.0, 0.0, None);
     for segment in segments.iter().filter(|s| !s.strike) {
         let decoration = paints.get(segment.paint).map(|paint| &paint.decoration);
-        if let Some(shape) = decoration.filter(|d| d.underline_line_band).and_then(|d| d.underline.as_ref()) {
+        if let Some((shape, line_grid)) = decoration
+            .filter(|d| d.underline_line_band)
+            .and_then(|d| d.underline.as_ref().map(|shape| (shape, d.underline_line_grid)))
+        {
             let (advance, band) = (segment.end - segment.start, segment.band(shape));
             width += advance;
             offset += advance * band.offset;
             size += advance * band.size;
+            grid = grid.or(line_grid);
         }
     }
-    (width > 0.0).then(|| Band {
-        offset: offset / width,
-        size: size / width,
+    (width > 0.0).then(|| {
+        let size = size / width;
+        Band {
+            offset: offset / width,
+            size: grid.map_or(size, |grid| (size / grid).round().max(1.0) * grid),
+        }
     })
 }
 

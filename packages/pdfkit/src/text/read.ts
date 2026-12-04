@@ -22,10 +22,11 @@ export type Decoration = {
     /** The band the HTML states, in em: its top `top` below the baseline, `thickness` tall. Without it, the face's (draw.ts). */
     readonly band?: { readonly top: number; readonly thickness: number };
     /**
-     * `data-underline-line-band`: the underline takes its line's averaged band, and continues the one before it on its
-     * line when both have one `look` (their `data-underline` and colour as written).
+     * `data-underline-line-band`: the underline takes its line's averaged band, its thickness rounded to `grid` px
+     * when above 0, and continues the one before it on its line when both have one `look` (their `data-underline` and
+     * colour as written).
      */
-    readonly lineBand?: { readonly look: string };
+    readonly lineBand?: { readonly look: string; readonly grid: number };
 };
 
 export type Run = {
@@ -517,13 +518,24 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 }
             }
 
+            // data-underline-line-band="<grid>px": the grid the line's averaged band thickness rounds to; empty, none.
+            const lineBandValue = attribute(child, "data-underline-line-band", "");
+            const lineGrid = lineBandValue === "" ? { kind: "parsed" as const, value: 0 } : px(lineBandValue);
+            let grid = 0;
+
+            if (lineGrid.kind === "invalid" || lineGrid.value < 0 || (lineBandValue !== "" && lineGrid.value === 0)) {
+                report(`attribute 'data-underline-line-band' '${lineBandValue}' is neither empty nor a px length above 0 (the line's band drawn unrounded)`);
+            } else {
+                grid = lineGrid.value;
+            }
+
             // text-decoration-color is the underline's (docs/HTML_PROFILE.md): the strike is in the text colour, as
             // PowerPoint and pdf-core draw it (OOXML gives a strike no colour of its own).
             const underline: Decoration = {
                 color: decorationColor,
                 pieces: decorationPieces(child, "data-underline", report),
                 ...(band ? { band } : {}),
-                ...(hasAttribute(child, "data-underline-line-band") ? { lineBand: { look: `${attribute(child, "data-underline", "")}|${decorationColor.rgb.join(",")},${decorationColor.alpha}` } } : {}),
+                ...(hasAttribute(child, "data-underline-line-band") ? { lineBand: { look: `${attribute(child, "data-underline", "")}|${decorationColor.rgb.join(",")},${decorationColor.alpha}`, grid } } : {}),
             };
             const strike: Decoration = { color: runColor, pieces: decorationPieces(child, "data-strike", report), ...(strikeBand ? { band: strikeBand } : {}) };
             const decorations: Pick<Run, "underline" | "strike"> = {

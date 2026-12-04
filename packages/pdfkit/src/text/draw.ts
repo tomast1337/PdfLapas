@@ -329,8 +329,9 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
             }
 
             // The band a `data-underline-line-band` underline takes: the bands of the line's runs carrying it,
-            // averaged by their stretches' widths, as pdf-core's `line_underline_band`.
-            let [bandWidth, bandTop, bandThickness] = [0, 0, 0];
+            // averaged by their stretches' widths, its thickness rounded to the grid a run states, as pdf-core's
+            // `line_band`.
+            let [bandWidth, bandTop, bandThickness, bandGrid] = [0, 0, 0, 0];
 
             for (const stretch of runs) {
                 const underline = stretch.run.underline;
@@ -345,7 +346,10 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
                 bandWidth += width;
                 bandTop += width * band.top;
                 bandThickness += width * band.thickness;
+                bandGrid ||= underline.lineBand.grid;
             }
+
+            const lineThickness = bandWidth > 0 && bandGrid > 0 ? Math.max(1, Math.round(bandThickness / bandWidth / bandGrid)) * bandGrid : bandThickness / bandWidth;
 
             // Each stretch's underline, drawn along it and the stretches after it it continues: a line-band underline
             // continues the one before it when both look alike, sit on one baseline and touch, so a dash pattern or
@@ -371,7 +375,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
                 if (head && Math.abs(stretch.start - head.end) < JOIN_PX) {
                     head.end = stretch.end;
                 } else {
-                    underlines.set(stretch, { band: { top: bandTop / bandWidth, thickness: bandThickness / bandWidth }, end: stretch.end });
+                    underlines.set(stretch, { band: { top: bandTop / bandWidth, thickness: lineThickness }, end: stretch.end });
                     last = { stretch, look: underline.lineBand.look };
                 }
             }

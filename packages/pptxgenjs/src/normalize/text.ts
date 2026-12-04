@@ -1672,15 +1672,48 @@ export function normalizeText(
     // Every other highlighted run's band lies about its own baseline.
     let banded = shifted;
 
-    if (highlightBand) {
+    if (highlightBands && highlightBand) {
         banded = [];
 
         for (const paragraph of shifted) {
+            // A horizontal line's highlights share one band (#819): the one reaching furthest above and below the line's
+            // baseline among its highlighted runs', each from the run's size and, over East Asian text, from the ascent
+            // of the face that draws it, so a raised or lowered run's band lies about the line's baseline too.
+            // shortcut: the paragraph's band, not each line's, and a line whose last run is smaller than an earlier one
+            // gets a thinner band in PowerPoint (target/powerpoint.ts); take it per line in the renderers when a deck
+            // wraps such a paragraph or needs that case.
+            let above = 0;
+            let below = 0;
+
+            if (direction === "horizontal") {
+                for (const run of paragraph.runs) {
+                    if (run.highlight === undefined) {
+                        continue;
+                    }
+
+                    let position = highlightBand.position;
+
+                    for (const character of run.text) {
+                        if (isEastAsian(character)) {
+                            const found = fontMetrics(stackedFace({ ...run, text: character }, fontMetrics));
+
+                            if (found.kind === "metrics") {
+                                position = Math.max(position, found.metrics.winAscent / found.metrics.unitsPerEm + highlightBands.eastAsianOverAscent);
+                            }
+
+                            break;
+                        }
+                    }
+
+                    above = Math.max(above, position * run.fontSize);
+                    below = Math.max(below, (highlightBand.thickness - highlightBand.position) * run.fontSize);
+                }
+            }
+
             const runs: NormalizedTextRun[] = [];
 
             for (const run of paragraph.runs) {
-                // A horizontal run with East Asian text takes the taller band its East Asian face draws.
-                const own = direction === "horizontal" && highlightBands && isEastAsian(run.text) ? highlightBands.horizontalEastAsian : highlightBand;
+                const own = direction === "horizontal" ? { position: (above - run.baselineOffset) / run.fontSize, thickness: (above + below) / run.fontSize } : highlightBand;
 
                 runs.push(run.highlight !== undefined && !run.highlightBand ? { ...run, highlightBand: own } : run);
             }

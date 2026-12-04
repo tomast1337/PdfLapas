@@ -713,19 +713,17 @@ describe("text DOM rendering", () => {
         expect(link?.title).toBe("Example");
     });
 
-    // #819: measured against PowerPoint's PDF export of synthetic decks, PowerPoint's highlight is a band 1.222 em tall
-    // from 0.957 em above the baseline over Latin text, 1.365 em from 1.1 em over East Asian text, whatever the face's line
-    // box; LibreOffice's fills the line box.
+    // #819: measured against PowerPoint's PDF export of synthetic decks, PowerPoint's highlight over Latin text is a band
+    // 1.222 em tall from 0.957 em above the baseline, whatever the face's line box; LibreOffice's fills the line box.
     test("writes the PowerPoint target's highlight band on the run, beside its background", () => {
-        const run = (presentation: PuppeteerGen, options: PptxGenJS.TextPropsOptions, text = "Lorem") => {
-            presentation.addSlide().addText([{ text, options }], { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 24 });
+        const run = (presentation: PuppeteerGen, options: PptxGenJS.TextPropsOptions) => {
+            presentation.addSlide().addText([{ text: "Lorem", options }], { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 24 });
 
             return renderedPage(presentation).querySelector<HTMLElement>(".text-run");
         };
         const powerPoint = run(new PuppeteerGenPowerPoint(), { highlight: "FFFF00" });
 
         expect([powerPoint?.dataset.highlightBand, powerPoint?.style.backgroundColor]).toEqual(["-0.957em 1.222em", "rgb(255, 255, 0)"]);
-        expect(run(new PuppeteerGenPowerPoint(), { highlight: "FFFF00" }, "这是")?.dataset.highlightBand).toBe("-1.1em 1.365em");
         expect(run(new PuppeteerGenPowerPoint(), {})?.dataset.highlightBand).toBeUndefined();
         expect(run(new PuppeteerGen(), { highlight: "FFFF00" })?.dataset.highlightBand).toBeUndefined();
     });
@@ -1574,6 +1572,70 @@ describe("text DOM rendering", () => {
         expect([latin?.dataset.italicPivotOffset, horizontal?.dataset.italicPivotOffset]).toEqual([undefined, undefined]);
         expect(latin?.dataset.decorationLeft).toMatch(/^-?[\d.]+px$/);
         expect(han?.dataset.decorationLeft).toBe(latin?.dataset.decorationLeft ?? "");
+    });
+
+    // #819: PowerPoint gives a highlighted line one band, the furthest-reaching of its runs', about the line's baseline:
+    // 0.957 em above it and 0.265 em below, but over East Asian text 0.025 em above the drawing face's win ascent when that
+    // is higher; measured against its PDF export of synthetic decks (Microsoft JhengHei's 1.076 em: 1.1 em at 12 to 60pt).
+    test("gives a horizontal line's highlights the band of its furthest-reaching run, about the line's baseline", () => {
+        const metrics: Readonly<Record<string, FontWinMetrics>> = {
+            Arial: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, pairKerning: false },
+            "Microsoft JhengHei": { unitsPerEm: 2048, winAscent: 2203, winDescent: 521, pairKerning: false },
+            "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, pairKerning: false },
+        };
+        const fonts: FontMetricsLookup = Object.assign(
+            (face: string) => {
+                const found = metrics[face];
+
+                return found ? ({ kind: "metrics", metrics: found } as const) : ({ kind: "unknown" } as const);
+            },
+            {
+                glyphAdvances: (face: string) => {
+                    const covered = face === "Arial" ? "Lorem ipsu" : face === "Microsoft JhengHei" ? "中文" : "";
+
+                    return covered ? ({ kind: "advances", advances: { unitsPerEm: 2048, advances: new Map([...covered].map(character => [character.codePointAt(0) ?? 0, 1024])) } } as const) : ({ kind: "unknown" } as const);
+                },
+            },
+        );
+        const bands = (runs: PptxGenJS.TextProps[], target: "libreoffice" | "powerpoint" = "powerpoint") =>
+            (normalizeText(runs, { fontFace: "Arial" }, target, fonts).paragraphs[0]?.runs ?? []).map(run => ({ size: run.fontSize, shift: run.baselineOffset, band: run.highlightBand }));
+        const hl = (fontSize: number, extra: PptxGenJS.TextPropsOptions = {}) => ({ highlight: "FFFF00", fontSize, ...extra });
+        const pt12 = pointsToPixels(pt(12));
+        const pt32 = pointsToPixels(pt(32));
+
+        // A 12pt run beside a 32pt one takes the 32pt band, in its own em.
+        const [small, large] = bands([
+            { text: "Lorem ", options: hl(12) },
+            { text: "ipsum", options: hl(32) },
+        ]);
+
+        expect(large?.band?.position).toBeCloseTo(0.957, 9);
+        expect(large?.band?.thickness).toBeCloseTo(1.222, 9);
+        expect((small?.band?.position ?? 0) * pt12).toBeCloseTo(0.957 * pt32, 9);
+        expect((small?.band?.thickness ?? 0) * pt12).toBeCloseTo(1.222 * pt32, 9);
+        // A raised run's band is its line's: its top that much less above the run's own baseline.
+        const [plain, raised] = bands([
+            { text: "Lorem ", options: hl(24) },
+            { text: "ipsum", options: hl(24, { superscript: true }) },
+        ]);
+        const line = 0.957 * (plain?.size ?? 0);
+
+        expect(raised?.shift).toBeGreaterThan(0);
+        expect((raised?.band?.position ?? 0) * (raised?.size ?? 0)).toBeCloseTo(line - (raised?.shift ?? 0), 9);
+        expect((raised?.band?.thickness ?? 0) * (raised?.size ?? 0)).toBeCloseTo(1.222 * (plain?.size ?? 0), 9);
+        // Chinese drawn in Microsoft JhengHei raises the whole line's band; a face with a lower win ascent does not.
+        const tall = 2203 / 2048 + 0.025;
+
+        for (const { band } of bands([
+            { text: "Lorem ", options: hl(24) },
+            { text: "中文", options: hl(24) },
+        ])) {
+            expect(band?.position).toBeCloseTo(tall, 9);
+            expect(band?.thickness).toBeCloseTo(tall + 0.265, 9);
+        }
+
+        expect(bands([{ text: "Lorem", options: hl(24, { fontFace: "MS Gothic" }) }])[0]?.band?.position).toBeCloseTo(0.957, 9);
+        expect(bands([{ text: "Lorem ", options: hl(24) }], "libreoffice")[0]?.band).toBeUndefined();
     });
 
     // #798: PowerPoint strikes each face's part of a horizontal run in that face's OS/2 band, measured against its PDF

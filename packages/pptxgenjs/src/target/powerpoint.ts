@@ -265,25 +265,28 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
 
 /**
  * Its highlight is a band, not the face's line box (`highlightBand`, #819), measured against its PDF export of synthetic
- * decks (Arial runs holding Latin, Chinese drawn in Microsoft JhengHei and Japanese in MS Gothic, horizontal and
- * `eaVert`, 12 to 36pt, bold, underlined, at 1.5 and exactly 48pt line spacing, wrapped). On a horizontal line each
- * run's part is filled from about 0.265em below the baseline: up to 0.957em above it for Latin text (12pt: 11.52pt and
- * 3.24pt, 14.76pt tall; 32pt: 30.6pt and 39.12pt tall, where the face's line box is 1.117em), up to 1.1em for Chinese
- * (24pt: 26.42pt and 6.34pt, 32.76pt tall), the band rising past the line's top into the line above. Line spacing does
- * not move it. On an `eaVert` line the band is 1.4em wide, from 0.263em on the under
+ * decks (Arial, Calibri and Times New Roman runs, Chinese drawn in Microsoft JhengHei and Japanese in MS Gothic,
+ * horizontal and `eaVert`, 12 to 60pt, bold, underlined, raised and lowered, at 1.5 and exactly 48pt line spacing,
+ * wrapped). On a horizontal line the band reaches 0.265em below the baseline and 0.957em above it, whatever the face
+ * (12pt: 3.24pt and 11.52pt, 14.76pt tall; 60pt: 15.79pt and 57.41pt, 73.2pt tall, in each of the three Latin faces and
+ * MS Gothic), but over East Asian text drawn in a face whose win ascent is higher, 0.025em above that (Microsoft
+ * JhengHei's 1.076em: 1.1em above, 24pt: 32.76pt tall). A line takes one band, the one reaching furthest among its runs'
+ * (a 12pt run beside a 32pt one: the 32pt band, 39.12pt tall; Latin beside Chinese: the Chinese band), about the
+ * line's baseline, so a superscript or subscript run's band is its line's. The band rises past the line's top into the
+ * line above; line spacing does not move it. On an `eaVert` line the band is 1.4em wide, from 0.263em on the under
  * side of the win baseline of the face that draws the run to 1.137em on its over side (24pt Arial: 6.31pt and 27.29pt;
  * Calibri 0.12pt further right, Microsoft JhengHei 1.56pt further left and MS Gothic 0.36pt, as their baselines lie),
  * from where the run's glyphs start along the line before their move down it: an upright run's band starts at the
  * column's top, 4.65pt above where its glyphs' em boxes are moved at 24pt (#820). Every band is drawn before the box's
  * glyphs, under them.
- * shortcut: the band's edges land on the page's 1/600in grid in PowerPoint (within 0.1pt of these); a run's band is
- * picked by whether it holds East Asian text and measured on Arial runs only, and a line mixing sizes keeps a band per
- * run where PowerPoint can draw the largest run's along the line; `vertical`, `vertical270` and stacked lines keep the
- * line box; measure each when a deck needs it.
+ * shortcut: the band's edges land on the page's 1/600in grid in PowerPoint (within 0.1pt of these). A line whose last
+ * run is smaller than an earlier one gets a thinner band than its largest run's in PowerPoint (a 32pt run then a 12pt
+ * one: 35.88pt, not 39.12pt; 24pt then 16pt: 26.88pt, not 29.28pt), by a rule these do not settle; such a line keeps the
+ * largest. `vertical`, `vertical270` and stacked lines keep the line box. Measure each when a deck needs it.
  */
 const HIGHLIGHT_BAND = Object.freeze({
     horizontal: { position: 0.957, thickness: 1.222 },
-    horizontalEastAsian: { position: 1.1, thickness: 1.365 },
+    eastAsianOverAscent: 0.025,
     eastAsianVertical: { position: 1.137, thickness: 1.4 },
 });
 

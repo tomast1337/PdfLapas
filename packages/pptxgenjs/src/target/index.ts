@@ -319,12 +319,13 @@ export type RenderingTargetProfile = {
     readonly decoration: DecorationRules;
     /**
      * Where a highlight (`<a:highlight>`) is drawn (`NormalizedTextRun.highlightBand`): a band along each of the run's
-     * segments, in em of its size about its decorations' baseline: `horizontal` on a horizontal line,
-     * `horizontalEastAsian` there for a run with East Asian text, and `eastAsianVertical` on an `eaVert` or
-     * `mongolianVert` line (about the win baseline of the face that draws it, with `winVerticalGlyphs`); undefined, or
-     * another direction, fills the run's line box as its face states it.
+     * segments, in em of its size about its decorations' baseline. `horizontal` on a horizontal line, its top raised over
+     * East Asian text to `eastAsianOverAscent` em above the win ascent of the face that draws it when that is higher, one
+     * band for the line, the furthest-reaching of its runs'; `eastAsianVertical` on an `eaVert` or `mongolianVert` line
+     * (about the win baseline of the face that draws it, with `winVerticalGlyphs`). Undefined, or another direction,
+     * fills the run's line box as its face states it.
      */
-    readonly highlightBand: { readonly horizontal: NormalizedUnderlineBand; readonly horizontalEastAsian: NormalizedUnderlineBand; readonly eastAsianVertical: NormalizedUnderlineBand } | undefined;
+    readonly highlightBand: { readonly horizontal: NormalizedUnderlineBand; readonly eastAsianOverAscent: number; readonly eastAsianVertical: NormalizedUnderlineBand } | undefined;
     /**
      * Whether a doughnut's hole is `holeSize` percent of its outer diameter (`<c:holeSize>`, which PptxGenJS writes
      * from `holeSize`), or always PPTX_DEFAULTS.chart.doughnutHoleSizePct whatever it says.

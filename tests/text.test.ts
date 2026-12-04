@@ -942,6 +942,44 @@ describe("text DOM rendering", () => {
         expect(gridDecoration(band, underlines.dbl?.pieces ?? [], 24, RENDERING_TARGETS.libreoffice.decoration.gridPerInch)).toEqual({ band, pieces: underlines.dbl?.pieces ?? [] });
     });
 
+    test("draws a double underline under East Asian text 1.5T from the band's top, each piece T/2 rounded down (#794)", () => {
+        // As PowerPoint's PDF export of a synthetic deck draws it under Chinese in Arial: [top, height] from the band's
+        // top, the second piece T down.
+        const band = { position: -217 / 2048, thickness: 150 / 2048 };
+        const { gridPerInch, eastAsianDoubleUnderline } = RENDERING_TARGETS.powerpoint.decoration;
+        const drawn = (sizePt: number) => {
+            const shape = gridDecoration(band, eastAsianDoubleUnderline?.pieces ?? [], sizePt, gridPerInch, "down");
+            const thicknessPt = shape.band.thickness * sizePt;
+
+            return shape.pieces.map(piece => (piece.kind === "line" ? [Number((piece.top * thicknessPt).toFixed(4)), Number((piece.height * thicknessPt).toFixed(4))] : []));
+        };
+
+        expect(drawn(12)).toEqual([
+            [0, 0.36],
+            [0.84, 0.36],
+        ]);
+        expect(drawn(24)).toEqual([
+            [0, 0.84],
+            [1.8, 0.84],
+        ]);
+        expect(drawn(32)).toEqual([
+            [0, 1.2],
+            [2.4, 1.2],
+        ]);
+        expect(drawn(60)).toEqual([
+            [0, 2.16],
+            [4.44, 2.16],
+        ]);
+        expect(RENDERING_TARGETS.libreoffice.decoration.eastAsianDoubleUnderline).toBeUndefined();
+
+        // A run starting with East Asian text takes it, spaces before it aside; one starting with Latin keeps `dbl`.
+        const pieces = (text: string) =>
+            normalizeText([{ text, options: { underline: { style: "dbl" } } }], { fontFace: "Arial", fontSize: 24 }, "powerpoint").paragraphs[0]!.runs[0]?.decoration.underlineShape?.pieces.map(piece => (piece.kind === "line" ? piece.top : NaN));
+
+        expect(pieces(" 这是 Lorem")).toEqual([0, 1]);
+        expect(pieces("Lorem 这是")?.[0]).toBeLessThan(0);
+    });
+
     test("draws wavyHeavy's zigzag line T/2 of the band it is drawn around, the line's shared one (#569, #397)", () => {
         const UNKNOWN = { kind: "unknown" } as const;
         // A face whose post underline is 100 of 1000 units per em thick, and one not known.

@@ -6,12 +6,13 @@ import type { NormalizedTextRun } from "@pdflapas/model";
 import { renderedPage } from "./renderedPage";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { normalizeTable } from "../packages/pptxgenjs/src/normalize/table/index";
-import { normalizeText, paragraphLineBox } from "../packages/pptxgenjs/src/normalize/text";
+import { gridDecoration, normalizeText, paragraphLineBox } from "../packages/pptxgenjs/src/normalize/text";
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { presentationCSS } from "../packages/pptxgenjs/src/render/slide";
 import type { InlineStyle } from "../packages/pptxgenjs/src/render/css";
 import { renderText } from "../packages/pptxgenjs/src/render/text";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
+import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target/index";
 import { pointsToPixels, px, pt } from "@pdflapas/model";
 import type { FontMetricsLookup, FontWinMetrics } from "../packages/pptxgenjs/src/defaults";
 
@@ -839,7 +840,8 @@ describe("text DOM rendering", () => {
         expect(decorations("powerpoint")).toEqual([
             { skipInk: "none", underline: "line(0 1)", lineBand: "", strike: undefined },
             { skipInk: "", underline: undefined, lineBand: undefined, strike: "line(0 1)" },
-            { skipInk: "none", underline: "line(-1 1.5)", lineBand: "", strike: undefined },
+            // 1.5T rounded up to the 1/600 in grid: 2.04pt of 18pt Arial's 1.32pt band (#794).
+            { skipInk: "none", underline: "line(-1 1.545455)", lineBand: "", strike: undefined },
         ]);
         expect(decorations("libreoffice")).toEqual([
             { skipInk: "none", underline: "line(0 1)", lineBand: undefined, strike: undefined },
@@ -891,8 +893,53 @@ describe("text DOM rendering", () => {
         ]);
         // As PowerPoint's PDF export draws them (target/powerpoint.ts): one dash pattern in T for the light and the heavy
         // line, `wavyHeavy`'s zigzag line T/2 of the band it is drawn around, `words` unbroken under the spaces, the
-        // double strike two lines of the strike's thickness around its band.
-        expect(pieces("powerpoint")).toEqual(["line(0 1 1 1)", "line(-1 1.5 3 2)", "line(-1 1.5 7 4)", "line(0 1 3 2 1 2 1 2)", "zigzag(-0.5 2 0.16px)", "zigzag(-0.5 2 0.5)", "zigzag(-1 1 0.16px) zigzag(0 1 0.16px)", "line(0 1)", "line(-1 1) line(1 1)"]);
+        // double strike two lines of the strike's thickness around its band; each heavy line 1.5T rounded up to the grid
+        // (18pt Arial: 2.04pt of T 1.32).
+        expect(pieces("powerpoint")).toEqual([
+            "line(0 1 1 1)",
+            "line(-1 1.545455 3 2)",
+            "line(-1 1.545455 7 4)",
+            "line(0 1 3 2 1 2 1 2)",
+            "zigzag(-0.5 2 0.16px)",
+            "zigzag(-0.5 2 0.5)",
+            "zigzag(-1 1 0.16px) zigzag(0 1 0.16px)",
+            "line(0 1)",
+            "line(-1 1) line(1 1)",
+        ]);
+    });
+
+    test("rounds the PowerPoint target's bands to its 1/600 in grid, each double piece up (#794)", () => {
+        // Arial's post band (150 of 2048 thick), as PowerPoint's PDF export of a synthetic deck draws it at each size:
+        // T rounded to the nearest 0.12pt, a double's pieces T/2 rounded up and its gap the rest of 2T.
+        const band = { position: -217 / 2048, thickness: 150 / 2048 };
+        const { gridPerInch, underlines } = RENDERING_TARGETS.powerpoint.decoration;
+        const drawn = (sizePt: number, style: "sng" | "dbl") => {
+            const shape = gridDecoration(band, underlines[style]?.pieces ?? [], sizePt, gridPerInch);
+            const thicknessPt = shape.band.thickness * sizePt;
+
+            return shape.pieces.map(piece => (piece.kind === "line" ? [Number((piece.top * thicknessPt).toFixed(4)), Number((piece.height * thicknessPt).toFixed(4))] : []));
+        };
+
+        expect([10, 14, 24, 32, 60].map(size => drawn(size, "sng")[0]?.[1])).toEqual([0.72, 1.08, 1.8, 2.4, 4.44]);
+        // [top, height] from the band's top: the first piece from -T, the second ending at T.
+        expect(drawn(14, "dbl")).toEqual([
+            [-1.08, 0.6],
+            [0.48, 0.6],
+        ]);
+        expect(drawn(24, "dbl")).toEqual([
+            [-1.8, 0.96],
+            [0.84, 0.96],
+        ]);
+        expect(drawn(44, "dbl")).toEqual([
+            [-3.24, 1.68],
+            [1.56, 1.68],
+        ]);
+        expect(drawn(60, "dbl")).toEqual([
+            [-4.44, 2.28],
+            [2.16, 2.28],
+        ]);
+        // The LibreOffice target keeps the band and the pieces.
+        expect(gridDecoration(band, underlines.dbl?.pieces ?? [], 24, RENDERING_TARGETS.libreoffice.decoration.gridPerInch)).toEqual({ band, pieces: underlines.dbl?.pieces ?? [] });
     });
 
     test("draws wavyHeavy's zigzag line T/2 of the band it is drawn around, the line's shared one (#569, #397)", () => {
@@ -1426,7 +1473,9 @@ describe("text DOM rendering", () => {
         expect(underlinedHan?.verticalShift?.decorationX).toBe(underlinedLatin?.verticalShift?.decorationX ?? px(0));
         expect(struckLatin?.verticalShift?.decorationX).toBeCloseTo(central - ((1950 - 550) / 2 / 2048) * size, 9);
         expect(struckHan?.verticalShift?.decorationX).toBe(underlinedLatin?.verticalShift?.decorationX ?? px(0));
-        expect(struckHan?.decoration.strikeShape?.band).toEqual({ position: 512 / 2048, thickness: 102 / 2048 });
+        // Its thickness on PowerPoint's 1/600 in grid: 1.195pt at 24pt drawn 1.20pt (#794).
+        expect(struckHan?.decoration.strikeShape?.band?.position).toBe(512 / 2048);
+        expect(struckHan?.decoration.strikeShape?.band?.thickness).toBeCloseTo(1.2 / 24, 12);
         expect(runs("powerpoint", {})[0]?.verticalShift?.decorationX).toBeUndefined();
         expect(runs("libreoffice", { underline: { style: "sng" } }).map(run => run.verticalShift)).toEqual([undefined, undefined]);
         expect(runs("powerpoint", { italic: true }).map(run => run.syntheticItalic)).toEqual([1 / 3, 1 / 3]);

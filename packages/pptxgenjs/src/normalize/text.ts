@@ -2,7 +2,7 @@ import type PptxGenJS from "pptxgenjs";
 import { type FontBand, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, PPTX_DEFAULTS } from "#src/defaults";
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, type StackedInk, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
 import { builtInFontMetrics } from "#src/fontMetrics";
-import type { NormalizedDecorationPiece, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
+import type { NormalizedDecorationPiece, NormalizedDecorationShape, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
 import { inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
 import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
@@ -47,6 +47,8 @@ const NON_BREAKING_HYPHEN = "‑";
 const UNDERLINE_TYPE_NAMES: ReadonlySet<string> = new Set(UNDERLINE_TYPES);
 /** A single strike: one line filling its band. */
 const SINGLE_LINE: readonly NormalizedDecorationPiece[] = Object.freeze([{ kind: "line", top: 0, height: 1 }]);
+/** Slack, in grid steps, for a length that floating point puts a hair past a step (gridDecoration). */
+const GRID_EPSILON = 1e-9;
 
 type TextPiece = {
     text: string;
@@ -139,6 +141,36 @@ function kerned(options: PptxGenJS.TextPropsOptions, target: RenderingTarget, fo
     }
 
     return pairKerning === true;
+}
+
+/**
+ * A decoration on `band` at `sizePt` with the target's grid (DecorationRules.gridPerInch): the band's thickness rounded
+ * to the grid, at least one step, and each straight piece's height rounded up to it, the piece keeping its edge at the
+ * band's foot when it reaches it and its top otherwise; without a grid as given.
+ */
+export function gridDecoration(band: NormalizedUnderlineBand, pieces: readonly NormalizedDecorationPiece[], sizePt: number, gridPerInch: number | undefined): Required<NormalizedDecorationShape> {
+    if (gridPerInch === undefined) {
+        return { band, pieces };
+    }
+
+    const step = PPTX_DEFAULTS.units.pointsPerInch / gridPerInch;
+    const thicknessPt = Math.max(1, Math.round((band.thickness * sizePt) / step)) * step;
+    const gridded: NormalizedDecorationPiece[] = [];
+
+    for (const piece of pieces) {
+        if (piece.kind !== "line") {
+            gridded.push(piece);
+            continue;
+        }
+
+        // In thicknesses of the rounded band; the epsilon keeps a height already on the grid from rounding up a step.
+        const height = (Math.ceil((piece.height * thicknessPt) / step - GRID_EPSILON) * step) / thicknessPt;
+        const top = piece.top + piece.height >= 1 ? piece.top + piece.height - height : piece.top;
+
+        gridded.push(height === piece.height ? piece : { ...piece, top, height });
+    }
+
+    return { band: { ...band, thickness: thicknessPt / sizePt }, pieces: gridded };
 }
 
 /** A run's font size in px, before any superscript or subscript reduction. */
@@ -252,22 +284,21 @@ export function normalizeTextRun(
         }
     }
 
+    // The size the run is drawn at, escaped or not, in pt, at which the target's grid rounds its bands.
+    const bandSizePt = pixelsToPoints(px(escapement === undefined ? fontSize : fontSize * RENDERING_TARGETS[target].escapementSizeRatio));
     const decoration: NormalizedTextRun["decoration"] = {
         underline: underlined,
         underlineStyle,
         underlineColor,
         ...(underlineShape
             ? {
-                  underlineShape: {
-                      ...(underlineBand ? { band: underlineBand } : {}),
-                      pieces: underlineShape.pieces,
-                  },
+                  underlineShape: underlineBand ? gridDecoration(underlineBand, underlineShape.pieces, bandSizePt, decorationRules.gridPerInch) : { pieces: underlineShape.pieces },
                   ...(decorationRules.bands.kind === "font" ? { underlineLineBand: true } : {}),
               }
             : {}),
         strike,
         doubleStrike,
-        ...(strike ? { strikeShape: { ...(strikeBand ? { band: strikeBand } : {}), pieces: doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE } } : {}),
+        ...(strike ? { strikeShape: strikeBand ? gridDecoration(strikeBand, doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE, bandSizePt, decorationRules.gridPerInch) : { pieces: doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE } } : {}),
     };
     let runVerticalAlign: "sub" | "super" | "baseline" = "baseline";
 
@@ -1563,7 +1594,11 @@ export function normalizeText(
                 const baseline = underline ? lowest : half;
                 const advances = upright ? fontMetrics.glyphAdvances?.(face, run.bold, run.italic) : undefined;
                 const drawnFace = advances?.kind === "advances" ? advances.advances : undefined;
-                const band = drawnFace?.strikeout ? { position: drawnFace.strikeout.position / drawnFace.unitsPerEm, thickness: drawnFace.strikeout.thickness / drawnFace.unitsPerEm } : strikeShape?.band;
+                const drawnBand = drawnFace?.strikeout
+                    ? gridDecoration({ position: drawnFace.strikeout.position / drawnFace.unitsPerEm, thickness: drawnFace.strikeout.thickness / drawnFace.unitsPerEm }, [], pixelsToPoints(run.fontSize), RENDERING_TARGETS[target].decoration.gridPerInch)
+                          .band
+                    : undefined;
+                const band = drawnBand ?? strikeShape?.band;
                 const decoration = strikeShape && band ? { ...run.decoration, strikeShape: { ...strikeShape, band: { ...band, position: band.position + (baseline - half) / run.fontSize } } } : run.decoration;
 
                 runs.push({ ...run, decoration, verticalShift: { x: px(x), y: px(y), decorationX: px(central - baseline) } });

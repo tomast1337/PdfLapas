@@ -202,8 +202,17 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * both 0.60 from 3.12). A 12pt Arial underline over Chinese is 0.84pt, Arial's, not Microsoft JhengHei's 0.72.
  * shortcut: each run's band is rounded at its own size, where PowerPoint rounds a line's shared band, its runs' bands
  * averaged; a line mixing sizes can be a step off. Measure a mixed line before rounding in the renderers.
- * shortcut: lines holding East Asian glyphs draw a double underline 1.5T in all (24pt Arial over Chinese: 0.84 + 0.96 +
- * 0.84), measured at one size only; measure more sizes to learn its rounding before drawing it.
+ * A double underline under East Asian text is 1.5T, not 2T, from the single band's top: a piece, a gap and a piece,
+ * the second piece starting T down, each piece T/2 rounded down and the gap the rest of T (`eastAsianDoubleUnderline`).
+ * Measured against its PDF export of a synthetic deck (Arial over Chinese at 12 to 60pt, horizontal and eaVert):
+ * 12pt 0.36 + 0.48 + 0.36 at T 0.84, 14pt 0.48 + 0.60 + 0.48 at T 1.08, 18pt 0.60 + 0.72 + 0.60 at 1.32, 24pt
+ * 0.84 + 0.96 + 0.84 at 1.80, 32pt 1.20 + 1.20 + 1.20 at 2.40, 44pt 1.56 + 1.68 + 1.56 at 3.24 and 60pt 2.16 + 2.28 +
+ * 2.16 at 4.44, its top the single band's (Arial's T, not Microsoft JhengHei's). A line starting with Latin keeps the
+ * 2T double (14, 24 and 44pt "Lorem" then Chinese or Japanese then "ipsum": 0.60 + 0.96 + 0.60, 0.96 + 1.68 + 0.96,
+ * 1.68 + 3.12 + 1.68); an eaVert line starting with Chinese, then Latin, takes the East Asian one (14pt 0.48 + 0.60 +
+ * 0.48).
+ * shortcut: a run's first character but spaces picks the shape, where PowerPoint may pick it per line or by the line's
+ * most text; a deck with a Latin run before an East Asian one on a line would tell.
  */
 const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
     bands: Object.freeze({ kind: "font" as const }),
@@ -242,6 +251,12 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
         { kind: "line", top: 1, height: 1 },
     ]),
     gridPerInch: PAGE_GRID_PER_INCH,
+    eastAsianDoubleUnderline: {
+        pieces: [
+            { kind: "line", top: 0, height: 0.5 },
+            { kind: "line", top: 1, height: 0.5 },
+        ],
+    },
 });
 
 /**

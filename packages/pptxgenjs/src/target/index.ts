@@ -30,6 +30,11 @@ export type DecorationRules = {
      * top otherwise; undefined: T as the font states it and the pieces as the shape states them.
      */
     readonly gridPerInch: number | undefined;
+    /**
+     * A `dbl` underline under a run whose first character but spaces is East Asian; on the grid, each of its pieces'
+     * heights is rounded down to it (at least one step), keeping its top. Undefined: `underlines.dbl` for every run.
+     */
+    readonly eastAsianDoubleUnderline: UnderlineShape | undefined;
 };
 
 /** A generic font family, as fontconfig sorts faces. */

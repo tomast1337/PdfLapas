@@ -40,8 +40,8 @@ export type BoxLayout = {
     readonly bullets: readonly PlacedBullet[];
     readonly width: number;
     readonly height: number;
-    /** Whether text on a right, center or decimal tab stop wraps: it is then aligned by its whole width (see `tabSegments`). */
-    readonly tabWraps: boolean;
+    /** Whether a paragraph's tabs ran past MAX_TAB_REBREAK_BYTES of filling lines again: the last ones stay measured on their old lines. */
+    readonly tabsCapped: boolean;
 };
 
 /** Characters that take part in breaking but draw nothing: U+200B (an empty run's text) and U+2060 (the profile's no-break). */
@@ -77,6 +77,15 @@ type Piece = {
     readonly start: number;
 };
 
+/** The text a tab aligns on a right, center or decimal stop: its width and how far into it the first '.' is. */
+type Aligned = { readonly width: number; readonly dot?: number };
+
+/**
+ * Text that tab placement may fill into lines again, summed over its refills, per chunk: pdf-core's
+ * MAX_TAB_REBREAK_BYTES (crates/pdf-core/src/text/tabs.rs), so a hostile paragraph with many tabs stays bounded.
+ */
+export const MAX_TAB_REBREAK_BYTES = 1 << 20;
+
 /** A word: the pieces between two break opportunities. */
 type Word = Piece[];
 
@@ -104,7 +113,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
     const bullets: PlacedBullet[] = [];
     let y = 0;
     let width = 0;
-    let tabWraps = false;
+    let tabsCapped = false;
 
     for (const paragraph of box.paragraphs) {
         y += paragraph.spaceBefore;
@@ -128,7 +137,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
         const firstLine = lines.length;
         const top = y;
         const widthBefore = width;
-        const tabWrapsBefore: boolean = tabWraps;
+        const tabsCappedBefore: boolean = tabsCapped;
         // The stretches of the runs' text drawn with a line start's faces (data-line-start-faces), from where the last
         // layout started its lines: a face can move a later break, so the paragraph is laid out again until its line
         // starts ask for the faces it was laid out with, at most MAX_LINE_START_RELAYOUTS times.
@@ -138,7 +147,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
             lines.length = firstLine;
             y = top;
             width = widthBefore;
-            tabWraps = tabWrapsBefore;
+            tabsCapped = tabsCappedBefore;
             const lineStarts: number[] = [];
             let chunkStart = 0;
 
@@ -260,23 +269,17 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                     offset += run.text.length;
                 }
 
-                // Greedy line filling, as browsers and PowerPoint wrap: `available(i)` is line i's width (the first line can differ).
-                const drafts: LineDraft[] = [{ pieces: [], width: 0, inkWidth: 0 }];
-                // For each tab of the chunk, the width of the text it aligns (to the next tab, or the chunk's end less its
-                // trailing spaces) and how far into it the first '.' is, for right, center and decimal stops.
-                // shortcut: pdf-core aligns the text up to the line's end and re-breaks a line the widened tab overflows; here the
-                // text runs to the next tab even when it wraps. Measure per line if a deck aligns wrapping text on a stop.
-                const tabSegments = new Map<Piece, { width: number; dot?: number; last?: Piece }>();
+                // For each tab of the chunk, the pieces of the text it aligns on a right, center or decimal stop: up to the
+                // next tab, or the chunk's end.
                 const pieces = words.flat();
+                const tabSegments = new Map<Piece, Piece[]>();
 
                 for (const [index, tab] of pieces.entries()) {
                     if (!tab.tab) {
                         continue;
                     }
 
-                    let segmentWidth = 0;
-                    let dot: number | undefined;
-                    let last: Piece | undefined;
+                    const segment: Piece[] = [];
 
                     for (let next = index + 1; next < pieces.length; next++) {
                         const piece = pieces[next];
@@ -285,129 +288,175 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                             break;
                         }
 
+                        segment.push(piece);
+                    }
+
+                    tabSegments.set(tab, segment);
+                }
+
+                // The width of the pieces of `segment` that `kept` keeps and how far into them the first '.' is. The last one
+                // kept ends at its ink when the text goes on past it on another line or ends the chunk: its trailing spaces hang.
+                const measure = (segment: readonly Piece[], kept: (piece: Piece) => boolean): Aligned => {
+                    const on: Piece[] = [];
+
+                    for (const piece of segment) {
+                        if (kept(piece)) {
+                            on.push(piece);
+                        }
+                    }
+
+                    let width = 0;
+                    let dot: number | undefined;
+
+                    for (const [index, piece] of on.entries()) {
                         const at = piece.text.indexOf(".");
 
                         if (dot === undefined && at >= 0) {
-                            dot = segmentWidth + shaper.width(piece.face, piece.text.slice(0, at), piece.size, piece.features, piece.run.letterSpacing);
+                            dot = width + shaper.width(piece.face, piece.text.slice(0, at), piece.size, piece.features, piece.run.letterSpacing);
                         }
 
-                        segmentWidth += next === pieces.length - 1 ? piece.inkWidth : piece.width;
-                        last = piece;
+                        const hangs = index === on.length - 1 && (on.length < segment.length || piece === pieces.at(-1));
+
+                        width += hangs ? piece.inkWidth : piece.width;
                     }
 
-                    tabSegments.set(tab, { width: segmentWidth, ...(dot === undefined ? {} : { dot }), ...(last ? { last } : {}) });
-                }
-
-                // The line each piece went to, and the tabs on a right, center or decimal stop with theirs.
+                    return dot === undefined ? { width } : { width, dot };
+                };
+                // The text a tab aligns where it wraps: its part on the stop's line, as pdf-core's `place_tabs` measures it.
+                // The lines are filled again with that part until it holds, at most MAX_TAB_REBREAK_BYTES of text per chunk.
+                const onLine = new Map<Piece, Aligned>();
+                // The line each piece went to.
                 const lineOf = new Map<Piece, number>();
-                const alignedTabs: { tab: Piece; line: number }[] = [];
-                const place = (word: Word) => {
-                    const line = drafts.at(-1);
+                let drafts: LineDraft[] = [];
 
-                    if (!line) {
-                        return;
-                    }
+                for (let refilled = 0; ; refilled += text.length) {
+                    // Greedy line filling, as browsers and PowerPoint wrap: `available(i)` is line i's width (the first line can differ).
+                    const filled: LineDraft[] = [{ pieces: [], width: 0, inkWidth: 0 }];
 
-                    for (const piece of word) {
-                        let advance = piece.width;
+                    lineOf.clear();
+                    // The tabs on a right, center or decimal stop, with their line and the text they were aligned by.
+                    const alignedTabs: { tab: Piece; line: number; aligned: Aligned }[] = [];
+                    const place = (word: Word) => {
+                        const line = filled.at(-1);
 
-                        lineOf.set(piece, drafts.length - 1);
+                        if (!line) {
+                            return;
+                        }
 
-                        if (piece.tab) {
-                            // The width of a tab at `pos` that brings its text to its stop: left starts it there, right ends it,
-                            // center centres it, decimal puts its '.' there. The stop is the first explicit one past `pos`, else
-                            // the next multiple of the tab size, as pdf-core's `next_stop`.
-                            const pos = start(drafts.length - 1) + line.width;
-                            const segment = tabSegments.get(piece);
-                            const past = pos + ON_STOP;
-                            const stop = paragraph.tabStops.find(candidate => candidate.position > past) ?? (paragraph.tabSize > 0 ? { position: (Math.floor(past / paragraph.tabSize) + 1) * paragraph.tabSize, alignment: "left" as const } : undefined);
+                        for (const piece of word) {
+                            let advance = piece.width;
 
-                            advance = 0;
-                            if (stop) {
-                                const aligned = segment?.width ?? 0;
-                                const lead = stop.alignment === "right" ? aligned : stop.alignment === "center" ? aligned / 2 : stop.alignment === "decimal" ? (segment?.dot ?? aligned) : 0;
+                            lineOf.set(piece, filled.length - 1);
 
-                                advance = Math.max(0, stop.position - pos - lead);
-                                if (stop.alignment !== "left") {
-                                    alignedTabs.push({ tab: piece, line: drafts.length - 1 });
+                            if (piece.tab) {
+                                // The width of a tab at `pos` that brings its text to its stop: left starts it there, right ends it,
+                                // center centres it, decimal puts its '.' there. The stop is the first explicit one past `pos`, else
+                                // the next multiple of the tab size, as pdf-core's `next_stop`.
+                                const pos = start(filled.length - 1) + line.width;
+                                const aligned = onLine.get(piece) ?? measure(tabSegments.get(piece) ?? [], () => true);
+                                const past = pos + ON_STOP;
+                                const stop = paragraph.tabStops.find(candidate => candidate.position > past) ?? (paragraph.tabSize > 0 ? { position: (Math.floor(past / paragraph.tabSize) + 1) * paragraph.tabSize, alignment: "left" as const } : undefined);
+
+                                advance = 0;
+                                if (stop) {
+                                    const lead = stop.alignment === "right" ? aligned.width : stop.alignment === "center" ? aligned.width / 2 : stop.alignment === "decimal" ? (aligned.dot ?? aligned.width) : 0;
+
+                                    advance = Math.max(0, stop.position - pos - lead);
+                                    if (stop.alignment !== "left") {
+                                        alignedTabs.push({ tab: piece, line: filled.length - 1, aligned });
+                                    }
                                 }
+                            }
+
+                            line.pieces.push({ piece: { ...piece, width: advance, inkWidth: piece.tab ? advance : piece.inkWidth }, x: line.width });
+                            line.inkWidth = line.width + (piece.tab ? advance : piece.inkWidth);
+                            line.width += advance;
+                        }
+                    };
+
+                    for (const word of words) {
+                        const line = filled.at(-1);
+
+                        if (!line) {
+                            break;
+                        }
+
+                        const limit = available(filled.length - 1);
+
+                        if (!box.wrap || line.width + wordInkWidth(word) <= fitLimit(limit) || word.some(piece => piece.tab)) {
+                            place(word);
+                            continue;
+                        }
+
+                        if (line.pieces.length) {
+                            filled.push({ pieces: [], width: 0, inkWidth: 0 });
+                        }
+
+                        if (wordInkWidth(word) <= fitLimit(available(filled.length - 1))) {
+                            place(word);
+                            continue;
+                        }
+
+                        // A word wider than a line splits at characters (`overflow-wrap: break-word`), each part filling a line.
+                        const partWidth = available(filled.length - 1);
+                        const parts: Word[] = [[]];
+                        let x = 0;
+
+                        for (const piece of word) {
+                            let charStart = piece.start;
+
+                            for (const char of Array.from(piece.text)) {
+                                const charWidth = shaper.width(piece.face, char, piece.size, piece.features, piece.run.letterSpacing);
+
+                                if (x + charWidth > partWidth + FIT_EPSILON && parts.at(-1)?.length) {
+                                    parts.push([]);
+                                    x = 0;
+                                }
+
+                                const part = parts.at(-1);
+                                const last = part?.at(-1);
+
+                                if (last && last.run === piece.run && last.face === piece.face) {
+                                    part?.splice(-1, 1, { ...last, text: last.text + char, width: last.width + charWidth, inkWidth: char === " " ? last.inkWidth : last.width + charWidth, spaces: char === " " ? last.spaces + 1 : 0 });
+                                } else {
+                                    part?.push({ ...piece, text: char, width: charWidth, inkWidth: char === " " ? 0 : charWidth, spaces: char === " " ? 1 : 0, start: charStart });
+                                }
+
+                                x += charWidth;
+                                charStart += char.length;
                             }
                         }
 
-                        line.pieces.push({ piece: { ...piece, width: advance, inkWidth: piece.tab ? advance : piece.inkWidth }, x: line.width });
-                        line.inkWidth = line.width + (piece.tab ? advance : piece.inkWidth);
-                        line.width += advance;
+                        for (const [index, part] of parts.entries()) {
+                            if (index > 0) {
+                                filled.push({ pieces: [], width: 0, inkWidth: 0 });
+                            }
+
+                            place(part);
+                        }
                     }
-                };
 
-                for (const word of words) {
-                    const line = drafts.at(-1);
+                    drafts = filled;
+                    // Each aligned tab's text on its line, where that is not what it was aligned by: the lines are filled again.
+                    let moved = false;
 
-                    if (!line) {
+                    for (const { tab, line, aligned } of alignedTabs) {
+                        const part = measure(tabSegments.get(tab) ?? [], piece => lineOf.get(piece) === line);
+
+                        if (Math.abs(part.width - aligned.width) > FIT_EPSILON || part.dot !== aligned.dot) {
+                            onLine.set(tab, part);
+                            moved = true;
+                        }
+                    }
+
+                    if (!moved) {
                         break;
                     }
 
-                    const limit = available(drafts.length - 1);
-
-                    if (!box.wrap || line.width + wordInkWidth(word) <= fitLimit(limit) || word.some(piece => piece.tab)) {
-                        place(word);
-                        continue;
-                    }
-
-                    if (line.pieces.length) {
-                        drafts.push({ pieces: [], width: 0, inkWidth: 0 });
-                    }
-
-                    if (wordInkWidth(word) <= fitLimit(available(drafts.length - 1))) {
-                        place(word);
-                        continue;
-                    }
-
-                    // A word wider than a line splits at characters (`overflow-wrap: break-word`), each part filling a line.
-                    const partWidth = available(drafts.length - 1);
-                    const parts: Word[] = [[]];
-                    let x = 0;
-
-                    for (const piece of word) {
-                        let charStart = piece.start;
-
-                        for (const char of Array.from(piece.text)) {
-                            const charWidth = shaper.width(piece.face, char, piece.size, piece.features, piece.run.letterSpacing);
-
-                            if (x + charWidth > partWidth + FIT_EPSILON && parts.at(-1)?.length) {
-                                parts.push([]);
-                                x = 0;
-                            }
-
-                            const part = parts.at(-1);
-                            const last = part?.at(-1);
-
-                            if (last && last.run === piece.run && last.face === piece.face) {
-                                part?.splice(-1, 1, { ...last, text: last.text + char, width: last.width + charWidth, inkWidth: char === " " ? last.inkWidth : last.width + charWidth, spaces: char === " " ? last.spaces + 1 : 0 });
-                            } else {
-                                part?.push({ ...piece, text: char, width: charWidth, inkWidth: char === " " ? 0 : charWidth, spaces: char === " " ? 1 : 0, start: charStart });
-                            }
-
-                            x += charWidth;
-                            charStart += char.length;
-                        }
-                    }
-
-                    for (const [index, part] of parts.entries()) {
-                        if (index > 0) {
-                            drafts.push({ pieces: [], width: 0, inkWidth: 0 });
-                        }
-
-                        place(part);
-                    }
-                }
-
-                for (const { tab, line } of alignedTabs) {
-                    const last = tabSegments.get(tab)?.last;
-
-                    // Pieces are placed in order, so the text stayed on the stop's line when its last piece did.
-                    if (last && lineOf.get(last) !== line) {
-                        tabWraps = true;
+                    // Past the budget the tabs stay measured on the lines as last filled, reported as pdf-core does.
+                    if (refilled + text.length > MAX_TAB_REBREAK_BYTES) {
+                        tabsCapped = true;
+                        break;
                     }
                 }
 
@@ -495,5 +544,5 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
         y += paragraph.spaceAfter;
     }
 
-    return { lines, bullets, width, height: y, tabWraps };
+    return { lines, bullets, width, height: y, tabsCapped };
 }

@@ -4,7 +4,7 @@ import { assertLinkUrl } from "@pdflapas/model";
 import type { Face } from "#src/fonts";
 import { captureFill, captureGlyphs, captureStroke, fill, glyphs, type Paint, stroke, useFace } from "#src/paint";
 import { PDF_MITER_LIMIT } from "#src/path";
-import { type BoxLayout, layoutText } from "./layout";
+import { type BoxLayout, layoutText, MAX_TAB_REBREAK_BYTES } from "./layout";
 import type { Decoration, DecorationPiece, Run, TextBox } from "./read";
 import { features } from "./shaper";
 
@@ -250,8 +250,8 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
         }
     }
 
-    if (layout.tabWraps) {
-        paint.report("text on a right, center or decimal tab stop wraps; it is aligned by its whole width, not by the part on the stop's line");
+    if (layout.tabsCapped) {
+        paint.report(`tab stops past ${MAX_TAB_REBREAK_BYTES} bytes of re-broken text in one paragraph measured before their lines wrapped`);
     }
 
     if (glows.length > MAX_GLOWS_PER_BOX) {

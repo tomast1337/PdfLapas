@@ -5,6 +5,13 @@
 //
 // No gate and no baseline: the backend is a spike (#310), so this prints the score tables and writes
 // <out>/<deck>/fidelity.json plus a reference | puppeteer | wasm | pdfkit montage per crop for eyeballing.
+//
+// A text crop can score worse for PDFKit with every glyph in the same place (#652): poppler floors a glyph's origin to
+// the pixel row, and PDFKit writes a baseline that lands on a whole pixel exactly (the text deck's p4-Text1 line
+// "Centered with exact spacing" at 208 px, 249 pt), where pdf-core's f32 sums land 3e-6 px above it and LibreOffice's
+// 1/1000 pt grid 0.03 px above it (249.023 pt). The PDF baselines agree to 1e-5 px, yet that line rasterizes one row
+// lower: 0.040 against WASM's 0.012. Moving every PDFKit baseline up 1e-3 px scores it 0.012 and moves other crops both
+// ways (p4-Text0 0.079 to 0.016, p2-Text1 0.050 to 0.103), so it is not a placement to correct in the renderer.
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

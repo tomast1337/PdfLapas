@@ -1599,11 +1599,6 @@ export function normalizeText(
             // Each run's own face and the face that draws it, with the drawing face's half win pair in px: where its
             // baseline lies before the line's middle. Undefined for a run that keeps its central placement.
             const placed: ({ upright: boolean; face: string; own: FontWinMetrics; drawn: FontWinMetrics; half: Px } | undefined)[] = [];
-            // The underlines of a line share the baseline of the lowest of its underlined runs, the one furthest toward
-            // the under side (#714).
-            // shortcut: the lowest of the paragraph's underlined runs, not of the line's (target/powerpoint.ts gives
-            // PowerPoint's rule, measured); take it per line in the renderers when a deck wraps such a paragraph.
-            let lowest = -Infinity;
 
             for (const run of paragraph.runs) {
                 const upright = isEastAsian(run.text);
@@ -1619,10 +1614,6 @@ export function normalizeText(
                 const half = px(((drawn.metrics.winAscent - drawn.metrics.winDescent) / 2 / drawn.metrics.unitsPerEm) * run.fontSize);
 
                 placed.push({ upright, face, own: own.metrics, drawn: drawn.metrics, half });
-
-                if (run.decoration.underline) {
-                    lowest = Math.max(lowest, half);
-                }
             }
 
             const runs: NormalizedTextRun[] = [];
@@ -1653,10 +1644,9 @@ export function normalizeText(
                     continue;
                 }
 
-                // Decorations (#714): about the drawing face's win baseline, not moved along the line, an underline about
-                // the line's lowest and a strike in the drawing face's OS/2 band, moved up by as much as the underline's
-                // baseline lies below its own, and so the highlight band (#819).
-                const baseline = underline ? lowest : half;
+                // Decorations (#714): about the drawing face's win baseline, not moved along the line, a strike in the
+                // drawing face's OS/2 band; the renderers move a line's underlines to the lowest of its underlined runs'
+                // baselines, which lines share being known only after layout (#797).
                 const advances = upright ? fontMetrics.glyphAdvances?.(face, run.bold, run.italic) : undefined;
                 const drawnFace = advances?.kind === "advances" ? advances.advances : undefined;
                 const drawnBand = drawnFace?.strikeout
@@ -1664,11 +1654,9 @@ export function normalizeText(
                           .band
                     : undefined;
                 const band = drawnBand ?? strikeShape?.band;
-                const decoration = strikeShape && band ? { ...run.decoration, strikeShape: { ...strikeShape, band: { ...band, position: band.position + (baseline - half) / run.fontSize } } } : run.decoration;
+                const decoration = strikeShape && band ? { ...run.decoration, strikeShape: { ...strikeShape, band } } : run.decoration;
 
-                const raised = highlighted ? { highlightBand: { ...highlightBand, position: highlightBand.position + (baseline - half) / run.fontSize } } : {};
-
-                runs.push({ ...run, decoration, ...raised, verticalShift: { x: px(x), y: px(y), decorationX: px(central - baseline), ...pivot } });
+                runs.push({ ...run, decoration, ...(highlighted ? { highlightBand } : {}), verticalShift: { x: px(x), y: px(y), decorationX: px(central - half), ...pivot } });
             }
 
             shifted.push({ ...paragraph, runs });

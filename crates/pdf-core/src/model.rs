@@ -436,7 +436,8 @@ pub(crate) struct Run {
     /// `mongolianVert` box with East Asian text (`NormalizedTextRun.verticalShift`), 0 elsewhere.
     pub(crate) left: f32,
     /// `data-decoration-left`: the `left` its underline and strike take in place of the glyphs' `left` and `top`, on a
-    /// line of such a box placed by its faces' win metrics; None elsewhere.
+    /// line of such a box placed by its faces' win metrics (its own win baseline; a line's underlines take the lowest of
+    /// its runs', lower_upright_underlines); None elsewhere.
     pub(crate) decoration_left: Option<f32>,
     /// `data-italic-pivot="edge"`: its synthetic italic leans each upright glyph along the line about the glyph's
     /// advance's left edge (its origin), not about the run's baseline.

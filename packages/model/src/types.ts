@@ -246,7 +246,8 @@ export type NormalizedTextRun = {
      * their faces' win metrics (`RenderingTargetProfile.winVerticalGlyphs`): how far its glyphs move from where the HTML
      * profile's central placement puts them, in px, `x` toward the line's over side (right) and `y` down the line.
      * `decorationX`, on a run with an underline or strike: where its decorations go in place of `x` and `y`, their
-     * baseline moved that far toward the line's over side from the central placement and not moved along the line.
+     * baseline moved that far toward the line's over side from the central placement, to its drawing face's own win
+     * baseline, and not moved along the line; the renderers move a line's underlines to the lowest of its runs'.
      * With `syntheticItalic`, the run's upright glyphs lean along the line about their advance's left edge, and
      * `italicPivot` says how far, in px toward the over side, the central placement puts their em boxes' centre from
      * that of the run's face's line pair: the drawing face's (ascent - descent) / 2 less the run's face's.

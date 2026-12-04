@@ -308,9 +308,10 @@ metrics (the PowerPoint target), a run carries `position: relative; left: <x>px;
 (`NormalizedTextRun.verticalShift`): `left` moves its glyphs across the line to the page's right and `top` down the
 line, from that central placement. Such a run's underline and strike lie on its faces' win baselines, not where `left`
 and `top` take its glyphs: `data-decoration-left="<n>px"` (`verticalShift.decorationX`) moves its decorations across the
-line from the central placement in place of `left`, and not down it. An underlined run of such a line takes the lowest
-win baseline of its underlined runs, so they draw one band; a struck upright run's `data-strike-band` is the band of the
-face that draws it. An italic run with `data-synthetic-italic` there also carries `data-italic-pivot="edge"`: each upright
+line from the central placement in place of `left`, and not down it, to the run's face's own win baseline. The renderer
+moves the `data-underline-line-band` underlines of each laid-out line to the lowest of those runs' baselines, the one
+furthest toward the under side, so they draw one band per line (#797); a struck upright run's `data-strike-band` is the
+band of the face that draws it, about its own baseline. An italic run with `data-synthetic-italic` there also carries `data-italic-pivot="edge"`: each upright
 glyph leans along the line, about its advance's left edge, not across it. An upright run's
 `data-italic-pivot-offset="<n>px"` (`verticalShift.italicPivot`) is how far toward the over side the central placement
 puts its glyphs' em boxes from the centre of its face's line pair: the drawing face's (ascent - descent) / 2 less the

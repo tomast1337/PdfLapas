@@ -1516,12 +1516,12 @@ describe("text DOM rendering", () => {
         const [underlinedLatin, underlinedHan] = runs("powerpoint", { underline: { style: "sng" } });
         const [struckLatin, struckHan] = runs("powerpoint", { strike: "sngStrike" });
 
-        // One underline band across the line on the lowest win baseline (the East Asian face's), a strike on each run's
-        // drawing face's own, in that face's band; none on a run without either.
-        expect(underlinedLatin?.verticalShift?.decorationX).toBeCloseTo(central - ((2203 - 521) / 2 / 2048) * size, 9);
-        expect(underlinedHan?.verticalShift?.decorationX).toBe(underlinedLatin?.verticalShift?.decorationX ?? px(0));
-        expect(struckLatin?.verticalShift?.decorationX).toBeCloseTo(central - ((1950 - 550) / 2 / 2048) * size, 9);
-        expect(struckHan?.verticalShift?.decorationX).toBe(underlinedLatin?.verticalShift?.decorationX ?? px(0));
+        // Each run's decorations on its drawing face's own win baseline, which the renderers move a line's underlines
+        // from to the lowest of its underlined runs' (#797), a strike in that face's band; none on a run without either.
+        expect(underlinedLatin?.verticalShift?.decorationX).toBeCloseTo(central - ((1950 - 550) / 2 / 2048) * size, 9);
+        expect(underlinedHan?.verticalShift?.decorationX).toBeCloseTo(central - ((2203 - 521) / 2 / 2048) * size, 9);
+        expect(struckLatin?.verticalShift?.decorationX).toBe(underlinedLatin?.verticalShift?.decorationX ?? px(0));
+        expect(struckHan?.verticalShift?.decorationX).toBe(underlinedHan?.verticalShift?.decorationX ?? px(0));
         // Its thickness on PowerPoint's 1/600 in grid: 1.195pt at 24pt drawn 1.20pt (#794).
         expect(struckHan?.decoration.strikeShape?.band?.position).toBe(512 / 2048);
         expect(struckHan?.decoration.strikeShape?.band?.thickness).toBeCloseTo(1.2 / 24, 12);
@@ -1536,7 +1536,7 @@ describe("text DOM rendering", () => {
         expect(italicHan?.verticalShift?.italicPivot).toBeCloseTo(((2203 - 521 - (1536 - 512)) / 2 / 2048) * size, 9);
         expect(underlinedHan?.verticalShift?.italicPivot).toBeUndefined();
         // A highlight (#819) is a band about each run's decorations' baseline, 1.137 em above it and 1.4 em thick: about
-        // its drawing face's own win baseline, or, underlined, about the line's lowest, its top raised by the difference.
+        // its drawing face's own win baseline, underlined or not.
         const [highlightedLatin, highlightedHan] = runs("powerpoint", { highlight: "FFFF00" });
         const [bothLatin, bothHan] = runs("powerpoint", { highlight: "FFFF00", underline: { style: "sng" } });
         const half = (winAscent: number, winDescent: number) => ((winAscent - winDescent) / 2 / 2048) * size;
@@ -1546,7 +1546,7 @@ describe("text DOM rendering", () => {
         expect(highlightedHan?.verticalShift?.decorationX).toBeCloseTo(central - half(2203, 521), 9);
         expect(highlightedHan?.highlightBand).toEqual({ position: 1.137, thickness: 1.4 });
         expect(bothLatin?.verticalShift?.decorationX).toBe(underlinedLatin?.verticalShift?.decorationX ?? px(0));
-        expect(bothLatin?.highlightBand?.position).toBeCloseTo(1.137 + (half(2203, 521) - half(1950, 550)) / size, 9);
+        expect(bothLatin?.highlightBand).toEqual({ position: 1.137, thickness: 1.4 });
         expect(bothHan?.highlightBand).toEqual({ position: 1.137, thickness: 1.4 });
         expect(runs("libreoffice", { highlight: "FFFF00" }).map(run => run.highlightBand)).toEqual([undefined, undefined]);
         expect(runs("powerpoint", {}).map(run => run.highlightBand)).toEqual([undefined, undefined]);
@@ -1567,7 +1567,7 @@ describe("text DOM rendering", () => {
         expect(han?.dataset.italicPivotOffset).toMatch(/^[\d.]+px$/);
         expect([latin?.dataset.italicPivotOffset, horizontal?.dataset.italicPivotOffset]).toEqual([undefined, undefined]);
         expect(latin?.dataset.decorationLeft).toMatch(/^-?[\d.]+px$/);
-        expect(han?.dataset.decorationLeft).toBe(latin?.dataset.decorationLeft ?? "");
+        expect(han?.dataset.decorationLeft).toMatch(/^-?[\d.]+px$/);
     });
 
     // #819: PowerPoint gives a highlighted line one band, the furthest-reaching of its runs', about the line's baseline:

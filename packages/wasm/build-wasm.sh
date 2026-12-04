@@ -117,7 +117,9 @@ root=$PWD
 # its reader and checks, the band pass in draw_text), 1,083,618 -> 1,084,538 B measured; budget = that size.
 # +61 B: a line-band underline's straight pieces rounded to its grid at the line's thickness, up or `down` (#794:
 # grid_piece and the reader's ` down`), 1,084,538 -> 1,084,599 B measured; budget = that size.
-GZIP_BUDGET=1084599
+# +165 B: a line's upright underlines moved to the lowest of their runs' win baselines (#797: lower_upright_underlines),
+# 1,084,599 -> 1,084,764 B measured; budget = that size.
+GZIP_BUDGET=1084764
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

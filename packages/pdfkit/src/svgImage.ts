@@ -1,24 +1,39 @@
 // Draws an SVG picture (`data:image/svg+xml`) as pdf-core reads one (profile/svg.rs `image`): `g`, `path`, `rect`,
-// `circle`, `ellipse`, `line`, `polyline` and `polygon`, with SVG's inherited fill and stroke (colours, opacities,
-// width, caps, joins, miter limit, dashes, fill rule), `opacity` and `transform`, sized into the picture box by its
-// viewBox and preserveAspectRatio as Chromium sizes an `<img>`. Anything else in the file is reported, not dropped.
+// `circle`, `ellipse`, `line`, `polyline`, `polygon` and single-line `text`, with SVG's inherited fill and stroke
+// (colours, gradients from `<defs>`, opacities, width, caps, joins, miter limit, dashes, fill rule) and font, `opacity`,
+// `transform` and a group's `clip-path`, sized into the picture box by its viewBox and preserveAspectRatio as Chromium
+// sizes an `<img>`. Anything else in the file (`use`, `image`, `mask`, filters, `tspan`) is reported, not dropped.
 import { MAX_ELEMENT_DEPTH } from "@pdflapas/model";
 import { type Color, color as cssColor, readStyle, type Style, take } from "./css";
-import { attribute, children, type Element, hasAttribute, parseTree } from "./dom";
+import { attribute, children, type Element, hasAttribute, parseTree, textContent } from "./dom";
 import { opacityGroup } from "./internals";
 import { dash, fill, type Paint, stroke } from "./paint";
 import { flatten, IDENTITY, record, replay, type Segment } from "./path";
-import type { Frame } from "./text/draw";
+import { drawLayout, type Frame } from "./text/draw";
+import { layoutText } from "./text/layout";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 /** Elements that describe the file and draw nothing. */
 const INERT_ELEMENTS: ReadonlySet<string> = new Set(["title", "desc", "metadata"]);
 const SHAPES: ReadonlySet<string> = new Set(["path", "rect", "circle", "ellipse", "line", "polyline", "polygon"]);
 /** Attributes that never change what is drawn. */
-const INERT_ATTRIBUTES: ReadonlySet<string> = new Set(["id", "class", "version", "xmlns", "xmlns:xlink", "baseProfile"]);
+// zrender's hit testing and series markers in a chart's SVG (ECharts), as pdf-core's INERT_ATTRS.
+const INERT_ATTRIBUTES: ReadonlySet<string> = new Set(["id", "class", "version", "xmlns", "xmlns:xlink", "baseProfile", "pointer-events", "ecmeta_series_index", "ecmeta_data_index", "ecmeta_ssr_type", "ecmeta_silent", "data-series", "data-category"]);
 const ROOT_ATTRIBUTES: ReadonlySet<string> = new Set(["width", "height", "viewBox", "preserveAspectRatio", "x", "y"]);
 /** SVG's inherited paint properties, as attributes or `style` declarations. */
 const PAINT_PROPERTIES: ReadonlySet<string> = new Set(["fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray"]);
+/** SVG's inherited font properties, as attributes or `style` declarations; a `<text>` reads them. */
+const FONT_PROPERTIES: ReadonlySet<string> = new Set(["font-family", "font-size", "font-weight", "font-style"]);
+const TEXT_ATTRIBUTES: ReadonlySet<string> = new Set(["x", "y", "transform", "opacity", "text-anchor", "dominant-baseline", "paint-order", "xml:space"]);
+/** A paint server reference: `url(#id)`, the id quoted or not. */
+const URL_REFERENCE = /^url\(\s*["']?#([^"')\s]+)["']?\s*\)$/;
+const BOLD_WEIGHT = 600;
+/** Gradient attributes, `stop` ones and their defaults (SVG's initial vector and circle, in the bounding box). */
+const GRADIENT_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
+    linearGradient: new Set(["x1", "y1", "x2", "y2", "gradientUnits"]),
+    radialGradient: new Set(["cx", "cy", "r", "fx", "fy", "gradientUnits"]),
+};
+const STOP_PROPERTIES: ReadonlySet<string> = new Set(["offset", "stop-color", "stop-opacity"]);
 const GEOMETRY: Readonly<Record<string, readonly string[]>> = {
     path: ["d"],
     rect: ["x", "y", "width", "height", "rx", "ry"],
@@ -50,6 +65,13 @@ const RGB_CHANNELS = 3;
 /** SVG's inherited properties, as an element's parent resolves them (SVG's initial values at the root). */
 type Inherited = {
     readonly fill: Color | undefined;
+    /** A `url(#id)` fill: the id of a gradient in `<defs>`, which takes the place of `fill`. */
+    readonly fillGradient: string | undefined;
+    /** The families of `font-family`, first to last; empty when none is given. */
+    readonly fontFamilies: readonly string[];
+    readonly fontSize: number | undefined;
+    readonly bold: boolean;
+    readonly italic: boolean;
     readonly fillOpacity: number;
     readonly evenOdd: boolean;
     readonly stroke: Color | undefined;
@@ -61,7 +83,23 @@ type Inherited = {
     readonly dashes: readonly number[];
 };
 
-const INITIAL: Inherited = { fill: { rgb: [0, 0, 0], alpha: 1 }, fillOpacity: 1, evenOdd: false, stroke: undefined, strokeWidth: 1, strokeOpacity: 1, cap: "butt", join: "miter", miterLimit: SVG_MITER_LIMIT, dashes: [] };
+const INITIAL: Inherited = {
+    fill: { rgb: [0, 0, 0], alpha: 1 },
+    fillGradient: undefined,
+    fontFamilies: [],
+    fontSize: undefined,
+    bold: false,
+    italic: false,
+    fillOpacity: 1,
+    evenOdd: false,
+    stroke: undefined,
+    strokeWidth: 1,
+    strokeOpacity: 1,
+    cap: "butt",
+    join: "miter",
+    miterLimit: SVG_MITER_LIMIT,
+    dashes: [],
+};
 
 /** PDFKit's colour-name table (the CSS names), which its documents expose; pdfkit is pinned to an exact version. */
 type NamedColors = {
@@ -122,17 +160,46 @@ function stretch(view: number[], box: Frame, report: (what: string) => void): Ma
     return { kind: "map", map: [sx, sy, box.x - vx * sx, box.y - vy * sy] };
 }
 
+type Trace = (pen: PDFKit.PDFDocument) => void;
+
 /** The SVG reader for one picture: the document to draw on and where its problems are reported. */
 type Reader = {
     readonly paint: Paint;
     readonly report: (what: string) => void;
+    /** The `<defs>` gradients and clip paths by id (readDefinitions). */
+    readonly gradients: Map<string, Gradient>;
+    readonly clips: Map<string, readonly Trace[]>;
 };
 
-/** A `fill` or `stroke` value: a colour, `none`, or one the renderer does not read (reported). */
-type PaintColor = { readonly kind: "color"; readonly color: Color } | { readonly kind: "none" } | { readonly kind: "invalid" };
+/**
+ * A `linearGradient` (x1 y1 x2 y2) or `radialGradient` (fx fy 0 cx cy r, PDFKit's order) with `spreadMethod="pad"`, in
+ * the filled element's bounding box (`objectBoundingBox`, SVG's default) or its user space.
+ */
+type Gradient = {
+    readonly kind: "linear" | "radial";
+    readonly vector: readonly number[];
+    readonly boundingBox: boolean;
+    readonly stops: readonly { readonly offset: number; readonly color: Color }[];
+};
+
+/** A `fill` or `stroke` value: a colour, `none`, a gradient's id, or one the renderer does not read (reported). */
+type PaintColor = { readonly kind: "color"; readonly color: Color } | { readonly kind: "none" } | { readonly kind: "gradient"; readonly id: string } | { readonly kind: "invalid" };
 
 function paintColor(reader: Reader, value: string, name: string): PaintColor {
     if (value === "none") {
+        return { kind: "none" };
+    }
+
+    const reference = URL_REFERENCE.exec(value)?.[1];
+
+    // SVG paints an element whose paint server is missing with nothing (without a fallback colour).
+    if (reference !== undefined) {
+        if (name === "fill" && reader.gradients.has(reference)) {
+            return { kind: "gradient", id: reference };
+        }
+
+        reader.report(`${name} '${value}' in an SVG image is not drawn (${name === "fill" ? "no gradient in <defs> has that id" : "a stroke takes a colour only"})`);
+
         return { kind: "none" };
     }
 
@@ -208,6 +275,25 @@ function inherit(reader: Reader, element: Element, css: Style, parent: Inherited
     }
 
     const rule = read("fill-rule");
+    const familyValue = read("font-family");
+    const sizeValue = read("font-size");
+    const size = sizeValue === undefined ? undefined : svgNumber(sizeValue, Number.NaN);
+    const weight = read("font-weight");
+    const style = read("font-style");
+    // A CSS family list: names apart by commas, quoted or bare.
+    const families: string[] = [];
+
+    for (const family of familyValue?.split(",") ?? []) {
+        const name = family.trim().replace(/^(["'])(.*)\1$/, "$2");
+
+        if (name) {
+            families.push(name);
+        }
+    }
+
+    if (size?.kind === "invalid" || (size?.kind === "number" && !(size.value >= 0))) {
+        reader.report(`font-size '${sizeValue ?? ""}' in an SVG image is not a length; inherited instead`);
+    }
 
     if (rule !== undefined && rule !== "nonzero" && rule !== "evenodd") {
         reader.report(`fill-rule '${rule}' in an SVG image is not drawn`);
@@ -215,6 +301,11 @@ function inherit(reader: Reader, element: Element, css: Style, parent: Inherited
 
     return {
         fill: fillPaint === undefined || fillPaint.kind === "invalid" ? parent.fill : fillPaint.kind === "color" ? fillPaint.color : undefined,
+        fillGradient: fillPaint === undefined || fillPaint.kind === "invalid" ? parent.fillGradient : fillPaint.kind === "gradient" ? fillPaint.id : undefined,
+        fontFamilies: families.length ? families : parent.fontFamilies,
+        fontSize: size?.kind === "number" && size.value >= 0 ? size.value : parent.fontSize,
+        bold: weight === undefined ? parent.bold : weight === "bold" || weight === "bolder" || Number(weight) >= BOLD_WEIGHT,
+        italic: style === undefined ? parent.italic : style === "italic" || style === "oblique",
         fillOpacity: unit("fill-opacity", parent.fillOpacity),
         evenOdd: rule === undefined ? parent.evenOdd : rule === "evenodd",
         stroke: strokePaint === undefined || strokePaint.kind === "invalid" ? parent.stroke : strokePaint.kind === "color" ? strokePaint.color : undefined,
@@ -287,11 +378,240 @@ function opacityOf(element: Element, css: Style): number {
     return Math.min(Math.max(opacity.kind === "number" ? opacity.value : 1, 0), 1);
 }
 
+/** The path a shape element traces in its user space, or nothing to draw (an empty or broken geometry, reported). */
+type ShapeTrace = { readonly kind: "trace"; readonly trace: Trace } | { readonly kind: "none" };
+
+function shapeTrace(reader: Reader, element: Element): ShapeTrace {
+    // The path the shape traces; not drawn when its geometry is broken (reported).
+    const geometryNumbers: number[] = [];
+    let broken = false;
+
+    for (const name of GEOMETRY[element.tagName] ?? []) {
+        if (name === "d" || name === "points") {
+            continue;
+        }
+
+        const parsed = svgNumber(attribute(element, name, "0"), 0);
+
+        if (parsed.kind === "number") {
+            geometryNumbers.push(parsed.value);
+        } else {
+            broken = true;
+        }
+    }
+
+    if (broken) {
+        reader.report(`<${element.tagName}> in an SVG image has a geometry attribute that is not a number; not drawn`);
+
+        return { kind: "none" };
+    }
+
+    const [n0 = 0, n1 = 0, n2 = 0, n3 = 0] = geometryNumbers;
+
+    if (element.tagName === "path") {
+        if (!hasAttribute(element, "d")) {
+            return { kind: "none" };
+        }
+
+        const d = attribute(element, "d", "");
+
+        // Replayed, so quadratics are drawn as the curves they are (see `record`).
+        const segments = record(reader.paint.doc, pen => pen.path(d));
+
+        return { kind: "trace", trace: pen => replay(pen, segments) };
+    } else if (element.tagName === "rect") {
+        // SVG: a missing rx or ry takes the other; both are capped at half the side.
+        const rxNumber = svgNumber(attribute(element, "rx", attribute(element, "ry", "0")), 0);
+        const rx = Math.min(rxNumber.kind === "number" ? rxNumber.value : 0, n2 / 2);
+        const ryNumber = svgNumber(attribute(element, "ry", attribute(element, "rx", "0")), 0);
+        const ry = Math.min(ryNumber.kind === "number" ? ryNumber.value : 0, n3 / 2);
+
+        if (!(n2 > 0 && n3 > 0)) {
+            return { kind: "none" };
+        }
+
+        if (rx !== ry) {
+            reader.report("a <rect> with unequal rx and ry in an SVG image is drawn with rx");
+        }
+
+        return { kind: "trace", trace: pen => (rx > 0 ? pen.roundedRect(n0, n1, n2, n3, rx) : pen.rect(n0, n1, n2, n3)) };
+    } else if (element.tagName === "circle") {
+        if (!(n2 > 0)) {
+            return { kind: "none" };
+        }
+
+        return { kind: "trace", trace: pen => pen.circle(n0, n1, n2) };
+    } else if (element.tagName === "ellipse") {
+        if (!(n2 > 0 && n3 > 0)) {
+            return { kind: "none" };
+        }
+
+        return { kind: "trace", trace: pen => pen.ellipse(n0, n1, n2, n3) };
+    } else if (element.tagName === "line") {
+        return { kind: "trace", trace: pen => pen.moveTo(n0, n1).lineTo(n2, n3) };
+    } else {
+        const list = numberList(attribute(element, "points", ""));
+
+        if (list.kind === "invalid" || list.numbers.length % 2) {
+            reader.report(`<${element.tagName}> points in an SVG image are not pairs of numbers; not drawn`);
+
+            return { kind: "none" };
+        }
+
+        const points = list.numbers;
+
+        return {
+            kind: "trace",
+            trace: pen => {
+                for (let index = 0; index + 1 < points.length; index += 2) {
+                    const [x = 0, y = 0] = [points[index], points[index + 1]];
+
+                    if (index === 0) {
+                        pen.moveTo(x, y);
+                    } else {
+                        pen.lineTo(x, y);
+                    }
+                }
+
+                if (element.tagName === "polygon") {
+                    pen.closePath();
+                }
+            },
+        };
+    }
+}
+
+/** PDFKit 0.20's gradient as it runs: `stop` takes RGB channels, `setTransform` maps its vector (@types/pdfkit 0.17 lists neither). */
+type PdfkitGradient = {
+    stop(offset: number, color: number[], opacity: number): PdfkitGradient;
+    setTransform(a: number, b: number, c: number, d: number, e: number, f: number): PdfkitGradient;
+};
+
+/** An SVG number or percentage (a fraction): `fallback` when absent, reported and `fallback` when neither. */
+function fraction(reader: Reader, element: Element, name: string, fallback: number): number {
+    const value = attribute(element, name, "");
+
+    if (!value) {
+        return fallback;
+    }
+
+    const percent = value.endsWith("%");
+    const parsed = svgNumber(percent ? value.slice(0, -1) : value, fallback);
+
+    if (parsed.kind === "invalid") {
+        reader.report(`attribute '${name}' '${value}' on <${element.tagName}> in an SVG image is not a number; ${fallback} instead`);
+
+        return fallback;
+    }
+
+    return percent ? parsed.value / 100 : parsed.value;
+}
+
+/**
+ * Reads the gradients and clip paths of every `<defs>` in `parent` and its groups, before anything is drawn, as
+ * pdf-core's `definitions` does: a reference may come before its definition.
+ */
+function readDefinitions(reader: Reader, parent: Element): void {
+    for (const child of children(parent)) {
+        if (child.tagName === "g") {
+            readDefinitions(reader, child);
+            continue;
+        }
+
+        if (child.tagName !== "defs") {
+            continue;
+        }
+
+        for (const definition of children(child)) {
+            const id = attribute(definition, "id", "");
+            const css = readStyle(definition);
+
+            if (definition.tagName === "clipPath") {
+                // A clip path's paint does not matter, only its shapes' geometry, each in the referencing element's user space.
+                const traces: Trace[] = [];
+
+                reportOthers(reader, definition, css, []);
+                for (const shape of children(definition)) {
+                    const shapeCss = readStyle(shape);
+
+                    if (!SHAPES.has(shape.tagName)) {
+                        reader.report(`<${shape.tagName}> in a <clipPath> of an SVG image is not drawn`);
+                        continue;
+                    }
+
+                    reportOthers(reader, shape, shapeCss, [new Set(GEOMETRY[shape.tagName]), PAINT_PROPERTIES]);
+                    const traced = shapeTrace(reader, shape);
+
+                    if (traced.kind === "trace") {
+                        traces.push(traced.trace);
+                    }
+                }
+
+                reader.clips.set(id, traces);
+                continue;
+            }
+
+            const allowed = GRADIENT_ATTRIBUTES[definition.tagName];
+
+            if (!allowed) {
+                reader.report(`<${definition.tagName}> in the <defs> of an SVG image is not drawn`);
+                continue;
+            }
+
+            reportOthers(reader, definition, css, [allowed]);
+            const units = attribute(definition, "gradientUnits", "objectBoundingBox");
+
+            if (units !== "objectBoundingBox" && units !== "userSpaceOnUse") {
+                reader.report(`gradientUnits '${units}' in an SVG image is not drawn; objectBoundingBox instead`);
+            }
+
+            // SVG's initial vector runs left to right over the bounding box; a radial one's focus is its centre.
+            const [cx, cy] = [fraction(reader, definition, "cx", 0.5), fraction(reader, definition, "cy", 0.5)];
+            const vector =
+                definition.tagName === "linearGradient"
+                    ? [fraction(reader, definition, "x1", 0), fraction(reader, definition, "y1", 0), fraction(reader, definition, "x2", 1), fraction(reader, definition, "y2", 0)]
+                    : [fraction(reader, definition, "fx", cx), fraction(reader, definition, "fy", cy), 0, cx, cy, fraction(reader, definition, "r", 0.5)];
+            const stops: { offset: number; color: Color }[] = [];
+            let last = 0;
+
+            for (const stop of children(definition)) {
+                const stopCss = readStyle(stop);
+                const read = (name: string, absent: string) => take(stopCss, name, attribute(stop, name, absent));
+
+                if (stop.tagName !== "stop") {
+                    reader.report(`<${stop.tagName}> in a <${definition.tagName}> of an SVG image is not drawn`);
+                    continue;
+                }
+
+                const stopColor = paintColor(reader, read("stop-color", "black"), "stop-color");
+                const opacity = svgNumber(read("stop-opacity", "1"), 1);
+                const color = stopColor.kind === "color" ? stopColor.color : { rgb: [0, 0, 0] as const, alpha: 1 };
+
+                reportOthers(reader, stop, stopCss, [STOP_PROPERTIES]);
+                // As in SVG, an offset below the previous one is raised to it.
+                last = Math.min(Math.max(fraction(reader, stop, "offset", 0), last), 1);
+                stops.push({ offset: last, color: { ...color, alpha: color.alpha * Math.min(Math.max(opacity.kind === "number" ? opacity.value : 1, 0), 1) } });
+            }
+
+            const [first] = stops;
+
+            // SVG paints a gradient without stops with nothing, and one with a single stop in its colour.
+            if (!first) {
+                reader.report(`<${definition.tagName} id="${id}"> in an SVG image has no <stop>; what it fills is not drawn`);
+                continue;
+            }
+
+            reader.gradients.set(id, { kind: definition.tagName === "linearGradient" ? "linear" : "radial", vector, boundingBox: units !== "userSpaceOnUse", stops: stops.length > 1 ? stops : [first, { ...first, offset: 1 }] });
+        }
+    }
+}
+
 function drawChildren(reader: Reader, parent: Element, inherited: Inherited): void {
     const doc = reader.paint.doc;
 
     for (const child of children(parent)) {
-        if (INERT_ELEMENTS.has(child.tagName)) {
+        // `<defs>` draws nothing: readDefinitions has read it.
+        if (INERT_ELEMENTS.has(child.tagName) || child.tagName === "defs") {
             continue;
         }
 
@@ -307,107 +627,23 @@ function drawChildren(reader: Reader, parent: Element, inherited: Inherited): vo
             }
 
             const fillColor = element.tagName === "line" || !own.fill ? undefined : { ...own.fill, alpha: own.fill.alpha * own.fillOpacity };
+            const gradient = element.tagName === "line" || own.fillGradient === undefined ? undefined : reader.gradients.get(own.fillGradient);
             const strokeColor = own.stroke && own.strokeWidth > 0 ? { ...own.stroke, alpha: own.stroke.alpha * own.strokeOpacity } : undefined;
-            // The path the shape traces; not drawn when its geometry is broken (reported).
-            const geometryNumbers: number[] = [];
-            let broken = false;
+            const shape = shapeTrace(reader, element);
 
-            for (const name of GEOMETRY[element.tagName] ?? []) {
-                if (name === "d" || name === "points") {
-                    continue;
-                }
-
-                const parsed = svgNumber(attribute(element, name, "0"), 0);
-
-                if (parsed.kind === "number") {
-                    geometryNumbers.push(parsed.value);
-                } else {
-                    broken = true;
-                }
-            }
-
-            if (broken) {
-                reader.report(`<${element.tagName}> in an SVG image has a geometry attribute that is not a number; not drawn`);
+            if (shape.kind === "none") {
                 continue;
             }
 
-            const [n0 = 0, n1 = 0, n2 = 0, n3 = 0] = geometryNumbers;
-            let trace: (pen: PDFKit.PDFDocument) => void;
-
-            if (element.tagName === "path") {
-                if (!hasAttribute(element, "d")) {
-                    continue;
-                }
-
-                const d = attribute(element, "d", "");
-
-                // Replayed, so quadratics are drawn as the curves they are (see `record`).
-                const segments = record(reader.paint.doc, pen => pen.path(d));
-
-                trace = pen => replay(pen, segments);
-            } else if (element.tagName === "rect") {
-                // SVG: a missing rx or ry takes the other; both are capped at half the side.
-                const rxNumber = svgNumber(attribute(element, "rx", attribute(element, "ry", "0")), 0);
-                const rx = Math.min(rxNumber.kind === "number" ? rxNumber.value : 0, n2 / 2);
-                const ryNumber = svgNumber(attribute(element, "ry", attribute(element, "rx", "0")), 0);
-                const ry = Math.min(ryNumber.kind === "number" ? ryNumber.value : 0, n3 / 2);
-
-                if (!(n2 > 0 && n3 > 0)) {
-                    continue;
-                }
-
-                if (rx !== ry) {
-                    reader.report("a <rect> with unequal rx and ry in an SVG image is drawn with rx");
-                }
-
-                trace = pen => (rx > 0 ? pen.roundedRect(n0, n1, n2, n3, rx) : pen.rect(n0, n1, n2, n3));
-            } else if (element.tagName === "circle") {
-                if (!(n2 > 0)) {
-                    continue;
-                }
-
-                trace = pen => pen.circle(n0, n1, n2);
-            } else if (element.tagName === "ellipse") {
-                if (!(n2 > 0 && n3 > 0)) {
-                    continue;
-                }
-
-                trace = pen => pen.ellipse(n0, n1, n2, n3);
-            } else if (element.tagName === "line") {
-                trace = pen => pen.moveTo(n0, n1).lineTo(n2, n3);
-            } else {
-                const list = numberList(attribute(element, "points", ""));
-
-                if (list.kind === "invalid" || list.numbers.length % 2) {
-                    reader.report(`<${element.tagName}> points in an SVG image are not pairs of numbers; not drawn`);
-                    continue;
-                }
-
-                const points = list.numbers;
-
-                trace = pen => {
-                    for (let index = 0; index + 1 < points.length; index += 2) {
-                        const [x = 0, y = 0] = [points[index], points[index + 1]];
-
-                        if (index === 0) {
-                            pen.moveTo(x, y);
-                        } else {
-                            pen.lineTo(x, y);
-                        }
-                    }
-
-                    if (element.tagName === "polygon") {
-                        pen.closePath();
-                    }
-                };
-            }
-
+            const { trace } = shape;
             const stroked = !!strokeColor && strokeColor.alpha > 0;
             // A path without area (open lines, filled black by default) fills nothing: a closed outline of the path
             // must enclose area (shoelace sum of its flattened subpaths).
             let filled = false;
+            // The flattened path's bounding box, which a gradient in objectBoundingBox units spans.
+            let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
 
-            if (fillColor && fillColor.alpha > 0) {
+            if ((fillColor && fillColor.alpha > 0) || gradient) {
                 const budget = reader.paint.budget;
                 const flat = flatten(record(doc, trace), IDENTITY, AREA_TOLERANCE, MAX_RENDER_SVG_POINTS - budget.svgPoints);
 
@@ -424,11 +660,11 @@ function drawChildren(reader: Reader, parent: Element, inherited: Inherited): vo
                         const [nx, ny] = points[(index + 1) % points.length] ?? [x, y];
 
                         sum = sum + x * ny - nx * y;
+                        [minX, minY, maxX, maxY] = [Math.min(minX, x), Math.min(minY, y), Math.max(maxX, x), Math.max(maxY, y)];
                     }
 
                     if (Math.abs(sum) > 0) {
                         filled = true;
-                        break;
                     }
                 }
             }
@@ -448,7 +684,21 @@ function drawChildren(reader: Reader, parent: Element, inherited: Inherited): vo
                     visible = dash(doc, own.dashes);
                 }
 
-                if (fillColor && filled) {
+                if (gradient && filled) {
+                    const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = gradient.vector;
+                    // `as`: PDFKit 0.20's gradients have the stop and setTransform PdfkitGradient lists.
+                    const pdfGradient = (gradient.kind === "linear" ? doc.linearGradient(a, b, c, d) : doc.radialGradient(a, b, c, d, e, f)) as unknown as PdfkitGradient;
+
+                    if (gradient.boundingBox) {
+                        pdfGradient.setTransform(maxX - minX, 0, 0, maxY - minY, minX, minY);
+                    }
+
+                    for (const stop of gradient.stops) {
+                        pdfGradient.stop(stop.offset, [...stop.color.rgb], stop.color.alpha * own.fillOpacity * reader.paint.opacity);
+                    }
+
+                    doc.fillColor(pdfGradient as unknown as PDFKit.PDFGradient); // `as`: the same object, typed as @types/pdfkit names it
+                } else if (fillColor && filled) {
                     fill(reader.paint, fillColor);
                 }
 
@@ -472,11 +722,106 @@ function drawChildren(reader: Reader, parent: Element, inherited: Inherited): vo
             const own = inherit(reader, child, css, inherited);
             const opacity = opacityOf(child, css);
 
-            reportOthers(reader, child, css, [new Set(["transform", "opacity"]), PAINT_PROPERTIES]);
+            const clipValue = attribute(child, "clip-path", "");
+            const clipId = URL_REFERENCE.exec(clipValue)?.[1];
+            const clip = clipId === undefined ? undefined : reader.clips.get(clipId);
+
+            reportOthers(reader, child, css, [new Set(["transform", "opacity", "clip-path"]), PAINT_PROPERTIES, FONT_PROPERTIES]);
+            // SVG draws nothing for a reference to a missing clip path.
+            if (clipValue && !clip) {
+                reader.report(`clip-path '${clipValue}' in an SVG image names no <clipPath> in <defs>; the group is not drawn`);
+                continue;
+            }
+
             opacityGroup(doc, opacity, () => {
                 doc.save();
                 applyTransform(reader, attribute(child, "transform", ""));
+                // The clip path in the group's user space, after its transform, as pdf-core pushes it.
+                if (clip) {
+                    for (const trace of clip) {
+                        trace(doc);
+                    }
+
+                    // An empty clip path clips everything away.
+                    if (!clip.length) {
+                        doc.rect(0, 0, 0, 0);
+                    }
+
+                    doc.clip();
+                }
+
                 drawChildren(reader, child, own);
+                doc.restore();
+            });
+        } else if (child.tagName === "text") {
+            // Single-line text, as pdf-core's `text` reads it: laid out unwrapped by the text box layout, each character
+            // in the first face of its family list that has it, anchored at x and on the alphabetic or central baseline.
+            const css = readStyle(child);
+            const own = inherit(reader, child, css, inherited);
+            const opacity = opacityOf(child, css);
+            const anchor = attribute(child, "text-anchor", "start");
+            const baseline = attribute(child, "dominant-baseline", "auto");
+            const order = attribute(child, "paint-order", "normal");
+            const space = attribute(child, "xml:space", "default");
+            const [x, y] = [svgNumber(attribute(child, "x", "0"), 0), svgNumber(attribute(child, "y", "0"), 0)];
+            const raw = textContent(child);
+            // CSS white space: `preserve` keeps every space (a newline or tab is one), the default collapses runs.
+            const text =
+                space === "preserve"
+                    ? raw.replace(/[\n\r\t]/g, " ")
+                    : raw
+                          .split(/[ \t\n\r\f]+/)
+                          .filter(Boolean)
+                          .join(" ");
+            const [family, ...fallbacks] = own.fontFamilies;
+
+            reportOthers(reader, child, css, [TEXT_ATTRIBUTES, PAINT_PROPERTIES, FONT_PROPERTIES]);
+            if (children(child).length) {
+                reader.report(`<${children(child)[0]?.tagName ?? ""}> inside a <text> in an SVG image is not drawn`);
+            }
+
+            if (!["start", "middle", "end"].includes(anchor) || !["auto", "alphabetic", "central"].includes(baseline) || !["normal", "stroke"].includes(order) || x.kind === "invalid" || y.kind === "invalid") {
+                reader.report(`a <text> in an SVG image with text-anchor '${anchor}', dominant-baseline '${baseline}', paint-order '${order}' or a non-numeric x or y is not drawn`);
+                continue;
+            }
+
+            if (own.fillGradient !== undefined) {
+                reader.report("a gradient fill on a <text> in an SVG image is not drawn");
+            }
+
+            if (family === undefined || own.fontSize === undefined) {
+                reader.report("a <text> in an SVG image without a font-family and font-size is not drawn");
+                continue;
+            }
+
+            const size = own.fontSize;
+
+            if (!text || size <= 0) {
+                continue;
+            }
+
+            const color = own.fill ? { ...own.fill, alpha: own.fill.alpha * own.fillOpacity } : { rgb: [0, 0, 0] as const, alpha: 0 };
+            const outline = own.stroke && own.strokeWidth > 0 ? { width: own.strokeWidth, color: { ...own.stroke, alpha: own.stroke.alpha * own.strokeOpacity } } : undefined;
+            const run = { text, face: { family, fallbacks, bold: own.bold, italic: own.italic }, size, color, letterSpacing: 0, kerning: true, shift: 0, softBreakBefore: false, synthesis: { boldStroke: 0, italicShear: 0 } };
+            const paragraph = { runs: [run], align: "left", rtl: false, lineHeight: 0, baseline: 0, markBaseline: 0, breakBaseline: 0, spaceBefore: 0, spaceAfter: 0, tabSize: 0, tabStops: [], indent: 0, textIndent: 0, lineStartFaces: new Map() } as const;
+            const box = { padding: [0, 0, 0, 0], anchor: "flex-start", wrap: false, fit: { kind: "none" }, mirrored: false, direction: "horizontal" } as const;
+            // paint-order: stroke draws the outline under the fill: the outline alone first, then the fill.
+            const passes = order === "stroke" && outline ? [{ ...run, color: { ...color, alpha: 0 }, outline }, run] : [{ ...run, ...(outline ? { outline } : {}) }];
+            const missing = (missed: { face: { family: string } }) => reader.paint.missingFace(missed.face.family, reader.paint.shaper.chain(run.face));
+            const primary = reader.paint.shaper.chain(run.face).faces[0];
+
+            opacityGroup(doc, opacity, () => {
+                doc.save();
+                applyTransform(reader, attribute(child, "transform", ""));
+                for (const pass of passes) {
+                    const layout = layoutText({ ...box, paragraphs: [{ ...paragraph, runs: [pass] }] }, 0, 1, reader.paint.shaper, missing);
+                    const shift = anchor === "middle" ? layout.width / 2 : anchor === "end" ? layout.width : 0;
+                    // Chromium's central baseline: half the primary face's ascent and descent below the given y.
+                    const central = baseline === "central" && primary ? ((primary.font.ascent + primary.font.descent) / primary.font.unitsPerEm / 2) * size : 0;
+
+                    drawLayout(reader.paint, layout, x.value - shift, y.value + central);
+                }
+
                 doc.restore();
             });
         } else {
@@ -516,11 +861,12 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame): void {
         return;
     }
 
-    const reader: Reader = { paint, report };
+    const reader: Reader = { paint, report, gradients: new Map(), clips: new Map() };
     const css = readStyle(svg);
     const inherited = inherit(reader, svg, css, INITIAL);
 
-    reportOthers(reader, svg, css, [ROOT_ATTRIBUTES, PAINT_PROPERTIES]);
+    reportOthers(reader, svg, css, [ROOT_ATTRIBUTES, PAINT_PROPERTIES, FONT_PROPERTIES]);
+    readDefinitions(reader, svg);
     // The SVG image's mapping from its user units to the picture box (`x`, `y`, `width`, `height` px).
     const viewBox = attribute(svg, "viewBox", "");
     const fitValue = attribute(svg, "preserveAspectRatio", "xMidYMid meet");

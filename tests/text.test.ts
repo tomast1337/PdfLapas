@@ -1479,6 +1479,13 @@ describe("text DOM rendering", () => {
         expect(runs("powerpoint", {})[0]?.verticalShift?.decorationX).toBeUndefined();
         expect(runs("libreoffice", { underline: { style: "sng" } }).map(run => run.verticalShift)).toEqual([undefined, undefined]);
         expect(runs("powerpoint", { italic: true }).map(run => run.syntheticItalic)).toEqual([1 / 3, 1 / 3]);
+        // An upright italic run's pivot (#797): Chromium centres Microsoft JhengHei's glyph its (ascent - descent) / 2
+        // less Calibri's toward the over side, 0.16em; none on the turned Latin run, nor without italic.
+        const [italicLatin, italicHan] = runs("powerpoint", { italic: true });
+
+        expect(italicLatin?.verticalShift?.italicPivot).toBeUndefined();
+        expect(italicHan?.verticalShift?.italicPivot).toBeCloseTo(((2203 - 521 - (1536 - 512)) / 2 / 2048) * size, 9);
+        expect(underlinedHan?.verticalShift?.italicPivot).toBeUndefined();
 
         const presentation = new PuppeteerGenPowerPoint();
 
@@ -1493,6 +1500,8 @@ describe("text DOM rendering", () => {
         const [latin, han, horizontal] = [...renderedPage(presentation).querySelectorAll<HTMLElement>(".text-run")];
 
         expect([latin?.dataset.italicPivot, han?.dataset.italicPivot, horizontal?.dataset.italicPivot]).toEqual(["edge", "edge", undefined]);
+        expect(han?.dataset.italicPivotOffset).toMatch(/^[\d.]+px$/);
+        expect([latin?.dataset.italicPivotOffset, horizontal?.dataset.italicPivotOffset]).toEqual([undefined, undefined]);
         expect(latin?.dataset.decorationLeft).toMatch(/^-?[\d.]+px$/);
         expect(han?.dataset.decorationLeft).toBe(latin?.dataset.decorationLeft ?? "");
     });

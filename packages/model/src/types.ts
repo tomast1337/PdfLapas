@@ -240,9 +240,11 @@ export type NormalizedTextRun = {
      * profile's central placement puts them, in px, `x` toward the line's over side (right) and `y` down the line.
      * `decorationX`, on a run with an underline or strike: where its decorations go in place of `x` and `y`, their
      * baseline moved that far toward the line's over side from the central placement and not moved along the line.
-     * With `syntheticItalic`, the run's upright glyphs lean along the line about their advance's left edge.
+     * With `syntheticItalic`, the run's upright glyphs lean along the line about their advance's left edge, and
+     * `italicPivot` says how far, in px toward the over side, the central placement puts their em boxes' centre from
+     * that of the run's face's line pair: the drawing face's (ascent - descent) / 2 less the run's face's.
      */
-    verticalShift?: { x: Px; y: Px; decorationX?: Px };
+    verticalShift?: { x: Px; y: Px; decorationX?: Px; italicPivot?: Px };
     highlight?: CssColor;
     outline?: { color: CssColor; width: Px };
     glow?: NormalizedShadow;

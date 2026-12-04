@@ -1581,10 +1581,14 @@ export function normalizeText(
                 const { unitsPerEm, winAscent, line } = drawn;
                 const x = upright ? run.fontSize / 2 - (winAscent / unitsPerEm) * run.fontSize + central : central - half;
                 const y = upright ? ((winAscent - (line?.ascent ?? winAscent)) / unitsPerEm) * run.fontSize : 0;
+                // Where the central placement centres an upright glyph from the run face's line pair (#797), which an
+                // italic run's lean is pivoted from.
+                const drawnLine = line ?? { ascent: winAscent, descent: drawn.winDescent };
+                const pivot = upright && run.syntheticItalic !== undefined ? { italicPivot: px(((drawnLine.ascent - drawnLine.descent) / 2 / unitsPerEm) * run.fontSize - central) } : {};
                 const { underline, strike, strikeShape } = run.decoration;
 
                 if (!underline && !strike) {
-                    runs.push({ ...run, verticalShift: { x: px(x), y: px(y) } });
+                    runs.push({ ...run, verticalShift: { x: px(x), y: px(y), ...pivot } });
                     continue;
                 }
 
@@ -1601,7 +1605,7 @@ export function normalizeText(
                 const band = drawnBand ?? strikeShape?.band;
                 const decoration = strikeShape && band ? { ...run.decoration, strikeShape: { ...strikeShape, band: { ...band, position: band.position + (baseline - half) / run.fontSize } } } : run.decoration;
 
-                runs.push({ ...run, decoration, verticalShift: { x: px(x), y: px(y), decorationX: px(central - baseline) } });
+                runs.push({ ...run, decoration, verticalShift: { x: px(x), y: px(y), decorationX: px(central - baseline), ...pivot } });
             }
 
             shifted.push({ ...paragraph, runs });

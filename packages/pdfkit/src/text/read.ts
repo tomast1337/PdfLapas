@@ -79,7 +79,7 @@ export type TabStop = {
 export type Paragraph = {
     readonly runs: readonly Run[];
     readonly align: Align;
-    /** `direction: rtl`: each line's words run right to left. */
+    /** `direction: rtl`: the paragraph's base direction for UAX #9, its lines and tab stops running from the right. */
     readonly rtl: boolean;
     readonly lineHeight: number;
     readonly baseline: number;
@@ -122,10 +122,6 @@ export type ReadTextBox = { readonly kind: "text"; readonly box: TextBox } | { r
 const ALIGNS: ReadonlySet<string> = new Set(["left", "center", "right", "justify"]);
 const TAB_ALIGNS: ReadonlySet<string> = new Set(["left", "right", "center", "decimal"]);
 const DIRECTIONS: ReadonlySet<string> = new Set(["ltr", "rtl"]);
-/** Letters of the right-to-left scripts (Hebrew, Arabic, Syriac, Thaana, NKo, …, and their presentation forms). */
-const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
-/** A letter of any other script: a strong left-to-right character. */
-const LTR_LETTER = /(?![\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF])\p{L}/u;
 const ANCHORS: ReadonlySet<string> = new Set(["flex-start", "center", "flex-end"]);
 /** A decoration without `data-underline` or `data-strike`: one stripe filling its band. */
 const BAND_PIECES: readonly DecorationPiece[] = Object.freeze([{ kind: "line", top: 0, height: 1, dashes: [] }]);
@@ -759,18 +755,6 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             if (!hasClass(child, "text-run") && !hasClass(child, "text-bullet") && child.tagName !== "br") {
                 report(`<${child.tagName}> in a paragraph is not drawn`);
             }
-        }
-
-        const text = runs.map(run => run.text).join("");
-
-        // shortcut: no Unicode bidi algorithm, so a paragraph's words run in its direction; port one (or take pdf-core's
-        // parley order) when a deck mixes directions.
-        if (rtl ? LTR_LETTER.test(text) : RTL_LETTER.test(text)) {
-            report(`${rtl ? "left-to-right words in a right-to-left" : "right-to-left words in a left-to-right"} paragraph are ordered in the paragraph's direction`);
-        }
-
-        if (rtl && text.includes("\t")) {
-            report("tab stops in right-to-left paragraphs measured from the left");
         }
 
         const markBaseline = optionalBaseline("data-mark-baseline");

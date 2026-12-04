@@ -441,7 +441,10 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
   underline (every OOXML type, from the pieces around the band the HTML states), strike and double strike,
   superscript and subscript (the profile's baseline offset and size), highlight, outline, hyperlinks and slide
   links; paragraph alignment (left, center, right, justify), line spacing, space before and after, indents,
-  bullets and numbers, default and explicit tab stops (left, right, center, decimal), right-to-left paragraphs; insets, vertical anchor, `fit: shrink` and `fit: resize`, rotation and
+  bullets and numbers, default and explicit tab stops (left, right, center, decimal; text that wraps on a right,
+  center or decimal stop is aligned by its part on the stop's line, as `crates/pdf-core` does), right-to-left and
+  mixed-direction paragraphs (UAX #9 from `bidi-js`: embedding levels, line reordering, mirrored brackets; a
+  right-to-left paragraph's tab stops count from its right edge); insets, vertical anchor, `fit: shrink` and `fit: resize`, rotation and
   flips. Lines break where Chromium breaks them: UAX #14 opportunities from `linebreak`, with the same overrides as
   `crates/pdf-core` (after a run of spaces, a minus before a digit, Blink's ASCII pair table), and words wider than
   the box break between characters. Every line sits on the profile's line box and baseline
@@ -464,9 +467,7 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
 
 **Reported** (an error by default, a `warnings()` line under `onUnsupported: "warn"`): charts and
 components; SVG elements outside that subset; an inner shadow on anything but a picture (as WASM reports it);
-vertical text; a
-paragraph that mixes directions (there is no bidi algorithm, so its words run in the paragraph's direction) and
-tabs in a right-to-left paragraph; and any CSS property or `data-*` attribute of the profile
+vertical text; and any CSS property or `data-*` attribute of the profile
 it does not read, so nothing is dropped silently.
 
 **Fonts:** as with WASM, you pass font files (TTF/OTF/TTC bytes), parsed once when the renderer is created; at

@@ -160,16 +160,60 @@ describe("PDFKit renderer", () => {
     });
 
     test("throws on what it cannot draw, or lists it in warnings() under onUnsupported: warn", async () => {
-        const populate = (pres: PuppeteerGen) => pres.addSlide().addTable([[{ text: "cell", options: { textDirection: "vert" } }]], { x: 1, y: 1, w: 2 });
+        const populate = (pres: PuppeteerGen) => pres.addSlide().addTable([[{ text: "cell", options: { textDirection: "wordArtVert" } }]], { x: 1, y: 1, w: 2 });
 
         await expect(render(await createPdfkitRenderer({ fonts: systemFonts }), populate)).rejects.toThrow(
-            /The PDFKit renderer cannot draw everything in this presentation \(pass \{ onUnsupported: "warn" \} to render anyway\):\n- slide 1: object 'Table 0': vertical text is not drawn/,
+            /The PDFKit renderer cannot draw everything in this presentation \(pass \{ onUnsupported: "warn" \} to render anyway\):\n- slide 1: object 'Table 0': stacked text is not drawn/,
         );
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
         const pdf = await render(renderer, populate);
 
         expect(Buffer.from(pdf).toString("latin1").startsWith("%PDF-")).toBe(true);
-        expect(renderer.warnings()).toEqual(["slide 1: object 'Table 0': vertical text is not drawn"]);
+        expect(renderer.warnings()).toEqual(["slide 1: object 'Table 0': stacked text is not drawn"]);
+        await render(renderer, pres => pres.addSlide().addText("縦書き", { x: 1, y: 1, w: 1, h: 3, vert: "eaVert" }));
+        expect(renderer.warnings()).toEqual(["slide 1: object 'Text 0': upright East Asian characters in eastAsianVertical text are not drawn"]);
+    });
+
+    test("turns vertical text a quarter, its lines down or up the box as pdf-core's draw_text does (#647)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        // A 1 x 3 in box at (1 in, 1 in): 96 x 288 px from (96, 96), two lines of 18 pt Arial, top-anchored.
+        const box = (vert: PptxGenJS.TextPropsOptions["vert"]) => (pres: PuppeteerGen) => pres.addSlide().addText("Ab\nCd", { x: 1, y: 1, w: 1, h: 3, fontFace: "Arial", fontSize: 18, margin: 0, valign: "top", vert });
+        const drawn = async (vert: PptxGenJS.TextPropsOptions["vert"]) => {
+            const content = pageContents(await render(renderer, box(vert)))[0] ?? "";
+
+            return { frame: content.match(/(0 -?1 -?1 0 [\d.]+ [\d.]+) cm/)?.[1], baselines: texts(content).map(text => text.baseline) };
+        };
+        const vertical = await drawn("vert");
+        const mongolian = await drawn("mongolianVert");
+
+        // Clockwise from the box's top-right corner (192, 96) px; counter-clockwise from its bottom-left one (96, 384).
+        expect(vertical.frame).toBe("0 1 -1 0 192 96");
+        expect((await drawn("eaVert")).frame).toBe("0 1 -1 0 192 96");
+        expect((await drawn("vert270")).frame).toBe("0 -1 1 0 96 384");
+        expect(mongolian.frame).toBe("0 1 -1 0 192 96");
+        // In the turned frame the lines stack down from its top (the box's right side); Mongolian ones from its bottom
+        // (the box's left side), the first line furthest down, each the same distance from its slot's top.
+        const [first = 0, second = 0] = vertical.baselines;
+        const [mongolianFirst = 0, mongolianSecond = 0] = mongolian.baselines;
+
+        expect(second).toBeGreaterThan(first);
+        expect(mongolianFirst).toBeGreaterThan(mongolianSecond);
+        expect(mongolianFirst - mongolianSecond).toBeCloseTo(second - first, 6);
+        expect(renderer.warnings()).toEqual([]);
+    });
+
+    test("wraps a vertical table cell's text against its row (#647)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const content =
+            pageContents(
+                await render(renderer, pres => pres.addSlide().addTable([[{ text: "Lorem ipsum dolor sit amet", options: { textDirection: "vert270" } }]], { x: 1, y: 1, w: 1, colW: [1], rowH: [0.5], margin: 0, fontFace: "Arial", fontSize: 12 })),
+            )[0] ?? "";
+
+        // Turned counter-clockwise from the cell's bottom-left corner (96, 144) px, a word on each line of the 48 px row,
+        // where the 96 px column would hold two.
+        expect(content).toContain("0 -1 1 0 96 144 cm");
+        expect(texts(content)).toHaveLength(5);
+        expect(renderer.warnings()).toEqual([]);
     });
 
     describe("tables", () => {
@@ -546,7 +590,7 @@ describe("PDFKit renderer", () => {
         } as const;
         const missing: string[] = [];
         // No faces at all: the renderer refuses an empty font list, so only a direct call reaches an empty chain.
-        const layout = layoutText({ paragraphs: [paragraph], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false }, 200, 1, createShaper([]), missed => missing.push(missed.text));
+        const layout = layoutText({ paragraphs: [paragraph], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false, direction: "horizontal" }, 200, 1, createShaper([]), missed => missing.push(missed.text));
 
         expect(layout.lines.flatMap(line => line.fragments)).toEqual([]);
         // "a" and "b" are text in a missing face; the tab between them is not.
@@ -1113,7 +1157,13 @@ describe("PDFKit renderer", () => {
         } as const;
         const shaper = createShaper(faces);
         const lay = (text: string, alignment: "right" | "center" | "decimal") =>
-            layoutText({ paragraphs: [{ ...paragraph, runs: [{ ...run, text }], tabStops: [{ position: 144, alignment }] }], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false }, 192, 1, shaper, () => {});
+            layoutText(
+                { paragraphs: [{ ...paragraph, runs: [{ ...run, text }], tabStops: [{ position: 144, alignment }] }], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false, direction: "horizontal" },
+                192,
+                1,
+                shaper,
+                () => {},
+            );
         // The end of the line's ink: its last fragment's end less its trailing spaces.
         const lineEnd = (fragments: readonly { text: string; x: number; face: (typeof faces)[number] }[]) => {
             const last = fragments.at(-1);
@@ -1255,9 +1305,13 @@ describe("PDFKit renderer", () => {
         const shaper = createShaper(parseFonts(liberationSans));
         // The fragments of `text` laid out in 300 px, left to right.
         const lay = (text: string, options: { rtl?: boolean; align?: "left" | "right"; tabStops?: readonly { position: number; alignment: "left" }[] } = {}) =>
-            layoutText({ paragraphs: [{ ...paragraph, ...options, runs: [{ ...run, text }] }], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false }, 300, 1, shaper, () => {}).lines[0]?.fragments.toSorted(
-                (a, b) => a.x - b.x,
-            ) ?? [];
+            layoutText(
+                { paragraphs: [{ ...paragraph, ...options, runs: [{ ...run, text }] }], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false, direction: "horizontal" },
+                300,
+                1,
+                shaper,
+                () => {},
+            ).lines[0]?.fragments.toSorted((a, b) => a.x - b.x) ?? [];
         // The words drawn, left to right.
         const words = (fragments: readonly { text: string }[]) => {
             const drawn: string[] = [];

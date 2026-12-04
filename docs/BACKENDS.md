@@ -444,7 +444,9 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
   bullets and numbers, default and explicit tab stops (left, right, center, decimal; text that wraps on a right,
   center or decimal stop is aligned by its part on the stop's line, as `crates/pdf-core` does), right-to-left and
   mixed-direction paragraphs (UAX #9 from `bidi-js`: embedding levels, line reordering, mirrored brackets; a
-  right-to-left paragraph's tab stops count from its right edge); insets, vertical anchor, `fit: shrink` and `fit: resize`, rotation and
+  right-to-left paragraph's tab stops count from its right edge); vertical text in boxes and table cells (`vert`,
+  `vert270`, and `eaVert` and `mongolianVert` without East Asian characters: the lines turned a quarter in the frame
+  `crates/pdf-core` turns them in, a cell's lines wrapping against its row); insets, vertical anchor, `fit: shrink` and `fit: resize`, rotation and
   flips. Lines break where Chromium breaks them: UAX #14 opportunities from `linebreak`, with the same overrides as
   `crates/pdf-core` (after a run of spaces, a minus before a digit, Blink's ASCII pair table), and words wider than
   the box break between characters. Every line sits on the profile's line box and baseline
@@ -463,11 +465,11 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
   approximation, as a soft-masked image under the object (over it, for an inner shadow).
 - Tables: the HTML's column widths and row heights, merged cells, each row grown until its cells' text fits,
   cell fills, margins and anchor, cell text through the text box layout, and solid and dashed borders, each grid
-  edge drawn once (the steps of `crates/pdf-core`'s `table.rs`); vertical cell text is reported.
+  edge drawn once (the steps of `crates/pdf-core`'s `table.rs`).
 
 **Reported** (an error by default, a `warnings()` line under `onUnsupported: "warn"`): charts and
 components; SVG elements outside that subset; an inner shadow on anything but a picture (as WASM reports it);
-vertical text; and any CSS property or `data-*` attribute of the profile
+stacked text (`wordArtVert`, `wordArtVertRtl`) and upright East Asian characters in `eaVert` or `mongolianVert` text; and any CSS property or `data-*` attribute of the profile
 it does not read, so nothing is dropped silently.
 
 **Fonts:** as with WASM, you pass font files (TTF/OTF/TTC bytes), parsed once when the renderer is created; at

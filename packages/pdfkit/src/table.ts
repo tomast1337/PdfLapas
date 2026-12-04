@@ -4,7 +4,7 @@
 import { type Color, color, px, readStyle, type Style, take, takePx } from "#src/css";
 import { attribute, children, type Element, hasClass } from "#src/dom";
 import { dash, fill, type Paint, stroke } from "#src/paint";
-import { anchorTop, drawLayout, type Frame, measureBox } from "#src/text/draw";
+import { anchorTop, drawLayout, type Frame, measureBox, turnBox } from "#src/text/draw";
 import type { BoxLayout } from "#src/text/layout";
 import { type Report, readTextBox, reportUnread, type TextBox } from "#src/text/read";
 
@@ -23,7 +23,7 @@ type Cell = {
     readonly rowspan: number;
     readonly fill?: Color;
     readonly borders: Borders;
-    /** Undefined for text the renderer reports instead of drawing (vertical text). */
+    /** Undefined for text the renderer reports instead of drawing (stacked text, upright East Asian glyphs). */
     readonly text?: TextBox;
 };
 
@@ -311,11 +311,38 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
     }
 
     const colX = gridLines(columns);
-    const placed: Placed[] = origins.map(cell => (cell.cell.text ? { ...cell, layout: measureBox(paint, cell.cell.text, span(colX, cell.col, cell.cols)) } : cell));
     const heights = rows.map(row => row.height);
+    const rowLines = gridLines(heights);
+    // A cell's text laid out in the cell's frame for the rows' heights `lines`; turned text wraps against the row height,
+    // as pdf-core's layout_table does, unwrapped at its natural length where the rows give none.
+    const measure = (cell: Placed, lines: readonly number[]): Placed => {
+        const { text } = cell.cell;
+
+        if (!text) {
+            return cell;
+        }
+
+        const width = span(colX, cell.col, cell.cols);
+        const height = span(lines, cell.row, cell.rows);
+
+        if (text.direction === "horizontal") {
+            return { ...cell, layout: measureBox(paint, text, width) };
+        }
+
+        const turned = turnBox(text, { x: 0, y: 0, width, height });
+        const natural = { ...turned.box, wrap: false, paragraphs: turned.box.paragraphs.map(paragraph => ({ ...paragraph, align: "left" as const })) };
+
+        return { ...cell, layout: height > 0 ? measureBox(paint, turned.box, turned.frame.width) : measureBox(paint, natural, 0) };
+    };
+    const placed: Placed[] = [];
+
+    for (const cell of origins) {
+        placed.push(measure(cell, rowLines));
+    }
+
     // Grows `heights` (the rows' minimums) until each cell fits: single-row cells first, then a spanning cell adds what
-    // its rows still lack to its last row.
-    const need = ({ cell, layout }: Placed) => (layout?.height ?? 0) + (cell.text ? cell.text.padding[0] + cell.text.padding[2] : 0);
+    // its rows still lack to its last row. Turned text needs its lines' length.
+    const need = ({ cell, layout }: Placed) => (cell.text?.direction === "horizontal" ? (layout?.height ?? 0) : (layout?.width ?? 0)) + (cell.text ? cell.text.padding[0] + cell.text.padding[2] : 0);
 
     for (const cell of placed) {
         if (cell.rows === 1) {
@@ -343,6 +370,14 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
     }
 
     const rowY = gridLines(heights);
+
+    // Turned text wraps again against the rows as grown.
+    for (const [index, cell] of placed.entries()) {
+        if (cell.cell.text && cell.cell.text.direction !== "horizontal") {
+            placed[index] = measure(cell, rowY);
+        }
+    }
+
     const frame = ({ row, col, rows: spanRows, cols }: Placed): Frame => ({ x: box.x + (colX[col] ?? 0), y: box.y + (rowY[row] ?? 0), width: span(colX, col, cols), height: span(rowY, row, spanRows) });
 
     // Every fill, then every text, then every border, so a neighbour's fill never covers a border.
@@ -364,9 +399,20 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
             continue;
         }
 
-        const cellFrame = frame(cell);
+        const { layout } = cell;
+        const turned = turnBox(text, frame(cell));
+        const [a, b, c, d, e, f] = turned.matrix;
 
-        drawLayout(paint, cell.layout, cellFrame.x + text.padding[3], anchorTop(text, cell.layout, cellFrame));
+        // Horizontal text draws in the page's frame, without a graphics state of its own.
+        if (text.direction !== "horizontal") {
+            paint.doc.save();
+            paint.doc.transform(a, b, c, d, e, f);
+        }
+
+        drawLayout(paint, layout, turned.frame.x + turned.box.padding[3], anchorTop(turned.box, layout, turned.frame));
+        if (text.direction !== "horizontal") {
+            paint.doc.restore();
+        }
     }
 
     // Which cell side draws each grid edge: horizontal edges line by line (`rows + 1` lines of `columns` edges),

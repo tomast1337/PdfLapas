@@ -1506,6 +1506,46 @@ describe("text DOM rendering", () => {
         expect(han?.dataset.decorationLeft).toBe(latin?.dataset.decorationLeft ?? "");
     });
 
+    // #798: PowerPoint strikes each face's part of a horizontal run in that face's OS/2 band, measured against its PDF
+    // export of a synthetic deck (32pt Arial over Chinese: the Microsoft JhengHei part 1.56pt from 8.06pt above the
+    // baseline, the Arial part 1.56pt from 8.30pt).
+    test("strikes a fallback face's stretch of a horizontal run in that face's band", () => {
+        // A face with Latin and its strikeout band, and one with 中文 and its own.
+        const fonts: FontMetricsLookup = Object.assign(
+            (face: string) => (face === "Calibri" || face === "Microsoft JhengHei" ? ({ kind: "metrics", metrics: { unitsPerEm: 2048, winAscent: 1950, winDescent: 550, pairKerning: false } } as const) : ({ kind: "unknown" } as const)),
+            {
+                glyphAdvances: (face: string) => {
+                    const own = face === "Calibri";
+                    const covered = own ? "Latin " : face === "Microsoft JhengHei" ? "中文" : "";
+
+                    return covered
+                        ? ({
+                              kind: "advances",
+                              advances: { unitsPerEm: 2048, advances: new Map([...covered].map(character => [character.codePointAt(0) ?? 0, 1024])), strikeout: own ? { position: 530, thickness: 102 } : { position: 512, thickness: 150 } },
+                          } as const)
+                        : ({ kind: "unknown" } as const);
+                },
+            },
+        );
+        // Each run's text, band position in em, thickness in 1/600 in steps at 24pt, and pieces.
+        const step = 0.12 / 24;
+        const bands = (target: "libreoffice" | "powerpoint", strike: "sngStrike" | "dblStrike") =>
+            normalizeText([{ text: "Latin 中文", options: { strike } }], { fontFace: "Calibri", fontSize: 24 }, target, fonts).paragraphs[0]!.runs.map(({ text, decoration: { strikeShape } }) => [
+                text,
+                strikeShape?.band?.position,
+                Number(((strikeShape?.band?.thickness ?? 0) / step).toFixed(9)),
+                strikeShape?.pieces,
+            ]);
+
+        expect(bands("powerpoint", "sngStrike")).toEqual([
+            ["Latin ", 530 / 2048, 10, [{ kind: "line", top: 0, height: 1 }]],
+            ["中文", 512 / 2048, 15, [{ kind: "line", top: 0, height: 1 }]],
+        ]);
+        expect(bands("powerpoint", "dblStrike")[1]?.[3]).toEqual(RENDERING_TARGETS.powerpoint.decoration.doubleStrike);
+        // LibreOffice's bands come from the run's face's descent, one for the whole run.
+        expect(new Set(bands("libreoffice", "sngStrike").map(([, position, thickness]) => `${position} ${thickness}`)).size).toBe(1);
+    });
+
     // PptxGenJS 4.0.1 writes cy="0" without `h`; a box shorter than its insets centres the text area on its midline.
     test("defaults a text box to zero height and collapses its insets onto the midline", () => {
         const presentation = new PuppeteerGen();

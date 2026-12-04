@@ -193,6 +193,13 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * 2.76 from 2.70, 48pt 5.28 from 5.22), and each strike is its OS/2 band's thickness rounded (24pt Arial 1.20 from
  * 1.196, 32pt 1.56 from 1.597, 48pt 2.40 from 2.392, 60pt 3.00 from 2.99, Calibri Bold 60pt 5.40 from 5.45, 24pt MS
  * Gothic 1.20 from 1.22).
+ * A run mixing faces is struck in each face's own OS/2 band, the underline staying the run's face's (#798). Measured
+ * against its PDF export of a synthetic deck (Arial and Calibri at 12, 20, 32 and 48pt over Chinese drawn in Microsoft
+ * JhengHei and Japanese in MS Gothic, single and double strikes): at 32pt the Arial part 1.56pt from 8.30pt above the
+ * baseline (OS/2 1.597 from 8.298), the Microsoft JhengHei part 1.56 from 8.06 (1.597 from 8.016), the MS Gothic part
+ * 1.68 from 8.30 (1.628 from 8.267); at 48pt from 12.51, 12.03 and 12.42 (12.43, 12.01, 12.38); a double strike the
+ * same two lines around each part's band; parts whose rounded bands agree are one stroke (12pt Arial and MS Gothic,
+ * both 0.60 from 3.12). A 12pt Arial underline over Chinese is 0.84pt, Arial's, not Microsoft JhengHei's 0.72.
  * shortcut: each run's band is rounded at its own size, where PowerPoint rounds a line's shared band, its runs' bands
  * averaged; a line mixing sizes can be a step off. Measure a mixed line before rounding in the renderers.
  * shortcut: lines holding East Asian glyphs draw a double underline 1.5T in all (24pt Arial over Chinese: 0.84 + 0.96 +

@@ -1,5 +1,5 @@
 import type PptxGenJS from "pptxgenjs";
-import { type FontBand, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, PPTX_DEFAULTS } from "#src/defaults";
+import { type FontBand, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, type GlyphAdvances, PPTX_DEFAULTS } from "#src/defaults";
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, type StackedInk, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { NormalizedDecorationPiece, NormalizedDecorationShape, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
@@ -538,9 +538,43 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
     const runs: NormalizedTextRun[] = [];
 
     for (const [index, { text: stretch, fallbackFaces, keycap: isKeycap }] of stretches.entries()) {
-        const run = normalizeTextRun(stretch, options, target, fontMetrics, cursor, index === stretches.length - 1 ? kernedText : "");
+        const normalized = normalizeTextRun(stretch, options, target, fontMetrics, cursor, index === stretches.length - 1 ? kernedText : "");
         // Only the first stretch starts after the piece's soft break.
         const first = index ? { softBreakBefore: false } : {};
+        // A stretch the run's face lacks is struck in the OS/2 band of the face that draws it (#798, target/powerpoint.ts).
+        // shortcut: the face picked again at a line start (lineStartFaces) keeps this stretch's band; measure a struck
+        // wrapped line before following it.
+        const { decoration: decorationRules } = RENDERING_TARGETS[target];
+        const codePoint = stretch.codePointAt(0) ?? 0;
+        let drawnFont: GlyphAdvances | undefined;
+
+        if (normalized.decoration.strikeShape && decorationRules.bands.kind === "font" && font?.kind === "advances" && !font.advances.advances.has(codePoint)) {
+            // The chain's first face with the character, as the renderers pick it.
+            for (const face of fallbackFaces) {
+                const found = fontMetrics.glyphAdvances?.(face, normalized.bold, normalized.italic);
+
+                if (found?.kind === "advances" && found.advances.advances.has(codePoint)) {
+                    drawnFont = found.advances;
+                    break;
+                }
+            }
+        }
+
+        const { strikeout, unitsPerEm } = drawnFont ?? { strikeout: undefined, unitsPerEm: 1 };
+        const run: NormalizedTextRun = strikeout
+            ? {
+                  ...normalized,
+                  decoration: {
+                      ...normalized.decoration,
+                      strikeShape: gridDecoration(
+                          { position: strikeout.position / unitsPerEm, thickness: strikeout.thickness / unitsPerEm },
+                          normalized.decoration.doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE,
+                          pixelsToPoints(normalized.fontSize),
+                          decorationRules.gridPerInch,
+                      ),
+                  },
+              }
+            : normalized;
 
         if (!(isKeycap && keycap)) {
             runs.push({ ...run, ...(fallbackFaces.length ? { fallbackFaces } : {}), ...first });

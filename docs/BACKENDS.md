@@ -454,8 +454,9 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
   measured, with fontkit, shaping each piece exactly as PDFKit draws it.
 - Images: PNG, JPEG, GIF and WebP (the first frame, decoded with `image-in-browser` and embedded as PNG; a GIF
   whose first frame does not fill its screen throws, as in WASM) and SVG (drawn as vectors: `g`, `path`, `rect`,
-  `circle`, `ellipse`, `line`, `polyline` and `polygon` with inherited paint, transforms, `viewBox` and
-  `preserveAspectRatio`, a translucent element faded as one group; any other element is reported), every sizing
+  `circle`, `ellipse`, `line`, `polyline`, `polygon` and single-line `text` with inherited paint and font, linear
+  and radial gradients and clip paths from `<defs>`, transforms, `viewBox` and `preserveAspectRatio`, a translucent
+  element faded as one group; any other element is reported), every sizing
   mode (stretch, contain, cover, crop), rounding, transparency, rotation and flips.
 - Shapes whose geometry is a `rect`, `ellipse` or untransformed `path`, and multi-face presets (their faces and
   outline): fill, stroke, transparency, dashes and line heads (the profile's markers, sized and turned as

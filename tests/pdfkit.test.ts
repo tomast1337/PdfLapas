@@ -431,7 +431,7 @@ describe("PDFKit renderer", () => {
 
         test("draws an SVG picture as vector paths and reports what is outside the SVG subset", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><title>t</title><rect width="10" height="10" fill="red"/><circle cx="15" cy="5" r="4" fill="none" stroke="#0000FF" stroke-width="2"/><text>no</text></svg>`;
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><title>t</title><rect width="10" height="10" fill="red"/><circle cx="15" cy="5" r="4" fill="none" stroke="#0000FF" stroke-width="2"/><use href="#a"/></svg>`;
             const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
 
             expect(imageObjects(pdf)).toEqual([]);
@@ -441,7 +441,50 @@ describe("PDFKit renderer", () => {
             expect(content).toContain("9.6 0 0 9.6 96 96 cm");
             expect(content).toContain("1 0 0 scn\n/Gs1 gs\n0 0 10 10 re\nf");
             expect(content).toContain("0 0 1 SCN");
-            expect(renderer.warnings()).toEqual(["slide 1: object 'Image 0': <text> in an SVG image is not drawn"]);
+            expect(renderer.warnings()).toEqual(["slide 1: object 'Image 0': <use> in an SVG image is not drawn"]);
+        });
+
+        test("draws an SVG picture's text, gradients and clip paths, as pdf-core's subset reads them (#650)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+            const svg = [
+                `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">`,
+                `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff0000"/><stop offset="100%" stop-color="blue" stop-opacity="0.5"/></linearGradient>`,
+                `<radialGradient id="r"><stop offset="0" stop-color="#00ff00"/><stop offset="1" stop-color="#000000"/></radialGradient>`,
+                `<clipPath id="c"><rect x="0" y="0" width="50" height="25"/></clipPath></defs>`,
+                `<rect x="10" y="20" width="40" height="20" fill="url(#g)"/><circle cx="80" cy="25" r="10" fill="url('#r')"/>`,
+                `<g clip-path="url(#c)" font-family="Arial, sans-serif" style="font-size: 10px"><text x="50" y="10" text-anchor="end" dominant-baseline="central" fill="#000">Lorem</text></g>`,
+                `</svg>`,
+            ].join("");
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
+            const [content = ""] = pageContents(pdf);
+            const file = Buffer.from(pdf).toString("latin1");
+
+            // A linear shading, with a second one for its half-opaque stop's soft mask, and a radial one.
+            expect(file.match(/\/ShadingType 2/g)).toHaveLength(2);
+            expect(file).toContain("/SMask");
+            expect(file.match(/\/ShadingType 3/g)).toHaveLength(1);
+            expect(content).toMatch(/\/Pattern cs\n\/Sh\d+ scn\n10 20 40 20 re\nf/);
+            // The clip rectangle, then the text: in user units, flipped by the text matrix, its baseline 10 plus half
+            // Liberation Sans's ascent less its descent (0.905 - 0.212 em) at 10 px below the top, its end at x 50.
+            expect(content).toContain("0 0 50 25 re\nW n");
+            const [x = "", y = ""] = /1 0 0 1 ([\d.]+) ([\d.]+) Tm\n\/F1 10 Tf/.exec(content)?.slice(1) ?? [];
+
+            expect(405 - Number(y)).toBeCloseTo(10 + ((0.905 - 0.212) / 2) * 10, 2);
+            expect(Number(x)).toBeLessThan(50);
+            expect(renderer.warnings()).toEqual([]);
+        });
+
+        test("reports an SVG paint or clip reference to nothing, and draws nothing for it, as SVG does", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="url(#missing)"/><g clip-path="url(#none)"><rect width="5" height="5"/></g></svg>`;
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 1, h: 1 }));
+
+            expect(pageContents(pdf)[0]).not.toContain("0 0 10 10 re");
+            expect(pageContents(pdf)[0]).not.toContain("0 0 5 5 re");
+            expect(renderer.warnings()).toEqual([
+                "slide 1: object 'Image 0': fill 'url(#missing)' in an SVG image is not drawn (no gradient in <defs> has that id)",
+                "slide 1: object 'Image 0': clip-path 'url(#none)' in an SVG image names no <clipPath> in <defs>; the group is not drawn",
+            ]);
         });
 
         test("fades a translucent SVG picture as one group, as Chromium composites an img", async () => {

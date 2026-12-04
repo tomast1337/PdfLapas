@@ -93,6 +93,7 @@ const RUN_ATTRS: &[&str] = &[
     "data-strike-band",
     "data-decoration-left",
     "data-italic-pivot",
+    "data-italic-pivot-offset",
     "data-vertical-align",
     "data-synthetic-bold",
     "data-synthetic-italic",
@@ -706,7 +707,15 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
             .map(|left| px(left).map_err(|e| format!("attribute 'data-decoration-left': {e}")))
             .transpose()?,
         italic_pivot_edge: match element.attr("data-italic-pivot")?.as_deref() {
-            Some("edge") => true,
+            Some("edge") => {
+                // Chromium's offset of the glyph in its inline-block (#797); this renderer places the glyph by its
+                // faces' metrics, so it only checks it.
+                if let Some(offset) = element.attr("data-italic-pivot-offset")? {
+                    px(&offset).map_err(|e| format!("attribute 'data-italic-pivot-offset': {e}"))?;
+                }
+
+                true
+            }
             Some(other) => return Err(format!("attribute 'data-italic-pivot': expected \"edge\", got {other:?}")),
             None => false,
         },
@@ -1096,6 +1105,14 @@ mod tests {
         );
         assert_eq!(run(""), Ok((None, false)));
         assert!(run(r#"data-italic-pivot="baseline""#).is_err_and(|e| e.contains("data-italic-pivot")));
+        assert_eq!(
+            run(r#"data-synthetic-italic="0.3333" data-italic-pivot="edge" data-italic-pivot-offset="3.84px""#),
+            Ok((None, true))
+        );
+        assert!(
+            run(r#"data-synthetic-italic="0.3333" data-italic-pivot="edge" data-italic-pivot-offset="wide""#)
+                .is_err_and(|e| e.contains("data-italic-pivot-offset"))
+        );
     }
 
     #[test]

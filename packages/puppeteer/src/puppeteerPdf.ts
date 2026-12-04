@@ -925,7 +925,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     // Leans each upright East Asian character of an italic run with data-italic-pivot="edge" (#714) along the line by its
     // data-synthetic-italic, about its advance's left edge, as the profile states it (docs/HTML_PROFILE.md, Text):
     // Chromium leans an upright glyph across the line. Each such character goes in an inline-block, centred on the line
-    // as the glyph is, sheared with Chromium's own synthesis turned off.
+    // as the glyph is, sheared with Chromium's own synthesis turned off. Chromium centres the glyph its
+    // data-italic-pivot-offset toward the over side of the inline-block's centre (#797), so the pivot moves with it.
     // shortcut: every upright character of such a run is taken as synthetic, as no East Asian face has an italic, and as
     // an atomic inline it gives a break opportunity before and after it, also where line breaking rules forbid one (a
     // closing mark); keep the text inline when a deck shows a line that breaks otherwise.
@@ -938,6 +939,15 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             if (run.dataset.italicPivot !== "edge" || !Number.isFinite(shear)) {
                 throw new Error(
                     `Cannot print '${run.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed object"}': a .text-run has data-italic-pivot="${run.dataset.italicPivot ?? ""}"; it takes "edge", with a numeric data-synthetic-italic (PdfLapas HTML profile, Text)`,
+                );
+            }
+
+            // Omitted: the glyph centred, as in a run of one face.
+            const offset = run.dataset.italicPivotOffset === undefined ? 0 : parseFloat(run.dataset.italicPivotOffset);
+
+            if (!Number.isFinite(offset)) {
+                throw new Error(
+                    `Cannot print '${run.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed object"}': a .text-run has data-italic-pivot-offset="${run.dataset.italicPivotOffset ?? ""}"; it takes a length in px (PdfLapas HTML profile, Text)`,
                 );
             }
 
@@ -965,7 +975,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
                     const box = document.createElement("span");
 
-                    box.setAttribute("style", `display: inline-block; font-synthesis-style: none; transform: matrix(1, ${shear}, 0, 1, 0, 0); transform-origin: calc(50% - 0.5em) 0px;`);
+                    box.setAttribute("style", `display: inline-block; font-synthesis-style: none; transform: matrix(1, ${shear}, 0, 1, 0, 0); transform-origin: calc(50% - 0.5em + ${offset}px) 0px;`);
                     character.replaceWith(box);
                     box.append(character);
                 }

@@ -109,7 +109,9 @@ root=$PWD
 # edge (`data-italic-pivot`, #714: line_segments, draw_glyphs), 1,082,263 -> 1,082,631 B measured; budget = that size.
 # +103 B: an emoji with U+FE0F drawn in its run's own emoji faces before Noto Color Emoji (#745: the emoji family stacks
 # in layout_text), 1,082,631 -> 1,082,734 B measured; budget = that size.
-GZIP_BUDGET=1082734
+# +483 B: an upright italic run's `data-italic-pivot-offset` accepted and checked as a length (#797: the run attribute list and
+# its check in the profile reader), 1,082,734 -> 1,083,217 B measured; budget = that size.
+GZIP_BUDGET=1083217
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

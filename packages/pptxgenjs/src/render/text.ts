@@ -457,6 +457,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                         ["data-synthetic-bold", run.syntheticBold === undefined ? undefined : String(run.syntheticBold)],
                         ["data-synthetic-italic", run.syntheticItalic === undefined ? undefined : String(run.syntheticItalic)],
                         ["data-italic-pivot", run.syntheticItalic !== undefined && run.verticalShift ? "edge" : undefined],
+                        ["data-italic-pivot-offset", run.syntheticItalic !== undefined && run.verticalShift?.italicPivot !== undefined ? cssPx(run.verticalShift.italicPivot) : undefined],
                         ["data-non-breaking-hyphen", run.nonBreakingHyphen],
                         // Names the text-shadow entries in order, so one entry still says whether it is the glow or the shadow.
                         ["data-text-shadow", textShadowNames.length ? textShadowNames.join(" ") : undefined],

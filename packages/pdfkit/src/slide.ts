@@ -9,7 +9,7 @@ import { captureFill, captureStroke, dash, fill, type Paint, stroke } from "./pa
 import { PDF_MITER_LIMIT } from "./path";
 import { drawShapeSvg } from "./shape";
 import { drawTable } from "./table";
-import { drawLayout, type Frame, layoutBox } from "./text/draw";
+import { drawLayout, type Frame, layoutBox, turnBox } from "./text/draw";
 import { readTextBox, reportUnread } from "./text/read";
 
 const TRANSFORM_PART = /(rotate|scaleX|scaleY)\(([^)]*)\)/g;
@@ -97,26 +97,38 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box): void {
     if (hasClass(element, "slide-text")) {
         const text = readTextBox(element, style, paint.report);
         const svg = children(element).find(child => hasClass(child, "shape-svg"));
-        const laid = text.kind === "text" ? layoutBox(paint, text.box, box) : undefined;
-        // `fit: resize` grows the box (its fill, line and shape) to the text.
-        const frame = { ...box, height: laid ? Math.max(box.height, laid.height) : box.height };
+        const turned = text.kind === "text" ? turnBox(text.box, box) : undefined;
+        const laid = turned ? layoutBox(paint, turned.box, turned.frame) : undefined;
+        // `fit: resize` grows the box (its fill, line and shape) to the text; turnBox keeps a turned box's size.
+        const frame = { ...box, height: laid && turned?.box.direction === "horizontal" ? Math.max(box.height, laid.height) : box.height };
 
         drawBoxPaint(element, style, paint, frame);
         if (svg) {
             drawShapeSvg(svg, paint, frame);
         }
 
-        if (laid && text.kind === "text") {
+        if (laid && turned && text.kind === "text") {
             const [, right, , left] = text.box.padding;
+            const transformed = text.box.mirrored || turned.box.direction !== "horizontal";
+
+            if (transformed) {
+                doc.save();
+            }
 
             // The mirrored text area flips about its middle, as `.text-content` `transform: scaleX(-1)` does.
             if (text.box.mirrored) {
-                doc.save();
                 doc.transform(-1, 0, 0, 1, 2 * box.x + left + box.width - right, 0);
-                drawLayout(paint, laid.layout, box.x + left, laid.top);
+            }
+
+            if (turned.box.direction !== "horizontal") {
+                const [a, b, c, d, e, f] = turned.matrix;
+
+                doc.transform(a, b, c, d, e, f);
+            }
+
+            drawLayout(paint, laid.layout, turned.frame.x + turned.box.padding[3], laid.top);
+            if (transformed) {
                 doc.restore();
-            } else {
-                drawLayout(paint, laid.layout, box.x + left, laid.top);
             }
         }
     } else if (hasClass(element, "slide-shape")) {

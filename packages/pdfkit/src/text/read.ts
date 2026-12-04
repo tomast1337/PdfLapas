@@ -112,7 +112,11 @@ export type TextBox = {
     readonly fit: Fit;
     /** `.text-content` `transform: scaleX(-1)`: the text mirrors back inside a box flipped one way. */
     readonly mirrored: boolean;
+    /** `data-text-direction`, of the directions drawn: horizontal, or lines turned a quarter (draw.ts turnBox). */
+    readonly direction: TurnedDirection;
 };
+
+export type TurnedDirection = "horizontal" | "vertical" | "vertical270" | "eastAsianVertical" | "mongolianVertical";
 
 export type Report = (what: string) => void;
 
@@ -123,6 +127,10 @@ const ALIGNS: ReadonlySet<string> = new Set(["left", "center", "right", "justify
 const TAB_ALIGNS: ReadonlySet<string> = new Set(["left", "right", "center", "decimal"]);
 const DIRECTIONS: ReadonlySet<string> = new Set(["ltr", "rtl"]);
 const ANCHORS: ReadonlySet<string> = new Set(["flex-start", "center", "flex-end"]);
+/** The directions drawn as turned lines; stacked text is reported. */
+const TURNED: ReadonlySet<string> = new Set(["horizontal", "vertical", "vertical270", "eastAsianVertical", "mongolianVertical"]);
+/** `.text-content`'s anchor across turned lines, which pdf-core reads as `align-items` says (docs/HTML_PROFILE.md). */
+const ALIGN_CONTENTS: ReadonlySet<string> = new Set(["start", "center", "end", "unsafe center", "unsafe end"]);
 /** A decoration without `data-underline` or `data-strike`: one stripe filling its band. */
 const BAND_PIECES: readonly DecorationPiece[] = Object.freeze([{ kind: "line", top: 0, height: 1, dashes: [] }]);
 /** The pieces of a `data-underline` or `data-strike` value, a closing parenthesis then spaces apart. */
@@ -319,7 +327,7 @@ const SHADOW_ENTRY = /[^,(]+(?:\([^)]*\)[^,(]*)*/g;
 
 /**
  * The text box of `box` (`.slide-text` or `.table-cell-text`), whose style map the caller already read; the text
- * properties are taken out of it. Vertical, after a report, for any direction but horizontal.
+ * properties are taken out of it. Vertical, after a report, for stacked text and upright East Asian glyphs.
  */
 export function readTextBox(box: Element, style: Style, report: Report): ReadTextBox {
     const direction = attribute(box, "data-text-direction", "horizontal");
@@ -337,7 +345,8 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
     const padding: TextBox["padding"] = paddingSides.kind === "parsed" ? paddingSides.value : [0, 0, 0, 0];
 
-    if (direction !== "horizontal") {
+    // shortcut: stacked characters are not drawn; port pdf-core's stack_lines and columns when a deck needs them.
+    if (!TURNED.has(direction)) {
         report(`${direction} text is not drawn`);
 
         return { kind: "vertical" };
@@ -355,6 +364,27 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
     const contentStyle = readStyle(content);
     const transform = take(contentStyle, "transform", "none");
+
+    // A turned box's writing mode is its data-text-direction's (pdf-core reads the direction alone), its lines as tall
+    // as the box, and its anchor across them `align-items`'s.
+    if (direction !== "horizontal") {
+        // `vertical-rl` and `vertical-lr` without `text-orientation` are CSS's `mixed`, the profile's East Asian text.
+        const orientation = take(contentStyle, "text-orientation", "mixed");
+        const [height, alignContent] = [take(contentStyle, "height", "100%"), take(contentStyle, "align-content", "start")];
+
+        contentStyle.delete("writing-mode");
+        if (height !== "100%" || !ALIGN_CONTENTS.has(alignContent)) {
+            throw new Error(`invalid PdfLapas HTML: a ${direction} .text-content's height is '${height}' and align-content '${alignContent}', expected 100% and start, center or end`);
+        }
+
+        // shortcut: `text-orientation: mixed` (East Asian text) stands those glyphs upright on the line; port pdf-core's
+        // upright_east_asian placement when a deck needs it.
+        if (orientation === "mixed" && (direction === "eastAsianVertical" || direction === "mongolianVertical")) {
+            report(`upright East Asian characters in ${direction} text are not drawn`);
+
+            return { kind: "vertical" };
+        }
+    }
 
     if (transform !== "none" && transform !== "scaleX(-1)") {
         throw new Error(`invalid PdfLapas HTML: a .text-content's transform is '${transform}', expected scaleX(-1)`);
@@ -841,6 +871,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             wrap: whiteSpace !== "pre",
             fit,
             mirrored: transform === "scaleX(-1)",
+            direction: direction as TurnedDirection, // `as`: checked against TURNED
         },
     };
 }

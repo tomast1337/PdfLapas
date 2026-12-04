@@ -4,7 +4,7 @@ import { assertLinkUrl } from "@pdflapas/model";
 import type { Face } from "#src/fonts";
 import { captureFill, captureGlyphs, captureStroke, fill, glyphs, type Paint, stroke, useFace } from "#src/paint";
 import { PDF_MITER_LIMIT } from "#src/path";
-import { type BoxLayout, layoutText, MAX_TAB_REBREAK_BYTES } from "./layout";
+import { type BoxLayout, type Line, layoutText, MAX_TAB_REBREAK_BYTES, type PlacedBullet } from "./layout";
 import type { Decoration, DecorationPiece, Run, TextBox } from "./read";
 import { features } from "./shaper";
 
@@ -15,11 +15,63 @@ export type Frame = {
     readonly height: number;
 };
 
+/** A text box in the frame its lines run in: `box` with its padding and anchor turned, `frame` at 0, 0, and `matrix` from it to the page. */
+export type Turned = { readonly box: TextBox; readonly frame: Frame; readonly matrix: readonly [number, number, number, number, number, number] };
+
+/**
+ * The frame `box`'s lines run in, as pdf-core's draw_text turns it: vertical ones (and East Asian and Mongolian vertical
+ * ones without East Asian text, whose glyphs lie as `text-orientation: sideways` turns them) down the box with the first
+ * line at the right, vertical270 ones up it with the first line at the left. Mongolian lines stack from the left: its
+ * anchor is the far side and measureBox mirrors its lines.
+ */
+export function turnBox(box: TextBox, frame: Frame): Turned {
+    const [top, right, bottom, left] = box.padding;
+    const { x, y, width, height } = frame;
+    const turned = { x: 0, y: 0, width: height, height: width };
+
+    switch (box.direction) {
+        case "horizontal":
+            return { box, frame, matrix: [1, 0, 0, 1, 0, 0] };
+        case "vertical270":
+            return { box: { ...box, padding: [left, top, right, bottom] }, frame: turned, matrix: [0, -1, 1, 0, x, y + height] };
+        case "mongolianVertical": {
+            const anchor = box.anchor === "flex-start" ? "flex-end" : box.anchor === "flex-end" ? "flex-start" : box.anchor;
+
+            return { box: { ...box, padding: [right, bottom, left, top], anchor }, frame: turned, matrix: [0, 1, -1, 0, x + width, y] };
+        }
+        default:
+            return { box: { ...box, padding: [right, bottom, left, top] }, frame: turned, matrix: [0, 1, -1, 0, x + width, y] };
+    }
+}
+
 /** Lays the box's text out at `scale` in `width` px, the box's padding taken off. */
 export function measureBox(paint: Paint, box: TextBox, width: number, scale = 1): BoxLayout {
     const missing = (run: Run) => paint.missingFace(run.face.family, paint.shaper.chain(run.face));
+    const layout = layoutText(box, width - box.padding[1] - box.padding[3], scale, paint.shaper, missing);
 
-    return layoutText(box, width - box.padding[1] - box.padding[3], scale, paint.shaper, missing);
+    if (box.direction !== "mongolianVertical") {
+        return layout;
+    }
+
+    // `mongolianVert` stacks its lines from the left, the turned frame's far side: each line's slot mirrored across the
+    // text, its baseline as far from the slot's top (the glyphs' top, at the right) as before.
+    const lines: Line[] = [];
+    const bullets: PlacedBullet[] = [];
+
+    for (const line of layout.lines) {
+        const top = layout.height - line.top - line.height;
+
+        lines.push({ ...line, top, baseline: top + line.baseline - line.top });
+    }
+
+    for (const bullet of layout.bullets) {
+        const line = layout.lines.find(candidate => bullet.baseline >= candidate.top && bullet.baseline <= candidate.top + candidate.height);
+        const top = line ? layout.height - line.top - line.height : 0;
+
+        bullets.push({ ...bullet, baseline: line ? top + bullet.baseline - line.top : layout.height - bullet.baseline });
+    }
+
+    return { ...layout, lines, bullets };
 }
 
 /** The content top of `layout` placed in `frame` by the box's anchor (`align-items`), the box's padding taken off. */
@@ -52,7 +104,8 @@ export function layoutBox(paint: Paint, box: TextBox, frame: Frame): { layout: B
     }
 
     // `fit: resize` writes the height as min-height: the box grows to its text.
-    if (box.fit.kind === "resize") {
+    // shortcut: a turned box keeps its size, where Chromium grows it to its lines' length; grow it when a deck needs it.
+    if (box.fit.kind === "resize" && box.direction === "horizontal") {
         innerHeight = Math.max(innerHeight, layout.height);
     }
 

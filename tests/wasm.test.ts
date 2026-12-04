@@ -690,7 +690,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     });
 
     // A regular-only face: bold and italic are synthesized, LibreOffice's way from the run's data-synthetic-*, and on the
-    // PowerPoint target with Chromium's 1/32 em stroke and its own 1/3 shear (#714), which it writes.
+    // PowerPoint target with its own 0.0286 em stroke (#798) and 1/3 shear (#714), which it writes.
     test("strokes and shears a face without bold or italic as the target says", async () => {
         const renderer = await createWasmRenderer({ fonts: await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ }) });
         const content = async (pres: PuppeteerGen, options: PptxGenJS.TextPropsOptions) => {
@@ -709,9 +709,9 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             return -Number(c) / Number(a);
         };
 
-        // 36pt is 48px: LibreOffice's stroke 48/30, Chromium's 48/32.
+        // 36pt is 48px: LibreOffice's stroke 48/30, PowerPoint's 48 x 0.0286.
         expect(await stroke(new PuppeteerGenLibreOffice(PAGE, { renderer }))).toBeCloseTo(48 / 30, 5);
-        expect(await stroke(new PuppeteerGenPowerPoint(PAGE, { renderer }))).toBeCloseTo(48 / 32, 5);
+        expect(await stroke(new PuppeteerGenPowerPoint(PAGE, { renderer }))).toBeCloseTo(48 * 0.0286, 5);
         expect(await shear(new PuppeteerGenLibreOffice(PAGE, { renderer }))).toBeCloseTo(0.3462535606, 5);
         expect(await shear(new PuppeteerGenPowerPoint(PAGE, { renderer }))).toBeCloseTo(1 / 3, 5);
     });

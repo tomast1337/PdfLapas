@@ -1313,6 +1313,87 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
         }
     }
 
+    // Shears each East Asian character of an italic run with data-synthetic-italic in a horizontal box by that shear
+    // about its baseline (#798), where Chromium synthesizes its own 0.25. Each goes in an inline-block, Chromium's
+    // synthesis turned off, with a zero-size mark on its baseline that gives the baseline's place below the box's top
+    // (the box can be 0px tall: a run's line-height may be 0), read with transforms set aside. Here, once the text has
+    // settled (fit, raises and justification move it), and before the decorations, which read the text's rects with
+    // transforms set aside too.
+    // shortcut: every East Asian character of such a run is taken as synthetic, as no East Asian face has an italic, and
+    // as an atomic inline it gives a break opportunity before and after it (the text has settled, so no line moves); a
+    // Latin character in a face without an italic keeps Chromium's 0.25, as do table cells, which state no direction,
+    // and an underline Chromium draws itself (a `from-font` band) skips the sheared characters. Do them when a deck
+    // shows one.
+    {
+        const EAST_ASIAN = /[\u{1100}-\u{11FF}\u{2E80}-\u{9FFF}\u{AC00}-\u{D7AF}\u{F900}-\u{FAFF}\u{FE30}-\u{FE4F}\u{FF00}-\u{FFEF}\u{20000}-\u{3FFFF}]/u;
+        const sheared: { box: HTMLElement; mark: HTMLElement; shear: number }[] = [];
+
+        for (const run of Array.from(document.querySelectorAll<HTMLElement>('.slide-text[data-text-direction="horizontal"] .text-run[data-synthetic-italic]'))) {
+            const shear = Number(run.dataset.syntheticItalic);
+
+            if (!Number.isFinite(shear)) {
+                throw new Error(
+                    `Cannot print '${run.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed object"}': a .text-run has data-synthetic-italic="${run.dataset.syntheticItalic ?? ""}"; it takes a number (PdfLapas HTML profile, Text)`,
+                );
+            }
+
+            const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+            const nodes: Text[] = [];
+
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                nodes.push(node as Text); // `as`: SHOW_TEXT walks text nodes only.
+            }
+
+            for (const node of nodes) {
+                let rest: Text | undefined = node;
+
+                while (rest) {
+                    const at: number = rest.data.search(EAST_ASIAN);
+
+                    if (at < 0) {
+                        break;
+                    }
+
+                    const character: Text = at > 0 ? rest.splitText(at) : rest;
+                    const length = String.fromCodePoint(character.data.codePointAt(0) ?? 0).length;
+
+                    rest = character.data.length > length ? character.splitText(length) : undefined;
+
+                    const box = document.createElement("span");
+                    const mark = document.createElement("span");
+
+                    box.setAttribute("style", "display: inline-block; font-synthesis-style: none;");
+                    mark.setAttribute("style", "display: inline-block; width: 0px; height: 0px; vertical-align: baseline;");
+                    character.replaceWith(box);
+                    box.append(character, mark);
+                    sheared.push({ box, mark, shear });
+                }
+            }
+        }
+
+        if (sheared.length) {
+            const flat = document.createElement("style");
+
+            flat.textContent = "* { transform: none !important; }";
+            document.head.append(flat);
+            // All reads first, then the writes, so the document is laid out once. Client rects are in zoomed px.
+            const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+            const origins: number[] = [];
+
+            for (const { box, mark } of sheared) {
+                origins.push((mark.getBoundingClientRect().top - box.getBoundingClientRect().top) / zoom);
+            }
+
+            flat.remove();
+
+            for (const [index, { box, mark, shear }] of sheared.entries()) {
+                mark.remove();
+                box.style.transformOrigin = `0px ${origins[index] ?? 0}px`;
+                box.style.transform = `matrix(1, 0, ${-shear}, 1, 0, 0)`;
+            }
+        }
+    }
+
     // Draws the underline and strike of each run the print step marked (data-print-decoration) from the profile's
     // geometry (docs/HTML_PROFILE.md, Text, "Underline and strike geometry"), which CSS cannot state: Chromium draws its
     // own double, wavy and thick underlines, and one band per run (#396). A segment is the run's part on one line,

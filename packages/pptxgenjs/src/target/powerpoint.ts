@@ -483,10 +483,11 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
  * It draws U+2011 NON-BREAKING HYPHEN with the face's U+002D glyph (`nonBreakingHyphen`), even in Times New Roman,
  * which has a U+2011 glyph of its own: in the same export it is glyph 16 in Arial and Times New Roman, the one
  * U+002D maps to, and Calibri's hyphen.
- * shortcut: its synthetic bold is left to the browser (Chromium's, see `syntheticBoldStrokeEm`), and Chromium shears a
- * horizontal italic by its own 0.25. Measured against its PDF export of synthetic decks with regular-only East Asian
- * faces (#714), PowerPoint fills and strokes a bold glyph with a 0.0286 em line (0.7995pt at 28pt, 0.5726pt at 20pt);
- * set it when a deck shows one. Its italic shear (`syntheticItalicShear`) is under `winVerticalGlyphs` below.
+ * It emboldens a face without a bold by filling and stroking each glyph with a 0.0286 em line (`syntheticBoldStrokeEm`,
+ * #798): measured against its PDF export of synthetic decks with regular-only East Asian faces (#714), 0.7995pt at
+ * 28pt (0.02855 em) and 0.5726pt at 20pt (0.02863 em).
+ * shortcut: Chromium keeps its own 1/32 em stroke (0.0016 em wider each side), as CSS cannot set a synthetic bold's
+ * stroke; the WASM renderer draws 0.0286. Its italic shear (`syntheticItalicShear`) is under `winVerticalGlyphs` below.
  * It draws a picture's inner shadow (`drawsPictureInnerShadow`), the Format Picture > Shadow > Inner effect, on the
  * side its angle points to with a Gaussian of sigma blurRad / 3 (`PPTX_DEFAULTS.shadow.innerSigmaPerBlur`).
  * It draws a chart marker's outline (`drawsChartMarkerOutline`), the Format Data Series > Marker > Border.
@@ -627,7 +628,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     hangingMarks: HANGING_MARKS,
     breaksAroundHanPunctuation: true,
     justifiesAtSpaces: true,
-    syntheticBoldStrokeEm: undefined,
+    syntheticBoldStrokeEm: 0.0286,
     syntheticItalicShear: 1 / 3,
     fallbackFaces: FALLBACK_FACES,
     eastAsianFallback: EAST_ASIAN_FALLBACK,

@@ -578,6 +578,29 @@ describe("Puppeteer print workarounds", () => {
         expect(restarts.length).toBe(1);
     }, 60_000);
 
+    test("shears a horizontal italic run's East Asian characters by data-synthetic-italic about the baseline (#798)", async () => {
+        // In the frame of the box's first `cm`: a sheared glyph is drawn under a `cm` of the scale and the shear, its
+        // origin on the baseline at the `Tm`; upright glyphs under one plain scale.
+        const content = async (italic: boolean) => {
+            const presentation = new PuppeteerGenPowerPoint();
+
+            presentation.addSlide().addText([{ text: "中文", options: { italic, fontFace: "Arial", fontSize: 28 } }], { x: 1, y: 1, w: 4, h: 1 });
+
+            return pdfContentStreams(await presentation.toPdf())[0] ?? "";
+        };
+        const sheared = [...(await content(true)).matchAll(/\n([\d.]+) 0 (-?[\d.]+) [\d.]+ ([\d.]+) [\d.]+ cm\n(?:(?!Q\n).*\n)*?1 0 0 -1 ([\d.]+) ([\d.]+) Tm\n/g)].map(match => {
+            const [scale = 1, shear = 0, x = 0, textX = 0, textY = 0] = match.slice(1).map(Number);
+
+            return { shear: shear / scale, x: x + shear * textY + scale * textX };
+        });
+        const upright = await content(false);
+        const scale = Number(upright.match(/\n([\d.]+) 0 0 [\d.]+ 0 0 cm\n(?:(?!Q\n).*\n)*?1 0 0 -1 /)?.[1]);
+
+        // PowerPoint's 1/3 (`1 0 0.3333 1`), not Chromium's 0.25, each glyph's origin where it is upright.
+        expect(sheared.map(glyph => glyph.shear)).toEqual([expect.closeTo(-1 / 3, 5), expect.closeTo(-1 / 3, 5)]);
+        expect(sheared.map(glyph => glyph.x)).toEqual([...upright.matchAll(/\n1 0 0 -1 ([\d.]+) [\d.]+ Tm\n/g)].map(match => expect.closeTo(scale * Number(match[1]), 0)));
+    });
+
     test("names the object when a run's decoration geometry is malformed", async () => {
         const presentation = new PuppeteerGen();
 

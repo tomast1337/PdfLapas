@@ -180,6 +180,23 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * colour change cuts the piece at the run's start and starts a new one there in the new colour; `wavyHeavy`'s line is
  * T/2 of the line's band (0.72pt on that line, where its runs alone take 0.96 and 0.48). Calibri and Segoe UI keep
  * every rule above within one grid step (12pt Calibri T 0.84, post 0.79; 12pt Segoe UI T 0.72, post 0.70).
+ * Those steps are its rounding (`gridPerInch`, #794): it draws every band T rounded to the nearest 1/600 in at the
+ * run's size and every straight piece's height rounded up to it. Measured against its PDF export of a synthetic deck
+ * (stacked `wordArtVert` boxes, Arial 10 to 60pt, single and double underlines), all 20 boxes fit: single T 0.72 at
+ * 10pt (post 0.732), 1.08 at 14pt (1.025), 1.80 at 24pt (1.758), 2.40 at 32pt (2.344), 4.44 at 60pt (4.395); a double's
+ * pieces T/2 rounded up with the gap the rest of 2T (14pt 0.60 + 0.96 + 0.60, 24pt 0.96 + 1.68 + 0.96, 44pt 1.68 +
+ * 3.12 + 1.68, 60pt 2.28 + 4.32 + 2.28), against T/2 + T + T/2 unrounded (24pt 0.88 + 1.76 + 0.88). Horizontal text
+ * rounds the same: every horizontal thickness above is post's rounded to the nearest step (12pt Arial 0.84 from 0.879,
+ * bold 1.20 from 1.260, Calibri 0.84 from 0.785, Times New Roman 0.60 from 0.586, Segoe UI 0.72 from 0.697, 20pt Arial
+ * 1.44 from 1.465, 48pt 3.48 from 3.516), a horizontal 24pt Arial double is 0.96 + 1.68 + 0.96 as the stacked one, the
+ * 48pt double's 1.80pt lines are T/2 of 3.48 rounded up, `heavy`'s 1.5T is rounded up (12pt Arial 1.32 from 1.26, 24pt
+ * 2.76 from 2.70, 48pt 5.28 from 5.22), and each strike is its OS/2 band's thickness rounded (24pt Arial 1.20 from
+ * 1.196, 32pt 1.56 from 1.597, 48pt 2.40 from 2.392, 60pt 3.00 from 2.99, Calibri Bold 60pt 5.40 from 5.45, 24pt MS
+ * Gothic 1.20 from 1.22).
+ * shortcut: each run's band is rounded at its own size, where PowerPoint rounds a line's shared band, its runs' bands
+ * averaged; a line mixing sizes can be a step off. Measure a mixed line before rounding in the renderers.
+ * shortcut: lines holding East Asian glyphs draw a double underline 1.5T in all (24pt Arial over Chinese: 0.84 + 0.96 +
+ * 0.84), measured at one size only; measure more sizes to learn its rounding before drawing it.
  */
 const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
     bands: Object.freeze({ kind: "font" as const }),
@@ -217,6 +234,7 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
         { kind: "line", top: -1, height: 1 },
         { kind: "line", top: 1, height: 1 },
     ]),
+    gridPerInch: PAGE_GRID_PER_INCH,
 });
 
 /**

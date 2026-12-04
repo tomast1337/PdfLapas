@@ -24,6 +24,12 @@ export type DecorationRules = {
     readonly underlines: Readonly<Record<UnderlineType, UnderlineShape | undefined>>;
     /** A double strike's (`dblStrike`) pieces; a single strike is one line filling the band. */
     readonly doubleStrike: readonly NormalizedDecorationPiece[];
+    /**
+     * The grid, in steps per inch, each band's thickness T is rounded to at the run's size (at least one step), and each
+     * straight piece's height rounded up to, the piece keeping its edge at the band's foot when it reaches it and its
+     * top otherwise; undefined: T as the font states it and the pieces as the shape states them.
+     */
+    readonly gridPerInch: number | undefined;
 };
 
 /** A generic font family, as fontconfig sorts faces. */

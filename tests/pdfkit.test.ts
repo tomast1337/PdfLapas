@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
-import { MAX_TEXT_FIT_STEPS } from "@pdflapas/model";
+import { MAX_TEXT_FIT_STEPS, pointsToPixels, pt } from "@pdflapas/model";
 import { create as createFont, type Font } from "fontkit";
 import { decodePng } from "image-in-browser";
 import { JSDOM } from "jsdom";
@@ -957,17 +957,22 @@ describe("PDFKit renderer", () => {
         const band = await underlined({ position: -45, thickness: 72 });
 
         expect(band.tops).toEqual([expect.closeTo(band.baseline + p, 2)]);
-        expect(band.heights).toEqual([expect.closeTo(t, 2)]);
+        // On PowerPoint's 1/600 in grid (#794): T 0.63pt is drawn 0.60, the heavy line's 1.5T (0.90pt) rounded up to 0.96.
+        const grid = pointsToPixels(pt(0.6));
+
+        expect(t).toBeCloseTo(pointsToPixels(pt(0.63)), 2);
+        expect(band.heights).toEqual([expect.closeTo(grid, 2)]);
         const heavy = await underlined({ position: -45, thickness: 72 }, { style: "heavy" });
 
-        expect(heavy.tops).toEqual([expect.closeTo(heavy.baseline + p - t, 2)]);
-        expect(heavy.heights).toEqual([expect.closeTo(1.5 * t, 2)]);
+        expect(heavy.tops).toEqual([expect.closeTo(heavy.baseline + p - grid, 2)]);
+        expect(heavy.heights).toEqual([expect.closeTo(pointsToPixels(pt(0.96)), 2)]);
         // The face's own post values, given explicitly, draw what the post band draws (to the 6 decimals of em the HTML writes).
         const post = await underlined({ position: font.underlinePosition, thickness: font.underlineThickness });
         const face = await underlined();
 
         expect(post.tops).toEqual(face.tops.map(top => expect.closeTo(top, 4)));
-        expect(post.heights).toEqual(face.heights.map(height => expect.closeTo(height, 4)));
+        // Stated in em, the thickness is on the grid (18pt: 1.318pt drawn 1.32); a `from-font` band is the renderer's own.
+        expect(post.heights).toEqual([expect.closeTo(pointsToPixels(pt(1.32)), 4)]);
         expect(renderer.warnings()).toEqual([]);
     });
 

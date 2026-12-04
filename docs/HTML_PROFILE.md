@@ -417,7 +417,9 @@ one segment, when both runs carry `data-underline-line-band`, the same `data-und
 The rules behind these values are the target's (`RenderingTargetProfile.decoration`, target/libreoffice.ts and
 target/powerpoint.ts): the LibreOffice target's bands come from the face's descent and each run keeps its own; the
 PowerPoint target's are the face's `post` and OS/2 bands, read from the installed font per weight (or a `fontMetrics`
-entry's `underline`, #391), with `data-underline-line-band`. Chromium draws a run's decorations itself, in the page
+entry's `underline`, #391), with `data-underline-line-band`, each band's thickness rounded to its 1/600 in grid at the
+run's size and each `line` piece's height rounded up to it, the piece keeping its edge at the band's foot when it
+reaches it (a double underline's pieces T/2 rounded up, its gap the rest of 2T; `heavy`'s 1.5T rounded up, #794). Chromium draws a run's decorations itself, in the page
 (Renderer workarounds), when each of them states its band in em; a run with a `from-font` band keeps Chromium's own
 drawing (its explicit thickness at least 1px, its double gap 1px, its wave at least 5px tall).
 

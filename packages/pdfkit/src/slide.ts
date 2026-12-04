@@ -1,13 +1,14 @@
 // Draws one slide container: its background, then each object in paint order with the common box
 // (docs/HTML_PROFILE.md "Slide objects"): position, size, rotation, flips, opacity, fill and line.
 import { assertLinkUrl, degreesToRadians } from "@pdflapas/model";
-import { color, px, readStyle, type Style, take, takePx } from "./css";
+import { color, type Parsed, px, readStyle, type Style, take, takePx } from "./css";
 import { attribute, children, type Element, hasAttribute, hasClass } from "./dom";
 import { type Effect, shadowEffect } from "./effect/index";
 import { drawImage } from "./image";
 import { captureFill, captureStroke, dash, fill, type Paint, stroke } from "./paint";
 import { PDF_MITER_LIMIT } from "./path";
 import { drawShapeSvg } from "./shape";
+import { drawSvgChart } from "./svgImage";
 import { drawTable } from "./table";
 import { drawLayout, type Frame, layoutBox, turnBox } from "./text/draw";
 import { readTextBox, reportUnread } from "./text/read";
@@ -18,11 +19,8 @@ const DROP_SHADOW = /^drop-shadow\((.*)\)$/;
 const INNER_SHADOW_NOT_DRAWN = "inner shadow not rendered";
 /** Object-box properties the renderer does not need to draw: `toHtml()` states them for Chromium's layout. */
 const BOX_LAYOUT: ReadonlySet<string> = new Set(["transform-origin", "position", "overflow", "box-sizing", "white-space", "overflow-wrap"]);
-/** Object classes whose kind the renderer does not draw yet, reported as a whole. */
-const UNSUPPORTED_KINDS: Readonly<Record<string, string>> = Object.freeze({
-    "slide-chart": "charts",
-    "slide-component": "components",
-});
+/** What a component's box may state (pdf-core's profile/component.rs): its size and its paint. */
+const COMPONENT_BOX: ReadonlySet<string> = new Set(["width", "height", "background", "background-color"]);
 
 export type SlideContext = {
     readonly paint: (object: string) => Omit<Paint, "opacity">;
@@ -70,6 +68,17 @@ function drawBoxPaint(element: Element, style: Style, paint: Paint, frame: Frame
     }
 
     doc.restore();
+}
+
+/** A component box's `width` or `height`: px, % of its parent's, or 0. */
+function componentLength(value: string, parent: number): Parsed<number> {
+    const percent = /^(\d*\.?\d+)%$/.exec(value)?.[1];
+
+    if (percent !== undefined) {
+        return { kind: "parsed", value: (Number(percent) / 100) * parent };
+    }
+
+    return value === "0" ? { kind: "parsed", value: 0 } : px(value);
 }
 
 /** Draws the object `element` in its box, transformed, with its link. */
@@ -143,6 +152,52 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box): void {
     } else if (hasClass(element, "slide-image")) {
         drawImage(element, style, paint, box);
         drawBoxPaint(element, style, paint, box);
+    } else if (hasClass(element, "slide-chart")) {
+        const [svg, ...rest] = children(element);
+
+        if (!svg || rest.length) {
+            throw new Error("invalid PdfLapas HTML: a chart object must hold one <svg>");
+        }
+
+        drawBoxPaint(element, style, paint, box);
+        drawSvgChart(svg, paint, box);
+    } else if (hasClass(element, "slide-component")) {
+        drawBoxPaint(element, style, paint, box);
+        // Nested sized boxes, each at its parent's top-left, filled and clipped to the component box, as pdf-core draws
+        // component markup; anything needing CSS flow layout (text, siblings, padding) is reported, not drawn.
+        doc.save();
+        doc.rect(box.x, box.y, box.width, box.height).clip();
+        let parent = { width: box.width, height: box.height };
+
+        for (let level = children(element); level.length;) {
+            const [child, second] = level;
+
+            if (!child || second || child.tagName !== "div" || hasAttribute(child, "class")) {
+                report(`component markup other than nested <div> boxes styled inline (<${second?.tagName ?? child?.tagName ?? ""}>) is not drawn`);
+                break;
+            }
+
+            const childStyle = readStyle(child);
+            const size = { width: componentLength(take(childStyle, "width", ""), parent.width), height: componentLength(take(childStyle, "height", ""), parent.height) };
+            const paintValue = take(childStyle, "background-color", take(childStyle, "background", ""));
+            const background = paintValue ? color(paintValue) : undefined;
+
+            reportUnread(child, childStyle, [], report);
+            if (size.width.kind === "invalid" || size.height.kind === "invalid" || background?.kind === "invalid") {
+                report(`a component box's width, height or background is not a px or % length and a colour; it is not drawn`);
+                break;
+            }
+
+            if (background && background.value.alpha > 0) {
+                fill(paint, background.value);
+                doc.rect(box.x, box.y, size.width.value, size.height.value).fill();
+            }
+
+            parent = { width: size.width.value, height: size.height.value };
+            level = children(child);
+        }
+
+        doc.restore();
     } else if (hasClass(element, "slide-table-container")) {
         drawBoxPaint(element, style, paint, box);
         drawTable(element, paint, box);
@@ -189,13 +244,6 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
         const name = attribute(element, "data-object-name", `#${index}`);
         const style = readStyle(element);
         const report = (what: string) => context.report(`object '${name}': ${what}`);
-        const kind = Object.keys(UNSUPPORTED_KINDS).find(className => hasClass(element, className));
-
-        if (kind) {
-            report(`${UNSUPPORTED_KINDS[kind]} are not drawn by the PDFKit renderer`);
-            continue;
-        }
-
         // The object's box.
         const left = px(take(style, "left", ""));
         const top = px(take(style, "top", ""));
@@ -295,6 +343,8 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
                 "data-line-begin-arrow",
                 "data-line-end-arrow",
                 "data-pdf-comment",
+                "data-component-type",
+                "data-component-version",
             ],
             report,
             BOX_LAYOUT,

@@ -467,9 +467,13 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
 - Tables: the HTML's column widths and row heights, merged cells, each row grown until its cells' text fits,
   cell fills, margins and anchor, cell text through the text box layout, and solid and dashed borders, each grid
   edge drawn once (the steps of `crates/pdf-core`'s `table.rs`).
+- Charts: the chart's SVG in the HTML, drawn with the SVG picture subset in its box and clipped to it, as
+  `crates/pdf-core` draws it.
+- Components: nested sized `<div>` boxes, each at its parent's top-left and filled, clipped to the component box,
+  as WASM draws them ([COMPONENTS.md](./COMPONENTS.md#wasm-backend)); markup that needs CSS flow layout is reported.
 
-**Reported** (an error by default, a `warnings()` line under `onUnsupported: "warn"`): charts and
-components; SVG elements outside that subset; an inner shadow on anything but a picture (as WASM reports it);
+**Reported** (an error by default, a `warnings()` line under `onUnsupported: "warn"`): SVG elements outside that
+subset; an inner shadow on anything but a picture (as WASM reports it);
 stacked text (`wordArtVert`, `wordArtVertRtl`) and upright East Asian characters in `eaVert` or `mongolianVert` text; and any CSS property or `data-*` attribute of the profile
 it does not read, so nothing is dropped silently.
 

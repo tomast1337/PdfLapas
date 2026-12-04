@@ -452,6 +452,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                         ["data-underline-line-band", underlineShape && run.decoration.underlineLineBand ? (run.decoration.underlineLineGrid === undefined ? "" : cssPx(run.decoration.underlineLineGrid)) : undefined],
                         ["data-strike", strikeShape ? piecesAttribute(strikeShape.pieces) : undefined],
                         ["data-strike-band", strikeShape?.band ? `${decimal(-strikeShape.band.position)}em ${decimal(strikeShape.band.thickness)}em` : undefined],
+                        ["data-highlight-band", run.highlight && run.highlightBand ? `${decimal(-run.highlightBand.position)}em ${decimal(run.highlightBand.thickness)}em` : undefined],
                         ["data-decoration-left", run.verticalShift?.decorationX === undefined ? undefined : cssPx(run.verticalShift.decorationX)],
                         ["data-vertical-align", run.verticalAlign !== "baseline" ? run.verticalAlign : undefined],
                         ["data-synthetic-bold", run.syntheticBold === undefined ? undefined : String(run.syntheticBold)],

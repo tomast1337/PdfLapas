@@ -42,6 +42,8 @@ export type Run = {
     /** `top` of a raised or lowered run (super/subscript, baseline offset), px down. */
     readonly shift: number;
     readonly highlight?: Color;
+    /** `data-highlight-band`: the band the highlight fills, in em below the baseline, drawn under every glyph of the box; absent, the line box. */
+    readonly highlightBand?: { readonly top: number; readonly thickness: number };
     readonly outline?: { readonly width: number; readonly color: Color };
     readonly link?: { readonly href?: string; readonly slide?: number };
     readonly softBreakBefore: boolean;
@@ -518,6 +520,22 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 }
             }
 
+            // The highlight's band in em: data-highlight-band="<top below the baseline>em <thickness>em".
+            const highlightBandValue = attribute(child, "data-highlight-band", "");
+            const [highlightTop = "", highlightThickness = "", ...highlightRest] = highlightBandValue.trim().split(/\s+/);
+            const [highlightTopEm, highlightThicknessEm] = [em(highlightTop), em(highlightThickness)];
+            let highlightBand: Run["highlightBand"];
+
+            if (hasAttribute(child, "data-highlight-band")) {
+                if (highlightTopEm.kind === "invalid" || highlightThicknessEm.kind === "invalid" || highlightThicknessEm.value <= 0 || highlightRest.length > 0) {
+                    report(`attribute 'data-highlight-band' '${highlightBandValue}' is not drawn: it is '<top>em <thickness>em' with a positive thickness (drawn on the face's line box)`);
+                } else if (!hasHighlight) {
+                    throw new Error("invalid PdfLapas HTML: attribute 'data-highlight-band' bands no highlight: the run has no background-color");
+                } else {
+                    highlightBand = { top: highlightTopEm.value, thickness: highlightThicknessEm.value };
+                }
+            }
+
             // data-underline-line-band="<grid>px": the grid the line's averaged band thickness rounds to; empty, none.
             const lineBandValue = attribute(child, "data-underline-line-band", "");
             const lineGrid = lineBandValue === "" ? { kind: "parsed" as const, value: 0 } : px(lineBandValue);
@@ -590,7 +608,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 kerning,
                 ...decorations,
                 shift,
-                ...(highlight.kind === "color" && highlight.color.alpha > 0 ? { highlight: highlight.color } : {}),
+                ...(highlight.kind === "color" && highlight.color.alpha > 0 ? { highlight: highlight.color, ...(highlightBand ? { highlightBand } : {}) } : {}),
                 ...(hasOutline ? { outline } : {}),
                 ...(hasHref || hasSlide ? { link: { ...(hasHref ? { href: attribute(child, "href", "") } : {}), ...(hasSlide ? { slide: Number(attribute(child, "data-slide", "")) } : {}) } } : {}),
                 softBreakBefore: hasAttribute(child, "data-soft-break-before"),
@@ -604,6 +622,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 "data-underline-line-band",
                 "data-strike",
                 "data-strike-band",
+                "data-highlight-band",
                 "data-vertical-align",
                 "data-empty",
                 "data-soft-break-before",

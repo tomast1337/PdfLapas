@@ -256,6 +256,7 @@ impl Renderer {
         let paint = RunPaint {
             color: text.fill,
             highlight: None,
+            highlight_band: None,
             outline: text.stroke,
             decoration: Decoration::default(),
             baseline_offset: 0.0,

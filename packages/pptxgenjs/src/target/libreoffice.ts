@@ -251,6 +251,8 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     drawsPictureInnerShadow: false,
     drawsChartMarkerOutline: false,
     decoration: LIBREOFFICE_DECORATION,
+    // Not measured: the face's line box, as before the flag.
+    highlightBand: undefined,
     readsDoughnutHoleSize: false,
     firstAreaSeriesInFront: true,
     chartPointKeepsSeriesFill: false,

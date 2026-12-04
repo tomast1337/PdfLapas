@@ -1,4 +1,4 @@
-import type { NormalizedChart, NormalizedChartSideLegendRoom, NormalizedChartStepRoomLength, NormalizedChartTurnedLabelLength, NormalizedDecorationPiece, NormalizedKeycap, Pt } from "@pdflapas/model";
+import type { NormalizedChart, NormalizedChartSideLegendRoom, NormalizedChartStepRoomLength, NormalizedChartTurnedLabelLength, NormalizedDecorationPiece, NormalizedKeycap, NormalizedUnderlineBand, Pt } from "@pdflapas/model";
 import { LIBREOFFICE } from "./libreoffice";
 import { POWERPOINT } from "./powerpoint";
 
@@ -317,6 +317,14 @@ export type RenderingTargetProfile = {
     readonly drawsChartMarkerOutline: boolean;
     /** How it draws underlines and strikes (`NormalizedTextDecoration.underlineShape`, `strikeShape`). */
     readonly decoration: DecorationRules;
+    /**
+     * Where a highlight (`<a:highlight>`) is drawn (`NormalizedTextRun.highlightBand`): a band along each of the run's
+     * segments, in em of its size about its decorations' baseline: `horizontal` on a horizontal line,
+     * `horizontalEastAsian` there for a run with East Asian text, and `eastAsianVertical` on an `eaVert` or
+     * `mongolianVert` line (about the win baseline of the face that draws it, with `winVerticalGlyphs`); undefined, or
+     * another direction, fills the run's line box as its face states it.
+     */
+    readonly highlightBand: { readonly horizontal: NormalizedUnderlineBand; readonly horizontalEastAsian: NormalizedUnderlineBand; readonly eastAsianVertical: NormalizedUnderlineBand } | undefined;
     /**
      * Whether a doughnut's hole is `holeSize` percent of its outer diameter (`<c:holeSize>`, which PptxGenJS writes
      * from `holeSize`), or always PPTX_DEFAULTS.chart.doughnutHoleSizePct whatever it says.

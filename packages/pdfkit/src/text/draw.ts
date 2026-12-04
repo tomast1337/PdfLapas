@@ -252,6 +252,21 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
     }
 
     const draw = () => {
+        // Highlight bands (`data-highlight-band`) first, under every glyph of the box, as PowerPoint draws them.
+        for (const line of layout.lines) {
+            for (const { run, size, x, width } of line.fragments) {
+                if (run.highlight && run.highlightBand) {
+                    const band = run.highlightBand;
+                    const trace = (pen: PDFKit.PDFDocument) => pen.rect(left + x, top + line.baseline + run.shift + band.top * size, width, band.thickness * size);
+
+                    fill(paint, run.highlight);
+                    trace(paint.doc);
+                    paint.doc.fill();
+                    captureFill(paint, run.highlight.alpha, trace);
+                }
+            }
+        }
+
         for (const line of layout.lines) {
             const baseline = top + line.baseline;
 
@@ -262,7 +277,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
                 const y = baseline + run.shift;
                 const m = metrics(face, size);
 
-                if (run.highlight) {
+                if (run.highlight && !run.highlightBand) {
                     fill(paint, run.highlight);
                     const trace = (pen: PDFKit.PDFDocument) => pen.rect(x, y - m.ascent, fragment.width, m.ascent + m.descent);
 

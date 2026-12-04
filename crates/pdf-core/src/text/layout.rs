@@ -13,7 +13,7 @@ use krilla::paint::Stroke;
 use crate::Renderer;
 use crate::color::Rgba;
 use crate::effect::Effect;
-use crate::model::{Decoration, Keycap, LineBox, ParagraphAlign, Synthesis, TextBox, TextDirection, TextFit};
+use crate::model::{Decoration, EmBand, Keycap, LineBox, ParagraphAlign, Synthesis, TextBox, TextDirection, TextFit};
 use crate::text::draw::is_east_asian;
 use crate::text::tabs::{MAX_TAB_REBREAK_BYTES, TAB_PLACEHOLDER, TabRuler, place_tabs, tab_box};
 
@@ -49,6 +49,8 @@ const NO_KERNING: [FontFeature; 1] = [FontFeature::new(Tag::new(b"kern"), 0)];
 pub(crate) struct RunPaint {
     pub(crate) color: Rgba,
     pub(crate) highlight: Option<Rgba>,
+    /// The band the highlight fills (`data-highlight-band`), drawn before the box's glyphs; None, the line box.
+    pub(crate) highlight_band: Option<EmBand>,
     pub(crate) outline: Option<TextStroke>,
     pub(crate) decoration: Decoration,
     pub(crate) baseline_offset: f32,
@@ -424,6 +426,7 @@ impl Renderer {
                     paints.push(RunPaint {
                         color: run.color,
                         highlight: run.highlight,
+                        highlight_band: run.highlight_band,
                         outline: run.outline.as_ref().map(|o| TextStroke {
                             color: o.color,
                             width: o.width,
@@ -607,6 +610,7 @@ impl Renderer {
                     paints.push(RunPaint {
                         color: run.color,
                         highlight: None,
+                        highlight_band: None,
                         outline: None,
                         decoration: Decoration::default(),
                         baseline_offset: 0.0,

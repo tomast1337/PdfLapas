@@ -248,6 +248,12 @@ export type NormalizedTextRun = {
      */
     verticalShift?: { x: Px; y: Px; decorationX?: Px; italicPivot?: Px };
     highlight?: CssColor;
+    /**
+     * With `highlight`, on a target that draws it as a band (`RenderingTargetProfile.highlightBand`): the band along each
+     * of the run's segments, in em of its font size about its decorations' baseline (`verticalShift.decorationX`), its
+     * top `position` above it; omitted, the highlight fills the run's line box as its face states it.
+     */
+    highlightBand?: NormalizedUnderlineBand;
     outline?: { color: CssColor; width: Px };
     glow?: NormalizedShadow;
     shadow?: NormalizedShadow;

@@ -428,8 +428,10 @@ top O below the baseline (above when negative) and T tall, in em of the run's fo
 about the baseline its decorations take (`data-decoration-left` on an upright run). Every band of a box is drawn
 before any of its glyphs, as PowerPoint draws them. Omitted, the highlight fills the run's line box as its face states it,
 under the run's own glyphs. The PowerPoint target writes it on a `horizontal`, `eaVert` or `mongolianVert` line
-(`RenderingTargetProfile.highlightBand`, measured in target/powerpoint.ts); a `stacked*` box takes none, which pdf-core
-and Chromium's print step reject. pdf-core rejects the attribute on a run without `background-color` or in another
+(`RenderingTargetProfile.highlightBand`, measured in target/powerpoint.ts). On a horizontal line it writes each
+highlighted run of a paragraph the same band, the furthest-reaching of theirs, in the run's own em and, on a raised or
+lowered run, less its shift, so they draw one band about the line's baseline. A `stacked*` box takes none, which
+pdf-core and Chromium's print step reject. pdf-core rejects the attribute on a run without `background-color` or in another
 form, and the PDFKit renderer reports another form and draws the line box.
 
 The rules behind these values are the target's (`RenderingTargetProfile.decoration`, target/libreoffice.ts and

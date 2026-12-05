@@ -113,6 +113,12 @@ export function sameEffect(a: Effect, b: Effect): boolean {
     return a.spread === b.spread && a.sigma === b.sigma && a.dx === b.dx && a.dy === b.dy && a.inner === b.inner && a.color.alpha === b.color.alpha && a.color.rgb.every((channel, index) => channel === b.color.rgb[index]);
 }
 
+/** A picture's alpha channel, row by row, which weighs its silhouette where a shadow samples it. */
+export type Alpha = { readonly width: number; readonly height: number; readonly data: Uint8Array };
+
+/** An `Alpha` and the map onto its pixels: from user space when passed to `fill`, from the capture's when captured. */
+export type Texture = { readonly alpha: Alpha; readonly toPixels: Matrix };
+
 /** The silhouette of what is drawn while a capture is active, in the user space it began in (px). */
 type Capture = {
     /** Glow captures take only the glyph runs with this glow; shadow captures (undefined) take everything. */
@@ -120,8 +126,8 @@ type Capture = {
     /** From device space back to the capture's user space. */
     readonly inverse: Matrix;
     readonly lines: Line[];
-    /** Each drawn outline: its lines and its opacity. */
-    readonly shapes: { start: number; end: number; alpha: number }[];
+    /** Each drawn outline: its lines, its opacity and the texture that weighs it. */
+    readonly shapes: { start: number; end: number; alpha: number; texture: Texture | undefined }[];
     /** Why capturing stopped, if it did: the silhouette passed MAX_CAPTURE_EDGES, or the render's MAX_RENDER_EDGE_ROWS. */
     over: "edges" | "budget" | undefined;
 };
@@ -160,9 +166,12 @@ export class Effects {
         this.#active.push(...this.#paused.splice(0));
     }
 
-    /** Adds the area `segments` fill (user space of `doc` now) with `alpha` to the captures that take it. */
-    fill(doc: PDFKit.PDFDocument, segments: readonly Segment[], alpha: number, glow?: Effect): void {
-        this.#add(doc, segments, alpha, glow, lines => lines.map(line => line.points));
+    /**
+     * Adds the area `segments` fill (user space of `doc` now) with `alpha` to the captures that take it, weighed by
+     * `texture`'s alpha (a picture's, for the shadow it casts) when given.
+     */
+    fill(doc: PDFKit.PDFDocument, segments: readonly Segment[], alpha: number, glow?: Effect, texture?: Texture): void {
+        this.#add(doc, segments, alpha, glow, lines => lines.map(line => line.points), texture);
     }
 
     /** Adds the area `segments` stroked with `style` paints, as `fill` does. */
@@ -171,7 +180,7 @@ export class Effects {
     }
 
     /** Flattens `segments` into each capture that takes `glow`, as the closed outlines `outline` makes of them. */
-    #add(doc: PDFKit.PDFDocument, segments: readonly Segment[], alpha: number, glow: Effect | undefined, outline: (lines: Polyline[], scale: number) => readonly (readonly Point[])[]): void {
+    #add(doc: PDFKit.PDFDocument, segments: readonly Segment[], alpha: number, glow: Effect | undefined, outline: (lines: Polyline[], scale: number) => readonly (readonly Point[])[], texture?: Texture): void {
         if (!this.#active.length) {
             return;
         }
@@ -232,7 +241,10 @@ export class Effects {
             this.#edgeRows += added * EDGE_CAPTURE_ROWS;
 
             if (capture.lines.length > start) {
-                capture.shapes.push({ start, end: capture.lines.length, alpha: Math.min(Math.max(alpha, 0), 1) });
+                const back = texture && invert(affine);
+                const weight = texture && back?.kind === "inverse" ? { alpha: texture.alpha, toPixels: multiply(back.matrix, texture.toPixels) } : undefined;
+
+                capture.shapes.push({ start, end: capture.lines.length, alpha: Math.min(Math.max(alpha, 0), 1), texture: weight });
             }
         }
     }
@@ -326,8 +338,20 @@ export class Effects {
         const mask = new Float32Array(w * h);
         const lines = capture.lines.map(toMask(0, 0));
 
-        for (const { start, end, alpha } of capture.shapes) {
-            composite(lines.slice(start, end), alpha, w, h, cells, mask);
+        for (const { start, end, alpha, texture } of capture.shapes) {
+            // Each mask sample weighed by the texture's pixel under its centre, 0 outside the picture.
+            const weight = (index: number) => {
+                if (!texture) {
+                    return alpha;
+                }
+
+                const [px, py] = apply(texture.toPixels, ((index % w) + 0.5) / scale + x0, (Math.floor(index / w) + 0.5) / scale + y0);
+                const [x, y] = [Math.floor(px), Math.floor(py)];
+
+                return x >= 0 && y >= 0 && x < texture.alpha.width && y < texture.alpha.height ? (alpha * (texture.alpha.data[y * texture.alpha.width + x] ?? 0)) / 255 : 0;
+            };
+
+            composite(lines.slice(start, end), weight, w, h, cells, mask);
         }
 
         if (effect.inner) {
@@ -337,7 +361,7 @@ export class Effects {
             const offset = new Float32Array(w * h);
 
             for (const { start, end } of capture.shapes) {
-                composite(moved.slice(start, end), 1, w, h, cells, offset);
+                composite(moved.slice(start, end), () => 1, w, h, cells, offset);
             }
 
             gaussianBlur(offset, w, h, effect.sigma * scale);

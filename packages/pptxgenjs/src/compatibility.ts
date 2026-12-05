@@ -413,6 +413,7 @@ export const COMPATIBILITY = Object.freeze({
             placeholder: "implemented",
             rotate: "verified",
             rounding: "verified",
+            // An outer shadow is cast by the picture's alpha, as PowerPoint and LibreOffice cast it (`drop-shadow()`).
             // An inner shadow is drawn over the picture for the PowerPoint target; LibreOffice draws none, nor does
             // its target (drawsPictureInnerShadow).
             shadow: "verified",
@@ -579,8 +580,8 @@ export const WASM_COMPATIBILITY = Object.freeze({
             // effect options with PNG and JPEG sources (data and path); paths and URLs are resolved to data URIs before rendering.
             // The gif, webp and svg decks (tests/visual/wasm/format-deck.ts, decks.ts) cover the other formats.
             ...COMPATIBILITY.image.options,
-            // The shadow is blurred from the picture box (rounded or cropped), not the PNG alpha; an inner one is
-            // drawn over the picture (crates/pdf-core/src/effect/).
+            // The outer shadow is blurred from the picture's alpha (PNG, GIF, WebP) within its frame, an SVG picture's
+            // from its box; an inner one is drawn over the picture (crates/pdf-core/src/effect/).
             shadow: "partial",
             // A GIF whose first frame does not cover the logical screen throws instead of being composited.
             gifFirstFrame: "verified",

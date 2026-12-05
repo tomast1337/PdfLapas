@@ -920,12 +920,13 @@ describe("rendering targets", () => {
                 .addImage({ data: PNG, x: 1, y: 1, w: 2, h: 2, shadow: { type: "inner", color: "000000", opacity: 0.75, blur: 8, offset: 6, angle: 45 } })
                 .addImage({ data: PNG, x: 4, y: 1, w: 2, h: 2, shadow: { type: "outer", color: "000000", opacity: 0.75, blur: 8, offset: 6, angle: 45 } });
 
-            return [...(await presentation.toHtml()).html.matchAll(/box-shadow: ([^;]*);/g)].map(match => match[1]);
+            return [...(await presentation.toHtml()).html.matchAll(/(?:box-shadow: |filter: drop-shadow\()([^;]*);/g)].map(match => match[1]);
         };
-        // 8pt blur, a 6pt (8px) offset at 45 degrees, 75% black, in px as the outer shadow; the inner one's offset points
-        // the other way and its CSS blur is 2/3 of it (normalizeShadow).
+        // 8pt blur, a 6pt (8px) offset at 45 degrees, 75% black, in px as the outer shadow, cast by the picture's alpha
+        // with half the blur as its deviation; the inner one's offset points the other way and its CSS blur is 2/3 of
+        // the outer one's (normalizeShadow).
         const [x, y] = [Math.cos(Math.PI / 4) * 8, Math.sin(Math.PI / 4) * 8];
-        const shadow = `${x}px ${y}px ${32 / 3}px rgba(0, 0, 0, 0.75)`;
+        const shadow = `${x}px ${y}px ${16 / 3}px rgba(0, 0, 0, 0.75))`;
 
         expect(await html(new PuppeteerGenPowerPoint())).toEqual([`inset ${-x}px ${-y}px ${((32 / 3) * 2) / 3}px rgba(0, 0, 0, 0.75)`, shadow]);
         expect(await html(new PuppeteerGenLibreOffice())).toEqual([shadow]);

@@ -15,8 +15,9 @@ pub(crate) struct Line {
 
 /// Accumulates `lines` (closed outlines; points outside the `w` x `h` mask are clamped to its
 /// border) into `cells`, which must hold `w * h + 2` zeros, and composites their coverage times
-/// `alpha` over `mask` (`w * h`, alpha in [0, 1], "over" compositing). Leaves `cells` zeroed.
-pub(crate) fn composite(lines: &[Line], alpha: f32, w: usize, h: usize, cells: &mut [f32], mask: &mut [f32]) {
+/// `alpha` of each cell's index over `mask` (`w * h`, alpha in [0, 1], "over" compositing). Leaves
+/// `cells` zeroed.
+pub(crate) fn composite(lines: &[Line], alpha: impl Fn(usize) -> f32, w: usize, h: usize, cells: &mut [f32], mask: &mut [f32]) {
     let (mut top, mut bottom) = (h, 0);
     for line in lines {
         if let Some((from, to)) = accumulate(line, w, h, cells) {
@@ -33,7 +34,7 @@ pub(crate) fn composite(lines: &[Line], alpha: f32, w: usize, h: usize, cells: &
         };
         winding += *cell;
         *cell = 0.0;
-        *out += winding.abs().min(1.0) * alpha * (1.0 - *out);
+        *out += winding.abs().min(1.0) * alpha(i) * (1.0 - *out);
     }
     if let Some(spill) = cells.get_mut(bottom * w..bottom * w + 2) {
         spill.fill(0.0);
@@ -121,7 +122,7 @@ mod tests {
         let (w, h) = (6, 4);
         let mut cells = vec![0.0; w * h + 2];
         let mut mask = vec![0.0; w * h];
-        composite(&square(1.5, 1.0, 4.0, 3.0), 1.0, w, h, &mut cells, &mut mask);
+        composite(&square(1.5, 1.0, 4.0, 3.0), |_| 1.0, w, h, &mut cells, &mut mask);
         assert_eq!(&mask[w..2 * w], &[0.0, 0.5, 1.0, 1.0, 0.0, 0.0]);
         assert!(mask[..w].iter().chain(&mask[3 * w..]).all(|v| *v == 0.0));
         assert!(cells.iter().all(|v| v.abs() < 1e-6), "cells are left zeroed");
@@ -132,8 +133,8 @@ mod tests {
         let (w, h) = (4, 2);
         let mut cells = vec![0.0; w * h + 2];
         let mut mask = vec![0.0; w * h];
-        composite(&square(0.0, 0.0, 2.0, 2.0), 0.5, w, h, &mut cells, &mut mask);
-        composite(&square(1.0, 0.0, 3.0, 2.0), 0.5, w, h, &mut cells, &mut mask);
+        composite(&square(0.0, 0.0, 2.0, 2.0), |_| 0.5, w, h, &mut cells, &mut mask);
+        composite(&square(1.0, 0.0, 3.0, 2.0), |_| 0.5, w, h, &mut cells, &mut mask);
         assert_eq!(&mask[..w], &[0.5, 0.75, 0.5, 0.0]);
     }
 
@@ -145,7 +146,7 @@ mod tests {
         // Right triangle below the diagonal of the 4 x 4 mask.
         composite(
             &[l(0.0, 0.0, 4.0, 4.0), l(4.0, 4.0, 0.0, 4.0), l(0.0, 4.0, 0.0, 0.0)],
-            1.0,
+            |_| 1.0,
             w,
             h,
             &mut cells,
@@ -157,8 +158,8 @@ mod tests {
         assert!((mask.iter().sum::<f32>() - 8.0).abs() < 1e-4);
         // A square far past every border covers the mask; NaN and horizontal edges add nothing.
         let mut full = vec![0.0; w * h];
-        composite(&square(-1e9, -1e9, 1e9, 1e9), 1.0, w, h, &mut cells, &mut full);
-        composite(&[l(f32::NAN, 0.0, 1.0, 1.0), l(0.0, 1.0, 3.0, 1.0)], 1.0, w, h, &mut cells, &mut full);
+        composite(&square(-1e9, -1e9, 1e9, 1e9), |_| 1.0, w, h, &mut cells, &mut full);
+        composite(&[l(f32::NAN, 0.0, 1.0, 1.0), l(0.0, 1.0, 3.0, 1.0)], |_| 1.0, w, h, &mut cells, &mut full);
         assert!(full.iter().all(|v| (*v - 1.0).abs() < 1e-5), "{full:?}");
         assert!(cells.iter().all(|v| v.abs() < 1e-6));
     }

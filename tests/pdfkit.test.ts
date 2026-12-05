@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { MAX_TEXT_FIT_STEPS, pointsToPixels, pt } from "@pdflapas/model";
 import { create as createFont, type Font } from "fontkit";
-import { decodePng } from "image-in-browser";
+import { decodePng, encodePng, MemoryImage } from "image-in-browser";
 import { JSDOM } from "jsdom";
 import PDFDocument from "pdfkit";
 import type PptxGenJS from "pptxgenjs";
@@ -915,6 +915,44 @@ describe("PDFKit renderer", () => {
             expect(renderer.warnings()).toEqual([]);
         });
 
+        test("casts a picture's outer shadow from its alpha, as pdf-core does", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+            // 2x1 PNGs: an opaque one, and one whose left pixel is clear.
+            const png = (leftAlpha: number) => {
+                const image = new MemoryImage({ width: 2, height: 1, numChannels: 4 });
+
+                image.setPixelRgba(0, 0, 255, 0, 0, leftAlpha);
+                image.setPixelRgba(1, 0, 255, 0, 0, 255);
+
+                return `data:image/png;base64,${Buffer.from(encodePng({ image })).toString("base64")}`;
+            };
+            // The sum of the largest soft mask's samples: the shadow's (the PNG's own alpha is 2x1).
+            const shadowSum = async (data: string) => {
+                const pdf = Buffer.from(await render(renderer, pres => pres.addSlide().addImage({ data, x: 1, y: 1, w: 1, h: 1, shadow: { type: "outer", blur: 2, offset: 4, angle: 45, color: "000000", opacity: 1 } })));
+                let largest: Uint8Array = new Uint8Array();
+
+                for (const match of pdf.toString("latin1").matchAll(/\/DeviceGray[^<>]*>>\nstream\n/g)) {
+                    const start = (match.index ?? 0) + match[0].length;
+                    const samples = inflateSync(pdf.subarray(start, pdf.indexOf("endstream", start)));
+
+                    largest = samples.length > largest.length ? samples : largest;
+                }
+
+                let sum = 0;
+
+                for (const sample of largest) {
+                    sum += sample;
+                }
+
+                return sum;
+            };
+            const ratio = (await shadowSum(png(0))) / (await shadowSum(png(255)));
+
+            expect(ratio).toBeGreaterThan(0.45);
+            expect(ratio).toBeLessThan(0.55);
+            expect(renderer.warnings()).toEqual([]);
+        });
+
         test("glows text under its glyphs", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts });
             const pdf = await render(renderer, pres => pres.addSlide().addText("Glow", { x: 1, y: 1, w: 3, h: 1, glow: { size: 8, opacity: 0.5, color: "FFC000" } }));
@@ -954,7 +992,7 @@ describe("PDFKit renderer", () => {
                     [13, 13, 8, 13],
                     [8, 13, 8, 8],
                 ],
-                1,
+                () => 1,
                 w,
                 h,
                 new Float32Array(w * h + 2),

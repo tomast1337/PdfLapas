@@ -1,7 +1,8 @@
 // The bytes of a picture's data: URI and the raster PDFKit embeds for them: PNG and JPEG as they are (checked first),
 // the first frame of a GIF or WebP as a PNG. A slide picture (image.ts) and an SVG `<image>` (svgImage.ts) share it.
 import { webpSize } from "@pdflapas/model";
-import { decodeGif, decodePng, decodeWebP, encodePng } from "image-in-browser";
+import { decodeGif, decodePng, decodeWebP, encodePng, Format } from "image-in-browser";
+import type { Alpha } from "./effect";
 
 /** `data:<mime>[;<parameter>]...,<payload>`. */
 export const DATA_URI = /^data:([^;,]*)((?:;[^;,]*)*),(.*)$/s;
@@ -149,4 +150,35 @@ export function rasterOf(bytes: Uint8Array, mime: string): Raster {
     }
 
     return { kind: "other" };
+}
+
+/**
+ * The alpha channel of a `rasterOf` raster, for the shadow a picture casts from it; `opaque` when it has none (JPEG,
+ * or a PNG without transparency). Its pixels were checked against the renderer's imageLimits before render() began.
+ */
+export function alphaOf(raster: Uint8Array, mime: string): { readonly kind: "alpha"; readonly alpha: Alpha } | { readonly kind: "opaque" } {
+    if (!startsWith(raster, PNG_SIGNATURE)) {
+        return { kind: "opaque" };
+    }
+
+    let image: ReturnType<typeof decodePng>;
+
+    try {
+        image = decodePng({ data: raster });
+    } catch (error) {
+        throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+
+    if (!image?.hasAlpha) {
+        return { kind: "opaque" };
+    }
+
+    const rgba = image.convert({ format: Format.uint8, numChannels: 4 }).getBytes();
+    const data = new Uint8Array(image.width * image.height);
+
+    for (let index = 0; index < data.length; index++) {
+        data[index] = rgba[index * 4 + 3] ?? 0;
+    }
+
+    return { kind: "alpha", alpha: { width: image.width, height: image.height, data } };
 }

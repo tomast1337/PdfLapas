@@ -68,9 +68,31 @@ function imageObjects(pdf: Uint8Array): string[] {
     return images;
 }
 
-/** Each drawn text object's position in CSS px from the slide's top left, and its font size in px. */
+/**
+ * Each drawn piece's position in CSS px from the slide's top left, and its font size in px: a text object's start, and
+ * each piece a Td steps on to inside it (a line's run is one text object, #836).
+ */
 function texts(content: string): { x: number; baseline: number; size: number }[] {
-    return [...content.matchAll(/1 0 0 1 ([\d.-]+) ([\d.-]+) Tm\n\/F\d+ ([\d.]+) Tf/g)].map(([, x, y, size]) => ({ x: Number(x), baseline: PAGE_HEIGHT_PT - Number(y), size: Number(size) }));
+    const pieces: { x: number; baseline: number; size: number }[] = [];
+    // The text line's start and baseline (the last Tm, and the Tds after it) and the font size.
+    let [line, baseline, size] = [0, 0, 0];
+
+    for (const [, x, y, fontSize, step] of content.matchAll(/1 0 0 1 ([\d.-]+) ([\d.-]+) Tm(?:\n\/F\d+ ([\d.]+) Tf)?|\n([\d.-]+) 0 Td/g)) {
+        if (step !== undefined) {
+            line += Number(step);
+            pieces.push({ x: line, baseline, size });
+            continue;
+        }
+
+        [line, baseline] = [Number(x), PAGE_HEIGHT_PT - Number(y)];
+        // A Tm without Tf moves to a mark, or back to the pen after it.
+        if (fontSize !== undefined) {
+            size = Number(fontSize);
+            pieces.push({ x: line, baseline, size });
+        }
+    }
+
+    return pieces;
 }
 
 async function render(renderer: PdfkitRenderer, populate: (pres: PuppeteerGen) => void): Promise<Uint8Array> {
@@ -88,6 +110,22 @@ describe("PDFKit renderer", () => {
 
         // 1 in = 96 px; 18 pt = 24 px; the first baseline sits data-line-baseline (24 px for 1.2 x 24 px lines) below the top.
         expect(texts(pageContents(pdf)[0] ?? "")).toEqual([{ x: 96, baseline: 120, size: 24 }]);
+        expect(renderer.warnings()).toEqual([]);
+    });
+
+    // #836: measured against PowerPoint's PDF export of synthetic decks, a line's run is one text object (its words and
+    // spaces, which the PowerPoint target lays out as runs of their own), each later word placed with a Td from the one
+    // before; a change of paint starts another.
+    test("draws a line's run as one text object, a new one where the paint changes", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+
+        pres.addSlide().addText([{ text: "Lorem ipsum dolor sit " }, { text: "amet", options: { color: "FF0000" } }], { x: 0.5, y: 0.5, w: 6, h: 1, fontFace: "Arial", fontSize: 12 });
+        const content = pageContents(await pres.toPdf())[0] ?? "";
+
+        expect(content.match(/\bBT\b/g)?.length).toBe(2);
+        // "ipsum", "dolor" and "sit" (each with the space after it): a step on from the word before.
+        expect(content.match(/ 0 Td\n/g)?.length).toBe(3);
         expect(renderer.warnings()).toEqual([]);
     });
 
@@ -1092,8 +1130,8 @@ describe("PDFKit renderer", () => {
         const content = pageContents(await renderer.render({ ...document, html }))[0] ?? "";
 
         expect(renderer.warnings()).toEqual([]);
-        // Each word at its own spacing (Tc); PDFKit writes none for the bare text's, the run's 0.
-        expect([...content.matchAll(/([\d.-]+) Tc/g)].map(match => match[1])).toEqual(["1.5", "0.5"]);
+        // Each word at its own spacing (Tc), and the text between them at the run's 0, inside the line's one text object.
+        expect([...content.matchAll(/([\d.-]+) Tc/g)].map(match => match[1])).toEqual(["1.5", "0", "0.5", "0"]);
         const doc = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
 
         doc.addSlide().addText("x", { x: 1, y: 1, w: 1, h: 1 });

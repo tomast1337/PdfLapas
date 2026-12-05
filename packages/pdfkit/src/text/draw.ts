@@ -2,9 +2,9 @@
 import { type Effect, sameEffect } from "#src/effect/index";
 import { assertLinkUrl } from "@pdflapas/model";
 import { type Face, uprightMetrics } from "#src/fonts";
-import { captureFill, captureGlyphs, captureStroke, fill, glyphs, type Paint, stroke, useFace } from "#src/paint";
+import { captureFill, captureGlyphs, captureStroke, fill, type GlyphPiece, glyphs, type Paint, stroke, useFace } from "#src/paint";
 import { PDF_MITER_LIMIT } from "#src/path";
-import { type BoxLayout, EAST_ASIAN, type Line, layoutText, MAX_TAB_REBREAK_BYTES, type PlacedBullet } from "./layout";
+import { type BoxLayout, EAST_ASIAN, type Fragment, type Line, layoutText, MAX_TAB_REBREAK_BYTES, type PlacedBullet } from "./layout";
 import type { Decoration, DecorationPiece, Run, TextBox } from "./read";
 import { layoutColumns } from "./columns";
 import { features } from "./shaper";
@@ -347,49 +347,54 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
         for (const line of layout.lines) {
             const baseline = top + line.baseline;
 
-            for (const fragment of line.fragments) {
-                const { run, face, size } = fragment;
-                const doc = paint.doc;
-                const x = left + fragment.x + fragment.glyphsAt.along;
-                const y = baseline + fragment.glyphsAt.down;
-                const m = metrics(face, size);
+            // The fragments drawn as one text object: adjacent pieces of one run (a line's words and spaces, which the
+            // PowerPoint target lays out as runs of their own) in one face, size and baseline, as PowerPoint writes a
+            // line's run (#836). A highlight is filled before its fragment's glyphs and upright East Asian text is drawn a
+            // character at a time, so either draws on its own.
+            const joined: Fragment[] = [];
+            const drawJoined = () => {
+                const [first] = joined;
 
-                if (run.highlight && !run.highlightBand) {
-                    fill(paint, run.highlight);
-                    const trace = (pen: PDFKit.PDFDocument) => pen.rect(x, y - m.ascent, fragment.width, m.ascent + m.descent);
-
-                    trace(doc);
-                    doc.fill();
-                    captureFill(paint, run.highlight.alpha, trace);
+                if (!first) {
+                    return;
                 }
+
+                const { run, face, size } = first;
+                const doc = paint.doc;
+                const x = left + first.x + first.glyphsAt.along;
+                const y = baseline + first.glyphsAt.down;
+                const m = metrics(face, size);
 
                 useFace(paint, face, size);
                 // The face lacks the run's bold or italic style: synthesize it as the HTML says (pdf-core's text/draw.rs).
                 const embolden = run.face.bold && !face.bold;
                 const oblique = run.face.italic && !face.italic;
-                const options = { features: fragment.features, letterSpacing: run.letterSpacing };
 
                 doc.save();
                 if (oblique) {
                     doc.transform(1, 0, -run.synthesis.italicShear, 1, run.synthesis.italicShear * y, 0);
                 }
 
-                const drawText = (text: string, at: number, on: number) => {
+                const drawText = (pieces: readonly GlyphPiece[], on: number) => {
                     fill(paint, run.color);
                     if (embolden) {
                         stroke(paint, run.color, size * run.synthesis.boldStroke);
                     }
 
-                    glyphs(paint, text, at, on, { ...options, fill: true, stroke: embolden });
+                    glyphs(paint, pieces, on, { fill: true, stroke: embolden });
                     // The silhouette is the filled glyphs, without the synthetic-bold or outline strokes, as pdf-core captures it.
-                    captureGlyphs(paint, face, size, text, at, on, { ...options, alpha: run.color.alpha, ...(run.glow ? { glow: run.glow } : {}) });
+                    for (const piece of pieces) {
+                        captureGlyphs(paint, face, size, piece.text, piece.x, on, { ...piece, alpha: run.color.alpha, ...(run.glow ? { glow: run.glow } : {}) });
+                    }
+
                     if (run.outline) {
                         stroke(paint, run.outline.color, run.outline.width);
-                        glyphs(paint, text, at, on, { ...options, fill: false, stroke: true });
+                        glyphs(paint, pieces, on, { fill: false, stroke: true });
                     }
                 };
+                const piece = (text: string, at: number): GlyphPiece => ({ text, x: at, features: first.features, letterSpacing: run.letterSpacing });
 
-                if (fragment.upright && EAST_ASIAN.test(fragment.text)) {
+                if (first.upright && EAST_ASIAN.test(first.text)) {
                     // eaVert and mongolianVert: each East Asian character turned back upright, as Chromium's `text-orientation:
                     // mixed` stands it (pdf-core's draw_glyphs): centred across the run's baseline moved by (ascent - descent)
                     // / 2 of its face, its baseline the face's vhea ascender (else its ascent) below its pen along the line;
@@ -401,36 +406,86 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
                     let pen = x;
                     let pending = "";
 
-                    for (const char of fragment.text) {
+                    for (const char of first.text) {
                         if (!EAST_ASIAN.test(char)) {
                             pending += char;
                             continue;
                         }
 
                         if (pending) {
-                            drawText(pending, pen, y);
-                            pen += paint.shaper.width(face, pending, size, fragment.features, run.letterSpacing);
+                            drawText([piece(pending, pen)], y);
+                            pen += paint.shaper.width(face, pending, size, first.features, run.letterSpacing);
                             pending = "";
                         }
 
-                        const edge = middle + paint.shaper.width(face, char, size, fragment.features, 0) / 2;
+                        const edge = middle + paint.shaper.width(face, char, size, first.features, 0) / 2;
                         const lean = oblique && run.italicPivotEdge ? run.synthesis.italicShear * (edge - y) : 0;
 
                         doc.save();
                         doc.transform(0, -1, 1, 0, pen + belowPen + lean, edge);
-                        drawText(char, 0, 0);
+                        drawText([piece(char, 0)], 0);
                         doc.restore();
-                        pen += paint.shaper.width(face, char, size, fragment.features, run.letterSpacing);
+                        pen += paint.shaper.width(face, char, size, first.features, run.letterSpacing);
                     }
 
                     if (pending) {
-                        drawText(pending, pen, y);
+                        drawText([piece(pending, pen)], y);
                     }
                 } else {
-                    drawText(fragment.text, x, y);
+                    const pieces: GlyphPiece[] = [];
+
+                    for (const fragment of joined) {
+                        pieces.push({ text: fragment.text, x: left + fragment.x + fragment.glyphsAt.along, features: fragment.features, letterSpacing: fragment.run.letterSpacing });
+                    }
+
+                    drawText(pieces, y);
                 }
 
                 doc.restore();
+                joined.length = 0;
+            };
+
+            for (const fragment of line.fragments) {
+                const { run, face, size } = fragment;
+                const doc = paint.doc;
+                const x = left + fragment.x + fragment.glyphsAt.along;
+                const y = baseline + fragment.glyphsAt.down;
+                const m = metrics(face, size);
+                const highlighted = run.highlight && !run.highlightBand;
+                const upright = fragment.upright && EAST_ASIAN.test(fragment.text);
+                const first = joined[0];
+
+                // Pieces of one run share its paint objects (read.ts copies the run per word).
+                if (
+                    first &&
+                    (highlighted ||
+                        upright ||
+                        first.face !== face ||
+                        first.size !== size ||
+                        first.glyphsAt.down !== fragment.glyphsAt.down ||
+                        first.run.color !== run.color ||
+                        first.run.face !== run.face ||
+                        first.run.synthesis !== run.synthesis ||
+                        first.run.outline !== run.outline ||
+                        first.run.glow !== run.glow)
+                ) {
+                    drawJoined();
+                }
+
+                if (run.highlight && highlighted) {
+                    fill(paint, run.highlight);
+                    const trace = (pen: PDFKit.PDFDocument) => pen.rect(x, y - m.ascent, fragment.width, m.ascent + m.descent);
+
+                    trace(doc);
+                    doc.fill();
+                    captureFill(paint, run.highlight.alpha, trace);
+                }
+
+                joined.push(fragment);
+                if (highlighted || upright) {
+                    drawJoined();
+                }
+
                 const link = run.link;
 
                 // A slide link carries href="#slide-N" too: data-slide decides, as in pdf-core.
@@ -441,6 +496,8 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
                     doc.link(x, y - m.ascent, fragment.width, m.ascent + m.descent, link.href);
                 }
             }
+
+            drawJoined();
 
             // The line's decoration stretches: each run's fragments merged into one (its consecutive fragments on the
             // line, so a pattern runs on across them). Stacked in columns, a character's strike goes across it and its
@@ -588,7 +645,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
             fill(paint, bullet.color);
             const options = { features: features(true, 0), letterSpacing: 0 };
 
-            glyphs(paint, bullet.text, left + x, top + baseline, { ...options, fill: true, stroke: false });
+            glyphs(paint, [{ ...options, text: bullet.text, x: left + x }], top + baseline, { fill: true, stroke: false });
             captureGlyphs(paint, face, size, bullet.text, left + x, top + baseline, { ...options, alpha: bullet.color.alpha });
         }
     };

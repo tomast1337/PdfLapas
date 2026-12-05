@@ -659,6 +659,18 @@ describe("PDFKit renderer", () => {
             expect(renderer.warnings()).toEqual([]);
         });
 
+        test("draws an SVG image element from a data: URI in its viewport, and reports one from elsewhere (#829)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><image href="${PNG}" x="10" y="5" width="40" height="20"/><image href="https://example.com/a.png" width="10" height="10"/></svg>`;
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
+            const [content = ""] = pageContents(pdf);
+
+            // The 1x1 pixel met into the 40 x 20 viewport: 20 x 20, centred, clipped to the viewport.
+            expect(content).toContain("10 5 40 20 re\nW n");
+            expect(content).toMatch(/20 0 0 -20 20 25 cm\n\/I\d+ Do/);
+            expect(renderer.warnings()).toEqual(["slide 1: object 'Image 0': an <image> in an SVG image is drawn from a data: URI only, as in an <img>; this one is not drawn"]);
+        });
+
         test("reports an SVG paint or clip reference to nothing, and draws nothing for it, as SVG does", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
             const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="url(#missing)"/><g clip-path="url(#none)"><rect width="5" height="5"/></g></svg>`;

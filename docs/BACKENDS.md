@@ -458,7 +458,8 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
   measured, with fontkit, shaping each piece exactly as PDFKit draws it.
 - Images: PNG, JPEG, GIF and WebP (the first frame, decoded with `image-in-browser` and embedded as PNG; a GIF
   whose first frame does not fill its screen throws, as in WASM) and SVG (drawn as vectors: `g`, `path`, `rect`,
-  `circle`, `ellipse`, `line`, `polyline`, `polygon`, `use` (of any element or a `symbol` without a `viewBox`)
+  `circle`, `ellipse`, `line`, `polyline`, `polygon`, `image` from a data: URI, `use` (of any element or a
+  `symbol` without a `viewBox`)
   and `text` with `tspan` chunks and per-character x, y, dx and dy, with inherited paint and font; linear and radial
   gradients from `<defs>` on fills, strokes and text (with `gradientTransform`, `spreadMethod` and `href`
   inheritance, as Chromium paints them), `clip-path` on any element (clip paths of shapes and text, with their

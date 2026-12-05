@@ -18,7 +18,15 @@ export type Fragment = {
     readonly features: Features;
     readonly x: number;
     readonly width: number;
+    /** Where its glyphs sit off its pen and the line's baseline, px along the line and down across it. */
+    readonly glyphsAt: Offset;
+    /** Where its underline, strike and highlight band sit, the same way. */
+    readonly decorationAt: Offset;
+    /** Its East Asian characters stand upright on the turned line (eaVert, mongolianVert). */
+    readonly upright: boolean;
 };
+
+export type Offset = { readonly along: number; readonly down: number };
 
 export type Line = {
     readonly fragments: readonly Fragment[];
@@ -52,6 +60,13 @@ const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 /** Characters that take part in breaking but draw nothing: U+200B (an empty run's text) and U+2060 (the profile's no-break). */
 const INVISIBLE: ReadonlySet<string> = new Set(["\u200B", "\u2060"]);
 const TAB = "\t";
+
+/**
+ * What `text-orientation: mixed` stands upright, as pdf-core's `is_east_asian` (normalize/fallback.ts `isEastAsian`): Han,
+ * kana, bopomofo, Hangul, the CJK symbols and compatibility blocks and the full- and half-width forms.
+ */
+export const EAST_ASIAN = /[\u1100-\u11FF\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF\u{20000}-\u{3FFFF}]/u;
+
 /** Slack for float noise when a line's measured width equals its box. */
 const FIT_EPSILON = 0.01;
 /**
@@ -121,6 +136,11 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
     let y = 0;
     let width = 0;
     let tabsCapped = false;
+    const upright = box.direction === "eastAsianVertical" || box.direction === "mongolianVertical";
+    // An eaVert or mongolianVert box with East Asian text lays its lines on Chromium's central baseline, the line's middle:
+    // each run's baseline (ascent - descent) / 2 of the first face of its stack before it, moved across by its `left` and
+    // along by its `top` (pdf-core's layout_text).
+    const central = upright && box.paragraphs.some(paragraph => paragraph.runs.some(run => EAST_ASIAN.test(run.text)));
 
     for (const paragraph of box.paragraphs) {
         y += paragraph.spaceBefore;
@@ -487,7 +507,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                 for (const [index, draft] of drafts.entries()) {
                     const lastOfChunk = index === drafts.length - 1;
                     const lastOfParagraph = lastOfChunk && chunkIndex === chunks.length - 1;
-                    const baseline = (lastOfParagraph ? paragraph.markBaseline : lastOfChunk ? paragraph.breakBaseline : paragraph.baseline) * scale;
+                    const baseline = central ? lineHeight / 2 : (lastOfParagraph ? paragraph.markBaseline : lastOfChunk ? paragraph.breakBaseline : paragraph.baseline) * scale;
                     const lineAvailable = available(index);
                     const alignOffset = paragraph.align === "center" ? (lineAvailable - draft.inkWidth) / 2 : paragraph.align === "right" ? lineAvailable - draft.inkWidth : 0;
                     const left = start(index) + alignOffset;
@@ -563,8 +583,22 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                             text = (RTL_LETTER.test(piece.text) ? mirrored : mirrored.reverse()).join("");
                         }
 
+                        const run = piece.run;
+                        let glyphsAt: Offset = { along: 0, down: run.shift };
+                        let decorationAt = glyphsAt;
+
+                        if (central) {
+                            const [first] = shaper.chain(run.face).faces;
+                            const lift = first ? ((first.font.ascent + first.font.descent) / 2) * (piece.size / first.font.unitsPerEm) : 0;
+
+                            glyphsAt = { along: run.shift, down: lift - (run.left ?? 0) };
+                            decorationAt = run.decorationLeft === undefined ? glyphsAt : { along: 0, down: lift - run.decorationLeft };
+                        }
+
                         // Justified, the room a piece gains after its spaces lies past its end in reading order: left of a right-to-left one.
-                        fragments.push({ run: piece.run, face: piece.face, text, size: piece.size, features: piece.features, x: piece.level % 2 ? x + advance - piece.width : x, width: piece.width });
+                        const at = piece.level % 2 ? x + advance - piece.width : x;
+
+                        fragments.push({ run, face: piece.face, text, size: piece.size, features: piece.features, x: at, width: piece.width, glyphsAt, decorationAt, upright });
                     }
 
                     lines.push({ fragments, top: y, height: lineHeight, baseline: y + baseline });

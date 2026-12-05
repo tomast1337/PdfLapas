@@ -41,8 +41,14 @@ export type Run = {
     readonly kerning: boolean;
     readonly underline?: Decoration;
     readonly strike?: Decoration;
-    /** `top` of a raised or lowered run (super/subscript, baseline offset), px down. */
+    /** `top` of a raised or lowered run (super/subscript, baseline offset), px down; along the line for an upright run. */
     readonly shift: number;
+    /** `left`: an upright run's move across its turned line off the central baseline (eaVert, mongolianVert), px. */
+    readonly left?: number;
+    /** `data-decoration-left`: where its underline and strike sit across the line, in place of `left`. */
+    readonly decorationLeft?: number;
+    /** `data-italic-pivot="edge"`: synthetic italic leans an upright glyph about its advance's left edge. */
+    readonly italicPivotEdge?: true;
     readonly highlight?: Color;
     /** `data-highlight-band`: the band the highlight fills, in em below the baseline, drawn under every glyph of the box; absent, the line box. */
     readonly highlightBand?: { readonly top: number; readonly thickness: number };
@@ -327,7 +333,7 @@ const SHADOW_ENTRY = /[^,(]+(?:\([^)]*\)[^,(]*)*/g;
 
 /**
  * The text box of `box` (`.slide-text` or `.table-cell-text`), whose style map the caller already read; the text
- * properties are taken out of it. Vertical, after a report, for stacked text and upright East Asian glyphs.
+ * properties are taken out of it. Vertical, after a report, for stacked text.
  */
 export function readTextBox(box: Element, style: Style, report: Report): ReadTextBox {
     const direction = attribute(box, "data-text-direction", "horizontal");
@@ -368,21 +374,14 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
     // A turned box's writing mode is its data-text-direction's (pdf-core reads the direction alone), its lines as tall
     // as the box, and its anchor across them `align-items`'s.
     if (direction !== "horizontal") {
-        // `vertical-rl` and `vertical-lr` without `text-orientation` are CSS's `mixed`, the profile's East Asian text.
-        const orientation = take(contentStyle, "text-orientation", "mixed");
+        // `text-orientation` is Chromium's: East Asian characters stand upright in eaVert and mongolianVert whatever it says,
+        // as pdf-core reads the direction alone.
+        contentStyle.delete("text-orientation");
         const [height, alignContent] = [take(contentStyle, "height", "100%"), take(contentStyle, "align-content", "start")];
 
         contentStyle.delete("writing-mode");
         if (height !== "100%" || !ALIGN_CONTENTS.has(alignContent)) {
             throw new Error(`invalid PdfLapas HTML: a ${direction} .text-content's height is '${height}' and align-content '${alignContent}', expected 100% and start, center or end`);
-        }
-
-        // shortcut: `text-orientation: mixed` (East Asian text) stands those glyphs upright on the line; port pdf-core's
-        // upright_east_asian placement when a deck needs it.
-        if (orientation === "mixed" && (direction === "eastAsianVertical" || direction === "mongolianVertical")) {
-            report(`upright East Asian characters in ${direction} text are not drawn`);
-
-            return { kind: "vertical" };
         }
     }
 
@@ -429,6 +428,23 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             const [hasHref, hasSlide] = [hasAttribute(child, "href"), hasAttribute(child, "data-slide")];
             const position = take(runStyle, "position", "relative");
             const shift = takePx(runStyle, "top", 0);
+            const left = takePx(runStyle, "left", 0);
+            const decorationLeft = hasAttribute(child, "data-decoration-left") ? px(attribute(child, "data-decoration-left", "")) : undefined;
+            const pivot = attribute(child, "data-italic-pivot", "");
+
+            if (decorationLeft?.kind === "invalid") {
+                throw new Error(`invalid PdfLapas HTML: attribute 'data-decoration-left' '${attribute(child, "data-decoration-left", "")}' is not a px length`);
+            }
+
+            if (hasAttribute(child, "data-italic-pivot") && pivot !== "edge") {
+                throw new Error(`invalid PdfLapas HTML: attribute 'data-italic-pivot' is '${pivot}', expected edge`);
+            }
+
+            // Chromium's offset of the glyph in its inline-block (#797): the glyph is placed by its faces' metrics, as
+            // pdf-core places it, so the offset is only checked.
+            if (pivot === "edge" && hasAttribute(child, "data-italic-pivot-offset") && px(attribute(child, "data-italic-pivot-offset", "")).kind === "invalid") {
+                throw new Error(`invalid PdfLapas HTML: attribute 'data-italic-pivot-offset' '${attribute(child, "data-italic-pivot-offset", "")}' is not a px length`);
+            }
 
             if (position !== "relative") {
                 report(`position '${position}' on a run is not drawn`);
@@ -647,6 +663,9 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 kerning,
                 ...decorations,
                 shift,
+                ...(left ? { left } : {}),
+                ...(decorationLeft?.kind === "parsed" ? { decorationLeft: decorationLeft.value } : {}),
+                ...(pivot === "edge" ? { italicPivotEdge: true as const } : {}),
                 ...(highlight.kind === "color" && highlight.color.alpha > 0 ? { highlight: highlight.color, ...(highlightBand ? { highlightBand } : {}) } : {}),
                 ...(hasOutline ? { outline } : {}),
                 ...(hasHref || hasSlide ? { link: { ...(hasHref ? { href: attribute(child, "href", "") } : {}), ...(hasSlide ? { slide: Number(attribute(child, "data-slide", "")) } : {}) } } : {}),
@@ -670,6 +689,9 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 "data-slide",
                 "data-text-shadow",
                 "data-shadow-inset",
+                "data-decoration-left",
+                "data-italic-pivot",
+                "data-italic-pivot-offset",
             ];
 
             reportUnread(child, runStyle, [...read, "data-synthetic-bold", "data-synthetic-italic", "data-non-breaking-hyphen"], report);

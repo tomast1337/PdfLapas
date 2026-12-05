@@ -170,8 +170,6 @@ describe("PDFKit renderer", () => {
 
         expect(Buffer.from(pdf).toString("latin1").startsWith("%PDF-")).toBe(true);
         expect(renderer.warnings()).toEqual(["slide 1: object 'Table 0': stacked text is not drawn"]);
-        await render(renderer, pres => pres.addSlide().addText("縦書き", { x: 1, y: 1, w: 1, h: 3, vert: "eaVert" }));
-        expect(renderer.warnings()).toEqual(["slide 1: object 'Text 0': upright East Asian characters in eastAsianVertical text are not drawn"]);
     });
 
     test("draws a chart's SVG in its box, clipped to it, as pdf-core draws it (#651)", async () => {
@@ -230,6 +228,18 @@ describe("PDFKit renderer", () => {
         expect(second).toBeGreaterThan(first);
         expect(mongolianFirst).toBeGreaterThan(mongolianSecond);
         expect(mongolianFirst - mongolianSecond).toBeCloseTo(second - first, 6);
+        expect(renderer.warnings()).toEqual([]);
+    });
+
+    test("stands East Asian characters upright on an eaVert line's central baseline, as pdf-core does (#828)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const content = pageContents(await render(renderer, pres => pres.addSlide().addText("縦書", { x: 1, y: 1, w: 1, h: 3, margin: 0, fontFace: "Noto Sans CJK JP", fontSize: 24, vert: "eaVert", valign: "top" })))[0] ?? "";
+
+        // The line turned from the box's top-right corner; in it each 32 px character turned back, its pen 16 px (the
+        // vhea ascender, 0.5 em) further along, its middle on the 38.4 px line's middle (19.2 px) plus half its advance.
+        expect(content).toContain("0 1 -1 0 192 96 cm");
+        expect(content).toContain("0 -1 1 0 16 35.2 cm");
+        expect(content).toContain("0 -1 1 0 48 35.2 cm");
         expect(renderer.warnings()).toEqual([]);
     });
 

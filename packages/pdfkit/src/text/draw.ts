@@ -1,10 +1,10 @@
 // Draws a laid-out text box: highlights, glyphs, decorations, links and bullets, on the profile's line boxes.
 import { type Effect, sameEffect } from "#src/effect/index";
 import { assertLinkUrl } from "@pdflapas/model";
-import type { Face } from "#src/fonts";
+import { type Face, uprightMetrics } from "#src/fonts";
 import { captureFill, captureGlyphs, captureStroke, fill, glyphs, type Paint, stroke, useFace } from "#src/paint";
 import { PDF_MITER_LIMIT } from "#src/path";
-import { type BoxLayout, type Line, layoutText, MAX_TAB_REBREAK_BYTES, type PlacedBullet } from "./layout";
+import { type BoxLayout, EAST_ASIAN, type Line, layoutText, MAX_TAB_REBREAK_BYTES, type PlacedBullet } from "./layout";
 import type { Decoration, DecorationPiece, Run, TextBox } from "./read";
 import { features } from "./shaper";
 
@@ -313,10 +313,10 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
     const draw = () => {
         // Highlight bands (`data-highlight-band`) first, under every glyph of the box, as PowerPoint draws them.
         for (const line of layout.lines) {
-            for (const { run, size, x, width } of line.fragments) {
+            for (const { run, size, x, width, decorationAt } of line.fragments) {
                 if (run.highlight && run.highlightBand) {
                     const band = run.highlightBand;
-                    const trace = (pen: PDFKit.PDFDocument) => pen.rect(left + x, top + line.baseline + run.shift + band.top * size, width, band.thickness * size);
+                    const trace = (pen: PDFKit.PDFDocument) => pen.rect(left + x + decorationAt.along, top + line.baseline + decorationAt.down + band.top * size, width, band.thickness * size);
 
                     fill(paint, run.highlight);
                     trace(paint.doc);
@@ -332,8 +332,8 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
             for (const fragment of line.fragments) {
                 const { run, face, size } = fragment;
                 const doc = paint.doc;
-                const x = left + fragment.x;
-                const y = baseline + run.shift;
+                const x = left + fragment.x + fragment.glyphsAt.along;
+                const y = baseline + fragment.glyphsAt.down;
                 const m = metrics(face, size);
 
                 if (run.highlight && !run.highlightBand) {
@@ -356,17 +356,60 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
                     doc.transform(1, 0, -run.synthesis.italicShear, 1, run.synthesis.italicShear * y, 0);
                 }
 
-                fill(paint, run.color);
-                if (embolden) {
-                    stroke(paint, run.color, size * run.synthesis.boldStroke);
-                }
+                const drawText = (text: string, at: number, on: number) => {
+                    fill(paint, run.color);
+                    if (embolden) {
+                        stroke(paint, run.color, size * run.synthesis.boldStroke);
+                    }
 
-                glyphs(paint, fragment.text, x, y, { ...options, fill: true, stroke: embolden });
-                // The silhouette is the filled glyphs, without the synthetic-bold or outline strokes, as pdf-core captures it.
-                captureGlyphs(paint, face, size, fragment.text, x, y, { ...options, alpha: run.color.alpha, ...(run.glow ? { glow: run.glow } : {}) });
-                if (run.outline) {
-                    stroke(paint, run.outline.color, run.outline.width);
-                    glyphs(paint, fragment.text, x, y, { ...options, fill: false, stroke: true });
+                    glyphs(paint, text, at, on, { ...options, fill: true, stroke: embolden });
+                    // The silhouette is the filled glyphs, without the synthetic-bold or outline strokes, as pdf-core captures it.
+                    captureGlyphs(paint, face, size, text, at, on, { ...options, alpha: run.color.alpha, ...(run.glow ? { glow: run.glow } : {}) });
+                    if (run.outline) {
+                        stroke(paint, run.outline.color, run.outline.width);
+                        glyphs(paint, text, at, on, { ...options, fill: false, stroke: true });
+                    }
+                };
+
+                if (fragment.upright && EAST_ASIAN.test(fragment.text)) {
+                    // eaVert and mongolianVert: each East Asian character turned back upright, as Chromium's `text-orientation:
+                    // mixed` stands it (pdf-core's draw_glyphs): centred across the run's baseline moved by (ascent - descent)
+                    // / 2 of its face, its baseline the face's vhea ascender (else its ascent) below its pen along the line;
+                    // the other characters keep the line's turn. Synthetic italic leans an upright glyph about the run's
+                    // baseline, or with `data-italic-pivot="edge"` about its advance's left edge.
+                    const vertical = uprightMetrics(face);
+                    const belowPen = vertical.kind === "vhea" ? vertical.ascent * size : m.ascent;
+                    const middle = y - (m.ascent - m.descent) / 2;
+                    let pen = x;
+                    let pending = "";
+
+                    for (const char of fragment.text) {
+                        if (!EAST_ASIAN.test(char)) {
+                            pending += char;
+                            continue;
+                        }
+
+                        if (pending) {
+                            drawText(pending, pen, y);
+                            pen += paint.shaper.width(face, pending, size, fragment.features, run.letterSpacing);
+                            pending = "";
+                        }
+
+                        const edge = middle + paint.shaper.width(face, char, size, fragment.features, 0) / 2;
+                        const lean = oblique && run.italicPivotEdge ? run.synthesis.italicShear * (edge - y) : 0;
+
+                        doc.save();
+                        doc.transform(0, -1, 1, 0, pen + belowPen + lean, edge);
+                        drawText(char, 0, 0);
+                        doc.restore();
+                        pen += paint.shaper.width(face, char, size, fragment.features, run.letterSpacing);
+                    }
+
+                    if (pending) {
+                        drawText(pending, pen, y);
+                    }
+                } else {
+                    drawText(fragment.text, x, y);
                 }
 
                 doc.restore();
@@ -392,7 +435,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
                     continue;
                 }
 
-                const [x, y] = [left + fragment.x, baseline + run.shift];
+                const [x, y] = [left + fragment.x + fragment.decorationAt.along, baseline + fragment.decorationAt.down];
                 const last = runs.at(-1);
 
                 if (last?.run === run) {
@@ -401,6 +444,20 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
                     runs.push({ run, face, size, y, start: x, end: x + fragment.width });
                 }
             }
+
+            // The line-band underlines of upright runs (`data-decoration-left`, each about its own baseline) move to the
+            // lowest of their baselines, the largest in the turned frame, as PowerPoint draws them per line (pdf-core's
+            // `lower_upright_underlines`); their strikes stay.
+            const lowered = (stretch: Stretch) => stretch.run.decorationLeft !== undefined && stretch.run.underline?.lineBand !== undefined;
+            let lowest = -Infinity;
+
+            for (const stretch of runs) {
+                if (lowered(stretch)) {
+                    lowest = Math.max(lowest, stretch.y);
+                }
+            }
+
+            const underlined = runs.map(stretch => (lowered(stretch) ? { ...stretch, y: lowest } : stretch));
 
             // The band a `data-underline-line-band` underline takes: the bands of the line's runs carrying it,
             // averaged by their stretches' widths, its thickness rounded to the grid a run states, as pdf-core's
@@ -431,7 +488,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
             const underlines = new Map<Stretch, { band: Band; end: number }>();
             let last: { stretch: Stretch; look: string } | undefined;
 
-            for (const stretch of runs) {
+            for (const stretch of underlined) {
                 const underline = stretch.run.underline;
 
                 if (!underline || stretch.end <= stretch.start) {
@@ -461,15 +518,16 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
             // The line's first line-band underline picks its double underlines' shape (#794), as pdf-core's `draw_layout`.
             const eastAsianLine = runs.find(stretch => stretch.run.underline?.lineBand)?.run.underline?.lineBand?.eastAsianStart ?? false;
 
-            for (const stretch of runs) {
+            for (const [index, stretch] of runs.entries()) {
                 const { run, face, size } = stretch;
-                const underline = underlines.get(stretch);
+                const under = underlined[index] ?? stretch;
+                const underline = underlines.get(under);
                 const lineBand = run.underline?.lineBand;
 
                 if (run.underline && underline && eastAsianLine && lineBand?.eastAsian) {
-                    decorate(paint, { ...run.underline, pieces: lineBand.eastAsian, lineBand: { ...lineBand, down: true } }, underline.band, { ...stretch, end: underline.end });
+                    decorate(paint, { ...run.underline, pieces: lineBand.eastAsian, lineBand: { ...lineBand, down: true } }, underline.band, { ...under, end: underline.end });
                 } else if (run.underline && underline) {
-                    decorate(paint, run.underline, underline.band, { ...stretch, end: underline.end });
+                    decorate(paint, run.underline, underline.band, { ...under, end: underline.end });
                 }
 
                 if (run.strike) {

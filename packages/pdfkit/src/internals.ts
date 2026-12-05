@@ -1,7 +1,7 @@
 // The PDFKit internals the renderer needs past its public API: the current transform, the page's content stream and
-// resources (to move drawn content under an effect, or into a transparency group), and objects built by hand (an
-// effect's raw mask, a form XObject). pdfkit is pinned to an exact version in package.json, so these fields cannot
-// move under the renderer.
+// resources (to move drawn content under an effect, or into a transparency group), objects built by hand (an effect's
+// raw mask, a form XObject), and the current font's glyph encoding (to write a line's runs as one text object). pdfkit
+// is pinned to an exact version in package.json, so these fields cannot move under the renderer.
 import { apply, invert, type Matrix } from "./path";
 
 /** Decimals of the transform a form XObject starts with, as PDFKit writes numbers. */
@@ -12,11 +12,27 @@ type PdfReference = {
     end(data?: Uint8Array): void;
 };
 
+/** A glyph's place from fontkit's layout, in thousandths of an em, as PDFKit's font `encode` returns it. */
+type GlyphPosition = {
+    readonly xAdvance: number;
+    readonly xOffset: number;
+    readonly yOffset: number;
+    readonly advanceWidth: number;
+};
+
 type PdfkitInternals = {
     readonly _ctm: number[];
+    /** The current font (PDFKit's EmbeddedFont): `encode` adds the glyphs to its subset and ToUnicode map, and returns their hex codes. */
+    readonly _font: {
+        readonly id: string;
+        ref(): unknown;
+        encode(text: string, features: Record<string, boolean>): [string[], GlyphPosition[]];
+    };
+    readonly _fontSize: number;
     readonly page: {
         readonly width: number;
         readonly height: number;
+        readonly fonts: Record<string, unknown>;
         readonly content: { readonly buffer: Uint8Array[] };
         readonly resources: PdfReference;
         readonly xobjects: Record<string, unknown>;

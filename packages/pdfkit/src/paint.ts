@@ -3,6 +3,7 @@
 import type { Color } from "./css";
 import type { Effect, Effects, Texture } from "./effect/index";
 import type { Face, FaceChain } from "./fonts";
+import { internals } from "./internals";
 import { record, type Segment, type StrokeStyle } from "./path";
 import type { Report } from "./text/read";
 import type { Features, Shaper } from "./text/shaper";
@@ -113,25 +114,120 @@ export function useFace(paint: Paint, face: Face, size: number): void {
     paint.doc.font(face.key).fontSize(size);
 }
 
-export type GlyphOptions = {
+/** A piece of one text object: `text` with its pen at `x`, shaped with `features`, its glyphs `letterSpacing` apart. */
+export type GlyphPiece = {
+    readonly text: string;
+    readonly x: number;
     readonly features: Features;
     readonly letterSpacing: number;
-    readonly fill: boolean;
-    readonly stroke: boolean;
 };
 
-/** Draws `text` with its baseline at `y`, unwrapped, in the current face, fill and stroke. */
-export function glyphs(paint: Paint, text: string, x: number, y: number, { features, letterSpacing, fill, stroke }: GlyphOptions): void {
-    paint.doc.text(text, x, y, {
-        lineBreak: false,
-        baseline: "alphabetic",
-        // A copy: fontkit writes the features it applied into the object. `as`: fontkit takes a feature map
-        // (`{ kern: false }`); @types/pdfkit declares only a list of tags to turn on.
-        features: { ...features } as unknown as PDFKit.Mixins.OpenTypeFeatures[],
-        characterSpacing: letterSpacing,
-        fill,
-        stroke,
-    });
+/** PDFKit's number in content (PDFObject.number): six decimals. */
+const pdfNumber = (n: number) => Math.round(n * 1e6) / 1e6;
+
+/**
+ * Draws `pieces`, unwrapped, in the current face, fill (`fill`) and stroke (`stroke`), with their baseline at `y`, as
+ * one text object, as PowerPoint writes a line's run (#836). The glyphs are written as PDFKit's `text` writes them
+ * (its `_fragment`; one piece gives the same bytes); each later piece starts with a `Td` from where the one before
+ * started, so its start is exact whatever widths a reader takes from the font's fractional `/W`.
+ */
+export function glyphs(paint: Paint, pieces: readonly GlyphPiece[], y: number, { fill, stroke }: { readonly fill: boolean; readonly stroke: boolean }): void {
+    const doc = paint.doc;
+    const pdf = internals(doc);
+    const font = pdf._font;
+    const scale = pdf._fontSize / 1000;
+    const on = pdf.page.height - y;
+    const mode = fill && stroke ? 2 : stroke ? 1 : 0;
+    // Whether the text object is open; its text line's start, the last Tm or Td (undefined after a mark's Tm, which moves
+    // it off the line); its character spacing.
+    let open = false;
+    let line: number | undefined;
+    let spacing = 0;
+
+    for (const piece of pieces) {
+        const text = piece.text.replace(/\n/g, "");
+
+        if (!text) {
+            continue;
+        }
+
+        let x = piece.x;
+
+        if (!open) {
+            open = true;
+            line = x;
+            doc.save();
+            doc.transform(1, 0, 0, -1, 0, pdf.page.height);
+            pdf.page.fonts[font.id] ??= font.ref();
+            pdf.addContent("BT");
+            pdf.addContent(`1 0 0 1 ${pdfNumber(x)} ${pdfNumber(on)} Tm`);
+            pdf.addContent(`/${font.id} ${pdfNumber(pdf._fontSize)} Tf`);
+            if (mode) {
+                pdf.addContent(`${mode} Tr`);
+            }
+        }
+
+        if (piece.letterSpacing !== spacing) {
+            spacing = piece.letterSpacing;
+            pdf.addContent(`${pdfNumber(spacing)} Tc`);
+        }
+
+        if (line === undefined) {
+            pdf.addContent(`1 0 0 1 ${pdfNumber(x)} ${pdfNumber(on)} Tm`);
+        } else if (line !== x) {
+            pdf.addContent(`${pdfNumber(x - line)} 0 Td`);
+        }
+
+        line = x;
+        const [encoded, positions] = font.encode(text, { ...piece.features });
+        // As `_fragment`: the glyphs in one TJ, a number after a glyph whose advance is not its width; a glyph moved off
+        // its pen (a mark) is placed with a Tm of its own, and the line set back to the pen after it.
+        const commands: string[] = [];
+        let last = 0;
+        const segment = (end: number) => {
+            const position = positions[end - 1];
+
+            if (last < end && position) {
+                commands.push(`<${encoded.slice(last, end).join("")}> ${pdfNumber(-(position.xAdvance - position.advanceWidth))}`);
+            }
+
+            last = end;
+        };
+        const flush = (end: number) => {
+            segment(end);
+            if (commands.length) {
+                pdf.addContent(`[${commands.join(" ")}] TJ`);
+                commands.length = 0;
+            }
+        };
+
+        for (const [index, position] of positions.entries()) {
+            if (position.xOffset || position.yOffset) {
+                flush(index);
+                pdf.addContent(`1 0 0 1 ${pdfNumber(x + position.xOffset * scale)} ${pdfNumber(on + position.yOffset * scale)} Tm`);
+                flush(index + 1);
+                line = undefined;
+            } else {
+                if (line === undefined) {
+                    pdf.addContent(`1 0 0 1 ${pdfNumber(x)} ${pdfNumber(on)} Tm`);
+                    line = x;
+                }
+
+                if (position.xAdvance - position.advanceWidth !== 0) {
+                    segment(index + 1);
+                }
+            }
+
+            x += position.xAdvance * scale;
+        }
+
+        flush(positions.length);
+    }
+
+    if (open) {
+        pdf.addContent("ET");
+        doc.restore();
+    }
 }
 
 /**

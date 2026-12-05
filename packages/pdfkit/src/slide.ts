@@ -326,8 +326,9 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
                 const y = box.flipV ? -effect.effect.dy : effect.effect.dy;
                 const turn = degreesToRadians(box.rotation);
 
-                // A picture's `drop-shadow()` blur is the Gaussian's standard deviation, as CSS reads it: half `box-shadow`'s.
-                const sigma = image && !hasBoxShadow ? effect.effect.sigma * 2 : effect.effect.sigma;
+                // A `drop-shadow()` blur (a picture's or a shape's) is the Gaussian's standard deviation, as CSS reads it:
+                // half `box-shadow`'s.
+                const sigma = hasBoxShadow ? effect.effect.sigma : effect.effect.sigma * 2;
 
                 shadow = { ...effect.effect, sigma, dx: x * Math.cos(turn) - y * Math.sin(turn), dy: x * Math.sin(turn) + y * Math.cos(turn) };
             }

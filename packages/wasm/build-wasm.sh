@@ -129,8 +129,10 @@ root=$PWD
 # +18,025 B: a picture's shadow cast by its alpha, read with the png, gif and image-webp decoders krilla already
 # depends on (#205), 1,084,773 -> 1,102,798 B measured.
 # -1,368 B: a line's adjacent glyph runs of one paint, face, size and baseline drawn as one text object (#836),
-# 1,102,798 -> 1,101,430 B measured; budget = that size.
-GZIP_BUDGET=1101430
+# 1,102,798 -> 1,101,430 B measured.
+# -7 B: a shape's drop-shadow() blur doubled back from its deviation, as a picture's (#840), 1,101,430 -> 1,101,423 B
+# measured; budget = that size.
+GZIP_BUDGET=1101423
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

@@ -1,5 +1,5 @@
 import type { CssColor, NormalizedObjectStyle, NormalizedShape } from "@pdflapas/model";
-import { cssPx } from "@pdflapas/model";
+import { cssPx, px } from "@pdflapas/model";
 import { cssColorParts } from "#src/color";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { type InlineStyle, styleAttribute } from "./css";
@@ -38,8 +38,9 @@ function marker(path: string, color: string): { id: string; markup: Html } {
 export function renderShapeSvg(shape: NormalizedShape, style: NormalizedObjectStyle): Html {
     const css: InlineStyle = new Map([["overflow", "visible"]]);
 
+    // `drop-shadow()` takes the Gaussian's standard deviation, half the `box-shadow` blur the model states (#840).
     if (style.shadow?.visible) {
-        css.set("filter", `drop-shadow(${cssPx(style.shadow.offsetX)} ${cssPx(style.shadow.offsetY)} ${cssPx(style.shadow.blur)} ${style.shadow.color})`);
+        css.set("filter", `drop-shadow(${cssPx(style.shadow.offsetX)} ${cssPx(style.shadow.offsetY)} ${cssPx(px(style.shadow.blur / 2))} ${style.shadow.color})`);
     }
 
     const fill = shape.geometry.kind === "line" || !style.fill?.visible ? "none" : style.fill.color;

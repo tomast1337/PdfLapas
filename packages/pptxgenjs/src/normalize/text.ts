@@ -409,7 +409,7 @@ export function normalizeTextRun(
               }
             : undefined,
         // The box's glyph shadow (normalizeText), cast in slide space as the box's (normalizeShadow).
-        shadow: options.shadow ? normalizeShadow(options.shadow, normalizeTransform(options)) : undefined,
+        shadow: options.shadow ? normalizeShadow(options.shadow, normalizeTransform(options), target) : undefined,
         language: options.lang ?? PPTX_DEFAULTS.theme.language,
         link,
         softBreakBefore: options.softBreakBefore ?? PPTX_DEFAULTS.text.softBreakBefore,

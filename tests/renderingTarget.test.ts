@@ -922,14 +922,34 @@ describe("rendering targets", () => {
 
             return [...(await presentation.toHtml()).html.matchAll(/(?:box-shadow: |filter: drop-shadow\()([^;]*);/g)].map(match => match[1]);
         };
-        // 8pt blur, a 6pt (8px) offset at 45 degrees, 75% black, in px as the outer shadow, cast by the picture's alpha
-        // with half the blur as its deviation; the inner one's offset points the other way and its CSS blur is 2/3 of
-        // the outer one's (normalizeShadow).
+        // 8pt (32/3 px) blur, a 6pt (8px) offset at 45 degrees, 75% black, cast by the picture's alpha with the Gaussian's
+        // deviation; the inner one's offset points the other way. PowerPoint blurs both with sigma blurRad / 3 (a CSS blur
+        // of 2/3 blurRad), LibreOffice an outer one with blurRad / 2 (outerShadowSigmaPerBlur).
         const [x, y] = [Math.cos(Math.PI / 4) * 8, Math.sin(Math.PI / 4) * 8];
-        const shadow = `${x}px ${y}px ${16 / 3}px rgba(0, 0, 0, 0.75))`;
 
-        expect(await html(new PuppeteerGenPowerPoint())).toEqual([`inset ${-x}px ${-y}px ${((32 / 3) * 2) / 3}px rgba(0, 0, 0, 0.75)`, shadow]);
-        expect(await html(new PuppeteerGenLibreOffice())).toEqual([shadow]);
+        expect(await html(new PuppeteerGenPowerPoint())).toEqual([`inset ${-x}px ${-y}px ${((32 / 3) * 2) / 3}px rgba(0, 0, 0, 0.75)`, `${x}px ${y}px ${32 / 9}px rgba(0, 0, 0, 0.75))`]);
+        expect(await html(new PuppeteerGenLibreOffice())).toEqual([`${x}px ${y}px ${16 / 3}px rgba(0, 0, 0, 0.75))`]);
+    });
+
+    // PowerPoint blurs every outer shadow with sigma blurRad / 3, LibreOffice with blurRad / 2 (outerShadowSigmaPerBlur,
+    // #840): a box's box-shadow and a run's text-shadow state twice the sigma, a shape's drop-shadow() the sigma itself.
+    test("blurs an outer shadow on a shape, a box and its glyphs with the target's Gaussian", async () => {
+        const blurs = async (presentation: PuppeteerGen) => {
+            const shadow = (): PptxGenJS.ShadowProps => ({ type: "outer", color: "000000", opacity: 0.5, blur: 9, offset: 3, angle: 90 });
+            const slide = presentation.addSlide();
+
+            slide.addShape("rect", { x: 1, y: 1, w: 1, h: 1, fill: { color: "4472C4" }, shadow: shadow() });
+            slide.addText("Box", { x: 3, y: 1, w: 1, h: 1, fill: { color: "4472C4" }, shadow: shadow() });
+            slide.addText("Glyphs", { x: 5, y: 1, w: 1, h: 1, shadow: shadow() });
+            const html = (await presentation.toHtml()).html;
+
+            return [/drop-shadow\(\S+ \S+ ([\d.]+)px/, /box-shadow: \S+ \S+ ([\d.]+)px/, /text-shadow: \S+ \S+ ([\d.]+)px/].map(pattern => Number(pattern.exec(html)?.[1]));
+        };
+        // 9pt is 12px.
+        const [powerpoint, libreoffice] = [await blurs(new PuppeteerGenPowerPoint()), await blurs(new PuppeteerGenLibreOffice())];
+
+        expect(powerpoint.map(value => value.toFixed(6))).toEqual([4, 8, 8].map(value => value.toFixed(6)));
+        expect(libreoffice.map(value => value.toFixed(6))).toEqual([6, 12, 12].map(value => value.toFixed(6)));
     });
 
     test("an unknown target throws and names the valid ones", () => {

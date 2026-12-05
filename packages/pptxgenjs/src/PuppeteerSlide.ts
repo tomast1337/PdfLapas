@@ -494,9 +494,16 @@ export class PuppeteerSlide implements PptxSlide {
         this.noteSharedShadow(input.shadow, "addImage");
         // PptxGenJS writes a picture's inner shadow well-formed, but not every target draws it (drawsPictureInnerShadow).
         const shadow = options.shadow?.type === "inner" && !RENDERING_TARGETS[this.context.target].drawsPictureInnerShadow ? undefined : options.shadow;
-        const style = normalizeObjectStyle({ ...geometryOptions, shadow }, PPTX_DEFAULTS.image, this.pageSize, this.nextObjectName("Image", options.objectName), {
-            shadow: true,
-        });
+        const style = normalizeObjectStyle(
+            { ...geometryOptions, shadow },
+            PPTX_DEFAULTS.image,
+            this.pageSize,
+            this.nextObjectName("Image", options.objectName),
+            {
+                shadow: true,
+            },
+            this.context.target,
+        );
 
         return this.addObject({ kind: "image", style, image });
     }
@@ -515,7 +522,7 @@ export class PuppeteerSlide implements PptxSlide {
 
         checkOptionTypes(shapeOptions, "addShape");
         this.noteSharedShadow(shapeOptions.shadow, "addShape");
-        const style = normalizeObjectStyle(shapeOptions, PPTX_DEFAULTS.shape, this.pageSize, this.nextObjectName("Shape", shapeOptions.objectName ?? shapeOptions.shapeName), { fill: true, shadow: true });
+        const style = normalizeObjectStyle(shapeOptions, PPTX_DEFAULTS.shape, this.pageSize, this.nextObjectName("Shape", shapeOptions.objectName ?? shapeOptions.shapeName), { fill: true, shadow: true }, this.context.target);
 
         style.line = normalizeShapeLine(shapeOptions, line => normalizeLine(line, lineOutline(shapeName, style.geometry.width ?? 0, style.geometry.height ?? 0)));
         const shape = normalizeShape(shapeName, shapeOptions, style.geometry.width ?? 0, style.geometry.height ?? 0, this.pageSize);
@@ -647,10 +654,17 @@ export class PuppeteerSlide implements PptxSlide {
 
         // Text transparency is a run color property, not object opacity.
         const { transparency: _textTransparency, ...boxOptions } = textOptions;
-        const textStyle = normalizeObjectStyle(boxOptions, PPTX_DEFAULTS.text, this.pageSize, this.nextObjectName("Text", textOptions.objectName), {
-            fill: true,
-            shadow: true,
-        });
+        const textStyle = normalizeObjectStyle(
+            boxOptions,
+            PPTX_DEFAULTS.text,
+            this.pageSize,
+            this.nextObjectName("Text", textOptions.objectName),
+            {
+                fill: true,
+                shadow: true,
+            },
+            this.context.target,
+        );
 
         textStyle.line = normalizeTextLine(textOptions, lineOutline(textOptions.shape ?? "", textStyle.geometry.width ?? 0, textStyle.geometry.height ?? 0));
         // PptxGenJS 4.0.1 addTextDefinition (cleanOpts) gives the box, and each of its runs without one, the box's color,

@@ -3,6 +3,7 @@ import type { NormalizedObjectStyle } from "@pdflapas/model";
 import type { PageSize } from "#src/pageLayouts";
 import { normalizeGeometry, normalizeTransform, type PositionOptions, type TransformOptions } from "./geometry";
 import { normalizeFill, normalizeLine, normalizeShadow } from "./style";
+import { DEFAULT_RENDERING_TARGET, type RenderingTarget } from "#src/target/index";
 
 export type ObjectStyleOptions = {
     objectName?: string;
@@ -18,7 +19,7 @@ export type NormalizeObjectFlags = {
     shadow?: boolean;
 };
 
-export function normalizeObjectStyle(options: ObjectStyleOptions, defaults: PositionOptions, pageSize: PageSize, objectName: string, flags: NormalizeObjectFlags = {}): NormalizedObjectStyle {
+export function normalizeObjectStyle(options: ObjectStyleOptions, defaults: PositionOptions, pageSize: PageSize, objectName: string, flags: NormalizeObjectFlags = {}, target: RenderingTarget = DEFAULT_RENDERING_TARGET): NormalizedObjectStyle {
     const transform = normalizeTransform(options);
 
     return {
@@ -26,7 +27,7 @@ export function normalizeObjectStyle(options: ObjectStyleOptions, defaults: Posi
         transform,
         fill: flags.fill ? normalizeFill(options.fill) : undefined,
         line: flags.line ? normalizeLine(options.line) : undefined,
-        shadow: flags.shadow ? normalizeShadow(options.shadow, transform) : undefined,
+        shadow: flags.shadow ? normalizeShadow(options.shadow, transform, target) : undefined,
         objectName: options.objectName ?? objectName,
     };
 }

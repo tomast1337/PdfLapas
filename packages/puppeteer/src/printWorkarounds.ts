@@ -400,7 +400,8 @@ export function printHtml(html: string): string {
                 // out a little light; extend the table to the line's alpha if a deck shows it.
                 if (alpha < 1) {
                     const id = `print-glyph-shadow-${glyphShadows++}`;
-                    const deviation = Number(blur) / 2;
+                    // A shape's drop-shadow() states the Gaussian's standard deviation, a box-shadow twice it.
+                    const deviation = shaped ? Number(blur) : Number(blur) / 2;
                     const [width, height] = [px(element, WIDTH, "width"), px(element, HEIGHT, "height")];
                     // The region of each primitive after the fill: the filter's, not the box's.
                     const region = `x="${-width}" y="${-height}" width="${3 * width}" height="${3 * height}"`;

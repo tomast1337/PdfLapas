@@ -3,11 +3,8 @@
 use super::allow;
 use super::dom::{Dom, Element};
 use super::object::{BOX_ATTRS, BOX_CSS, BoxPaint, LINK_ATTRS, link, object_style};
-use super::style::{Style, number, shadow};
+use super::style::{BOX_BLUR_PER_DEVIATION, Style, number, shadow};
 use crate::model::{ImageModel, ImageObject, ImageSizing, ShadowKind};
-
-/// CSS: `box-shadow`'s blur is twice the Gaussian's standard deviation, which `drop-shadow()` takes.
-const BOX_BLUR_PER_DEVIATION: f32 = 2.0;
 
 const FRAME_CSS: &[&str] = &["width", "height", "overflow", "position", "border-radius"];
 const IMG_ATTRS: &[&str] = &["data-image-sizing", "alt", "src"];

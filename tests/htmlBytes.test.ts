@@ -13,15 +13,15 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
  * same PR, so the output change is visible in review; to see what changed, diff toHtml() against main.
  */
 const EXPECTED_SHA256: Record<string, string> = {
-    fixture: "f3c367fa23c9df587e396f9b39ee1d1aa6d6434f1af6e7de48f26785dfcac1e1",
-    "cross-runtime": "a9b63230f15c5690291954cee0f0e5dc22735283ec9454bb083c09fea63d76dd",
-    "wasm-text": "16f02348a6d2458e5c852b702a1ac42bbbbfb6c9a702459ec3dfdb99d9d3fb4a",
+    fixture: "623eb1ae9501ffeac786a5daea621d759fcaddb7576d38ca936ab131f97ad22e",
+    "cross-runtime": "26ad39437a11ace6a7921a28909aa388a489023b97472501d424a9c0b583cb49",
+    "wasm-text": "8c8864f7fa9ef73126b37b90f642bd32cea216bf79e9c8e26b79dda513a4d5ea",
     "wasm-emoji": "5bf811cc1df11df761adc4a141badd8a8ac5af271b30af4141834160fc71eac1",
     "wasm-layout": "5fed0cde680e2902121480cb94b3427fe7cb4e5a3ce836df4a708da288e343b5",
     "wasm-shapes": "072352f989a8d088b0db27db4cf129dd7fb336a4552063c8106f71bd16c06d7a",
     "wasm-tables": "df9de65bc0f82cb4c773b616064d58861f5ed9f8d5d0c034b519de2c2a57f398",
     "wasm-images": "cb9dbad603852d0b37548db00ba8ed520a22a4550c07b7aae433bd028fe3745d",
-    "wasm-effects": "3460e6031b01caf9e863e7d27f102d0f912708ccc130c1494dabd339426a7c03",
+    "wasm-effects": "6127f9dd7980e064e024183a26caf9d78a6c331daf74f90e50dbb304ab9cd114",
     "wasm-charts": "206259221a266be0ee5119fc4f19453df382a10d548b915763615d77dc7b23cd",
     "wasm-chartAxis": "f216ad1061b68f1e5488e08c6247e26200cbc2e83be5c1982ae714e5fd2fed6b",
     "wasm-chartPlot": "dd486add0911572e240877f387ee0d4ed5c310aeb5aea2f1e2800bf7b73be9a5",
@@ -56,7 +56,7 @@ const EXPECTED_SHA256: Record<string, string> = {
     "wasm-chartTypeOptions": "ad6dc22bc9b891716e9a9ba03249c7845b0ca287f8efb497acc712efd5b19286",
     "wasm-chartOptionSources": "a7a67c7b7a6f7c9954041189b0b977ecd7939e1e7592d5f7adfc41b3edc75500",
     "wasm-fallbackFaces": "12badd5c5c44a2bf825c3e031c84f17770c4bc967a9c0dd1c3657ec5eca1f793",
-    "wasm-svg": "b6fa8aa8964fbc4a6a64f67e7f5eb5d03dbd7ff21f1a059d5ba2e38efd0bd3ef",
+    "wasm-svg": "e409d5306af1be8e724f696e482e68d9cf5b93197dc0325a76238df7705e26ac",
     "wasm-gif": "a0f79b0e38a398d9794111541bcd6760ab0a0531ebe2c5020499dc31c14f9ff5",
     "wasm-webp": "2d3493455e2ded27744e444e33a44f9ab93d09efa87b2c5c4772399cec70f547",
     "wasm-slides": "44dd0d9d8785331a34e157c7db436619780a3ed9aa2e246e559e0d02d6653fa5",

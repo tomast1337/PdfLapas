@@ -920,8 +920,9 @@ describe("Puppeteer print workarounds", () => {
         const document = await printedPage(presentation);
         const boxes = [...document.querySelectorAll<HTMLElement>(".slide-text")];
         const offset = pointsToPixels(pt(12));
-        // CSS takes a shadow's blur as twice the Gaussian's standard deviation, which blur() takes.
-        const deviation = pointsToPixels(pt(6)) / 2;
+        // PowerPoint's Gaussian: sigma blurRad / 3 (outerShadowSigmaPerBlur), the plain box's box-shadow blur halved and
+        // the shape's drop-shadow() as written.
+        const deviation = pointsToPixels(pt(6)) / 3;
 
         expect(boxes[2]?.querySelector(".print-glyph-shadow")).toBeNull();
         for (const [index, box] of boxes.slice(0, 2).entries()) {

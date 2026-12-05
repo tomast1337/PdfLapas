@@ -17,10 +17,13 @@ const LINE_HEIGHT = /(?:^|; )line-height: ([^;]+)px;/;
 const LEFT = /(?:^|; )left: ([^;]+)px;/;
 const TOP = /(?:^|; )top: ([^;]+)px;/;
 const WIDTH = /(?:^|; )width: ([^;]+)px;/;
+const HEIGHT = /(?:^|; )height: ([^;]+)px;/;
 const ROTATE = /rotate\(([^)]+)deg\)/;
 const SIDEWAYS = /(?:^|; )text-orientation: sideways;/;
 const BORDER_WIDTH = /(?:^|; )border-(top|right|bottom|left): ([^ ;]+)px /g;
 const ABSOLUTE = /(?:^|; )position: absolute;/;
+/** Intervals of the table a translucent box's glyph shadow maps the fill's share to its opacity with (feFuncA). */
+const GLYPH_SHADOW_TABLE_STEPS = 64;
 // The separators of an SVG stroke-dasharray list: commas and/or whitespace.
 const DASH_SEPARATOR = /\s*,\s*|\s+/;
 // An inner shadow as render/style.ts applyShadow writes it on a box.
@@ -382,19 +385,41 @@ export function printHtml(html: string): string {
 
                 // Glyph shadow under a translucent fill: the glyphs' share of the shadow lies under the fill, which tints it,
                 // and past the fill, which does not (#724). An empty .print-glyph-shadow behind the fill, laid out as the box
-                // lays out its text, gets a copy of the settled text after layout (prepareForPrint), which its filter turns
-                // into the shadow's color, at s * (1 - a) / (1 - s * a), blurred and moved by the offset: over the fill's
-                // share of s * a that adds up to s, the glyph's share at the profile's opacity. A filtered layer prints as an
-                // image, so the copy writes no text into the PDF.
-                // shortcut: a glyph within a blur radius of the box's edge, or past it, casts a little light: the fill's share
-                // fades under its ghost, which keeps the opacity a full share needs (down to s * (1 - a) / (1 - s * a) for s
-                // past the edge); weigh the opacity by the share under each glyph if a deck needs that.
+                // lays out its text, gets a copy of the settled text after layout (prepareForPrint), which its filter blurs
+                // and turns into the shadow's color, moved by the offset. The profile casts s times its blurred silhouette,
+                // where the glyphs cover the fill (alpha a): the fill's share is F = s * a * blur(box), and the glyphs' is
+                // s * blur(glyphs * (1 - a * box)), a glyph in the box adding 1 - a over the fill, one past it 1. The fill's
+                // share is drawn over the ghost, which gives F + G * (1 - F), so the ghost is
+                // G = s * blur(glyphs * (1 - a * box)) / (1 - F): the filter weighs the glyphs by the box before blurring
+                // them, and maps the blurred box to (1 - s * a) / (1 - F) through a table (whose values stay at most 1),
+                // times s / (1 - s * a) when it multiplies the two. Well inside the box that is
+                // s * (1 - a) / (1 - s * a), within a blur radius of its edge and past it more or less. A filtered layer
+                // prints as an image, so the copy writes no text into the PDF.
+                // shortcut: a shape's fill follows its geometry, which the filter does not trace, so its ghost keeps the
+                // opacity well inside it; trace the geometry (feImage) if a deck shows the difference at a shape's edge.
                 if (alpha < 1) {
                     const id = `print-glyph-shadow-${glyphShadows++}`;
-                    const ghost = (opacity * (1 - alpha)) / (1 - opacity * alpha);
-                    const blurred = Number(blur) > 0 ? ` blur(${Number(blur) / 2}px)` : "";
+                    const deviation = Number(blur) / 2;
+                    // The glyphs, each weighed by its own share, then the weight that turns their blur into the ghost.
+                    let scale = 1;
+                    let filter = `<feGaussianBlur in="SourceAlpha" stdDeviation="${deviation}" result="glyphs"></feGaussianBlur><feFlood flood-opacity="${(opacity * (1 - alpha)) / (1 - opacity * alpha)}" result="weight"></feFlood>`;
 
-                    inserted = `<div class="print-glyph-shadow" style="position: absolute; inset: 0; z-index: -1; display: flex; align-items: inherit; justify-content: inherit; padding: inherit; box-sizing: border-box; pointer-events: none; transform: translate(${x}px, ${y}px); filter: url(#${id})${blurred};"><svg width="0" height="0" style="position: absolute;"><filter id="${id}" x="-100%" y="-100%" width="300%" height="300%" color-interpolation-filters="sRGB"><feFlood flood-color="rgb(${channels.join(", ")})" flood-opacity="${ghost}"></feFlood><feComposite in2="SourceAlpha" operator="in"></feComposite></filter></svg></div>${inserted}`;
+                    if (!shaped) {
+                        const [width, height] = [px(element, WIDTH, "width"), px(element, HEIGHT, "height")];
+                        // The region of each primitive after a flood of the box: the filter's, not the box's.
+                        const region = `x="${-width}" y="${-height}" width="${3 * width}" height="${3 * height}"`;
+                        const table: number[] = [];
+
+                        for (let step = 0; step <= GLYPH_SHADOW_TABLE_STEPS; step++) {
+                            table.push(Number(((1 - opacity * alpha) / (1 - (opacity * alpha * step) / GLYPH_SHADOW_TABLE_STEPS)).toFixed(6)));
+                        }
+
+                        scale = opacity / (1 - opacity * alpha);
+
+                        filter = `<feFlood flood-opacity="${alpha}" x="0" y="0" width="${width}" height="${height}" result="fill"></feFlood><feComposite in="SourceAlpha" in2="fill" operator="out" ${region}></feComposite><feGaussianBlur stdDeviation="${deviation}" ${region} result="glyphs"></feGaussianBlur><feFlood x="0" y="0" width="${width}" height="${height}"></feFlood><feGaussianBlur stdDeviation="${deviation}" ${region}></feGaussianBlur><feComponentTransfer result="weight"><feFuncA type="table" tableValues="${table.join(" ")}"></feFuncA></feComponentTransfer>`;
+                    }
+
+                    inserted = `<div class="print-glyph-shadow" style="position: absolute; inset: 0; z-index: -1; display: flex; align-items: inherit; justify-content: inherit; padding: inherit; box-sizing: border-box; pointer-events: none; transform: translate(${x}px, ${y}px); filter: url(#${id});"><svg width="0" height="0" style="position: absolute;"><filter id="${id}" x="-100%" y="-100%" width="300%" height="300%" color-interpolation-filters="sRGB">${filter}<feComposite in="weight" in2="glyphs" operator="arithmetic" k1="${scale}" result="ghost"></feComposite><feFlood flood-color="rgb(${channels.join(", ")})"></feFlood><feComposite in2="ghost" operator="in"></feComposite></filter></svg></div>${inserted}`;
                 }
             }
 

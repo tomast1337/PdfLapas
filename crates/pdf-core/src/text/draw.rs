@@ -531,6 +531,11 @@ impl Renderer {
         for (index, (line, baseline)) in layout.lines().zip(baselines).enumerate() {
             let oy = oy + baseline - line.metrics().baseline;
             let ox = ox + across.get(index).copied().unwrap_or(0.0);
+            // The first glyph run of the text object being gathered in `self.glyphs`, and the pen after its last glyph:
+            // adjacent runs of one paint, face, size and baseline (a line's words and spaces) are one text object, as
+            // PowerPoint writes a line's run, with the step to each run's start on the glyph before it.
+            let mut pending: Option<(GlyphRun<'_, Brush>, &RunPaint)> = None;
+            let mut pen = 0.0;
             for item in line.items() {
                 match item {
                     PositionedLayoutItem::GlyphRun(glyph_run) => {
@@ -538,7 +543,30 @@ impl Renderer {
                         let paint = paints
                             .get(glyph_run.style().brush.0 as usize)
                             .expect("layout_text sets every brush to the index of the paint it pushes alongside");
-                        self.draw_glyph_run(surface, &glyph_run, paint, text, (ox + paint.along, oy));
+                        // A highlight is filled before its run's glyphs, so it ends the text object before it.
+                        let joins = pending.as_ref().is_some_and(|(first, _)| {
+                            let (a, b) = (first.run(), glyph_run.run());
+                            first.style().brush.0 == glyph_run.style().brush.0
+                                && (paint.highlight.is_none() || paint.highlight_band.is_some())
+                                && a.font().data.id() == b.font().data.id()
+                                && a.font().index == b.font().index
+                                && a.font_size() == b.font_size()
+                                && a.synthesis() == b.synthesis()
+                                && a.normalized_coords() == b.normalized_coords()
+                                && !a.is_rtl()
+                                && !b.is_rtl()
+                                && first.baseline() == glyph_run.baseline()
+                                // A run starting on a whole px keeps its own Tm: summed from a Tf a hair under the
+                                // run's size (26.666666 for 20pt), it would land a hair short, across the pixel edge
+                                // a rasterizer snaps it to (full-width CJK puts every third glyph there).
+                                && (ox + paint.along + glyph_run.offset()).fract() != 0.0
+                        });
+                        if !joins && let Some((first, first_paint)) = pending.take() {
+                            self.draw_glyphs(surface, &first, first_paint, text, (ox + first_paint.along, oy));
+                        }
+                        if self.draw_glyph_run(surface, &glyph_run, paint, text, (ox + paint.along, oy), &mut pen) && pending.is_none() {
+                            pending = Some((glyph_run, paint));
+                        }
                     }
                     PositionedLayoutItem::InlineBox(b) => {
                         // A tab's box draws nothing; a keycap's names its run's paint.
@@ -546,11 +574,17 @@ impl Renderer {
                         if let Some(paint) = paint
                             && let Some(keycap) = &paint.keycap
                         {
+                            if let Some((first, first_paint)) = pending.take() {
+                                self.draw_glyphs(surface, &first, first_paint, text, (ox + first_paint.along, oy));
+                            }
                             // A box of no height sits with its bottom on the baseline.
                             self.draw_keycap(surface, paint, keycap, (ox + b.x, oy + b.y + b.height - paint.baseline_offset));
                         }
                     }
                 }
+            }
+            if let Some((first, first_paint)) = pending.take() {
+                self.draw_glyphs(surface, &first, first_paint, text, (ox + first_paint.along, oy));
             }
             // Decorations go along each run's whole part of the line, so a dash pattern or a wave does not restart where
             // parley splits the run.
@@ -817,10 +851,20 @@ impl Renderer {
         }
     }
 
-    /// One glyph run of a line whose top is `oy`: its link area and highlight, and its glyphs.
-    fn draw_glyph_run(&mut self, surface: &mut Surface, glyph_run: &GlyphRun<'_, Brush>, paint: &RunPaint, text: &str, (ox, oy): (f32, f32)) {
+    /// One glyph run of a line whose top is `oy`: its link area and highlight, and its glyphs added to the text object
+    /// being gathered (`draw_glyphs` draws it), whose pen `pen` is. Returns whether it added them.
+    fn draw_glyph_run(
+        &mut self,
+        surface: &mut Surface,
+        glyph_run: &GlyphRun<'_, Brush>,
+        paint: &RunPaint,
+        text: &str,
+        (ox, oy): (f32, f32),
+        pen: &mut f32,
+    ) -> bool {
         let run = glyph_run.run();
         let metrics = *run.font_metrics();
+        let size = run.font_size();
         let baseline = oy + glyph_run.baseline() - paint.baseline_offset;
         let start = ox + glyph_run.offset();
         let advance = glyph_run.advance();
@@ -840,26 +884,22 @@ impl Renderer {
             );
         }
         if text == EMPTY_PARAGRAPH_TEXT {
-            return;
+            return false;
         }
-        let Some(font) = self.pdf_font(run.font()) else {
-            self.warn("font could not be embedded");
-            return;
-        };
-        self.draw_glyphs(surface, glyph_run, paint, font, text, (ox, oy));
-    }
-
-    /// The run's glyphs in `font`: an outline under them, the fill (synthetic bold and italic
-    /// as the run's `synthesis` says), their silhouette for a capture, an outline over them.
-    fn draw_glyphs(&mut self, surface: &mut Surface, glyph_run: &GlyphRun<'_, Brush>, paint: &RunPaint, font: Font, text: &str, (ox, oy): (f32, f32)) {
-        let run = glyph_run.run();
-        let size = run.font_size();
-        let baseline = oy + glyph_run.baseline() - paint.baseline_offset;
-        let mut ranges = std::mem::take(&mut self.glyph_ranges);
-        let mut positioned = std::mem::take(&mut self.positioned);
-        let mut glyphs = std::mem::take(&mut self.glyphs);
+        // krilla unwraps the run's box: its pen positions grown by the font's box at this size.
+        let pens = glyph_run.positioned_glyphs().flat_map(|g| {
+            let y = f64::from(baseline + g.y - glyph_run.baseline());
+            [(f64::from(ox + g.x), y), (f64::from(ox + g.x + g.advance), y)]
+        });
+        let reach = f64::from(size) * FONT_BOX_EM;
+        let at = (f64::from(start), f64::from(baseline));
+        let bbox = pens.fold(Rect::from_points(at, at), |b, p| b.union_pt(p));
+        if !self.placed_box(surface, bbox.inflate(reach, reach), "text") {
+            return false;
+        }
 
         // Glyph -> source text cluster ranges, for the PDF ToUnicode map.
+        let mut ranges = std::mem::take(&mut self.glyph_ranges);
         ranges.clear();
         for cluster in run.visual_clusters() {
             if cluster.style_index() == glyph_run.style_index() {
@@ -868,42 +908,51 @@ impl Renderer {
                 }
             }
         }
-        positioned.clear();
-        positioned.extend(glyph_run.positioned_glyphs());
-        if ranges.len() != positioned.len() {
+        let count = glyph_run.positioned_glyphs().count();
+        if ranges.len() != count {
             // shortcut: a run whose style repeats non-contiguously maps all glyphs to the run's text; fix if text extraction matters.
             ranges.clear();
-            ranges.resize(positioned.len(), run.text_range());
+            ranges.resize(count, run.text_range());
         }
-        let mut pen = glyph_run.offset();
-        glyphs.clear();
-        glyphs.extend(positioned.iter().zip(ranges.drain(..)).map(|(g, range)| {
-            let glyph = KrillaGlyph::new(
+        // The glyph before this run steps on to its start (krilla takes a glyph's x offset back after it, so the step
+        // cannot be the first glyph's offset).
+        if let Some(last) = self.glyphs.last_mut() {
+            last.x_advance += (glyph_run.offset() - *pen) / size;
+        }
+        *pen = glyph_run.offset();
+        for (g, range) in glyph_run.positioned_glyphs().zip(ranges.drain(..)) {
+            self.glyphs.push(KrillaGlyph::new(
                 GlyphId::new(g.id),
                 g.advance / size,
-                (g.x - pen) / size,
+                (g.x - *pen) / size,
                 -(g.y - glyph_run.baseline()) / size,
                 0.0,
                 range,
                 None,
-            );
-            pen += g.advance;
-            glyph
-        }));
-        let origin = Point::from_xy(ox + glyph_run.offset(), baseline);
-        // krilla unwraps the run's box: its pen positions grown by the font's box at this size.
-        let pens = positioned.iter().flat_map(|g| {
-            let y = f64::from(baseline + g.y - glyph_run.baseline());
-            [(f64::from(ox + g.x), y), (f64::from(ox + g.x + g.advance), y)]
-        });
-        let reach = f64::from(size) * FONT_BOX_EM;
-        let bbox = pens.fold(Rect::from_points((origin.x, origin.y), (origin.x, origin.y)), |b, p| b.union_pt(p));
-        if !self.placed_box(surface, bbox.inflate(reach, reach), "text") {
-            self.glyph_ranges = ranges;
-            self.positioned = positioned;
-            self.glyphs = glyphs;
-            return;
+            ));
+            *pen += g.advance;
+            self.positioned.push(g);
         }
+        self.glyph_ranges = ranges;
+        true
+    }
+
+    /// The text object gathered from `glyph_run` on (`self.glyphs`, `self.positioned`), in its font: an outline under
+    /// the glyphs, the fill (synthetic bold and italic as the run's `synthesis` says), their silhouette for a capture,
+    /// an outline over them. Empties the gathered glyphs.
+    fn draw_glyphs(&mut self, surface: &mut Surface, glyph_run: &GlyphRun<'_, Brush>, paint: &RunPaint, text: &str, (ox, oy): (f32, f32)) {
+        let Some(font) = self.pdf_font(glyph_run.run().font()) else {
+            self.warn("font could not be embedded");
+            self.positioned.clear();
+            self.glyphs.clear();
+            return;
+        };
+        let mut positioned = std::mem::take(&mut self.positioned);
+        let mut glyphs = std::mem::take(&mut self.glyphs);
+        let run = glyph_run.run();
+        let size = run.font_size();
+        let baseline = oy + glyph_run.baseline() - paint.baseline_offset;
+        let origin = Point::from_xy(ox + glyph_run.offset(), baseline);
         // fontique asks for synthesis when the face it matched lacks the requested style.
         let synthesis = run.synthesis();
         let skewed = synthesis.skew().is_some();
@@ -974,7 +1023,8 @@ impl Renderer {
         if skewed {
             surface.pop();
         }
-        self.glyph_ranges = ranges;
+        positioned.clear();
+        glyphs.clear();
         self.positioned = positioned;
         self.glyphs = glyphs;
     }

@@ -737,6 +737,30 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         expect(textObjects(pdfContentStreams(await (await createWasmRenderer({ fonts: systemFonts })).render(await pres.toHtml())))).toBe(2);
     });
 
+    // #836: measured against PowerPoint's PDF export of synthetic decks, a line's run is one text object (its words and
+    // spaces, which the PowerPoint target lays out as glyph runs of their own), and a change of paint starts another.
+    test("draws a line's run as one text object, a new one where the paint changes", async () => {
+        const pres = new PuppeteerGenPowerPoint(PAGE);
+
+        pres.addSlide().addText([{ text: "Lorem ipsum dolor sit " }, { text: "amet", options: { color: "FF0000" } }], { x: 0.5, y: 0.5, w: 6, h: 1, fontFace: "Arial", fontSize: 12 });
+        const content = pdfContentStreams(await (await createWasmRenderer({ fonts: systemFonts })).render(await pres.toHtml())).join("\n");
+
+        expect(content.match(/\bBT\b/g)?.length).toBe(2);
+    });
+
+    // 20pt is 26.666666px in Tf, a hair under its size: a run that starts on a whole px (every third full-width
+    // glyph) gets its own Tm, which puts it there exactly, rather than at the sum of the advances before it.
+    test("starts a new text object where a run starts on a whole px", async () => {
+        const pres = new PuppeteerGen(PAGE);
+
+        pres.addSlide().addText("日本語の文章を狭い箱で折り返す。", { x: 3, y: 2.4, w: 2.2, h: 2.8, fontFace: "Arial", fontSize: 20, margin: 6 });
+        const fonts = await loadSystemFonts({ match: /^(LiberationSans-Regular\.ttf|NotoSansCJK-Regular\.ttc)$/ });
+        const content = pdfContentStreams(await (await createWasmRenderer({ fonts })).render(await pres.toHtml())).join("\n");
+        const starts = [...content.matchAll(/\bBT 0 Tr\/f\d+ [\d.]+ Tf 1 0 0 -1 ([\d.]+) /g)].map(([, x]) => x);
+
+        expect(starts.slice(0, 4)).toEqual(["0", "80", "160", "0"]);
+    });
+
     // #298: PowerPoint keeps the line where a lowered run sticks out of it, LibreOffice grows it. Middle-anchored 20pt
     // Arial "Hxg" then "Hxg" at baseline -1000 (10pt down, drawn at the target's escapement size), beside a plain box.
     test("puts the base line of a line with a lowered run where the target does, in Chromium and in WASM", async () => {

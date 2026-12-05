@@ -671,6 +671,26 @@ describe("PDFKit renderer", () => {
             expect(renderer.warnings()).toEqual(["slide 1: object 'Image 0': an <image> in an SVG image is drawn from a data: URI only, as in an <img>; this one is not drawn"]);
         });
 
+        test("keeps a gradient in place inside a translucent group, whose form is painted in default space", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect x="10" y="10" width="80" height="30" fill="url(#g)" opacity="0.5"/></svg>`;
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
+            const bytes = Buffer.from(pdf);
+            const forms: string[] = [];
+
+            for (const match of bytes.toString("latin1").matchAll(/\/Subtype \/Form[^]*?stream\n/g)) {
+                const start = (match.index ?? 0) + match[0].length;
+
+                forms.push(inflateSync(bytes.subarray(start, bytes.indexOf("endstream", start))).toString("latin1"));
+            }
+
+            // PDFKit places a gradient's pattern in the page's default space, so the group's form is painted there: it
+            // sets the page flip, the px-to-pt scale and the picture's 1.92 scale at (96, 96) px itself.
+            expect(forms).toHaveLength(1);
+            expect(forms[0]).toStartWith("1.44 0 0 -1.44 72 333 cm\n");
+            expect(forms[0]).toMatch(/\/Pattern cs\n\/Sh\d+ scn/);
+        });
+
         test("reports an SVG paint or clip reference to nothing, and draws nothing for it, as SVG does", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
             const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="url(#missing)"/><g clip-path="url(#none)"><rect width="5" height="5"/></g></svg>`;

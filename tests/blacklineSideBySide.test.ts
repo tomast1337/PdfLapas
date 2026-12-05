@@ -530,6 +530,22 @@ describe("blacklineSideBySide moves", () => {
         expect(summaryOf(view.slides[3]).changes).toMatchObject([{ kind: "slideAdded", after: 3, text: "slide 3: added (a copy of slide 1 of the first deck)" }]);
     });
 
+    test("an added slide copied and edited shows its edits on its own side, its original still paired with its partner (#817)", () => {
+        const view = blacklineSideBySide(deck([[text("Lorem ipsum dolor sit", 0.5, "Body")]]), deck([[text("Lorem ipsum dolor sit", 0.5, "Body")], [text("Lorem ipsum dolor amet", 0.5, "Body")]]));
+        const runs: string[] = [];
+
+        for (const object of named(view.slides[1], "Body")) {
+            for (const run of object.kind === "text" ? (object.text.paragraphs[0]?.runs ?? []) : []) {
+                runs.push(`${run.text.trim()}|${run.decoration.strike ? "s" : ""}${run.decoration.underline ? "u" : ""}`);
+            }
+        }
+
+        expect(label(view.slides[0], "Before").text).toBe("Before: slide 1");
+        expect(label(view.slides[1], "Before").text).toBe("Before: no slide");
+        expect(label(view.slides[1], "After").text).toBe("After: slide 2 (added, copy of slide 1)");
+        expect(runs).toEqual(["Lorem ipsum dolor|", "sit|s", "amet|u"]);
+    });
+
     test("an inserted paragraph break shows its mark, underlined, on the right only (#808)", () => {
         const view = blacklineSideBySide(
             deck([[text("Alpha bravo charlie delta", 0.5, "Body")]]),
@@ -649,7 +665,7 @@ describe("bun run blackline --side-by-side", () => {
     }, 30_000);
 });
 
-describe("each move, merged-table edit and copy listed once: change list, summary total and counts (#815, #816)", () => {
+describe("each move, merged-table edit and copy listed once: change list, summary total and counts (#815, #816, #817)", () => {
     const box =
         (words: string, name: string, y = 0.3): SlideBuilder =>
         slide => {
@@ -724,5 +740,14 @@ describe("each move, merged-table edit and copy listed once: change list, summar
             counts: ["textMoved 2"],
             rows: 2,
         });
+    });
+
+    test("a slide copied and edited", () => {
+        const first = [box("Lorem ipsum dolor", "Title"), box("Minim veniam quis nostrud exercitation ullamco", "Body", 1.5)];
+        const second = [box("Sit amet consectetur", "Title"), box("Ullamco laboris nisi aliquip ex ea commodo", "Body", 1.5)];
+        const before = deck([first, second]);
+        const after = deck([first, second, [box("Sit amet consectetur", "Title"), box("Ullamco laboris nisi aliquip ex ea consequat", "Body", 1.5)]]);
+
+        expect(listed(before, after)).toEqual({ lines: ["slide 3: added (a copy of slide 2 of the first deck)", 'slide 3 (was 2): text "Body" text -"commodo" +"consequat"'], total: 2, counts: ["slideAdded 1", "textChanged 1"], rows: 2 });
     });
 });

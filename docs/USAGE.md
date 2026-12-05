@@ -1057,8 +1057,11 @@ equal, so text reflowed or respaced is unchanged and drawn as the second version
 counts. The `blackline` script has no flag for it yet.
 
 Each change is a tagged union entry that names its slide (`{ a, b }`: 0-based indices in each deck) and object:
-slides added (with `copyOf`, the first deck's slide it copies, when it equals one but for its place or style:
-`slide 3: added (a copy of slide 2 of the first deck)`), removed or moved; objects added, removed, moved or resized; `objectMovedToSlide` when an object removed from one slide was added to
+slides added (with `copyOf`, the first deck's slide it copies, when it equals one but for its place or style, or shares
+at least `COPY_SIMILARITY` (0.6) of its words and objects with it: `slide 3: added (a copy of slide 2 of the first
+deck)`; an edited copy's edits against that slide follow, naming both, `slide 3 (was 2): text "Body" text -"commodo"
++"consequat"`, and are drawn on the copy, its deleted text struck, beside an empty side in the side-by-side view; a
+slide under that share stays plainly added), removed or moved; objects added, removed, moved or resized; `objectMovedToSlide` when an object removed from one slide was added to
 another unchanged, or sharing at least `CROSS_SLIDE_SIMILARITY` (0.8) of its words (its own changes follow, naming
 both slides: `slide 2 (was 1)`); `objectReordered` when an object's paint
 order flipped against an object it overlaps (`shape "Back" brought in front of shape "Front"`; an order change

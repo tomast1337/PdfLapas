@@ -68,7 +68,10 @@ export type CellChange<Format = TextRunFormat> = { kind: "textChanged"; ops: Tex
  * (diffHtml, HtmlRunFormat).
  */
 export type DeckChange<Format = TextRunFormat> =
-    /** `copyOf`: the first deck's slide it copies, the same but for its place or style (copySource). */
+    /**
+     * `copyOf`: the first deck's slide it copies, the same but for its place or style, or edited (copySource); the
+     * changes that follow, naming `{ a: copyOf, b: slide }`, are its edits against that slide.
+     */
     | { kind: "slideAdded"; slide: number; copyOf?: number }
     | { kind: "slideRemoved"; slide: number }
     /** The slide is in another place relative to the slides around it. */

@@ -475,6 +475,19 @@ describe("blacklineModel moves", () => {
         expect(textOf(marked.slides[3])).toContain("Slide 3: added (a copy of slide 1 of the first deck)");
     });
 
+    test("an added slide copied and edited is marked against the slide it copies (#817)", () => {
+        const marked = blacklineModel(deck([[text("Lorem ipsum dolor sit", 0.5, "Body")]]), deck([[text("Lorem ipsum dolor sit", 0.5, "Body")], [text("Lorem ipsum dolor amet", 0.5, "Body")]]));
+        const runs: string[] = [];
+
+        for (const run of runsOf(named(marked.slides[1], "Body")[0])) {
+            runs.push(`${run.text.trim()}|${run.decoration.strike ? "s" : ""}${run.decoration.underline ? "u" : ""}`);
+        }
+
+        expect(textOf({ ...marked.slides[1]!, objects: marked.slides[1]!.objects.filter(object => object.style.objectName !== "Body") })).toContain("Slide added (copy of 1)");
+        expect(runs).toEqual(["Lorem ipsum dolor|", "sit|s", "amet|u"]);
+        expect(runsOf(named(marked.slides[0], "Body")[0]).map(run => run.text)).toEqual(["Lorem ipsum dolor sit"]);
+    });
+
     test("ignoreWhitespace draws the second version's spacing without marks (#809)", () => {
         const marked = blacklineModel(deck([[text("Alpha bravo charlie delta", 0.5, "Body")]]), deck([[text("Alpha  bravo charlie\tdelta", 0.5, "Body")]]), { ignoreWhitespace: true });
         const body = named(marked.slides[0], "Body")[0];

@@ -141,6 +141,9 @@ const GENERIC_FALLBACK: GenericFallback = Object.freeze({
  * It draws no inner shadow on a picture (`drawsPictureInnerShadow`): in its PDF export a 2in picture with
  * `<a:innerShdw blurRad="101600" dist="76200" dir="2700000">` (75% black) is the bare picture, while the same
  * picture beside it with the outer shadow has one.
+ * It blurs an outer shadow with a Gaussian of sigma about blurRad / 2 (`outerShadowSigmaPerBlur`, #840): in its PDF
+ * export of a synthetic deck (rectangles with a 60% black shadow, dist 10pt, dir 90, blurRad 4, 8 and 20pt), an erfc
+ * fitted to the shadow's edge at 144 dpi gives sigma 0.42 to 0.45 times blurRad, as CSS's `box-shadow` reads a blur.
  * It draws no outline on a chart marker (`drawsChartMarkerOutline`): in its PDF export of a synthetic line chart with
  * 14pt circles, `lineDataSymbolLineColor: "000000"` and `lineDataSymbolLineSize: 3`, each marker is a 14pt disc in the
  * series color (56px across at 288 dpi), with no black ring and no growth.
@@ -249,6 +252,7 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     // Not measured: a keycap stays text, as before the field.
     keycap: undefined,
     drawsPictureInnerShadow: false,
+    outerShadowSigmaPerBlur: 1 / 2,
     drawsChartMarkerOutline: false,
     decoration: LIBREOFFICE_DECORATION,
     // Not measured: the face's line box, as before the flag.

@@ -312,6 +312,11 @@ export type RenderingTargetProfile = {
      */
     readonly drawsPictureInnerShadow: boolean;
     /**
+     * The standard deviation of an outer shadow's Gaussian edge per `blurRad` (`<a:outerShdw>` on a shape, text box,
+     * picture or run). CSS blurs a `box-shadow` with half its blur, so the model's blur is `2 * this * blurRad`.
+     */
+    readonly outerShadowSigmaPerBlur: number;
+    /**
      * Whether it draws the outline PptxGenJS writes around each line, radar and scatter marker (`<a:ln>` in
      * `<c:marker><c:spPr>`, `lineDataSymbolLineSize` in `lineDataSymbolLineColor`), or the marker without it.
      */

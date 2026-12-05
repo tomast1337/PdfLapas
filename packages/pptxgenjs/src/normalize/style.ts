@@ -4,6 +4,7 @@ import type { CssColor, NormalizedFill, NormalizedLine, NormalizedShadow, Normal
 import { colorToCSS, TRANSPARENT } from "#src/color";
 import { UnsupportedFeatureError } from "#src/UnsupportedFeatureError";
 import { checkedSize } from "#src/normalize/size";
+import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget } from "#src/target/index";
 import { degreesToRadians, millimetersToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
 
 type ColorValue = string | { color?: string; transparency?: number; alpha?: number; type?: string };
@@ -252,9 +253,10 @@ export function innerShadowError(object: string): UnsupportedFeatureError {
  * `transform` is the object's: the HTML states an offset in the box's own space, under its rotation and flips, as CSS
  * reads `box-shadow` and `drop-shadow()`. An inner shadow turns with its picture (PowerPoint's PDF export, #345); an
  * outer one is cast in slide space, as PptxGenJS writes rotWithShape="0" and LibreOffice 26.2 and PowerPoint draw it
- * (#624), so its offset is turned back by the transform.
+ * (#624), so its offset is turned back by the transform. An outer shadow's blur follows the target's Gaussian
+ * (`outerShadowSigmaPerBlur`).
  */
-export function normalizeShadow(value?: PptxGenJS.ShadowProps, transform: Pick<NormalizedTransform, "rotation" | "flipH" | "flipV"> = { rotation: 0, flipH: false, flipV: false }): NormalizedShadow {
+export function normalizeShadow(value?: PptxGenJS.ShadowProps, transform: Pick<NormalizedTransform, "rotation" | "flipH" | "flipV"> = { rotation: 0, flipH: false, flipV: false }, target: RenderingTarget = DEFAULT_RENDERING_TARGET): NormalizedShadow {
     if (!value || value.type === "none") {
         return { visible: false, color: TRANSPARENT, blur: px(0), offsetX: px(0), offsetY: px(0), inset: false };
     }
@@ -266,8 +268,8 @@ export function normalizeShadow(value?: PptxGenJS.ShadowProps, transform: Pick<N
     // outside of the box moved by the offset, which darkens the opposite side: so the inset offset points the other way.
     const inner = value.type === "inner";
     const offset = pointsToPixels(pt(checkedSize(value.offset || defaults.offsetPt, "shadow.offset", PPTX_DEFAULTS.limits.shadowOffsetPt))) * (inner ? -1 : 1);
-    // CSS blurs a shadow with sigma = blur / 2, so the CSS blur of an inner shadow is twice its measured sigma.
-    const blur = pointsToPixels(pt(checkedSize(value.blur || defaults.blurPt, "shadow.blur", PPTX_DEFAULTS.limits.shadowBlurPt))) * (inner ? 2 * PPTX_DEFAULTS.shadow.innerSigmaPerBlur : 1);
+    // CSS blurs a shadow with sigma = blur / 2, so the CSS blur is twice the measured sigma.
+    const blur = pointsToPixels(pt(checkedSize(value.blur || defaults.blurPt, "shadow.blur", PPTX_DEFAULTS.limits.shadowBlurPt))) * 2 * (inner ? PPTX_DEFAULTS.shadow.innerSigmaPerBlur : RENDERING_TARGETS[target].outerShadowSigmaPerBlur);
     const opacity = value.opacity || defaults.opacity;
     const color = normalizeColor({ color: value.color || defaults.color, transparency: (1 - opacity) * 100 });
 

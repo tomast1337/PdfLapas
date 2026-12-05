@@ -229,6 +229,9 @@ Every object is one absolutely positioned element with class `slide-element` plu
 
 A shadow's `<x>`, `<y>` (`box-shadow`, `drop-shadow()` on `svg.shape-svg` or `.slide-image`, a run's `text-shadow`) are in the
 box's own space, under its `transform`, as CSS reads them; every renderer turns and flips them with the box.
+A `drop-shadow()`'s length is the Gaussian's standard deviation, as CSS reads it: half the `<blur>` a `box-shadow`
+or `text-shadow` states for the same shadow (#840). `normalizeShadow` sets the blur from the target's measured
+Gaussian (`outerShadowSigmaPerBlur`: blurRad / 3 in PowerPoint, blurRad / 2 in LibreOffice).
 PptxGenJS writes an outer shadow with `rotWithShape="0"`, cast in slide space, so `normalizeShadow` writes its
 offset turned back by the object's rotation and flips (#624).
 
@@ -1084,7 +1087,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedLine.endArrow`          | profile | `data-line-end-arrow` on the element that carries the line.                                                                                                                 |
 | `NormalizedLine.beginHeadPath`     | profile | `marker-start="url(#line-head-…)"`; the marker's `path d`.                                                                                                                  |
 | `NormalizedLine.endHeadPath`       | profile | `marker-end="url(#line-head-…)"`; the marker's `path d`.                                                                                                                    |
-| `NormalizedObjectStyle.shadow`     | profile | `box-shadow` on boxes; `filter: drop-shadow(…)` on `svg.shape-svg` and on `.slide-image` (outer, blur doubled from its deviation).                                          |
+| `NormalizedObjectStyle.shadow`     | profile | `box-shadow` on boxes; `filter: drop-shadow(…)` on `svg.shape-svg` and on `.slide-image` (blur doubled from its deviation).                                                 |
 | `NormalizedShadow.visible`         | profile | Presence of the `box-shadow`, `drop-shadow` or `text-shadow` entry.                                                                                                         |
 | `NormalizedShadow.color`           | profile | Last part of the shadow value (`rgba()`, as in the model).                                                                                                                  |
 | `NormalizedShadow.blur`            | profile | Third length of the shadow value, px.                                                                                                                                       |

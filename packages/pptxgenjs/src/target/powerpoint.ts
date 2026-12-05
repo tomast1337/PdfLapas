@@ -558,6 +558,11 @@ const HIGHLIGHT_BAND = Object.freeze({
  * stroke; the WASM renderer draws 0.0286. Its italic shear (`syntheticItalicShear`) is under `winVerticalGlyphs` below.
  * It draws a picture's inner shadow (`drawsPictureInnerShadow`), the Format Picture > Shadow > Inner effect, on the
  * side its angle points to with a Gaussian of sigma blurRad / 3 (`PPTX_DEFAULTS.shadow.innerSigmaPerBlur`).
+ * It blurs an outer shadow with a Gaussian of sigma blurRad / 3 too (`outerShadowSigmaPerBlur`, #840): in its PDF export
+ * of synthetic decks (rectangle, ellipse, rounded rectangle and triangle shapes, a filled text box, an opaque picture
+ * and bold text, each with a 60% black shadow, dist 10pt, dir 90, blurRad 4, 8 and 20pt), an erfc fitted to the
+ * shadow's edge at 144 dpi gives sigma 0.325 to 0.350 times blurRad on every kind; at blurRad 20pt the export draws
+ * the shadow as a coarse bitmap, its steps on that Gaussian.
  * It draws a chart marker's outline (`drawsChartMarkerOutline`), the Format Data Series > Marker > Border.
  * It draws a top-right legend at the chart's right edge in a band above the plot area, which keeps its full width
  * (`topRightLegend`, #536): measured against its PDF export of a synthetic deck (a 4.4 x 4.1in stacked column chart,
@@ -710,6 +715,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     nonBreakingHyphen: "hyphen-minus",
     keycap: KEYCAP,
     drawsPictureInnerShadow: true,
+    outerShadowSigmaPerBlur: 1 / 3,
     drawsChartMarkerOutline: true,
     decoration: POWERPOINT_DECORATION,
     highlightBand: HIGHLIGHT_BAND,

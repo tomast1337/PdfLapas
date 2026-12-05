@@ -221,6 +221,9 @@ pub(crate) fn size_px(text: &str) -> Result<f32, String> {
     Ok(value)
 }
 
+/// CSS: `box-shadow`'s blur is twice the Gaussian's standard deviation, which `drop-shadow()` takes.
+pub(crate) const BOX_BLUR_PER_DEVIATION: f32 = 2.0;
+
 /// `<x>px <y>px <blur>px <color>`, the CSS shadow forms `render/style.ts` writes (`box-shadow`
 /// without `inset`, `drop-shadow()`, a `text-shadow` entry).
 pub(crate) fn shadow(text: &str, kind: ShadowKind) -> Result<Shadow, String> {

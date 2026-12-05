@@ -953,6 +953,23 @@ describe("PDFKit renderer", () => {
             expect(renderer.warnings()).toEqual([]);
         });
 
+        // A shape's drop-shadow() states the Gaussian's deviation, a box's box-shadow twice it (#840): the same shadow on
+        // both gives the same blur, so the same shadow image around the same square.
+        test("blurs a shape's drop-shadow() as much as a box's box-shadow", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+            const shadow = (): PptxGenJS.ShadowProps => ({ type: "outer", blur: 12, offset: 4, angle: 45, color: "000000", opacity: 0.5 });
+            const size = async (add: (slide: PptxGenJS.Slide) => void) => {
+                const pdf = await render(renderer, pres => add(pres.addSlide()));
+                const [image = ""] = imageObjects(pdf).filter(object => object.includes("/SMask"));
+
+                return `${/\/Width (\d+)/.exec(image)?.[1]}x${/\/Height (\d+)/.exec(image)?.[1]}`;
+            };
+            const shape = await size(slide => slide.addShape("rect", { x: 1, y: 1, w: 1, h: 1, fill: { color: "FF0000" }, shadow: shadow() }));
+
+            expect(shape).toMatch(/^\d+x\d+$/);
+            expect(shape).toBe(await size(slide => slide.addText("", { x: 1, y: 1, w: 1, h: 1, fill: { color: "FF0000" }, shadow: shadow() })));
+        });
+
         test("casts a picture's outer shadow from its alpha, as pdf-core does", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts });
             // 2x1 PNGs: an opaque one, and one whose left pixel is clear.

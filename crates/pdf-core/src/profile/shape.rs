@@ -4,7 +4,7 @@
 use super::allow;
 use super::dom::{Dom, Element};
 use super::object::{arrow, link};
-use super::style::{Style, number, shadow};
+use super::style::{BOX_BLUR_PER_DEVIATION, Style, number, shadow};
 use crate::color::parse_color;
 use crate::model::{FillModel, LineModel, ObjectStyle, ShadowKind, ShapeFace, ShapeGeometry, ShapeModel};
 
@@ -79,7 +79,12 @@ pub(crate) fn read(dom: &Dom<'_>, object: &Element<'_>, svg: &Element<'_>, style
             } else {
                 ShadowKind::Outer
             };
-            Some(shadow(inner, kind).map_err(|e| format!("CSS property 'filter': {e}"))?)
+            // `drop-shadow()`'s blur is the Gaussian's standard deviation: the model's is `box-shadow`'s.
+            let cast = shadow(inner, kind).map_err(|e| format!("CSS property 'filter': {e}"))?;
+            Some(crate::model::Shadow {
+                blur: cast.blur * BOX_BLUR_PER_DEVIATION,
+                ..cast
+            })
         }
         None => None,
     };
@@ -310,7 +315,7 @@ mod tests {
             (l.dash_array.as_deref(), l.end_arrow, l.end_head_path.as_deref(), l.begin_head_path.as_deref()),
             (Some("0 4 8"), Some(ArrowKind::Triangle), Some("M 0 0 L -8 4 Z"), None)
         );
-        assert!(line.style.shadow.as_ref().is_some_and(|s| s.kind == ShadowKind::Inner && s.blur == 3.0));
+        assert!(line.style.shadow.as_ref().is_some_and(|s| s.kind == ShadowKind::Inner && s.blur == 6.0));
         let error = shape(r#" data-line-end-arrow="hook""#, "", &body).err().unwrap_or_default();
         assert!(error.contains("attribute 'data-line-end-arrow': 'hook' is not one of none, arrow"), "{error}");
         let error = shape("", "", &body.replace("stroke=\"#17365D\"", "stroke=\"#17365\""))

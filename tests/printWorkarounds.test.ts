@@ -908,7 +908,7 @@ describe("Puppeteer print workarounds", () => {
     // The glyphs' share of the box's shadow lies under the fill, tinted by it, and past it, plain (#724): a copy of the
     // text behind the fill, blurred and moved by the shadow's offset. Over the fill's share F it must add
     // s * blur(glyphs * (1 - a * box)), so a plain box's filter weighs the glyphs by the box and divides by 1 - F through
-    // a table on the blurred box; a shape's fill and shadow are its svg's, and its ghost keeps s * (1 - a) / (1 - s * a).
+    // a table on the blurred box; a shape's fill and shadow are its svg's, so its filter weighs them by the svg's geometry.
     test("casts a translucent box's glyph shadow from a copy of its text behind the fill", async () => {
         const presentation = new PuppeteerGenPowerPoint();
         const slide = presentation.addSlide();
@@ -946,23 +946,31 @@ describe("Puppeteer print workarounds", () => {
             expect(blurs.every(blur => Number(blur.getAttribute("stdDeviation")) === deviation)).toBe(true);
             expect(ghostColor?.getAttribute("flood-color")).toBe("rgb(31, 56, 100)");
 
+            const table = filter?.querySelector("feFuncA")?.getAttribute("tableValues")?.split(" ").map(Number) ?? [];
+            const fill = filter?.firstElementChild;
+
             if (index === 0) {
                 // The plain box (2in by 1in): the glyphs under its fill weigh 1 - a, past it 1.
-                const table = filter?.querySelector("feFuncA")?.getAttribute("tableValues")?.split(" ").map(Number) ?? [];
-
-                expect(floods[0]?.getAttribute("flood-opacity")).toBe("0.5");
-                expect(floods[0]?.getAttribute("width")).toBe(String(inchesToPixels(inches(2))));
-                expect(floods[0]?.getAttribute("height")).toBe(String(inchesToPixels(inches(1))));
-                expect(filter?.querySelector('feComposite[operator="out"]')?.getAttribute("in")).toBe("SourceAlpha");
-                // (1 - s * a) / (1 - F) from F = 0 past the box to F = s * a inside it, times s / (1 - s * a).
-                expect(table[0]).toBeCloseTo(1 - 0.5 * 0.5, 6);
-                expect(table.at(-1)).toBeCloseTo(1, 6);
-                expect(Number(weighed?.getAttribute("k1"))).toBeCloseTo(0.5 / (1 - 0.5 * 0.5), 9);
-                expect((table.at(-1) ?? 0) * Number(weighed?.getAttribute("k1")) * (1 - 0.5)).toBeCloseTo((0.5 * 0.5) / (1 - 0.5 * 0.5), 6);
+                expect(fill?.tagName.toLowerCase()).toBe("feflood");
+                expect(fill?.getAttribute("flood-opacity")).toBe("0.5");
+                expect(fill?.getAttribute("width")).toBe(String(inchesToPixels(inches(2))));
+                expect(fill?.getAttribute("height")).toBe(String(inchesToPixels(inches(1))));
             } else {
-                expect(Number(floods[0]?.getAttribute("flood-opacity"))).toBeCloseTo((0.5 * 0.5) / (1 - 0.5 * 0.5), 9);
-                expect(weighed?.getAttribute("k1")).toBe("1");
+                // The shape: its svg's own geometry, without the drop-shadow() it casts, over the filter region.
+                const image = decodeURIComponent(fill?.getAttribute("href")?.replace("data:image/svg+xml,", "") ?? "");
+
+                expect(fill?.tagName.toLowerCase()).toBe("feimage");
+                expect(fill?.getAttribute("width")).toBe(String(3 * inchesToPixels(inches(2))));
+                expect(image).toContain('<ellipse cx="96" cy="48" rx="96" ry="48" class="shape-geometry" fill="rgba(112, 173, 71, 0.5)"');
+                expect(image).not.toContain("drop-shadow");
             }
+
+            expect(filter?.querySelector('feComposite[operator="out"]')?.getAttribute("in")).toBe("SourceAlpha");
+            // (1 - s * a) / (1 - s * v) from v = 0 past the fill to v = a inside it (step 32 of 64), times s / (1 - s * a).
+            expect(table[0]).toBeCloseTo(1 - 0.5 * 0.5, 6);
+            expect(table[32]).toBeCloseTo(1, 6);
+            expect(Number(weighed?.getAttribute("k1"))).toBeCloseTo(0.5 / (1 - 0.5 * 0.5), 9);
+            expect((table[32] ?? 0) * Number(weighed?.getAttribute("k1")) * (1 - 0.5)).toBeCloseTo((0.5 * 0.5) / (1 - 0.5 * 0.5), 6);
 
             // Empty until the print stage copies the settled text in.
             expect(ghost?.querySelector(".text-content")).toBeNull();

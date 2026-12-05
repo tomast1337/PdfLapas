@@ -906,8 +906,9 @@ describe("Puppeteer print workarounds", () => {
     });
 
     // The glyphs' share of the box's shadow lies under the fill, tinted by it, and past it, plain (#724): a copy of the
-    // text behind the fill, in the shadow's color at s * (1 - a) / (1 - s * a), which over the fill's share of s * a
-    // gives s, blurred and moved by the shadow's offset. A shape's fill and shadow are its svg's.
+    // text behind the fill, blurred and moved by the shadow's offset. Over the fill's share F it must add
+    // s * blur(glyphs * (1 - a * box)), so a plain box's filter weighs the glyphs by the box and divides by 1 - F through
+    // a table on the blurred box; a shape's fill and shadow are its svg's, and its ghost keeps s * (1 - a) / (1 - s * a).
     test("casts a translucent box's glyph shadow from a copy of its text behind the fill", async () => {
         const presentation = new PuppeteerGenPowerPoint();
         const slide = presentation.addSlide();
@@ -935,10 +936,34 @@ describe("Puppeteer print workarounds", () => {
             );
             expect(Number(x)).toBeCloseTo(0, 9);
             expect(Number(y)).toBeCloseTo(offset, 9);
-            expect(ghost?.style.filter).toBe(`url(#print-glyph-shadow-${index}) blur(${deviation}px)`);
+            expect(ghost?.style.filter).toBe(`url(#print-glyph-shadow-${index})`);
             expect(filter?.id).toBe(`print-glyph-shadow-${index}`);
-            expect(filter?.querySelector("feFlood")?.getAttribute("flood-color")).toBe("rgb(31, 56, 100)");
-            expect(Number(filter?.querySelector("feFlood")?.getAttribute("flood-opacity"))).toBeCloseTo((0.5 * 0.5) / (1 - 0.5 * 0.5), 9);
+            const blurs = [...(filter?.querySelectorAll("feGaussianBlur") ?? [])];
+            const floods = [...(filter?.querySelectorAll("feFlood") ?? [])];
+            const ghostColor = floods.at(-1);
+            const weighed = filter?.querySelector('feComposite[operator="arithmetic"]');
+
+            expect(blurs.every(blur => Number(blur.getAttribute("stdDeviation")) === deviation)).toBe(true);
+            expect(ghostColor?.getAttribute("flood-color")).toBe("rgb(31, 56, 100)");
+
+            if (index === 0) {
+                // The plain box (2in by 1in): the glyphs under its fill weigh 1 - a, past it 1.
+                const table = filter?.querySelector("feFuncA")?.getAttribute("tableValues")?.split(" ").map(Number) ?? [];
+
+                expect(floods[0]?.getAttribute("flood-opacity")).toBe("0.5");
+                expect(floods[0]?.getAttribute("width")).toBe(String(inchesToPixels(inches(2))));
+                expect(floods[0]?.getAttribute("height")).toBe(String(inchesToPixels(inches(1))));
+                expect(filter?.querySelector('feComposite[operator="out"]')?.getAttribute("in")).toBe("SourceAlpha");
+                // (1 - s * a) / (1 - F) from F = 0 past the box to F = s * a inside it, times s / (1 - s * a).
+                expect(table[0]).toBeCloseTo(1 - 0.5 * 0.5, 6);
+                expect(table.at(-1)).toBeCloseTo(1, 6);
+                expect(Number(weighed?.getAttribute("k1"))).toBeCloseTo(0.5 / (1 - 0.5 * 0.5), 9);
+                expect((table.at(-1) ?? 0) * Number(weighed?.getAttribute("k1")) * (1 - 0.5)).toBeCloseTo((0.5 * 0.5) / (1 - 0.5 * 0.5), 6);
+            } else {
+                expect(Number(floods[0]?.getAttribute("flood-opacity"))).toBeCloseTo((0.5 * 0.5) / (1 - 0.5 * 0.5), 9);
+                expect(weighed?.getAttribute("k1")).toBe("1");
+            }
+
             // Empty until the print stage copies the settled text in.
             expect(ghost?.querySelector(".text-content")).toBeNull();
         }

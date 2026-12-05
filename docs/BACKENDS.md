@@ -463,8 +463,8 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
   and `text` with `tspan` chunks and per-character x, y, dx and dy, with inherited paint and font; linear and radial
   gradients from `<defs>` on fills, strokes and text (with `gradientTransform`, `spreadMethod` and `href`
   inheritance, as Chromium paints them), `clip-path` on any element (clip paths of shapes and text, with their
-  transforms), transforms, `viewBox` and `preserveAspectRatio`, a translucent element faded as one group; any
-  other element is reported), every sizing
+  transforms), `mask` (luminance or alpha, as a soft mask), transforms, `viewBox` and `preserveAspectRatio`, a
+  translucent element faded as one group; filters and any other element are reported), every sizing
   mode (stretch, contain, cover, crop), rounding, transparency, rotation and flips.
 - Shapes whose geometry is a `rect`, `ellipse` or untransformed `path`, and multi-face presets (their faces and
   outline): fill, stroke, transparency, dashes and line heads (the profile's markers, sized and turned as

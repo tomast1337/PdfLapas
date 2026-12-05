@@ -20,6 +20,7 @@ type PdfkitInternals = {
         readonly content: { readonly buffer: Uint8Array[] };
         readonly resources: PdfReference;
         readonly xobjects: Record<string, unknown>;
+        readonly ext_gstates: Record<string, unknown>;
     };
     ref(data: Record<string, unknown>): PdfReference;
     addContent(data: string): void;
@@ -56,10 +57,11 @@ function contentForm(doc: PDFKit.PDFDocument, drawn: readonly Uint8Array[], ctm:
 
 /**
  * Runs `draw` into a transparency group painted with `opacity`, so overlapping fills and strokes inside fade as one
- * (SVG's and CSS's `opacity`; pdf-core's `push_opacity`). The drawn content moves out of the page into a form XObject.
+ * (SVG's and CSS's `opacity`; pdf-core's `push_opacity`), or into one at any opacity with `always`, for a soft mask to
+ * apply to as a whole. The drawn content moves out of the page into a form XObject.
  */
-export function opacityGroup(doc: PDFKit.PDFDocument, opacity: number, draw: () => void): void {
-    if (opacity >= 1) {
+export function opacityGroup(doc: PDFKit.PDFDocument, opacity: number, draw: () => void, group: "when-faded" | "always" = "when-faded"): void {
+    if (opacity >= 1 && group === "when-faded") {
         draw();
 
         return;
@@ -90,6 +92,42 @@ export function opacityGroup(doc: PDFKit.PDFDocument, opacity: number, draw: () 
     doc.fillOpacity(opacity);
     pdf.addContent(`/${name} Do`);
     doc.restore();
+}
+
+/**
+ * Draws `draw` as the soft mask of what is painted next in this graphics state (SVG's `<mask>`): its luminance, or
+ * its alpha, over a black backdrop, so where it draws nothing hides. The mask is drawn in the current user space.
+ */
+export function softMask(doc: PDFKit.PDFDocument, kind: "luminance" | "alpha", draw: () => void): void {
+    const pdf = internals(doc);
+    const content = pdf.page.content.buffer;
+    const start = content.length;
+    const ctm = currentTransform(doc);
+
+    doc.save();
+    draw();
+    doc.restore();
+    const drawn = content.splice(start);
+    const inverse = invert(ctm);
+
+    // A degenerate transform shows nothing to mask.
+    if (inverse.kind === "singular") {
+        return;
+    }
+
+    const form = contentForm(doc, drawn, ctm, { Type: "Group", S: "Transparency", CS: "DeviceRGB" });
+    const state = pdf.ref({ Type: "ExtGState", SMask: { Type: "Mask", S: kind === "luminance" ? "Luminosity" : "Alpha", G: form } });
+
+    state.end();
+    // Names only grow on a page, so the count names a new one.
+    const name = `SM${Object.keys(pdf.page.ext_gstates).length + 1}`;
+
+    pdf.page.ext_gstates[name] = state;
+    // A soft mask is placed by the transform when it is set, and q/Q would drop it again: the default space is set by
+    // transforms, then the user space back.
+    doc.transform(...inverse.matrix);
+    pdf.addContent(`/${name} gs`);
+    doc.transform(...ctm);
 }
 
 /** The part of a PDFKit image the ordering below wraps: a PNG keeps its png-js decoder in `image`, a JPEG has none. */

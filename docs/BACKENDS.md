@@ -448,7 +448,10 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
   `vert270`, `eaVert` and `mongolianVert`: the lines turned a quarter in the frame `crates/pdf-core` turns them in, a
   cell's lines wrapping against its row; East Asian characters stand upright on the central baseline, placed by the
   face's `vhea` metrics as `crates/pdf-core` places them); insets, vertical anchor, `fit: shrink` and `fit: resize` (a turned box
-  grows down by its lines' extent across it, as `crates/pdf-core` grows it), rotation and flips. Lines break where Chromium breaks them: UAX #14 opportunities from `linebreak`, with the same overrides as
+  grows down by its lines' extent across it, as `crates/pdf-core` grows it); stacked text (`wordArtVert`,
+  `wordArtVertRtl`): one character a line on the LibreOffice target, and upright characters in columns on the
+  PowerPoint target, wrapped, aligned, mirrored right to left and underlined down each column as `crates/pdf-core`
+  stacks them; rotation and flips. Lines break where Chromium breaks them: UAX #14 opportunities from `linebreak`, with the same overrides as
   `crates/pdf-core` (after a run of spaces, a minus before a digit, Blink's ASCII pair table), and words wider than
   the box break between characters. Every line sits on the profile's line box and baseline
   (`data-line-baseline`, `data-mark-baseline`, `data-break-baseline`), so only the breaks and x positions are
@@ -474,8 +477,8 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
   as WASM draws them ([COMPONENTS.md](./COMPONENTS.md#wasm-backend)); markup that needs CSS flow layout is reported.
 
 **Reported** (an error by default, a `warnings()` line under `onUnsupported: "warn"`): SVG elements outside that
-subset; an inner shadow on anything but a picture (as WASM reports it);
-stacked text (`wordArtVert`, `wordArtVertRtl`); and any CSS property or `data-*` attribute of the profile
+subset; an inner shadow on anything but a picture (as WASM reports it); a keycap's ring (its base character is
+drawn); and any CSS property or `data-*` attribute of the profile
 it does not read, so nothing is dropped silently.
 
 **Fonts:** as with WASM, you pass font files (TTF/OTF/TTC bytes), parsed once when the renderer is created; at

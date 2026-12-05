@@ -51,6 +51,18 @@ export type BoxLayout = {
     readonly height: number;
     /** Whether a paragraph's tabs ran past MAX_TAB_REBREAK_BYTES of filling lines again: the last ones stay measured on their old lines. */
     readonly tabsCapped: boolean;
+    /**
+     * Stacked in columns (columns.ts): the underline bands down each column. Each line is then one upright character,
+     * laid out in the box's own frame, not its turned one.
+     */
+    readonly columns?: readonly ColumnUnderlines[];
+};
+
+/** One column's underline bands, each a run's from `start` to `end` down it, below `at` across (the left side of its widest underlined character's advance); the line-band ones take `holder`'s band. */
+export type ColumnUnderlines = {
+    readonly at: number;
+    readonly bands: readonly { readonly run: Run; readonly face: Face; readonly size: number; readonly start: number; readonly end: number }[];
+    readonly holder: number;
 };
 
 /** UAX #9 (bidi-js): built once and never written, its tables are a module constant. */
@@ -67,6 +79,8 @@ const TAB = "\t";
  */
 export const EAST_ASIAN = /[\u1100-\u11FF\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF\u{20000}-\u{3FFFF}]/u;
 
+/** Variation selectors, which stay with the character before them. */
+const VARIATION_SELECTOR = /[\uFE00-\uFE0F]/;
 /** Slack for float noise when a line's measured width equals its box. */
 const FIT_EPSILON = 0.01;
 /**
@@ -142,7 +156,38 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
     // along by its `top` (pdf-core's layout_text).
     const central = upright && box.paragraphs.some(paragraph => paragraph.runs.some(run => EAST_ASIAN.test(run.text)));
 
-    for (const paragraph of box.paragraphs) {
+    // Every line of a turned or stacked box on the paragraph's baseline, as pdf-core's stack_lines keeps it.
+    const oneBaseline = box.direction !== "horizontal" || box.stacked;
+
+    for (const given of box.paragraphs) {
+        // `stacked`: every character on a line of its own (a variation selector stays with the one before it), as
+        // pdf-core's stack_break puts a line break before each.
+        // shortcut: breaks between code points, not grapheme clusters, as pdf-core; segment them when a deck stacks them.
+        let paragraph = given;
+
+        if (box.stacked) {
+            const runs: Run[] = [];
+
+            for (const run of given.runs) {
+                for (const character of run.text) {
+                    const last = runs.at(-1);
+
+                    // An empty run's U+200B and a no-break's U+2060 take no line.
+                    if (INVISIBLE.has(character)) {
+                        continue;
+                    }
+
+                    if (VARIATION_SELECTOR.test(character) && last) {
+                        runs.splice(-1, 1, { ...last, text: last.text + character });
+                    } else {
+                        runs.push({ ...run, text: character, softBreakBefore: runs.length > 0 });
+                    }
+                }
+            }
+
+            paragraph = { ...given, runs: runs.length ? runs : given.runs };
+        }
+
         y += paragraph.spaceBefore;
         const lineHeight = paragraph.lineHeight * scale;
         const firstStart = paragraph.indent + (paragraph.bullet ? 0 : paragraph.textIndent);
@@ -507,7 +552,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                 for (const [index, draft] of drafts.entries()) {
                     const lastOfChunk = index === drafts.length - 1;
                     const lastOfParagraph = lastOfChunk && chunkIndex === chunks.length - 1;
-                    const baseline = central ? lineHeight / 2 : (lastOfParagraph ? paragraph.markBaseline : lastOfChunk ? paragraph.breakBaseline : paragraph.baseline) * scale;
+                    const baseline = central ? lineHeight / 2 : (oneBaseline ? paragraph.baseline : lastOfParagraph ? paragraph.markBaseline : lastOfChunk ? paragraph.breakBaseline : paragraph.baseline) * scale;
                     const lineAvailable = available(index);
                     const alignOffset = paragraph.align === "center" ? (lineAvailable - draft.inkWidth) / 2 : paragraph.align === "right" ? lineAvailable - draft.inkWidth : 0;
                     const left = start(index) + alignOffset;

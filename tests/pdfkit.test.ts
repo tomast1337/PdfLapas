@@ -160,16 +160,23 @@ describe("PDFKit renderer", () => {
     });
 
     test("throws on what it cannot draw, or lists it in warnings() under onUnsupported: warn", async () => {
-        const populate = (pres: PuppeteerGen) => pres.addSlide().addTable([[{ text: "cell", options: { textDirection: "wordArtVert" } }]], { x: 1, y: 1, w: 2 });
+        // A keycap's ring (the PowerPoint target writes keycaps) is one thing PDFKit still reports.
+        const render = (renderer: PdfkitRenderer) => {
+            const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
 
-        await expect(render(await createPdfkitRenderer({ fonts: systemFonts }), populate)).rejects.toThrow(
-            /The PDFKit renderer cannot draw everything in this presentation \(pass \{ onUnsupported: "warn" \} to render anyway\):\n- slide 1: object 'Table 0': stacked text is not drawn/,
+            pres.addSlide().addTable([[{ text: "x1\uFE0F\u20E3", options: { fontFace: "Arial" } }]], { x: 1, y: 1, w: 2 });
+
+            return pres.toPdf();
+        };
+
+        await expect(render(await createPdfkitRenderer({ fonts: systemFonts }))).rejects.toThrow(
+            /The PDFKit renderer cannot draw everything in this presentation \(pass \{ onUnsupported: "warn" \} to render anyway\):\n- slide 1: object 'Table 0': a keycap is drawn as its base character, without its ring/,
         );
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pdf = await render(renderer, populate);
+        const pdf = await render(renderer);
 
         expect(Buffer.from(pdf).toString("latin1").startsWith("%PDF-")).toBe(true);
-        expect(renderer.warnings()).toEqual(["slide 1: object 'Table 0': stacked text is not drawn"]);
+        expect(renderer.warnings()).toEqual(["slide 1: object 'Table 0': a keycap is drawn as its base character, without its ring"]);
     });
 
     test("draws a chart's SVG in its box, clipped to it, as pdf-core draws it (#651)", async () => {
@@ -256,6 +263,58 @@ describe("PDFKit renderer", () => {
         // Turned from the grown box's bottom-left corner.
         expect(Number(frame)).toBeCloseTo(96 + Number(fill), 6);
         expect(renderer.warnings()).toEqual([]);
+    });
+
+    test("stacks wordArtVert text one character a line on the LibreOffice target, as pdf-core's stack_lines does (#828)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "libreoffice" });
+
+        pres.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 2, h: 1.5, margin: 0, fontFace: "Arial", fontSize: 18, vert: "wordArtVert", valign: "top" });
+        const placed = texts(pageContents(await pres.toPdf())[0] ?? "");
+
+        // Every character (the space too) on a 28.8 px line of its own, at the box's left.
+        expect(placed).toHaveLength(11);
+        for (const [index, { x, baseline }] of placed.entries()) {
+            expect(x).toBe(96);
+            expect(baseline - (placed[0]?.baseline ?? 0)).toBeCloseTo(28.8 * index, 6);
+        }
+
+        expect(renderer.warnings()).toEqual([]);
+    });
+
+    test("stacks wordArtVert and wordArtVertRtl text in columns on the PowerPoint target, as pdf-core does (#828)", async () => {
+        const draw = async (vert: "wordArtVert" | "wordArtVertRtl") => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+            const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+
+            pres.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 2, h: 1.5, margin: 0, fontFace: "Arial", fontSize: 18, underline: { style: "sng" }, vert, valign: "top" });
+            const content = pageContents(await pres.toPdf())[0] ?? "";
+
+            expect(renderer.warnings()).toEqual([]);
+
+            // Each column's first character, on the first baseline.
+            const placed = texts(content);
+            const columns: number[] = [];
+
+            for (const { x, baseline } of placed) {
+                if (baseline === placed[0]?.baseline) {
+                    columns.push(x);
+                }
+            }
+
+            return { content, columns };
+        };
+        const ltr = await draw("wordArtVert");
+        const rtl = await draw("wordArtVertRtl");
+
+        // "Lorem" is cut where it reaches the 144 px column, "ipsum" passes the next column's room and starts a third:
+        // four columns from the left, each column's characters stepping down it; right to left, from the right.
+        expect(texts(ltr.content)).toHaveLength(11);
+        expect(ltr.columns).toHaveLength(4);
+        expect(ltr.columns).toEqual([...ltr.columns].sort((a, b) => a - b));
+        expect(rtl.columns).toEqual([...rtl.columns].sort((a, b) => b - a));
+        // Each column's underline runs down it, left of its widest character: a band turned a quarter.
+        expect(ltr.content.match(/0 1 -1 0 [\d.]+ [\d.]+ cm\n[\d.-]+ [\d.]+ [\d.]+ [\d.]+ re/g)).toHaveLength(4);
     });
 
     test("wraps a vertical table cell's text against its row (#647)", async () => {

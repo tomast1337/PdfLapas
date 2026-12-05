@@ -6,6 +6,7 @@ import { captureFill, captureGlyphs, captureStroke, fill, glyphs, type Paint, st
 import { PDF_MITER_LIMIT } from "#src/path";
 import { type BoxLayout, EAST_ASIAN, type Line, layoutText, MAX_TAB_REBREAK_BYTES, type PlacedBullet } from "./layout";
 import type { Decoration, DecorationPiece, Run, TextBox } from "./read";
+import { layoutColumns } from "./columns";
 import { features } from "./shaper";
 
 export type Frame = {
@@ -22,7 +23,9 @@ export type Turned = { readonly box: TextBox; readonly frame: Frame; readonly ma
  * The frame `box`'s lines run in, as pdf-core's draw_text turns it: vertical ones (and East Asian and Mongolian vertical
  * ones without East Asian text, whose glyphs lie as `text-orientation: sideways` turns them) down the box with the first
  * line at the right, vertical270 ones up it with the first line at the left. Mongolian lines stack from the left: its
- * anchor is the far side and measureBox mirrors its lines.
+ * anchor is the far side and measureBox mirrors its lines. Stacked columns run down the box and stand side by side
+ * from its left (right to left, from its right: the anchor's far side), their characters upright: the frame turned
+ * for measuring only, its matrix a translation, as pdf-core draws them in the box's own frame (drawLayout swaps back).
  */
 export function turnBox(box: TextBox, frame: Frame): Turned {
     const [top, right, bottom, left] = box.padding;
@@ -34,6 +37,13 @@ export function turnBox(box: TextBox, frame: Frame): Turned {
             return { box, frame, matrix: [1, 0, 0, 1, 0, 0] };
         case "vertical270":
             return { box: { ...box, padding: [left, top, right, bottom] }, frame: turned, matrix: [0, -1, 1, 0, x, y + height] };
+        case "stackedColumns":
+        case "stackedColumnsRightToLeft": {
+            const flip = box.direction === "stackedColumnsRightToLeft";
+            const anchor = flip && box.anchor === "flex-start" ? "flex-end" : flip && box.anchor === "flex-end" ? "flex-start" : box.anchor;
+
+            return { box: { ...box, padding: [left, bottom, right, top], anchor }, frame: turned, matrix: [1, 0, 0, 1, x, y] };
+        }
         case "mongolianVertical": {
             const anchor = box.anchor === "flex-start" ? "flex-end" : box.anchor === "flex-end" ? "flex-start" : box.anchor;
 
@@ -47,7 +57,13 @@ export function turnBox(box: TextBox, frame: Frame): Turned {
 /** Lays the box's text out at `scale` in `width` px, the box's padding taken off. */
 export function measureBox(paint: Paint, box: TextBox, width: number, scale = 1): BoxLayout {
     const missing = (run: Run) => paint.missingFace(run.face.family, paint.shaper.chain(run.face));
-    const layout = layoutText(box, width - box.padding[1] - box.padding[3], scale, paint.shaper, missing);
+    const room = width - box.padding[1] - box.padding[3];
+
+    if (box.direction === "stackedColumns" || box.direction === "stackedColumnsRightToLeft") {
+        return layoutColumns(box, room, scale, paint.shaper, missing);
+    }
+
+    const layout = layoutText(box, room, scale, paint.shaper, missing);
 
     if (box.direction !== "mongolianVertical") {
         return layout;
@@ -291,7 +307,9 @@ const MAX_GLOWS_PER_BOX = 16;
  * Draws `layout` with its content box's left edge at `left` and top at `top`, each distinct run glow under the
  * runs that glow with it (pdf-core's `draw_layout`).
  */
-export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: number): void {
+export function drawLayout(paint: Paint, layout: BoxLayout, along: number, across: number): void {
+    // Stacked columns are laid out in the box's own frame, measured in its turned one (turnBox): its sides swap back.
+    const [left, top] = layout.columns ? [across, along] : [along, across];
     const glows: Effect[] = [];
 
     for (const line of layout.lines) {
@@ -425,11 +443,13 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
             }
 
             // The line's decoration stretches: each run's fragments merged into one (its consecutive fragments on the
-            // line, so a pattern runs on across them).
+            // line, so a pattern runs on across them). Stacked in columns, a character's strike goes across it and its
+            // underline down its column (below).
             const runs: Stretch[] = [];
 
             for (const fragment of line.fragments) {
-                const { run, face, size } = fragment;
+                const { size, face } = fragment;
+                const run = layout.columns && fragment.run.underline ? { ...fragment.run, underline: undefined } : fragment.run;
 
                 if (!run.underline && !run.strike) {
                     continue;
@@ -534,6 +554,33 @@ export function drawLayout(paint: Paint, layout: BoxLayout, left: number, top: n
                     decorate(paint, run.strike, decorationBand(run.strike, metrics(face, size).strike, size), stretch);
                 }
             }
+        }
+
+        // Stacked in columns, each column's underline bands down it, on its under side (its left) below the left side of
+        // its widest underlined character's advance, as pdf-core's draw_column_bands: the line-band ones take the band of
+        // the run holding that character, if it is a line-band one. No grid floors their tops.
+        for (const column of layout.columns ?? []) {
+            const holder = column.bands[column.holder];
+            const shared = holder?.run.underline?.lineBand ? decorationBand(holder.run.underline, metrics(holder.face, holder.size).underline, holder.size) : undefined;
+
+            paint.doc.save();
+            paint.doc.transform(0, 1, -1, 0, left + column.at, top);
+            for (const { run, face, size, start, end } of column.bands) {
+                const underline = run.underline;
+
+                if (!underline) {
+                    continue;
+                }
+
+                const band = (underline.lineBand && shared) || decorationBand(underline, metrics(face, size).underline, size);
+                const stretch = { run, face, size, y: 0, start, end };
+                // shortcut: a column takes the shape of its run's own East Asian start, as no deck has measured one.
+                const eastAsian = underline.lineBand?.eastAsianStart && underline.lineBand.eastAsian;
+
+                decorate(paint, eastAsian && underline.lineBand ? { ...underline, pieces: eastAsian, lineBand: { ...underline.lineBand, down: true } } : underline, band, stretch);
+            }
+
+            paint.doc.restore();
         }
 
         for (const { bullet, face, size, x, baseline } of layout.bullets) {

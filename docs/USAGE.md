@@ -1070,7 +1070,9 @@ whitespace aside): it comes just before the inserting `textChanged`, and both op
 `tableCellChanged` with the row and column in the second table, where it `was` in the first, and the text and style
 changes inside the cell; and `rowAdded`, `rowRemoved`, `rowMoved` (and `columnAdded`, `columnRemoved`, `columnMoved`)
 for a table's rows and columns, which pair by their cells' text as slides pair by their objects, so a row inserted in
-the middle is one change and not every later row's cells.
+the middle is one change and not every later row's cells. A table with merged cells pairs the same way on its grid: a
+merged cell counts in the row and column it starts at, columns are numbered by grid position, and a merge that grows
+or shrinks is a `rowspan` or `colspan` change of that cell.
 
 Slides and objects pair by content first (identical, then the same content restyled), which leaves gaps between the
 pairs kept in order. Items in different gaps that share at least half of their words pair as moved and edited; the
@@ -1084,9 +1086,7 @@ two slides marks those two and not the slide between them. The same decks always
 The text diff is Myers' algorithm on words, with whitespace as its own token. A word whose formatting changed is
 deleted in its old formatting and inserted in its new one.
 
-Known limits: a heavily rewritten slide or object that moved may pair badly and show as removed and added; a table
-with a merged cell pairs its rows and columns by index, so an inserted row there reports the cells of every row after
-it.
+Known limits: a heavily rewritten slide or object that moved may pair badly and show as removed and added.
 
 From the command line, on model JSON written with `JSON.stringify(pres.getModel())`: `@pdflapas/diff` installs the
 `pdflapas-diff` and `pdflapas-blackline` bins (Node.js 22+ or Bun; `bunx` works as `npx`). They read model JSON and draw
@@ -1179,8 +1179,12 @@ const pdf = await modelToPdf(blacklineModel(lastQuarter.getModel(), thisQuarter.
   dashed outline at its old frame (`BLACKLINE_DEFAULTS.oldFrameDashes`, PowerPoint's `dash`), so both places show;
 - an object moved to another slide stays faded on its old slide, outlined and labelled "Moved to slide N", and is
   outlined and labelled "Moved from slide M" on its new one (slides numbered in their own deck);
-- a table's inserted rows and columns are underlined, its removed rows put back struck through at their old index,
-  its moved rows and columns drawn in the moved colour, and a removed column listed with the table outlined;
+- a table's inserted rows and columns are underlined, its removed rows and columns put back struck through just
+  after the row or column paired with the one before them (the columns narrow in proportion so the table keeps its
+  width, and a merged cell's text goes in the position it starts at), and its moved rows and columns drawn in the moved colour; a
+  removed row or column that lay inside a merged cell which shrank when it went is put back inside that merge, the
+  merge spanning it again as it did in the first table; a removed line that cannot be put back is listed instead, the
+  table's outer border drawn in the deleted colour;
 - added, moved, restyled and removed slides carry a marker at their top left, and removed slides stay, faded,
   at their old position;
 - slides appended at the end list every change the marks do not spell out (style, frame, image, slide changes),

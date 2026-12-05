@@ -58,6 +58,8 @@ export type Run = {
     readonly synthesis: Synthesis;
     /** The run's glow: its `text-shadow` entry that `data-text-shadow` names `glow`. */
     readonly glow?: Effect;
+    /** Stacked in columns: the run's cell across a column, its `line-height` and `data-line-baseline` given together. */
+    readonly cell?: { readonly height: number; readonly baseline: number };
 };
 
 /** How a run is drawn when its face has no bold or italic style (`data-synthetic-bold`, `data-synthetic-italic`). */
@@ -73,6 +75,9 @@ export type Bullet = {
     readonly face: FaceRequest;
     readonly size: number;
     readonly color: Color;
+    /** Stacked in columns: `inline-size`, where the first column's text starts after the marker, and the `letter-spacing` its characters step by. */
+    readonly textStart?: number;
+    readonly letterSpacing?: number;
 };
 
 export type Align = "left" | "center" | "right" | "justify";
@@ -106,6 +111,19 @@ export type Paragraph = {
      * characters are drawn in, each first among its run's fallback faces up to `end`.
      */
     readonly lineStartFaces: ReadonlyMap<number, readonly { readonly end: number; readonly face: string }[]>;
+    /** Stacked in columns: the paragraph's column metrics (docs/HTML_PROFILE.md, Text direction). */
+    readonly columns?: ParagraphColumns;
+};
+
+export type ParagraphColumns = {
+    /** `data-cell-room`: how far each character's cell starts above its glyph's advance. */
+    readonly cellRoom: number;
+    /** `data-mark-line-height`: the paragraph mark's cell across the last column (its baseline is `markBaseline`). */
+    readonly markHeight: number;
+    /** `position: relative; left`: how far right of its column's middle each character goes. */
+    readonly shift: number;
+    /** `data-wrap-shift`: how much further right the characters of every column but the last go. */
+    readonly wrapShift: number;
 };
 
 export type Fit = { readonly kind: "none" | "resize" } | { readonly kind: "shrink"; readonly step: number; readonly maxSteps: number; readonly tolerance: number };
@@ -118,11 +136,16 @@ export type TextBox = {
     readonly fit: Fit;
     /** `.text-content` `transform: scaleX(-1)`: the text mirrors back inside a box flipped one way. */
     readonly mirrored: boolean;
-    /** `data-text-direction`, of the directions drawn: horizontal, or lines turned a quarter (draw.ts turnBox). */
+    /**
+     * `data-text-direction`, of the directions drawn: horizontal, lines turned a quarter, or characters stacked in
+     * columns (draw.ts turnBox). LibreOffice's `stacked` is horizontal with `stacked` set.
+     */
     readonly direction: TurnedDirection;
+    /** `stacked` (`wordArtVert` on the LibreOffice target): every character on a line of its own, as pdf-core's stack_lines. */
+    readonly stacked?: true;
 };
 
-export type TurnedDirection = "horizontal" | "vertical" | "vertical270" | "eastAsianVertical" | "mongolianVertical";
+export type TurnedDirection = "horizontal" | "vertical" | "vertical270" | "eastAsianVertical" | "mongolianVertical" | "stackedColumns" | "stackedColumnsRightToLeft";
 
 export type Report = (what: string) => void;
 
@@ -134,8 +157,10 @@ const TAB_ALIGNS: ReadonlySet<string> = new Set(["left", "right", "center", "dec
 const DIRECTIONS: ReadonlySet<string> = new Set(["ltr", "rtl"]);
 const ANCHORS: ReadonlySet<string> = new Set(["flex-start", "center", "flex-end"]);
 /** The directions drawn as turned lines; stacked text is reported. */
-const TURNED: ReadonlySet<string> = new Set(["horizontal", "vertical", "vertical270", "eastAsianVertical", "mongolianVertical"]);
+const TURNED: ReadonlySet<string> = new Set(["horizontal", "vertical", "vertical270", "eastAsianVertical", "mongolianVertical", "stacked", "stackedColumns", "stackedColumnsRightToLeft"]);
 /** `.text-content`'s anchor across turned lines, which pdf-core reads as `align-items` says (docs/HTML_PROFILE.md). */
+/** A turned `.text-content`'s `height` past its box: `calc(100% + <n>px)`. */
+const OVERRUN = /^calc\(100% \+ (.+)\)$/;
 const ALIGN_CONTENTS: ReadonlySet<string> = new Set(["start", "center", "end", "unsafe center", "unsafe end"]);
 /** A decoration without `data-underline` or `data-strike`: one stripe filling its band. */
 const BAND_PIECES: readonly DecorationPiece[] = Object.freeze([{ kind: "line", top: 0, height: 1, dashes: [] }]);
@@ -331,9 +356,26 @@ function readFace(element: Element, style: Style): FaceRequest {
 /** `text-shadow` entries: commas inside `rgba(...)` do not separate them. */
 const SHADOW_ENTRY = /[^,(]+(?:\([^)]*\)[^,(]*)*/g;
 
+/** A paragraph's column metrics, stacked in columns, taken out of its element and `style`. */
+function readColumns(paragraph: Element, style: Style, lineHeight: number): ParagraphColumns {
+    const number = (name: string, absent: number) => (hasAttribute(paragraph, name) ? requiredNumber(paragraph, name, `a paragraph's ${name}`) : absent);
+    const position = take(style, "position", "");
+    const markHeight = number("data-mark-line-height", lineHeight);
+
+    if (position && position !== "relative") {
+        throw new Error(`invalid PdfLapas HTML: a paragraph's position is '${position}', expected relative`);
+    }
+
+    if (markHeight < 0) {
+        throw new Error(`invalid PdfLapas HTML: a paragraph's data-mark-line-height ${markHeight} is negative`);
+    }
+
+    return { cellRoom: number("data-cell-room", 0), markHeight, shift: position ? requiredPx(style, "left", "a paragraph's left") : 0, wrapShift: number("data-wrap-shift", 0) };
+}
+
 /**
  * The text box of `box` (`.slide-text` or `.table-cell-text`), whose style map the caller already read; the text
- * properties are taken out of it. Vertical, after a report, for stacked text.
+ * properties are taken out of it. Vertical, after a report, for a direction the renderer does not know.
  */
 export function readTextBox(box: Element, style: Style, report: Report): ReadTextBox {
     const direction = attribute(box, "data-text-direction", "horizontal");
@@ -349,9 +391,8 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         throw new Error(`invalid PdfLapas HTML: a text box's padding '${paddingValue}' is not four finite px lengths`);
     }
 
-    const padding: TextBox["padding"] = paddingSides.kind === "parsed" ? paddingSides.value : [0, 0, 0, 0];
+    let padding: TextBox["padding"] = paddingSides.kind === "parsed" ? paddingSides.value : [0, 0, 0, 0];
 
-    // shortcut: stacked characters are not drawn; port pdf-core's stack_lines and columns when a deck needs them.
     if (!TURNED.has(direction)) {
         report(`${direction} text is not drawn`);
 
@@ -363,6 +404,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
     }
 
     const content = children(box).find(child => hasClass(child, "text-content"));
+    const columns = direction === "stackedColumns" || direction === "stackedColumnsRightToLeft";
 
     if (!content) {
         throw new Error("invalid PdfLapas HTML: a text box has no .text-content");
@@ -378,10 +420,17 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         // as pdf-core reads the direction alone.
         contentStyle.delete("text-orientation");
         const [height, alignContent] = [take(contentStyle, "height", "100%"), take(contentStyle, "align-content", "start")];
+        // Stacked columns that run past the bottom padding: `calc(100% + <n>px)`, a bottom inset n px below 0, as pdf-core reads it.
+        const overrun = OVERRUN.exec(height);
+        const by = overrun?.[1] === undefined ? { kind: "invalid" as const } : px(overrun[1]);
 
         contentStyle.delete("writing-mode");
-        if (height !== "100%" || !ALIGN_CONTENTS.has(alignContent)) {
-            throw new Error(`invalid PdfLapas HTML: a ${direction} .text-content's height is '${height}' and align-content '${alignContent}', expected 100% and start, center or end`);
+        if ((height !== "100%" && (by.kind === "invalid" || by.value < 0)) || !ALIGN_CONTENTS.has(alignContent)) {
+            throw new Error(`invalid PdfLapas HTML: a ${direction} .text-content's height is '${height}' and align-content '${alignContent}', expected 100% or calc(100% + <n>px) and start, center or end`);
+        }
+
+        if (by.kind === "parsed") {
+            padding = [padding[0], padding[1], padding[2] - by.value, padding[3]];
         }
     }
 
@@ -429,6 +478,15 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             const position = take(runStyle, "position", "relative");
             const shift = takePx(runStyle, "top", 0);
             const left = takePx(runStyle, "left", 0);
+            // Stacked in columns: the run's cell across a column, its line height and baseline given together.
+            const cellHeight = columns ? takePx(runStyle, "line-height", Number.NaN) : Number.NaN;
+            const hasCellBaseline = columns && hasAttribute(child, "data-line-baseline");
+
+            if (Number.isNaN(cellHeight) !== !hasCellBaseline || cellHeight < 0) {
+                throw new Error("invalid PdfLapas HTML: a run's line-height must be a non-negative px value given with data-line-baseline, its cell across a stacked column");
+            }
+
+            const cell = hasCellBaseline ? { height: cellHeight, baseline: requiredNumber(child, "data-line-baseline", "a run's data-line-baseline") } : undefined;
             const decorationLeft = hasAttribute(child, "data-decoration-left") ? px(attribute(child, "data-decoration-left", "")) : undefined;
             const pivot = attribute(child, "data-italic-pivot", "");
 
@@ -672,6 +730,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 softBreakBefore: hasAttribute(child, "data-soft-break-before"),
                 synthesis: { boldStroke, italicShear: syntheticNumber("data-synthetic-italic", BROWSER_SYNTHESIS.italicShear) },
                 ...(glow ? { glow } : {}),
+                ...(cell ? { cell } : {}),
             };
             const read = [
                 "data-double-strike",
@@ -692,6 +751,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 "data-decoration-left",
                 "data-italic-pivot",
                 "data-italic-pivot-offset",
+                ...(columns ? ["data-line-baseline"] : []),
             ];
 
             reportUnread(child, runStyle, [...read, "data-synthetic-bold", "data-synthetic-italic", "data-non-breaking-hyphen"], report);
@@ -838,6 +898,15 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 size: requiredPx(bulletStyle, "font-size", "a bullet's font-size"),
                 color: requiredColor(take(bulletStyle, "color", ""), "a bullet's color"),
             };
+
+            // Stacked in columns the marker steps its characters down the first column (`white-space: nowrap` keeps them on one line).
+            if (columns) {
+                const textStart = takePx(bulletStyle, "inline-size", Number.NaN);
+
+                bulletStyle.delete("white-space");
+                bullet = { ...bullet, ...(Number.isNaN(textStart) ? {} : { textStart }), letterSpacing: takePx(bulletStyle, "letter-spacing", 0) };
+            }
+
             reportUnread(bulletElement, bulletStyle, [], report, LAYOUT_ONLY.bullet);
         }
 
@@ -849,18 +918,22 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             baseline,
             markBaseline,
             breakBaseline,
-            spaceBefore: takePx(paragraphStyle, "margin-top", 0),
-            spaceAfter: takePx(paragraphStyle, "margin-bottom", 0),
+            // Stacked in columns the spaces are logical, before the first column and after the last, and so is the indent.
+            spaceBefore: takePx(paragraphStyle, "margin-block-start", takePx(paragraphStyle, "margin-top", 0)),
+            spaceAfter: takePx(paragraphStyle, "margin-block-end", takePx(paragraphStyle, "margin-bottom", 0)),
             tabSize: takePx(paragraphStyle, "tab-size", 0),
             tabStops,
-            indent: takePx(paragraphStyle, "padding-left", 0),
+            indent: takePx(paragraphStyle, "padding-inline-start", takePx(paragraphStyle, "padding-left", 0)),
             textIndent: takePx(paragraphStyle, "text-indent", 0),
             ...(bullet ? { bullet } : {}),
             lineStartFaces,
+            ...(columns ? { columns: readColumns(paragraphElement, paragraphStyle, lineHeight) } : {}),
         };
         const bulletAttributes = ["data-bullet-level", "data-bullet-type", "data-bullet-indent", "data-bullet-start", "data-bullet-number-type"];
 
-        reportUnread(paragraphElement, paragraphStyle, ["data-line-baseline", "data-mark-baseline", "data-break-baseline", "data-tab-stops", "data-line-start-faces", ...bulletAttributes], report);
+        const columnAttributes = columns ? ["data-cell-room", "data-mark-line-height", "data-wrap-shift"] : [];
+
+        reportUnread(paragraphElement, paragraphStyle, ["data-line-baseline", "data-mark-baseline", "data-break-baseline", "data-tab-stops", "data-line-start-faces", ...bulletAttributes, ...columnAttributes], report);
         paragraphs.push(paragraph);
     }
 
@@ -893,7 +966,8 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             wrap: whiteSpace !== "pre",
             fit,
             mirrored: transform === "scaleX(-1)",
-            direction: direction as TurnedDirection, // `as`: checked against TURNED
+            direction: direction === "stacked" ? "horizontal" : (direction as TurnedDirection), // `as`: checked against TURNED
+            ...(direction === "stacked" ? { stacked: true as const } : {}),
         },
     };
 }

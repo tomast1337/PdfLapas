@@ -36,17 +36,28 @@ export type PuppeteerPdfRendererOptions = {
     readonly onMissingFont?: MissingFontPolicy;
     /** Decoded-pixel limits on the deck's raster images, checked from their headers before printing. Default IMAGE_PIXEL_LIMITS. */
     readonly imageLimits?: ImagePixelLimits;
+    /**
+     * Print a tagged PDF (Chromium's structure tree). Default false: the tree holds one untyped element per text span,
+     * often most of the file, and its only real structure is a table's rows and cells, which screen readers then lose.
+     */
+    readonly tagged?: boolean;
 };
 
 export class PuppeteerPdfRenderer implements PresentationRenderer {
     private readonly launchOptions: PuppeteerLaunchOptions;
     private readonly onMissingFont: MissingFontPolicy;
     private readonly imageLimits: Required<ImagePixelLimits>;
+    private readonly tagged: boolean;
 
-    constructor({ launchOptions, onMissingFont, imageLimits }: PuppeteerPdfRendererOptions = {}) {
+    constructor({ launchOptions, onMissingFont, imageLimits, tagged = false }: PuppeteerPdfRendererOptions = {}) {
+        if (typeof tagged !== "boolean") {
+            throw new TypeError(`tagged must be true or false, got ${JSON.stringify(tagged)}`);
+        }
+
         this.launchOptions = { ...DEFAULT_LAUNCH_OPTIONS, ...launchOptions };
         this.onMissingFont = missingFontPolicy(onMissingFont);
         this.imageLimits = imagePixelLimits(imageLimits);
+        this.tagged = tagged;
     }
 
     async render(document: HtmlPresentationDocument): Promise<Uint8Array> {
@@ -120,6 +131,7 @@ export class PuppeteerPdfRenderer implements PresentationRenderer {
                     scale: 1 / PRINT_ZOOM,
                     printBackground: true,
                     margin: { top: 0, right: 0, bottom: 0, left: 0 },
+                    tagged: this.tagged,
                 });
                 // The links update reads the newest cross-reference section, so it follows the Info update, which needs the original
                 // one; the fonts, ToUnicode and comments updates follow every section.

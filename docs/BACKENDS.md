@@ -224,6 +224,20 @@ await createPdfkitRenderer({ fonts, imageLimits: { maxImagePixels: 4096 * 4096 }
 
 The WASM renderer keeps the defaults: a wasm32 instance has 4 GiB of memory.
 
+### Tagged PDF (`tagged`)
+
+The Puppeteer renderer prints an untagged PDF, as the WASM and PDFKit renderers do. Chromium's tagged
+output writes one uncompressed, untyped (`NonStruct`) structure element for every text span, which is
+often most of the file: `examples/tables.ts` prints 173 KB tagged and 40 KB untagged,
+`examples/medical-report.ts` 732 KB and 158 KB. Links, the document info and the text are the same
+either way. What the tags add is a table's rows and cells (`Table`, `TR`, `TD`), which a screen
+reader uses to read a table cell by cell; the text boxes carry no reading structure in either mode.
+Pass `tagged: true` to keep Chromium's tree:
+
+```typescript
+new PuppeteerPdfRenderer({ tagged: true });
+```
+
 `@pdflapas/pptxgenjs` installs `@pdflapas/puppeteer` for its Node entry's
 default renderer; install `@pdflapas/puppeteer` directly only to use
 `PuppeteerPdfRenderer` or `closeBrowser` without the compatibility layer.

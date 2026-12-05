@@ -233,6 +233,21 @@ describe("PDFKit renderer", () => {
         expect(renderer.warnings()).toEqual([]);
     });
 
+    test("grows a turned fit: resize box down by its lines' extent across it, as pdf-core does (#828)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        // A 0.5 x 0.5 in box at (1 in, 1 in): five lines of 12 pt Arial wrapped at the 48 px height, 19.2 px each, as WASM draws it.
+        const content =
+            pageContents(await render(renderer, pres => pres.addSlide().addText("Lorem ipsum dolor sit amet", { x: 1, y: 1, w: 0.5, h: 0.5, margin: 0, fontFace: "Arial", fontSize: 12, fill: { color: "E0E0E0" }, vert: "vert270", fit: "resize" })))[0] ?? "";
+        const fill = content.match(/96 96 48 ([\d.]+) re\nf/)?.[1];
+        const frame = content.match(/0 -1 1 0 96 ([\d.]+) cm/)?.[1];
+
+        expect(texts(content)).toHaveLength(5);
+        expect(Number(fill)).toBeCloseTo(96, 3);
+        // Turned from the grown box's bottom-left corner.
+        expect(Number(frame)).toBeCloseTo(96 + Number(fill), 6);
+        expect(renderer.warnings()).toEqual([]);
+    });
+
     test("wraps a vertical table cell's text against its row (#647)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         const content =

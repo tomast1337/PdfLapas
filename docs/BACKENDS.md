@@ -446,8 +446,8 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
   mixed-direction paragraphs (UAX #9 from `bidi-js`: embedding levels, line reordering, mirrored brackets; a
   right-to-left paragraph's tab stops count from its right edge); vertical text in boxes and table cells (`vert`,
   `vert270`, and `eaVert` and `mongolianVert` without East Asian characters: the lines turned a quarter in the frame
-  `crates/pdf-core` turns them in, a cell's lines wrapping against its row); insets, vertical anchor, `fit: shrink` and `fit: resize`, rotation and
-  flips. Lines break where Chromium breaks them: UAX #14 opportunities from `linebreak`, with the same overrides as
+  `crates/pdf-core` turns them in, a cell's lines wrapping against its row); insets, vertical anchor, `fit: shrink` and `fit: resize` (a turned box
+  grows down by its lines' extent across it, as `crates/pdf-core` grows it), rotation and flips. Lines break where Chromium breaks them: UAX #14 opportunities from `linebreak`, with the same overrides as
   `crates/pdf-core` (after a run of spaces, a minus before a digit, Blink's ASCII pair table), and words wider than
   the box break between characters. Every line sits on the profile's line box and baseline
   (`data-line-baseline`, `data-mark-baseline`, `data-break-baseline`), so only the breaks and x positions are

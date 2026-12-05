@@ -103,8 +103,7 @@ export function layoutBox(paint: Paint, box: TextBox, frame: Frame): { layout: B
         }
     }
 
-    // `fit: resize` writes the height as min-height: the box grows to its text.
-    // shortcut: a turned box keeps its size, where Chromium grows it to its lines' length; grow it when a deck needs it.
+    // `fit: resize` writes the height as min-height: the box grows to its text (a turned one in drawBox, along its lines).
     if (box.fit.kind === "resize" && box.direction === "horizontal") {
         innerHeight = Math.max(innerHeight, layout.height);
     }

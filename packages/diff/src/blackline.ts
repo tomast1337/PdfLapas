@@ -5,7 +5,8 @@ import { inches, inchesToPixels, pointsToPixels, pt, px } from "@pdflapas/model"
 import type { DeckChange, DiffOptions, ObjectRef, SlideRef, TextOp } from "./change";
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 import { changeLine, listedPixels, listedSize, listedValue } from "./changeLine";
-import { diffDecks } from "./deck";
+import { drawnChanges } from "./deck";
+import { movedOnly } from "./textMoves";
 import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
 import { checkSummaryTemplate, sideBySideSummaryTemplate, type SummaryTemplate } from "./summary";
 import { outlinedTable, withGhostLines, type TableLines } from "./tableGhosts";
@@ -378,10 +379,13 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
     // object `r<slide>:<index>` of `a` on slide <slide> of `b`, the marker of slide `m<slide>` of `b` or of removed slide `s<index>`.
     const comments = new Map<string, string[]>();
     const comment = (key: string, change: DeckChange): void => {
-        comments.set(key, [...(comments.get(key) ?? []), changeLine(change)]);
+        if (!movedOnly(change)) {
+            comments.set(key, [...(comments.get(key) ?? []), changeLine(change)]);
+        }
     };
 
-    const changes = diffDecks(a, b, { ignoreWhitespace: options.ignoreWhitespace });
+    // Every change, those of moved text alone too (diffDecks leaves them out): their ops draw the move.
+    const changes = drawnChanges(a, b, { ignoreWhitespace: options.ignoreWhitespace });
 
     for (const change of changes) {
         if (inline) {

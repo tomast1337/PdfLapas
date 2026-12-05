@@ -7,7 +7,8 @@ import type { DiffOptions } from "./change";
 import { blacklineColors, deletedRun, editTableRuns, insertedRun, markText, outlineShape, type BlacklineColors } from "./blackline";
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
-import { diffDecks } from "./deck";
+import { drawnChanges } from "./deck";
+import { movedOnly } from "./textMoves";
 import { checkSummaryTemplate, sideBySideSummaryTemplate, type SummaryTemplate } from "./summary";
 import { startingCell, tableGrid } from "./tableGrid";
 import { summarySlides, versionLabels, type SummaryKind } from "./summarySlides";
@@ -108,7 +109,8 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
 
     const labels = checkedLabels.labels;
 
-    const changes = diffDecks(a, b, { ignoreWhitespace: options.ignoreWhitespace });
+    // Every change, those of moved text alone too (diffDecks leaves them out): their ops draw the move.
+    const changes = drawnChanges(a, b, { ignoreWhitespace: options.ignoreWhitespace });
 
     // The pairs, in `b`'s order: a changed pair names both slides in its changes; the pairs no change names kept their
     // order in both decks (diffDecks reports every other pair as moved), so the slides left over pair in order.

@@ -1,0 +1,343 @@
+// Moved text (#804, #816): a deleted text op and an inserted one, in any text box or table cell of the deck, that share
+// enough words are one move, reported as a textMoved change; the words only one of them has stay an edit inside it.
+import type { DeckChange, TextMoveEnd, TextOp } from "./change";
+import { myersDiff } from "./myers";
+import { MOVED_TEXT_WORDS, SIMILARITY_THRESHOLD } from "./pairing";
+
+const WORD_OR_SPACE = /\s+|\S+/gu;
+/** The key of every whitespace token: a move's spacing may differ at its two places. */
+const SPACE_KEY = "\u0000space";
+
+/** One end of a possible move: a deleted or inserted text op of a textChanged change or of a table cell's. */
+type End<Format> = {
+    change: Extract<DeckChange<Format>, { kind: "textChanged" | "tableCellChanged" }>;
+    /** The ops the op is in: the change's, or its cell's textChanged. */
+    ops: readonly TextOp<Format>[];
+    op: number;
+    cell?: { row: number; column: number };
+    /** Its words and whitespace, and each one's key (SPACE_KEY for whitespace). */
+    tokens: string[];
+    keys: string[];
+    words: number;
+    /** Its place among the ends of its kind, in change order. */
+    order: number;
+};
+
+/** Whether ops `x` and `y` of one ops list are a replacement in place: nothing but other edits and spaces between them. */
+function inPlace<Format>(x: End<Format>, y: End<Format>): boolean {
+    if (x.ops !== y.ops) {
+        return false;
+    }
+
+    for (let index = Math.min(x.op, y.op) + 1; index < Math.max(x.op, y.op); index++) {
+        const between = x.ops[index];
+
+        if (between?.op === "equal" && (between.kind !== "text" || between.text.trim() !== "")) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * `changes` with their moved text marked: each move a textMoved change just before the textChanged or tableCellChanged
+ * that inserts it, and its deleted and inserted ops split so that the words both ends have carry its id (`move`) and the
+ * words one end alone has (an edit made with the move) stay plain deletions or insertions inside it. A deleted and an
+ * inserted op are one move when they are not a replacement in place and their words have MOVED_TEXT_WORDS or more in
+ * common, in order: first those with the same words, deletes and inserts in change order; then those whose shared words
+ * reach SIMILARITY_THRESHOLD of all their words (moved and edited, or part of one moved), best first, then in change
+ * order. Each op is in one move at most. The ops are copies; `changes` is not modified.
+ */
+export function withTextMoves<Format>(changes: readonly DeckChange<Format>[]): DeckChange<Format>[] {
+    const deletes: End<Format>[] = [];
+    const inserts: End<Format>[] = [];
+
+    for (const change of changes) {
+        if (change.kind !== "textChanged" && change.kind !== "tableCellChanged") {
+            continue;
+        }
+
+        const lists: { ops: readonly TextOp<Format>[]; cell?: { row: number; column: number } }[] = [];
+
+        if (change.kind === "textChanged") {
+            lists.push({ ops: change.ops });
+        } else if (change.kind === "tableCellChanged") {
+            for (const cellChange of change.changes) {
+                if (cellChange.kind === "textChanged") {
+                    lists.push({ ops: cellChange.ops, cell: { row: change.row, column: change.column } });
+                }
+            }
+        }
+
+        for (const { ops, cell } of lists) {
+            for (const [op, textOp] of ops.entries()) {
+                if (textOp.kind !== "text" || textOp.op === "equal") {
+                    continue;
+                }
+
+                const tokens: string[] = [];
+                const keys: string[] = [];
+                let words = 0;
+
+                for (const match of textOp.text.matchAll(WORD_OR_SPACE)) {
+                    const space = match[0].trim() === "";
+
+                    tokens.push(match[0]);
+                    keys.push(space ? SPACE_KEY : match[0]);
+                    words += space ? 0 : 1;
+                }
+
+                if (words < MOVED_TEXT_WORDS) {
+                    continue;
+                }
+
+                const list = textOp.op === "delete" ? deletes : inserts;
+
+                list.push({ change, ops, op, ...(cell === undefined ? {} : { cell }), tokens, keys, words, order: list.length });
+            }
+        }
+    }
+
+    // The words of an end, whitespace collapsed: what equal words compare by.
+    const wordsOf = (end: End<Format>): string => {
+        const words: string[] = [];
+
+        for (const [index, key] of end.keys.entries()) {
+            if (key !== SPACE_KEY) {
+                words.push(end.tokens[index] ?? "");
+            }
+        }
+
+        return words.join(" ");
+    };
+    const matches: { from: End<Format>; to: End<Format> }[] = [];
+    const taken = new Set<End<Format>>();
+
+    // The same words: each insert, in change order, takes the first waiting delete not in place.
+    const waiting = new Map<string, End<Format>[]>();
+
+    for (const end of deletes) {
+        waiting.set(wordsOf(end), [...(waiting.get(wordsOf(end)) ?? []), end]);
+    }
+
+    for (const to of inserts) {
+        const queue = waiting.get(wordsOf(to)) ?? [];
+        const at = queue.findIndex(from => !inPlace(from, to));
+        const from = queue[at];
+
+        if (from !== undefined) {
+            queue.splice(at, 1);
+            matches.push({ from, to });
+            taken.add(from);
+            taken.add(to);
+        }
+    }
+
+    // Shared words: the pairs left whose words in common, in order (Myers' equal steps), reach the thresholds.
+    const candidates: { from: End<Format>; to: End<Format>; similarity: number }[] = [];
+
+    for (const from of deletes) {
+        for (const to of inserts) {
+            if (taken.has(from) || taken.has(to) || inPlace(from, to)) {
+                continue;
+            }
+
+            let shared = 0;
+
+            for (const step of myersDiff(from.keys, to.keys)) {
+                if (step.kind === "equal" && from.keys[step.a] !== SPACE_KEY) {
+                    shared++;
+                }
+            }
+
+            const similarity = (2 * shared) / (from.words + to.words);
+
+            if (shared >= MOVED_TEXT_WORDS && similarity >= SIMILARITY_THRESHOLD) {
+                candidates.push({ from, to, similarity });
+            }
+        }
+    }
+
+    candidates.sort((x, y) => y.similarity - x.similarity || x.to.order - y.to.order || x.from.order - y.from.order);
+    for (const { from, to } of candidates) {
+        if (!taken.has(from) && !taken.has(to)) {
+            matches.push({ from, to });
+            taken.add(from);
+            taken.add(to);
+        }
+    }
+
+    if (matches.length === 0) {
+        return [...changes];
+    }
+
+    // Move ids in the order of their inserts, as the changes list them.
+    matches.sort((x, y) => x.to.order - y.to.order);
+    // Each matched op's pieces: its tokens split where they change between shared with the other end ("moved"), edited
+    // inside the move ("within") and outside it ("plain"), whitespace going with the token before it (the first word at
+    // the start).
+    type Piece = { text: string; part: "moved" | "within" | "plain" };
+    // By ops list, then op index: the move and the pieces that op becomes.
+    const replaced = new Map<readonly TextOp<Format>[], Map<number, { move: number; pieces: Piece[] }>>();
+    // Each move's text at each end: from its first shared word to its last, and past them to the op's own start or end
+    // where both ends have words there (a word replaced at the edge of the moved text is an edit inside it, while words
+    // only one end has there are text it left behind or text added beside it).
+    const spans: { from: string; to: string }[] = [];
+
+    for (const [move, { from, to }] of matches.entries()) {
+        const sharedFrom: boolean[] = [];
+        const sharedTo: boolean[] = [];
+
+        for (const step of myersDiff(from.keys, to.keys)) {
+            if (step.kind === "equal" && from.keys[step.a] !== SPACE_KEY) {
+                sharedFrom[step.a] = true;
+                sharedTo[step.b] = true;
+            }
+        }
+
+        // Whether an end has a word among its keys from `start` to before `stop`.
+        const hasWord = (end: End<Format>, start: number, stop: number): boolean => end.keys.slice(start, stop).some(key => key !== SPACE_KEY);
+        const firstShared = (shared: readonly boolean[]): number => shared.findIndex(flag => flag === true);
+        // A sparse array's length is one past its last shared word.
+        const startAtEdge = hasWord(from, 0, firstShared(sharedFrom)) && hasWord(to, 0, firstShared(sharedTo));
+        const endAtEdge = hasWord(from, sharedFrom.length, from.keys.length) && hasWord(to, sharedTo.length, to.keys.length);
+        const span: { from: string; to: string } = { from: "", to: "" };
+
+        for (const [side, end, shared] of [
+            ["from", from, sharedFrom],
+            ["to", to, sharedTo],
+        ] as const) {
+            const first = startAtEdge ? 0 : firstShared(shared);
+            const last = endAtEdge ? end.keys.length - 1 : shared.length - 1;
+            const words: string[] = [];
+            const pieces: Piece[] = [];
+            let previous: Piece["part"] | undefined;
+
+            for (const [index, token] of end.tokens.entries()) {
+                const word = end.keys[index] !== SPACE_KEY;
+                const inside = index >= first && index <= last;
+                // Leading whitespace goes with the first word.
+                const at = word || previous !== undefined ? index : end.keys.findIndex(key => key !== SPACE_KEY);
+                const part = !word && previous !== undefined ? previous : shared[at] === true ? "moved" : at >= first && at <= last ? "within" : "plain";
+
+                if (word && inside) {
+                    words.push(token);
+                }
+
+                const piece = pieces[pieces.length - 1];
+
+                if (piece !== undefined && piece.part === part) {
+                    piece.text += token;
+                } else {
+                    pieces.push({ text: token, part });
+                }
+
+                previous = part;
+            }
+
+            span[side] = words.join(" ");
+            const byOp = replaced.get(end.ops) ?? new Map<number, { move: number; pieces: Piece[] }>();
+
+            byOp.set(end.op, { move, pieces });
+            replaced.set(end.ops, byOp);
+        }
+
+        spans.push(span);
+    }
+
+    // The ops lists rebuilt, and where each move's first moved piece landed in its two lists.
+    const rebuilt = new Map<readonly TextOp<Format>[], TextOp<Format>[]>();
+    const firstOp = new Map<string, number>();
+
+    for (const [ops, byOp] of replaced) {
+        const result: TextOp<Format>[] = [];
+
+        for (const [index, textOp] of ops.entries()) {
+            const split = byOp.get(index);
+
+            if (split === undefined || textOp.kind !== "text") {
+                result.push(textOp);
+                continue;
+            }
+
+            for (const piece of split.pieces) {
+                if (piece.part === "moved" && !firstOp.has(`${split.move}:${textOp.op}`)) {
+                    firstOp.set(`${split.move}:${textOp.op}`, result.length);
+                }
+
+                const { move, within, ...plain } = textOp;
+
+                result.push(piece.part === "plain" ? { ...plain, text: piece.text } : { ...plain, text: piece.text, ...(piece.part === "moved" ? { move: split.move } : { within: split.move }) });
+            }
+        }
+
+        rebuilt.set(ops, result);
+    }
+
+    // The textMoved changes, by the change that inserts them.
+    const movesBefore = new Map<DeckChange<Format>, DeckChange<Format>[]>();
+
+    for (const [move, { from, to }] of matches.entries()) {
+        const span = spans[move];
+        const end = (side: End<Format>, op: "delete" | "insert"): TextMoveEnd => ({
+            slide: side.change.slide,
+            object: side.change.object,
+            op: firstOp.get(`${move}:${op}`) ?? side.op,
+            ...(side.cell === undefined ? {} : { cell: side.cell }),
+        });
+        const text = span?.to ?? "";
+        const before = span?.from ?? text;
+        const textMoved: DeckChange<Format> = { kind: "textMoved", move, text, ...(before === text ? {} : { before }), ...end(to, "insert"), from: end(from, "delete") };
+
+        movesBefore.set(to.change, [...(movesBefore.get(to.change) ?? []), textMoved]);
+    }
+
+    const result: DeckChange<Format>[] = [];
+
+    for (const change of changes) {
+        result.push(...(movesBefore.get(change) ?? []));
+        if (change.kind === "textChanged") {
+            result.push({ ...change, ops: rebuilt.get(change.ops) ?? change.ops });
+        } else if (change.kind === "tableCellChanged") {
+            result.push({ ...change, changes: change.changes.map(cellChange => (cellChange.kind === "textChanged" ? { ...cellChange, ops: rebuilt.get(cellChange.ops) ?? cellChange.ops } : cellChange)) });
+        } else {
+            result.push(change);
+        }
+    }
+
+    return result;
+}
+
+/**
+ * Whether `change` is only moved text: a textChanged, or a tableCellChanged of text alone, whose every edit is a move's
+ * text or an edit inside a move. Its textMoved change says all of it, so the change lists leave it out; the blacklines
+ * still draw its ops.
+ */
+export function movedOnly<Format>(change: DeckChange<Format>): boolean {
+    const lists: (readonly TextOp<Format>[])[] = [];
+
+    if (change.kind === "textChanged") {
+        lists.push(change.ops);
+    } else if (change.kind === "tableCellChanged") {
+        for (const cellChange of change.changes) {
+            if (cellChange.kind !== "textChanged") {
+                return false;
+            }
+
+            lists.push(cellChange.ops);
+        }
+    } else {
+        return false;
+    }
+
+    for (const ops of lists) {
+        for (const op of ops) {
+            if (op.op !== "equal" && (op.kind !== "text" || (op.move === undefined && op.within === undefined))) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}

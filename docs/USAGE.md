@@ -1064,8 +1064,16 @@ both slides: `slide 2 (was 1)`); `objectReordered` when an object's paint
 order flipped against an object it overlaps (`shape "Back" brought in front of shape "Front"`; an order change
 between objects apart is invisible and not reported); `textChanged` with word-level `insert`,
 `delete` and `equal` operations, each text piece keeping its run's formatting; `textMoved` when a deleted piece of
-text and an inserted one, in the same text box or any other, have the same words (`MOVED_TEXT_WORDS`, 3, or more;
-whitespace aside): it comes just before the inserting `textChanged`, and both operations carry its id as `move`; `styleChanged` with a property path
+text and an inserted one, in any text box or table cell of the deck (`cell` names a cell end's row and column), share
+`MOVED_TEXT_WORDS` (3) words or more, in order and whitespace aside, and those make up at least `SIMILARITY_THRESHOLD`
+(half) of their words, and they are not one replaced in place by the other (a restyled sentence is no move): it comes
+just before the change that inserts it, the operations of the shared words at both places carry its id as `move`, the
+words edited inside the moved text carry it as `within`, and the words outside it stay plain `delete` or `insert`
+operations; a `textChanged` (or a cell's) whose every edit is part of a move is not listed, its `textMoved` says it all,
+and the other lines leave moved words out, so each move is listed once and text moved and edited is one move with the
+edit inside it (`slide 1: text "Body" text moved within it and edited: "Alpha bravo charlie delta." -> "Alpha bravo
+charlie echo."`, its `before` the old wording), and the part of a deleted sentence that reappears elsewhere is a move
+of that part; `styleChanged` with a property path
 (`style.fill.color`) and the value before and after; `imageChanged` with a content hash before and after; and
 `tableCellChanged` with the row and column in the second table, where it `was` in the first, and the text and style
 changes inside the cell; and `rowAdded`, `rowRemoved`, `rowMoved` (and `columnAdded`, `columnRemoved`, `columnMoved`)
@@ -1193,16 +1201,16 @@ const pdf = await modelToPdf(blacklineModel(lastQuarter.getModel(), thisQuarter.
 
 Moved text is drawn as Word draws it: double struck at its old place and double underlined at its new one, in the
 `moved` colour (green; purple in the `inline` style, whose inserted text is green), each end listed or commented with
-the other's place. Moved table rows and columns take the `moved` colour as well.
+the other's place, in a text box or a table cell; words edited with the move are struck or underlined as any deletion
+or insertion, inside the moved text. Moved table rows and columns take the `moved` colour as well.
 
 The colours are `BLACKLINE_DEFAULTS.colors` (inserted blue, deleted red, changed orange, moved green); `{ colors: { inserted:
 "#00AA00" } }` overrides some of them, as `#RRGGBB`. Neither deck is modified, and the same decks give the same model.
 
 Known limits: deleted words put back widen their lines, so a blackline can wrap differently from both versions; an
 object without a frame size gets no outline (its change is still listed); a removed object or slide goes back at its
-old index, which approximates its old place among the second deck's; a move is found only when a whole deleted piece
-and a whole inserted piece have the same words, so text moved and edited, text moved into or out of a table cell, or
-part of a deleted piece moved, stays a deletion and an insertion.
+old index, which approximates its old place among the second deck's; text of a whole added or removed object is not
+searched for moves, so a box deleted whose text reappears elsewhere stays a removal and an insertion.
 
 ```bash
 npx pdflapas-blackline before.json after.json --out blackline.pdf   # or .html; --no-change-list, or --summary
@@ -1232,7 +1240,8 @@ const pdf = await modelToPdf(view, { components: sideBySideComponents() });
   both sides, each at its own place;
 - a table's removed rows and columns are struck through on the left, its added ones underlined on the right, and
   its moved ones drawn in the moved colour on both sides;
-- moved text is double struck on the left and double underlined on the right, in the moved colour;
+- moved text is double struck on the left and double underlined on the right, in the moved colour, in a box or a
+  table cell, with the words edited with it struck or underlined inside it;
 - each side is labelled with its slide number in its own version, coloured when the slide was added, removed,
   moved or restyled;
 - the summary counts each kind of change, then lists every change as `pdflapas-diff` prints it

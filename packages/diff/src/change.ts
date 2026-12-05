@@ -38,8 +38,11 @@ export type AttributeChange = { path: string; before?: string; after?: string };
  * `softBreakBefore`; a paragraph break falls between two paragraphs.
  */
 export type TextOp<Format = TextRunFormat> =
-    /** `move`: the id of the textMoved change this deleted or inserted text is one end of. */
-    { op: "equal" | "delete" | "insert"; kind: "text"; text: string; format: Format; move?: number } | { op: "equal" | "delete" | "insert"; kind: "lineBreak" | "paragraphBreak" };
+    /**
+     * `move`: the id of the textMoved change this deleted or inserted text is one end of; `within`: the id of the move
+     * this text was edited inside of (its line says it: `and edited: "old" -> "new"`).
+     */
+    { op: "equal" | "delete" | "insert"; kind: "text"; text: string; format: Format; move?: number; within?: number } | { op: "equal" | "delete" | "insert"; kind: "lineBreak" | "paragraphBreak" };
 
 /**
  * How diffDecks, diffHtml, blacklineModel and blacklineSideBySide compare. `ignoreWhitespace` (default false): spaces,
@@ -48,8 +51,11 @@ export type TextOp<Format = TextRunFormat> =
  */
 export type DiffOptions = { ignoreWhitespace?: boolean };
 
-/** One end of a moved text: the textChanged change's slide and object, and the index of its op in `ops`. */
-export type TextMoveEnd = { slide: SlideRef; object: ObjectRef; op: number };
+/**
+ * One end of a moved text: the slide and object of the textChanged change, or of the tableCellChanged with `cell`, its
+ * row and column, and the index in its ops of the first op that carries the move.
+ */
+export type TextMoveEnd = { slide: SlideRef; object: ObjectRef; op: number; cell?: { row: number; column: number } };
 
 /** A change inside a table cell. Paths are relative to the cell (`fill.color`, `text.paragraphs[0].align`). */
 export type CellChange<Format = TextRunFormat> = { kind: "textChanged"; ops: TextOp<Format>[] } | ({ kind: "styleChanged" } & PropertyChange) | ({ kind: "attributeChanged" } & AttributeChange);
@@ -93,10 +99,12 @@ export type DeckChange<Format = TextRunFormat> =
     /** An image's source, or a chart extension's SVG, changed: its content hash (`contentHash`) before and after. */
     | { kind: "imageChanged"; slide: SlideRef; object: ObjectRef; before: string; after: string }
     /**
-     * Text deleted at `from` and inserted at its new place (`slide`, `object`, the insert op `op`), the same words
-     * (`text`, whitespace collapsed), as one move: both ops carry `move`, this change's id.
+     * Text deleted at `from` and inserted at its new place (`slide`, `object`, `cell`, the first insert op `op`), as one
+     * move: the ops of the words both places have carry `move`, this change's id, and words only one place has (an edit
+     * made with the move) stay plain deletions or insertions inside it. `text`: the moved text at its new place, from
+     * its first shared word to its last, whitespace collapsed; `before`: the same at its old place, when it differs.
      */
-    | ({ kind: "textMoved"; move: number; text: string; from: TextMoveEnd } & TextMoveEnd)
+    | ({ kind: "textMoved"; move: number; text: string; before?: string; from: TextMoveEnd } & TextMoveEnd)
     /**
      * A table cell and what changed inside it: its `row` and `column` in the second table, and where it `was` in the
      * first. Rows pair by their cells' text and columns by theirs, so a row inserted above moves the cell down. Columns

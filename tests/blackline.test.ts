@@ -525,6 +525,40 @@ describe("blacklineModel moves", () => {
         expect(textOf(marked.slides[1])).toContain('Slide 1: text "Body" text moved within it: "Alpha bravo charlie delta."');
     });
 
+    test("text moved and edited is one move, its edit plainly struck or underlined inside it; text moved into a cell is marked in the cell (#816)", () => {
+        const { moved, inserted } = BLACKLINE_DEFAULTS.colors;
+        const look = (run: NormalizedTextRun): string =>
+            `${run.text.trim()}|${run.color === moved ? "moved " : run.color === inserted ? "inserted " : run.color === deleted ? "deleted " : ""}${run.decoration.doubleStrike ? "ss" : run.decoration.strike ? "s" : ""}${run.decoration.underline ? run.decoration.underlineStyle : ""}`;
+        const marked = blacklineModel(deck([[text("Alpha bravo charlie delta. Echo foxtrot golf hotel.", 0.5, "Body")]]), deck([[text("Echo foxtrot golf hotel. Alpha bravo charlie echo.", 0.5, "Body")]]));
+        const pieces: string[] = [];
+
+        for (const run of runsOf(named(marked.slides[0], "Body")[0])) {
+            pieces.push(look(run));
+        }
+
+        expect(pieces).toEqual(["Alpha bravo charlie|moved ss", "delta.|deleted s", "Echo foxtrot golf hotel.|", "Alpha bravo charlie|moved double", "echo.|inserted solid"]);
+        expect(textOf(marked.slides[1])).toContain('Slide 1: text "Body" text moved within it and edited: "Alpha bravo charlie delta." -> "Alpha bravo charlie echo."');
+
+        const note =
+            (words: string): SlideBuilder =>
+            slide => {
+                slide.addTable([[{ text: "Item" }, { text: words }]], { x: 0.5, y: 3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" });
+            };
+        const intoCell = blacklineModel(deck([[text("Alpha bravo. Kilo lima mike november.", 0.5, "Body"), note("Oscar")]]), deck([[text("Alpha bravo.", 0.5, "Body"), note("Oscar Kilo lima mike november.")]]));
+        const table = named(intoCell.slides[0], "Figures")[0];
+        const cellPieces: string[] = [];
+
+        for (const paragraph of table?.kind === "table" ? (table.table.rows[0]?.cells[1]?.text.paragraphs ?? []) : []) {
+            for (const run of paragraph.runs) {
+                cellPieces.push(look(run));
+            }
+        }
+
+        expect(cellPieces).toEqual(["Oscar|", "Kilo lima mike november.|moved double"]);
+        expect(runsOf(named(intoCell.slides[0], "Body")[0]).map(look)).toEqual(["Alpha bravo.|", "Kilo lima mike november.|moved ss"]);
+        expect(textOf(intoCell.slides[1])).toContain('Slide 1: table "Figures" cell (row 1, column 2) text moved from text "Body": "Kilo lima mike november."');
+    });
+
     test("an object moved to another slide is a faded, labelled ghost on its old slide and labelled on its new one (#805)", () => {
         const callout = text("Callout excepteur sint occaecat", 4, "Callout");
         const marked = blacklineModel(deck([[text("Lorem ipsum"), callout], [text("Dolor sit")]]), deck([[text("Lorem ipsum")], [text("Dolor sit"), callout]]));

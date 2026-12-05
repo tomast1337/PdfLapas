@@ -3,6 +3,7 @@
 import { htmlDocument, PROFILE_META_PREFIX, readHtmlTree, type HtmlElement, type HtmlNode, type HtmlPresentationDocument, type PresentationMetadata } from "@pdflapas/model";
 import type { AttributeChange, CellChange, DeckChange, DiffOptions, HtmlAttributes, HtmlRunFormat } from "./change";
 import { checkedDiffOptions, diffDeckValues, type DiffObject } from "./deck";
+import { movedOnly } from "./textMoves";
 import type { DiffParagraph } from "./text";
 import { canonicalJson, type PropertyChange } from "./value";
 
@@ -609,6 +610,11 @@ export function diffHtml(a: string | HtmlPresentationDocument, b: string | HtmlP
     const changes: DeckChange<HtmlRunFormat>[] = [];
 
     for (const change of diffDeckValues(deckA, deckB, checkedDiffOptions(options))) {
+        // A change of moved text alone is its textMoved's (diffDecks).
+        if (movedOnly(change)) {
+            continue;
+        }
+
         if (change.kind === "styleChanged") {
             const attribute = attributeChange(change);
 

@@ -3,8 +3,9 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BLACKLINE_DEFAULTS, blacklineModel } from "../packages/diff/src/index";
-import { inches, inchesToPixels } from "../packages/model/src/units";
-import type { NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "../packages/model/src/types";
+import { outlinedTable } from "../packages/diff/src/tableGhosts";
+import { inches, inchesToPixels, px } from "../packages/model/src/units";
+import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "../packages/model/src/types";
 import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
@@ -294,6 +295,144 @@ describe("blacklineModel moves", () => {
         expect(removed[3]).toBe(plain(FIVE[3]!));
         expect(tableRows(moved.slides[0]?.objects[0])[4]).toBe(`Alpha|${BLACKLINE_DEFAULTS.colors.moved}| 10|${BLACKLINE_DEFAULTS.colors.moved}|`);
         expect(textOf(moved.slides[1])).toContain('Slide 1: table "Figures" row 5 (was 2) moved');
+    });
+
+    test("a removed column is put back struck where it was, the columns narrowed to keep the table's width; with a merged cell too (#815)", () => {
+        const plainCell = (cell: string): string => `${cell}|#000000|`;
+        const struck = (cell: string): string => `${cell}|${deleted}|s`;
+        const before = deck([[grid(FIVE.map(row => [row[0]!, `${row[0]} note`, row[1]!]))]]);
+        const marked = blacklineModel(before, deck([[grid(FIVE)]]));
+        const table = marked.slides[0]?.objects[0];
+
+        expect(tableRows(table)).toEqual(FIVE.map(row => [plainCell(row[0]!), struck(`${row[0]} note`), plainCell(row[1]!)].join(" ")));
+        expect(table?.kind === "table" ? [table.table.columns.length, table.table.width, table.style.geometry.width] : []).toEqual([3, 864, 864]);
+        expect(named(marked.slides[0], "Blackline outline")).toEqual([]);
+
+        // The first column merges rows 2 and 3; the third column goes, and a row is inserted above the merge.
+        const mergedTable =
+            (rows: readonly (readonly { text: string; rowspan?: number }[])[]): SlideBuilder =>
+            slide => {
+                slide.addTable(
+                    rows.map(row => row.map(cell => ({ text: cell.text, options: cell.rowspan === undefined ? {} : { rowspan: cell.rowspan } }))),
+                    { x: 0.5, y: 1.3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" },
+                );
+            };
+        const mergedMarked = blacklineModel(
+            deck([
+                [
+                    mergedTable([
+                        [{ text: "Name" }, { text: "Item" }, { text: "Value" }],
+                        [{ text: "Alpha", rowspan: 2 }, { text: "Bravo" }, { text: "1" }],
+                        [{ text: "Charlie" }, { text: "2" }],
+                    ]),
+                ],
+            ]),
+            deck([[mergedTable([[{ text: "Name" }, { text: "Item" }], [{ text: "Foxtrot" }, { text: "Golf" }], [{ text: "Alpha", rowspan: 2 }, { text: "Bravo" }], [{ text: "Charlie" }]])]]),
+        );
+
+        expect(tableRows(mergedMarked.slides[0]?.objects[0])).toEqual([
+            `${plainCell("Name")} ${plainCell("Item")} ${struck("Value")}`,
+            `Foxtrot|${inserted}|u Golf|${inserted}|u |${inserted}|u`,
+            `${plainCell("Alpha")} ${plainCell("Bravo")} ${struck("1")}`,
+            `${plainCell("Charlie")} ${struck("2")}`,
+        ]);
+    });
+
+    test("a removed row goes back after the row paired with the one before it, not at its old index (#815)", () => {
+        const after = [FIVE[0]!, ["Echo", "50"], ["Foxtrot", "60"], FIVE[1]!, FIVE[2]!, FIVE[4]!];
+        const rows = tableRows(blacklineModel(deck([[grid(FIVE)]]), deck([[grid(after)]])).slides[0]?.objects[0]);
+
+        expect(rows.slice(4)).toEqual([`Bravo|#000000| 20|#000000|`, `Charlie|${deleted}|s 30|${deleted}|s`, `Delta|#000000| 40|#000000|`]);
+    });
+
+    test("a row removed inside a merge that shrank goes back struck, the merge spanning it again; a column inside a shrunk colspan too (#815)", () => {
+        const spans =
+            (rows: readonly (readonly (readonly [string, { rowspan?: number; colspan?: number }?])[])[]): SlideBuilder =>
+            slide => {
+                slide.addTable(
+                    rows.map(row => row.map(([words, options]) => ({ text: words, options: options ?? {} }))),
+                    { x: 0.5, y: 1.3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" },
+                );
+            };
+        const struck = (cell: string): string => `${cell}|${deleted}|s`;
+        const merges = (object: NormalizedSlideObject | undefined): string[] => {
+            const found: string[] = [];
+
+            for (const row of object?.kind === "table" ? object.table.rows : []) {
+                for (const cell of row.cells) {
+                    if (cell.rowspan > 1 || cell.colspan > 1) {
+                        found.push(`${cell.text.paragraphs[0]?.runs[0]?.text} ${cell.rowspan}x${cell.colspan}`);
+                    }
+                }
+            }
+
+            return found;
+        };
+        // "Group" spans three rows; the middle one goes and the merge shrinks to two.
+        const rows = blacklineModel(
+            deck([
+                [
+                    spans([
+                        [["Segment"], ["Item"], ["Value"]],
+                        [["Group", { rowspan: 3 }], ["Expenses"], ["(4,905)"]],
+                        [["One-off"], ["(320)"]],
+                        [["Profit"], ["2,175"]],
+                    ]),
+                ],
+            ]),
+            deck([
+                [
+                    spans([
+                        [["Segment"], ["Item"], ["Value"]],
+                        [["Group", { rowspan: 2 }], ["Expenses"], ["(4,905)"]],
+                        [["Profit"], ["2,175"]],
+                    ]),
+                ],
+            ]),
+        ).slides[0]?.objects[0];
+
+        expect(tableRows(rows)[2]).toBe(`${struck("One-off")} ${struck("(320)")}`);
+        expect(merges(rows)).toEqual(["Group 3x1"]);
+        expect(rows?.kind === "table" ? rows.table.rows[0]?.cells.map(cell => cell.borders[0].color) : []).not.toContain(deleted);
+
+        // "FY2025" spans three columns; its last goes and the header shrinks to two.
+        const columns = blacklineModel(
+            deck([
+                [
+                    spans([
+                        [["Item"], ["FY2025", { colspan: 3 }]],
+                        [["Revenue"], ["1"], ["2"], ["3"]],
+                    ]),
+                ],
+            ]),
+            deck([
+                [
+                    spans([
+                        [["Item"], ["FY2025", { colspan: 2 }]],
+                        [["Revenue"], ["1"], ["2"]],
+                    ]),
+                ],
+            ]),
+        ).slides[0]?.objects[0];
+
+        expect(tableRows(columns)[1]).toBe(`Revenue|#000000| 1|#000000| 2|#000000| ${struck("3")}`);
+        expect(merges(columns)).toEqual(["FY2025 1x3"]);
+    });
+
+    test("a table whose removed lines cannot go back is outlined by its edge borders, which draw though its frame has no height (#815)", () => {
+        const table = deck([[grid(FIVE.slice(0, 2))]]).slides[0]?.objects[0];
+        // BLACKLINE_DEFAULTS.colors are checked #RRGGBB colours.
+        const outlined = table?.kind === "table" ? outlinedTable(table.table, deleted as CssColor, px(2)) : undefined;
+        const sides: string[] = [];
+
+        for (const row of outlined?.rows ?? []) {
+            for (const cell of row.cells) {
+                sides.push(cell.borders.map(border => (border.visible && border.color === deleted ? "D" : "-")).join(""));
+            }
+        }
+
+        expect(table?.style.geometry.height).toBeUndefined();
+        expect(sides).toEqual(["D--D", "DD--", "--DD", "-DD-"]);
     });
 
     const rect =

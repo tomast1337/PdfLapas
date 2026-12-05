@@ -9,6 +9,7 @@ import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
 import { diffDecks } from "./deck";
 import { checkSummaryTemplate, sideBySideSummaryTemplate, type SummaryTemplate } from "./summary";
+import { startingCell, tableGrid } from "./tableGrid";
 import { summarySlides, versionLabels, type SummaryKind } from "./summarySlides";
 
 /** Where the second version goes: right of the first (`sideBySide`) or below it (`stacked`). */
@@ -334,16 +335,17 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
                     ] as const) {
                         mark(marks, index, object => {
                             const row = object.kind === "table" ? object.table.rows[place.row] : undefined;
-                            const cell = row?.cells[place.column];
+                            const start = object.kind === "table" ? startingCell(tableGrid(object.table.rows), place.row, place.column) : { kind: "none" as const };
+                            const cell = start.kind === "cell" ? row?.cells[start.cell] : undefined;
 
-                            if (object.kind !== "table" || row === undefined || cell === undefined) {
+                            if (object.kind !== "table" || row === undefined || cell === undefined || start.kind !== "cell") {
                                 return object;
                             }
 
                             const rows = [...object.table.rows];
                             const cells = [...row.cells];
 
-                            cells[place.column] = { ...cell, text: { ...cell.text, paragraphs: markText(cellChange.ops, cell.text.paragraphs, colors, side) } };
+                            cells[start.cell] = { ...cell, text: { ...cell.text, paragraphs: markText(cellChange.ops, cell.text.paragraphs, colors, side) } };
                             rows[place.row] = { ...row, cells };
 
                             return { ...object, table: { ...object.table, rows } };

@@ -2,6 +2,7 @@
 import type { NormalizedPresentation, NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
 import type { CellChange, DeckChange, DiffOptions, HtmlAttributes, ObjectRef, SlideRef, TextOp } from "./change";
 import { copySource, inOrderRun, MOVED_TEXT_WORDS, pairAcross, pairItems, type Pairing, type PairingItem } from "./pairing";
+import { startingCell, tableGrid, type TableGrid } from "./tableGrid";
 import { diffParagraphs, textWords, type DiffParagraph, type DiffRun, type RunFormat } from "./text";
 import { canonicalJson, contentHash, diffValues, type PropertyChange } from "./value";
 
@@ -400,28 +401,24 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
             } else if (objectA.kind === "table" && objectB.kind === "table") {
                 const { rows: rowsA, columns: columnsA, ...tableA } = objectA.table;
                 const { rows: rowsB, columns: columnsB, ...tableB } = objectB.table;
-                // Rows pair by their cells' text and columns by theirs (pairItems), so an inserted row is one change.
-                // shortcut: a table with a merged cell pairs rows and columns by index, as its cells do not line up
-                // with its grid; pair them through the grid when a deck needs it.
-                let spanned = false;
-
-                for (const row of [...rowsA, ...rowsB]) {
-                    for (const cell of row.cells) {
-                        spanned ||= (cell.colspan ?? 1) > 1 || (cell.rowspan ?? 1) > 1 || Number(cell.html?.["[colspan]"] ?? 1) > 1 || Number(cell.html?.["[rowspan]"] ?? 1) > 1;
-                    }
-                }
-
-                const lines = (rows: typeof rowsA, columnCount: number): { rows: PairingItem[]; columns: PairingItem[] } => {
+                // Rows pair by their cells' text and columns by theirs (pairItems), so an inserted row is one change. A
+                // merged cell's text counts in the row and column it starts at, the positions its spans cover as empty,
+                // so the rows and columns of a table with merged cells pair as a plain table's do (tableGrid).
+                const lines = (rows: typeof rowsA, grid: TableGrid): { rows: PairingItem[]; columns: PairingItem[] } => {
+                    // words[row][column]: the words of the cell starting there, none where a span covers it.
                     const words: string[][][] = [];
 
-                    for (const row of rows) {
-                        const cells: string[][] = [];
+                    for (const [index, row] of rows.entries()) {
+                        const texts: string[][] = [];
 
-                        for (const cell of row.cells) {
-                            cells.push(textWords(cell.text.paragraphs));
+                        for (let column = 0; column < grid.columns; column++) {
+                            const start = startingCell(grid, index, column);
+                            const cell = start.kind === "cell" ? row.cells[start.cell] : undefined;
+
+                            texts.push(cell === undefined ? [] : textWords(cell.text.paragraphs));
                         }
 
-                        words.push(cells);
+                        words.push(texts);
                     }
 
                     const item = (group: string, exact: unknown, texts: readonly (readonly string[])[]): PairingItem => {
@@ -444,12 +441,14 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                         rowItems.push(item("row", row, words[index] ?? []));
                     }
 
-                    for (let column = 0; column < columnCount; column++) {
+                    for (let column = 0; column < grid.columns; column++) {
                         const cells: unknown[] = [];
                         const texts: string[][] = [];
 
                         for (const [index, row] of rows.entries()) {
-                            cells.push(row.cells[column] ?? null);
+                            const start = startingCell(grid, index, column);
+
+                            cells.push(start.kind === "cell" ? (row.cells[start.cell] ?? null) : null);
                             texts.push(words[index]?.[column] ?? []);
                         }
 
@@ -458,38 +457,12 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
 
                     return { rows: rowItems, columns: columnItems };
                 };
-                const byIndex = (countA: number, countB: number): Pairing => {
-                    const pairs: [number, number][] = [];
-                    const removed: number[] = [];
-                    const added: number[] = [];
-
-                    for (let index = 0; index < Math.max(countA, countB); index++) {
-                        if (index >= countB) {
-                            removed.push(index);
-                        } else if (index >= countA) {
-                            added.push(index);
-                        } else {
-                            pairs.push([index, index]);
-                        }
-                    }
-
-                    return { pairs, removed, added };
-                };
-                let columnCountA = 0;
-                let columnCountB = 0;
-
-                for (const row of rowsA) {
-                    columnCountA = Math.max(columnCountA, row.cells.length);
-                }
-
-                for (const row of rowsB) {
-                    columnCountB = Math.max(columnCountB, row.cells.length);
-                }
-
-                const linesA = lines(rowsA, columnCountA);
-                const linesB = lines(rowsB, columnCountB);
-                const rowPairs = spanned ? byIndex(rowsA.length, rowsB.length) : pairItems(linesA.rows, linesB.rows);
-                const columnPairs = spanned ? byIndex(columnCountA, columnCountB) : pairItems(linesA.columns, linesB.columns);
+                const gridA = tableGrid(rowsA);
+                const gridB = tableGrid(rowsB);
+                const linesA = lines(rowsA, gridA);
+                const linesB = lines(rowsB, gridB);
+                const rowPairs = pairItems(linesA.rows, linesB.rows);
+                const columnPairs = pairItems(linesA.columns, linesB.columns);
 
                 diffValues("table", tableA, tableB, properties);
                 for (const [line, pairing] of [
@@ -532,8 +505,16 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
 
                     diffValues(`table.rows[${indexB}].height`, rowA.height, rowB.height, properties);
                     for (const [columnA, columnB] of columnPairs.pairs) {
-                        const cellA = rowA.cells[columnA];
-                        const cellB = rowB.cells[columnB];
+                        // The cells starting at the pair's positions; where a span covers one side, the other's text alone.
+                        const startA = startingCell(gridA, indexA, columnA);
+                        const startB = startingCell(gridB, indexB, columnB);
+                        const cellA = startA.kind === "cell" ? rowA.cells[startA.cell] : undefined;
+                        const cellB = startB.kind === "cell" ? rowB.cells[startB.cell] : undefined;
+
+                        if (cellA === undefined && cellB === undefined) {
+                            continue;
+                        }
+
                         const cellChanges: CellChange<RunFormat<Run>>[] = [];
                         const text = diffParagraphs(cellA?.text.paragraphs ?? [], cellB?.text.paragraphs ?? [], "text", options);
 
@@ -541,7 +522,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                             cellChanges.push({ kind: "textChanged", ops: text.ops });
                         }
 
-                        // A cell only one row has (a merged cell's row) is its text alone.
+                        // A cell only one side has (a merge changed) is its text alone.
                         if (cellA !== undefined && cellB !== undefined) {
                             const { text: textA, ...propertiesOfA } = cellA;
                             const { text: textB, ...propertiesOfB } = cellB;

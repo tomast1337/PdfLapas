@@ -110,6 +110,23 @@ describe("diffHtml", () => {
         expect(withoutFormats(html)).toEqual(withoutFormats(model));
     });
 
+    test("pairs the rows of a table with a merged cell through its grid, from the HTML's rowspan, as diffDecks does (#815)", async () => {
+        const table =
+            (rows: readonly (readonly { text: string; options?: { rowspan: number } }[])[]): SlideBuilder =>
+            slide => {
+                slide.addTable(
+                    rows.map(row => [...row]),
+                    { x: 0.5, y: 1, w: 6, fontFace: "Arial", objectName: "Figures" },
+                );
+            };
+        const header = [{ text: "Name" }, { text: "Item" }];
+        const merge = [[{ text: "Alpha", options: { rowspan: 2 } }, { text: "Bravo" }], [{ text: "Charlie" }]];
+        const { model, html } = await bothDiffs(deck([table([header, ...merge])]), deck([table([header, [{ text: "Delta" }, { text: "Echo" }], ...merge])]));
+
+        expect(model).toMatchObject([{ kind: "rowAdded", index: 1 }]);
+        expect(withoutFormats(html)).toEqual(withoutFormats(model));
+    });
+
     test("identical documents give no changes, and the same documents always the same list", async () => {
         const one = deck([text("Lorem ipsum"), text("Dolor sit amet")]);
         const other = deck([text("Lorem ipsum dolor"), text("Dolor sit")]);

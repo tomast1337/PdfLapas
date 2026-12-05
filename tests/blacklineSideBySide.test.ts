@@ -498,6 +498,31 @@ describe("blacklineSideBySide moves", () => {
         expect(summaryOf(view.slides[1]).counts.map(count => `${count.label} ${count.count}`)).toEqual(["Table cell changes 1", "Table rows added 1", "Table rows removed 1"]);
     });
 
+    test("a removed column of a table with a merged cell is struck on the left by its grid column, an edited cell marked where it starts (#815)", () => {
+        const mergedTable =
+            (rows: readonly (readonly { text: string; rowspan?: number }[])[]): SlideBuilder =>
+            slide => {
+                slide.addTable(
+                    rows.map(row => row.map(cell => ({ text: cell.text, options: cell.rowspan === undefined ? {} : { rowspan: cell.rowspan } }))),
+                    { x: 0.5, y: 1.3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" },
+                );
+            };
+        const view = blacklineSideBySide(
+            deck([
+                [
+                    mergedTable([
+                        [{ text: "Name" }, { text: "Item" }, { text: "Value" }],
+                        [{ text: "Alpha", rowspan: 2 }, { text: "Bravo" }, { text: "1" }],
+                        [{ text: "Charlie" }, { text: "2" }],
+                    ]),
+                ],
+            ]),
+            deck([[mergedTable([[{ text: "Name" }, { text: "Item" }], [{ text: "Alpha", rowspan: 2 }, { text: "Bravo" }], [{ text: "Delta" }]])]]),
+        );
+
+        expect(marked(view.slides[0])).toEqual(["Before: slide 1", "Name", "Item", "Value~", "Alpha", "Bravo", "1~", "Charlie~", "2~", "After: slide 1", "Name", "Item", "Alpha", "Bravo", "Delta_"]);
+    });
+
     test("an added slide that copies one says which in its label and summary row (#810)", () => {
         const view = blacklineSideBySide(deck([[text("Lorem ipsum")], [text("Dolor sit")]]), deck([[text("Lorem ipsum")], [text("Dolor sit")], [text("Lorem ipsum")]]));
 

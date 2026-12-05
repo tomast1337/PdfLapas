@@ -405,6 +405,56 @@ describe("table rows and columns paired by content (#801)", () => {
     });
 });
 
+describe("table rows and columns with merged cells paired by content (#815)", () => {
+    /** A cell's text, `|2` after it for a rowspan of 2 and `-2` for a colspan of 2. */
+    type MergedCell = string;
+    const merged =
+        (rows: readonly (readonly MergedCell[])[]): SlideBuilder =>
+        slide => {
+            slide.addTable(
+                rows.map(row =>
+                    row.map(cell => {
+                        const [text = "", span] = cell.split(/(?=[|-]\d$)/u);
+
+                        return { text, options: span === undefined ? {} : span.startsWith("|") ? { rowspan: Number(span.slice(1)) } : { colspan: Number(span.slice(1)) } };
+                    }),
+                ),
+                { x: 0.5, y: 1.3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" },
+            );
+        };
+    // Four rows of three columns; the first column merges rows 2 and 3.
+    const MERGED = [
+        ["Name", "Item", "Value"],
+        ["Alpha|2", "Bravo", "1"],
+        ["Charlie", "2"],
+        ["Delta", "Echo", "3"],
+    ];
+    const lines = (rows: readonly (readonly MergedCell[])[]): string[] => diffDecks(deck([merged(MERGED)]), deck([merged(rows)])).map(changeLine);
+
+    test("a row inserted above a merged cell is one change, a cell edited below it names its place in both tables", () => {
+        expect(lines([MERGED[0]!, ["Foxtrot", "Golf", "9"], ...MERGED.slice(1)])).toEqual(['slide 1: table "Figures" row 2 added']);
+        expect(lines([MERGED[0]!, ["Foxtrot", "Golf", "9"], MERGED[1]!, ["Charlie", "4"], MERGED[3]!])).toEqual(['slide 1: table "Figures" row 2 added', 'slide 1: table "Figures" cell (row 4, column 3) (was row 3, column 3) text -"2" +"4"']);
+    });
+
+    test("a removed column is one change, its index counted on the grid", () => {
+        const without = [["Name", "Item"], ["Alpha|2", "Bravo"], ["Charlie"], ["Delta", "Echo"]];
+        const found: string[] = [];
+
+        // Without the column widths' own changes.
+        for (const change of diffDecks(deck([merged(MERGED)]), deck([merged(without)]))) {
+            if (change.kind !== "styleChanged") {
+                found.push(changeLine(change));
+            }
+        }
+
+        expect(found).toEqual(['slide 1: table "Figures" column 3 of the first table removed']);
+    });
+
+    test("a merge that grows past an inserted row is a rowspan change of the merged cell, not a text change", () => {
+        expect(lines([MERGED[0]!, ["Alpha|3", "Bravo", "1"], ["Foxtrot", "9"], ["Charlie", "2"], MERGED[3]!])).toEqual(['slide 1: table "Figures" row 3 added', 'slide 1: table "Figures" cell (row 2, column 1) rowspan 2 -> 3']);
+    });
+});
+
 describe("an object moved to another slide (#805)", () => {
     const first = (callout: SlideBuilder[]): SlideBuilder[] => [title("Lorem ipsum dolor"), box("Minim veniam quis nostrud exercitation", "Body"), ...callout];
     const second = (callout: SlideBuilder[]): SlideBuilder[] => [title("Sit amet consectetur"), box("Ullamco laboris nisi aliquip commodo", "Body"), ...callout];

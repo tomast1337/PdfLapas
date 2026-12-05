@@ -4,6 +4,9 @@
 // move under the renderer.
 import { apply, invert, type Matrix } from "./path";
 
+/** Decimals of the transform a form XObject starts with, as PDFKit writes numbers. */
+const FORM_DIGITS = 6;
+
 type PdfReference = {
     write(data: Uint8Array): void;
     end(data?: Uint8Array): void;
@@ -33,9 +36,27 @@ export function currentTransform(doc: PDFKit.PDFDocument): Matrix {
 }
 
 /**
+ * A form XObject of `drawn`, page content written while the transform was `ctm`, to be painted in the page's default
+ * space: it starts by setting `ctm` again, so the patterns PDFKit places in default space (its gradients) stay where
+ * they were drawn, as they would not in a form painted in user space. It shares the page's resources.
+ */
+function contentForm(doc: PDFKit.PDFDocument, drawn: readonly Uint8Array[], ctm: Matrix, group: Record<string, unknown>): PdfReference {
+    const pdf = internals(doc);
+    const form = pdf.ref({ Type: "XObject", Subtype: "Form", BBox: [0, 0, pdf.page.width, pdf.page.height], Group: group, Resources: pdf.page.resources });
+
+    form.write(new TextEncoder().encode(`${ctm.map(value => Number(value.toFixed(FORM_DIGITS))).join(" ")} cm\n`));
+    for (const chunk of drawn) {
+        form.write(chunk);
+    }
+
+    form.end();
+
+    return form;
+}
+
+/**
  * Runs `draw` into a transparency group painted with `opacity`, so overlapping fills and strokes inside fade as one
- * (SVG's and CSS's `opacity`; pdf-core's `push_opacity`). The drawn content moves out of the page into a form
- * XObject that shares the page's resources.
+ * (SVG's and CSS's `opacity`; pdf-core's `push_opacity`). The drawn content moves out of the page into a form XObject.
  */
 export function opacityGroup(doc: PDFKit.PDFDocument, opacity: number, draw: () => void): void {
     if (opacity >= 1) {
@@ -47,33 +68,24 @@ export function opacityGroup(doc: PDFKit.PDFDocument, opacity: number, draw: () 
     const pdf = internals(doc);
     const content = pdf.page.content.buffer;
     const start = content.length;
+    const ctm = currentTransform(doc);
 
     draw();
     const drawn = content.splice(start);
-    const inverse = invert(currentTransform(doc));
+    const inverse = invert(ctm);
 
     // Nothing drawn, or a degenerate transform that shows nothing.
     if (!drawn.length || inverse.kind === "singular") {
         return;
     }
 
-    // The group's box: the whole page, in the user space the group is painted in.
-    const toUser = inverse.matrix;
-    const corners = [apply(toUser, 0, 0), apply(toUser, pdf.page.width, 0), apply(toUser, 0, pdf.page.height), apply(toUser, pdf.page.width, pdf.page.height)];
-    const xs = corners.map(([x]) => x);
-    const ys = corners.map(([, y]) => y);
-    const form = pdf.ref({ Type: "XObject", Subtype: "Form", BBox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], Group: { Type: "Group", S: "Transparency" }, Resources: pdf.page.resources });
-
-    for (const chunk of drawn) {
-        form.write(chunk);
-    }
-
-    form.end();
+    const form = contentForm(doc, drawn, ctm, { Type: "Group", S: "Transparency" });
     // Names only grow on a page, so the count names a new one.
     const name = `FG${Object.keys(pdf.page.xobjects).length + 1}`;
 
     pdf.page.xobjects[name] = form;
     doc.save();
+    doc.transform(...inverse.matrix);
     // A group XObject is painted with the fill alpha (ISO 32000-1 11.6.4.4).
     doc.fillOpacity(opacity);
     pdf.addContent(`/${name} Do`);

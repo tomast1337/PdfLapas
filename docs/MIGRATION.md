@@ -185,8 +185,10 @@ page it reports a page size that differs, words only one PDF has (in reading ord
 breaks after a word in one PDF only, words whose position moved more than `--move-tolerance` (1pt by
 default), shapes and images that moved, are missing or are extra beyond `--shape-tolerance` (2pt), and
 the pixel score (normalized RMSE at 96 dpi) against `--pixel-threshold` (0.12, the limit of the visual
-tests). It exits `1` when anything differs beyond those tolerances, so it can gate a CI or shadow-mode
-job, and `2` on a usage error. With `--diff-dir=<dir>`, each page that differs gets
+tests). Words and their positions come from the glyphs each PDF draws: a letter-spaced word stays one
+word however wide its spacing, and a word's position is its first glyph's origin on the baseline. It
+exits `1` when anything differs beyond those tolerances, so it can gate a CI or shadow-mode job, and
+`2` on a usage error. With `--diff-dir=<dir>`, each page that differs gets
 `<dir>/page-<n>-diff.png`, ImageMagick's diff of the two pages at 96 dpi with the changed pixels in
 red; the same two PDFs give byte-identical images, and the report names each image. An example
 report:

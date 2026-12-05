@@ -7,12 +7,14 @@
 // With --diff-dir, each page that differs gets an ImageMagick diff image there, page-<n>-diff.png.
 //
 // Exits 1 when a difference exceeds the tolerances, 2 on a usage error. Reads the PDFs with poppler
-// (pdftotext, pdftocairo, pdftoppm) and ImageMagick, the tools tests/visual already needs.
+// (pdftotext, pdftocairo, pdftoppm) and ImageMagick, the tools tests/visual already needs, and the glyph positions
+// from their content streams (pdfGlyphs.ts).
 import { copyFile, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { PAGE_THRESHOLD } from "../tests/visual/thresholds";
+import { type Glyph, isSpace, readGlyphs } from "./pdfGlyphs";
 
 /** A word moved when its origin moved more than this, in pt (#408 asks for 1pt). */
 export const MOVE_TOLERANCE_PT = 1;
@@ -26,10 +28,20 @@ export const PIXEL_THRESHOLD = PAGE_THRESHOLD;
 /**
  * Two pdftotext words on one line with a gap below this fraction of their height are one word. pdftotext splits a
  * letter-spaced word (charSpacing) into fragments where PowerPoint draws each glyph apart, and keeps it whole where
- * Chromium draws one run; a space in Arial is about 0.24 of the word height, so real word breaks stay.
- * shortcut: spacing wider than this still splits a word; cluster the gaps of a line if a deck needs that.
+ * Chromium draws one run; a space in Arial is about 0.24 of the word height, so real word breaks stay. Wider spacing
+ * is joined from the content stream's glyphs (`joinLetterSpaced`), where this fraction of the font size is the slack
+ * kerning adds to a line's letter gaps.
  */
 const FRAGMENT_GAP_RATIO = 0.15;
+
+/**
+ * A glyph starts a pdftotext word when its origin is this close to the word's left edge, in pt: pdftotext's xMin is the
+ * first glyph's origin, which matched within 0.01pt for every word of PowerPoint's and PdfLapas's exports.
+ */
+const ORIGIN_TOLERANCE_PT = 0.1;
+
+/** Two glyphs share a baseline when their origins differ by less than this fraction of the font size vertically. */
+const BASELINE_RATIO = 0.01;
 
 /** The text report lists this many items of one kind per page, then a count; the JSON lists all of them. */
 const LISTED_ITEMS = 8;
@@ -76,7 +88,7 @@ export type CompareReport = {
 /** `x` is the first glyph's origin; `y` is the baseline once `alignBaselines` found it, the box's bottom before. */
 export type Word = { text: string; x: number; y: number; height: number; endsLine: boolean };
 
-/** A glyph origin, on the baseline, in pt from the top left. */
+/** A point in pt from the top left. */
 export type Point = { x: number; y: number };
 
 export type Page = { width: number; height: number; words: Word[] };
@@ -104,8 +116,6 @@ const ID_ATTRIBUTE = / id="([^"]+)"/;
 const WIDTH_ATTRIBUTE = / width="([\d.]+)"/;
 const HEIGHT_ATTRIBUTE = / height="([\d.]+)"/;
 const PATH_DATA_ATTRIBUTE = / d="([^"]*)"/;
-const X_ATTRIBUTE = / x="([\d.e-]+)"/;
-const Y_ATTRIBUTE = / y="([\d.e-]+)"/;
 const HREF_ATTRIBUTE = /xlink:href="#([^"]+)"/;
 const MATRIX_ATTRIBUTE = / transform="matrix\(([^)]*)\)"/;
 const RMSE_PATTERN = /\((\d*\.?\d+(?:e-?\d+)?)\)/;
@@ -159,10 +169,84 @@ export function readPages(xhtml: string): Page[] {
 }
 
 /**
+ * Joins the words of `words` (one page, reading order) that the content stream draws as one. With letter spacing wider
+ * than FRAGMENT_GAP_RATIO pdftotext splits a word into pieces, and with wider spacing still reads the pieces in
+ * another order, on lines and in blocks of their own; only the glyphs tell a letter gap from a word gap. A word whose
+ * first glyph follows, in drawing order, the same text object and on the same baseline, the last glyph of another word
+ * continues it when neither glyph is whitespace and their gap is at most the narrowest letter gap of that line plus
+ * FRAGMENT_GAP_RATIO of the font size, which a producer that draws no space glyphs exceeds by a space's width. The
+ * joined word keeps the place of its first piece.
+ */
+export function joinLetterSpaced(words: Word[], glyphs: Glyph[]): Word[] {
+    // Whether each glyph continues the glyph drawn before it, and the narrowest such gap of each line (text object and
+    // baseline).
+    const gaps: number[] = [];
+    const narrowest = new Map<string, number>();
+    const line = (glyph: Glyph) => `${glyph.textObject} ${glyph.y.toFixed(1)}`;
+
+    for (const [index, glyph] of glyphs.entries()) {
+        const previous = glyphs[index - 1];
+        const continues = previous && previous.textObject === glyph.textObject && !isSpace(previous) && !isSpace(glyph) && Math.abs(previous.y - glyph.y) <= glyph.size * BASELINE_RATIO && glyph.x > previous.x;
+        const gap = continues ? glyph.x - previous.x - previous.width : Number.NaN;
+
+        gaps.push(gap);
+        if (continues) {
+            narrowest.set(line(glyph), Math.min(narrowest.get(line(glyph)) ?? Infinity, gap));
+        }
+    }
+
+    // Each word's first glyph: the one drawn at its left edge, inside its box, with its first characters (pdftotext reads
+    // a glyph with no ToUnicode entry as something; such a glyph matches any word). A pdftotext word is one run of glyphs,
+    // so the word drawn just before a word's first glyph is the one whose first glyph comes last before it.
+    const firsts: { word: number; glyph: number }[] = [];
+
+    for (const [index, word] of words.entries()) {
+        const glyph = glyphs.findIndex(glyph => !isSpace(glyph) && word.text.startsWith(glyph.text) && Math.abs(glyph.x - word.x) <= ORIGIN_TOLERANCE_PT && glyph.y <= word.y && glyph.y >= word.y - word.height);
+
+        if (glyph >= 0) {
+            firsts.push({ word: index, glyph });
+        }
+    }
+
+    firsts.sort((a, b) => a.glyph - b.glyph);
+
+    const joined = [...words];
+    const owner = new Map<number, number>();
+
+    for (const [index, { word, glyph }] of firsts.entries()) {
+        const previous = firsts[index - 1];
+        const gap = gaps[glyph] ?? Number.NaN;
+        const first = glyphs[glyph];
+
+        if (!previous || !first || previous.glyph === glyph || Number.isNaN(gap) || gap > (narrowest.get(line(first)) ?? gap) + FRAGMENT_GAP_RATIO * first.size) {
+            continue;
+        }
+
+        const root = owner.get(previous.word) ?? previous.word;
+        const target = joined[root];
+        const piece = words[word];
+
+        if (target && piece) {
+            joined[root] = { ...target, text: `${target.text}${piece.text}`, endsLine: piece.endsLine };
+            owner.set(word, root);
+        }
+    }
+
+    const result: Word[] = [];
+
+    for (const [index, word] of joined.entries()) {
+        if (!owner.has(index)) {
+            result.push(word);
+        }
+    }
+
+    return result;
+}
+
+/**
  * Moves each word's `y` from pdftotext's box bottom (the baseline plus the font's descent, which differs between
- * fonts) to its baseline: the origin of the glyph closest to the word's start that sits inside the word's box.
- * shortcut: a word with no glyph origin there (text cairo draws as paths) keeps its box bottom; match on the text
- * matrices of the content stream if a deck hits that.
+ * fonts) to its baseline: the origin of the glyph closest to the word's start that sits inside the word's box. The
+ * origins come from the content stream, so a word whose glyphs cairo draws as paths (a Type3 font) has one too.
  */
 export function alignBaselines(words: Word[], origins: Point[]): void {
     for (const word of words) {
@@ -182,11 +266,8 @@ export function alignBaselines(words: Word[], origins: Point[]): void {
     }
 }
 
-/**
- * The boxes of the filled or stroked paths and the images on one page, and the origins of its glyphs, in pt from
- * the top left.
- */
-export function readGraphics(svg: string, width: number, height: number): { boxes: Box[]; origins: Point[] } {
+/** The boxes of the filled or stroked paths and the images on one page, in pt from the top left. */
+export function readGraphics(svg: string, width: number, height: number): Box[] {
     const defsEnd = svg.indexOf("</defs>");
     const imageSizes = new Map<string, [number, number]>();
 
@@ -201,7 +282,6 @@ export function readGraphics(svg: string, width: number, height: number): { boxe
     }
 
     const boxes: Box[] = [];
-    const origins: Point[] = [];
     const stack: Matrix[] = [IDENTITY];
 
     for (const [, closing, tag, attributes = "", selfClosing] of svg.slice(Math.max(defsEnd, 0)).matchAll(TAG_PATTERN)) {
@@ -260,15 +340,10 @@ export function readGraphics(svg: string, width: number, height: number): { boxe
                 subpaths.push(points);
             }
         } else {
-            // A <use> of an image source is an image; any other <use> is a glyph, whose origin gives a word's baseline.
+            // A <use> of an image source is an image; any other <use> is a glyph, which the content stream reads.
             const size = imageSizes.get(attributes.match(HREF_ATTRIBUTE)?.[1] ?? "");
 
-            if (tag === "image") {
-                continue;
-            }
-
-            if (!size) {
-                origins.push(at(Number(attributes.match(X_ATTRIBUTE)?.[1] ?? 0), Number(attributes.match(Y_ATTRIBUTE)?.[1] ?? 0)));
+            if (tag === "image" || !size) {
                 continue;
             }
 
@@ -297,7 +372,7 @@ export function readGraphics(svg: string, width: number, height: number): { boxe
         }
     }
 
-    return { boxes, origins };
+    return boxes;
 }
 
 /**
@@ -375,6 +450,9 @@ export async function comparePdfs(reference: string, actual: string, options: Co
     }
 
     const [referenceText, actualText] = await Promise.all([run(["pdftotext", "-bbox-layout", "-enc", "UTF-8", reference, "-"]), run(["pdftotext", "-bbox-layout", "-enc", "UTF-8", actual, "-"])]);
+    const [referencePdf, actualPdf] = await Promise.all([Bun.file(reference).bytes(), Bun.file(actual).bytes()]);
+    const referenceGlyphs = readGlyphs(referencePdf);
+    const actualGlyphs = readGlyphs(actualPdf);
     const referencePages = readPages(referenceText);
     const actualPages = readPages(actualText);
     const shared = Math.min(referencePages.length, actualPages.length);
@@ -414,11 +492,15 @@ export async function comparePdfs(reference: string, actual: string, options: Co
             }
 
             const [referenceSvg, actualSvg] = await Promise.all([run(["pdftocairo", "-svg", "-f", String(index + 1), "-l", String(index + 1), reference, "-"]), run(["pdftocairo", "-svg", "-f", String(index + 1), "-l", String(index + 1), actual, "-"])]);
-            const referenceGraphics = readGraphics(referenceSvg, ref.width, ref.height);
-            const actualGraphics = readGraphics(actualSvg, act.width, act.height);
+            const referenceBoxes = readGraphics(referenceSvg, ref.width, ref.height);
+            const actualBoxes = readGraphics(actualSvg, act.width, act.height);
+            const referenceGlyphsOfPage = referenceGlyphs[index] ?? [];
+            const actualGlyphsOfPage = actualGlyphs[index] ?? [];
 
-            alignBaselines(ref.words, referenceGraphics.origins);
-            alignBaselines(act.words, actualGraphics.origins);
+            ref.words = joinLetterSpaced(ref.words, referenceGlyphsOfPage);
+            act.words = joinLetterSpaced(act.words, actualGlyphsOfPage);
+            alignBaselines(ref.words, referenceGlyphsOfPage);
+            alignBaselines(act.words, actualGlyphsOfPage);
 
             // Longest common subsequence of the words: what is left out is removed or added text, and the pairs it
             // keeps are the same word in both PDFs, whose line ends and positions are compared.
@@ -507,8 +589,6 @@ export async function comparePdfs(reference: string, actual: string, options: Co
                 }
             }
 
-            const referenceBoxes = referenceGraphics.boxes;
-            const actualBoxes = actualGraphics.boxes;
             const extraBoxes = unmatched(actualBoxes, referenceBoxes, options.shapeTolerance);
 
             // A box with no match whose twin (same kind and size) is among the extra boxes moved rather than vanished.

@@ -8,10 +8,10 @@ export type Line = readonly [number, number, number, number];
 
 /**
  * Accumulates `lines` (closed outlines; points outside the `w` x `h` mask are clamped to its border) into `cells`,
- * which must hold `w * h + 2` zeros, and composites their coverage times `alpha` over `mask` ("over" compositing).
+ * which must hold `w * h + 2` zeros, and composites their coverage times `alpha` of each cell's index over `mask` ("over" compositing).
  * Leaves `cells` zeroed.
  */
-export function composite(lines: readonly Line[], alpha: number, w: number, h: number, cells: Float32Array, mask: Float32Array): void {
+export function composite(lines: readonly Line[], alpha: (index: number) => number, w: number, h: number, cells: Float32Array, mask: Float32Array): void {
     let [top, bottom] = [h, 0];
 
     // Adds each edge to `cells` and widens the rows touched to the ones it crosses.
@@ -96,7 +96,7 @@ export function composite(lines: readonly Line[], alpha: number, w: number, h: n
         cells[index] = 0;
         const out = mask[index] ?? 0;
 
-        mask[index] = out + Math.min(Math.abs(winding), 1) * alpha * (1 - out);
+        mask[index] = out + Math.min(Math.abs(winding), 1) * alpha(index) * (1 - out);
     }
 
     cells.fill(0, bottom * w, bottom * w + 2);

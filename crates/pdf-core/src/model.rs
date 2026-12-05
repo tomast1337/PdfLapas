@@ -131,6 +131,8 @@ pub(crate) struct ImageModel {
     pub(crate) rounding: bool,
     pub(crate) opacity: f32,
     pub(crate) link: Option<Link>,
+    /// The outer shadow is `drop-shadow()`: cast by the picture's alpha, not by its box (`box-shadow`).
+    pub(crate) shadow_from_alpha: bool,
 }
 
 /// `NormalizedImageSizing`: where the picture sits relative to the object box, in px.
@@ -718,6 +720,7 @@ pub(crate) mod build {
             rounding: false,
             opacity: 1.0,
             link: None,
+            shadow_from_alpha: false,
         }
     }
 

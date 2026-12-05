@@ -125,8 +125,10 @@ root=$PWD
 # +36 B: a line-band underline's top floored to the 1/600 in grid from the text block's top (#794), 1,085,084 ->
 # 1,085,120 B measured; budget = that size.
 # -347 B: right-to-left tab stops counted from the line's right edge, the warning for them gone (#205), 1,085,120 ->
-# 1,084,773 B measured; budget = that size.
-GZIP_BUDGET=1084773
+# 1,084,773 B measured.
+# +18,025 B: a picture's shadow cast by its alpha, read with the png, gif and image-webp decoders krilla already
+# depends on (#205), 1,084,773 -> 1,102,798 B measured; budget = that size.
+GZIP_BUDGET=1102798
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

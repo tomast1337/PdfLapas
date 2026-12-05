@@ -1,12 +1,14 @@
 // Draws a picture (docs/HTML_PROFILE.md "Image"): the `img` inside its clipping frame, at the box its style gives
 // (`100%` for stretch, the scaled box for contain, cover and crop). PNG and JPEG go to PDFKit as they are; GIF and
 // WebP are decoded (their first frame, as Chromium prints them) and embedded as PNG; SVG is drawn as vector paths
-// (svgImage.ts). The picture's area is its shadow's silhouette, as in pdf-core's image.rs.
+// (svgImage.ts). The picture's area is its shadow's silhouette, as in pdf-core's image.rs; with `filter: drop-shadow()`
+// weighed by the raster picture's alpha.
 import { length, readStyle, take } from "./css";
 import { attribute, children, type Element, hasClass } from "./dom";
+import type { Texture } from "./effect";
 import { opacityGroup } from "./internals";
 import { captureFill, type Paint } from "./paint";
-import { DATA_URI, dataUriBytes, rasterOf } from "./imageData";
+import { alphaOf, DATA_URI, dataUriBytes, rasterOf } from "./imageData";
 import { drawSvgImage } from "./svgImage";
 import type { Frame } from "./text/draw";
 import { reportUnread } from "./text/read";
@@ -18,6 +20,8 @@ const FRAME_LAYOUT: ReadonlySet<string> = new Set(["width", "height", "overflow"
 
 export function drawImage(element: Element, objectStyle: Map<string, string>, paint: Paint, box: Frame): void {
     const rounded = take(objectStyle, "border-radius", "") === ROUNDED;
+    // The outer shadow slide.ts casts from the box's `filter: drop-shadow()`: from the picture's alpha, not its box.
+    const shadowFromAlpha = take(objectStyle, "filter", "") !== "";
     const frame = children(element).find(child => hasClass(child, "slide-image-frame"));
     const img = frame && children(frame).find(child => hasClass(child, "slide-image-content"));
 
@@ -87,13 +91,24 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
 
     const doc = paint.doc;
     const [left, top] = [box.x + x, box.y + y];
-    // Contained and cropped pictures may not fill the box: the silhouette is what is drawn.
-    // shortcut: the shadow is cast by the picture rectangle, not by its transparent pixels (LibreOffice follows the
-    // alpha channel), as in pdf-core; decode the alpha for it when a deck shadows a cut-out picture.
+    // Contained and cropped pictures may not fill the box: the silhouette is what is drawn, and with a `drop-shadow()`
+    // only where the picture's alpha is, weighed by it, as PowerPoint and LibreOffice cast it.
+    // shortcut: an SVG picture casts its rectangle, as in pdf-core; capture what it draws, clipped to the frame, if a
+    // deck shadows a cut-out SVG.
     const [l, t] = [Math.max(box.x, left), Math.max(box.y, top)];
     const [r, b] = [Math.min(box.x + box.width, left + width), Math.min(box.y + box.height, top + height)];
+    let texture: Texture | undefined;
 
-    captureFill(paint, opacity, pen => (rounded ? pen.ellipse(box.x + box.width / 2, box.y + box.height / 2, box.width / 2, box.height / 2) : pen.rect(l, t, r - l, b - t)));
+    const cast = raster.kind === "raster" && shadowFromAlpha && paint.effects.capturing() ? alphaOf(raster.bytes, mime) : undefined;
+
+    if (cast?.kind === "alpha") {
+        // User space onto the picture's pixels: it is drawn at (left, top), width by height px.
+        const [sx, sy] = [cast.alpha.width / width, cast.alpha.height / height];
+
+        texture = { alpha: cast.alpha, toPixels: [sx, 0, 0, sy, -left * sx, -top * sy] };
+    }
+
+    captureFill(paint, opacity, pen => (rounded ? pen.ellipse(box.x + box.width / 2, box.y + box.height / 2, box.width / 2, box.height / 2) : pen.rect(l, t, r - l, b - t)), texture);
     doc.save();
     if (rounded) {
         doc.ellipse(box.x + box.width / 2, box.y + box.height / 2, box.width / 2, box.height / 2).clip();

@@ -21,6 +21,7 @@ use std::rc::Rc;
 
 use crate::Renderer;
 use crate::color::unit;
+use crate::effect::Alpha;
 use crate::model::{ImageModel, ImageSizing};
 use crate::path::{ellipse_path, rect_path, to_path};
 use crate::profile;
@@ -54,20 +55,7 @@ pub(crate) enum Picture {
 /// PNG still draws). `Err` is a broken or unsupported input, or a raster image over
 /// `MAX_IMAGE_PIXELS` or over the `deck_pixels_left` the presentation's other images left.
 pub(crate) fn decode_data_uri(source: &str, deck_pixels_left: u64) -> Result<Picture, String> {
-    let (header, payload) = source
-        .split_once(',')
-        .filter(|(header, _)| header.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:")))
-        .ok_or("not a data URI (resolve paths and URLs before rendering)")?;
-    let Some(mime) = header
-        .get(5..)
-        .and_then(|rest| rest.rsplit_once(';'))
-        .filter(|(_, encoding)| encoding.eq_ignore_ascii_case("base64"))
-        .map(|(mime, _)| mime)
-    else {
-        return Err(format!("data URI '{header}' is not base64-encoded"));
-    };
-    let compact: Vec<u8> = payload.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    let bytes = BASE64.decode(compact).map_err(|e| format!("invalid base64 data: {e}"))?;
+    let (mime, bytes) = data_uri_bytes(source)?;
     let within_limits = |size: Option<(u32, u32)>| {
         let (w, h) = size.ok_or_else(|| format!("cannot decode {mime} data: no image size in its header"))?;
         let pixels = u64::from(w) * u64::from(h);
@@ -106,6 +94,84 @@ pub(crate) fn decode_data_uri(source: &str, deck_pixels_left: u64) -> Result<Pic
         return Err(format!("'{mime}' data is not a PNG, JPEG, GIF, WebP or SVG image"));
     };
     decoded.map(Picture::Raster).map_err(|e| format!("cannot decode {mime} data: {e}"))
+}
+
+/// The MIME type and the decoded payload of `data:<mime>;base64,<payload>`.
+fn data_uri_bytes(source: &str) -> Result<(&str, Vec<u8>), String> {
+    let (header, payload) = source
+        .split_once(',')
+        .filter(|(header, _)| header.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:")))
+        .ok_or("not a data URI (resolve paths and URLs before rendering)")?;
+    let Some(mime) = header
+        .get(5..)
+        .and_then(|rest| rest.rsplit_once(';'))
+        .filter(|(_, encoding)| encoding.eq_ignore_ascii_case("base64"))
+        .map(|(mime, _)| mime)
+    else {
+        return Err(format!("data URI '{header}' is not base64-encoded"));
+    };
+    let compact: Vec<u8> = payload.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    let bytes = BASE64.decode(compact).map_err(|e| format!("invalid base64 data: {e}"))?;
+    Ok((mime, bytes))
+}
+
+/// The alpha channel of the raster image in data URI `source`, for the shadow it casts; `None` when
+/// it has none (JPEG, or PNG, GIF and WebP without transparency). The pixel limits were checked when
+/// the picture was decoded.
+pub(crate) fn decode_alpha(source: &str) -> Result<Option<Alpha>, String> {
+    let (_, bytes) = data_uri_bytes(source)?;
+    let channel = |data: Vec<u8>, width: u32, height: u32, step: usize| {
+        let alpha: Vec<u8> = data.iter().skip(step - 1).step_by(step).copied().collect();
+        Some(Alpha {
+            width: width as usize,
+            height: height as usize,
+            data: alpha,
+        })
+    };
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(&bytes));
+        // As krilla decodes it: tRNS becomes an alpha channel, 16 bits per channel become 8.
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = decoder.read_info().map_err(|e| format!("cannot decode PNG alpha: {e}"))?;
+        let mut data = vec![0; reader.output_buffer_size().ok_or("cannot decode PNG alpha: image too large")?];
+        let info = reader.next_frame(&mut data).map_err(|e| format!("cannot decode PNG alpha: {e}"))?;
+        data.truncate(info.buffer_size());
+        return Ok(match info.color_type {
+            png::ColorType::GrayscaleAlpha => channel(data, info.width, info.height, 2),
+            png::ColorType::Rgba => channel(data, info.width, info.height, 4),
+            _ => None,
+        });
+    }
+    if bytes.starts_with(b"GIF8") {
+        let mut options = gif::DecodeOptions::new();
+        options.set_color_output(gif::ColorOutput::RGBA);
+        let mut decoder = options
+            .read_info(std::io::Cursor::new(&bytes))
+            .map_err(|e| format!("cannot decode GIF alpha: {e}"))?;
+        // The first frame fills the logical screen (checked when the picture was decoded).
+        let frame = decoder
+            .read_next_frame()
+            .map_err(|e| format!("cannot decode GIF alpha: {e}"))?
+            .ok_or("cannot decode GIF alpha: no frame")?;
+        let (width, height) = (u32::from(frame.width), u32::from(frame.height));
+        let data = frame.buffer.to_vec();
+        return Ok(if data.iter().skip(3).step_by(4).all(|a| *a == u8::MAX) {
+            None
+        } else {
+            channel(data, width, height, 4)
+        });
+    }
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(&bytes)).map_err(|e| format!("cannot decode WebP alpha: {e}"))?;
+        if !decoder.has_alpha() {
+            return Ok(None);
+        }
+        let (width, height) = decoder.dimensions();
+        let mut data = vec![0; decoder.output_buffer_size().ok_or("cannot decode WebP alpha: image too large")?];
+        decoder.read_image(&mut data).map_err(|e| format!("cannot decode WebP alpha: {e}"))?;
+        return Ok(channel(data, width, height, 4));
+    }
+    Ok(None)
 }
 
 /// krilla takes a GIF's first frame as the whole picture, so a first frame smaller than the
@@ -262,13 +328,36 @@ impl Renderer {
         let Some(clip) = to_path(&frame) else { return Ok(()) };
         let clip_box = frame.bounding_box();
         if self.effects.capturing() {
-            // Contained and cropped pictures may not fill the box: the silhouette is what is drawn.
-            // shortcut: the shadow is cast by the picture rectangle, not by transparent pixels
-            // (LibreOffice follows the alpha channel); decode the alpha for it when a deck shadows a cut-out picture.
+            // Contained and cropped pictures may not fill the box: the silhouette is what is drawn, and with a
+            // `drop-shadow()` only where the picture's alpha is, weighed by it, as PowerPoint and LibreOffice cast it.
+            // shortcut: an SVG picture casts its rectangle; capture what it draws, clipped to the frame, if a deck
+            // shadows a cut-out SVG.
             let (l, t) = (x.max(x + px), y.max(y + py));
             let (r, b) = ((x + w).min(x + px + pw), (y + h).min(y + py + ph));
             let silhouette = if image.rounding { frame } else { rect_path(l, t, r - l, b - t, 0.0) };
-            self.effects.capture(surface.ctm(), &silhouette, image.opacity, None);
+            let alpha = match &picture {
+                Picture::Raster(raster) if image.shadow_from_alpha => match self.image_alphas.get(&image.source) {
+                    Some(alpha) => alpha.clone(),
+                    None => {
+                        // krilla's decoder and this one agree on the size of a well-formed image.
+                        let size = raster.size();
+                        let alpha = decode_alpha(&image.source)
+                            .map_err(|e| format!("image '{name}': {e}"))?
+                            .filter(|a| (u32::try_from(a.width).ok(), u32::try_from(a.height).ok()) == (Some(size.0), Some(size.1)))
+                            .map(Rc::new);
+                        self.image_alphas.insert(image.source.clone(), alpha.clone());
+                        alpha
+                    }
+                },
+                _ => None,
+            };
+            // The picture's pixels from user space: it is drawn at (x + px, y + py), pw by ph px.
+            let to_texture = alpha.as_ref().map(|a| {
+                kurbo::Affine::scale_non_uniform(a.width as f64 / f64::from(pw), a.height as f64 / f64::from(ph))
+                    * kurbo::Affine::translate((-f64::from(x + px), -f64::from(y + py)))
+            });
+            let texture = alpha.as_ref().zip(to_texture);
+            self.effects.capture_weighed(surface.ctm(), &silhouette, image.opacity, None, texture);
         }
         if !self.push_clip(surface, &clip, clip_box, FillRule::NonZero) {
             return Ok(());

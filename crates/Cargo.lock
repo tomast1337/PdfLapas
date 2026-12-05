@@ -551,9 +551,12 @@ name = "pdf-core"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "gif",
+ "image-webp",
  "krilla",
  "kurbo",
  "parley",
+ "png",
  "skrifa 0.42.1",
  "tiny-skia-path",
 ]

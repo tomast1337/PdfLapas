@@ -215,18 +215,19 @@ hidden slides were left out) is accepted and ignored.
 Every object is one absolutely positioned element with class `slide-element` plus a kind class, and
 `data-object-name`. The common box comes from `applyObjectStyle` (`render/style.ts:55`):
 
-| CSS / attribute    | Value                                                                     |
-| ------------------ | ------------------------------------------------------------------------- |
-| `left`, `top`      | object x, y in px                                                         |
-| `width`, `height`  | object size in px; omitted when the model has none                        |
-| `transform`        | `rotate(<deg>deg) scaleX(-1) scaleY(-1)`, the parts that apply, in order  |
-| `transform-origin` | always `center`                                                           |
-| `opacity`          | object opacity, omitted at 1                                              |
-| `background-color` | fill color, `transparent` when the fill is hidden; omitted with no fill   |
-| `border-*`         | the line, for objects without SVG geometry (`border-style: none` if none) |
-| `box-shadow`       | `[inset ]<x>px <y>px <blur>px <color>`, for objects without SVG geometry  |
+| CSS / attribute    | Value                                                                      |
+| ------------------ | -------------------------------------------------------------------------- |
+| `left`, `top`      | object x, y in px                                                          |
+| `width`, `height`  | object size in px; omitted when the model has none                         |
+| `transform`        | `rotate(<deg>deg) scaleX(-1) scaleY(-1)`, the parts that apply, in order   |
+| `transform-origin` | always `center`                                                            |
+| `opacity`          | object opacity, omitted at 1                                               |
+| `background-color` | fill color, `transparent` when the fill is hidden; omitted with no fill    |
+| `border-*`         | the line, for objects without SVG geometry (`border-style: none` if none)  |
+| `box-shadow`       | `[inset ]<x>px <y>px <blur>px <color>`, for objects without SVG geometry   |
+| `filter`           | `drop-shadow(<x>px <y>px <deviation>px <color>)`, a picture's outer shadow |
 
-A shadow's `<x>`, `<y>` (`box-shadow`, `drop-shadow()` on `svg.shape-svg`, a run's `text-shadow`) are in the
+A shadow's `<x>`, `<y>` (`box-shadow`, `drop-shadow()` on `svg.shape-svg` or `.slide-image`, a run's `text-shadow`) are in the
 box's own space, under its `transform`, as CSS reads them; every renderer turns and flips them with the box.
 PptxGenJS writes an outer shadow with `rotWithShape="0"`, cast in slide space, so `normalizeShadow` writes its
 offset turned back by the object's rotation and flips (#624).
@@ -700,6 +701,14 @@ is drawn past the box from its anchor, and a shape's outline and line heads reac
 image at the model's box (`left`, `top`, `width`, `height`); `crop` places it at `-offsetX`, `-offsetY`
 with the full scaled size, and the frame clips.
 
+A picture's outer shadow is `filter: drop-shadow(<x>px <y>px <deviation>px <color>)` on the `.slide-image`:
+cast by what the box draws, the picture's alpha within its frame, as PowerPoint casts it (measured against
+PowerPoint's PDF export of synthetic decks: a cut-out PNG casts its outline, a 50% alpha one a shadow of half the
+strength, an opaque one its box). `<deviation>` is the Gaussian's standard deviation, as CSS reads
+`drop-shadow()`: half the `<blur>` a `box-shadow` would state. The renderers cast a raster picture's shadow from
+its alpha channel (PNG, GIF, WebP; JPEG is opaque) and an SVG picture's from its box. A `box-shadow` on a
+`.slide-image` (hand-written HTML) casts the box, as CSS draws it; a box with both is invalid.
+
 A picture's inner shadow (`addImage` with `shadow: { type: "inner" }`, the one inner shadow PptxGenJS 4.0.1
 writes well-formed, as `<a:innerShdw>`) is `box-shadow: inset <x>px <y>px <blur>px <color>` on the
 `.slide-image`, and only the PowerPoint target writes it (LibreOffice draws none). It is drawn over the
@@ -1075,7 +1084,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedLine.endArrow`          | profile | `data-line-end-arrow` on the element that carries the line.                                                                                                                 |
 | `NormalizedLine.beginHeadPath`     | profile | `marker-start="url(#line-head-…)"`; the marker's `path d`.                                                                                                                  |
 | `NormalizedLine.endHeadPath`       | profile | `marker-end="url(#line-head-…)"`; the marker's `path d`.                                                                                                                    |
-| `NormalizedObjectStyle.shadow`     | profile | `box-shadow` on boxes; `filter: drop-shadow(…)` on `svg.shape-svg`.                                                                                                         |
+| `NormalizedObjectStyle.shadow`     | profile | `box-shadow` on boxes; `filter: drop-shadow(…)` on `svg.shape-svg` and on `.slide-image` (outer, blur doubled from its deviation).                                          |
 | `NormalizedShadow.visible`         | profile | Presence of the `box-shadow`, `drop-shadow` or `text-shadow` entry.                                                                                                         |
 | `NormalizedShadow.color`           | profile | Last part of the shadow value (`rgba()`, as in the model).                                                                                                                  |
 | `NormalizedShadow.blur`            | profile | Third length of the shadow value, px.                                                                                                                                       |

@@ -21,6 +21,7 @@ mod text;
 
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
+use std::rc::Rc;
 
 use krilla::Document;
 use krilla::annotation::Annotation;
@@ -32,7 +33,7 @@ use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, Sourc
 use parley::{FontContext, LayoutContext};
 
 use crate::color::unit;
-use crate::effect::{Effect, EffectSource, Effects};
+use crate::effect::{Alpha, Effect, EffectSource, Effects};
 use crate::image::Picture;
 use crate::link::page_quad;
 use crate::model::{Presentation, SlideObject, TextFit};
@@ -63,6 +64,9 @@ pub struct Renderer {
     images: HashMap<String, Picture>,
     /// Pixels of the raster images in `images`, against `image::MAX_DECK_IMAGE_PIXELS`.
     image_pixels: u64,
+    /// The alpha channels of the raster images in `images` that cast a shadow from it, decoded once
+    /// per render (`None`: the picture is opaque, its box casts the shadow).
+    image_alphas: HashMap<String, Option<Rc<Alpha>>>,
     /// The slide number each page shows (its `id`, else its position): a slide link jumps to the
     /// page showing that slide, and one to a slide no page shows (hidden, or past the last) is reported.
     page_slides: Vec<u32>,
@@ -116,6 +120,7 @@ impl Renderer {
             missing_fonts: Vec::new(),
             images: HashMap::new(),
             image_pixels: 0,
+            image_alphas: HashMap::new(),
             page_slides: Vec::new(),
             links: Vec::new(),
             link_quads: Vec::new(),
@@ -199,6 +204,7 @@ impl Renderer {
         self.missing_fonts.clear();
         self.images.clear();
         self.image_pixels = 0;
+        self.image_alphas.clear();
         self.links.clear();
         self.effects.samples = 0;
         self.effects.over_budget = false;

@@ -3,8 +3,11 @@
 use super::allow;
 use super::dom::{Dom, Element};
 use super::object::{BOX_ATTRS, BOX_CSS, BoxPaint, LINK_ATTRS, link, object_style};
-use super::style::{Style, number};
-use crate::model::{ImageModel, ImageObject, ImageSizing};
+use super::style::{Style, number, shadow};
+use crate::model::{ImageModel, ImageObject, ImageSizing, ShadowKind};
+
+/// CSS: `box-shadow`'s blur is twice the Gaussian's standard deviation, which `drop-shadow()` takes.
+const BOX_BLUR_PER_DEVIATION: f32 = 2.0;
 
 const FRAME_CSS: &[&str] = &["width", "height", "overflow", "position", "border-radius"];
 const IMG_ATTRS: &[&str] = &["data-image-sizing", "alt", "src"];
@@ -28,7 +31,7 @@ pub(crate) fn object(dom: &Dom<'_>, element: &Element<'_>) -> Result<ImageObject
         element,
         &style,
         &[BOX_ATTRS, LINK_ATTRS, &["role", "aria-label"]],
-        &[BOX_CSS, &["border-radius"]],
+        &[BOX_CSS, &["border-radius", "filter"]],
     )?;
     let [frame] = dom.elements_of(&element.children)?[..] else {
         return Err("an image object must hold one div.slide-image-frame".into());
@@ -84,14 +87,38 @@ pub(crate) fn object(dom: &Dom<'_>, element: &Element<'_>) -> Result<ImageObject
         Some(ROUNDED) => true,
         Some(other) => return Err(format!("CSS property 'border-radius': '{other}' is not {ROUNDED}")),
     };
+    let mut boxed = object_style(element, &style, BoxPaint::OnBox)?;
+    // An outer shadow cast by the picture's alpha (render/image.ts): `drop-shadow()`, its blur a standard deviation.
+    let drop = match style.get("filter") {
+        Some(filter) => {
+            let value = filter
+                .strip_prefix("drop-shadow(")
+                .and_then(|f| f.strip_suffix(')'))
+                .ok_or_else(|| format!("CSS property 'filter': '{filter}' is not drop-shadow(…)"))?;
+            if boxed.shadow.is_some() {
+                return Err("an image has both a box-shadow and a drop-shadow() filter; write one".into());
+            }
+            let cast = shadow(value, ShadowKind::Outer).map_err(|e| format!("CSS property 'filter': {e}"))?;
+            Some(crate::model::Shadow {
+                blur: cast.blur * BOX_BLUR_PER_DEVIATION,
+                ..cast
+            })
+        }
+        None => None,
+    };
+    let shadow_from_alpha = drop.is_some();
+    if drop.is_some() {
+        boxed.shadow = drop;
+    }
     Ok(ImageObject {
-        style: object_style(element, &style, BoxPaint::OnBox)?,
+        style: boxed,
         image: ImageModel {
             source: source.into_owned(),
             sizing,
             rounding,
             opacity: number(css.require("opacity")?).map_err(|e| format!("img: CSS property 'opacity': {e}"))?,
             link: link(element)?,
+            shadow_from_alpha,
         },
     })
 }
@@ -103,8 +130,13 @@ mod tests {
     use crate::profile::tests::document;
 
     fn image(src: &str, sizing: &str, css: &str) -> Result<ImageObject, String> {
+        boxed_image("", src, sizing, css)
+    }
+
+    /// `image`, with `box_css` added to the `.slide-image`'s style.
+    fn boxed_image(box_css: &str, src: &str, sizing: &str, css: &str) -> Result<ImageObject, String> {
         let html = document(&format!(
-            r#"<a class="slide-element slide-image" href="mailto:a@b.test" data-slide="3" data-object-name="I" role="img" aria-label="Alt" style="left: 0px; top: 0px; width: 10px; height: 10px; transform-origin: center; border-style: none; border-radius: 50%;"><div class="slide-image-frame" style="width: 100%; height: 100%; overflow: hidden; position: relative; border-radius: 50%;"><img class="slide-image-content" data-image-sizing="{sizing}" alt="Alt" src="{src}" style="display: block; {css}"></div></a>"#
+            r#"<a class="slide-element slide-image" href="mailto:a@b.test" data-slide="3" data-object-name="I" role="img" aria-label="Alt" style="left: 0px; top: 0px; width: 10px; height: 10px; transform-origin: center; border-style: none; border-radius: 50%;{box_css}"><div class="slide-image-frame" style="width: 100%; height: 100%; overflow: hidden; position: relative; border-radius: 50%;"><img class="slide-image-content" data-image-sizing="{sizing}" alt="Alt" src="{src}" style="display: block; {css}"></div></a>"#
         ));
         match parse(&html)?.slides.pop().and_then(|mut s| s.objects.pop()) {
             Some(SlideObject::Image(object)) => Ok(object),
@@ -139,6 +171,25 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(stretch.image.sizing, ImageSizing::Stretch));
+    }
+
+    #[test]
+    fn reads_a_drop_shadow_as_an_outer_shadow_cast_by_the_alpha() {
+        let css = "opacity: 1; width: 100%; height: 100%; object-fit: fill;";
+        let drop = boxed_image(" filter: drop-shadow(3px 4px 5px rgba(0, 0, 0, 0.6));", "data:,x", "stretch", css).unwrap();
+        let shadow = drop.style.shadow.as_ref().map(|s| (s.offset_x, s.offset_y, s.blur, s.kind));
+        // The standard deviation 5 is a box-shadow blur of 10.
+        assert_eq!(shadow, Some((3.0, 4.0, 10.0, crate::model::ShadowKind::Outer)));
+        assert!(drop.image.shadow_from_alpha);
+        let boxed = boxed_image(" box-shadow: 3px 4px 10px rgba(0, 0, 0, 0.6);", "data:,x", "stretch", css).unwrap();
+        assert!(boxed.style.shadow.is_some() && !boxed.image.shadow_from_alpha);
+        for box_css in [
+            " filter: blur(1px);",
+            " box-shadow: 3px 4px 10px #000000; filter: drop-shadow(3px 4px 5px #000000);",
+        ] {
+            let error = boxed_image(box_css, "data:,x", "stretch", css).err().unwrap_or_default();
+            assert!(error.starts_with("slide 1: object 'I': "), "{box_css}: {error}");
+        }
     }
 
     #[test]

@@ -8,6 +8,13 @@ export function renderImage(image: NormalizedImage, style: NormalizedObjectStyle
     const outerCss: InlineStyle = new Map();
     const objectAttributes = applyObjectStyle(outerCss, style);
 
+    // A picture casts its outer shadow from its alpha, as PowerPoint and LibreOffice do (a cut-out PNG casts its
+    // outline, a 50% alpha one half the shadow): `drop-shadow()` of what the box draws, not its `box-shadow`.
+    if (style.shadow?.visible && !style.shadow.inset) {
+        outerCss.delete("box-shadow");
+        outerCss.set("filter", `drop-shadow(${cssPx(style.shadow.offsetX)} ${cssPx(style.shadow.offsetY)} ${cssPx(px(style.shadow.blur / 2))} ${style.shadow.color})`);
+    }
+
     if (image.rounding) {
         outerCss.set("border-radius", "50%");
     }

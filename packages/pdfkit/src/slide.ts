@@ -285,13 +285,15 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
 
         const box: Box = { x: left.value, y: top.value, width: takePx(style, "width", 0), height, rotation, flipH, flipV, opacity };
         // The object's shadow: `box-shadow` on the box (`inset`, a picture's inner shadow), or `filter: drop-shadow()`
-        // on a shape's svg. pdf-core draws an inner shadow on pictures only and reports it on anything else.
+        // on a shape's svg or on a picture's box (cast by its alpha: drawImage takes the filter to know).
+        // pdf-core draws an inner shadow on pictures only and reports it on anything else.
         const hasBoxShadow = style.has("box-shadow");
         const boxShadow = take(style, "box-shadow", "");
         const svg = children(element).find(child => hasClass(child, "shape-svg"));
         const svgStyle = svg ? readStyle(svg) : new Map<string, string>();
-        const hasFilter = svgStyle.has("filter");
-        const filter = take(svgStyle, "filter", "");
+        const image = hasClass(element, "slide-image");
+        const hasFilter = image ? style.has("filter") : svgStyle.has("filter");
+        const filter = image ? (style.get("filter") ?? "") : take(svgStyle, "filter", "");
 
         svgStyle.delete("overflow"); // `visible`, so Chromium does not clip the strokes and heads past the viewBox
         for (const [property, value] of svgStyle) {
@@ -309,7 +311,7 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
             const drop = DROP_SHADOW.exec(filter)?.[1];
 
             if (hasFilter && drop === undefined) {
-                report(`filter '${filter}' on a shape is not drawn`);
+                report(`filter '${filter}' on ${image ? "a picture" : "a shape"} is not drawn`);
             }
 
             const value = hasBoxShadow ? (inner ? boxShadow.slice("inset ".length) : boxShadow) : drop;
@@ -324,7 +326,10 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
                 const y = box.flipV ? -effect.effect.dy : effect.effect.dy;
                 const turn = degreesToRadians(box.rotation);
 
-                shadow = { ...effect.effect, dx: x * Math.cos(turn) - y * Math.sin(turn), dy: x * Math.sin(turn) + y * Math.cos(turn) };
+                // A picture's `drop-shadow()` blur is the Gaussian's standard deviation, as CSS reads it: half `box-shadow`'s.
+                const sigma = image && !hasBoxShadow ? effect.effect.sigma * 2 : effect.effect.sigma;
+
+                shadow = { ...effect.effect, sigma, dx: x * Math.cos(turn) - y * Math.sin(turn), dy: x * Math.sin(turn) + y * Math.cos(turn) };
             }
         }
 

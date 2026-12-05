@@ -21,6 +21,7 @@ mod filter;
 mod raster;
 
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use krilla::geom::{Size, Transform};
@@ -116,6 +117,34 @@ impl Effect {
     }
 }
 
+/// A picture's alpha channel, row by row, which weighs its silhouette where a shadow samples it.
+pub(crate) struct Alpha {
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) data: Vec<u8>,
+}
+
+/// An `Alpha` a captured outline is weighed by, and the map from the capture's user space to its pixels.
+struct Texture {
+    alpha: Rc<Alpha>,
+    from_capture: Affine,
+}
+
+impl Texture {
+    /// The alpha (0 to 1) of the pixel under `point` (capture user space), 0 outside the picture.
+    fn at(&self, point: Point) -> f32 {
+        let p = self.from_capture * point;
+        let (x, y) = (p.x.floor(), p.y.floor());
+        if !(x >= 0.0 && y >= 0.0 && (x as usize) < self.alpha.width && (y as usize) < self.alpha.height) {
+            return 0.0;
+        }
+        self.alpha
+            .data
+            .get(y as usize * self.alpha.width + x as usize)
+            .map_or(0.0, |a| f32::from(*a) / 255.0)
+    }
+}
+
 /// The silhouette of what is drawn while a capture is active, in the user space it began in (px).
 struct Capture {
     /// Glow captures take only the glyph runs with this glow; shadow captures (`None`) take everything.
@@ -123,8 +152,9 @@ struct Capture {
     /// From device space back to the capture's user space.
     inverse: Affine,
     lines: Vec<Line>,
-    /// Each drawn outline: its lines and its opacity.
-    shapes: Vec<(Range<usize>, f32)>,
+    /// Each drawn outline: its lines, its opacity and the texture (in `textures`) that weighs it.
+    shapes: Vec<(Range<usize>, f32, Option<usize>)>,
+    textures: Vec<Texture>,
 }
 
 /// Captures in progress (innermost last) and the buffers the masks are made in. Owned by the
@@ -167,6 +197,11 @@ impl Effects {
     /// Adds `path`, filled with `alpha` under the device transform `ctm`, to the active captures
     /// that take it: all of them, except glow captures of another glow (or of no glow).
     pub(crate) fn capture(&mut self, ctm: Transform, path: &BezPath, alpha: f32, glow: Option<&Effect>) {
+        self.capture_weighed(ctm, path, alpha, glow, None);
+    }
+
+    /// `capture`, with the outline weighed by `texture`'s alpha, which `to_texture` maps user space onto.
+    pub(crate) fn capture_weighed(&mut self, ctm: Transform, path: &BezPath, alpha: f32, glow: Option<&Effect>, texture: Option<(&Rc<Alpha>, Affine)>) {
         let ctm = affine_of(ctm);
         for capture in &mut self.active {
             if capture.glow.is_some() && capture.glow.as_ref() != glow {
@@ -211,7 +246,14 @@ impl Effects {
             });
             edge(last, first);
             if capture.lines.len() > start {
-                capture.shapes.push((start..capture.lines.len(), alpha.clamp(0.0, 1.0)));
+                let weight = texture.map(|(picture, to_texture)| {
+                    capture.textures.push(Texture {
+                        alpha: Rc::clone(picture),
+                        from_capture: to_texture * affine.inverse(),
+                    });
+                    capture.textures.len() - 1
+                });
+                capture.shapes.push((start..capture.lines.len(), alpha.clamp(0.0, 1.0), weight));
             }
         }
     }
@@ -232,11 +274,13 @@ impl Effects {
             inverse: Affine::IDENTITY,
             lines: Vec::new(),
             shapes: Vec::new(),
+            textures: Vec::new(),
         });
         capture.glow = glow;
         capture.inverse = inverse;
         capture.lines.clear();
         capture.shapes.clear();
+        capture.textures.clear();
         self.active.push(capture);
     }
 
@@ -283,9 +327,18 @@ impl Effects {
         self.cells.resize(w * h + 2, 0.0);
         self.mask.clear();
         self.mask.resize(w * h, 0.0);
-        for (range, alpha) in &capture.shapes {
-            if let Some(lines) = capture.lines.get(range.clone()) {
-                raster::composite(lines, *alpha, w, h, &mut self.cells, &mut self.mask);
+        for (range, alpha, texture) in &capture.shapes {
+            let Some(lines) = capture.lines.get(range.clone()) else { continue };
+            match texture.and_then(|t| capture.textures.get(t)) {
+                // Each mask sample weighed by the texture at its centre, in the capture's user space.
+                Some(texture) => {
+                    let weight = |i: usize| {
+                        let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
+                        alpha * texture.at(Point::new(f64::from(x / scale + ox), f64::from(y / scale + oy)))
+                    };
+                    raster::composite(lines, weight, w, h, &mut self.cells, &mut self.mask);
+                }
+                None => raster::composite(lines, |_| *alpha, w, h, &mut self.cells, &mut self.mask),
             }
         }
         if effect.inner {
@@ -336,9 +389,9 @@ impl Effects {
         }
         self.offset.clear();
         self.offset.resize(w * h, 0.0);
-        for (range, _) in &capture.shapes {
+        for (range, ..) in &capture.shapes {
             if let Some(lines) = capture.lines.get(range.clone()) {
-                raster::composite(lines, 1.0, w, h, &mut self.cells, &mut self.offset);
+                raster::composite(lines, |_| 1.0, w, h, &mut self.cells, &mut self.offset);
             }
         }
         filter::gaussian_blur(&mut self.offset, w, h, effect.sigma * scale, &mut self.scratch);
@@ -581,5 +634,33 @@ mod tests {
         }
         let outside: f32 = (0..62).map(|x| effects.mask.get(x).copied().unwrap_or(0.0)).sum();
         assert_eq!(outside, 0.0);
+    }
+
+    #[test]
+    fn weighs_a_textured_silhouette_by_the_alpha_under_each_sample() {
+        use kurbo::Shape;
+        let mut effects = Effects::default();
+        effects.begin(None, Affine::IDENTITY);
+        // A 40 px square textured by a 2 x 1 picture: its left half clear, its right half at 50%.
+        let alpha = Rc::new(Alpha {
+            width: 2,
+            height: 1,
+            data: vec![0, 128],
+        });
+        let square = kurbo::Rect::new(0.0, 0.0, 40.0, 40.0).to_path(0.1);
+        let to_texture = Affine::scale_non_uniform(2.0 / 40.0, 1.0 / 40.0);
+        effects.capture_weighed(Transform::identity(), &square, 0.5, None, Some((&alpha, to_texture)));
+        let Some(Ok(shadow)) = Effect::shadow(&crate::model::build::shadow("#000000", 0.0, 0.0, ShadowKind::Outer)) else {
+            panic!("an outer shadow")
+        };
+        let Some(EffectImage { at, .. }) = effects.end(&shadow) else {
+            panic!("a mask")
+        };
+        let w = at.width().round() as usize;
+        let (ox, oy) = (-at.x0.round() as usize, -at.y0.round() as usize);
+        let sample = |x: usize, y: usize| effects.mask.get((y + oy) * w + x + ox).copied().unwrap_or(f32::NAN);
+        assert!(sample(10, 20) < 0.01, "{}", sample(10, 20));
+        // The object's 0.5 times the picture's 128 / 255.
+        assert!((sample(30, 20) - 0.5 * 128.0 / 255.0).abs() < 0.01, "{}", sample(30, 20));
     }
 }

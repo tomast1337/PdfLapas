@@ -1,7 +1,7 @@
 // The PDFKit calls every object kind shares, and the state one object is drawn with. PDFKit draws in CSS px: each
 // page starts with a scale to points, so lengths from the HTML go to PDFKit unconverted.
 import type { Color } from "./css";
-import type { Effect, Effects } from "./effect/index";
+import type { Effect, Effects, Texture } from "./effect/index";
 import type { Face, FaceChain } from "./fonts";
 import { record, type Segment, type StrokeStyle } from "./path";
 import type { Report } from "./text/read";
@@ -33,9 +33,9 @@ export type RenderBudget = {
 };
 
 /** Adds the area the path `trace` builds (filled with `alpha`, drawn now) to the silhouettes being captured. */
-export function captureFill(paint: Paint, alpha: number, trace: (pen: PDFKit.PDFDocument) => void): void {
+export function captureFill(paint: Paint, alpha: number, trace: (pen: PDFKit.PDFDocument) => void, texture?: Texture): void {
     if (paint.effects.capturing()) {
-        paint.effects.fill(paint.doc, record(paint.doc, trace), alpha);
+        paint.effects.fill(paint.doc, record(paint.doc, trace), alpha, undefined, texture);
     }
 }
 

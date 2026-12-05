@@ -3,10 +3,12 @@
 // with SVG's inherited fill and stroke (colours, gradients from `<defs>` with their transforms, spreads and `href`s,
 // on fills, strokes and text, opacities, width, caps, joins, miter limit, dashes, fill rule) and font, `opacity`,
 // `transform` and `clip-path` (shapes and text), sized into the picture box by its viewBox and preserveAspectRatio as
-// Chromium sizes an `<img>`. Anything else in the file (`image`, `mask`, filters) is reported, not dropped.
+// Chromium sizes an `<img>`, and `image` from a data: URI. Anything else in the file (`mask`, filters) is reported,
+// not dropped.
 import { MAX_ELEMENT_DEPTH } from "@pdflapas/model";
 import { type Color, color as cssColor, readStyle, type Style, take } from "./css";
 import { attribute, children, descendants, type Element, hasAttribute, isElement, parseTree } from "./dom";
+import { DATA_URI, dataUriBytes, rasterOf } from "./imageData";
 import { opacityGroup } from "./internals";
 import { dash, fill, glyphOutline, type Paint, stroke } from "./paint";
 import { apply, flatten, IDENTITY, invert, type Matrix, multiply, record, replay, type Segment } from "./path";
@@ -30,6 +32,7 @@ const TEXT_ATTRIBUTES: ReadonlySet<string> = new Set(["x", "y", "dx", "dy", "tra
 const TSPAN_ATTRIBUTES: ReadonlySet<string> = new Set(["x", "y", "dx", "dy"]);
 const SHAPE_ATTRIBUTES: ReadonlySet<string> = new Set(["transform", "opacity", "clip-path"]);
 const GROUP_ATTRIBUTES: ReadonlySet<string> = new Set(["transform", "opacity", "clip-path"]);
+const IMAGE_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "xlink:href", "x", "y", "width", "height", "preserveAspectRatio", "transform", "opacity", "clip-path"]);
 const USE_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "xlink:href", "x", "y", "transform", "opacity", "clip-path"]);
 const CLIP_PATH_ATTRIBUTES: ReadonlySet<string> = new Set(["transform", "clipPathUnits"]);
 /** How deep `<use>` elements may draw one another: deeper is a loop, or as costly as one. */
@@ -594,7 +597,7 @@ function readDefinitions(reader: Reader, root: Element, inherited: Inherited): v
                     reader.clips.set(id, readClipPath(reader, definition, inherited));
                 } else if (GRADIENT_ATTRIBUTES[definition.tagName]) {
                     gradients.set(id, definition);
-                } else if (!SHAPES.has(definition.tagName) && !["g", "text", "use", "symbol"].includes(definition.tagName)) {
+                } else if (!SHAPES.has(definition.tagName) && !["g", "text", "use", "symbol", "image"].includes(definition.tagName)) {
                     reader.report(`<${definition.tagName}> in the <defs> of an SVG image is not drawn`);
                 }
             }
@@ -832,7 +835,7 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
         return;
     }
 
-    if (!SHAPES.has(child.tagName) && !["g", "text", "use"].includes(child.tagName)) {
+    if (!SHAPES.has(child.tagName) && !["g", "text", "use", "image"].includes(child.tagName)) {
         reader.report(`<${child.tagName}> in an SVG image is not drawn`);
 
         return;
@@ -1007,6 +1010,86 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
             }
 
             reader.using.delete(target);
+        });
+    } else if (child.tagName === "image") {
+        // A picture of its own, from a data: URI only (an SVG `<img>` loads nothing else), placed in its viewport by
+        // preserveAspectRatio as the root is, and clipped to the viewport.
+        const href = attribute(child, "href", attribute(child, "xlink:href", ""));
+        const dataUri = DATA_URI.exec(href);
+        const [x, y, width, height] = [svgNumber(attribute(child, "x", "0"), 0), svgNumber(attribute(child, "y", "0"), 0), svgNumber(attribute(child, "width", ""), Number.NaN), svgNumber(attribute(child, "height", ""), Number.NaN)];
+        const fitValue = attribute(child, "preserveAspectRatio", "xMidYMid meet");
+        const [mode, slice] = fitValue.trim().split(/\s+/);
+        const align = ALIGN.exec(mode ?? "");
+
+        reportOthers(reader, child, css, [IMAGE_ATTRIBUTES]);
+        if (!dataUri) {
+            reader.report("an <image> in an SVG image is drawn from a data: URI only, as in an <img>; this one is not drawn");
+
+            return;
+        }
+
+        // shortcut: an <image> without a width and height is not sized from its picture (SVG 2's auto); read the
+        // picture's size first when a deck needs one.
+        if (x.kind === "invalid" || y.kind === "invalid" || width.kind === "invalid" || height.kind === "invalid" || !(width.value > 0 && height.value > 0)) {
+            reader.report("an <image> in an SVG image without a numeric x, y and a positive width and height is not drawn");
+
+            return;
+        }
+
+        if (mode !== "none" && (!align || (slice !== undefined && slice !== "meet" && slice !== "slice"))) {
+            reader.report(`preserveAspectRatio '${fitValue}' on an <image> in an SVG image is not drawn; the image is not drawn`);
+
+            return;
+        }
+
+        const decoded = dataUriBytes(dataUri);
+        const mime = (dataUri[1] || "unknown").toLowerCase();
+
+        if (decoded.kind === "invalid") {
+            reader.report(`an <image> in an SVG image has a data: URI whose payload is not ${decoded.base64 ? "base64" : "percent-encoded (%XX)"}; it is not drawn`);
+
+            return;
+        }
+
+        const raster = rasterOf(decoded.bytes, mime);
+
+        if (raster.kind === "other" && mime !== "image/svg+xml") {
+            reader.report(`an <image> of format '${mime}' in an SVG image is not drawn (not a PNG, JPEG, GIF, WebP or SVG image)`);
+
+            return;
+        }
+
+        const viewport = { x: x.value, y: y.value, width: width.value, height: height.value };
+
+        frame(() => {
+            doc.rect(viewport.x, viewport.y, viewport.width, viewport.height).clip();
+            if (raster.kind === "other") {
+                // shortcut: a nested SVG is sized by its own preserveAspectRatio, not the <image>'s; apply the
+                // <image>'s when a deck sets one that differs.
+                drawSvgImage(new TextDecoder().decode(decoded.bytes), reader.paint, viewport);
+
+                return;
+            }
+
+            // `as`: PDFKit 0.20's openImage returns the parsed image with its pixel size (@types/pdfkit 0.17 omits it);
+            // a slice owns a fresh ArrayBuffer of exactly its bytes, which PDFKit takes whole.
+            let picture: { width: number; height: number };
+
+            try {
+                picture = (doc as unknown as { openImage(src: ArrayBuffer): { width: number; height: number } }).openImage(raster.bytes.slice().buffer as ArrayBuffer);
+            } catch (error) {
+                // PDFKit's JPEG reader throws a bare string ("Invalid JPEG."), not an Error.
+                throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+            }
+
+            const scale = (slice === "slice" ? Math.max : Math.min)(viewport.width / picture.width, viewport.height / picture.height);
+            const [sx, sy] = mode === "none" ? [viewport.width / picture.width, viewport.height / picture.height] : [scale, scale];
+            const [ax, ay] = [AXIS[align?.[1] ?? "Mid"] ?? 0.5, AXIS[align?.[2] ?? "Mid"] ?? 0.5];
+
+            // An image XObject is painted with the fill alpha (ISO 32000-1 11.6.4.4).
+            doc.fillOpacity(reader.paint.opacity);
+            // `as`: the parsed image PDFKit's image() takes as its source.
+            doc.image(picture as unknown as ArrayBuffer, viewport.x + (viewport.width - picture.width * sx) * ax, viewport.y + (viewport.height - picture.height * sy) * ay, { width: picture.width * sx, height: picture.height * sy });
         });
     } else {
         const order = attribute(child, "paint-order", "normal");

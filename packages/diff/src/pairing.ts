@@ -1,12 +1,15 @@
 // Which slide, or which object of a slide, in one deck is which in the other: content first, position second.
 
-/** Two items whose shared words make up at least this share of their words (Dice's coefficient) are one item edited. */
+/**
+ * Two items whose shared words make up at least this share of their words (Dice's coefficient) are one item edited; so
+ * are a deleted and an inserted piece of text, one move (withTextMoves), their shared words counted in order.
+ */
 export const SIMILARITY_THRESHOLD = 0.5;
 
 /** An object removed from one slide and added to another is one object moved there when they share this share of words. */
 export const CROSS_SLIDE_SIMILARITY = 0.8;
 
-/** Deleted and inserted text with the same words, this many or more, is one move (textMoved); fewer stay an edit. */
+/** Deleted and inserted text that share this many words or more may be one move (textMoved); fewer stay an edit. */
 export const MOVED_TEXT_WORDS = 3;
 
 /**

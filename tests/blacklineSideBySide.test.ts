@@ -575,7 +575,32 @@ describe("blacklineSideBySide moves", () => {
         }
 
         expect(moved).toEqual(["Alpha bravo charlie delta.|ss", "Alpha bravo charlie delta.|double"]);
-        expect(summaryOf(view.slides[1]).changes).toMatchObject([{ kind: "textMoved", label: "Text moved", color: BLACKLINE_DEFAULTS.colors.moved }, { kind: "textChanged" }]);
+        expect(summaryOf(view.slides[1]).changes).toMatchObject([{ kind: "textMoved", label: "Text moved", color: BLACKLINE_DEFAULTS.colors.moved }]);
+    });
+
+    test("text moved out of a table cell is double struck in the cell on the left, double underlined in the box on the right (#816)", () => {
+        const note =
+            (words: string): SlideBuilder =>
+            slide => {
+                slide.addTable([[{ text: "Item" }, { text: words }]], { x: 0.5, y: 3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" });
+            };
+        const view = blacklineSideBySide(deck([[text("Alpha bravo.", 0.5, "Body"), note("Oscar Kilo lima mike november.")]]), deck([[text("Alpha bravo. Kilo lima mike november.", 0.5, "Body"), note("Oscar")]]));
+        const moved: string[] = [];
+
+        for (const object of view.slides[0]?.objects ?? []) {
+            const paragraphs = object.kind === "text" ? object.text.paragraphs : object.kind === "table" ? (object.table.rows[0]?.cells[1]?.text.paragraphs ?? []) : [];
+
+            for (const paragraph of paragraphs) {
+                for (const run of paragraph.runs) {
+                    if (run.color === BLACKLINE_DEFAULTS.colors.moved) {
+                        moved.push(`${object.style.objectName} ${run.text.trim()}|${run.decoration.doubleStrike ? "ss" : ""}${run.decoration.underline ? run.decoration.underlineStyle : ""}`);
+                    }
+                }
+            }
+        }
+
+        expect(moved).toEqual(["Figures Kilo lima mike november.|ss", "Body Kilo lima mike november.|double"]);
+        expect(summaryOf(view.slides[1]).changes[0]).toMatchObject({ kind: "textMoved", text: 'slide 1: text "Body" text moved from table "Figures" cell (row 1, column 2): "Kilo lima mike november."' });
     });
 
     test("an object moved to another slide is outlined on each side's own page; the slides still pair; one summary row (#805)", () => {
@@ -622,4 +647,82 @@ describe("bun run blackline --side-by-side", () => {
             await rm(directory, { recursive: true, force: true });
         }
     }, 30_000);
+});
+
+describe("each move, merged-table edit and copy listed once: change list, summary total and counts (#815, #816)", () => {
+    const box =
+        (words: string, name: string, y = 0.3): SlideBuilder =>
+        slide => {
+            slide.addText(words, { x: 0.5, y, w: 9, h: 0.8, fontFace: "Arial", fontSize: 18, objectName: name });
+        };
+    const grid =
+        (rows: readonly (readonly (readonly [string, number?])[])[]): SlideBuilder =>
+        slide => {
+            slide.addTable(
+                rows.map(row => row.map(([words, rowspan]) => ({ text: words, ...(rowspan === undefined ? {} : { options: { rowspan } }) }))),
+                { x: 0.5, y: 2.2, w: 9, fontFace: "Arial", fontSize: 16, objectName: "Figures" },
+            );
+        };
+    const listed = (a: NormalizedPresentation, b: NormalizedPresentation): { lines: string[]; total: number; counts: string[]; rows: number } => {
+        const summary = summaryOf(blacklineSideBySide(a, b).slides.at(-1));
+        const counts: string[] = [];
+
+        for (const count of summary.counts) {
+            counts.push(`${count.kind} ${count.count}`);
+        }
+
+        return { lines: diffDecks(a, b).map(changeLine), total: summary.total, counts, rows: summary.changes.length };
+    };
+
+    test("a merged table with a row inserted and a column removed", () => {
+        const before = deck([
+            [
+                grid([
+                    [["Name"], ["Item"], ["Value"]],
+                    [["Alpha", 2], ["Bravo"], ["1"]],
+                    [["Charlie"], ["2"]],
+                    [["Delta"], ["Echo"], ["3"]],
+                ]),
+            ],
+        ]);
+        const after = deck([[grid([[["Name"], ["Item"]], [["Foxtrot"], ["Golf"]], [["Alpha", 2], ["Bravo"]], [["Charlie"]], [["Delta"], ["Echo"]]])]]);
+
+        // The columns left widen to keep the table's width: a real change of their widths, listed as such.
+        expect(listed(before, after)).toEqual({
+            lines: ['slide 1: table "Figures" row 2 added', 'slide 1: table "Figures" column 3 of the first table removed', 'slide 1: table "Figures": table.columns[0] 288 -> 432', 'slide 1: table "Figures": table.columns[1] 288 -> 432'],
+            total: 4,
+            counts: ["styleChanged 2", "rowAdded 1", "columnRemoved 1"],
+            rows: 4,
+        });
+    });
+
+    test("a sentence moved and edited in its box, and one moved from a box into a table cell", () => {
+        const before = deck([
+            [
+                box("Alpha bravo charlie delta. Echo foxtrot golf hotel.", "Body"),
+                box("India juliet. Kilo lima mike.", "Second", 1.2),
+                grid([
+                    [["Cell"], ["Note"]],
+                    [["One"], ["November"]],
+                ]),
+            ],
+        ]);
+        const after = deck([
+            [
+                box("Echo foxtrot golf hotel. Alpha bravo charlie echo.", "Body"),
+                box("India juliet.", "Second", 1.2),
+                grid([
+                    [["Cell"], ["Note"]],
+                    [["One"], ["November Kilo lima mike."]],
+                ]),
+            ],
+        ]);
+
+        expect(listed(before, after)).toEqual({
+            lines: ['slide 1: text "Body" text moved within it and edited: "Alpha bravo charlie delta." -> "Alpha bravo charlie echo."', 'slide 1: table "Figures" cell (row 2, column 2) text moved from text "Second": "Kilo lima mike."'],
+            total: 2,
+            counts: ["textMoved 2"],
+            rows: 2,
+        });
+    });
 });

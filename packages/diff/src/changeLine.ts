@@ -1,5 +1,5 @@
 // One change as one line of text: what `bun run diff:decks` prints and the side-by-side blackline's summary lists.
-import type { DeckChange, ObjectRef, SlideRef, TextOp } from "./change";
+import type { DeckChange, ObjectRef, SlideRef, TextMoveEnd, TextOp } from "./change";
 import type { ModelValue } from "./value";
 
 /** A listed value longer than this many characters is cut; the change itself has it whole. */
@@ -35,7 +35,8 @@ function textEdits(ops: readonly TextOp<unknown>[]): string {
     const edits: string[] = [];
 
     for (const op of ops) {
-        if (op.op !== "equal") {
+        // Moved text, and text edited inside a move, is its textMoved's line.
+        if (op.op !== "equal" && (op.kind !== "text" || (op.move === undefined && op.within === undefined))) {
             const sign = op.op === "insert" ? "+" : "-";
 
             edits.push(op.kind === "text" ? `${sign}${JSON.stringify(op.text)}` : `${sign}${op.kind === "paragraphBreak" ? "¶" : "↵"}`);
@@ -47,14 +48,18 @@ function textEdits(ops: readonly TextOp<unknown>[]): string {
 
 /**
  * A textMoved change as one line, at its new place: `slide 3: text "Body" text moved from slide 2, text "Body": "…"`
- * (the old slide numbered in the first deck), `from text "Left"` on the same slide, or `within it` in the same object.
+ * (the old slide numbered in the first deck), `from text "Left"` on the same slide, or `within it` in the same object
+ * and cell; a cell named as `table "Figures" cell (row 2, column 1)`. Moved and edited: `text moved within it and
+ * edited: "old" -> "new"`.
  */
 function textMovedLine(change: Extract<DeckChange<unknown>, { kind: "textMoved" }>): string {
     const { from } = change;
+    const place = (end: TextMoveEnd): string => `${end.object.kind} "${end.object.name}"${end.cell === undefined ? "" : ` cell (row ${end.cell.row + 1}, column ${end.cell.column + 1})`}`;
     const sameSlide = from.slide.b === change.slide.b;
-    const where = sameSlide && from.object.b === change.object.b ? "within it" : `from ${sameSlide ? "" : `slide ${from.slide.a + 1}, `}${from.object.kind} "${from.object.name}"`;
+    const where = sameSlide && place(from) === place(change) && from.object.b === change.object.b ? "within it" : `from ${sameSlide ? "" : `slide ${from.slide.a + 1}, `}${place(from)}`;
+    const text = change.before === undefined ? `: ${listedValue(change.text)}` : ` and edited: ${listedValue(change.before)} -> ${listedValue(change.text)}`;
 
-    return `slide ${change.slide.b + 1}: ${change.object.kind} "${change.object.name}" text moved ${where}: ${listedValue(change.text)}`;
+    return `slide ${change.slide.b + 1}: ${place(change)} text moved ${where}${text}`;
 }
 
 /**
@@ -122,7 +127,11 @@ export function changeLine(change: DeckChange<unknown>): string {
             const inside: string[] = [];
 
             for (const cellChange of change.changes) {
-                inside.push(cellChange.kind === "textChanged" ? `text ${textEdits(cellChange.ops)}` : `${cellChange.path} ${listedValue(cellChange.before)} -> ${listedValue(cellChange.after)}`);
+                if (cellChange.kind !== "textChanged") {
+                    inside.push(`${cellChange.path} ${listedValue(cellChange.before)} -> ${listedValue(cellChange.after)}`);
+                } else if (textEdits(cellChange.ops) !== "") {
+                    inside.push(`text ${textEdits(cellChange.ops)}`);
+                }
             }
 
             const was = change.was.row === change.row && change.was.column === change.column ? "" : ` (was row ${change.was.row + 1}, column ${change.was.column + 1})`;

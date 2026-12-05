@@ -222,6 +222,28 @@ describe("blacklineModel inline style, moves", () => {
         expect(purple).toEqual([`Left:${sentence}`, `Right:${sentence}`]);
     });
 
+    test("text moved and edited into a table cell carries one move line at both ends, its edit green inside it (#816)", () => {
+        const note =
+            (words: string): SlideBuilder =>
+            slide => {
+                slide.addTable([[{ text: "Item" }, { text: words }]], { x: 0.5, y: 3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" });
+            };
+        const inline = blacklineModel(deck([[text("Alpha bravo. Kilo lima mike november.", 0.5, "Body"), note("Oscar")]]), deck([[text("Alpha bravo.", 0.5, "Body"), note("Oscar Kilo lima mike papa.")]]), { style: "inline" });
+        const line = 'slide 1: table "Figures" cell (row 1, column 2) text moved from text "Body" and edited: "Kilo lima mike november." -> "Kilo lima mike papa."';
+        const table = named(inline.slides[0]?.objects, "Figures");
+        const runs: string[] = [];
+
+        expect(named(inline.slides[0]?.objects, "Body").style.comments).toContain(line);
+        expect(table.style.comments).toContain(line);
+        for (const paragraph of table.kind === "table" ? (table.table.rows[0]?.cells[1]?.text.paragraphs ?? []) : []) {
+            for (const run of paragraph.runs) {
+                runs.push(`${run.text.trim()}|${run.color === BLACKLINE_DEFAULTS.inlineColors.moved ? "moved" : run.color === BLACKLINE_DEFAULTS.inlineColors.inserted ? "inserted" : ""}`);
+            }
+        }
+
+        expect(runs).toEqual(["Oscar|", "Kilo lima mike|moved", "papa.|inserted"]);
+    });
+
     test("an object moved to another slide carries its change at both ends (#805)", () => {
         const callout = text("Callout excepteur sint occaecat", 4, "Callout");
         const inline = blacklineModel(deck([[text("Lorem ipsum", 0.5, "Title"), callout], [text("Dolor sit", 0.5, "Title")]]), deck([[text("Lorem ipsum", 0.5, "Title")], [text("Dolor sit", 0.5, "Title"), callout]]), { style: "inline" });

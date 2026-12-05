@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { canonicalJson } from "../packages/diff/src/value";
+import { drawnChanges } from "../packages/diff/src/deck";
 import { MOVED_TEXT_WORDS } from "../packages/diff/src/pairing";
 import { changeLine, diffDecks, myersDiff, pairInOrder, type DeckChange, type TextOp } from "../packages/diff/src/index";
 import type { NormalizedPresentation } from "../packages/model/src/types";
@@ -335,9 +336,10 @@ describe("pairing inside a gap by score (#803)", () => {
         const after = slides([[title("Lorem"), box("Alpha bravo.", "Left"), box("Mike november. Charlie delta. Echo foxtrot golf hotel. India juliet kilo lima.", "Right", 5)]]);
         const changes = diffDecks(before, after);
 
-        expect(changes.map(change => change.kind)).toEqual(["textChanged", "textChanged"]);
+        // The text that left one box for the other is a move too (#816), the only change of the box it went to.
+        expect(changes.map(change => change.kind)).toEqual(["textChanged", "textMoved"]);
         expect(changes[0]).toMatchObject({ object: { a: 1, b: 1, name: "Left" } });
-        expect(changes[1]).toMatchObject({ object: { a: 2, b: 2, name: "Right" } });
+        expect(changes[1]).toMatchObject({ object: { a: 2, b: 2, name: "Right" }, from: { object: { a: 1, b: 1, name: "Left" } } });
     });
 
     test("two identical boxes that swapped places pair by their look and name, as moves, not as recoloured", () => {
@@ -495,12 +497,13 @@ describe("moved text (#804)", () => {
         return ids;
     };
 
-    test("a sentence moved inside a box is one textMoved; its deleted and inserted ops carry the move's id", () => {
-        const changes = diffDecks(slides([one("Alpha bravo charlie delta. Echo foxtrot golf hotel.")]), slides([one("Echo foxtrot golf hotel. Alpha bravo charlie delta.")]));
+    test("a sentence moved inside a box is one textMoved, listed once; the ops the blacklines draw carry the move's id", () => {
+        const [before, after] = [slides([one("Alpha bravo charlie delta. Echo foxtrot golf hotel.")]), slides([one("Echo foxtrot golf hotel. Alpha bravo charlie delta.")])];
+        const changes = diffDecks(before, after);
 
-        expect(changes.map(changeLine)).toEqual(['slide 1: text "Body" text moved within it: "Alpha bravo charlie delta."', 'slide 1: text "Body" text -"Alpha bravo charlie delta. " +" Alpha bravo charlie delta."']);
+        expect(changes.map(changeLine)).toEqual(['slide 1: text "Body" text moved within it: "Alpha bravo charlie delta."']);
         expect(changes[0]).toMatchObject({ kind: "textMoved", move: 0, from: { slide: { a: 0, b: 0 }, op: 0 }, slide: { a: 0, b: 0 } });
-        expect(moveIds(changes)).toEqual([0, 0]);
+        expect(moveIds(drawnChanges(before, after, {}))).toEqual([0, 0]);
     });
 
     test("between boxes and between slides, the line names the old box and slide", () => {
@@ -509,11 +512,13 @@ describe("moved text (#804)", () => {
             slides([[box(`Alpha bravo charlie delta. ${sentence}`, "Left"), box("India juliet kilo lima.", "Right", 0.5, 4)]]),
             slides([[box("Alpha bravo charlie delta.", "Left"), box(`India juliet kilo lima. ${sentence}`, "Right", 0.5, 4)]]),
         );
-        const across = diffDecks(slides([one(`Alpha bravo charlie delta. ${sentence}`), one("India juliet kilo lima.")]), slides([one("Alpha bravo charlie delta."), one(`India juliet kilo lima. ${sentence}`)]));
+        const [before, after] = [slides([one(`Alpha bravo charlie delta. ${sentence}`), one("India juliet kilo lima.")]), slides([one("Alpha bravo charlie delta."), one(`India juliet kilo lima. ${sentence}`)])];
+        const across = diffDecks(before, after);
 
         expect(between.map(changeLine)).toContain(`slide 1: text "Right" text moved from text "Left": "${sentence}"`);
         expect(across.map(changeLine)).toContain(`slide 2: text "Body" text moved from slide 1, text "Body": "${sentence}"`);
-        expect(moveIds(across)).toEqual([0, 0]);
+        expect(across.map(change => change.kind)).toEqual(["textMoved"]);
+        expect(moveIds(drawnChanges(before, after, {}))).toEqual([0, 0]);
     });
 
     test(`fewer than MOVED_TEXT_WORDS (${MOVED_TEXT_WORDS}) words stay an edit`, () => {
@@ -521,6 +526,100 @@ describe("moved text (#804)", () => {
 
         expect(changes.map(change => change.kind)).not.toContain("textMoved");
         expect(moveIds(changes).every(id => id === undefined)).toBe(true);
+    });
+});
+
+describe("text moved and edited, partly moved, or moved into or out of a table cell (#816)", () => {
+    const moved = (changes: DeckChange[]): { line: string; ops: string[] }[] => {
+        const found: { line: string; ops: string[] }[] = [];
+
+        for (const change of changes) {
+            const ops: string[] = [];
+            const lists = change.kind === "textChanged" ? [change.ops] : [];
+
+            if (change.kind === "tableCellChanged") {
+                for (const cellChange of change.changes) {
+                    if (cellChange.kind === "textChanged") {
+                        lists.push(cellChange.ops);
+                    }
+                }
+            }
+
+            for (const list of lists) {
+                for (const op of list) {
+                    if (op.op !== "equal" && op.kind === "text") {
+                        ops.push(`${op.op === "insert" ? "+" : "-"}${op.text}${op.move === undefined ? "" : `@${op.move}`}${op.within === undefined ? "" : `~${op.within}`}`);
+                    }
+                }
+            }
+
+            found.push({ line: changeLine(change), ops });
+        }
+
+        return found;
+    };
+    const one = (words: string): SlideBuilder[] => [box(words, "Body")];
+    const cellTable =
+        (note: string): SlideBuilder =>
+        slide => {
+            slide.addTable(
+                [
+                    [{ text: "Item" }, { text: "Note" }],
+                    [{ text: "Alpha" }, { text: note }],
+                ],
+                { x: 0.5, y: 3, w: 9, fontFace: "Arial", fontSize: 14, objectName: "Figures" },
+            );
+        };
+
+    test("a sentence moved and edited is one move, listed once, the edit a deletion and insertion inside it", () => {
+        const [before, after] = [slides([one("Alpha bravo charlie delta. Echo foxtrot golf hotel.")]), slides([one("Echo foxtrot golf hotel. Alpha bravo charlie echo.")])];
+        const changes = diffDecks(before, after);
+
+        expect(changes.map(changeLine)).toEqual(['slide 1: text "Body" text moved within it and edited: "Alpha bravo charlie delta." -> "Alpha bravo charlie echo."']);
+        expect(moved(drawnChanges(before, after, {}))[1]?.ops).toEqual(["-Alpha bravo charlie @0", "-delta. ~0", "+ Alpha bravo charlie @0", "+echo.~0"]);
+        expect(changes[0]).toMatchObject({ kind: "textMoved", move: 0, op: 3, from: { op: 0 }, before: "Alpha bravo charlie delta.", text: "Alpha bravo charlie echo." });
+    });
+
+    test("part of a deleted sentence that reappears elsewhere is a move of that part; the rest stays deleted", () => {
+        const changes = diffDecks(slides([[box("Alpha bravo charlie delta echo foxtrot.", "Left"), box("India juliet.", "Right", 0.5, 4)]]), slides([[box("Alpha bravo.", "Left"), box("India juliet. delta echo foxtrot.", "Right", 0.5, 4)]]));
+
+        // The words left behind are the box's own edit; the moved words are the move's line alone.
+        expect(moved(changes)).toEqual([
+            { line: 'slide 1: text "Left" text -"bravo charlie " +"bravo."', ops: ["-bravo charlie ", "-delta echo foxtrot.@0", "+bravo."] },
+            { line: 'slide 1: text "Right" text moved from text "Left": "delta echo foxtrot."', ops: [] },
+        ]);
+    });
+
+    test("text moved from a box into a table cell, and out of one, names the cell", () => {
+        const sentence = "Kilo lima mike november.";
+        const into = diffDecks(slides([[box(`Alpha bravo. ${sentence}`, "Body"), cellTable("Oscar")]]), slides([[box("Alpha bravo.", "Body"), cellTable(`Oscar ${sentence}`)]]));
+        const [before, after] = [slides([[box("Alpha bravo.", "Body"), cellTable(`Oscar ${sentence}`)]]), slides([[box(`Alpha bravo. ${sentence}`, "Body"), cellTable("Oscar")]])];
+        const outOf = diffDecks(before, after);
+
+        expect(into.map(changeLine)).toContain(`slide 1: table "Figures" cell (row 2, column 2) text moved from text "Body": "${sentence}"`);
+        expect(into.find(change => change.kind === "textMoved")).toMatchObject({ cell: { row: 1, column: 1 }, from: { object: { name: "Body" } } });
+        expect(outOf.map(changeLine)).toContain(`slide 1: text "Body" text moved from table "Figures" cell (row 2, column 2): "${sentence}"`);
+        expect(into.map(change => change.kind)).toEqual(["textMoved"]);
+        expect(outOf.map(change => change.kind)).toEqual(["textMoved"]);
+        // The box's insertion first, the cell's deletion after it: both ends carry the move.
+        expect(moved(drawnChanges(before, after, {}))).toMatchObject([{}, { ops: [`+ ${sentence}@0`] }, { ops: [`- ${sentence}@0`] }]);
+    });
+
+    test(`a word replaced in place, or a restyled sentence, is no move; fewer than ${MOVED_TEXT_WORDS} shared words or under SIMILARITY_THRESHOLD stay an edit`, () => {
+        const bold = diffDecks(
+            slides([[box("Alpha bravo charlie delta", "Body")]]),
+            slides([
+                [
+                    slide => {
+                        slide.addText("Alpha bravo charlie delta", { x: 0.5, y: 1.5, w: 4, h: 1, fontFace: "Arial", fontSize: 18, bold: true, objectName: "Body" });
+                    },
+                ],
+            ]),
+        );
+        const unrelated = diffDecks(slides([one("Alpha bravo charlie delta echo foxtrot golf. Hotel india.")]), slides([one("Hotel india. Alpha bravo kilo lima mike november oscar.")]));
+
+        expect(bold.map(change => change.kind)).toEqual(["textChanged"]);
+        expect(unrelated.map(change => change.kind)).toEqual(["textChanged"]);
     });
 });
 

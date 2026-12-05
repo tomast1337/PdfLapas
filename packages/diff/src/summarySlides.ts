@@ -1,5 +1,6 @@
 // The summary slides both blackline views end with (#775, #776): the count of each kind of change, then each change's
 // line linked to the view's page that shows it, as the pdflapas/diff-summary component or as plain text boxes.
+import { movedOnly } from "./textMoves";
 import type { CssColor, NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
 import { inches, inchesToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
@@ -41,11 +42,20 @@ export type SummarySlidesOptions = {
 };
 
 /**
- * The summary slides of `changes` (diffDecks' order), as `options` say; at least one, saying so when there is no
+ * The summary slides of `all` (diffDecks' order, with the changes of moved text alone it leaves out), as `options` say; at least one, saying so when there is no
  * change. Invalid when the template's `rows` gives no positive integer.
  */
-export function summarySlides(changes: readonly DeckChange[], options: SummarySlidesOptions): { kind: "slides"; slides: NormalizedSlide[] } | { kind: "invalid"; message: string } {
+export function summarySlides(all: readonly DeckChange[], options: SummarySlidesOptions): { kind: "slides"; slides: NormalizedSlide[] } | { kind: "invalid"; message: string } {
     const { colors, page } = options;
+    // The changes diffDecks lists: one of moved text alone is its textMoved's.
+    const changes: DeckChange[] = [];
+
+    for (const change of all) {
+        if (!movedOnly(change)) {
+            changes.push(change);
+        }
+    }
+
     const counts = new Map<DeckChange["kind"], number>();
 
     for (const change of changes) {

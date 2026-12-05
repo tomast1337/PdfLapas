@@ -1,6 +1,7 @@
 // Draws an SVG picture (`data:image/svg+xml`) as pdf-core reads one (profile/svg.rs `image`): `g`, `path`, `rect`,
 // `circle`, `ellipse`, `line`, `polyline`, `polygon` and single-line `text`, with SVG's inherited fill and stroke
-// (colours, gradients from `<defs>`, opacities, width, caps, joins, miter limit, dashes, fill rule) and font, `opacity`,
+// (colours, gradients from `<defs>` with their transforms, spreads and `href`s, on fills and strokes, opacities, width,
+// caps, joins, miter limit, dashes, fill rule) and font, `opacity`,
 // `transform` and a group's `clip-path`, sized into the picture box by its viewBox and preserveAspectRatio as Chromium
 // sizes an `<img>`. Anything else in the file (`use`, `image`, `mask`, filters, `tspan`) is reported, not dropped.
 import { MAX_ELEMENT_DEPTH } from "@pdflapas/model";
@@ -8,7 +9,7 @@ import { type Color, color as cssColor, readStyle, type Style, take } from "./cs
 import { attribute, children, type Element, hasAttribute, parseTree, textContent } from "./dom";
 import { opacityGroup } from "./internals";
 import { dash, fill, type Paint, stroke } from "./paint";
-import { flatten, IDENTITY, record, replay, type Segment } from "./path";
+import { apply, flatten, IDENTITY, invert, type Matrix, multiply, record, replay, type Segment } from "./path";
 import { drawLayout, type Frame } from "./text/draw";
 import { layoutText } from "./text/layout";
 
@@ -25,14 +26,25 @@ const PAINT_PROPERTIES: ReadonlySet<string> = new Set(["fill", "fill-opacity", "
 /** SVG's inherited font properties, as attributes or `style` declarations; a `<text>` reads them. */
 const FONT_PROPERTIES: ReadonlySet<string> = new Set(["font-family", "font-size", "font-weight", "font-style"]);
 const TEXT_ATTRIBUTES: ReadonlySet<string> = new Set(["x", "y", "transform", "opacity", "text-anchor", "dominant-baseline", "paint-order", "xml:space"]);
+/** An `href` to an element of the same file: `#id`. */
+const URL_FRAGMENT = /^#(.+)$/;
 /** A paint server reference: `url(#id)`, the id quoted or not. */
 const URL_REFERENCE = /^url\(\s*["']?#([^"')\s]+)["']?\s*\)$/;
 const BOLD_WEIGHT = 600;
 /** Gradient attributes, `stop` ones and their defaults (SVG's initial vector and circle, in the bounding box). */
 const GRADIENT_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
-    linearGradient: new Set(["x1", "y1", "x2", "y2", "gradientUnits"]),
-    radialGradient: new Set(["cx", "cy", "r", "fx", "fy", "gradientUnits"]),
+    linearGradient: new Set(["x1", "y1", "x2", "y2", "gradientUnits", "gradientTransform", "spreadMethod", "href", "xlink:href"]),
+    radialGradient: new Set(["cx", "cy", "r", "fx", "fy", "gradientUnits", "gradientTransform", "spreadMethod", "href", "xlink:href"]),
 };
+/** The attributes a gradient takes from the one its `href` names, whatever its kind. */
+const SHARED_GRADIENT_ATTRIBUTES: ReadonlySet<string> = new Set(["gradientUnits", "gradientTransform", "spreadMethod"]);
+/** How many `href` steps a gradient follows for what it does not say: a longer chain is a loop, or as good as one. */
+const MAX_GRADIENT_HREFS = 16;
+/** How many times `spreadMethod="reflect"` or `"repeat"` draws a gradient's stops across what it paints; padded past them (reported). */
+const MAX_SPREAD_REPEATS = 64;
+/** Slack, in vector lengths, for a corner that floating point puts a hair past a whole repeat. */
+const SPREAD_EPSILON = 1e-9;
+const SPREADS: ReadonlySet<string> = new Set(["pad", "reflect", "repeat"]);
 const STOP_PROPERTIES: ReadonlySet<string> = new Set(["offset", "stop-color", "stop-opacity"]);
 const GEOMETRY: Readonly<Record<string, readonly string[]>> = {
     path: ["d"],
@@ -75,6 +87,8 @@ type Inherited = {
     readonly fillOpacity: number;
     readonly evenOdd: boolean;
     readonly stroke: Color | undefined;
+    /** A `url(#id)` stroke: the id of a gradient in `<defs>`, which takes the place of `stroke`. */
+    readonly strokeGradient: string | undefined;
     readonly strokeWidth: number;
     readonly strokeOpacity: number;
     readonly cap: "butt" | "round" | "square";
@@ -93,6 +107,7 @@ const INITIAL: Inherited = {
     fillOpacity: 1,
     evenOdd: false,
     stroke: undefined,
+    strokeGradient: undefined,
     strokeWidth: 1,
     strokeOpacity: 1,
     cap: "butt",
@@ -172,13 +187,16 @@ type Reader = {
 };
 
 /**
- * A `linearGradient` (x1 y1 x2 y2) or `radialGradient` (fx fy 0 cx cy r, PDFKit's order) with `spreadMethod="pad"`, in
- * the filled element's bounding box (`objectBoundingBox`, SVG's default) or its user space.
+ * A `linearGradient` (x1 y1 x2 y2) or `radialGradient` (fx fy 0 cx cy r, PDFKit's order), in the painted element's
+ * bounding box (`objectBoundingBox`, SVG's default) or its user space, mapped by its `gradientTransform` first, and
+ * spread past its vector as `spreadMethod` says.
  */
 type Gradient = {
     readonly kind: "linear" | "radial";
     readonly vector: readonly number[];
     readonly boundingBox: boolean;
+    readonly transform: Matrix;
+    readonly spread: "pad" | "reflect" | "repeat";
     readonly stops: readonly { readonly offset: number; readonly color: Color }[];
 };
 
@@ -194,11 +212,11 @@ function paintColor(reader: Reader, value: string, name: string): PaintColor {
 
     // SVG paints an element whose paint server is missing with nothing (without a fallback colour).
     if (reference !== undefined) {
-        if (name === "fill" && reader.gradients.has(reference)) {
+        if ((name === "fill" || name === "stroke") && reader.gradients.has(reference)) {
             return { kind: "gradient", id: reference };
         }
 
-        reader.report(`${name} '${value}' in an SVG image is not drawn (${name === "fill" ? "no gradient in <defs> has that id" : "a stroke takes a colour only"})`);
+        reader.report(`${name} '${value}' in an SVG image is not drawn (${name === "fill" || name === "stroke" ? "no gradient in <defs> has that id" : "it takes a colour only"})`);
 
         return { kind: "none" };
     }
@@ -309,6 +327,7 @@ function inherit(reader: Reader, element: Element, css: Style, parent: Inherited
         fillOpacity: unit("fill-opacity", parent.fillOpacity),
         evenOdd: rule === undefined ? parent.evenOdd : rule === "evenodd",
         stroke: strokePaint === undefined || strokePaint.kind === "invalid" ? parent.stroke : strokePaint.kind === "color" ? strokePaint.color : undefined,
+        strokeGradient: strokePaint === undefined || strokePaint.kind === "invalid" ? parent.strokeGradient : strokePaint.kind === "gradient" ? strokePaint.id : undefined,
         strokeWidth: Math.max(width.kind === "number" ? width.value : parent.strokeWidth, 0),
         strokeOpacity: unit("stroke-opacity", parent.strokeOpacity),
         cap: keyword("stroke-linecap", CAPS, parent.cap),
@@ -338,9 +357,9 @@ function reportOthers(reader: Reader, element: Element, css: Style, allowed: rea
     }
 }
 
-/** Applies `transform` (SVG's transform list) to the document, reporting the parts the renderer does not read. */
-function applyTransform(reader: Reader, value: string): void {
-    const doc = reader.paint.doc;
+/** The matrix of `value` (SVG's transform list, its first entry applied last), reporting the parts the renderer does not read. */
+function transformMatrix(reader: Reader, value: string): Matrix {
+    let matrix = IDENTITY;
     let consumed = "";
 
     for (const [whole, name, args] of value.matchAll(TRANSFORM)) {
@@ -348,29 +367,44 @@ function applyTransform(reader: Reader, value: string): void {
         const list = numberList(args ?? "");
         const n = list.kind === "numbers" ? list.numbers : [];
         const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = n;
+        let entry: Matrix | undefined;
 
         if (name === "matrix" && n.length === 6) {
-            doc.transform(a, b, c, d, e, f);
+            entry = [a, b, c, d, e, f];
         } else if (name === "translate" && (n.length === 1 || n.length === 2)) {
-            doc.translate(a, b);
+            entry = [1, 0, 0, 1, a, b];
         } else if (name === "scale" && (n.length === 1 || n.length === 2)) {
-            doc.transform(a, 0, 0, n.length === 2 ? b : a, 0, 0);
+            entry = [a, 0, 0, n.length === 2 ? b : a, 0, 0];
         } else if (name === "rotate" && (n.length === 1 || n.length === 3)) {
             const angle = (a * Math.PI) / 180;
             const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
 
-            doc.translate(b, c).transform(cos, sin, -sin, cos, 0, 0).translate(-b, -c);
+            // About (b, c): moved there, turned, moved back.
+            entry = [cos, sin, -sin, cos, b - cos * b + sin * c, c - sin * b - cos * c];
         } else if (name === "skewX" && n.length === 1) {
-            doc.transform(1, 0, Math.tan((a * Math.PI) / 180), 1, 0, 0);
+            entry = [1, 0, Math.tan((a * Math.PI) / 180), 1, 0, 0];
         } else if (name === "skewY" && n.length === 1) {
-            doc.transform(1, Math.tan((a * Math.PI) / 180), 0, 1, 0, 0);
+            entry = [1, Math.tan((a * Math.PI) / 180), 0, 1, 0, 0];
         } else {
             reader.report(`transform '${whole}' in an SVG image is not drawn`);
+        }
+
+        if (entry) {
+            matrix = multiply(entry, matrix);
         }
     }
 
     if (consumed.replace(/[\s,]/g, "") !== value.replace(/[\s,]/g, "")) {
         reader.report(`transform '${value}' in an SVG image is not entirely read`);
+    }
+
+    return matrix;
+}
+
+/** Applies `transform` (SVG's transform list) to the document. */
+function applyTransform(reader: Reader, value: string): void {
+    if (value) {
+        reader.paint.doc.transform(...transformMatrix(reader, value));
     }
 }
 
@@ -511,101 +545,213 @@ function fraction(reader: Reader, element: Element, name: string, fallback: numb
 }
 
 /**
- * Reads the gradients and clip paths of every `<defs>` in `parent` and its groups, before anything is drawn, as
- * pdf-core's `definitions` does: a reference may come before its definition.
+ * Reads the gradients and clip paths of every `<defs>` in `root` and its groups, before anything is drawn, as
+ * pdf-core's `definitions` does: a reference may come before its definition. A gradient takes what it does not say
+ * from the gradient its `href` names, as SVG says: its stops when it has none, its vector from one of its kind, and
+ * its units, transform and spread.
  */
-function readDefinitions(reader: Reader, parent: Element): void {
-    for (const child of children(parent)) {
-        if (child.tagName === "g") {
-            readDefinitions(reader, child);
+function readDefinitions(reader: Reader, root: Element): void {
+    const gradients = new Map<string, Element>();
+    const walk = (parent: Element) => {
+        for (const child of children(parent)) {
+            if (child.tagName === "g") {
+                walk(child);
+                continue;
+            }
+
+            if (child.tagName !== "defs") {
+                continue;
+            }
+
+            for (const definition of children(child)) {
+                const id = attribute(definition, "id", "");
+
+                if (definition.tagName === "clipPath") {
+                    reader.clips.set(id, readClipPath(reader, definition));
+                } else if (GRADIENT_ATTRIBUTES[definition.tagName]) {
+                    gradients.set(id, definition);
+                } else {
+                    reader.report(`<${definition.tagName}> in the <defs> of an SVG image is not drawn`);
+                }
+            }
+        }
+    };
+
+    walk(root);
+    for (const [id, definition] of gradients) {
+        const css = readStyle(definition);
+        // The gradient and those its `href` names in turn, nearest first.
+        const chain = [definition];
+
+        for (let link = definition; chain.length <= MAX_GRADIENT_HREFS;) {
+            const target = URL_FRAGMENT.exec(attribute(link, "href", ""))?.[1];
+            const next = target === undefined ? undefined : gradients.get(target);
+
+            if (!next || chain.includes(next)) {
+                break;
+            }
+
+            chain.push(next);
+            link = next;
+        }
+
+        // The nearest of the chain that sets `name`, of the gradient's kind unless every kind shares it.
+        const holder = (name: string) => chain.find(element => hasAttribute(element, name) && (element.tagName === definition.tagName || SHARED_GRADIENT_ATTRIBUTES.has(name))) ?? definition;
+        const number = (name: string, fallback: number) => fraction(reader, holder(name), name, fallback);
+
+        reportOthers(reader, definition, css, [GRADIENT_ATTRIBUTES[definition.tagName] ?? new Set()]);
+        const units = attribute(holder("gradientUnits"), "gradientUnits", "objectBoundingBox");
+        const spread = attribute(holder("spreadMethod"), "spreadMethod", "pad");
+
+        if (units !== "objectBoundingBox" && units !== "userSpaceOnUse") {
+            reader.report(`gradientUnits '${units}' in an SVG image is not drawn; objectBoundingBox instead`);
+        }
+
+        if (!SPREADS.has(spread)) {
+            reader.report(`spreadMethod '${spread}' in an SVG image is not drawn; pad instead`);
+        }
+
+        // SVG's initial vector runs left to right over the bounding box; a radial one's focus is its centre.
+        const [cx, cy] = [number("cx", 0.5), number("cy", 0.5)];
+        const vector = definition.tagName === "linearGradient" ? [number("x1", 0), number("y1", 0), number("x2", 1), number("y2", 0)] : [number("fx", cx), number("fy", cy), 0, cx, cy, number("r", 0.5)];
+        const stopsFrom = chain.find(element => children(element).length > 0) ?? definition;
+        const stops: { offset: number; color: Color }[] = [];
+        let last = 0;
+
+        for (const stop of children(stopsFrom)) {
+            const stopCss = readStyle(stop);
+            const read = (name: string, absent: string) => take(stopCss, name, attribute(stop, name, absent));
+
+            if (stop.tagName !== "stop") {
+                reader.report(`<${stop.tagName}> in a <${stopsFrom.tagName}> of an SVG image is not drawn`);
+                continue;
+            }
+
+            const stopColor = paintColor(reader, read("stop-color", "black"), "stop-color");
+            const opacity = svgNumber(read("stop-opacity", "1"), 1);
+            const color = stopColor.kind === "color" ? stopColor.color : { rgb: [0, 0, 0] as const, alpha: 1 };
+
+            reportOthers(reader, stop, stopCss, [STOP_PROPERTIES]);
+            // As in SVG, an offset below the previous one is raised to it.
+            last = Math.min(Math.max(fraction(reader, stop, "offset", 0), last), 1);
+            stops.push({ offset: last, color: { ...color, alpha: color.alpha * Math.min(Math.max(opacity.kind === "number" ? opacity.value : 1, 0), 1) } });
+        }
+
+        const [first] = stops;
+
+        // SVG paints a gradient without stops with nothing, and one with a single stop in its colour.
+        if (!first) {
+            reader.report(`<${definition.tagName} id="${id}"> in an SVG image has no <stop>; what it fills is not drawn`);
             continue;
         }
 
-        if (child.tagName !== "defs") {
+        reader.gradients.set(id, {
+            kind: definition.tagName === "linearGradient" ? "linear" : "radial",
+            vector,
+            boundingBox: units !== "userSpaceOnUse",
+            transform: transformMatrix(reader, attribute(holder("gradientTransform"), "gradientTransform", "")),
+            spread: spread === "reflect" || spread === "repeat" ? spread : "pad",
+            stops: stops.length > 1 ? stops : [first, { ...first, offset: 1 }],
+        });
+    }
+}
+
+/** A `<clipPath>`'s shapes, each in the referencing element's user space: only their geometry matters, not their paint. */
+function readClipPath(reader: Reader, definition: Element): Trace[] {
+    const traces: Trace[] = [];
+
+    reportOthers(reader, definition, readStyle(definition), []);
+    for (const shape of children(definition)) {
+        const shapeCss = readStyle(shape);
+
+        if (!SHAPES.has(shape.tagName)) {
+            reader.report(`<${shape.tagName}> in a <clipPath> of an SVG image is not drawn`);
             continue;
         }
 
-        for (const definition of children(child)) {
-            const id = attribute(definition, "id", "");
-            const css = readStyle(definition);
+        reportOthers(reader, shape, shapeCss, [new Set(GEOMETRY[shape.tagName]), PAINT_PROPERTIES]);
+        const traced = shapeTrace(reader, shape);
 
-            if (definition.tagName === "clipPath") {
-                // A clip path's paint does not matter, only its shapes' geometry, each in the referencing element's user space.
-                const traces: Trace[] = [];
-
-                reportOthers(reader, definition, css, []);
-                for (const shape of children(definition)) {
-                    const shapeCss = readStyle(shape);
-
-                    if (!SHAPES.has(shape.tagName)) {
-                        reader.report(`<${shape.tagName}> in a <clipPath> of an SVG image is not drawn`);
-                        continue;
-                    }
-
-                    reportOthers(reader, shape, shapeCss, [new Set(GEOMETRY[shape.tagName]), PAINT_PROPERTIES]);
-                    const traced = shapeTrace(reader, shape);
-
-                    if (traced.kind === "trace") {
-                        traces.push(traced.trace);
-                    }
-                }
-
-                reader.clips.set(id, traces);
-                continue;
-            }
-
-            const allowed = GRADIENT_ATTRIBUTES[definition.tagName];
-
-            if (!allowed) {
-                reader.report(`<${definition.tagName}> in the <defs> of an SVG image is not drawn`);
-                continue;
-            }
-
-            reportOthers(reader, definition, css, [allowed]);
-            const units = attribute(definition, "gradientUnits", "objectBoundingBox");
-
-            if (units !== "objectBoundingBox" && units !== "userSpaceOnUse") {
-                reader.report(`gradientUnits '${units}' in an SVG image is not drawn; objectBoundingBox instead`);
-            }
-
-            // SVG's initial vector runs left to right over the bounding box; a radial one's focus is its centre.
-            const [cx, cy] = [fraction(reader, definition, "cx", 0.5), fraction(reader, definition, "cy", 0.5)];
-            const vector =
-                definition.tagName === "linearGradient"
-                    ? [fraction(reader, definition, "x1", 0), fraction(reader, definition, "y1", 0), fraction(reader, definition, "x2", 1), fraction(reader, definition, "y2", 0)]
-                    : [fraction(reader, definition, "fx", cx), fraction(reader, definition, "fy", cy), 0, cx, cy, fraction(reader, definition, "r", 0.5)];
-            const stops: { offset: number; color: Color }[] = [];
-            let last = 0;
-
-            for (const stop of children(definition)) {
-                const stopCss = readStyle(stop);
-                const read = (name: string, absent: string) => take(stopCss, name, attribute(stop, name, absent));
-
-                if (stop.tagName !== "stop") {
-                    reader.report(`<${stop.tagName}> in a <${definition.tagName}> of an SVG image is not drawn`);
-                    continue;
-                }
-
-                const stopColor = paintColor(reader, read("stop-color", "black"), "stop-color");
-                const opacity = svgNumber(read("stop-opacity", "1"), 1);
-                const color = stopColor.kind === "color" ? stopColor.color : { rgb: [0, 0, 0] as const, alpha: 1 };
-
-                reportOthers(reader, stop, stopCss, [STOP_PROPERTIES]);
-                // As in SVG, an offset below the previous one is raised to it.
-                last = Math.min(Math.max(fraction(reader, stop, "offset", 0), last), 1);
-                stops.push({ offset: last, color: { ...color, alpha: color.alpha * Math.min(Math.max(opacity.kind === "number" ? opacity.value : 1, 0), 1) } });
-            }
-
-            const [first] = stops;
-
-            // SVG paints a gradient without stops with nothing, and one with a single stop in its colour.
-            if (!first) {
-                reader.report(`<${definition.tagName} id="${id}"> in an SVG image has no <stop>; what it fills is not drawn`);
-                continue;
-            }
-
-            reader.gradients.set(id, { kind: definition.tagName === "linearGradient" ? "linear" : "radial", vector, boundingBox: units !== "userSpaceOnUse", stops: stops.length > 1 ? stops : [first, { ...first, offset: 1 }] });
+        if (traced.kind === "trace") {
+            traces.push(traced.trace);
         }
+    }
+
+    return traces;
+}
+
+/**
+ * Sets `gradient` as the document's fill (or stroke) for what spans `box` ([minX, minY, maxX, maxY] in user units),
+ * faded by `opacity`: its vector in that box or user space, then its `gradientTransform`. `reflect` and `repeat`
+ * lay its stops out again from the first to the last repeat that reaches the box (PDF shadings only pad).
+ */
+function useGradient(reader: Reader, gradient: Gradient, box: readonly [number, number, number, number], opacity: number, target: "fill" | "stroke"): void {
+    const doc = reader.paint.doc;
+    const [minX, minY, maxX, maxY] = box;
+    const space = multiply(gradient.transform, gradient.boundingBox ? [maxX - minX, 0, 0, maxY - minY, minX, minY] : IDENTITY);
+    let vector = gradient.vector;
+    let stops = gradient.stops;
+    const inverse = invert(space);
+
+    if (gradient.spread !== "pad" && inverse.kind === "inverse") {
+        // How far along the vector (in its lengths) the box's corners lie: the repeats that reach them.
+        const corners = [apply(inverse.matrix, minX, minY), apply(inverse.matrix, maxX, minY), apply(inverse.matrix, minX, maxY), apply(inverse.matrix, maxX, maxY)];
+        const [x1 = 0, y1 = 0, x2 = 0, y2 = 0, , r = 0] = vector;
+        let [from, to] = [0, 1];
+
+        for (const [x, y] of corners) {
+            if (gradient.kind === "linear") {
+                const length = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+                const at = length > 0 ? ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / length : 0;
+
+                [from, to] = [Math.min(from, Math.floor(at + SPREAD_EPSILON)), Math.max(to, Math.ceil(at - SPREAD_EPSILON))];
+            } else {
+                // A radial gradient's circles grow from the focus (x1, y1) to the end circle (x2 = cx, y2 = cy, r):
+                // a point is inside circle t once t passes its distance from the focus over r less the focus's offset.
+                const [cx = 0, cy = 0] = [vector[3], vector[4]];
+                const room = r - Math.hypot(cx - x1, cy - y1);
+
+                to = room > 0 ? Math.max(to, Math.ceil(Math.hypot(x - x1, y - y1) / room - SPREAD_EPSILON)) : to;
+            }
+        }
+
+        if (to - from > MAX_SPREAD_REPEATS) {
+            reader.report(`spreadMethod '${gradient.spread}' in an SVG image past ${MAX_SPREAD_REPEATS} repeats of its gradient is padded`);
+            [from, to] = [Math.max(from, -MAX_SPREAD_REPEATS / 2), Math.min(to, from + MAX_SPREAD_REPEATS)];
+        }
+
+        const spread: { offset: number; color: Color }[] = [];
+
+        for (let repeat = from; repeat < to; repeat++) {
+            const mirrored = gradient.spread === "reflect" && Math.abs(repeat % 2) === 1;
+
+            for (let index = 0; index < gradient.stops.length; index++) {
+                const stop = mirrored ? gradient.stops[gradient.stops.length - 1 - index] : gradient.stops[index];
+
+                if (stop) {
+                    spread.push({ offset: (repeat - from + (mirrored ? 1 - stop.offset : stop.offset)) / (to - from), color: stop.color });
+                }
+            }
+        }
+
+        stops = spread;
+        vector = gradient.kind === "linear" ? [x1 + from * (x2 - x1), y1 + from * (y2 - y1), x1 + to * (x2 - x1), y1 + to * (y2 - y1)] : [x1, y1, 0, x1 + to * ((vector[3] ?? 0) - x1), y1 + to * ((vector[4] ?? 0) - y1), to * r];
+    }
+
+    const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = vector;
+    // `as`: PDFKit 0.20's gradients have the stop and setTransform PdfkitGradient lists.
+    const pdfGradient = (gradient.kind === "linear" ? doc.linearGradient(a, b, c, d) : doc.radialGradient(a, b, c, d, e, f)) as unknown as PdfkitGradient;
+
+    pdfGradient.setTransform(...space);
+    for (const stop of stops) {
+        pdfGradient.stop(stop.offset, [...stop.color.rgb], stop.color.alpha * opacity * reader.paint.opacity);
+    }
+
+    // `as`: the same object, typed as @types/pdfkit names it.
+    if (target === "fill") {
+        doc.fillColor(pdfGradient as unknown as PDFKit.PDFGradient);
+    } else {
+        doc.strokeColor(pdfGradient as unknown as PDFKit.PDFGradient);
     }
 }
 
@@ -631,7 +777,9 @@ function drawChildren(reader: Reader, parent: Element, inherited: Inherited): vo
 
             const fillColor = element.tagName === "line" || !own.fill ? undefined : { ...own.fill, alpha: own.fill.alpha * own.fillOpacity };
             const gradient = element.tagName === "line" || own.fillGradient === undefined ? undefined : reader.gradients.get(own.fillGradient);
-            const strokeColor = own.stroke && own.strokeWidth > 0 ? { ...own.stroke, alpha: own.stroke.alpha * own.strokeOpacity } : undefined;
+            const strokeGradient = own.strokeGradient === undefined || !(own.strokeWidth > 0) ? undefined : reader.gradients.get(own.strokeGradient);
+            // A gradient stroke draws with the stroke's settings; its colour is the gradient's.
+            const strokeColor = own.stroke && own.strokeWidth > 0 ? { ...own.stroke, alpha: own.stroke.alpha * own.strokeOpacity } : strokeGradient ? { rgb: [0, 0, 0] as const, alpha: own.strokeOpacity } : undefined;
             const shape = shapeTrace(reader, element);
 
             if (shape.kind === "none") {
@@ -646,7 +794,7 @@ function drawChildren(reader: Reader, parent: Element, inherited: Inherited): vo
             // The flattened path's bounding box, which a gradient in objectBoundingBox units spans.
             let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
 
-            if ((fillColor && fillColor.alpha > 0) || gradient) {
+            if ((fillColor && fillColor.alpha > 0) || gradient || strokeGradient) {
                 const budget = reader.paint.budget;
                 const flat = flatten(record(doc, trace), IDENTITY, AREA_TOLERANCE, MAX_RENDER_SVG_POINTS - budget.svgPoints);
 
@@ -672,6 +820,8 @@ function drawChildren(reader: Reader, parent: Element, inherited: Inherited): vo
                 }
             }
 
+            // A gradient fill takes only a shape with area, a gradient stroke anything with a bounding box.
+            filled &&= (fillColor !== undefined && fillColor.alpha > 0) || gradient !== undefined;
             if (!filled && !stroked) {
                 continue;
             }
@@ -685,22 +835,17 @@ function drawChildren(reader: Reader, parent: Element, inherited: Inherited): vo
                     stroke(reader.paint, strokeColor, own.strokeWidth);
                     doc.lineCap(own.cap).lineJoin(own.join).miterLimit(own.miterLimit);
                     visible = dash(doc, own.dashes);
+                    // SVG paints a gradient stroke over the bounding box of the shape's geometry; one without a box (a
+                    // horizontal line in objectBoundingBox units) paints nothing.
+                    if (strokeGradient && !(strokeGradient.boundingBox && (maxX - minX <= 0 || maxY - minY <= 0))) {
+                        useGradient(reader, strokeGradient, [minX, minY, maxX, maxY], own.strokeOpacity, "stroke");
+                    } else if (strokeGradient) {
+                        visible = false;
+                    }
                 }
 
                 if (gradient && filled) {
-                    const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = gradient.vector;
-                    // `as`: PDFKit 0.20's gradients have the stop and setTransform PdfkitGradient lists.
-                    const pdfGradient = (gradient.kind === "linear" ? doc.linearGradient(a, b, c, d) : doc.radialGradient(a, b, c, d, e, f)) as unknown as PdfkitGradient;
-
-                    if (gradient.boundingBox) {
-                        pdfGradient.setTransform(maxX - minX, 0, 0, maxY - minY, minX, minY);
-                    }
-
-                    for (const stop of gradient.stops) {
-                        pdfGradient.stop(stop.offset, [...stop.color.rgb], stop.color.alpha * own.fillOpacity * reader.paint.opacity);
-                    }
-
-                    doc.fillColor(pdfGradient as unknown as PDFKit.PDFGradient); // `as`: the same object, typed as @types/pdfkit names it
+                    useGradient(reader, gradient, [minX, minY, maxX, maxY], own.fillOpacity, "fill");
                 } else if (fillColor && filled) {
                     fill(reader.paint, fillColor);
                 }

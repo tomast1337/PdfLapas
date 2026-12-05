@@ -598,6 +598,31 @@ describe("PDFKit renderer", () => {
             expect(renderer.warnings()).toEqual([]);
         });
 
+        test("draws SVG gradient transforms, spreads, href inheritance and gradient strokes, as Chromium paints them (#829)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+            const svg = [
+                `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 50"><defs>`,
+                `<linearGradient id="base" x2="0.25" spreadMethod="reflect"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>`,
+                `<linearGradient id="turned" xlink:href="#base" gradientTransform="rotate(90)"/>`,
+                `<linearGradient id="line" href="#base" gradientUnits="userSpaceOnUse" x1="0" x2="100" spreadMethod="pad"/></defs>`,
+                `<rect width="50" height="50" fill="url(#base)"/><rect x="50" width="50" height="50" fill="url(#turned)"/>`,
+                `<path d="M0 25 H100" stroke="url(#line)" stroke-width="4"/></svg>`,
+            ].join("");
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
+            const file = Buffer.from(pdf).toString("latin1");
+            const [content = ""] = pageContents(pdf);
+
+            // Reflected: the 0.25-long vector four times across the box, its stops mirrored every other time; the second
+            // square's gradient takes the stops, vector and spread it names, turned a quarter.
+            expect(file.match(/\/Coords \[0 0 1 0\]/g)).toHaveLength(2);
+            expect(file).toMatch(/\/Bounds \[0\.25 0\.25 0\.5 0\.5 0\.75 0\.75\]/);
+            expect(file).toMatch(/\/Matrix \[0 -?72 -?72 0 /);
+            // The line's stroke takes its gradient, in user space over the whole picture, padded.
+            expect(file).toContain("/Coords [0 0 100 0]");
+            expect(content).toMatch(/\/Pattern CS\n\/Sh\d+ SCN/);
+            expect(renderer.warnings()).toEqual([]);
+        });
+
         test("reports an SVG paint or clip reference to nothing, and draws nothing for it, as SVG does", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
             const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="url(#missing)"/><g clip-path="url(#none)"><rect width="5" height="5"/></g></svg>`;

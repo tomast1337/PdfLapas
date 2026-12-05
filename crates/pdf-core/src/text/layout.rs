@@ -356,6 +356,7 @@ impl Renderer {
                 stops: &paragraph.tab_stops,
                 default_stop: paragraph.default_tab_stop,
                 indent,
+                rtl: paragraph.rtl,
                 max_w,
             };
             let mut clusters = std::mem::take(&mut self.tab_clusters);
@@ -570,10 +571,6 @@ impl Renderer {
             self.span_families = families;
             self.run_centrals = centrals;
             self.tab_clusters = clusters;
-            if !tabs.is_empty() && paragraph.rtl {
-                // shortcut: stops are measured from the left; mirror them for RTL paragraphs when a deck needs it.
-                self.warn("tab stops in right-to-left paragraphs measured from the left");
-            }
             if tabs_capped {
                 // shortcut: past the budget a tab that should wrap is measured on its old line; raise it if a real deck needs more.
                 self.warn(format!(

@@ -3,13 +3,13 @@
 // with SVG's inherited fill and stroke (colours, gradients from `<defs>` with their transforms, spreads and `href`s,
 // on fills, strokes and text, opacities, width, caps, joins, miter limit, dashes, fill rule) and font, `opacity`,
 // `transform` and `clip-path` (shapes and text), sized into the picture box by its viewBox and preserveAspectRatio as
-// Chromium sizes an `<img>`, and `image` from a data: URI. Anything else in the file (`mask`, filters) is reported,
-// not dropped.
+// Chromium sizes an `<img>`, `image` from a data: URI, and `mask` as a PDF soft mask. Anything else in the file
+// (filters, which PDF has no operators for) is reported, not dropped.
 import { MAX_ELEMENT_DEPTH } from "@pdflapas/model";
 import { type Color, color as cssColor, readStyle, type Style, take } from "./css";
 import { attribute, children, descendants, type Element, hasAttribute, isElement, parseTree } from "./dom";
 import { DATA_URI, dataUriBytes, rasterOf } from "./imageData";
-import { opacityGroup } from "./internals";
+import { opacityGroup, softMask } from "./internals";
 import { dash, fill, glyphOutline, type Paint, stroke } from "./paint";
 import { apply, flatten, IDENTITY, invert, type Matrix, multiply, record, replay, type Segment } from "./path";
 import { drawLayout, type Frame } from "./text/draw";
@@ -28,12 +28,13 @@ const ROOT_ATTRIBUTES: ReadonlySet<string> = new Set(["width", "height", "viewBo
 const PAINT_PROPERTIES: ReadonlySet<string> = new Set(["fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray"]);
 /** SVG's inherited font properties, as attributes or `style` declarations; a `<text>` reads them. */
 const FONT_PROPERTIES: ReadonlySet<string> = new Set(["font-family", "font-size", "font-weight", "font-style"]);
-const TEXT_ATTRIBUTES: ReadonlySet<string> = new Set(["x", "y", "dx", "dy", "transform", "opacity", "clip-path", "text-anchor", "dominant-baseline", "paint-order", "xml:space"]);
+const TEXT_ATTRIBUTES: ReadonlySet<string> = new Set(["x", "y", "dx", "dy", "transform", "opacity", "clip-path", "mask", "text-anchor", "dominant-baseline", "paint-order", "xml:space"]);
 const TSPAN_ATTRIBUTES: ReadonlySet<string> = new Set(["x", "y", "dx", "dy"]);
-const SHAPE_ATTRIBUTES: ReadonlySet<string> = new Set(["transform", "opacity", "clip-path"]);
-const GROUP_ATTRIBUTES: ReadonlySet<string> = new Set(["transform", "opacity", "clip-path"]);
-const IMAGE_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "xlink:href", "x", "y", "width", "height", "preserveAspectRatio", "transform", "opacity", "clip-path"]);
-const USE_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "xlink:href", "x", "y", "transform", "opacity", "clip-path"]);
+const SHAPE_ATTRIBUTES: ReadonlySet<string> = new Set(["transform", "opacity", "clip-path", "mask"]);
+const GROUP_ATTRIBUTES: ReadonlySet<string> = new Set(["transform", "opacity", "clip-path", "mask"]);
+const IMAGE_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "xlink:href", "x", "y", "width", "height", "preserveAspectRatio", "transform", "opacity", "clip-path", "mask"]);
+const USE_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "xlink:href", "x", "y", "transform", "opacity", "clip-path", "mask"]);
+const MASK_ATTRIBUTES: ReadonlySet<string> = new Set(["maskUnits", "maskContentUnits", "x", "y", "width", "height", "mask-type"]);
 const CLIP_PATH_ATTRIBUTES: ReadonlySet<string> = new Set(["transform", "clipPathUnits"]);
 /** How deep `<use>` elements may draw one another: deeper is a loop, or as costly as one. */
 const MAX_USE_DEPTH = 16;
@@ -597,7 +598,7 @@ function readDefinitions(reader: Reader, root: Element, inherited: Inherited): v
                     reader.clips.set(id, readClipPath(reader, definition, inherited));
                 } else if (GRADIENT_ATTRIBUTES[definition.tagName]) {
                     gradients.set(id, definition);
-                } else if (!SHAPES.has(definition.tagName) && !["g", "text", "use", "symbol", "image"].includes(definition.tagName)) {
+                } else if (!SHAPES.has(definition.tagName) && !["g", "text", "use", "symbol", "image", "mask"].includes(definition.tagName)) {
                     reader.report(`<${definition.tagName}> in the <defs> of an SVG image is not drawn`);
                 }
             }
@@ -830,8 +831,9 @@ function drawChildren(reader: Reader, parent: Element, inherited: Inherited): vo
 function drawElement(reader: Reader, child: Element, inherited: Inherited): void {
     const doc = reader.paint.doc;
 
-    // `<defs>` draws nothing: readDefinitions has read it; a `<symbol>` draws only where a `<use>` names it.
-    if (INERT_ELEMENTS.has(child.tagName) || child.tagName === "defs" || child.tagName === "symbol") {
+    // `<defs>` draws nothing: readDefinitions has read it; a `<symbol>` draws only where a `<use>` names it, a `<mask>`
+    // where an element names it.
+    if (INERT_ELEMENTS.has(child.tagName) || child.tagName === "defs" || child.tagName === "symbol" || child.tagName === "mask") {
         return;
     }
 
@@ -855,27 +857,91 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
         return;
     }
 
-    // The element faded as one group, in its user space after its transform, clipped there as pdf-core pushes it.
-    const frame = (draw: () => void) =>
-        opacityGroup(doc, opacity, () => {
-            doc.save();
-            applyTransform(reader, attribute(child, "transform", ""));
-            if (clip) {
-                for (const trace of clip) {
-                    trace(doc);
-                }
+    const maskValue = take(css, "mask", attribute(child, "mask", "none"));
+    const maskId = URL_REFERENCE.exec(maskValue)?.[1];
+    const mask = maskId === undefined ? undefined : reader.elements.get(maskId);
+    let region: readonly [number, number, number, number] | undefined;
 
-                // An empty clip path clips everything away.
-                if (!clip.length) {
-                    doc.rect(0, 0, 0, 0);
-                }
+    if (maskValue !== "none" && mask?.tagName !== "mask") {
+        reader.report(`mask '${maskValue}' in an SVG image names no <mask>; the <${child.tagName}> is not drawn`);
 
-                doc.clip();
+        return;
+    }
+
+    if (mask) {
+        const units = attribute(mask, "maskUnits", "objectBoundingBox");
+        const contentUnits = attribute(mask, "maskContentUnits", "userSpaceOnUse");
+        const sides = [svgNumber(attribute(mask, "x", "0"), 0), svgNumber(attribute(mask, "y", "0"), 0), svgNumber(attribute(mask, "width", "0"), 0), svgNumber(attribute(mask, "height", "0"), 0)];
+        const bounded = ["x", "y", "width", "height"].some(name => hasAttribute(mask, name));
+        const type = take(readStyle(mask), "mask-type", attribute(mask, "mask-type", "luminance"));
+
+        // shortcut: in objectBoundingBox units (SVG's default) the mask region is not clipped, which matches the
+        // default region (the element's box grown by 10% a side) unless mask content reaches past it; clip it to the
+        // element's box when a deck sets a region in those units.
+        if (contentUnits !== "userSpaceOnUse" || (units === "objectBoundingBox" && bounded) || (type !== "luminance" && type !== "alpha") || reader.using.has(mask)) {
+            reader.report(`a <mask> in an SVG image with maskContentUnits '${contentUnits}', a region in maskUnits '${units}', mask-type '${type}' or that masks itself is not drawn; the <${child.tagName}> is not drawn`);
+
+            return;
+        }
+
+        if (units === "userSpaceOnUse") {
+            const [x, y, width, height] = sides;
+
+            if (x?.kind !== "number" || y?.kind !== "number" || width?.kind !== "number" || height?.kind !== "number") {
+                reader.report(`a <mask> in an SVG image with a non-numeric x, y, width or height is not drawn; the <${child.tagName}> is not drawn`);
+
+                return;
             }
 
-            draw();
-            doc.restore();
-        });
+            region = [x.value, y.value, width.value, height.value];
+        }
+    }
+
+    // The element in its user space after its transform: masked there, then faded as one group and clipped there,
+    // as pdf-core pushes a clip. A masked element is a group, so its mask applies to it as a whole.
+    const frame = (draw: () => void) => {
+        doc.save();
+        applyTransform(reader, attribute(child, "transform", ""));
+        if (mask) {
+            const maskCss = readStyle(mask);
+            const maskStyle = inherit(reader, mask, maskCss, INITIAL);
+            const type = take(maskCss, "mask-type", attribute(mask, "mask-type", "luminance"));
+
+            reportOthers(reader, mask, maskCss, [MASK_ATTRIBUTES, PAINT_PROPERTIES, FONT_PROPERTIES]);
+            reader.using.add(mask);
+            softMask(doc, type === "alpha" ? "alpha" : "luminance", () => {
+                if (region) {
+                    doc.rect(...region).clip();
+                }
+
+                drawChildren(reader, mask, maskStyle);
+            });
+            reader.using.delete(mask);
+        }
+
+        opacityGroup(
+            doc,
+            opacity,
+            () => {
+                if (clip) {
+                    for (const trace of clip) {
+                        trace(doc);
+                    }
+
+                    // An empty clip path clips everything away.
+                    if (!clip.length) {
+                        doc.rect(0, 0, 0, 0);
+                    }
+
+                    doc.clip();
+                }
+
+                draw();
+            },
+            mask ? "always" : "when-faded",
+        );
+        doc.restore();
+    };
 
     if (SHAPES.has(child.tagName)) {
         const element = child;

@@ -691,6 +691,26 @@ describe("PDFKit renderer", () => {
             expect(forms[0]).toMatch(/\/Pattern cs\n\/Sh\d+ scn/);
         });
 
+        test("draws an SVG mask as a luminance or alpha soft mask over the masked element as one group (#829)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+            const svg = [
+                `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><defs>`,
+                `<mask id="m"><rect width="100" height="50" fill="white"/><circle cx="50" cy="25" r="10" fill="black"/></mask>`,
+                `<mask id="a" style="mask-type: alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="50" height="50"><rect width="100" height="50" fill="red"/></mask></defs>`,
+                `<g mask="url(#m)"><rect width="60" height="50" fill="teal"/><rect x="40" width="60" height="50" fill="navy"/></g>`,
+                `<rect width="100" height="50" fill="orange" mask="url(#a)"/><rect width="10" height="10" mask="url(#none)"/></svg>`,
+            ].join("");
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
+            const file = Buffer.from(pdf).toString("latin1");
+            const [content = ""] = pageContents(pdf);
+
+            expect(file).toMatch(/\/SMask <<\n\/Type \/Mask\n\/S \/Luminosity/);
+            expect(file).toMatch(/\/SMask <<\n\/Type \/Mask\n\/S \/Alpha/);
+            // Each soft mask is set, then its element painted as one group under it.
+            expect(content).toMatch(/\/SM\d+ gs\n[^]*?\/FG\d+ Do[^]*\/SM\d+ gs\n[^]*?\/FG\d+ Do/);
+            expect(renderer.warnings()).toEqual(["slide 1: object 'Image 0': mask 'url(#none)' in an SVG image names no <mask>; the <rect> is not drawn"]);
+        });
+
         test("reports an SVG paint or clip reference to nothing, and draws nothing for it, as SVG does", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
             const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="url(#missing)"/><g clip-path="url(#none)"><rect width="5" height="5"/></g></svg>`;

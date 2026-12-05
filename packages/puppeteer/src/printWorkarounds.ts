@@ -390,34 +390,44 @@ export function printHtml(html: string): string {
                 // where the glyphs cover the fill (alpha a): the fill's share is F = s * a * blur(box), and the glyphs' is
                 // s * blur(glyphs * (1 - a * box)), a glyph in the box adding 1 - a over the fill, one past it 1. The fill's
                 // share is drawn over the ghost, which gives F + G * (1 - F), so the ghost is
-                // G = s * blur(glyphs * (1 - a * box)) / (1 - F): the filter weighs the glyphs by the box before blurring
-                // them, and maps the blurred box to (1 - s * a) / (1 - F) through a table (whose values stay at most 1),
-                // times s / (1 - s * a) when it multiplies the two. Well inside the box that is
-                // s * (1 - a) / (1 - s * a), within a blur radius of its edge and past it more or less. A filtered layer
-                // prints as an image, so the copy writes no text into the PDF.
-                // shortcut: a shape's fill follows its geometry, which the filter does not trace, so its ghost keeps the
-                // opacity well inside it; trace the geometry (feImage) if a deck shows the difference at a shape's edge.
+                // G = s * blur(glyphs * (1 - fill)) / (1 - F), where fill is what the box draws under its text: a flood of
+                // the box at alpha a, or for a shape its svg's own fill and line, painted by an feImage. The filter weighs
+                // the glyphs by the fill before blurring them, and maps the blurred fill v to (1 - s * a) / (1 - s * v)
+                // through a table (whose values stay at most 1), times s / (1 - s * a) when it multiplies the two. Well
+                // inside the box that is s * (1 - a) / (1 - s * a), within a blur radius of its edge and past it more or
+                // less. A filtered layer prints as an image, so the copy writes no text into the PDF.
+                // shortcut: where a line more opaque than the fill raises v past a, the table holds 1 and the ghost comes
+                // out a little light; extend the table to the line's alpha if a deck shows it.
                 if (alpha < 1) {
                     const id = `print-glyph-shadow-${glyphShadows++}`;
                     const deviation = Number(blur) / 2;
-                    // The glyphs, each weighed by its own share, then the weight that turns their blur into the ghost.
-                    let scale = 1;
-                    let filter = `<feGaussianBlur in="SourceAlpha" stdDeviation="${deviation}" result="glyphs"></feGaussianBlur><feFlood flood-opacity="${(opacity * (1 - alpha)) / (1 - opacity * alpha)}" result="weight"></feFlood>`;
+                    const [width, height] = [px(element, WIDTH, "width"), px(element, HEIGHT, "height")];
+                    // The region of each primitive after the fill: the filter's, not the box's.
+                    const region = `x="${-width}" y="${-height}" width="${3 * width}" height="${3 * height}"`;
+                    const table: number[] = [];
 
-                    if (!shaped) {
-                        const [width, height] = [px(element, WIDTH, "width"), px(element, HEIGHT, "height")];
-                        // The region of each primitive after a flood of the box: the filter's, not the box's.
-                        const region = `x="${-width}" y="${-height}" width="${3 * width}" height="${3 * height}"`;
-                        const table: number[] = [];
+                    for (let step = 0; step <= GLYPH_SHADOW_TABLE_STEPS; step++) {
+                        table.push(Number(Math.min(1, (1 - opacity * alpha) / (1 - (opacity * step) / GLYPH_SHADOW_TABLE_STEPS)).toFixed(6)));
+                    }
 
-                        for (let step = 0; step <= GLYPH_SHADOW_TABLE_STEPS; step++) {
-                            table.push(Number(((1 - opacity * alpha) / (1 - (opacity * alpha * step) / GLYPH_SHADOW_TABLE_STEPS)).toFixed(6)));
+                    let fill = `<feFlood flood-opacity="${alpha}" x="0" y="0" width="${width}" height="${height}" result="fill"></feFlood>`;
+
+                    if (shaped) {
+                        const open = shaped.sourceCodeLocation?.startTag;
+                        const close = shaped.sourceCodeLocation?.endTag;
+
+                        if (!open || !close) {
+                            throw new Error(`Cannot print '${objectName(element)}': its shape svg must be written out with an end tag`);
                         }
 
-                        scale = opacity / (1 - opacity * alpha);
+                        // The svg's geometry in a document of the filter region, without the drop-shadow() it casts.
+                        const image = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-width} ${-height} ${3 * width} ${3 * height}" width="${3 * width}" height="${3 * height}"><svg width="${width}" height="${height}" viewBox="${attribute(shaped, "viewBox") ?? `0 0 ${width} ${height}`}" preserveAspectRatio="none" overflow="visible">${masked.slice(open.endOffset, close.startOffset)}</svg></svg>`;
 
-                        filter = `<feFlood flood-opacity="${alpha}" x="0" y="0" width="${width}" height="${height}" result="fill"></feFlood><feComposite in="SourceAlpha" in2="fill" operator="out" ${region}></feComposite><feGaussianBlur stdDeviation="${deviation}" ${region} result="glyphs"></feGaussianBlur><feFlood x="0" y="0" width="${width}" height="${height}"></feFlood><feGaussianBlur stdDeviation="${deviation}" ${region}></feGaussianBlur><feComponentTransfer result="weight"><feFuncA type="table" tableValues="${table.join(" ")}"></feFuncA></feComponentTransfer>`;
+                        fill = `<feImage href="data:image/svg+xml,${encodeURIComponent(image)}" preserveAspectRatio="none" ${region} result="fill"></feImage>`;
                     }
+
+                    const filter = `${fill}<feComposite in="SourceAlpha" in2="fill" operator="out" ${region}></feComposite><feGaussianBlur stdDeviation="${deviation}" ${region} result="glyphs"></feGaussianBlur><feGaussianBlur in="fill" stdDeviation="${deviation}" ${region}></feGaussianBlur><feComponentTransfer result="weight"><feFuncA type="table" tableValues="${table.join(" ")}"></feFuncA></feComponentTransfer>`;
+                    const scale = opacity / (1 - opacity * alpha);
 
                     inserted = `<div class="print-glyph-shadow" style="position: absolute; inset: 0; z-index: -1; display: flex; align-items: inherit; justify-content: inherit; padding: inherit; box-sizing: border-box; pointer-events: none; transform: translate(${x}px, ${y}px); filter: url(#${id});"><svg width="0" height="0" style="position: absolute;"><filter id="${id}" x="-100%" y="-100%" width="300%" height="300%" color-interpolation-filters="sRGB">${filter}<feComposite in="weight" in2="glyphs" operator="arithmetic" k1="${scale}" result="ghost"></feComposite><feFlood flood-color="rgb(${channels.join(", ")})"></feFlood><feComposite in2="ghost" operator="in"></feComposite></filter></svg></div>${inserted}`;
                 }

@@ -161,7 +161,8 @@ for (const { name, entrypoints } of PACKAGES) {
 
         // Every bare import must be a declared dependency, so consumers install it (and workspace packages were not inlined).
         const { dependencies = {}, peerDependencies = {} } = (await Bun.file(resolve(packagesDirectory, name, "package.json")).json()) as Record<string, Record<string, string> | undefined>;
-        const imported = [...source.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"'./][^"']*)["']/g)].map(match => match[1]!.match(/^(?:@[^/]+\/)?[^/]+/)![0]);
+        // A specifier starts with a name character, so minified data such as `["from",y,b]` is not read as an import.
+        const imported = [...source.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["']([@\w][\w@./:-]*)["']/g)].map(match => match[1]!.match(/^(?:@[^/]+\/)?[^/]+/)![0]);
         // Only an entry the package maps to the "bun" condition may import a bun:* module (@pdflapas/native's bun:ffi).
         const runtime = BUN_ONLY.includes(`${name}/dist/${entry}.js`) ? /^(node|bun):/ : /^node:/;
         const undeclared = [...new Set(imported)].filter(specifier => !runtime.test(specifier) && !(specifier in dependencies) && !(specifier in peerDependencies));

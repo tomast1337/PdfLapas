@@ -6,6 +6,9 @@ use crate::model::{TabAlign, TabStop};
 use crate::text::layout::{Brush, break_lines};
 
 /// Stands in for a tab in the laid-out text: parley sizes an in-flow inline box at each one.
+/// shortcut: U+FFFC is a bidi neutral where a tab is a segment separator (UAX #9 L1), so in a right-to-left
+/// paragraph left-to-right words on both sides of a tab stay in one run, drawn in left-to-right order; use a
+/// segment separator here once its line breaking is checked against Chromium's.
 pub(crate) const TAB_PLACEHOLDER: char = '\u{FFFC}';
 
 /// The zero-width box for the tab at byte `index`; `place_tabs` widens it.
@@ -57,6 +60,9 @@ pub(crate) struct TabRuler<'a> {
     pub(crate) default_stop: f32,
     /// The layout's left edge in the text area, where stop positions start.
     pub(crate) indent: f32,
+    /// A right-to-left paragraph counts its stops from each line's start, its right edge, as Chromium's
+    /// `tab-size` and the PDFKit renderer do; `indent` (a left margin) does not apply.
+    pub(crate) rtl: bool,
     pub(crate) max_w: Option<f32>,
 }
 
@@ -94,9 +100,14 @@ fn measure_line(line: &Line<'_, Brush>, out: &mut Vec<ClusterX>) -> bool {
 }
 
 /// Line-relative x, plus `shift`, and advance of the cluster at byte `index` in `measure_line`'s output.
-fn x_at(clusters: &[ClusterX], shift: f32, index: usize) -> Option<(f32, f32)> {
+/// With `mirror` (a right-to-left paragraph's line `mirror` px wide), x counts from the line's right edge
+/// to the cluster's, so a stop's position reads the same in either direction.
+fn x_at(clusters: &[ClusterX], shift: f32, index: usize, mirror: Option<f32>) -> Option<(f32, f32)> {
     let i = clusters.binary_search_by_key(&index, |c| c.0).ok()?;
-    clusters.get(i).map(|&(_, x, advance)| (x + shift, advance))
+    clusters.get(i).map(|&(_, x, advance)| match mirror {
+        Some(width) => (width - x - advance + shift, advance),
+        None => (x + shift, advance),
+    })
 }
 
 /// Widens the tab boxes at byte offsets `tabs` (in `text`, pushed with `tab_box` in this order) so
@@ -106,8 +117,9 @@ fn x_at(clusters: &[ClusterX], shift: f32, index: usize) -> Option<(f32, f32)> {
 ///
 /// Each line is measured once: a wider tab only pushes the rest of its line right, so later tabs on
 /// it read their x plus the width added so far. The lines are re-broken only where that does not
-/// hold: the widened line no longer fits (text moves to the next line), it is justified, or it has
-/// RTL runs. Lines that still fit keep their breaks, so one final break settles them.
+/// hold: the widened line no longer fits (text moves to the next line), it is justified, it has RTL
+/// runs or its paragraph runs right to left. Lines that still fit keep their breaks, so one final
+/// break settles them.
 pub(crate) fn place_tabs(layout: &mut Layout<Brush>, text: &str, tabs: &[usize], ruler: &TabRuler<'_>, clusters: &mut Vec<ClusterX>) -> TabPlacement {
     let budget = MAX_TAB_REBREAK_BYTES / text.len().max(1);
     let justify = layout.alignment() == Some(Alignment::Justify);
@@ -123,21 +135,25 @@ pub(crate) fn place_tabs(layout: &mut Layout<Brush>, text: &str, tabs: &[usize],
         let line_end = line.text_range().end.max(first + 1);
         let end_x = line.metrics().advance - line.metrics().hanging_advance;
         let justified = justify && !matches!(line.break_reason(), BreakReason::None | BreakReason::Explicit);
-        let reshapes = measure_line(&line, clusters) || justified;
+        let reshapes = measure_line(&line, clusters) || justified || ruler.rtl;
+        // A right-to-left line is measured from its right edge; trailing spaces hang at its left (UAX #9 L1).
+        let mirror = ruler.rtl.then(|| line.metrics().advance);
         // Width added to the tabs placed so far on this line, which moves everything after them.
         let mut shift = 0.0f32;
         while let Some(&index) = tabs.get(k).filter(|&&i| i < line_end) {
             let tab = k;
             k += 1;
-            let Some((start, current)) = x_at(clusters, shift, index) else { continue };
-            let pos = ruler.indent + start;
+            let Some((start, current)) = x_at(clusters, shift, index, mirror) else {
+                continue;
+            };
+            let pos = if ruler.rtl { start } else { ruler.indent + start };
             let Some(stop) = next_stop(ruler.stops, ruler.default_stop, pos) else {
                 continue;
             };
             // The text the stop aligns: up to the next tab on this line, or the line end.
             let after = index + TAB_PLACEHOLDER.len_utf8();
             let next = tabs.get(k).copied().filter(|&n| n < line_end);
-            let segment_end = next.and_then(|n| x_at(clusters, shift, n)).map_or(end_x + shift, |(x, _)| x);
+            let segment_end = next.and_then(|n| x_at(clusters, shift, n, mirror)).map_or(end_x + shift, |(x, _)| x);
             let segment = (segment_end - start - current).max(0.0);
             let lead = match stop.alignment {
                 TabAlign::Left => 0.0,
@@ -146,7 +162,7 @@ pub(crate) fn place_tabs(layout: &mut Layout<Brush>, text: &str, tabs: &[usize],
                 TabAlign::Decimal => text
                     .get(after..next.unwrap_or(line_end))
                     .and_then(|s| s.find('.'))
-                    .and_then(|dot| x_at(clusters, shift, after + dot))
+                    .and_then(|dot| x_at(clusters, shift, after + dot, mirror))
                     .map_or(segment, |(x, _)| x - start - current),
             };
             let width = (stop.position - pos - lead).max(0.0);
@@ -180,11 +196,16 @@ pub(crate) fn place_tabs(layout: &mut Layout<Brush>, text: &str, tabs: &[usize],
 mod tests {
     use super::*;
     use parley::fontique::{Blob, Collection, CollectionOptions};
-    use parley::{AlignmentOptions, FontContext, LayoutContext, StyleProperty, TextWrapMode, WhiteSpaceCollapse};
+    use parley::{AlignmentOptions, BaseDirection, FontContext, LayoutContext, StyleProperty, TextWrapMode, WhiteSpaceCollapse};
 
     /// `text` (tabs as '\t') in 14pt (18.67px) Liberation Sans, broken at `max_w` with its tabs not yet placed:
     /// the layout, its text with placeholders and the tab offsets. None when the font is not installed.
     fn unplaced(text: &str, alignment: Alignment, max_w: Option<f32>) -> Option<(Layout<Brush>, String, Vec<usize>)> {
+        unplaced_in(text, alignment, max_w, BaseDirection::Ltr)
+    }
+
+    /// `unplaced` in a paragraph whose base direction is `direction`.
+    fn unplaced_in(text: &str, alignment: Alignment, max_w: Option<f32>, direction: BaseDirection) -> Option<(Layout<Brush>, String, Vec<usize>)> {
         let mut fonts = FontContext {
             collection: Collection::new(CollectionOptions {
                 shared: false,
@@ -197,6 +218,7 @@ mod tests {
         let tabs: Vec<usize> = s.match_indices(TAB_PLACEHOLDER).map(|(i, _)| i).collect();
         let mut layout_cx = LayoutContext::new();
         let mut builder = layout_cx.ranged_builder(&mut fonts, &s, 1.0, false);
+        builder.set_base_direction(direction);
         builder.push_default(StyleProperty::WhiteSpaceCollapse(WhiteSpaceCollapse::Preserve));
         builder.push_default(StyleProperty::TextWrapMode(TextWrapMode::Wrap));
         builder.push_default(StyleProperty::FontFamily("Liberation Sans".into()));
@@ -287,6 +309,7 @@ mod tests {
                 stops,
                 default_stop: 96.0,
                 indent: 0.0,
+                rtl: false,
                 max_w,
             }
         }
@@ -351,6 +374,7 @@ mod tests {
             stops: &[],
             default_stop: 96.0,
             indent: 0.0,
+            rtl: false,
             max_w,
         };
         let (Some((mut unwrapped, s, tabs)), Some((mut wrapped, ..))) = (unplaced(&text, Alignment::Left, None), unplaced(&text, Alignment::Left, Some(500.0)))
@@ -372,6 +396,55 @@ mod tests {
                 capped: true
             }
         );
+    }
+
+    #[test]
+    fn counts_right_to_left_stops_from_the_line_start() {
+        let stops = [
+            TabStop {
+                position: 144.0,
+                alignment: TabAlign::Left,
+            },
+            TabStop {
+                position: 288.0,
+                alignment: TabAlign::Right,
+            },
+        ];
+        let ruler = TabRuler {
+            stops: &stops,
+            default_stop: 96.0,
+            indent: 40.0,
+            rtl: true,
+            max_w: Some(600.0),
+        };
+        let (hebrew, number) = ("\u{5E9}\u{5DC}\u{5D5}\u{5DD}", "12.50");
+        for text in [
+            format!("{hebrew}\t{hebrew}\t{hebrew}\t{hebrew}"),
+            format!("{hebrew}\t{number}\t{hebrew}\t{number}"),
+        ] {
+            let Some((mut layout, s, tabs)) = unplaced_in(&text, Alignment::Start, ruler.max_w, BaseDirection::Rtl) else {
+                return eprintln!("Liberation Sans not installed: right-to-left tab stops not checked");
+            };
+            place_tabs(&mut layout, &s, &tabs, &ruler, &mut Vec::new());
+            let Some(line) = layout.lines().next() else { panic!("{text}: no line") };
+            let mut clusters = Vec::new();
+            measure_line(&line, &mut clusters);
+            let width = line.metrics().advance;
+            // Distance from the line's right edge to where each tab ends, in reading order.
+            let ends: Vec<f32> = tabs
+                .iter()
+                .filter_map(|&i| x_at(&clusters, 0.0, i, Some(width)).map(|(x, advance)| x + advance))
+                .collect();
+            let after_right = tabs.get(2).and_then(|&i| x_at(&clusters, 0.0, i, Some(width))).map(|(x, _)| x);
+            // The left stop starts the second word 144 px from the right edge (the left indent does not count),
+            // the right stop ends the third at 288, the next default multiple of 96 follows.
+            let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+            assert!(ends.len() == 3 && close(ends[0], 144.0) && close(ends[2], 384.0), "{text}: tab ends {ends:?}");
+            assert!(
+                after_right.is_some_and(|x| close(x, 288.0)),
+                "{text}: right stop segment ends at {after_right:?}"
+            );
+        }
     }
 
     #[test]

@@ -597,7 +597,7 @@ export const WASM_COMPATIBILITY = Object.freeze({
             align: "ignored",
             // Outer shadows are blurred rasters (crates/pdf-core/src/effect/); inner ones throw from addShape.
             shadow: "partial",
-            // Text in shapes uses the WASM text layout and inherits its gaps (right-to-left tab stops, ...).
+            // Text in shapes uses the WASM text layout and inherits its gaps.
             text: "partial",
         }),
     }),
@@ -625,9 +625,9 @@ export const WASM_COMPATIBILITY = Object.freeze({
             glow: "implemented",
             // Outer shadows; inner ones throw from addText.
             shadow: "partial",
-            // Left, right, center and decimal stops plus the 1in default (defTabSz), measured from
-            // the left even in right-to-left paragraphs (a warning says so).
-            tabStops: "partial",
+            // Left, right, center and decimal stops plus the 1in default (defTabSz), counted from the
+            // right edge in right-to-left paragraphs, as Chromium's tab-size.
+            tabStops: "implemented",
         }),
     }),
     // The background picture is an image object and the slide number a text box, so the WASM slides deck

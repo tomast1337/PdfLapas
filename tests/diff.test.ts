@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { canonicalJson } from "../packages/diff/src/value";
 import { drawnChanges } from "../packages/diff/src/deck";
-import { MOVED_TEXT_WORDS } from "../packages/diff/src/pairing";
+import { COPY_SIMILARITY, MOVED_TEXT_WORDS } from "../packages/diff/src/pairing";
 import { changeLine, diffDecks, myersDiff, pairInOrder, type DeckChange, type TextOp } from "../packages/diff/src/index";
 import type { NormalizedPresentation } from "../packages/model/src/types";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
@@ -658,14 +658,22 @@ describe("an added slide that copies one (#810)", () => {
         [title("Sit amet consectetur"), box("Ullamco laboris nisi aliquip commodo", "Body")],
     ];
 
-    test("names the slide it copies; a slide sharing most words, as one template's do, is no copy", () => {
+    test("names the slide it copies, exact or edited, and lists an edited copy's edits against that slide (#817)", () => {
         const [first, second] = base;
         const duplicated = diffDecks(slides(base), slides([first!, second!, second!]));
-        const templated = diffDecks(slides(base), slides([first!, second!, [title("Sit amet consectetur"), box("Ullamco laboris nisi aliquip commodo nine", "Body")]]));
+        const edited = diffDecks(slides(base), slides([first!, second!, [title("Sit amet consectetur"), box("Ullamco laboris nisi aliquip consequat", "Body")]]));
 
         expect(duplicated).toEqual([{ kind: "slideAdded", slide: 2, copyOf: 1 }]);
         expect(duplicated.map(changeLine)).toEqual(["slide 3: added (a copy of slide 2 of the first deck)"]);
-        expect(templated).toEqual([{ kind: "slideAdded", slide: 2 }]);
+        expect(edited.map(changeLine)).toEqual(["slide 3: added (a copy of slide 2 of the first deck)", 'slide 3 (was 2): text "Body" text -"commodo" +"consequat"']);
+        expect(edited[1]).toMatchObject({ slide: { a: 1, b: 2 } });
+    });
+
+    test(`a slide sharing less than COPY_SIMILARITY (${COPY_SIMILARITY}) of its words with every slide is plainly added`, () => {
+        const [first, second] = base;
+        const other = diffDecks(slides(base), slides([first!, second!, [title("Sit amet consectetur"), box("Excepteur sint occaecat cupidatat proident", "Body")]]));
+
+        expect(other).toEqual([{ kind: "slideAdded", slide: 2 }]);
     });
 });
 

@@ -262,20 +262,24 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
     }
 
     for (const [j, slideB] of b.slides.entries()) {
-        const i = partnerOfB.get(j);
+        // An added slide that copies one of `a` (copySource) is diffed against it, so its edits follow its slideAdded.
+        const item = itemsB[j];
+        const source = partnerOfB.has(j) || item === undefined ? { kind: "none" as const } : copySource(itemsA, item);
+        const copyOf = source.kind === "copy" ? source.index : undefined;
+        const i = partnerOfB.get(j) ?? copyOf;
         const slideA = i === undefined ? undefined : a.slides[i];
 
-        if (i === undefined || slideA === undefined) {
-            const item = itemsB[j];
-            const source = item === undefined ? { kind: "none" as const } : copySource(itemsA, item);
+        if (!partnerOfB.has(j)) {
+            changes.push({ kind: "slideAdded", slide: j, ...(copyOf === undefined ? {} : { copyOf }) });
+        }
 
-            changes.push({ kind: "slideAdded", slide: j, ...(source.kind === "copy" ? { copyOf: source.index } : {}) });
+        if (i === undefined || slideA === undefined) {
             continue;
         }
 
         const slide: SlideRef = { a: i, b: j };
 
-        if (!kept.has(i)) {
+        if (copyOf === undefined && !kept.has(i)) {
             changes.push({ kind: "slideMoved", slide });
         }
 
@@ -288,12 +292,13 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
             changes.push({ kind: "styleChanged", slide, ...property });
         }
 
-        const objects = objectPairings.get(j) ?? { pairs: [], removed: [], added: [] };
+        const objects = objectPairings.get(j) ?? pairItems(objectsA[i] ?? [], objectsB[j] ?? []);
 
         for (const index of objects.removed) {
             const object = objectsOfA[index];
 
-            if (object !== undefined && !movedAway.has(`${i}:${index}`)) {
+            // An object moved away from the original slide is still one removed from its copy.
+            if (object !== undefined && (copyOf !== undefined || !movedAway.has(`${i}:${index}`))) {
                 changes.push({ kind: "objectRemoved", slide, object: index, objectKind: object.kind, name: object.style.objectName });
             }
         }

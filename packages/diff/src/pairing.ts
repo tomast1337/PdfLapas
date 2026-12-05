@@ -9,6 +9,13 @@ export const SIMILARITY_THRESHOLD = 0.5;
 /** An object removed from one slide and added to another is one object moved there when they share this share of words. */
 export const CROSS_SLIDE_SIMILARITY = 0.8;
 
+/**
+ * An added slide sharing at least this share of its words and objects with a slide of the first deck (Dice's
+ * coefficient) is a copy of it, edited (copySource). Above SIMILARITY_THRESHOLD, so two slides of one template that
+ * share their layout and a few words stay apart.
+ */
+export const COPY_SIMILARITY = 0.6;
+
 /** Deleted and inserted text that share this many words or more may be one move (textMoved); fewer stay an edit. */
 export const MOVED_TEXT_WORDS = 3;
 
@@ -366,23 +373,38 @@ export function inOrderRun(pairs: readonly (readonly [number, number])[]): Set<n
 
 /**
  * The item of `original` that `copy` copies: the first with an equal whole value, else the first with equal content
- * (moved or restyled only). Shared words do not make a copy: slides from one template share most of theirs. Unlike
- * pairAcross, several copies may name one original.
+ * (moved or restyled only), else the one it shares the most words with at COPY_SIMILARITY or more (copied, then
+ * edited), the first on a tie. Unlike pairAcross, several copies may name one original.
  */
 export function copySource(original: readonly PairingItem[], copy: PairingItem): { kind: "copy"; index: number } | { kind: "none" } {
     let content: number | undefined;
+    let similar: number | undefined;
+    let best = COPY_SIMILARITY;
 
     for (const [index, item] of original.entries()) {
-        if (item.group === copy.group && item.exact === copy.exact) {
+        if (item.group !== copy.group) {
+            continue;
+        }
+
+        if (item.exact === copy.exact) {
             return { kind: "copy", index };
         }
 
-        if (content === undefined && item.group === copy.group && item.content === copy.content) {
+        if (content === undefined && item.content === copy.content) {
             content = index;
+        }
+
+        const similarity = dice(item, copy);
+
+        if (similarity > best || (similarity === best && similar === undefined)) {
+            best = similarity;
+            similar = index;
         }
     }
 
-    return content === undefined ? { kind: "none" } : { kind: "copy", index: content };
+    const index = content ?? similar;
+
+    return index === undefined ? { kind: "none" } : { kind: "copy", index };
 }
 
 /**

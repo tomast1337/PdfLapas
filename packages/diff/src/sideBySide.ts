@@ -3,7 +3,7 @@
 // objects, so every renderer draws it with no renderer code.
 import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject } from "@pdflapas/model";
 import { inchesToPixels, pixelsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
-import type { DiffOptions } from "./change";
+import type { DiffOptions, SlideRef } from "./change";
 import { blacklineColors, deletedRun, editTableRuns, insertedRun, markText, outlineShape, type BlacklineColors } from "./blackline";
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
@@ -133,7 +133,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             removed.push(change.slide);
         } else if (change.kind === "slideAdded") {
             added.add(change.slide);
-        } else if (change.slide !== undefined && !acrossSlides.has(`${change.slide.a}:${change.slide.b}`)) {
+        } else if (change.slide !== undefined && !added.has(change.slide.b) && !acrossSlides.has(`${change.slide.a}:${change.slide.b}`)) {
             partnerOfB.set(change.slide.b, change.slide.a);
             pairedA.add(change.slide.a);
         }
@@ -187,6 +187,11 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
         }
     };
 
+    // An added slide's edits against the slide it copies (#817) are drawn on it alone, its deleted text put back struck:
+    // that slide is shown with its own pair.
+    const marksOfA = (slide: SlideRef) => marksA[added.has(slide.b) ? -1 : slide.a];
+    const sideOfB = (slide: SlideRef): "b" | "both" => (added.has(slide.b) ? "both" : "b");
+
     for (const change of changes) {
         switch (change.kind) {
             case "slideAdded": {
@@ -218,7 +223,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
                     marks.status = " (moved)";
                 }
 
-                for (const side of [marksA[change.slide.a], marks]) {
+                for (const side of [marksOfA(change.slide), marks]) {
                     if (side !== undefined) {
                         side.labelColor = colors.changed;
                     }
@@ -233,7 +238,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             }
 
             case "objectRemoved": {
-                marksA[change.slide.a]?.outlines.set(change.object, colors.deleted);
+                marksOfA(change.slide)?.outlines.set(change.object, colors.deleted);
                 break;
             }
 
@@ -242,7 +247,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             case "objectReordered":
             case "objectResized":
             case "imageChanged": {
-                marksA[change.slide.a]?.outlines.set(change.object.a, colors.changed);
+                marksOfA(change.slide)?.outlines.set(change.object.a, colors.changed);
                 marksB[change.slide.b]?.outlines.set(change.object.b, colors.changed);
                 break;
             }
@@ -250,10 +255,10 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             case "styleChanged":
             case "attributeChanged": {
                 if (change.slide !== undefined && change.object !== undefined) {
-                    marksA[change.slide.a]?.outlines.set(change.object.a, colors.changed);
+                    marksOfA(change.slide)?.outlines.set(change.object.a, colors.changed);
                     marksB[change.slide.b]?.outlines.set(change.object.b, colors.changed);
                 } else if (change.slide !== undefined) {
-                    for (const side of [marksA[change.slide.a], marksB[change.slide.b]]) {
+                    for (const side of [marksOfA(change.slide), marksB[change.slide.b]]) {
                         if (side !== undefined) {
                             side.labelColor = colors.changed;
                         }
@@ -265,8 +270,8 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
 
             case "textChanged": {
                 for (const [marks, side, index] of [
-                    [marksA[change.slide.a], "a", change.object.a],
-                    [marksB[change.slide.b], "b", change.object.b],
+                    [marksOfA(change.slide), "a", change.object.a],
+                    [marksB[change.slide.b], sideOfB(change.slide), change.object.b],
                 ] as const) {
                     mark(marks, index, object => (object.kind === "text" ? { ...object, text: { ...object.text, paragraphs: markText(change.ops, object.text.paragraphs, colors, side) } } : object));
                 }
@@ -292,7 +297,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             case "columnRemoved": {
                 const byRow = change.kind === "rowRemoved";
 
-                mark(marksA[change.slide.a], change.object.a, object =>
+                mark(marksOfA(change.slide), change.object.a, object =>
                     editTableRuns(
                         object,
                         (row, column) => (byRow ? row : column) === change.index,
@@ -307,7 +312,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
                 const byRow = change.kind === "rowMoved";
 
                 for (const [marks, index, line] of [
-                    [marksA[change.slide.a], change.object.a, change.index.a],
+                    [marksOfA(change.slide), change.object.a, change.index.a],
                     [marksB[change.slide.b], change.object.b, change.index.b],
                 ] as const) {
                     mark(marks, index, object =>
@@ -325,15 +330,15 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             case "tableCellChanged": {
                 for (const cellChange of change.changes) {
                     if (cellChange.kind !== "textChanged") {
-                        marksA[change.slide.a]?.outlines.set(change.object.a, colors.changed);
+                        marksOfA(change.slide)?.outlines.set(change.object.a, colors.changed);
                         marksB[change.slide.b]?.outlines.set(change.object.b, colors.changed);
                         continue;
                     }
 
                     // The cell where it was on the left, where it is on the right.
                     for (const [marks, side, index, place] of [
-                        [marksA[change.slide.a], "a", change.object.a, change.was],
-                        [marksB[change.slide.b], "b", change.object.b, change],
+                        [marksOfA(change.slide), "a", change.object.a, change.was],
+                        [marksB[change.slide.b], sideOfB(change.slide), change.object.b, change],
                     ] as const) {
                         mark(marks, index, object => {
                             const row = object.kind === "table" ? object.table.rows[place.row] : undefined;

@@ -106,10 +106,20 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box): void {
     if (hasClass(element, "slide-text")) {
         const text = readTextBox(element, style, paint.report);
         const svg = children(element).find(child => hasClass(child, "shape-svg"));
-        const turned = text.kind === "text" ? turnBox(text.box, box) : undefined;
-        const laid = turned ? layoutBox(paint, turned.box, turned.frame) : undefined;
-        // `fit: resize` grows the box (its fill, line and shape) to the text; turnBox keeps a turned box's size.
-        const frame = { ...box, height: laid && turned?.box.direction === "horizontal" ? Math.max(box.height, laid.height) : box.height };
+        const first = text.kind === "text" ? turnBox(text.box, box) : undefined;
+        const laid = first ? layoutBox(paint, first.box, first.frame) : undefined;
+        // `fit: resize` grows the box (its fill, line and shape) to the text. A turned box grows down by its lines' extent
+        // across it, as pdf-core grows it, its lines still wrapped at the stored height: only where the frame sits moves.
+        let grown = box.height;
+
+        if (laid && first && text.kind === "text" && first.box.direction === "horizontal") {
+            grown = Math.max(box.height, laid.height);
+        } else if (laid && text.kind === "text" && text.box.fit.kind === "resize") {
+            grown = Math.max(box.height, laid.layout.height + text.box.padding[0] + text.box.padding[2]);
+        }
+
+        const frame = { ...box, height: grown };
+        const turned = text.kind === "text" && grown !== box.height && first?.box.direction !== "horizontal" ? turnBox(text.box, frame) : first;
 
         drawBoxPaint(element, style, paint, frame);
         if (svg) {

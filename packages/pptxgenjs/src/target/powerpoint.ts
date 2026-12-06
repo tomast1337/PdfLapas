@@ -10,6 +10,14 @@ const ADVANCE_GRID_PER_INCH = 576;
 const PAGE_GRID_PER_INCH = 600;
 // PowerPoint's grid for each kern pair, 1/14400 in, 0.005pt (`kernGridPt`).
 const KERN_GRID_PER_INCH = 14400;
+// Its PDF page (`pageGrid`, #849): the slide's EMU size to the nearest 1/576 in, then that to the nearest 1/600 in, half
+// up. Measured against its PDF export of synthetic decks: the MediaBox of 4572000 x 2571750 EMU (5 x 2.8125 in) is 360 x
+// 202.56pt, not 202.5 (1620 steps of 1/576 in are 1687.5 of 1/600 in, up to 1688); of 7562088 EMU (8.27 in) 595.56pt,
+// not 595.44 (4763.52 steps, 4764, 4962.5, 4963); of 10689336 EMU (11.69 in) 841.68pt (6733.44 steps, 6733, 7013.54,
+// 7014; to the step above it would be 7015). 10 x 5.625, 10 x 7.5, 7.5 x 10, 13.333 x 7.5 and 20 x 11.25 in are whole
+// steps of both. shortcut: no size measured tells half up from up (a 1/600 in step's fraction below a half); decks
+// 8.335 x 6.0104 and 8.3524 x 6.015625 in do, convert them when a deck shows a 0.12pt page difference.
+const PAGE_GRID = Object.freeze({ layoutPerInch: ADVANCE_GRID_PER_INCH, devicePerInch: PAGE_GRID_PER_INCH });
 // How it pulls glyphs inside a word toward the layout's positions, in 600 dpi px (`inWordDeviceAdvances`, #699): fitted
 // against its PDF export of synthetic decks (see POWERPOINT), not explained.
 const IN_WORD_DEVICE_ADVANCES = Object.freeze({ dotsPerInch: PAGE_GRID_PER_INCH, catchUpPx: 5.5, catchUpLimitPx: 4.5, holdBackPx: 4.5, leadLimitPx: 3.5, tiePx: 1024 });
@@ -734,6 +742,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     baselineGridPerInch: PAGE_GRID_PER_INCH,
     wrapWidthGridPt: PPTX_DEFAULTS.units.pointsPerInch / ADVANCE_GRID_PER_INCH,
     textStretchInches: 1 / PAGE_GRID_PER_INCH,
+    pageGrid: PAGE_GRID,
     joinsOpeningBracket: true,
     hangingMarks: HANGING_MARKS,
     breaksAroundHanPunctuation: true,

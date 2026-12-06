@@ -28,6 +28,18 @@ export function checkedPageSize(caller: string, input: Partial<PageSizeInput> | 
     return pageSize(width, height, typeof input?.name === "string" && input.name ? input.name : CUSTOM_PAGE_SIZE_NAME);
 }
 
+/**
+ * The PDF page a target draws a slide of `slide`'s size on (`RenderingTargetProfile.pageGrid`): each side's EMU, as
+ * PptxGenJS writes it, to the nearest `layoutPerInch` step, then that to the nearest `devicePerInch` step, half up.
+ */
+export function gridPageSize(slide: PageSize, grid: { readonly layoutPerInch: number; readonly devicePerInch: number }): PageSize {
+    const { emuPerInch } = PPTX_DEFAULTS.units;
+    // Whole numbers multiplied before dividing, so a step's exact half (4764 x 600 / 576 = 4962.5) rounds up.
+    const side = (length: number) => Math.round((Math.round((Math.round(length * emuPerInch) * grid.layoutPerInch) / emuPerInch) * grid.devicePerInch) / grid.layoutPerInch) / grid.devicePerInch;
+
+    return pageSize(side(slide.width), side(slide.height), slide.name);
+}
+
 // Common page sizes (dimensions in inches)
 export const PAGE_SIZES = {
     // Standard presentation sizes

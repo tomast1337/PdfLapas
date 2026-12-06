@@ -443,7 +443,9 @@ describe("Puppeteer print workarounds", () => {
     test("draws the PowerPoint target's highlight as the band the run states, under the glyphs and in place of the run's background (#819)", async () => {
         const presentation = new PuppeteerGenPowerPoint();
 
-        presentation.addSlide().addText([{ text: "Lorem", options: { highlight: "FFFF00" } }], { x: 1, y: 1.07, w: 6, h: 1, fontFace: "Arial", fontSize: 24 });
+        // y: where the band and Chromium's baseline, each on its own 1 / PRINT_ZOOM step, fall within half a step both
+        // with and without the PowerPoint target's text stretch; at some y (1.07 in with it, 1.08 without) they are 0.086 px apart.
+        presentation.addSlide().addText([{ text: "Lorem", options: { highlight: "FFFF00" } }], { x: 1, y: 1.06, w: 6, h: 1, fontFace: "Arial", fontSize: 24 });
         const document = await presentation.toHtml();
         const [, offset = "", thickness = ""] = document.html.match(/data-highlight-band="(-[\d.]+)em ([\d.]+)em"/) ?? [];
         const content = pdfContentStreams(await new PuppeteerPdfRenderer().render(document)).join("\n");

@@ -247,6 +247,12 @@ export type RenderingTargetProfile = {
      */
     readonly wrapWidthGridPt: number | undefined;
     /**
+     * Inches the target draws a slide's text wider than the slide: each text box and table cell moves its text right by
+     * that share of where its lines are anchored (their start, centre or end, from the slide's left edge), while its fill
+     * and border stay; undefined leaves text where the layout puts it.
+     */
+    readonly textStretchInches: number | undefined;
+    /**
      * Whether there is no line break before an opening bracket that follows a closing one, "%" or one of ".,;:!?" (a
      * U+2060 WORD JOINER in the run text), where UAX #14 has one.
      */

@@ -6,7 +6,7 @@ import type { DecorationRules, RenderingTargetProfile, UnderlineShape } from "./
 // `wrapWidthGridPt`).
 const ADVANCE_GRID_PER_INCH = 576;
 // PowerPoint's grid for each line's baseline and each run's drawn glyph size: 1/600 in, 0.12pt (`baselineGridPerInch`,
-// `glyphSizeGridPerInch`).
+// `glyphSizeGridPerInch`); its text is drawn one step of it wider than the slide (`textStretchInches`).
 const PAGE_GRID_PER_INCH = 600;
 // PowerPoint's grid for each kern pair, 1/14400 in, 0.005pt (`kernGridPt`).
 const KERN_GRID_PER_INCH = 14400;
@@ -428,6 +428,18 @@ const HIGHLIGHT_BAND = Object.freeze({
  * Wrapping tests the line without its trailing space against the box, with
  * no tolerance: rounded advances exactly as wide as the box fit, 0.125pt wider wrap. Each word therefore takes its own
  * letter-spacing (`advanceGridWordSpacing`), so its end, not only the run's, is PowerPoint's.
+ * It draws text as if the slide were 1/600 in wider, from its left edge (`textStretchInches`): every line moves right by
+ * x / slide width x 0.12pt, while fills, borders and shapes stay. Measured against its PDF export of synthetic decks
+ * (left-aligned Arial boxes at 21 to 255 distinct x per slide size, slides 5 x 2.8125, 7.5 x 10, 8.27 x 11.69, 10 x
+ * 5.625, 10 x 7.5, 11.69 x 8.27, 13.333 x 7.5 and 20 x 11.25 in), each line start is x (1 + s / W) on a 1/3000 in grid,
+ * s fitted per size between 0.88 and 1.07 px at 600 dpi, independent of the slide's height; table cell fills sit
+ * exactly on their columns while the cells' text starts move the same way (63 tables of Arial, Times New Roman and
+ * Calibri at 7 to 12pt: 0 of 1,599 left-aligned starts were within 0.5 px of PowerPoint's at 0.6 to 1.0 px off, all
+ * within 0.5 px with the stretch, 0.07 px off on average). s = 1 px leaves at most 0.12 px at the slide's right edge.
+ * shortcut: only a box or cell whose paragraphs are all left-aligned or justified and left to right moves; right-aligned,
+ * centred and RTL lines join the rule with #837's device-width alignment, and a rotated or flipped box, vertical text
+ * and chart text stay. PowerPoint moves y the same
+ * way (about 1 px over the slide's height), which the target does not model yet.
  * It puts each baseline on a 1/600 in grid, 0.12pt (`baselineGridPerInch`): measured against its PDF export of
  * synthetic decks (one line "Hxg" in Arial at 6, 7, 8, 9, 9.5, 10, 12, 14, 16 and 18pt, in text boxes and one-cell
  * tables, margin 0 and default margins, top anchored), the first baseline below the top inset is the single-spaced
@@ -717,6 +729,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     inWordDeviceAdvances: IN_WORD_DEVICE_ADVANCES,
     baselineGridPerInch: PAGE_GRID_PER_INCH,
     wrapWidthGridPt: PPTX_DEFAULTS.units.pointsPerInch / ADVANCE_GRID_PER_INCH,
+    textStretchInches: 1 / PAGE_GRID_PER_INCH,
     joinsOpeningBracket: true,
     hangingMarks: HANGING_MARKS,
     breaksAroundHanPunctuation: true,

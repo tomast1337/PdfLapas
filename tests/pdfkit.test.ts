@@ -9,6 +9,7 @@ import type PptxGenJS from "pptxgenjs";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen as NodePuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
+import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { createPdfkitRenderer as createBrowserPdfkitRenderer, loadSystemFonts as browserLoadSystemFonts, type PdfkitRenderer } from "../packages/pdfkit/src/browser";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
 import { boxRadii, dilate, gaussianBlur } from "../packages/pdfkit/src/effect/filter";
@@ -23,6 +24,8 @@ import { populateWebpDeck } from "./visual/wasm/format-deck";
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 /** The page height in points: PDFKit flips each text object about it, so a baseline `y` px from the top is written as `PAGE_HEIGHT_PT - y`. */
 const PAGE_HEIGHT_PT = 405;
+// A margin-0, top-anchored text block at 1 in, as the PowerPoint target draws it: moved down by its stretch (textStretchInches).
+const STRETCHED_INCH = 96 * (1 + (RENDERING_TARGETS.powerpoint.textStretchInches ?? 0) / (PAGE_HEIGHT_PT / 72));
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 const GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 /** A 2x1 lossless WebP (ImageMagick 7.1), pdf-core's test picture. */
@@ -1351,7 +1354,7 @@ describe("PDFKit renderer", () => {
         const grid = 96 / 600;
         const [gridded, piece] = [Math.round(t / grid) * grid, Math.ceil(t / 2 / grid) * grid];
         // The band's top floored to the grid from the text block's top, the box's at 1 in (#794).
-        const floored = (top: number) => 96 + Math.floor((top - 96) / grid + 1e-3) * grid;
+        const floored = (top: number) => STRETCHED_INCH + Math.floor((top - STRETCHED_INCH) / grid + 1e-3) * grid;
 
         expect(double.tops).toEqual([expect.closeTo(floored(double.baseline + p - gridded), 2), expect.closeTo(floored(double.baseline + p - gridded) + 2 * gridded - piece, 2)]);
         expect(double.heights).toEqual([expect.closeTo(piece, 2), expect.closeTo(piece, 2)]);
@@ -1404,13 +1407,14 @@ describe("PDFKit renderer", () => {
                 { text: "中文", options: { underline: { style: "dbl" } } },
             ]),
         ).toEqual([expect.closeTo(8 * grid, 3), expect.closeTo(8 * grid, 3)]);
-        // Its top a whole number of steps from the text block's top, here the box's top and its 5.3pt inset (#794).
+        // Its top a whole number of steps from the text block's top, here the box's top and its 5.3pt inset (#794), moved
+        // down by the target's stretch (textStretchInches).
         const inset = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
 
         inset.addSlide().addText("Lorem ipsum", { x: 1, y: 1.0137, w: 3, h: 1, fontFace: "Arial", fontSize: 24, margin: 5.3, valign: "top", underline: { style: "sng" } });
         // The first rect is the slide background.
         const [, insetTop] = [...(pageContents(await inset.toPdf())[0] ?? "").matchAll(/([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re/g)].map(match => Number(match[2]));
-        const insetSteps = ((insetTop ?? 0) - 1.0137 * 96 - (5.3 * 96) / 72) / grid;
+        const insetSteps = ((insetTop ?? 0) - (STRETCHED_INCH / 96) * (1.0137 * 96 + (5.3 * 96) / 72)) / grid;
 
         expect(Math.abs(insetSteps - Math.round(insetSteps))).toBeLessThan(1e-3);
         // Dashes under a 24pt then a 12pt run run on as one pattern of 3T on, 2T off in the line's band; a colour change
@@ -1461,7 +1465,7 @@ describe("PDFKit renderer", () => {
         const [p, t] = [(45 * 24) / font.unitsPerEm, (72 * 24) / font.unitsPerEm];
         const band = await underlined({ position: -45, thickness: 72 });
         // The band's top floored to the 1/600 in grid from the text block's top, the box's at 1 in (#794).
-        const floored = (top: number) => 96 + Math.floor((top - 96) / (96 / 600) + 1e-3) * (96 / 600);
+        const floored = (top: number) => STRETCHED_INCH + Math.floor((top - STRETCHED_INCH) / (96 / 600) + 1e-3) * (96 / 600);
 
         expect(band.tops).toEqual([expect.closeTo(floored(band.baseline + p), 2)]);
         // On PowerPoint's 1/600 in grid (#794): T 0.63pt is drawn 0.60, the heavy line's 1.5T (0.90pt) rounded up to 0.96.

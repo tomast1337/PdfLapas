@@ -3,13 +3,16 @@ import { px } from "@pdflapas/model";
 import { RENDERING_TARGETS, type RenderingTarget } from "#src/target/index";
 
 /**
- * `objects` with their text drawn as the target draws a slide's text wider than the slide (RENDERING_TARGETS
- * .textStretchInches): each unrotated, unflipped text box and table cell with horizontal text moves its text right by
- * the stretch's share of its lines' start, its text area's left edge from the slide's left edge, when all its
- * paragraphs are left-aligned or justified and left to right. The text moves by its insets: the left one grows and the right one shrinks by the move, so lines wrap as before. A text
- * box whose right inset is narrower than the move grows by the rest; a table cell moves at most by its right inset.
- * shortcut: a table cell's move stops at its right inset, as its column cannot grow; that leaves at most 1/600 in of
- * a margin-0 cell's move out.
+ * `objects` with their text drawn as the target draws a slide's text larger than the slide (RENDERING_TARGETS
+ * .textStretchInches), its fills, borders and shapes staying put. Each unrotated, unflipped text box and table cell with
+ * horizontal text moves its text down by the stretch's share (over the slide's height) of its text area's anchor edge
+ * from the slide's top: its top, middle or bottom by its vertical anchor. When all its paragraphs are left-aligned or
+ * justified and left to right, it also moves right by the share (over the slide's width) of its lines' start, its text
+ * area's left edge from the slide's left edge. The text moves by its insets: the top (left) one grows and the bottom
+ * (right) one shrinks by the move, so lines wrap and rows size as before. A text box whose bottom or right inset is
+ * narrower than the move grows by the rest; a table cell moves at most by that inset.
+ * shortcut: a table cell's move stops at its bottom or right inset, as its row or column cannot grow; that leaves at
+ * most 1/600 in of a margin-0 cell's move out.
  */
 export function stretchSlideText(objects: readonly NormalizedSlideObject[], pageSize: PageSize, target: RenderingTarget): NormalizedSlideObject[] {
     const stretch = RENDERING_TARGETS[target].textStretchInches;
@@ -18,29 +21,33 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
         return [...objects];
     }
 
-    const share = stretch / pageSize.width;
-    // The text moved right by `share` of its start; `left` is its box's or cell's left edge on the slide, in px.
-    const moved = (text: NormalizedTextBox, left: number, grows: boolean): { text: NormalizedTextBox; grow: number } => {
+    const shareX = stretch / pageSize.width;
+    const shareY = stretch / pageSize.height;
+    // The text moved right by `shareX` of its start and down by `shareY` of its anchor; `left`, `top` and `height` are
+    // its box's or cell's edges on the slide, in px.
+    const moved = (text: NormalizedTextBox, left: number, top: number, height: number, grows: boolean): { text: NormalizedTextBox; growX: number; growY: number } => {
         if (text.direction !== "horizontal") {
-            return { text, grow: 0 };
+            return { text, growX: 0, growY: 0 };
         }
 
-        const [top, right, bottom, inset] = text.margin;
+        const [topInset, right, bottom, inset] = text.margin;
+        const anchorY = top + topInset + (height - topInset - bottom) * (text.verticalAlign === "top" ? 0 : text.verticalAlign === "middle" ? 0.5 : 1);
+        const down = Math.max(0, grows ? anchorY * shareY : Math.min(anchorY * shareY, bottom));
+        // shortcut: right-aligned, centred and RTL lines stay where the layout puts them across; they join the rule
+        // together with #837's device-width alignment, which their ends need first.
+        const startsLeft = !text.rtl && text.paragraphs.every(paragraph => !paragraph.rtl && (paragraph.align === "left" || paragraph.align === "justify"));
+        const anchorX = left + inset;
+        const across = startsLeft ? Math.max(0, grows ? anchorX * shareX : Math.min(anchorX * shareX, right)) : 0;
 
-        // shortcut: right-aligned, centred and RTL lines stay where the layout puts them; they join the rule together
-        // with #837's device-width alignment, which their ends need first.
-        if (text.rtl || !text.paragraphs.every(paragraph => !paragraph.rtl && (paragraph.align === "left" || paragraph.align === "justify"))) {
-            return { text, grow: 0 };
+        if (down === 0 && across === 0) {
+            return { text, growX: 0, growY: 0 };
         }
 
-        const anchor = left + inset;
-        const shift = grows ? anchor * share : Math.min(anchor * share, right);
-
-        if (shift <= 0) {
-            return { text, grow: 0 };
-        }
-
-        return { text: { ...text, margin: [top, px(Math.max(0, right - shift)), bottom, px(inset + shift)] }, grow: Math.max(0, shift - right) };
+        return {
+            text: { ...text, margin: [px(topInset + down), px(Math.max(0, right - across)), px(Math.max(0, bottom - down)), px(inset + across)] },
+            growX: Math.max(0, across - right),
+            growY: Math.max(0, down - bottom),
+        };
     };
     const result: NormalizedSlideObject[] = [];
 
@@ -55,10 +62,15 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
         const { geometry } = object.style;
 
         if (object.kind === "text") {
-            const width = geometry.width ?? 0;
-            const { text, grow } = moved(object.text, geometry.x, true);
+            const { width = 0, height } = geometry;
+            const { text, growX, growY } = moved(object.text, geometry.x, geometry.y, height ?? 0, true);
+            const grown = {
+                ...geometry,
+                ...(growX > 0 ? { width: px(width + growX) } : {}),
+                ...(growY > 0 && height !== undefined ? { height: px(height + growY) } : {}),
+            };
 
-            result.push(grow > 0 ? { ...object, style: { ...object.style, geometry: { ...geometry, width: px(width + grow) } }, text } : { ...object, text });
+            result.push({ ...object, style: { ...object.style, geometry: grown }, text });
             continue;
         }
 
@@ -67,9 +79,40 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
             continue;
         }
 
+        // Each row's top on the slide: the table's, past the rows above. A row sized to its content is estimated as its
+        // tallest one-row cell's insets and unwrapped lines.
+        // shortcut: a cell's wrapped lines are left out of its row's estimate, which puts the rows below it up to
+        // (missing height) x the share off, 0.13 px per inch missed on a 7.5 in slide; measure wraps here if that shows.
+        const { columns } = object.table;
+        const tops: number[] = [];
+        let rowTop: number = geometry.y;
+
+        for (const row of object.table.rows) {
+            tops.push(rowTop);
+
+            let rowHeight = row.height ?? 0;
+
+            for (const cell of row.cells) {
+                if (cell.rowspan !== 1) {
+                    continue;
+                }
+
+                let cellHeight = cell.text.margin[0] + cell.text.margin[2];
+
+                for (const paragraph of cell.text.paragraphs) {
+                    cellHeight += paragraph.lineBox.height + paragraph.spaceBefore + paragraph.spaceAfter;
+                }
+
+                rowHeight = Math.max(rowHeight, cellHeight + (object.table.contentRowSlack ?? 0));
+            }
+
+            rowTop += rowHeight;
+        }
+
+        tops.push(rowTop);
+
         // Each cell's left edge: the columns before the first one it starts in, past those a rowspan above takes, as
         // normalizeTable places it.
-        const { columns } = object.table;
         const taken = new Set<string>();
         const rows: (typeof object.table.rows)[number][] = [];
 
@@ -95,7 +138,11 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
                 }
 
                 column += cell.colspan;
-                cells.push({ ...cell, text: moved(cell.text, left, false).text });
+
+                const top = tops[rowIndex] ?? rowTop;
+                const bottom = tops[Math.min(rowIndex + cell.rowspan, tops.length - 1)] ?? rowTop;
+
+                cells.push({ ...cell, text: moved(cell.text, left, top, bottom - top, false).text });
             }
 
             rows.push({ ...row, cells });

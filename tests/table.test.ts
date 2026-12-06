@@ -368,12 +368,16 @@ describe("table rendering", () => {
         expect(bottom?.[0]).toBeCloseTo(4.8 + slack);
         expect(bottom?.[1]).toBeCloseTo(4.8);
 
-        // A row with a height, and the PowerPoint target, keep the plain margins.
-        for (const presentation of [deck("libreoffice", { rowH: 0.5 }), deck("powerpoint", {})]) {
-            for (const [paddingTop, paddingBottom] of paddings(presentation)) {
-                expect(paddingTop).toBeCloseTo(4.8);
-                expect(paddingBottom).toBeCloseTo(4.8);
-            }
+        // A row with a height keeps the plain margins; the PowerPoint target adds no slack to them, only moving its text
+        // down through them (textStretchInches).
+        for (const [paddingTop, paddingBottom] of paddings(deck("libreoffice", { rowH: 0.5 }))) {
+            expect(paddingTop).toBeCloseTo(4.8);
+            expect(paddingBottom).toBeCloseTo(4.8);
+        }
+
+        for (const [paddingTop = 0, paddingBottom = 0] of paddings(deck("powerpoint", {}))) {
+            expect(paddingTop).toBeGreaterThan(4.8);
+            expect(paddingTop + paddingBottom).toBeCloseTo(9.6);
         }
 
         const powerPoint = deck("powerpoint", {}).getModel().slides[0]?.objects[0];

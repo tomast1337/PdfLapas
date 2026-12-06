@@ -247,9 +247,10 @@ export type RenderingTargetProfile = {
      */
     readonly wrapWidthGridPt: number | undefined;
     /**
-     * Inches the target draws a slide's text wider than the slide: each text box and table cell moves its text right by
-     * that share of where its lines are anchored (their start, centre or end, from the slide's left edge), while its fill
-     * and border stay; undefined leaves text where the layout puts it.
+     * Inches the target draws a slide's text wider and taller than the slide: each text box and table cell moves its
+     * text right by that share (of the slide's width) of where its lines are anchored (their start, centre or end, from
+     * the slide's left edge) and down by that share (of the slide's height) of its text area's anchor edge (top, middle or
+     * bottom, from the slide's top edge), while its fill and border stay; undefined leaves text where the layout puts it.
      */
     readonly textStretchInches: number | undefined;
     /**

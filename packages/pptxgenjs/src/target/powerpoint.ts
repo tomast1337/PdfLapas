@@ -6,7 +6,7 @@ import type { DecorationRules, RenderingTargetProfile, UnderlineShape } from "./
 // `wrapWidthGridPt`).
 const ADVANCE_GRID_PER_INCH = 576;
 // PowerPoint's grid for each line's baseline and each run's drawn glyph size: 1/600 in, 0.12pt (`baselineGridPerInch`,
-// `glyphSizeGridPerInch`); its text is drawn one step of it wider than the slide (`textStretchInches`).
+// `glyphSizeGridPerInch`); its text is drawn one step of it wider and taller than the slide (`textStretchInches`).
 const PAGE_GRID_PER_INCH = 600;
 // PowerPoint's grid for each kern pair, 1/14400 in, 0.005pt (`kernGridPt`).
 const KERN_GRID_PER_INCH = 14400;
@@ -438,8 +438,12 @@ const HIGHLIGHT_BAND = Object.freeze({
  * within 0.5 px with the stretch, 0.07 px off on average). s = 1 px leaves at most 0.12 px at the slide's right edge.
  * shortcut: only a box or cell whose paragraphs are all left-aligned or justified and left to right moves; right-aligned,
  * centred and RTL lines join the rule with #837's device-width alignment, and a rotated or flipped box, vertical text
- * and chart text stay. PowerPoint moves y the same
- * way (about 1 px over the slide's height), which the target does not model yet.
+ * and chart text stay. It stretches y the same way, from the slide's top edge and by the slide's height, whatever the
+ * width or the alignment: on the same decks (boxes at 7 to 35 distinct y per size, left-aligned, right-aligned and
+ * centred), each baseline is y (1 + s / H) on the 1/3000 in grid, s fitted per size between 0.92 and 1.14 px; 10 x 7.5
+ * and 13.333 x 7.5 in fit the same s. s = 1 px puts every baseline within 0.16 px. Every unrotated box and table cell
+ * with horizontal text moves down by that share of its text area's anchor edge (top, middle or bottom), whatever its
+ * alignment.
  * It puts each baseline on a 1/600 in grid, 0.12pt (`baselineGridPerInch`): measured against its PDF export of
  * synthetic decks (one line "Hxg" in Arial at 6, 7, 8, 9, 9.5, 10, 12, 14, 16 and 18pt, in text boxes and one-cell
  * tables, margin 0 and default margins, top anchored), the first baseline below the top inset is the single-spaced

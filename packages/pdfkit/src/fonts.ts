@@ -149,6 +149,64 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
     return faces;
 }
 
+/** One `@font-face` rule as toHtml() writes it (docs/HTML_PROFILE.md, "Embedded fonts"): family, style, weight, base64 font. */
+const FONT_FACE_RULE = /^@font-face \{ font-family: "((?:[^"\\]|\\.)*)"; font-style: (normal|italic); font-weight: (\d{1,4}); src: url\(data:font\/(?:ttf|otf);base64,([A-Za-z0-9+/]*={0,2})\); \}$/;
+const MAX_FONT_WEIGHT = 1000;
+
+/**
+ * `<style id="pdflapas-fonts">`'s fonts ahead of `faces`, each family in place of the caller's faces of that family, as a
+ * browser's @font-face family hides the local one. Throws naming the family for a rule outside the profile's form or a
+ * font PDFKit cannot draw; the bytes are checked as parseFonts() checks the caller's.
+ */
+export function withEmbeddedFaces(css: string, faces: readonly Face[]): readonly Face[] {
+    const embedded: Face[] = [];
+
+    for (const rule of css.split("\n")) {
+        if (!rule.trim()) {
+            continue;
+        }
+
+        const match = FONT_FACE_RULE.exec(rule.trim());
+        const weight = Number(match?.[3]);
+
+        if (!match || weight < 1 || weight > MAX_FONT_WEIGHT) {
+            throw new Error(`invalid PdfLapas HTML: <style id="pdflapas-fonts"> holds ${JSON.stringify(rule.slice(0, 80))}, not an @font-face rule of the profile's form`);
+        }
+
+        // `\3c ` is `<`; any other `\` escapes the next character.
+        const family = (match[1] ?? "").replace(/\\(?:3c |(.))/g, (_, character: string | undefined) => character ?? "<");
+        let parsed: Face[];
+
+        try {
+            parsed = parseFonts([Uint8Array.from(atob(match[4] ?? ""), character => character.charCodeAt(0))]);
+        } catch (error) {
+            throw new Error(`invalid PdfLapas HTML: the @font-face font of ${JSON.stringify(family)} cannot be drawn: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        }
+
+        for (const face of parsed) {
+            embedded.push({ ...face, key: `E${embedded.length}`, families: [family.toLowerCase()], bold: weight >= BOLD_WEIGHT, italic: match[2] === "italic" });
+        }
+    }
+
+    const hidden = new Set<string>();
+
+    for (const face of embedded) {
+        hidden.add(face.families[0] ?? "");
+    }
+
+    const kept: Face[] = [];
+
+    for (const face of faces) {
+        const families = face.families.filter(family => !hidden.has(family));
+
+        if (families.length) {
+            kept.push(families.length === face.families.length ? face : { ...face, families });
+        }
+    }
+
+    return [...embedded, ...kept];
+}
+
 /** The face of `family` that best matches the requested style: exact, then the same weight, then any. */
 function bestFace(faces: readonly Face[], family: string, bold: boolean, italic: boolean): { kind: "face"; face: Face } | { kind: "none" } {
     const candidates = faces.filter(face => face.families.includes(family));

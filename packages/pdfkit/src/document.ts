@@ -3,7 +3,7 @@
 import { CSS_PX_PER_INCH, htmlDocument, inches, inchesToPoints, MAX_ELEMENT_DEPTH, type MissingFont, PDF_PRODUCER, POINTS_PER_INCH, checkProfileVersion, PROFILE_META_PREFIX } from "@pdflapas/model";
 import PDFDocument from "pdfkit";
 import { attribute, children, descendants, hasAttribute, hasClass, parseTree, textContent } from "./dom";
-import type { Face } from "./fonts";
+import { type Face, withEmbeddedFaces } from "./fonts";
 import { drawSlide } from "./slide";
 import { Effects } from "./effect/index";
 import { embedImagesInOrder } from "./internals";
@@ -112,7 +112,8 @@ export async function renderHtml(html: string, faces: readonly Face[]): Promise<
 
     const warnings = new Set<string>();
     const missing = new Map<string, { objects: Set<string>; used: string | undefined }>();
-    const shaper = createShaper(faces);
+    const fontStyle = head && children(head).find(element => element.tagName === "style" && attribute(element, "id", "") === "pdflapas-fonts");
+    const shaper = createShaper(fontStyle ? withEmbeddedFaces(textContent(fontStyle), faces) : faces);
     const registered = new Set<string>();
     const effects = new Effects();
     const budget: RenderBudget = { decorationPieces: 0, svgPoints: 0 };

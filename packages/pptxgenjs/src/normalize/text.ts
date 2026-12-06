@@ -3,9 +3,9 @@ import { type FontBand, type FontMetricsLookup, type FontMetricsResult, type Fon
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, type StackedInk, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { NormalizedDecorationPiece, NormalizedDecorationShape, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
-import { inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
+import { CSS_PX_PER_INCH, inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
-import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, type InWordAdvances, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
+import { advanceGridWordSpacing, breaksWithoutSpaces, type DeviceTextArea, fullWidthStretches, type GridCursor, type GridSpacing, type InWordAdvances, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
 import { breakAroundHanPunctuation, hangingMarkRuns, hangingSegments, languageHangingMarks } from "./eastAsianLineBreak";
 import { fallbackChain, type FallbackHold, type FallbackSegment, fallbackSegments, isEastAsian, lineStartFaces } from "./fallback";
 import { normalizeTransform } from "./geometry";
@@ -675,6 +675,11 @@ export type RunWriting = {
     readonly placeholderSpaceBeforeRatio?: number;
     /** Stacked in columns, whether the box stacks by glyph ink (takeInkSlot). */
     readonly byInk?: boolean;
+    /**
+     * The width of the text box, or of a table cell's columns, px, and a cell's margins (a box's are its options'), where
+     * right-aligned and centred lines are aligned (GridCursor.area); unset leaves them as they were.
+     */
+    readonly area?: { readonly width: number; readonly margin?: NormalizedTextBox["margin"] };
 };
 
 /** A run options record of one box: the options it started from and the copy this box's writes go to. */
@@ -879,7 +884,20 @@ export function normalizeText(
         }
     }
 
-    const { addsParagraphSpacing, spacesFirstParagraph, emptyNumberedParagraph } = RENDERING_TARGETS[target];
+    const { addsParagraphSpacing, spacesFirstParagraph, emptyNumberedParagraph, inWordDeviceAdvances } = RENDERING_TARGETS[target];
+    // Where right-aligned and centred lines go (GridCursor.area), device px: inside the insets, less what the wrap floor
+    // takes off (floorTextWrapWidth).
+    // shortcut: horizontal text only; a bullet or indent was not measured.
+    let area: Omit<DeviceTextArea, "align"> | undefined;
+
+    if (writing.area !== undefined && inWordDeviceAdvances !== undefined && (options.vert ?? PPTX_DEFAULTS.text.textDirection) === "horz") {
+        const devicePerPx = inWordDeviceAdvances.dotsPerInch / CSS_PX_PER_INCH;
+        const [, right, , left] = writing.area.margin ?? textMarginPixels(options.margin, options.inset);
+        const remainder = (options.wrap ?? PPTX_DEFAULTS.text.wrap) ? wrapWidthRemainder(writing.area.width - left - right, target) : 0;
+
+        area = { left: left * devicePerPx, width: (writing.area.width - left - right - remainder) * devicePerPx, remainder: remainder * devicePerPx };
+    }
+
     let lists: readonly NumberSequence[] = [];
     const paragraphs: NormalizedTextParagraph[] = [];
     // Stacked in columns with exact spacing: how far each paragraph's columns reach left of their steps (exactOverflow).
@@ -907,8 +925,15 @@ export function normalizeText(
         // Right-aligned and centred lines left to right end at their last glyph's device end (GridCursor.endsByDevice).
         const ownAlign = paragraphAlign(first.align);
         const align = ownAlign.kind === "align" ? ownAlign.align : PPTX_DEFAULTS.text.align;
-        const endsByDevice = !(first.rtlMode ?? PPTX_DEFAULTS.text.rtlMode) && (align === "right" || align === "center");
-        const cursor: GridCursor = { rounded: 0, laidOut: 0, ...(atRunSize ? { atRunSize } : {}), ...(atRunSize || stackColumns ? { layoutInWord: true } : {}), ...(endsByDevice ? { endsByDevice } : {}) };
+        const lineEnd = !(first.rtlMode ?? PPTX_DEFAULTS.text.rtlMode) && (align === "right" || align === "center") ? align : undefined;
+        const cursor: GridCursor = {
+            rounded: 0,
+            laidOut: 0,
+            ...(atRunSize ? { atRunSize } : {}),
+            ...(atRunSize || stackColumns ? { layoutInWord: true } : {}),
+            ...(lineEnd !== undefined ? { endsByDevice: true } : {}),
+            ...(lineEnd !== undefined && area !== undefined ? { area: { align: lineEnd, ...area } } : {}),
+        };
         const normalizedRuns: NormalizedTextRun[] = [];
         // The East Asian face the last piece ended in, and that piece's options (FallbackHold); for each run, whether it
         // goes on with the face held at the end of the one before (lineStartFaces).
@@ -1952,23 +1977,29 @@ const WRAP_GRID_EPSILON = 1e-6;
  * wrap, or runs vertically, keeps its insets.
  */
 export function floorTextWrapWidth(text: NormalizedTextBox, width: number, target: RenderingTarget): NormalizedTextBox {
-    const grid = RENDERING_TARGETS[target].wrapWidthGridPt;
-
-    if (grid === undefined || !text.wrap || text.direction !== "horizontal") {
+    if (!text.wrap || text.direction !== "horizontal") {
         return text;
     }
 
     const [top, right, bottom, left] = text.margin;
+    const remainder = wrapWidthRemainder(width - left - right, target);
+
+    return remainder === 0 ? text : { ...text, margin: [top, px(right + remainder), bottom, left] };
+}
+
+/** What the target's floor of a wrapping width `inner` px (RENDERING_TARGETS.wrapWidthGridPt) takes off it, px. */
+function wrapWidthRemainder(inner: number, target: RenderingTarget): number {
+    const grid = RENDERING_TARGETS[target].wrapWidthGridPt;
+
+    if (grid === undefined || inner <= 0) {
+        return 0;
+    }
+
     const step = pointsToPixels(pt(grid));
-    const inner = width - left - right;
     // A width on the grid in inches comes back a hair under it in px; it is on the grid.
     const remainder = inner - Math.floor(inner / step + WRAP_GRID_EPSILON) * step;
 
-    if (inner <= 0 || remainder <= WRAP_GRID_EPSILON * step) {
-        return text;
-    }
-
-    return { ...text, margin: [top, px(right + remainder), bottom, left] };
+    return remainder <= WRAP_GRID_EPSILON * step ? 0 : remainder;
 }
 
 /**

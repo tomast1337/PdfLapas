@@ -41,9 +41,6 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
         // shortcut: on the layout's widths inside words, right-aligned and centred lines stay where the layout puts them
         // across: their ends are off PowerPoint's by their device width, and moving them measured worse on synthetic
         // decks (#837); move them when their ends align by device width there too. RTL and mixed lines stay put.
-        // shortcut: PowerPoint floors a centred line's offset in its text area to a whole px at 600 dpi, so a line an
-        // odd number of px narrower than an even text area starts 0.5 px left of this; floor it when the text area's
-        // width reaches normalizeText.
         const endsRight = glyphPositions === "device" && ltr && text.paragraphs.every(paragraph => paragraph.align === "right");
         const centres = glyphPositions === "device" && ltr && text.paragraphs.every(paragraph => paragraph.align === "center");
         const anchorX = endsRight ? left + width - right : centres ? left + (inset + width - right) / 2 : left + inset;

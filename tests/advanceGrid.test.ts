@@ -6,7 +6,7 @@ import { FontFileError, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readGly
 import type { GlyphAdvances, GlyphAdvancesResult } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
-import { advanceGridWordSpacing, devicePositions, type GridCursor, type InWordAdvances, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
+import { advanceGridWordSpacing, type DeviceTextArea, devicePositions, type GridCursor, type InWordAdvances, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
 import { floorTextWrapWidth, normalizeText } from "../packages/pptxgenjs/src/normalize/text";
 import { installedAdvances } from "./installedFonts";
 import { pdfContentStreams } from "./pdfContentStreams";
@@ -1309,7 +1309,7 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
         expect(device.space).toBe(layout.space);
     });
 
-    test("ends each word of a right-aligned or centred paragraph at its device end from the paragraph's start, its spaces keeping the next word's start (#837)", () => {
+    test("ends each word of a right-aligned or centred paragraph at its device end from the paragraph's start, the next word starting on its device position (#837)", () => {
         const layout = wordSpacing("xxxxxxxx xxxxxxxx", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE);
         const cursor: GridCursor = { rounded: 0, laidOut: 0, endsByDevice: true };
         const device = wordSpacing("xxxxxxxx xxxxxxxx", 6, X_FONT, GRID, 0, NO_PAIRS, cursor, "", 6, DEVICE);
@@ -1344,13 +1344,59 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
 
         expect(Math.abs((lineEnd / BREAK_UNITS_PER_PX) * 6.25 - Math.round((lineEnd / BREAK_UNITS_PER_PX) * 6.25))).toBeLessThan(6.25 / BREAK_UNITS_PER_PX);
         expect(lineEnd).toBeLessThan(layoutLineEnd);
-        // The space takes the first word's trim: the second word starts where it does on the layout's ends.
-        expect(spaceWidth(device.spaces?.[0])).toBe(spaceWidth(layout.space) + trim);
-        // The last word's trim (its own, from where it starts) waits for the spaces of the next run.
-        const carried = Math.round((cursor.trim ?? 0) * BREAK_UNITS_PER_PX);
+        // The second word starts on its first glyph's device position, its layout start rounded to a whole px at 600 dpi
+        // (floored to a break unit), as PowerPoint's does.
+        const start = ((deviceEnd + spaceWidth(device.spaces?.[0])) / BREAK_UNITS_PER_PX) * 6.25;
+        const layoutStart = ((32 * BREAK_UNITS_PER_PX + spaceWidth(layout.space)) / BREAK_UNITS_PER_PX) * 6.25;
 
-        expect(carried).toBeGreaterThan(0);
-        expect(spaceWidth(wordSpacing(" x", 6, X_FONT, GRID, 0, NO_PAIRS, cursor, "", 6, DEVICE).spaces?.[0])).toBe(spaceWidth(layout.space) + carried);
+        expect(Math.abs(start - Math.round(start))).toBeLessThan(6.25 / BREAK_UNITS_PER_PX);
+        expect(Math.abs(start - layoutStart)).toBeLessThanOrEqual(0.5);
+        expect(start).not.toBeCloseTo(layoutStart, 2);
+        // The last word's trim (its own, from where it starts) waits for the spaces of the next run, whose word after
+        // them starts on its device position too.
+        expect(cursor.trim ?? 0).toBeGreaterThan(0);
+        const laidOut = cursor.laidOut;
+        const next = (laidOut + (wordSpacing(" x", 6, X_FONT, GRID, 0, NO_PAIRS, cursor, "", 6, DEVICE).spaces?.[0] ?? 0) + spaceNatural) * 6.25;
+
+        expect(Math.abs(next - Math.round(next))).toBeLessThan(6.25 / BREAK_UNITS_PER_PX);
+    });
+
+    test("ends a right-aligned or centred line's word where PowerPoint's line starts on its text area (#837)", () => {
+        const natural = pointsToPixels(pt(6 / 2));
+        // The word's width, 600 dpi px, ending a line alone in `area`.
+        const width = (area: DeviceTextArea) => {
+            const [word] = wordSpacing("xxxxxxxx", 6, X_FONT, GRID, 0, NO_PAIRS, { rounded: 0, laidOut: 0, endsByDevice: true, area }, "", 6, DEVICE).words;
+            let sum = 0;
+
+            if (typeof word === "number" || word === undefined) {
+                throw new Error("a word in device mode carries its pieces");
+            }
+
+            for (const piece of word) {
+                sum += piece.characters * (natural + piece.spacing);
+            }
+
+            return sum * 6.25;
+        };
+
+        // The word's device width is 195 px (see above). Right-aligned, the line starts at the area's right edge less
+        // that, rounded to a whole px from the box's edge; centred, half the remainder plus half the room left, floored
+        // after a quarter px, into the area. Each within a break unit.
+        for (const [left, areaWidth, remainder, start] of [
+            [0, 1000, 0, 805],
+            [10.3, 1000, 0, 815],
+            [10.6, 1000, 0, 816],
+        ] as const) {
+            expect(left + areaWidth - width({ align: "right", left, width: areaWidth, remainder })).toBeCloseTo(start, 1);
+        }
+
+        for (const [areaWidth, remainder, start] of [
+            [1000, 0, 402],
+            [1000.5, 0.5, 403.25],
+            [1001.6, 0.2, 403.1],
+        ] as const) {
+            expect((areaWidth - width({ align: "center", left: 0, width: areaWidth, remainder })) / 2).toBeCloseTo(start, 1);
+        }
     });
 
     test("keeps the layout's advances inside a word with character spacing, or a character the font lacks", () => {
@@ -1369,6 +1415,36 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
         expect(await html(new PuppeteerGenPowerPoint(undefined, { ...options, glyphPositions: "device" }))).toMatch(/class="text-run"[^>]*><span style="letter-spacing: [-\d.]+px;" data-pieces="4:[-\d.]+ 3:[-\d.]+ 1:[-\d.]+">xxxxxxxx<\/span><\/span>/);
         expect(await html(new PuppeteerGenPowerPoint(undefined, options))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
         expect(await html(new PuppeteerGenLibreOffice(undefined, options))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
+    });
+
+    test("ends a right-aligned text box's words by where the box's right edge falls in device px (#837)", async () => {
+        // The run's spans: what the word ends and pieces carry. A box a whole px (600 dpi) wider ends its words alike, one
+        // half a px wider does not (its line starts on a whole px from the box's edge).
+        const runs = async (w: number, align: "right" | "left") => {
+            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT), glyphPositions: "device" });
+
+            presentation.addSlide().addText("xxxxxxxx xxxxxxxx", { fontFace: "My Brand Sans", fontSize: 6, margin: 0, wrap: false, align, x: 0, y: 0, w, h: 1 });
+
+            return (await presentation.toHtml()).html.match(/class="text-run".*?<\/span><\/span>/g);
+        };
+
+        expect(await runs(1 + 1 / 600, "right")).toEqual(await runs(1, "right"));
+        expect(await runs(1 + 0.5 / 600, "right")).not.toEqual(await runs(1, "right"));
+        expect(await runs(1 + 0.5 / 600, "left")).toEqual(await runs(1, "left"));
+    });
+
+    test("ends a centred table cell's words by its column's width (#837)", async () => {
+        // A column half a px (600 dpi) wider leaves the wrap floor's remainder, half of which a centred line moves by.
+        const runs = async (colW: number, align: "center" | "left") => {
+            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT), glyphPositions: "device" });
+
+            presentation.addSlide().addTable([[{ text: "xxxxxxxx xxxxxxxx", options: { align } }]], { x: 0, y: 0, colW: [colW], fontFace: "My Brand Sans", fontSize: 6, margin: 0 });
+
+            return (await presentation.toHtml()).html.match(/class="text-run".*?<\/span><\/span>/g);
+        };
+
+        expect(await runs(1 + 0.5 / 600, "center")).not.toEqual(await runs(1, "center"));
+        expect(await runs(1 + 0.5 / 600, "left")).toEqual(await runs(1, "left"));
     });
 
     test("keeps neighbouring glyphs in one piece while each starts within 0.25 px at 600 dpi of its device position", () => {

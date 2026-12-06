@@ -707,6 +707,8 @@ export class PuppeteerSlide implements PptxSlide {
                     shared: this.context.sharedRunOptions,
                     byInk,
                     ...placeholderSpaceBefore,
+                    // A shape's text rectangle is not the box (normalizeShapeTextBox), so its lines align as before.
+                    ...(!textOptions.shape && textStyle.geometry.width !== undefined ? { area: { width: textStyle.geometry.width } } : {}),
                 },
             );
             // A filled placeholder has no space before its first paragraph: LibreOffice's editeng spaces a first paragraph

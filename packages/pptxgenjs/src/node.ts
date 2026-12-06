@@ -6,7 +6,7 @@ import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
 import { JSDOM } from "jsdom";
-import type { FontMetricsResult, GlyphAdvancesResult, UnreadableFont } from "./defaults";
+import type { FontFileResult, FontMetricsResult, GlyphAdvancesResult, UnreadableFont } from "./defaults";
 import { readFontWinMetrics, readGlyphAdvances } from "./fontMetrics";
 import { dataUri, IMAGE_SOURCE_LIMITS, type ImageSourceOptions, imageResolver, imageTooLargeError, MIME_TYPES, resolveRemoteImageSource } from "./normalize/image";
 import { resolveFileName } from "./output";
@@ -264,6 +264,25 @@ export function resolveInstalledGlyphAdvances(fontFace: string, bold: boolean, i
     return advances;
 }
 
+/**
+ * The default `resolveFontFile` of the Node entry, for `embedFonts`: the bytes of the font fontconfig resolves `fontFace`
+ * to in that weight and style, the one Chromium draws it with on Linux and resolveInstalledGlyphAdvances() reads.
+ * Unknown when fontconfig is missing or has no font of that family; `unreadable`, naming the file, when it cannot be read.
+ */
+export function resolveInstalledFontFile(fontFace: string, bold: boolean, italic: boolean): FontFileResult | UnreadableFont {
+    const font = installedFontFile(fontFace, `${bold ? ":bold" : ""}${italic ? ":italic" : ""}`);
+
+    if (font.kind === "missing") {
+        return { kind: "unknown" };
+    }
+
+    try {
+        return { kind: "font", bytes: readFileSync(font.file), index: font.index };
+    } catch (error) {
+        return { kind: "unreadable", face: fontFace, path: font.file, reason: error instanceof Error ? error.message : String(error) };
+    }
+}
+
 /** Which faces checkPowerPointFonts() found installed, as named in POWERPOINT_FACES or `faces`. */
 export type PowerPointFontCheck = {
     readonly present: readonly string[];
@@ -323,6 +342,7 @@ export class PuppeteerGen extends CorePuppeteerGen {
             createDocument: options.createDocument ?? createNodeDocument,
             resolveFontMetrics: options.resolveFontMetrics === undefined ? resolveInstalledFontMetrics : options.resolveFontMetrics,
             resolveGlyphAdvances: options.resolveGlyphAdvances === undefined ? resolveInstalledGlyphAdvances : options.resolveGlyphAdvances,
+            resolveFontFile: options.resolveFontFile === undefined ? resolveInstalledFontFile : options.resolveFontFile,
         });
         this.htmlModule = MODEL_HTML_MODULE;
     }

@@ -2249,9 +2249,19 @@ function missingFonts(): MissingFont[] {
         return context.measureText(sample).width;
     };
     const generics = ["monospace", "serif"].map(generic => ({ generic, alone: width(generic) }));
-    const available = (family: string) => generics.some(({ generic, alone }) => width(`${family}, ${generic}`) !== alone);
     // Chromium serializes a family as an identifier when it is one, else as a string with `"` and `\` escaped.
     const unquote = (family: string) => (family.startsWith('"') ? family.slice(1, -1).replace(/\\(.)/g, "$1") : family);
+    // An embedded face (an @font-face rule, docs/HTML_PROFILE.md) is available though its subset may lack the sample.
+    const embedded = new Set<string>();
+
+    // `as`: a FontFaceSet is iterable, but the package's declaration build has no DOM iterable lib.
+    for (const font of document.fonts as unknown as Iterable<FontFace>) {
+        if (font.status === "loaded") {
+            embedded.add(unquote(font.family).toLowerCase());
+        }
+    }
+
+    const available = (family: string) => embedded.has(unquote(family).toLowerCase()) || generics.some(({ generic, alone }) => width(`${family}, ${generic}`) !== alone);
     // A font-family list -> its missing first face and the family drawn instead, or null when the face is available.
     const lists = new Map<string, { face: string; usedFace: string | undefined } | null>();
     const missing = new Map<string, { usedFace: string | undefined; objects: Set<string> }>();

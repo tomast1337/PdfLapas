@@ -591,6 +591,31 @@ const pres = new PuppeteerGenPowerPoint(undefined, {
 Like `resolveFontMetrics`, the default makes the PowerPoint target's HTML depend on the installed fonts;
 pass `resolveGlyphAdvances: null` too when it must be identical across machines.
 
+**Embedding the fonts in the HTML.** `embedFonts: "subset"` writes, for each face, weight and style the deck's
+text is drawn in, an `@font-face` rule whose `src` is a `data:` URI of the font subset to the characters drawn in it
+(glyph ids, advances, kerning and GSUB/GPOS unchanged), so the HTML renders in the deck's own faces on a machine
+without them: Chromium, the WASM, native and PDFKit renderers draw an embedded face ahead of their own fonts of that
+family ([HTML profile, "Embedded fonts"](HTML_PROFILE.md#embedded-fonts)). `options.resolveFontFile(face, bold, italic)`
+finds the font files: by default on Node the one fontconfig matches, as for the advances. It returns `{ kind: "font",
+bytes, index }`, `{ kind: "unknown" }` (left to the renderer's fonts) or `{ kind: "unreadable", face, path, reason }`
+(a `warnings()` line). A face whose OS/2 `fsType` forbids embedding (bit 1, restricted licence, or bit 9, bitmap
+only) is left out with a `warnings()` line naming the face and the bit; one that forbids subsetting (bit 8) is
+embedded whole. The same deck and fonts give the same bytes. Subsets are big for CJK text: a 20-slide synthetic deck
+of about 1,650 distinct ideographs in one Noto Sans CJK face grew from 112 KB to 3.0 MB of HTML (25 KB to 1.5 MB
+gzipped). Chart text is not embedded yet. The `@pdflapas/pptxgenjs/html` entry has no default resolver, so the
+option needs one there:
+
+```typescript
+import { readFileSync } from "node:fs";
+import { PuppeteerGen } from "@pdflapas/pptxgenjs/html";
+
+const brand = new Uint8Array(readFileSync("fonts/MyBrandSans-Regular.ttf"));
+const pres = new PuppeteerGen(undefined, {
+    embedFonts: "subset",
+    resolveFontFile: face => (face === "My Brand Sans" ? { kind: "font", bytes: brand, index: 0 } : { kind: "unknown" }),
+});
+```
+
 **Determinism.** With the default resolver, the PowerPoint target's `toHtml()` and `getModel()` depend on
 the fonts installed where they run, as the PDF already does: the same deck gives the same bytes on machines
 with the same fonts. Pass `resolveFontMetrics: null` (with `fontMetrics` for the faces you need) when the

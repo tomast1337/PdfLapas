@@ -34,7 +34,9 @@ zigzag's line may be in thicknesses (`zigzag(<top> <height> <w>)`, without `px`)
 underlines of one line that look alike join into one segment (#397). A run may also hold, in place, a
 [keycap](#text) (`<svg class="keycap">`), which the PowerPoint target writes for each keycap emoji (#606). A
 highlighted run may also carry, in place, the band its highlight fills ([Text](#text), `data-highlight-band`), which the
-PowerPoint target writes (#819).
+PowerPoint target writes (#819). [Embedded fonts](#embedded-fonts) were added in place (#688): an optional
+`<style id="pdflapas-fonts">` of `@font-face` rules, written only with `embedFonts: "subset"`, so a document without
+them is unchanged; a reader that predates them draws the text in its own fonts, as every reader did before.
 
 ## Pipeline
 
@@ -128,12 +130,63 @@ From the maintainer's decisions on #69:
   only, so it is the same for every deck of one size.
 - `<meta name="pdflapas-profile" content="2">` names the profile version this document follows
   (`HTML_PROFILE_VERSION`, `@pdflapas/model`), the only version readers accept.
+- `<style id="pdflapas-fonts">`, after the shared stylesheet, holds the [embedded fonts](#embedded-fonts) when the
+  deck was written with `embedFonts: "subset"`, and is absent otherwise.
 - `<meta name="pdflapas-page-size">` holds the page size's name (`PageSize.name`, `Custom` when it is
   missing); the size itself is in the stylesheet.
 - The [document properties](#document-properties) follow the page size. There is no `<script>` or
   external resource. Every image is a `data:` URI by the time `toHtml()` returns (`modelToHtml`,
   `render/document.ts`); a `resolveImage` result that is not `data:image/…;base64,…` throws
   `UnresolvedImageError`.
+
+### Embedded fonts
+
+Version 2, added in place (#688), written only when `PuppeteerGenOptions.embedFonts` is `"subset"`. The HTML names
+faces by `font-family` alone, and each renderer draws them with the fonts of the machine it runs on; a face missing
+there falls back to another whose advances differ, so the lines `toHtml()` laid out no longer hold. With the option,
+the head carries the deck's own faces:
+
+```html
+<style id="pdflapas-fonts">
+    @font-face {
+        font-family: "Liberation Sans";
+        font-style: normal;
+        font-weight: 400;
+        src: url(data:font/ttf;base64,…);
+    }
+    @font-face {
+        font-family: "Liberation Sans";
+        font-style: normal;
+        font-weight: 700;
+        src: url(data:font/ttf;base64,…);
+    }
+</style>
+```
+
+- **One rule per line, per font.** For each face, weight and style the deck's text runs, bullets and line starts ask
+  for (a run's fallback faces included), the font `resolveFontFile` finds (by default the one fontconfig resolves, as
+  for the advances), once per face name and the font's own OS/2 `usWeightClass` and italic bit, which are the rule's
+  `font-weight` (1 to 1000) and `font-style` (`normal` or `italic`). A bold request that resolves to the regular file
+  shares its rule, so a renderer emboldens it as it would the installed face. Rules are in order of face name, then
+  weight and style; the same deck gives the same bytes.
+- **The properties, in this order:** `font-family` (one quoted family, escaped as in a run's `font-family`, with `<`
+  written `\3c ` so it cannot end the element), `font-style`, `font-weight`, `src`. `src` is `url(data:font/ttf;base64,…)`
+  for TrueType outlines or `url(data:font/otf;base64,…)` for CFF ones, with no quotes or `format()`: only `data:`, so
+  the document never depends on a base URL or the network. Anything else in the element is an error for the WASM reader.
+- **A subset, glyph ids unchanged.** The font holds the face's tables with the outlines of every glyph the deck's
+  characters reach (through the cmap, GSUB substitutions and composite glyphs) and every other glyph's outline empty;
+  its cmap maps only those characters, and its `post` has no glyph names. GSUB, GPOS, `kern`, `hmtx` and `vmtx` are the
+  face's own, so text shapes and advances exactly as with the installed face. A face whose OS/2 `fsType` sets bit 8
+  (no subsetting) is embedded whole. Characters the subset lacks fall through to the run's next family, as they would
+  in the installed face.
+- **Licences.** A face whose `fsType` sets bit 1 (restricted licence embedding) or bit 9 (bitmap embedding only) is
+  not embedded: `warnings()` names it and the bit, and the renderers draw it from their own fonts. So is a font file
+  that cannot be read.
+- **Renderers load them first.** Chromium reads the rules natively. The WASM and native renderers register each font
+  under its rule's family, weight and style for that render only, in place of every installed font of that family
+  (as a browser's `@font-face` family hides the local one), after the same checks as `createWasmRenderer`'s fonts.
+- **Text stays text.** Runs are unchanged: a rule's family is the run's face name, so the run's `font-family` selects
+  it.
 
 ### Document properties
 
@@ -862,6 +915,9 @@ backend.
   separated by `, ` (`"Calibri"`, or `"Calibri", "Arial"` with the target's fallback faces), as `toHtml()`
   writes it: a bare name such as `Arial` or `sans-serif` is an error, since those are the print step's. A run's `font-kerning` is `none`, `normal` or `auto`; `none` turns the font's `kern` feature off
   in the layout.
+- **Embedded fonts are `data:` URIs.** `<style id="pdflapas-fonts">` holds only [`@font-face` rules](#embedded-fonts)
+  in the form `toHtml()` writes; another property, a `src` that is not a base64 `data:font/ttf` or `data:font/otf` URI,
+  or a font the renderer cannot read is an error naming the family.
 - **Images are `data:` URIs.** The parser fetches nothing; a path or URL in `src` is an error (`toHtml()`
   always inlines images). PNG, JPEG, GIF and WebP are recognized by their bytes, whatever the media type
   says, as browsers sniff them; an animated GIF or WebP draws its first frame, and a GIF whose first frame

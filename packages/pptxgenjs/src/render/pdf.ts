@@ -43,10 +43,11 @@ export function checkedRenderer(api: string, renderer: PresentationRenderer | un
  */
 export async function trustedModelToPdf(model: NormalizedPresentation, options: TrustedModelToPdfOptions): Promise<Uint8Array> {
     const { renderer, htmlModule, ...html } = options;
-    // Component definitions are user functions, which cannot cross into another thread: such a deck builds its HTML here.
+    // Component definitions are user functions, which cannot cross into another thread: such a deck builds its HTML
+    // here, as does one with embedded fonts, which the worker's modelHtml() does not take.
     const hasComponents = model.slides.some(slide => !slide.hidden && slide.objects.some(object => object.kind === "component"));
 
-    if (htmlModule !== undefined && renderer.renderModelHtml !== undefined && !hasComponents) {
+    if (htmlModule !== undefined && renderer.renderModelHtml !== undefined && !hasComponents && !html.fontFaces) {
         // The images are resolved here, with the injected resolver; the renderer builds the same HTML toHtml() does.
         const images = await resolveModelImages(model, new Map(), html.resolveImage ?? resolveRemoteImageSource);
 

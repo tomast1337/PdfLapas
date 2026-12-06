@@ -88,9 +88,9 @@ export type GridSpacing = { kind: "grid"; spacing: WordSpacing } | { kind: "natu
  * the target's `inWordDeviceAdvances`, as in such a paragraph or one stacked in columns, where each character's
  * letter-spacing steps it down its column (neither measured). `endsByDevice`: the paragraph is right-aligned or centred
  * left to right, so each word with in-word device widths ends at its last glyph's device end, where PowerPoint aligns
- * the line by (#837), and `trim`, how far that is before its layout end, goes to the spaces after it, so the next word
- * starts where it did.
- */
+ * the line by (#837), and `trim`, how far that is before its layout end, goes to the spaces after it; the next word starts
+ * on its first glyph's device position, as PowerPoint's does. `area`: where a right-aligned or centred paragraph's lines go,
+ * when the caller knows it (DeviceTextArea), so each word ends where a line ending with it lands on PowerPoint's. */
 export type GridCursor = {
     rounded: number;
     laidOut: number;
@@ -99,7 +99,15 @@ export type GridCursor = {
     readonly atRunSize?: boolean;
     readonly layoutInWord?: boolean;
     readonly endsByDevice?: boolean;
+    readonly area?: DeviceTextArea;
 };
+
+/**
+ * A right-aligned or centred paragraph's text area across its box or table cell, device px (`DeviceAdvanceRule
+ * .dotsPerInch`): its left edge from the box's, its width as the renderers draw it (the wrap width floored to its grid,
+ * floorTextWrapWidth), and what that floor took off it.
+ */
+export type DeviceTextArea = { readonly align: "right" | "center"; readonly left: number; readonly width: number; readonly remainder: number };
 
 /** Whether `piece` (`runPieces`) is a stretch of spaces, which `WordSpacing.spaces` spaces: no word, no tab. */
 export function isSpaces(piece: string): boolean {
@@ -380,6 +388,8 @@ export function advanceGridWordSpacing(
     const spaces: Px[] = [];
     let ownSpaces = false;
     const pieces = runPieces(text).map(piece => [...piece]);
+    // Whether a word's glyphs go at device widths with InWordAdvances "device": without charSpacing, each in the font.
+    const takesDeviceWidths = (characters: readonly string[]) => charSpacingPt === 0 && characters.every(character => font.advances.has(character.codePointAt(0) ?? 0));
     const following = runPieces(after).map(piece => [...piece]);
     // A word does not go on from characters a fallback face draws 1em wide to others or back: see fullWidthStretches.
     let goesOn = false;
@@ -441,12 +451,25 @@ export function advanceGridWordSpacing(
 
         if (characters[0] === " ") {
             const width = characters.length * (space.rounded + charSpacing);
+            const nextWord = pieces[index + 1];
 
             rounded += width + inner + edge;
             // Its kerned width rounded up to a unit, so the word after it starts within a unit of PowerPoint's start;
             // spaces as wide as `spaceWidth` each take the run's letter-spacing, others a span of their own.
-            // The trim of the word before them too, so the word after them starts where it would.
-            const stretch = ceilBreakUnit(width + inner + edge) + trim;
+            // The trim of the word before them too, so the word after them starts where it would. In a right-aligned or
+            // centred paragraph a word after them with in-word device widths starts on its first glyph's device position
+            // (devicePositions), on a break unit: measured against PowerPoint's PDF export of synthetic decks, the second
+            // word of "Dolor sit" in Arial 12pt starts 0.4 px (600 dpi) past its layout start, and lines end there.
+            // shortcut: spaces that end a run leave the next run's first word on its layout start; take it there when a
+            // deck shows the difference.
+            let stretch = ceilBreakUnit(width + inner + edge) + trim;
+
+            if (cursor.endsByDevice === true && inWord.kind === "device" && nextWord !== undefined && isWord(nextWord.join("")) && takesDeviceWidths(nextWord)) {
+                const devicePerPx = inWord.rule.dotsPerInch / CSS_PX_PER_INCH;
+                const [start = rounded * devicePerPx] = devicePositions([], rounded * devicePerPx, inWord.rule);
+
+                stretch = floorBreakUnit(start / devicePerPx) - laidOut;
+            }
 
             trim = 0;
             if (stretch === characters.length * spaceWidth) {
@@ -457,7 +480,7 @@ export function advanceGridWordSpacing(
             }
 
             laidOut += stretch;
-        } else if (inWord.kind === "device" && charSpacingPt === 0 && characters.every(character => font.advances.has(character.codePointAt(0) ?? 0))) {
+        } else if (inWord.kind === "device" && takesDeviceWidths(characters)) {
             // PowerPoint's in-word positions (`DeviceAdvanceRule`, devicePositions), from the word's start on the layout:
             // the word cut into pieces of one letter-spacing each, each ending where the next glyph starts, floored to a
             // break unit, and the last piece ending where the word's sums do. Each glyph steps its
@@ -497,17 +520,34 @@ export function advanceGridWordSpacing(
             rounded += pairs + edge + roundedSum;
             // In a right-aligned or centred paragraph the word ends at its last glyph's device end (GridCursor
             // .endsByDevice), from the paragraph's start, on a break unit, before or past its layout end; its glyphs
-            // keep their layout start. Measured against PowerPoint's PDF export of synthetic decks: right-aligned and
+            // start on their device positions. Measured against PowerPoint's PDF export of synthetic decks: right-aligned and
             // centred lines start within 0.5 px (600 dpi) of PowerPoint's for 98% and 87% of table cells, from 23% and
             // 38%, and for every right-aligned text box line.
             // shortcut: a line's last word fits by its device end too, so a line ending within its trim of the wrap width
             // can take or leave that word unlike the layout (unmeasured; no line moved on those decks); move the trim
             // into the renderers' alignment if a deck shows one.
             const layoutEnd = floorBreakUnit(rounded);
-            // Its last glyph's device end, from the paragraph's start as `rounded` is.
-            const deviceEnd = ((positions[total - 1] ?? first) + (glyphs[total - 1]?.device ?? 0)) / devicePerPx;
+            // Its last glyph's device end, device px from the paragraph's start as `rounded` is.
+            const deviceEnd = (positions[total - 1] ?? first) + (glyphs[total - 1]?.device ?? 0);
+            // Where a line ending with the word ends for the renderers to start it where PowerPoint does (`area`). A
+            // right-aligned line starts on a whole device px from the box's edge, rounded. A centred line starts half
+            // the area's remainder plus a whole device px into the area: PowerPoint centres the floored area in the
+            // unfloored one, then half the room left, floored after a quarter px. Measured against PowerPoint's PDF
+            // export of synthetic decks (Arial 12pt, text boxes and table cells 630 to 750 px (600 dpi) wide at insets
+            // 0 to 60 px, text boxes on eight slide sizes, dense number tables in three faces): 99% to 100% of 504
+            // right-aligned and 504 centred lines start within 0.2 px of where this puts them, 91% to 100% of the other
+            // decks' within 0.15 px, all within 0.5 px.
+            // shortcut: `deviceEnd` counts from the paragraph's start, which is on a whole device px only where a line
+            // starts after spaces (or at the paragraph's start); a line starting at a run's start can sit up to 1 px off.
+            let alignedEnd = deviceEnd;
 
-            trim = cursor.endsByDevice === true ? floorBreakUnit(layoutEnd - deviceEnd) : 0;
+            if (cursor.area !== undefined) {
+                const { align, left, width, remainder } = cursor.area;
+
+                alignedEnd = align === "right" ? left + width - Math.round(left + width - deviceEnd) : width - remainder - 2 * Math.floor((width - deviceEnd) / 2 + 0.25);
+            }
+
+            trim = cursor.endsByDevice === true ? floorBreakUnit(layoutEnd - alignedEnd / devicePerPx) : 0;
             const end = layoutEnd - trim;
             // Where glyph `at` starts, px from the word's start; glyph `total` is the word's end, the layout's.
             const target = (at: number) => (at >= total ? end - laidOut : ((positions[at] ?? first) - first) / devicePerPx);

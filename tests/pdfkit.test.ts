@@ -14,6 +14,7 @@ import { createPdfkitRenderer as createBrowserPdfkitRenderer, loadSystemFonts as
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
 import { boxRadii, dilate, gaussianBlur } from "../packages/pdfkit/src/effect/filter";
 import { composite } from "../packages/pdfkit/src/effect/raster";
+import { filterChannel, outputChannel, readsSourceColors, runFilter, underSource } from "../packages/pdfkit/src/effect/svgFilter";
 import { breakOpportunities } from "../packages/pdfkit/src/lineBreak";
 import { record, strokeOutline } from "../packages/pdfkit/src/path";
 import { layoutText } from "../packages/pdfkit/src/text/layout";
@@ -700,6 +701,50 @@ describe("PDFKit renderer", () => {
             expect(renderer.warnings()).toEqual([]);
         });
 
+        test("draws an SVG drop shadow filter as a soft-masked image under the element, which stays vector (#834)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+            const svg = [
+                `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><defs><filter id="d"><feDropShadow dx="2" dy="2" stdDeviation="1.5" flood-color="#000080" flood-opacity="0.5"/></filter>`,
+                `<filter id="m" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur in="SourceAlpha" stdDeviation="2"/><feOffset dx="3" dy="3" result="o"/><feFlood flood-color="purple"/><feComposite in2="o" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`,
+                `<rect x="10" y="10" width="30" height="20" fill="red" filter="url(#d)"/><g filter="url(#m)"><circle cx="70" cy="25" r="10" fill="#00ff00"/></g></svg>`,
+            ].join("");
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
+            const [content = ""] = pageContents(pdf);
+            const images = imageObjects(pdf).filter(object => object.includes("/SMask"));
+
+            // One shadow image per filter, each drawn before the element it shadows, which is then drawn clipped to
+            // the filter region: the rectangle's box grown 10% a side (SVG's default region).
+            expect(images).toHaveLength(2);
+            expect(content.indexOf("/FX1 Do")).toBeLessThan(content.indexOf("10 10 30 20 re\nf"));
+            expect(content).toContain("7 8 36 24 re\nW n");
+            expect(content.indexOf("/FX2 Do")).toBeLessThan(content.indexOf("0 1 0 scn"));
+            // Rasterized at two samples per px: the region's 36 x 24 units at 1.92 px each, rounded up.
+            expect(images[0]).toContain("/Width 139\n/Height 93");
+            expect(renderer.warnings()).toEqual([]);
+        });
+
+        test("rasterizes an SVG filter that blurs the element's colours in its place, and reports a filter outside the subset (#834)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+            const svg = [
+                `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><defs><filter id="b"><feGaussianBlur stdDeviation="2 0"/></filter>`,
+                `<filter id="c"><feColorMatrix type="saturate" values="0"/></filter></defs>`,
+                `<rect x="10" y="10" width="30" height="20" fill="red" filter="url(#b)"/><rect x="60" y="10" width="30" height="20" fill="blue" filter="url(#c)"/>`,
+                `<rect x="60" y="35" width="10" height="10" fill="lime" filter="url(#none)"/></svg>`,
+            ].join("");
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
+            const [content = ""] = pageContents(pdf);
+
+            // The blurred rectangle is the image alone; the others are drawn without their filters.
+            expect(imageObjects(pdf).filter(object => object.includes("/SMask"))).toHaveLength(1);
+            expect(content).not.toContain("10 10 30 20 re");
+            expect(content).toContain("60 10 30 20 re\nf");
+            expect(content).toContain("60 35 10 10 re\nf");
+            expect(renderer.warnings()).toEqual([
+                `slide 1: object 'Image 0': <filter id="c"> in an SVG image is not drawn (<feColorMatrix> is outside the subset); what it filters is drawn without it`,
+                "slide 1: object 'Image 0': filter 'url(#none)' in an SVG image is not a url() naming a <filter>; the <rect> is drawn without it",
+            ]);
+        });
+
         test("draws an SVG image element from a data: URI in its viewport, and reports one from elsewhere (#829)", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
             const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><image href="${PNG}" x="10" y="5" width="40" height="20"/><image href="https://example.com/a.png" width="10" height="10"/></svg>`;
@@ -1037,6 +1082,57 @@ describe("PDFKit renderer", () => {
 
             expect(pageContents(pdf).join("")).not.toContain(" Do");
             expect(renderer.warnings()).toEqual(["slide 1: object 'Shape 0': inner shadow not rendered"]);
+        });
+
+        test("runs SVG filter primitives on premultiplied planes, keeping a SourceGraphic on top vector (#834)", () => {
+            const [w, h] = [4, 1];
+            const plane = (values: number[]) => Float32Array.from(values);
+            // A half-transparent red sample at x 1.
+            const source = [plane([0, 0.5, 0, 0]), plane([0, 0, 0, 0]), plane([0, 0, 0, 0]), plane([0, 0.5, 0, 0])] as const;
+            const flood = { kind: "flood", color: { rgb: [0, 0, 255], alpha: 1 } } as const;
+            const moved = runFilter([{ kind: "offset", input: { kind: "source-alpha" }, dx: 1, dy: 0 }], false, source, w, h, 2);
+
+            // Two samples per unit: SourceAlpha moved two samples right, black.
+            expect([...moved[3]]).toEqual([0, 0, 0, 0.5]);
+            expect([...moved[0]]).toEqual([0, 0, 0, 0]);
+            const inside = runFilter([flood, { kind: "composite", input: { kind: "result", index: 0 }, input2: { kind: "source-graphic" }, operator: "in", k: [0, 0, 0, 0] }], false, source, w, h, 1);
+
+            expect([...inside[2]]).toEqual([0, 0.5, 0, 0]);
+            const xor = runFilter([flood, { kind: "composite", input: { kind: "source-graphic" }, input2: { kind: "result", index: 0 }, operator: "xor", k: [0, 0, 0, 0] }], false, source, w, h, 1);
+
+            expect([...xor[3]]).toEqual([1, 0.5, 1, 1]);
+            const sum = runFilter([flood, { kind: "composite", input: { kind: "source-graphic" }, input2: { kind: "result", index: 0 }, operator: "arithmetic", k: [0, 1, 0.5, 0] }], false, source, w, h, 1);
+
+            // Colour is kept within alpha: red 0.5 at x 1, blue 0.5 everywhere, alpha min(1, 0.5 + 0.5).
+            expect([...sum[3]]).toEqual([0.5, 1, 0.5, 0.5]);
+            expect([...sum[0]]).toEqual([0, 0.5, 0, 0]);
+            expect([...sum[2]]).toEqual([0.5, 0.5, 0.5, 0.5]);
+            // A merge ending in SourceGraphic, or a drop shadow of it, leaves the element to be drawn on top; a blur
+            // of it reads its colours.
+            const merge = underSource([flood, { kind: "merge", inputs: [{ kind: "result", index: 0 }, { kind: "source-graphic" }] }]);
+
+            expect(merge.sourceOnTop).toBe(true);
+            expect(merge.primitives[1]).toEqual({ kind: "merge", inputs: [{ kind: "result", index: 0 }] });
+            const shadow = underSource([{ kind: "drop-shadow", input: { kind: "source-graphic" }, dx: 2, dy: 2, sx: 2, sy: 2, color: { rgb: [0, 0, 0], alpha: 1 }, shadowOnly: false }]);
+
+            expect(shadow.sourceOnTop).toBe(true);
+            expect(readsSourceColors(shadow.primitives)).toBe(false);
+            expect(readsSourceColors(underSource([{ kind: "blur", input: { kind: "source-graphic" }, sx: 1, sy: 1 }]).primitives)).toBe(true);
+            // linearRGB round-trips each byte.
+            for (let value = 0; value <= 255; value++) {
+                expect(outputChannel(filterChannel(value, true), true)).toBe(value);
+            }
+        });
+
+        test("blurs one axis of a mask alone when the other's deviation is zero", () => {
+            const [w, h] = [9, 9];
+            const mask = new Float32Array(w * h);
+
+            mask[4 * w + 4] = 1;
+            gaussianBlur(mask, w, h, 1.5, 0);
+            // The row spreads; the rows above and below stay clear.
+            expect(mask[4 * w + 3]).toBeGreaterThan(0);
+            expect(mask[3 * w + 4]).toBe(0);
         });
 
         test("blurs and dilates a mask as pdf-core's filters do", () => {

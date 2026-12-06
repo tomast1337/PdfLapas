@@ -113,11 +113,11 @@ function paintGeometry(element: Element, paint: Paint, space: ShapeSpace, trace:
         }
 
         if (fillColor) {
-            captureFill(paint, fillColor.alpha, trace);
+            captureFill(paint, fillColor, trace);
         }
 
         if (strokeColor && stroked) {
-            captureStroke(paint, strokeColor.alpha, { width: width / scale, cap: "butt", join: "miter", miterLimit: SVG_MITER_LIMIT, dashes }, trace);
+            captureStroke(paint, strokeColor, { width: width / scale, cap: "butt", join: "miter", miterLimit: SVG_MITER_LIMIT, dashes }, trace);
         }
     }
 
@@ -159,7 +159,7 @@ function paintGeometry(element: Element, paint: Paint, space: ShapeSpace, trace:
 
             replay(doc, segments);
             doc.fill();
-            captureFill(paint, strokeColor.alpha, pen => replay(pen, segments));
+            captureFill(paint, strokeColor, pen => replay(pen, segments));
             doc.restore();
         }
     }

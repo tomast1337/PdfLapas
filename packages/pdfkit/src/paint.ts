@@ -33,24 +33,24 @@ export type RenderBudget = {
     svgPoints: number;
 };
 
-/** Adds the area the path `trace` builds (filled with `alpha`, drawn now) to the silhouettes being captured. */
-export function captureFill(paint: Paint, alpha: number, trace: (pen: PDFKit.PDFDocument) => void, texture?: Texture): void {
+/** Adds the area the path `trace` builds (filled with `color`, drawn now) to the silhouettes being captured. */
+export function captureFill(paint: Paint, color: Color, trace: (pen: PDFKit.PDFDocument) => void, texture?: Texture): void {
     if (paint.effects.capturing()) {
-        paint.effects.fill(paint.doc, record(paint.doc, trace), alpha, undefined, texture);
+        paint.effects.fill(paint.doc, record(paint.doc, trace), color, undefined, texture);
     }
 }
 
 /** Adds the area the path `trace` builds paints when stroked with `style` to the silhouettes being captured. */
-export function captureStroke(paint: Paint, alpha: number, style: StrokeStyle, trace: (pen: PDFKit.PDFDocument) => void): void {
+export function captureStroke(paint: Paint, color: Color, style: StrokeStyle, trace: (pen: PDFKit.PDFDocument) => void): void {
     if (paint.effects.capturing()) {
-        paint.effects.stroke(paint.doc, record(paint.doc, trace), style, alpha);
+        paint.effects.stroke(paint.doc, record(paint.doc, trace), style, color);
     }
 }
 
-/** Adds the glyph outlines `glyphs` draws for `text` (filled with `alpha`, glowing with `glow`) to the silhouettes being captured. */
-export function captureGlyphs(paint: Paint, face: Face, size: number, text: string, x: number, y: number, options: { features: Features; letterSpacing: number; alpha: number; glow?: Effect }): void {
+/** Adds the glyph outlines `glyphs` draws for `text` (filled with `color`, glowing with `glow`) to the silhouettes being captured. */
+export function captureGlyphs(paint: Paint, face: Face, size: number, text: string, x: number, y: number, options: { features: Features; letterSpacing: number; color: Color; glow?: Effect }): void {
     if (paint.effects.capturing()) {
-        paint.effects.fill(paint.doc, glyphOutline(face, size, text, x, y, options), options.alpha, options.glow);
+        paint.effects.fill(paint.doc, glyphOutline(face, size, text, x, y, options), options.color, options.glow);
     }
 }
 

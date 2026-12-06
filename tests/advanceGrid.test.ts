@@ -6,7 +6,7 @@ import { FontFileError, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readGly
 import type { GlyphAdvances, GlyphAdvancesResult } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
-import { advanceGridWordSpacing, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
+import { advanceGridWordSpacing, devicePositions, type InWordAdvances, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
 import { floorTextWrapWidth, normalizeText } from "../packages/pptxgenjs/src/normalize/text";
 import { installedAdvances } from "./installedFonts";
 import { pdfContentStreams } from "./pdfContentStreams";
@@ -15,6 +15,7 @@ import { BREAK_UNITS_PER_PX, inchesToPixels, LAYOUT_UNITS_PER_PX, type Normalize
 import { type BoxFloorCase, boxFloorCases, boxFloorDeck, contextFloorCases } from "./boxFloorCases";
 import { kernWrapCases, kernWrapDeck } from "./kernWrapCases";
 import { wrapLimitCases, wrapLimitDeck } from "./wrapLimitCases";
+import { DEVICE_ADVANCE_CASES } from "./deviceAdvanceCases";
 
 // The `warn` of a lookup whose resolvers never report an unreadable font file.
 const NO_WARNINGS = (): void => {};
@@ -35,6 +36,15 @@ const drawnAt = (sizePt: number) => {
 if (GRID === undefined) {
     throw new Error("The PowerPoint target has no advance grid (advanceGridPt in target/powerpoint.ts).");
 }
+
+const DEVICE_RULE = RENDERING_TARGETS.powerpoint.inWordDeviceAdvances;
+
+if (DEVICE_RULE === undefined) {
+    throw new Error("The PowerPoint target draws no glyph inside a word at device widths (inWordDeviceAdvances in target/powerpoint.ts).");
+}
+
+// PowerPoint's in-word positions, as normalizeText asks advanceGridWordSpacing for them with glyphPositions: "device".
+const DEVICE: InWordAdvances = { kind: "device", rule: DEVICE_RULE };
 
 // Arial's (and Liberation Sans's) unitsPerEm and advances: space 569, "a" 1139, "i" 455.
 const ARIAL: GlyphAdvances = { unitsPerEm: 2048, advances: new Map([..." ai"].map((character, index) => [character.codePointAt(0) ?? 0, [569, 1139, 455][index] ?? 0])) };
@@ -1206,5 +1216,164 @@ describe("the PowerPoint target's wrap limit in Chromium", () => {
         expect(cases.map(({ fontSize, bold, lines, steps }, index) => ({ fontSize, bold, lines, steps, drawn: drawn[index] }))).toEqual(
             cases.map(({ fontSize, bold, lines, steps, expectedLines }) => ({ fontSize, bold, lines, steps, drawn: expectedLines })),
         );
+    });
+});
+
+describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvances, #699)", () => {
+    // 600 dpi px per 1/8 pt.
+    const EIGHTH = 600 / 576;
+
+    test("devicePositions gives every measured TJ group's total within half a px", () => {
+        for (const { face, text, device, eighths, groups } of DEVICE_ADVANCE_CASES) {
+            // Each glyph's position from the run's start: each word from its layout start, the space after it where the word ends.
+            const positions: number[] = [];
+            let ideal = 0;
+            let start = 0;
+
+            while (start < text.length) {
+                const space = text.indexOf(" ", start);
+                const end = space < 0 ? text.length : space + 1;
+                const glyphs = [...text.slice(start, end)].map(character => ({ device: device[character] ?? Number.NaN, ideal: (eighths[character] ?? Number.NaN) * EIGHTH }));
+                const word = devicePositions(glyphs, ideal, DEVICE_RULE);
+
+                positions.push(...word);
+                for (const glyph of glyphs) {
+                    ideal += glyph.ideal;
+                }
+
+                start = end;
+            }
+
+            const drawn = groups.map(([from, to, measured]) => ({ face, from, near: Math.abs((positions[to] ?? Number.NaN) - (positions[from] ?? Number.NaN) - measured) <= 0.5 }));
+
+            expect(drawn).toEqual(groups.map(([from]) => ({ face, from, near: true })));
+        }
+    });
+
+    test("devicePositions catches up a glyph narrower than its layout advance a px at a time, and holds one wider back", () => {
+        // Arial "x" at 6pt: 24px wide at 50 ppem, 25px on the layout: a px is added each time the next glyph's end lags 5.5px.
+        expect(
+            devicePositions(
+                Array.from({ length: 8 }, () => ({ device: 24, ideal: 24 * EIGHTH })),
+                0,
+                DEVICE_RULE,
+            ),
+        ).toEqual([0, 24, 48, 72, 96, 121, 146, 171]);
+        // Arial bold "n" at 12pt: 61px wide, 61.46px on the layout, so it stays at 61 until the lead passes 4.5px.
+        expect(
+            devicePositions(
+                Array.from({ length: 4 }, () => ({ device: 61, ideal: 59 * EIGHTH })),
+                0,
+                DEVICE_RULE,
+            ),
+        ).toEqual([0, 61, 122, 183]);
+        // A word starts on its layout position rounded to the px.
+        expect(devicePositions([{ device: 10, ideal: 10 }], 99.4, DEVICE_RULE)).toEqual([99]);
+    });
+
+    // Arial "x": 1024 of 2048 units, 24px wide at 50 ppem (6pt) in its hdmx, 25px rounded.
+    const X_FONT: GlyphAdvances = {
+        unitsPerEm: 2048,
+        advances: new Map([
+            [codePoint(" "), 569],
+            [codePoint("x"), 1024],
+        ]),
+        deviceWidths: new Map([[50, new Map([[codePoint("x"), 24]])]]),
+    };
+
+    test("cuts a word where its glyphs' advance changes, each piece ending at the next glyph's device position, and keeps the word's end", () => {
+        const layout = wordSpacing("xxxxxxxx x", 6, X_FONT, GRID, 0, NO_PAIRS);
+        const device = wordSpacing("xxxxxxxx x", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE);
+        const [pieces] = device.words;
+
+        if (typeof pieces === "number" || pieces === undefined) {
+            throw new Error(`the word is not cut: ${JSON.stringify(device.words)}`);
+        }
+
+        // 24, 24, 24, 24 px, then 25, 25, 25, then the last glyph to the word's end.
+        expect(pieces.map(piece => piece.characters)).toEqual([4, 3, 1]);
+        // Each piece's width: its glyphs' natural advances (6pt "x" is 4px) and letter-spacing.
+        const natural = pointsToPixels(pt(6 / 2));
+        const ends: number[] = [];
+        let end = 0;
+
+        for (const piece of pieces) {
+            end += piece.characters * (natural + piece.spacing);
+            ends.push(end);
+        }
+
+        // 96 and 171 px at 600 dpi, floored to a break unit, then the layout's end: 8 glyphs of 3pt, 32px.
+        expect(ends.map(value => Math.round(value * BREAK_UNITS_PER_PX))).toEqual([Math.floor((96 / 6.25) * BREAK_UNITS_PER_PX), Math.floor((171 / 6.25) * BREAK_UNITS_PER_PX), 32 * BREAK_UNITS_PER_PX]);
+        // A one-glyph word, and the spaces, as on the layout.
+        expect(device.words.slice(1)).toEqual(layout.words.slice(1));
+        expect(device.space).toBe(layout.space);
+    });
+
+    test("keeps the layout's advances inside a word with character spacing, or a character the font lacks", () => {
+        expect(wordSpacing("xxxxxxxx", 6, X_FONT, GRID, 1, NO_PAIRS, undefined, "", 6, DEVICE)).toEqual(wordSpacing("xxxxxxxx", 6, X_FONT, GRID, 1, NO_PAIRS));
+        expect(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE)).toEqual(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS));
+    });
+
+    test('writes the word\'s pieces in data-pieces on the PowerPoint target with glyphPositions: "device", and none without it', async () => {
+        const html = async (presentation: PuppeteerGenPowerPoint | PuppeteerGenLibreOffice) => {
+            presentation.addSlide().addText("xxxxxxxx", { fontFace: "My Brand Sans", fontSize: 6, margin: 0 });
+
+            return (await presentation.toHtml()).html;
+        };
+        const options = { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT) };
+
+        expect(await html(new PuppeteerGenPowerPoint(undefined, { ...options, glyphPositions: "device" }))).toMatch(/class="text-run"[^>]*><span style="letter-spacing: [-\d.]+px;" data-pieces="4:[-\d.]+ 3:[-\d.]+ 1:[-\d.]+">xxxxxxxx<\/span><\/span>/);
+        expect(await html(new PuppeteerGenPowerPoint(undefined, options))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
+        expect(await html(new PuppeteerGenLibreOffice(undefined, options))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
+    });
+
+    test("keeps neighbouring glyphs in one piece while each starts within 0.25 px at 600 dpi of its device position", () => {
+        // At 6pt (50 ppem) "x" steps 24 px for its 25 natural, "y" (1100 units) 26 px in hdmx for its 26.86: their
+        // letter-spacings differ by 0.14 px, so a cut wherever it changes would make "xyxy" four pieces. Starts at
+        // 0, 24, 50 and 74 px fit one letter-spacing to within 0.07 px; the last "y" ends at the layout's 104.17 px, which
+        // does not.
+        const uneven: GlyphAdvances = {
+            ...X_FONT,
+            advances: new Map([...X_FONT.advances, [codePoint("y"), 1100]]),
+            deviceWidths: new Map([
+                [
+                    50,
+                    new Map([
+                        [codePoint("x"), 24],
+                        [codePoint("y"), 26],
+                    ]),
+                ],
+            ]),
+        };
+        const [pieces] = wordSpacing("xyxy", 6, uneven, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE).words;
+
+        if (typeof pieces === "number" || pieces === undefined) {
+            throw new Error(`the word is not cut: ${JSON.stringify(pieces)}`);
+        }
+
+        expect(pieces.map(piece => piece.characters)).toEqual([3, 1]);
+    });
+});
+
+describe("readGlyphAdvances's hdmx device widths", () => {
+    // hdmx: version 0, two records of 8 bytes (pixelSize, maxWidth, a width per glyph of 4, padded to 4 bytes).
+    const hdmx = (records: number, recordSize: number, ...bytes: number[]) => ({ tag: "hdmx", bytes: new Uint8Array([0, 0, 0, records, 0, 0, 0, recordSize, ...bytes]) });
+
+    test("keeps each width that differs from the advance scaled to its ppem and rounded, by ppem then character", () => {
+        // "A" 500, "B" 600, "C" 700 units of 1000: at 10 ppem 5, 6 and 7 px rounded, at 20 ppem 10, 12 and 14.
+        const font = readGlyphAdvances(sfnt({ cmap: CMAP_FORMAT_4, advances: [0, 500, 600, 700], glyphs: 4, extra: [hdmx(2, 8, 10, 7, 0, 5, 7, 7, 0, 0, 20, 15, 0, 10, 12, 15, 0, 0)] }));
+
+        expect(font.deviceWidths).toEqual(
+            new Map([
+                [10, new Map([[codePoint("B"), 7]])],
+                [20, new Map([[codePoint("C"), 15]])],
+            ]),
+        );
+        expect(readGlyphAdvances(sfnt({ cmap: CMAP_FORMAT_4, advances: [0, 500, 600, 700], glyphs: 4, extra: [hdmx(1, 8, 10, 7, 0, 5, 6, 7, 0, 0)] }))).not.toHaveProperty("deviceWidths");
+    });
+
+    test("throws FontFileError on records too short for the glyphs or past the table", () => {
+        expect(() => readGlyphAdvances(sfnt({ cmap: CMAP_FORMAT_4, advances: [0, 500, 600, 700], glyphs: 4, extra: [hdmx(1, 4, 10, 7, 0, 5)] }))).toThrow(FontFileError);
+        expect(() => readGlyphAdvances(sfnt({ cmap: CMAP_FORMAT_4, advances: [0, 500, 600, 700], glyphs: 4, extra: [hdmx(2, 8, 10, 7, 0, 5, 6, 7, 0, 0)] }))).toThrow(FontFileError);
     });
 });

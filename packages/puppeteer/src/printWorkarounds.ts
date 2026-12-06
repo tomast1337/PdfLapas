@@ -66,6 +66,10 @@ const NON_BREAKING_HYPHEN_DRAWN: ReadonlyMap<string, string> = new Map([
 // The payload of a `src="data:…"` attribute. Inlined images make up most of a large deck's HTML, and no print
 // step reads or writes them. It stops at `<` too, so text that only looks like one never spans markup.
 const DATA_URI_PAYLOAD = /(\ssrc="data:[^,"<]*,)[^"<]*/g;
+// A piece of a word span's `data-pieces`: its code points, then its letter-spacing in px as a CSS number.
+const PIECE = /^([1-9]\d*):(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)$/;
+// One code point of source text, or a character reference standing for one.
+const SOURCE_CODE_POINT = /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);|[\s\S]/giu;
 // Calibri and Cambria name their metric-compatible faces first, as the WASM renderer's family_stack does
 // (crates/pdf-core/src/text/font.rs), so lines wrap as in PowerPoint where the Office fonts are missing. Noto Sans
 // comes last for Calibri because LibreOffice draws Calibri in it on a machine without Carlito.
@@ -181,11 +185,65 @@ export function printHtml(html: string): string {
     // parse5 tokenizes every character, so parse the document with data: URI payloads emptied (about 30 ms per MB
     // of payload otherwise) and put them back afterwards, in order: no edit below writes a src attribute.
     const payloads: string[] = [];
-    const masked = html.replace(DATA_URI_PAYLOAD, (uri: string, head: string) => {
+    let masked = html.replace(DATA_URI_PAYLOAD, (uri: string, head: string) => {
         payloads.push(uri.slice(head.length));
 
         return head;
     });
+
+    // A word span with `data-pieces` (docs/HTML_PROFILE.md, Text) becomes a word span per piece, side by side, each with
+    // its own letter-spacing and the piece's source text: CSS has one letter-spacing per element. A separate pass, as
+    // every edit below reads the expanded document.
+    if (masked.includes(" data-pieces=")) {
+        const pieceEdits: SourceEdit[] = [];
+        const expanding = parseWithinDepth(defaultTreeAdapter, treeAdapter => parse(masked, { sourceCodeLocationInfo: true, treeAdapter }), "document");
+
+        if (expanding.kind === "too-deep") {
+            throw new Error(`Cannot print: the HTML's elements nest deeper than ${MAX_ELEMENT_DEPTH} levels (toHtml() nests about a dozen); flatten the markup`);
+        }
+
+        for (const element of descendants(expanding.root)) {
+            const pieces = attribute(element, "data-pieces");
+
+            if (pieces === undefined) {
+                continue;
+            }
+
+            const [text, ...others] = element.childNodes;
+            const at = element.sourceCodeLocation;
+            const textAt = text?.nodeName === "#text" ? text.sourceCodeLocation : undefined;
+
+            if (element.tagName !== "span" || others.length || !at || !textAt) {
+                throw new Error(`Cannot print '${objectName(element)}': data-pieces is on a <${element.tagName}> that is not a word span holding only its text (PdfLapas HTML profile)`);
+            }
+
+            // The word's source text a code point or a character reference at a time, as the pieces count them.
+            const units = masked.slice(textAt.startOffset, textAt.endOffset).match(SOURCE_CODE_POINT) ?? [];
+            let expanded = "";
+            let next = 0;
+
+            for (const piece of pieces.split(" ")) {
+                const match = PIECE.exec(piece);
+                const count = Number(match?.[1]);
+
+                if (!match || next + count > units.length) {
+                    throw new Error(`Cannot print '${objectName(element)}': data-pieces "${pieces}" is not a list of <code points>:<letter-spacing> covering its word's ${units.length} code points (PdfLapas HTML profile)`);
+                }
+
+                expanded += `<span style="letter-spacing: ${match[2]}px;">${units.slice(next, next + count).join("")}</span>`;
+                next += count;
+            }
+
+            if (next !== units.length) {
+                throw new Error(`Cannot print '${objectName(element)}': data-pieces "${pieces}" covers ${next} of its word's ${units.length} code points (PdfLapas HTML profile)`);
+            }
+
+            pieceEdits.push({ start: at.startOffset, end: at.endOffset, text: expanded });
+        }
+
+        masked = applySourceEdits(masked, pieceEdits);
+    }
+
     const edits: SourceEdit[] = [];
     // Numbers the glyph shadows' filters, in document order.
     let glyphShadows = 0;

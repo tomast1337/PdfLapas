@@ -102,6 +102,14 @@ export type PuppeteerGenOptions = {
      * `warnings()`. The Node entry asks fontconfig by default, as `resolveGlyphAdvances` does; the browser build has none.
      */
     resolveFontFile?: ((fontFace: string, bold: boolean, italic: boolean) => FontFileResult | UnreadableFont) | null;
+    /**
+     * Where glyphs inside a word go: `"layout"` (the default) on the target's layout advances, or `"device"` where the
+     * target draws them, at device widths (PowerPoint's 600 dpi positions, the font's hdmx widths): word starts, word ends
+     * and line breaks stay the layout's. Only on a target that has the rule (PuppeteerGenPowerPoint); a word is then
+     * often several pieces of its own letter-spacing, so the PDF has more text objects and the HTML a `data-pieces`
+     * attribute on such words (docs/HTML_PROFILE.md).
+     */
+    glyphPositions?: "layout" | "device";
 };
 
 // PptxGenJS 4.0.1 declares `PlaceholderType` but its instance has no such member (it reads undefined), so neither has this one.
@@ -175,8 +183,19 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
             );
         }
 
+        // `glyphPositions`, checked: "device" means nothing on a target without the rule, so it is refused there.
+        if (options.glyphPositions !== undefined && options.glyphPositions !== "layout" && options.glyphPositions !== "device") {
+            throw new TypeError(`PuppeteerGen option \`glyphPositions\` must be "layout" or "device", or left out; got ${JSON.stringify(options.glyphPositions)}`);
+        }
+
+        if (options.glyphPositions === "device" && RENDERING_TARGETS[this.target].inWordDeviceAdvances === undefined) {
+            throw new TypeError(`PuppeteerGen option \`glyphPositions: "device"\` needs a target that draws glyphs inside a word at device widths, and target "${this.target}" does not; use PuppeteerGenPowerPoint, or leave the option out`);
+        }
+
         this.pdfMetadata = normalizePdfMetadata(options.pdfMetadata);
-        this.fontMetrics = fontMetricsLookup(options.fontMetrics, options.resolveFontMetrics, options.resolveGlyphAdvances, message => this.warningLines.add(message));
+        const fontMetrics = fontMetricsLookup(options.fontMetrics, options.resolveFontMetrics, options.resolveGlyphAdvances, message => this.warningLines.add(message));
+
+        this.fontMetrics = options.glyphPositions === "device" ? Object.assign(fontMetrics, { glyphPositions: "device" as const }) : fontMetrics;
         this.componentDocument = lazyDocument(this.createDocument);
 
         if (options.embedFonts !== undefined && options.embedFonts !== "subset") {

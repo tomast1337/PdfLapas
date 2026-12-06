@@ -212,10 +212,16 @@ export type NormalizedTextRun = {
      * The extra advance in px inside each word of `text`, in order, in place of `characterSpacing`, which then spaces
      * only its spaces and tabs: the PowerPoint target's advance grid word by word. A word is a stretch of `text`
      * without a space (U+0020) or tab. A word split at its kern pairs (PowerPoint kerns each pair on its own left
-     * glyph) or after each Han or full-width character has its pieces instead, in order, together covering the word. Omitted: `characterSpacing` spaces every
-     * character.
+     * glyph), at its glyphs' device positions (`devicePieces`) or after each Han or full-width character has its pieces
+     * instead, in order, together covering the word. Omitted: `characterSpacing` spaces every character.
      */
     wordCharacterSpacing?: readonly (Px | readonly NormalizedWordPiece[])[];
+    /**
+     * `true`: the pieces of its words (`wordCharacterSpacing`) put each glyph at the target's device position
+     * (PowerPoint's 600 dpi positions inside a word, `glyphPositions: "device"`), so a word is often several pieces; the
+     * HTML writes each word of several pieces as one word span with `data-pieces`. Omitted: a word span per piece.
+     */
+    devicePieces?: true;
     /**
      * The extra advance in px on each stretch of spaces between words of `text` (a tab ends one), in order, in place
      * of `characterSpacing`: the PowerPoint target's pairs kerned on a space (Arial's " T") and spaces ending off its grid,

@@ -150,6 +150,7 @@ const textRun = z
         characterSpacing: letterSpacing,
         wordCharacterSpacing: z.array(z.union([letterSpacing, z.array(z.strictObject({ characters: z.number().int().positive(), spacing: letterSpacing })).min(1)])).optional(),
         spaceCharacterSpacing: z.array(letterSpacing).optional(),
+        devicePieces: z.literal(true).optional(),
         kerning: z.literal(false).optional(),
         syntheticBold: nonNegative.optional(),
         syntheticItalic: finite.optional(),

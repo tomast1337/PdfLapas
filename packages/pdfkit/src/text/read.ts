@@ -794,12 +794,38 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
                 const spanStyle = readStyle(node);
                 const spacing = px(take(spanStyle, "letter-spacing", ""));
+                const wordPieces = attribute(node, "data-pieces", "");
+                const ownAttributes = hasAttribute(node, "data-pieces") ? 2 : 1;
 
-                if (node.tagName !== "span" || node.attrs.length !== 1 || spacing.kind === "invalid" || spanStyle.size || node.childNodes.some(isElement)) {
+                if (node.tagName !== "span" || node.attrs.length !== ownAttributes || spacing.kind === "invalid" || spanStyle.size || node.childNodes.some(isElement)) {
                     throw new Error(`invalid PdfLapas HTML: <${node.tagName}> inside a run; a run holds text and word spans, <span style="letter-spacing: <n>px;"> with text only`);
                 }
 
-                pieces.push({ text: hyphenated(textContent(node)), letterSpacing: spacing.value, word: true });
+                if (ownAttributes === 1) {
+                    pieces.push({ text: hyphenated(textContent(node)), letterSpacing: spacing.value, word: true });
+                    continue;
+                }
+
+                // A word of several pieces in one span: a piece of its own letter-spacing per `<code points>:<letter-spacing>`.
+                const characters = Array.from(textContent(node));
+                let at = 0;
+
+                for (const piece of wordPieces.split(" ")) {
+                    const [count = "", value = ""] = piece.split(":");
+                    const characterCount = Number(count);
+                    const pieceSpacing = px(`${value}px`);
+
+                    if (!/^[1-9]\d*$/.test(count) || pieceSpacing.kind === "invalid" || at + characterCount > characters.length) {
+                        throw new Error(`invalid PdfLapas HTML: a word span's data-pieces "${wordPieces}" is not a list of <code points>:<letter-spacing> covering its ${characters.length} code points`);
+                    }
+
+                    pieces.push({ text: hyphenated(characters.slice(at, at + characterCount).join("")), letterSpacing: pieceSpacing.value, word: true });
+                    at += characterCount;
+                }
+
+                if (at !== characters.length) {
+                    throw new Error(`invalid PdfLapas HTML: a word span's data-pieces "${wordPieces}" covers ${at} of its ${characters.length} code points`);
+                }
             }
 
             const runsBefore = runs.length;

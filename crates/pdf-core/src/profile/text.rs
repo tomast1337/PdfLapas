@@ -138,6 +138,8 @@ const UNDERLINE_FROM_FONT: [(&str, &str); 3] = [
 ];
 /// CSS of a word span inside a run (`wordCharacterSpacing`).
 const WORD_CSS: &[&str] = &["letter-spacing"];
+/// Attributes of a word span: a word of several pieces in one span (`devicePieces`).
+const WORD_ATTRS: &[&str] = &["data-pieces"];
 const KEYCAP_SVG_ATTRS: &[&str] = &["viewBox"];
 const KEYCAP_SVG_CSS: &[&str] = &["width", "height", "margin", "writing-mode", "transform", "letter-spacing"];
 const KEYCAP_RECT_ATTRS: &[&str] = &["x", "y", "width", "height", "fill", "stroke", "stroke-width"];
@@ -816,14 +818,46 @@ fn run_text(dom: &Dom<'_>, run: &Element<'_>, hyphen: Option<&str>, letter_spaci
                     return Err(format!("unexpected <{}> inside <{}>: a run holds text and word spans", word.name, run.name));
                 }
                 let style = Style::of(word)?;
-                allow(word, &style, &[], &[WORD_CSS]).map_err(|e| format!("word span: {e}"))?;
+                allow(word, &style, &[WORD_ATTRS], &[WORD_CSS]).map_err(|e| format!("word span: {e}"))?;
                 if word.has_attr("class") {
                     return Err("word span: attribute 'class' is not in the profile; a word span has only a letter-spacing style".into());
                 }
                 let spacing = style.px("letter-spacing")?.ok_or("word span: CSS property 'letter-spacing' is missing")?;
-                let start = text.len();
-                push(&mut text, &dom.text_of(word).map_err(|e| format!("word span: {e}"))?);
-                words.push((start..text.len(), spacing));
+                let word_text = dom.text_of(word).map_err(|e| format!("word span: {e}"))?;
+                let Some(pieces) = word.attr("data-pieces")? else {
+                    let start = text.len();
+                    push(&mut text, &word_text);
+                    words.push((start..text.len(), spacing));
+                    continue;
+                };
+                // A word of several pieces in one span: each `<code points>:<letter-spacing>` piece is a range of its own, as
+                // a word span per piece would be; the span's own letter-spacing is their mean, unread.
+                let mut rest: &str = &word_text;
+                for piece in pieces.split(' ') {
+                    let (count, piece_spacing) = piece
+                        .split_once(':')
+                        .ok_or_else(|| format!("word span: attribute 'data-pieces': '{piece}' is not <code points>:<letter-spacing>"))?;
+                    let count = integer(count).map_err(|e| format!("word span: attribute 'data-pieces': {e}"))?;
+                    let piece_spacing = number(piece_spacing).map_err(|e| format!("word span: attribute 'data-pieces': {e}"))?;
+                    if count == 0 {
+                        return Err(format!("word span: attribute 'data-pieces' '{pieces}' has a piece of no code points"));
+                    }
+                    // The byte offset after the piece's code points: each code point's start, then the end of the text.
+                    let end = rest
+                        .char_indices()
+                        .map(|(at, _)| at)
+                        .chain(std::iter::once(rest.len()))
+                        .nth(count as usize)
+                        .ok_or_else(|| format!("word span: attribute 'data-pieces' '{pieces}' counts more code points than its text '{word_text}' has"))?;
+                    let (taken, left) = rest.split_at(end);
+                    let start = text.len();
+                    push(&mut text, taken);
+                    words.push((start..text.len(), piece_spacing));
+                    rest = left;
+                }
+                if !rest.is_empty() {
+                    return Err(format!("word span: attribute 'data-pieces' '{pieces}' covers less than its text '{word_text}'"));
+                }
             }
         }
     }
@@ -1447,6 +1481,36 @@ mod tests {
         let run = text.paragraphs.first().and_then(|p| p.runs.first()).expect("run");
         assert_eq!((run.text.as_str(), run.character_spacing), (" a&b\t çd", 0.5));
         assert_eq!(run.word_spacing, [(1..4, 1.25), (6..9, -0.75)]);
+    }
+
+    #[test]
+    fn reads_a_word_span_with_data_pieces_as_a_byte_range_per_piece() {
+        let run = |pieces: &str| {
+            let html = format!(
+                r#"<div class="text-paragraph" data-line-baseline="16" style="{PARAGRAPH_STYLE}"><span class="text-run" style="{RUN_STYLE}"><span style="letter-spacing: 0.1px;" data-pieces="{pieces}">a&amp;çde</span> f</span></div>"#
+            );
+            text_object(&html).map(|object| object.text.expect("text").paragraphs.remove(0).runs.remove(0))
+        };
+        // Code points, a character reference as the one it stands for: "a&" then "çd" (three bytes) then "e".
+        let read = run("2:0.25 2:-0.5 1:0").unwrap();
+        assert_eq!(read.text, "a&çde f");
+        assert_eq!(read.word_spacing, [(0..2, 0.25), (2..5, -0.5), (5..6, 0.0)]);
+        // The same as a word span per piece.
+        let html = format!(
+            r#"<div class="text-paragraph" data-line-baseline="16" style="{PARAGRAPH_STYLE}"><span class="text-run" style="{RUN_STYLE}"><span style="letter-spacing: 0.25px;">a&amp;</span><span style="letter-spacing: -0.5px;">çd</span><span style="letter-spacing: 0px;">e</span> f</span></div>"#
+        );
+        let spans = text_object(&html).unwrap().text.expect("text").paragraphs.remove(0).runs.remove(0);
+        assert_eq!((spans.text, spans.word_spacing), (read.text, read.word_spacing));
+        for (pieces, error) in [
+            ("2:0.25 2:-0.5", "covers less than its text"),
+            ("2:0.25 4:-0.5", "counts more code points"),
+            ("0:1 5:0", "a piece of no code points"),
+            ("2:x 3:0", "'x' is not a number"),
+            ("5", "is not <code points>:<letter-spacing>"),
+        ] {
+            let message = run(pieces).err().unwrap_or_default();
+            assert!(message.contains(error), "{pieces}: {message}");
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@ import { builtInFontMetrics } from "#src/fontMetrics";
 import type { NormalizedDecorationPiece, NormalizedDecorationShape, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
 import { inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
-import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
+import { advanceGridWordSpacing, breaksWithoutSpaces, fullWidthStretches, type GridCursor, type GridSpacing, type InWordAdvances, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
 import { breakAroundHanPunctuation, hangingMarkRuns, hangingSegments, languageHangingMarks } from "./eastAsianLineBreak";
 import { fallbackChain, type FallbackHold, type FallbackSegment, fallbackSegments, isEastAsian, lineStartFaces } from "./fallback";
 import { normalizeTransform } from "./geometry";
@@ -326,7 +326,7 @@ export function normalizeTextRun(
     // size it is drawn at, reduced when escaped, carrying the paragraph's rounding in `cursor`, and kerned with the text
     // `after` it. A run of one word takes that word's; without a grid, or advances for the run's face, weight and style,
     // every character takes `charSpacing`.
-    const { advanceGridPt, kernGridPt, escapementSizeRatio, glyphSizeGridPerInch } = RENDERING_TARGETS[target];
+    const { advanceGridPt, kernGridPt, escapementSizeRatio, glyphSizeGridPerInch, inWordDeviceAdvances } = RENDERING_TARGETS[target];
     const charSpacing = options.charSpacing ?? 0;
     const charSpacingLimit = PPTX_DEFAULTS.limits.charSpacingPt;
 
@@ -348,17 +348,20 @@ export function normalizeTextRun(
     const drawnSizePx = px(Math.round(pointsToPixels(pt(gridSizePt)) * LAYOUT_UNITS_PER_PX) / LAYOUT_UNITS_PER_PX);
     const drawnSizePt = gridSizePt === sizePt ? sizePt : pixelsToPoints(drawnSizePx);
     let grid: GridSpacing = { kind: "natural" };
+    // Glyphs inside a word at the target's device widths: asked for (`glyphPositions: "device"`), on a target with the
+    // rule, outside a paragraph that keeps the layout inside words (GridCursor.layoutInWord).
+    const inWord: InWordAdvances = inWordDeviceAdvances === undefined || cursor.layoutInWord === true || fontMetrics.glyphPositions !== "device" ? { kind: "layout" } : { kind: "device", rule: inWordDeviceAdvances };
 
     if (advanceGridPt !== undefined && advances?.kind === "advances") {
         const kerning: PairKerning = kerned(options, target, fontMetrics) ? { kind: "kerned", grid: kernGridPt === undefined ? { kind: "unrounded" } : { kind: "rounded", gridPt: kernGridPt } } : { kind: "none" };
 
-        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt);
+        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt, inWord);
     } else {
         // Without a grid or the face's advances the paragraph's sums start again, as at a tab.
         Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined });
     }
 
-    let spacing: Pick<NormalizedTextRun, "characterSpacing" | "wordCharacterSpacing" | "spaceCharacterSpacing">;
+    let spacing: Pick<NormalizedTextRun, "characterSpacing" | "wordCharacterSpacing" | "spaceCharacterSpacing" | "devicePieces">;
 
     if (grid.kind === "natural") {
         spacing = { characterSpacing: pointsToPixels(pt(charSpacing)) };
@@ -371,7 +374,12 @@ export function normalizeTextRun(
         } else if (!gridSpacing.words.length && !gridSpacing.spaces) {
             spacing = { characterSpacing: gridSpacing.space };
         } else {
-            spacing = { characterSpacing: gridSpacing.space, wordCharacterSpacing: gridSpacing.words, ...(gridSpacing.spaces ? { spaceCharacterSpacing: gridSpacing.spaces } : {}) };
+            spacing = {
+                characterSpacing: gridSpacing.space,
+                wordCharacterSpacing: gridSpacing.words,
+                ...(gridSpacing.spaces ? { spaceCharacterSpacing: gridSpacing.spaces } : {}),
+                ...(inWord.kind === "device" && gridSpacing.words.some(entry => typeof entry !== "number") ? { devicePieces: true as const } : {}),
+            };
         }
     }
 
@@ -895,7 +903,8 @@ export function normalizeText(
         const runless = paragraphPieces.every(piece => piece.noRun);
         const pieceOptions = (piece: TextPiece) => inheritedOptions(options, runless ? { ...piece.options, fontSize: group.markFontSize ?? PPTX_DEFAULTS.text.fontSizePt } : piece.options);
         // One advance grid sum for the paragraph's runs, in order (GridCursor).
-        const cursor: GridCursor = { rounded: 0, laidOut: 0, ...(paragraphPieces.some(piece => breaksWithoutSpaces(piece.text)) ? { atRunSize: true } : {}) };
+        const atRunSize = paragraphPieces.some(piece => breaksWithoutSpaces(piece.text));
+        const cursor: GridCursor = { rounded: 0, laidOut: 0, ...(atRunSize ? { atRunSize } : {}), ...(atRunSize || stackColumns ? { layoutInWord: true } : {}) };
         const normalizedRuns: NormalizedTextRun[] = [];
         // The East Asian face the last piece ended in, and that piece's options (FallbackHold); for each run, whether it
         // goes on with the face held at the end of the one before (lineStartFaces).

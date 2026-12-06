@@ -591,6 +591,13 @@ const pres = new PuppeteerGenPowerPoint(undefined, {
 Like `resolveFontMetrics`, the default makes the PowerPoint target's HTML depend on the installed fonts;
 pass `resolveGlyphAdvances: null` too when it must be identical across machines.
 
+**Glyphs inside a word at device widths.** `glyphPositions: "device"` (PowerPoint target only; default
+`"layout"`) places each glyph inside a word where PowerPoint draws it at 600 dpi, from the font's `hdmx` widths
+when it has them: a word is cut into pieces of one `letter-spacing` each, written as one word span with
+`data-pieces` (docs/HTML_PROFILE.md). Words still start and end where `"layout"` puts them, so lines break the
+same; the HTML grows by about the pieces' attribute text. Any other value, or `"device"` on a target without the
+rule (`PuppeteerGen`, `PuppeteerGenLibreOffice`), throws a `TypeError`.
+
 **Embedding the fonts in the HTML.** `embedFonts: "subset"` writes, for each face, weight and style the deck's
 text is drawn in, an `@font-face` rule whose `src` is a `data:` URI of the font subset to the characters drawn in it
 (glyph ids, advances, kerning and GSUB/GPOS unchanged), so the HTML renders in the deck's own faces on a machine

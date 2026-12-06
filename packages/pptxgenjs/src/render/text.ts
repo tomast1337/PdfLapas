@@ -1,7 +1,7 @@
 import type { NormalizedDecorationPiece, NormalizedShadow, NormalizedTextBox, NormalizedTextParagraph, NormalizedTextRun, Px } from "@pdflapas/model";
 import { cssPx, px } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "#src/defaults";
-import { BREAK_MARKER, isSpaces, isWord, runPieces } from "#src/normalize/advanceGrid";
+import { BREAK_MARKER, isSpaces, isWord, runPieces, SPACING_DIGITS } from "#src/normalize/advanceGrid";
 import { isEastAsian } from "#src/normalize/fallback";
 import { type InlineStyle, styleAttribute } from "./css";
 import { type Attribute, element, escapeText, type Html, voidElement } from "./markup";
@@ -407,9 +407,13 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     // A word split at its kern pairs and full-width characters: a span per piece, side by side, so no
                     // break opportunity is added. The pieces count no break marker (normalization adds them after the
                     // grid): a marker stays with the character before it.
+                    // With `devicePieces` the word is one span instead, its pieces in `data-pieces` as `<code points>:<letter-spacing>`
+                    // (a marker counted with its piece), its style the mean letter-spacing, which a reader of the attribute ignores.
                     const characters = [...piece];
+                    const devicePieces: string[] = [];
                     let at = 0;
                     let counted = 0;
+                    let spread = 0;
 
                     for (const wordPiece of spacing) {
                         let end = at;
@@ -423,13 +427,25 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                             end += 1;
                         }
 
-                        pieces.push(span(wordPiece.spacing, characters.slice(at, end).join("")));
+                        if (run.devicePieces) {
+                            devicePieces.push(`${end - at}:${wordPiece.spacing}`);
+                            spread += (end - at) * wordPiece.spacing;
+                        } else {
+                            pieces.push(span(wordPiece.spacing, characters.slice(at, end).join("")));
+                        }
+
                         at = end;
                         counted += wordPiece.characters;
                     }
 
                     if (at !== characters.length) {
                         throw new Error(`A text run's word "${piece}" has pieces of ${counted} characters in wordCharacterSpacing; give pieces that cover its ${characters.filter(character => !BREAK_MARKER.test(character)).length}`);
+                    }
+
+                    if (run.devicePieces) {
+                        const mean = px(Math.round((spread / characters.length) * SPACING_DIGITS) / SPACING_DIGITS);
+
+                        pieces.push(element("span", [styleAttribute(new Map([["letter-spacing", cssPx(mean)]])), ["data-pieces", devicePieces.join(" ")]], escapeText(piece)));
                     }
                 }
 

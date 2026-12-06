@@ -641,6 +641,11 @@ export type FontMetricsLookup = {
     (fontFace: string): FontMetricsResult;
     /** The advances of a face in a weight and style, for `advanceGridPt`; missing, or `unknown` for a face, lays it out with the natural advances. */
     readonly glyphAdvances?: GlyphAdvanceLookup;
+    /**
+     * `"device"`: glyphs inside a word go at the target's device widths where it has the rule (`inWordDeviceAdvances`,
+     * PuppeteerGenOptions.glyphPositions); missing: on the layout's advances.
+     */
+    readonly glyphPositions?: "device";
 };
 /**
  * A font's head.unitsPerEm and each character's hmtx advance width in those units, keyed by Unicode code point, and its
@@ -659,6 +664,11 @@ export type GlyphAdvances = {
      * draws no ink (a space). Omitted for a font without glyf outlines (CFF).
      */
     readonly ink?: ReadonlyMap<number, readonly [number, number]>;
+    /**
+     * The hdmx table's device widths in whole pixels, by ppem then code point, only those that differ from the advance
+     * scaled to the ppem and rounded, which stands for every width left out (`inWordDeviceAdvances`).
+     */
+    readonly deviceWidths?: ReadonlyMap<number, ReadonlyMap<number, number>>;
 };
 /** A decoration band in font units: its top above the baseline (negative below) and its height (> 0). */
 export type FontBand = { readonly position: number; readonly thickness: number };

@@ -43,6 +43,15 @@ LAYOUT_WIDE (13⅓in × 7.5in) or a `defineLayout()` name, and an unknown name t
 as in PptxGenJS. The page size is the one set last; a slide's percentage positions use the size it
 was added under, as PptxGenJS resolves them against that slide's layout.
 
+The PowerPoint target prints on the page PowerPoint's PDF export has: each side's EMU rounded to the
+nearest 1/576 in, then to the nearest 1/600 in, half up (`RENDERING_TARGETS.powerpoint.pageGrid`). A4
+(8.27in × 11.69in) prints on 595.56 × 841.68pt rather than 595.44 × 841.68, 5in × 2.8125in on 360 ×
+202.56pt rather than 202.5; whole and half inches stay as they are. The slide is still laid out on its
+own size, measured from the page's top left corner. WASM and PDFKit print that page exactly; Chromium
+rounds a page side to whole points and then to 1/300 in, so its side can be off by up to about 0.6pt
+(595.92pt for 595.56, 203.04 for 202.56, 404.88 for 405). The LibreOffice target prints on the slide's
+size.
+
 A length number below 100 is inches and any other number is EMU (914400 per inch), as PptxGenJS 4.0.1
 reads it, so `x: 914400` is one inch. Positions and sizes (`x`, `y`, `w`, `h`, image `sizing`, custGeom
 points, `slideNumber`) go through its getSmartParseNumber, which reads 100 itself as EMU, a numeric string

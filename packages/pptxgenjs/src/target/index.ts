@@ -254,6 +254,12 @@ export type RenderingTargetProfile = {
      */
     readonly textStretchInches: number | undefined;
     /**
+     * The grids the target rounds the page to, each side to the nearest step: the slide's size in EMU (as PptxGenJS
+     * writes it) to `layoutPerInch`, then that to `devicePerInch`, which is the PDF page's size; undefined: the page is
+     * the slide's size. Only the page grows or shrinks: what is on it stays measured from its top left corner.
+     */
+    readonly pageGrid: { readonly layoutPerInch: number; readonly devicePerInch: number } | undefined;
+    /**
      * Whether there is no line break before an opening bracket that follows a closing one, "%" or one of ".,;:!?" (a
      * U+2060 WORD JOINER in the run text), where UAX #14 has one.
      */

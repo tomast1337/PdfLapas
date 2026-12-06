@@ -15,7 +15,7 @@ import type { TableHtmlLimits } from "./normalize/table/htmlLimits";
 import { paginateTableRows } from "./normalize/table/pagination";
 import { convertPdfOutput, downloadPdf, resolveFileName, resolveOutputType } from "./output";
 import type { PageSize, PageSizeInput } from "./pageLayouts";
-import { checkedPageSize, DEFAULT_PAGE_SIZE, PPTX_LAYOUT_PAGE_SIZES } from "./pageLayouts";
+import { checkedPageSize, DEFAULT_PAGE_SIZE, gridPageSize, PPTX_LAYOUT_PAGE_SIZES } from "./pageLayouts";
 import type { PptxAddSlideProps, PptxGenJSLike, PptxSectionProps, PptxSlideMasterProps, PptxTableToSlidesProps, PptxWriteBaseProps, PptxWriteFileProps, PptxWriteProps } from "./pptx";
 import { PuppeteerSlide } from "./PuppeteerSlide";
 import type { MasterPlaceholder, PlaceholderMargin, SlideContext, SlideMaster } from "./slideContext";
@@ -413,8 +413,10 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     private sharedModel(): NormalizedPresentation {
         // The margins placeholder fills write onto their shared `_bodyProp`, in slide order, as PptxGenJS writes the file.
         const writtenMargins = new Map<MasterPlaceholder, PlaceholderMargin>();
+        const grid = RENDERING_TARGETS[this.target].pageGrid;
 
-        return { pageSize: this.pageSize, metadata: { ...this.metadata, ...this.pdfMetadata }, slides: this.slides.map(slide => slide.toModel(this.pageSize, this.masterSlideNumber, writtenMargins)) };
+        // The PDF page the target draws the slides on; the slides are laid out on the slide's own size.
+        return { pageSize: grid ? gridPageSize(this.pageSize, grid) : this.pageSize, metadata: { ...this.metadata, ...this.pdfMetadata }, slides: this.slides.map(slide => slide.toModel(this.pageSize, this.masterSlideNumber, writtenMargins)) };
     }
 
     /**

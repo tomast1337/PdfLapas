@@ -131,8 +131,10 @@ root=$PWD
 # -1,368 B: a line's adjacent glyph runs of one paint, face, size and baseline drawn as one text object (#836),
 # 1,102,798 -> 1,101,430 B measured.
 # -7 B: a shape's drop-shadow() blur doubled back from its deviation, as a picture's (#840), 1,101,430 -> 1,101,423 B
-# measured; budget = that size.
-GZIP_BUDGET=1101423
+# measured.
+# +5,034 B: embedded @font-face fonts read from the head and registered for their render (#688), 1,101,423 ->
+# 1,106,457 B measured; budget = that size.
+GZIP_BUDGET=1106457
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

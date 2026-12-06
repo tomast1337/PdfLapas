@@ -81,6 +81,52 @@ describe("text drawn wider than the slide (textStretchInches)", () => {
         }
     });
 
+    test('with glyphPositions: "device", moves right-aligned lines by their end and centred ones by their middle (#837)', () => {
+        // The same slide on the layout's widths, which leaves those lines where the layout puts them across.
+        const [objects, layout] = [{ glyphPositions: "device" as const }, {}].map(option => {
+            const deck = new PuppeteerGenPowerPoint(undefined, { ...OPTIONS, ...option });
+            const slide = deck.addSlide();
+            const at = (y: number) => ({ x: 1, y, w: 3, h: 0.5, margin: 9, valign: "top" as const, fontFace: "Arial", fontSize: 12 });
+
+            slide.addText("Dolor", { ...at(0.5), align: "right" });
+            slide.addText("Dolor", { ...at(1), align: "center" });
+            slide.addText("Dolor", { ...at(1.5), align: "right", rtlMode: true });
+            slide.addText(
+                [
+                    { text: "Dolor", options: { align: "center", breakLine: true } },
+                    { text: "Sit", options: { align: "right" } },
+                ],
+                at(2),
+            );
+            slide.addTable([[{ text: "A", options: { align: "right" } }]], { x: 4, y: 3, colW: [1.5], fontFace: "Arial", fontSize: 10, margin: 0.05 });
+
+            return deck.getModel().slides[0]?.objects ?? [];
+        }) as [NormalizedSlideObject[], NormalizedSlideObject[]];
+        const inset = inchesToPixels(inches(0.125));
+        const box = (index: number) => textOf(objects[index]).margin;
+        const end = (inchesToPixels(inches(4)) - inset) * SHARE;
+        const middle = inchesToPixels(inches(2.5)) * SHARE;
+
+        expect(box(0)[3]).toBeCloseTo(inset + end, 9);
+        expect(box(0)[1]).toBeCloseTo(inset - end, 9);
+        expect(box(1)[3]).toBeCloseTo(inset + middle, 9);
+        expect(box(1)[1]).toBeCloseTo(inset - middle, 9);
+        // RTL and mixed lines stay where the layout puts them across.
+        expect([box(2)[1], box(2)[3]]).toEqual([inset, inset] as never);
+        expect([box(3)[1], box(3)[3]]).toEqual([inset, inset] as never);
+
+        const [table, unmoved] = [objects[4], layout[4]];
+
+        if (table?.kind !== "table" || unmoved?.kind !== "table") {
+            throw new Error("expected a table");
+        }
+
+        // A cell's by its column's end, at most by its right inset.
+        const [, right, , left] = unmoved.table.rows[0]?.cells[0]?.text.margin ?? [0, 0, 0, 0];
+
+        expect(table.table.rows[0]?.cells[0]?.text.margin[3]).toBeCloseTo(left + Math.min(right, (inchesToPixels(inches(5.5)) - right) * SHARE), 9);
+    });
+
     test("grows a box with no right or bottom inset by the move, so its lines wrap as before", () => {
         const { powerpoint, libreoffice } = objects(deck => {
             deck.addSlide().addText("Lorem ipsum", { x: 6, y: 1, w: 2, h: 0.5, margin: 0, valign: "top", fontFace: "Arial", fontSize: 12 });

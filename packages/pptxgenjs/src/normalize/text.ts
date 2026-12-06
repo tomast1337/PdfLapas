@@ -358,7 +358,7 @@ export function normalizeTextRun(
         grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt, inWord);
     } else {
         // Without a grid or the face's advances the paragraph's sums start again, as at a tab.
-        Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined });
+        Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined });
     }
 
     let spacing: Pick<NormalizedTextRun, "characterSpacing" | "wordCharacterSpacing" | "spaceCharacterSpacing" | "devicePieces">;
@@ -605,7 +605,7 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
         // A keycap is one glyph: no letter-spacing, its advance on the grid, but `charSpacing` stacked by ink (StackedInk).
         // The paragraph's sums start again after it.
         // shortcut: on a line `charSpacing` does not space a keycap, unmeasured; measure it when a deck spaces one.
-        Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined });
+        Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined });
         const { wordCharacterSpacing: _words, spaceCharacterSpacing: _spaces, ...glyph } = run;
         const sizePt = pixelsToPoints(run.fontSize);
         const { riseByBase, ...geometry } = keycap;
@@ -904,7 +904,11 @@ export function normalizeText(
         const pieceOptions = (piece: TextPiece) => inheritedOptions(options, runless ? { ...piece.options, fontSize: group.markFontSize ?? PPTX_DEFAULTS.text.fontSizePt } : piece.options);
         // One advance grid sum for the paragraph's runs, in order (GridCursor).
         const atRunSize = paragraphPieces.some(piece => breaksWithoutSpaces(piece.text));
-        const cursor: GridCursor = { rounded: 0, laidOut: 0, ...(atRunSize ? { atRunSize } : {}), ...(atRunSize || stackColumns ? { layoutInWord: true } : {}) };
+        // Right-aligned and centred lines left to right end at their last glyph's device end (GridCursor.endsByDevice).
+        const ownAlign = paragraphAlign(first.align);
+        const align = ownAlign.kind === "align" ? ownAlign.align : PPTX_DEFAULTS.text.align;
+        const endsByDevice = !(first.rtlMode ?? PPTX_DEFAULTS.text.rtlMode) && (align === "right" || align === "center");
+        const cursor: GridCursor = { rounded: 0, laidOut: 0, ...(atRunSize ? { atRunSize } : {}), ...(atRunSize || stackColumns ? { layoutInWord: true } : {}), ...(endsByDevice ? { endsByDevice } : {}) };
         const normalizedRuns: NormalizedTextRun[] = [];
         // The East Asian face the last piece ended in, and that piece's options (FallbackHold); for each run, whether it
         // goes on with the face held at the end of the one before (lineStartFaces).
@@ -966,7 +970,7 @@ export function normalizeText(
             // mark that hangs (normalize/eastAsianLineBreak.ts).
             // A soft break starts a line, so the sums start again with it, exactly where PowerPoint's line does.
             if (runOptions.softBreakBefore) {
-                Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined });
+                Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined });
             }
 
             const marks = languageHangingMarks(runOptions.lang ?? PPTX_DEFAULTS.theme.language, RENDERING_TARGETS[target].hangingMarks);
@@ -1182,8 +1186,6 @@ export function normalizeText(
         // Where a line start changes the faces the runs draw, after every change to their text (lineStartFaces).
         const startFaces = lineStartFaces(runs, chained, target, fontMetrics);
 
-        const ownAlign = paragraphAlign(first.align);
-        const align = ownAlign.kind === "align" ? ownAlign.align : PPTX_DEFAULTS.text.align;
         const tabStops = (first.tabStops ?? [])
             .map(stop => ({
                 // PptxGenJS writes `stop.position || 1` and `stop.alignment || "l"`.

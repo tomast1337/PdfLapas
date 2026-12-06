@@ -104,8 +104,9 @@ export type PuppeteerGenOptions = {
     resolveFontFile?: ((fontFace: string, bold: boolean, italic: boolean) => FontFileResult | UnreadableFont) | null;
     /**
      * Where glyphs inside a word go: `"layout"` (the default) on the target's layout advances, or `"device"` where the
-     * target draws them, at device widths (PowerPoint's 600 dpi positions, the font's hdmx widths): word starts, word ends
-     * and line breaks stay the layout's. Only on a target that has the rule (PuppeteerGenPowerPoint); a word is then
+     * target draws them, at device widths (PowerPoint's 600 dpi positions, the font's hdmx widths): word starts and line
+     * breaks stay the layout's, and so do word ends but in right-aligned and centred lines, which align by their last
+     * word's device end, as PowerPoint's do. Only on a target that has the rule (PuppeteerGenPowerPoint); a word is then
      * often several pieces of its own letter-spacing, so the PDF has more text objects and the HTML a `data-pieces`
      * attribute on such words (docs/HTML_PROFILE.md).
      */

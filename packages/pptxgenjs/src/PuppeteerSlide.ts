@@ -19,6 +19,7 @@ import { normalizeTable } from "./normalize/table";
 import { autoPageTableOptions, paginateTableRows } from "./normalize/table/pagination";
 import { takeInkSlot } from "./normalize/inkCarry";
 import { collapseTextMargins, floorTextWrapWidth, normalizeText, type TextInput } from "./normalize/text";
+import { stretchSlideText } from "./normalize/textStretch";
 import type { PageSize } from "./pageLayouts";
 import type { PptxSlide } from "./pptx";
 import { chartSize, renderChartExtension, renderChartExtensionSvg } from "./render/chart";
@@ -203,7 +204,10 @@ export class PuppeteerSlide implements PptxSlide {
         const inherited = { ...masterSlideNumber, ...master?.slideNumber };
         const slideNumber = this.slideNumberProps ? [normalizeSlideNumber(this.slideNumberProps, inherited, this.context.slideIndex + 1, this.pageSize, this.context.bodyFontFace(), this.context.target, this.context.fontMetrics)] : [];
 
-        return { ...this.model, background: background.color, objects: [...background.objects, ...masterObjects, ...this.model.objects, ...slideNumber] };
+        // Text as the target draws it on this page (RENDERING_TARGETS.textStretchInches).
+        const objects = stretchSlideText([...background.objects, ...masterObjects, ...this.model.objects, ...slideNumber], pageSize, this.context.target);
+
+        return { ...this.model, background: background.color, objects };
     }
 
     /** The slide's background color and picture over `pageSize`; a master's is read by the slides added on it. */

@@ -26,21 +26,31 @@ export function boxRadii(sigma: number): number[] {
     return Array.from({ length: BOX_PASSES }, (_, index) => (index < m ? Math.floor(lower / 2) : Math.floor(lower / 2) + 1));
 }
 
-/** Blurs `mask` (`w` x `h`) with a Gaussian of standard deviation `sigma` px; zero outside. */
-export function gaussianBlur(mask: Float32Array, w: number, h: number, sigma: number): void {
-    if (!(sigma > 0) || w === 0 || h === 0 || mask.length !== w * h) {
+/**
+ * Blurs `mask` (`w` x `h`) with a Gaussian of standard deviation `sigma` px across and `sigmaY` px down (an SVG
+ * `stdDeviation` may give two); zero outside. An axis whose deviation is not positive is not blurred.
+ */
+export function gaussianBlur(mask: Float32Array, w: number, h: number, sigma: number, sigmaY = sigma): void {
+    if (w === 0 || h === 0 || mask.length !== w * h) {
         return;
     }
 
     const line = new Float32Array(Math.max(w, h));
+    const [across, down] = [sigma > 0 ? boxRadii(sigma) : [], sigmaY > 0 ? boxRadii(sigmaY) : []];
 
-    for (const radius of boxRadii(sigma)) {
-        for (let y = 0; y < h; y++) {
-            boxLine(mask, y * w, 1, w, radius, line);
+    for (let pass = 0; pass < BOX_PASSES; pass++) {
+        const [rx, ry] = [across[pass], down[pass]];
+
+        if (rx !== undefined) {
+            for (let y = 0; y < h; y++) {
+                boxLine(mask, y * w, 1, w, rx, line);
+            }
         }
 
-        for (let x = 0; x < w; x++) {
-            boxLine(mask, x, w, h, radius, line);
+        if (ry !== undefined) {
+            for (let x = 0; x < w; x++) {
+                boxLine(mask, x, w, h, ry, line);
+            }
         }
     }
 }

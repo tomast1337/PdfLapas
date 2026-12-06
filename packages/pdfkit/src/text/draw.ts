@@ -240,7 +240,7 @@ function decorate(paint: Paint, decoration: Decoration, band: Band, stretch: Str
         stroke(paint, decoration.color, piece.stroke);
         paint.doc.lineCap("butt").lineJoin("miter").miterLimit(PDF_MITER_LIMIT).undash().stroke();
         paint.doc.restore();
-        captureStroke(paint, decoration.color.alpha, { width: piece.stroke, cap: "butt", join: "miter", miterLimit: PDF_MITER_LIMIT }, trace);
+        captureStroke(paint, decoration.color, { width: piece.stroke, cap: "butt", join: "miter", miterLimit: PDF_MITER_LIMIT }, trace);
     }
 
     if (!filled.length) {
@@ -297,7 +297,7 @@ function decorate(paint: Paint, decoration: Decoration, band: Band, stretch: Str
     trace(paint.doc);
     fill(paint, decoration.color);
     paint.doc.fill();
-    captureFill(paint, decoration.color.alpha, trace);
+    captureFill(paint, decoration.color, trace);
 }
 
 /** pdf-core's cap on distinct glows per text box: each one is a mask of the whole box. */
@@ -339,7 +339,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
                     fill(paint, run.highlight);
                     trace(paint.doc);
                     paint.doc.fill();
-                    captureFill(paint, run.highlight.alpha, trace);
+                    captureFill(paint, run.highlight, trace);
                 }
             }
         }
@@ -384,7 +384,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
                     glyphs(paint, pieces, on, { fill: true, stroke: embolden });
                     // The silhouette is the filled glyphs, without the synthetic-bold or outline strokes, as pdf-core captures it.
                     for (const piece of pieces) {
-                        captureGlyphs(paint, face, size, piece.text, piece.x, on, { ...piece, alpha: run.color.alpha, ...(run.glow ? { glow: run.glow } : {}) });
+                        captureGlyphs(paint, face, size, piece.text, piece.x, on, { ...piece, color: run.color, ...(run.glow ? { glow: run.glow } : {}) });
                     }
 
                     if (run.outline) {
@@ -478,7 +478,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
 
                     trace(doc);
                     doc.fill();
-                    captureFill(paint, run.highlight.alpha, trace);
+                    captureFill(paint, run.highlight, trace);
                 }
 
                 joined.push(fragment);
@@ -646,7 +646,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
             const options = { features: features(true, 0), letterSpacing: 0 };
 
             glyphs(paint, [{ ...options, text: bullet.text, x: left + x }], top + baseline, { fill: true, stroke: false });
-            captureGlyphs(paint, face, size, bullet.text, left + x, top + baseline, { ...options, alpha: bullet.color.alpha });
+            captureGlyphs(paint, face, size, bullet.text, left + x, top + baseline, { ...options, color: bullet.color });
         }
     };
     // Each glow captures only its own runs, so the glows nest around one drawing of the text.

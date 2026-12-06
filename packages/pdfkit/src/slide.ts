@@ -47,7 +47,7 @@ function drawBoxPaint(element: Element, style: Style, paint: Paint, frame: Frame
     if (background.kind === "parsed" && background.value.alpha > 0) {
         fill(paint, background.value);
         trace(doc).fill();
-        captureFill(paint, background.value.alpha, trace);
+        captureFill(paint, background.value, trace);
     }
 
     if (borderStyle === "none" || borderColor.kind === "invalid" || borderWidth <= 0) {
@@ -64,7 +64,7 @@ function drawBoxPaint(element: Element, style: Style, paint: Paint, frame: Frame
 
     if (dash(doc, dashes)) {
         trace(doc).stroke();
-        captureStroke(paint, borderColor.value.alpha, { width: borderWidth, cap: "butt", join: "miter", miterLimit: PDF_MITER_LIMIT, dashes }, trace);
+        captureStroke(paint, borderColor.value, { width: borderWidth, cap: "butt", join: "miter", miterLimit: PDF_MITER_LIMIT, dashes }, trace);
     }
 
     doc.restore();

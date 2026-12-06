@@ -108,7 +108,7 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
         texture = { alpha: cast.alpha, toPixels: [sx, 0, 0, sy, -left * sx, -top * sy] };
     }
 
-    captureFill(paint, opacity, pen => (rounded ? pen.ellipse(box.x + box.width / 2, box.y + box.height / 2, box.width / 2, box.height / 2) : pen.rect(l, t, r - l, b - t)), texture);
+    captureFill(paint, { rgb: [0, 0, 0], alpha: opacity }, pen => (rounded ? pen.ellipse(box.x + box.width / 2, box.y + box.height / 2, box.width / 2, box.height / 2) : pen.rect(l, t, r - l, b - t)), texture);
     doc.save();
     if (rounded) {
         doc.ellipse(box.x + box.width / 2, box.y + box.height / 2, box.width / 2, box.height / 2).clip();

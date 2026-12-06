@@ -11,11 +11,15 @@
 // - outer shadow `blurRad` b: a Gaussian of sigma 0.46 b;
 // - `glow rad` r: the glyphs grown by 0.45 r (50% there), then blurred with sigma 0.18 r;
 // - inner shadow (pictures only): CSS's `box-shadow: inset`, as Chromium draws it, a Gaussian of sigma blur / 2.
+//
+// An SVG picture's `filter` is captured the same way, in colour, and run on the rasterized element (svgFilter.ts).
+import { CSS_PX_PER_INCH, POINTS_PER_INCH } from "@pdflapas/model";
 import { type Color, color as parseColor, px } from "#src/css";
 import { currentTransform, internals } from "#src/internals";
 import { apply, flatten, invert, type Matrix, multiply, type Point, type Polyline, type Segment, type StrokeStyle, scaleOf, strokeOutline } from "#src/path";
 import { dilate, gaussianBlur } from "./filter";
 import { composite, type Line } from "./raster";
+import { filterChannel, outputChannel, type Planes, runFilter, type SvgFilter, underSource } from "./svgFilter";
 
 const SHADOW_SIGMA_PER_BLUR = 0.46;
 const GLOW_SPREAD_PER_RADIUS = 0.45;
@@ -26,6 +30,10 @@ const INNER_SHADOW_SIGMA_PER_BLUR = 0.5;
 const SIGMAS_KEPT = 3;
 /** Mask samples per px: viewers interpolate the image, and a blurred edge has no detail finer than a px. */
 const SAMPLES_PER_PX = 1;
+/** An SVG filter's samples per px: its result may keep sharp edges (an offset or flooded copy of the element). */
+const FILTER_SAMPLES_PER_PX = 2;
+/** The red, green, blue and alpha planes a filter works on. */
+const FILTER_PLANES = 4;
 /** Longest mask side; a larger silhouette is sampled more coarsely. */
 const MAX_SIDE = 4096;
 /**
@@ -126,14 +134,15 @@ type Capture = {
     /** From device space back to the capture's user space. */
     readonly inverse: Matrix;
     readonly lines: Line[];
-    /** Each drawn outline: its lines, its opacity and the texture that weighs it. */
-    readonly shapes: { start: number; end: number; alpha: number; texture: Texture | undefined }[];
+    /** Each drawn outline: its lines, its colour (which only a filter reads) and the texture that weighs it. */
+    readonly shapes: { start: number; end: number; color: Color; texture: Texture | undefined }[];
     /** Why capturing stopped, if it did: the silhouette passed MAX_CAPTURE_EDGES, or the render's MAX_RENDER_EDGE_ROWS. */
     over: "edges" | "budget" | undefined;
 };
 
-/** An effect ready to draw: its mask (one alpha byte per sample), size in samples, and box in user space (px). */
+/** An effect ready to draw: its colour and mask (three bytes and one alpha byte per sample), size in samples, and box in user space (px). */
 type EffectImage = {
+    readonly rgb: Uint8Array;
     readonly alpha: Uint8Array;
     readonly w: number;
     readonly h: number;
@@ -167,20 +176,20 @@ export class Effects {
     }
 
     /**
-     * Adds the area `segments` fill (user space of `doc` now) with `alpha` to the captures that take it, weighed by
+     * Adds the area `segments` fill (user space of `doc` now) in `color` to the captures that take it, weighed by
      * `texture`'s alpha (a picture's, for the shadow it casts) when given.
      */
-    fill(doc: PDFKit.PDFDocument, segments: readonly Segment[], alpha: number, glow?: Effect, texture?: Texture): void {
-        this.#add(doc, segments, alpha, glow, lines => lines.map(line => line.points), texture);
+    fill(doc: PDFKit.PDFDocument, segments: readonly Segment[], color: Color, glow?: Effect, texture?: Texture): void {
+        this.#add(doc, segments, color, glow, lines => lines.map(line => line.points), texture);
     }
 
     /** Adds the area `segments` stroked with `style` paints, as `fill` does. */
-    stroke(doc: PDFKit.PDFDocument, segments: readonly Segment[], style: StrokeStyle, alpha: number): void {
-        this.#add(doc, segments, alpha, undefined, (lines, scale) => strokeOutline(lines, { ...style, width: style.width * scale, ...(style.dashes ? { dashes: style.dashes.map(length => length * scale) } : {}) }));
+    stroke(doc: PDFKit.PDFDocument, segments: readonly Segment[], style: StrokeStyle, color: Color): void {
+        this.#add(doc, segments, color, undefined, (lines, scale) => strokeOutline(lines, { ...style, width: style.width * scale, ...(style.dashes ? { dashes: style.dashes.map(length => length * scale) } : {}) }));
     }
 
     /** Flattens `segments` into each capture that takes `glow`, as the closed outlines `outline` makes of them. */
-    #add(doc: PDFKit.PDFDocument, segments: readonly Segment[], alpha: number, glow: Effect | undefined, outline: (lines: Polyline[], scale: number) => readonly (readonly Point[])[], texture?: Texture): void {
+    #add(doc: PDFKit.PDFDocument, segments: readonly Segment[], color: Color, glow: Effect | undefined, outline: (lines: Polyline[], scale: number) => readonly (readonly Point[])[], texture?: Texture): void {
         if (!this.#active.length) {
             return;
         }
@@ -244,7 +253,7 @@ export class Effects {
                 const back = texture && invert(affine);
                 const weight = texture && back?.kind === "inverse" ? { alpha: texture.alpha, toPixels: multiply(back.matrix, texture.toPixels) } : undefined;
 
-                capture.shapes.push({ start, end: capture.lines.length, alpha: Math.min(Math.max(alpha, 0), 1), texture: weight });
+                capture.shapes.push({ start, end: capture.lines.length, color: { ...color, alpha: Math.min(Math.max(color.alpha, 0), 1) }, texture: weight });
             }
         }
     }
@@ -338,20 +347,8 @@ export class Effects {
         const mask = new Float32Array(w * h);
         const lines = capture.lines.map(toMask(0, 0));
 
-        for (const { start, end, alpha, texture } of capture.shapes) {
-            // Each mask sample weighed by the texture's pixel under its centre, 0 outside the picture.
-            const weight = (index: number) => {
-                if (!texture) {
-                    return alpha;
-                }
-
-                const [px, py] = apply(texture.toPixels, ((index % w) + 0.5) / scale + x0, (Math.floor(index / w) + 0.5) / scale + y0);
-                const [x, y] = [Math.floor(px), Math.floor(py)];
-
-                return x >= 0 && y >= 0 && x < texture.alpha.width && y < texture.alpha.height ? (alpha * (texture.alpha.data[y * texture.alpha.width + x] ?? 0)) / 255 : 0;
-            };
-
-            composite(lines.slice(start, end), weight, w, h, cells, mask);
+        for (const shape of capture.shapes) {
+            composite(lines.slice(shape.start, shape.end), sampleWeight(shape, w, scale, x0, y0), w, h, cells, mask);
         }
 
         if (effect.inner) {
@@ -381,22 +378,151 @@ export class Effects {
 
         // An inner shadow's offset is in its mask already.
         const [dx, dy] = effect.inner ? [0, 0] : [effect.dx, effect.dy];
-        const image: EffectImage = { alpha, w, h, x: x0 + dx, y: y0 + dy, width: w / scale, height: h / scale };
         const drawn = effect.inner ? [] : content.splice(contentStart);
-        const pdf = internals(doc);
-        const maskImage = pdf.ref({ Type: "XObject", Subtype: "Image", Width: image.w, Height: image.h, BitsPerComponent: 8, ColorSpace: "DeviceGray", Decode: [0, 1] });
-
-        maskImage.end(image.alpha);
-        const rgb = new Uint8Array(image.w * image.h * 3);
+        const rgb = new Uint8Array(w * h * 3);
 
         for (let index = 0; index < rgb.length; index += 3) {
             rgb.set(effect.color.rgb, index);
         }
 
-        // Interpolate, as krilla writes pdf-core's effect images: the mask is sampled at one sample per px.
+        this.#image(doc, { rgb, alpha, w, h, x: x0 + dx, y: y0 + dy, width: w / scale, height: h / scale }, opacity);
+        content.push(...drawn);
+    }
+
+    /**
+     * Runs `draw` (an SVG element, in its user space now) while capturing what it draws in colour, then draws `filter`'s
+     * result in its place, as Chromium filters it: rasterized into the filter region at FILTER_SAMPLES_PER_PX and drawn
+     * as a soft-masked image faded by `opacity`. The element's own drawing, when the filter paints it unchanged on top
+     * (a drop shadow's element), stays vector, clipped to the region. Outer captures take nothing of it.
+     */
+    filter(doc: PDFKit.PDFDocument, filter: SvgFilter, opacity: number, report: (what: string) => void, draw: () => void): void {
+        const content = internals(doc).page.content.buffer;
+        const contentStart = content.length;
+        const ctm = currentTransform(doc);
+        const inverse = invert(ctm);
+
+        // A degenerate transform shows nothing, filtered or not.
+        if (inverse.kind === "singular") {
+            draw();
+
+            return;
+        }
+
+        const outer = this.#active.splice(0);
+
+        this.#active.push({ glow: undefined, inverse: inverse.matrix, lines: [], shapes: [], over: undefined });
+        draw();
+        const capture = this.#active.pop();
+
+        this.#active.push(...outer);
+        if (!capture || capture.over) {
+            report(`an SVG filter on an element whose outline has more than ${MAX_CAPTURE_EDGES} edges, or past ${MAX_RENDER_EDGE_ROWS} mask rows of outline edges per render, is not drawn; the element is drawn without it`);
+
+            return;
+        }
+
+        // shortcut: the bounding box is that of what is painted, strokes included, where SVG's leaves strokes out; keep
+        // the geometry's box apart if a deck's filter region in objectBoundingBox units clips a wide stroke.
+        let [bx0, by0, bx1, by1] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+
+        for (const [ax, ay, bx, by] of capture.lines) {
+            [bx0, by0, bx1, by1] = [Math.min(bx0, ax, bx), Math.min(by0, ay, by), Math.max(bx1, ax, bx), Math.max(by1, ay, by)];
+        }
+
+        const { region } = filter;
+        const [x0, y0, width, height] = region.boundingBox ? [bx0 + region.x * (bx1 - bx0), by0 + region.y * (by1 - by0), region.width * (bx1 - bx0), region.height * (by1 - by0)] : [region.x, region.y, region.width, region.height];
+
+        // An empty filter region (or the empty box of an element that paints nothing) shows nothing.
+        if (!(Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0)) {
+            content.splice(contentStart);
+
+            return;
+        }
+
+        const scale = Math.min((FILTER_SAMPLES_PER_PX * scaleOf(ctm) * CSS_PX_PER_INCH) / POINTS_PER_INCH, MAX_SIDE / Math.max(width, height));
+        const [w, h] = [Math.ceil(width * scale), Math.ceil(height * scale)];
+        let rows = 0;
+
+        for (const [, ay, , by] of capture.lines) {
+            rows += Math.min(Math.ceil(Math.abs(by - ay) * scale) + 1, h);
+        }
+
+        // Four planes, each worth a shadow's mask.
+        if (this.#samples + FILTER_PLANES * w * h > MAX_RENDER_SAMPLES || !(this.#edgeRows + rows <= MAX_RENDER_EDGE_ROWS)) {
+            report(`SVG filters, shadows and glows past ${MAX_RENDER_SAMPLES} mask samples or ${MAX_RENDER_EDGE_ROWS} mask rows of outline edges per render are not drawn; the element is drawn without its filter`);
+
+            return;
+        }
+
+        this.#samples += FILTER_PLANES * w * h;
+        this.#edgeRows += rows;
+        // SourceGraphic: each shape's coverage in its colour, over what is below it.
+        const source: Planes = [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)];
+        const cells = new Float32Array(w * h + 2);
+        const coverage = new Float32Array(w * h);
+        const lines = capture.lines.map((line): Line => [(line[0] - x0) * scale, (line[1] - y0) * scale, (line[2] - x0) * scale, (line[3] - y0) * scale]);
+
+        for (const shape of capture.shapes) {
+            const outline = lines.slice(shape.start, shape.end);
+            const [r, g, b] = shape.color.rgb;
+            const color = [filterChannel(r, filter.linearRgb), filterChannel(g, filter.linearRgb), filterChannel(b, filter.linearRgb), 1] as const;
+            let [top, bottom] = [h, 0];
+
+            for (const [, ay, , by] of outline) {
+                [top, bottom] = [Math.min(top, Math.floor(Math.min(ay, by))), Math.max(bottom, Math.ceil(Math.max(ay, by)))];
+            }
+
+            composite(outline, sampleWeight(shape, w, scale, x0, y0), w, h, cells, coverage);
+            // The rows compositing wrote, then left for the next shape.
+            for (let index = Math.max(top, 0) * w; index < Math.min(bottom, h) * w; index++) {
+                const c = coverage[index] ?? 0;
+
+                coverage[index] = 0;
+                for (const [channel, plane] of source.entries()) {
+                    plane[index] = (color[channel] ?? 0) * c + (plane[index] ?? 0) * (1 - c);
+                }
+            }
+        }
+
+        const { primitives, sourceOnTop } = underSource(filter.primitives);
+        const [red, green, blue, alphaPlane] = runFilter(primitives, filter.linearRgb, source, w, h, scale);
+        const alpha = Uint8Array.from(alphaPlane, value => Math.round(Math.min(Math.max(value, 0), 1) * CHANNEL_MAX));
+        const rgb = new Uint8Array(w * h * 3);
+
+        for (let index = 0; index < alphaPlane.length; index++) {
+            const a = alphaPlane[index] ?? 0;
+
+            if (a > 0) {
+                rgb[index * 3] = outputChannel((red[index] ?? 0) / a, filter.linearRgb);
+                rgb[index * 3 + 1] = outputChannel((green[index] ?? 0) / a, filter.linearRgb);
+                rgb[index * 3 + 2] = outputChannel((blue[index] ?? 0) / a, filter.linearRgb);
+            }
+        }
+
+        const drawn = content.splice(contentStart);
+
+        if (alpha.some(value => value > 0)) {
+            this.#image(doc, { rgb, alpha, w, h, x: x0, y: y0, width: w / scale, height: h / scale }, opacity);
+        }
+
+        if (sourceOnTop) {
+            doc.save();
+            doc.rect(x0, y0, width, height).clip();
+            content.push(...drawn);
+            doc.restore();
+        }
+    }
+
+    /** Draws `image` (an image XObject whose soft mask is its alpha) faded by `opacity`. */
+    #image(doc: PDFKit.PDFDocument, image: EffectImage, opacity: number): void {
+        const pdf = internals(doc);
+        const maskImage = pdf.ref({ Type: "XObject", Subtype: "Image", Width: image.w, Height: image.h, BitsPerComponent: 8, ColorSpace: "DeviceGray", Decode: [0, 1] });
+
+        maskImage.end(image.alpha);
+        // Interpolate, as krilla writes pdf-core's effect images: the mask is sampled at one or two samples per px.
         const xobject = pdf.ref({ Type: "XObject", Subtype: "Image", Width: image.w, Height: image.h, BitsPerComponent: 8, ColorSpace: "DeviceRGB", Interpolate: true, SMask: maskImage });
 
-        xobject.end(rgb);
+        xobject.end(image.rgb);
         const name = `FX${++this.#images}`;
 
         pdf.page.xobjects[name] = xobject;
@@ -408,6 +534,21 @@ export class Effects {
         doc.transform(image.width, 0, 0, -image.height, image.x, image.y + image.height);
         pdf.addContent(`/${name} Do`);
         doc.restore();
-        content.push(...drawn);
     }
+}
+
+/** A captured shape's weight at each mask sample: its alpha, times its texture's pixel under the sample's centre (0 outside the picture). */
+function sampleWeight(shape: { readonly color: Color; readonly texture: Texture | undefined }, w: number, scale: number, x0: number, y0: number): (index: number) => number {
+    const { color, texture } = shape;
+
+    return (index: number) => {
+        if (!texture) {
+            return color.alpha;
+        }
+
+        const [px, py] = apply(texture.toPixels, ((index % w) + 0.5) / scale + x0, (Math.floor(index / w) + 0.5) / scale + y0);
+        const [x, y] = [Math.floor(px), Math.floor(py)];
+
+        return x >= 0 && y >= 0 && x < texture.alpha.width && y < texture.alpha.height ? (color.alpha * (texture.alpha.data[y * texture.alpha.width + x] ?? 0)) / CHANNEL_MAX : 0;
+    };
 }

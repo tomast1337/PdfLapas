@@ -10,6 +10,7 @@
 mod chart;
 mod component;
 mod dom;
+mod font_face;
 mod image;
 mod object;
 mod shape;
@@ -21,7 +22,7 @@ mod text;
 use dom::{Dom, Element};
 use style::{Style, integer, number, split_top_level};
 
-use crate::model::{Metadata, PageSize, Presentation, Slide, SlideObject, UtcDate};
+use crate::model::{EmbeddedFont, Metadata, PageSize, Presentation, Slide, SlideObject, UtcDate};
 
 /// The profile version this reader implements (`<meta name="pdflapas-profile" content="2">`), the only
 /// one it reads.
@@ -41,14 +42,19 @@ pub(crate) fn parse(html: &str) -> Result<Presentation, String> {
     };
     expect_name(head, "head")?;
     expect_name(body, "body")?;
-    let Head { page_size, metadata } = read_head(&dom, head)?;
+    let Head { page_size, metadata, fonts } = read_head(&dom, head)?;
     let slides = dom
         .elements_of(&body.children)?
         .into_iter()
         .enumerate()
         .map(|(index, slide)| read_slide(&dom, slide).map_err(|e| format!("slide {}: {e}", index + 1)))
         .collect::<Result<_, _>>()?;
-    Ok(Presentation { page_size, metadata, slides })
+    Ok(Presentation {
+        page_size,
+        metadata,
+        slides,
+        fonts,
+    })
 }
 
 fn expect_name(element: &Element<'_>, name: &str) -> Result<(), String> {
@@ -78,6 +84,7 @@ pub(crate) fn allow(element: &Element<'_>, style: &Style<'_>, attrs: &[&[&str]],
 struct Head {
     page_size: PageSize,
     metadata: Metadata,
+    fonts: Vec<EmbeddedFont>,
 }
 
 /// Checks the profile version, reads the page size from the stylesheet's `@page` rule and the
@@ -86,6 +93,7 @@ fn read_head(dom: &Dom<'_>, head: &Element<'_>) -> Result<Head, String> {
     let mut version = None;
     let mut page_size = None;
     let mut metadata = Metadata::default();
+    let mut fonts = None;
     for element in dom.elements_of(&head.children)? {
         match element.name {
             "meta" => {
@@ -107,6 +115,12 @@ fn read_head(dom: &Dom<'_>, head: &Element<'_>) -> Result<Head, String> {
                     }
                     _ => {}
                 }
+            }
+            "style" if element.attr("id")?.as_deref() == Some("pdflapas-fonts") => {
+                if fonts.is_some() {
+                    return Err(r#"<head> has more than one <style id="pdflapas-fonts">"#.into());
+                }
+                fonts = Some(font_face::read_font_faces(&dom.text_of(element)?)?);
             }
             "style" => {
                 if let Some(size) = page_rule(&dom.text_of(element)?)? {
@@ -138,7 +152,11 @@ fn read_head(dom: &Dom<'_>, head: &Element<'_>) -> Result<Head, String> {
         }
     }
     let page_size = page_size.ok_or("the stylesheet has no '@page { size: <width>in <height>in }' rule")?;
-    Ok(Head { page_size, metadata })
+    Ok(Head {
+        page_size,
+        metadata,
+        fonts: fonts.unwrap_or_default(),
+    })
 }
 
 /// Stores a metadata value, empty as absent; a second element for the same field is an error.

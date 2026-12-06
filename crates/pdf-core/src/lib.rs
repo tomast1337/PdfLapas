@@ -29,7 +29,7 @@ use krilla::geom::{Size, Transform};
 use krilla::page::PageSettings;
 use krilla::surface::Surface;
 use krilla::text::{Font, KrillaGlyph};
-use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
+use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, FontStyle, FontWeight, GenericFamily, SourceCache};
 use parley::{FontContext, LayoutContext};
 
 use crate::color::unit;
@@ -195,7 +195,57 @@ impl Renderer {
     pub fn render_html(&mut self, html: &str) -> Result<Vec<u8>, String> {
         self.reset();
         let model = profile::parse(html).map_err(|e| format!("invalid PdfLapas HTML: {e}"))?;
-        self.draw_presentation(&model)
+        if model.fonts.is_empty() {
+            return self.draw_presentation(&model);
+        }
+        // The embedded fonts hold for this render only: the collection comes back as it was, and their
+        // PDF fonts leave the cache, so the next document draws with the registered fonts again.
+        let registered = self.fonts.collection.clone();
+        let embedded = self.register_embedded_fonts(&model.fonts);
+        let drawn = embedded.as_ref().map_err(String::clone).and_then(|_| self.draw_presentation(&model));
+        self.fonts.collection = registered;
+        if let Ok(ids) = &embedded {
+            self.pdf_fonts.retain(|(id, _), _| !ids.contains(id));
+        }
+        drawn
+    }
+
+    /// Registers `<style id="pdflapas-fonts">`'s fonts (docs/HTML_PROFILE.md, "Embedded fonts") in place of every
+    /// registered font of their families, as a browser's `@font-face` family hides the local one. Returns their
+    /// blobs' ids; a font `usable_font_file` refuses, or one file holding several faces, is an error naming the family.
+    fn register_embedded_fonts(&mut self, fonts: &[model::EmbeddedFont]) -> Result<Vec<u64>, String> {
+        let mut ids = Vec::new();
+        let mut replaced = Vec::new();
+        for font in fonts {
+            let family = font.family.replace('"', "");
+            let invalid = |why: &str| format!("invalid PdfLapas HTML: the @font-face font of \"{family}\" {why}");
+            if !text::font::usable_font_file(&font.data) {
+                return Err(invalid("is not a font file this renderer can read"));
+            }
+            if !replaced.contains(&family.to_ascii_lowercase()) {
+                replaced.push(family.to_ascii_lowercase());
+                if let Some(info) = self.fonts.collection.family_by_name(&family) {
+                    for face in info.fonts() {
+                        self.fonts.collection.unregister_font(info.id(), face.width(), face.style(), face.weight());
+                    }
+                }
+            }
+            let data = SharedFont::from(font.data.clone());
+            ids.push(data.id());
+            let faces = self.fonts.collection.register_fonts(
+                data,
+                Some(FontInfoOverride {
+                    family_name: Some(&family),
+                    style: Some(if font.italic { FontStyle::Italic } else { FontStyle::Normal }),
+                    weight: Some(FontWeight::new(font.weight)),
+                    ..FontInfoOverride::default()
+                }),
+            );
+            if faces.iter().map(|(_, faces)| faces.len()).sum::<usize>() != 1 {
+                return Err(invalid("is not one font"));
+            }
+        }
+        Ok(ids)
     }
 
     /// Forgets the previous render's warnings, missing fonts, images and links.
@@ -408,6 +458,37 @@ mod tests {
         let pdf = r.render_html(&html).unwrap();
         assert!(pdf.starts_with(b"%PDF"));
         assert_eq!(r.warnings(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn draws_embedded_fonts_for_that_render_only() {
+        use base64::Engine;
+        let (Some(liberation), Some(cjk)) = (tests::liberation_sans(), tests::noto_sans_cjk()) else {
+            return;
+        };
+        let mut r = Renderer::new();
+        r.add_font(cjk);
+        let plain = profile::tests::document(&profile::tests::TEXT.replace("&quot;Arial&quot;", "&quot;Embedded Sans&quot;"));
+        let rule = |data: &[u8]| {
+            let uri = base64::engine::general_purpose::STANDARD.encode(data);
+            format!(
+                r#"<style id="pdflapas-fonts">@font-face {{ font-family: "Embedded Sans"; font-style: normal; font-weight: 400; src: url(data:font/ttf;base64,{uri}); }}</style></head>"#
+            )
+        };
+        let embedded = plain.replacen("</head>", &rule(&liberation), 1);
+        let has_liberation = |pdf: &[u8]| pdf.windows(14).any(|w| w == b"LiberationSans");
+
+        let pdf = r.render_html(&embedded).unwrap();
+        assert!(has_liberation(&pdf));
+        assert!(r.missing_fonts().is_empty());
+        assert_eq!(pdf, r.render_html(&embedded).unwrap());
+
+        let pdf = r.render_html(&plain).unwrap();
+        assert!(!has_liberation(&pdf));
+        assert_eq!(r.missing_fonts().iter().map(|m| m.face.as_str()).collect::<Vec<_>>(), ["Embedded Sans"]);
+
+        let error = r.render_html(&plain.replacen("</head>", &rule(b"not a font"), 1)).unwrap_err();
+        assert!(error.contains("\"Embedded Sans\" is not a font file"), "{error}");
     }
 
     #[test]

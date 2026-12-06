@@ -10,6 +10,16 @@ pub(crate) struct Presentation {
     pub(crate) page_size: PageSize,
     pub(crate) metadata: Metadata,
     pub(crate) slides: Vec<Slide>,
+    /// `<style id="pdflapas-fonts">`'s `@font-face` rules, in order (docs/HTML_PROFILE.md, "Embedded fonts").
+    pub(crate) fonts: Vec<EmbeddedFont>,
+}
+
+/// One `@font-face` rule: the font registered for the render under `family` in that weight and style.
+pub(crate) struct EmbeddedFont {
+    pub(crate) family: String,
+    pub(crate) weight: f32,
+    pub(crate) italic: bool,
+    pub(crate) data: Vec<u8>,
 }
 
 /// `PresentationMetadata`: `<title>`, `<meta name="author">`, `<meta name="description">` (the
@@ -625,6 +635,7 @@ pub(crate) mod build {
                 background: Rgba(255, 255, 255, 1.0),
                 objects,
             }],
+            fonts: Vec::new(),
         }
     }
 

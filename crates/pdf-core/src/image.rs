@@ -97,7 +97,7 @@ pub(crate) fn decode_data_uri(source: &str, deck_pixels_left: u64) -> Result<Pic
 }
 
 /// The MIME type and the decoded payload of `data:<mime>;base64,<payload>`.
-fn data_uri_bytes(source: &str) -> Result<(&str, Vec<u8>), String> {
+pub(crate) fn data_uri_bytes(source: &str) -> Result<(&str, Vec<u8>), String> {
     let (header, payload) = source
         .split_once(',')
         .filter(|(header, _)| header.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:")))

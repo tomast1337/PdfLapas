@@ -664,6 +664,11 @@ export type GlyphAdvances = {
 export type FontBand = { readonly position: number; readonly thickness: number };
 /** What a lookup found for a face in a weight and style: its `advances`, or `unknown` when they are not known. */
 export type GlyphAdvancesResult = { readonly kind: "advances"; readonly advances: GlyphAdvances } | { readonly kind: "unknown" };
+/**
+ * What a lookup found for a face in a weight and style for `embedFonts`: the bytes of the font file it is drawn with and
+ * the face's `index` in it (0 for a single font), or `unknown` when the face is not installed.
+ */
+export type FontFileResult = { readonly kind: "font"; readonly bytes: Uint8Array; readonly index: number } | { readonly kind: "unknown" };
 /** A face's advances in a weight and style. */
 export type GlyphAdvanceLookup = (fontFace: string, bold: boolean, italic: boolean) => GlyphAdvancesResult;
 

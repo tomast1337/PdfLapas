@@ -28,6 +28,8 @@ export type RenderPass = {
     components: ReadonlyMap<NormalizedSlideObject, RenderedComponent>;
     /** Data URIs of path and URL image sources; without one an image keeps `data-source-path` or `data-source-url`. */
     images?: ReadonlyMap<string, DataUri>;
+    /** The @font-face rules of `embedFonts` (render/fontFace.ts), in their own <style> after the shared one; none when empty. */
+    fontFaces?: string;
 };
 
 /** Default document factory for browser runtimes; the Node entry injects jsdom instead. */
@@ -180,6 +182,10 @@ export function presentationHtml(presentation: NormalizedPresentation, pass: Ren
     }
 
     head.push(style);
+
+    if (pass.fontFaces) {
+        head.push(rawTextElement("style", [["id", "pdflapas-fonts"]], pass.fontFaces));
+    }
 
     // Standards mode: quirks mode drops the line-box strut that text.ts sizes lines with.
     return `<!DOCTYPE html>${element("html", [], [element("head", [], head), element("body", [], slides)])}`;

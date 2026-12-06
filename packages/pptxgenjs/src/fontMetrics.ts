@@ -334,10 +334,12 @@ export function readFontWinMetrics(bytes: Uint8Array, faceIndex = 0): FontWinMet
 
 /** Reads a big-endian unsigned integer at an offset into a named sfnt table, bounds-checked. */
 type TableField = (table: string, offset: number, what: string) => number;
-type FontReader = "readFontWinMetrics" | "readGlyphAdvances";
+type FontReader = "readFontWinMetrics" | "readGlyphAdvances" | "subsetFont";
+/** A table record: where the table starts in the file and how long it says it is (not checked against the file). */
+export type SfntTable = { readonly offset: number; readonly length: number };
 
 /** The tables of the font at `faceIndex` in `bytes` (a single font or a TrueType collection), errors naming `reader`. */
-function sfntTables(bytes: Uint8Array, faceIndex: number, reader: FontReader): { tables: ReadonlyMap<string, unknown>; field: TableField; field32: TableField } {
+export function sfntTables(bytes: Uint8Array, faceIndex: number, reader: FontReader): { tables: ReadonlyMap<string, SfntTable>; field: TableField; field32: TableField } {
     if (!(bytes instanceof Uint8Array)) {
         throw new FontFileError("expected the font file's bytes as a Uint8Array", reader);
     }
@@ -372,7 +374,7 @@ function sfntTables(bytes: Uint8Array, faceIndex: number, reader: FontReader): {
     }
 
     const tableCount = read(directory + 4, 2, "the table count");
-    const tables = new Map<string, { offset: number; length: number }>();
+    const tables = new Map<string, SfntTable>();
 
     for (let index = 0; index < tableCount; index++) {
         const record = directory + TABLE_DIRECTORY_SIZE + index * TABLE_RECORD_SIZE;
@@ -443,36 +445,13 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvanc
         throw new FontFileError("hhea.numberOfHMetrics is 0", "readGlyphAdvances");
     }
 
-    const glyphCount = field("maxp", MAXP_NUM_GLYPHS, "numGlyphs");
     const advances = new Map<number, number>();
     const characters = new Map<number, number[]>();
-    // The [code point, glyph id] pairs of the first Unicode cmap subtable in UNICODE_CMAPS order that is format 12 or 4; none without one.
-    const subtables = new Map<number, number>();
-    const count = field("cmap", CMAP_TABLES, "numTables");
-
-    for (let index = 0; index < count; index++) {
-        const record = CMAP_RECORDS + index * CMAP_RECORD_SIZE;
-        const encoding = (field("cmap", record, `record ${index} platformID`) << 16) | field("cmap", record + 2, `record ${index} encodingID`);
-
-        if (!subtables.has(encoding)) {
-            subtables.set(encoding, field32("cmap", record + 4, `record ${index} offset`));
-        }
-    }
-
     // The glyphs' ink, read only from TrueType outlines (glyf and loca).
     const ink = tables.has("glyf") && tables.has("loca") ? new Map<number, readonly [number, number]>() : undefined;
     const longOffsets = ink !== undefined && field("head", HEAD_INDEX_TO_LOC_FORMAT, "indexToLocFormat") !== 0;
-    let mapped = 0;
-    const addGlyph = (codePoint: number, glyph: number): void => {
-        if (++mapped > UNICODE_CODE_POINTS) {
-            throw new FontFileError(`the cmap maps more than ${UNICODE_CODE_POINTS} code points`, "readGlyphAdvances");
-        }
 
-        // Glyph 0 is .notdef: the character is missing, as is one mapped past the font's glyphs.
-        if (glyph === 0 || glyph >= glyphCount) {
-            return;
-        }
-
+    for (const [codePoint, glyph] of unicodeGlyphs(field, field32, "readGlyphAdvances")) {
         advances.set(codePoint, field("hmtx", HMTX_RECORD_SIZE * Math.min(glyph, longMetrics - 1), `glyph ${glyph}'s advanceWidth`));
         characters.set(glyph, [...(characters.get(glyph) ?? []), codePoint]);
 
@@ -485,57 +464,6 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvanc
             if (end > start) {
                 ink.set(codePoint, [int16(field("glyf", start + GLYF_Y_MIN, `glyph ${glyph}'s yMin`)), int16(field("glyf", start + GLYF_Y_MAX, `glyph ${glyph}'s yMax`))]);
             }
-        }
-    };
-
-    for (const encoding of UNICODE_CMAPS) {
-        const offset = subtables.get(encoding);
-
-        if (offset === undefined) {
-            continue;
-        }
-
-        const format = field("cmap", offset, "subtable format");
-
-        if (format === 12) {
-            const groups = field32("cmap", offset + CMAP12_GROUP_COUNT, "format 12 numGroups");
-
-            for (let index = 0; index < groups; index++) {
-                const group = offset + CMAP12_GROUPS + index * CMAP12_GROUP_SIZE;
-                const start = field32("cmap", group, `format 12 group ${index} startCharCode`);
-                const end = Math.min(field32("cmap", group + 4, `format 12 group ${index} endCharCode`), UNICODE_CODE_POINTS - 1);
-                const glyph = field32("cmap", group + 8, `format 12 group ${index} startGlyphID`);
-
-                for (let codePoint = start; codePoint <= end; codePoint++) {
-                    addGlyph(codePoint, glyph + codePoint - start);
-                }
-            }
-
-            break;
-        }
-
-        if (format === 4) {
-            const segments = field("cmap", offset + CMAP4_SEG_COUNT_X2, "format 4 segCountX2") / 2;
-            const ends = offset + CMAP4_END_CODES;
-            const starts = ends + 2 * segments + 2; // past the uint16 reservedPad
-            const deltas = starts + 2 * segments;
-            const rangeOffsets = deltas + 2 * segments;
-
-            for (let index = 0; index < segments; index++) {
-                const start = field("cmap", starts + 2 * index, `format 4 segment ${index} startCode`);
-                const end = field("cmap", ends + 2 * index, `format 4 segment ${index} endCode`);
-                const delta = field("cmap", deltas + 2 * index, `format 4 segment ${index} idDelta`);
-                const rangeOffset = field("cmap", rangeOffsets + 2 * index, `format 4 segment ${index} idRangeOffset`);
-
-                for (let codePoint = start; codePoint <= end; codePoint++) {
-                    // idRangeOffset counts bytes from its own position into glyphIdArray, where 0 is .notdef; idDelta adds modulo 65536.
-                    const indexed = rangeOffset === 0 ? codePoint : field("cmap", rangeOffsets + 2 * index + rangeOffset + 2 * (codePoint - start), `format 4 segment ${index} glyphIdArray entry`);
-
-                    addGlyph(codePoint, rangeOffset !== 0 && indexed === 0 ? 0 : (indexed + delta) & 0xffff);
-                }
-            }
-
-            break;
         }
     }
 
@@ -625,4 +553,89 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvanc
         ...(strikeout && strikeout.thickness > 0 ? { strikeout } : {}),
         ...(ink ? { ink } : {}),
     });
+}
+
+/**
+ * The [code point, glyph id] pairs of the first Unicode cmap subtable in UNICODE_CMAPS order that is format 12 or 4
+ * (none without one), leaving out code points mapped to .notdef or past maxp.numGlyphs; errors name `reader`.
+ */
+export function unicodeGlyphs(field: TableField, field32: TableField, reader: FontReader): Map<number, number> {
+    const glyphCount = field("maxp", MAXP_NUM_GLYPHS, "numGlyphs");
+    const glyphs = new Map<number, number>();
+    const subtables = new Map<number, number>();
+    const count = field("cmap", CMAP_TABLES, "numTables");
+
+    for (let index = 0; index < count; index++) {
+        const record = CMAP_RECORDS + index * CMAP_RECORD_SIZE;
+        const encoding = (field("cmap", record, `record ${index} platformID`) << 16) | field("cmap", record + 2, `record ${index} encodingID`);
+
+        if (!subtables.has(encoding)) {
+            subtables.set(encoding, field32("cmap", record + 4, `record ${index} offset`));
+        }
+    }
+
+    let mapped = 0;
+    const addGlyph = (codePoint: number, glyph: number): void => {
+        if (++mapped > UNICODE_CODE_POINTS) {
+            throw new FontFileError(`the cmap maps more than ${UNICODE_CODE_POINTS} code points`, reader);
+        }
+
+        // Glyph 0 is .notdef: the character is missing, as is one mapped past the font's glyphs.
+        if (glyph !== 0 && glyph < glyphCount) {
+            glyphs.set(codePoint, glyph);
+        }
+    };
+
+    for (const encoding of UNICODE_CMAPS) {
+        const offset = subtables.get(encoding);
+
+        if (offset === undefined) {
+            continue;
+        }
+
+        const format = field("cmap", offset, "subtable format");
+
+        if (format === 12) {
+            const groups = field32("cmap", offset + CMAP12_GROUP_COUNT, "format 12 numGroups");
+
+            for (let index = 0; index < groups; index++) {
+                const group = offset + CMAP12_GROUPS + index * CMAP12_GROUP_SIZE;
+                const start = field32("cmap", group, `format 12 group ${index} startCharCode`);
+                const end = Math.min(field32("cmap", group + 4, `format 12 group ${index} endCharCode`), UNICODE_CODE_POINTS - 1);
+                const glyph = field32("cmap", group + 8, `format 12 group ${index} startGlyphID`);
+
+                for (let codePoint = start; codePoint <= end; codePoint++) {
+                    addGlyph(codePoint, glyph + codePoint - start);
+                }
+            }
+
+            break;
+        }
+
+        if (format === 4) {
+            const segments = field("cmap", offset + CMAP4_SEG_COUNT_X2, "format 4 segCountX2") / 2;
+            const ends = offset + CMAP4_END_CODES;
+            const starts = ends + 2 * segments + 2; // past the uint16 reservedPad
+            const deltas = starts + 2 * segments;
+            const rangeOffsets = deltas + 2 * segments;
+
+            for (let index = 0; index < segments; index++) {
+                const start = field("cmap", starts + 2 * index, `format 4 segment ${index} startCode`);
+                const end = field("cmap", ends + 2 * index, `format 4 segment ${index} endCode`);
+                const delta = field("cmap", deltas + 2 * index, `format 4 segment ${index} idDelta`);
+                const rangeOffset = field("cmap", rangeOffsets + 2 * index, `format 4 segment ${index} idRangeOffset`);
+
+                for (let codePoint = start; codePoint <= end; codePoint++) {
+                    // idRangeOffset counts bytes from its own position into glyphIdArray, where 0 is .notdef; idDelta adds modulo 65536.
+                    const indexed = rangeOffset === 0 ? codePoint : field("cmap", rangeOffsets + 2 * index + rangeOffset + 2 * (codePoint - start), `format 4 segment ${index} glyphIdArray entry`);
+
+                    addGlyph(codePoint, rangeOffset !== 0 && indexed === 0 ? 0 : (indexed + delta) & 0xffff);
+                }
+            }
+
+            break;
+        }
+    }
+
+    return glyphs;
 }

@@ -28,8 +28,11 @@ export type ModelToHtmlOptions = {
     createDocument?: () => Document;
 };
 
-/** trustedModelToHtml()'s options: the resolver is the one to use, `imageSources` already applied to it. */
-export type TrustedModelToHtmlOptions = Omit<ModelToHtmlOptions, "imageSources">;
+/**
+ * trustedModelToHtml()'s options: the resolver is the one to use, `imageSources` already applied to it, and the
+ * `embedFonts` @font-face rules (render/fontFace.ts), if any.
+ */
+export type TrustedModelToHtmlOptions = Omit<ModelToHtmlOptions, "imageSources"> & { fontFaces?: string };
 
 /** One document per call, created on first use. */
 export function lazyDocument(createDocument: () => Document): () => Document {
@@ -58,7 +61,7 @@ export async function trustedModelToHtml(model: NormalizedPresentation, options:
     const components = renderComponents(model, options.components, lazyDocument(options.createDocument ?? createBrowserDocument));
     const images = await resolveModelImages(model, components, options.resolveImage ?? resolveRemoteImageSource);
 
-    return { html: presentationHtml(model, { components, images }), pageSize: model.pageSize };
+    return { html: presentationHtml(model, { components, images, fontFaces: options.fontFaces }), pageSize: model.pageSize };
 }
 
 /**

@@ -2,7 +2,7 @@ import type PptxGenJS from "pptxgenjs";
 import type { NormalizedPresentation, PresentationMetadata } from "@pdflapas/model";
 import { ComponentRegistry } from "./components/registry";
 import type { ComponentDefinition, ComponentProps } from "./components/types";
-import { type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, type GlyphAdvancesResult, PPTX_DEFAULTS, PPTXGENJS_VERSION, type UnreadableFont } from "./defaults";
+import { type FontFileResult, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, type GlyphAdvancesResult, PPTX_DEFAULTS, PPTXGENJS_VERSION, type UnreadableFont } from "./defaults";
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget } from "./target";
 import { ALIGN_H, ALIGN_V, CHART_TYPE, DEPRECATED_CHART_TYPE, DEPRECATED_SCHEME_COLOR, DEPRECATED_SHAPE_TYPE, OUTPUT_TYPE, SCHEME_COLOR, SHAPE_TYPE } from "./enums";
 import { type ImageSourceOptions, imageResolver, resolveRemoteImageSource } from "./normalize/image";
@@ -22,6 +22,7 @@ import type { MasterPlaceholder, PlaceholderMargin, SlideContext, SlideMaster } 
 import { type HtmlPresentationDocument, lazyDocument, type PresentationRenderer, trustedModelToHtml } from "./render/document";
 import { checkedRenderer, trustedModelToPdf } from "./render/pdf";
 import { createBrowserDocument } from "./render/slide";
+import { embeddedFontFaces, type FontFileLookup } from "./render/fontFace";
 
 /**
  * PptxGenJS's enum objects. Each one is a plain object with the enum's keys and values, which tests/presentation.test.ts
@@ -87,6 +88,20 @@ export type PuppeteerGenOptions = {
      * the same bytes. Dates are written in UTC to the second; one date alone is used for both.
      */
     pdfMetadata?: PdfMetadataOptions;
+    /**
+     * `"subset"`: toHtml() and toPdf() write, for each face, weight and style the deck's text is drawn in, an `@font-face`
+     * rule whose `src` is a data: URI of that font subset to the characters it draws, so the HTML renders in the same
+     * faces on a machine without them (docs/HTML_PROFILE.md, "Embedded fonts"). Fonts come from `resolveFontFile`; a face
+     * it does not find is left to the renderer's fonts, and one whose licence forbids embedding (OS/2 fsType) is left out
+     * and listed in `warnings()`. Unset: no font bytes in the HTML.
+     */
+    embedFonts?: "subset";
+    /**
+     * Finds the font file a face is drawn with in a weight and style, for `embedFonts`: `{ kind: "font", bytes, index }`,
+     * `{ kind: "unknown" }` for a face that is not installed, or `{ kind: "unreadable", face, path, reason }`, listed in
+     * `warnings()`. The Node entry asks fontconfig by default, as `resolveGlyphAdvances` does; the browser build has none.
+     */
+    resolveFontFile?: ((fontFace: string, bold: boolean, italic: boolean) => FontFileResult | UnreadableFont) | null;
 };
 
 // PptxGenJS 4.0.1 declares `PlaceholderType` but its instance has no such member (it reads undefined), so neither has this one.
@@ -128,6 +143,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     private readonly createDocument: () => Document;
     private readonly target: RenderingTarget;
     private readonly fontMetrics: FontMetricsLookup;
+    /** Where `embedFonts: "subset"` reads the deck's fonts from; none when the option is unset. */
+    private readonly fontFiles: FontFileLookup | undefined;
     /** What warnings() lists, each line once, in the order found. */
     private readonly warningLines = new Set<string>();
     /** The `context.document` of components checked in addComponent(), created the first time one reads it. */
@@ -161,6 +178,16 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         this.pdfMetadata = normalizePdfMetadata(options.pdfMetadata);
         this.fontMetrics = fontMetricsLookup(options.fontMetrics, options.resolveFontMetrics, options.resolveGlyphAdvances, message => this.warningLines.add(message));
         this.componentDocument = lazyDocument(this.createDocument);
+
+        if (options.embedFonts !== undefined && options.embedFonts !== "subset") {
+            throw new TypeError(`PuppeteerGen option \`embedFonts\` must be "subset" or left out, got ${JSON.stringify(options.embedFonts)}`);
+        }
+
+        if (options.embedFonts !== undefined && typeof options.resolveFontFile !== "function") {
+            throw new TypeError('PuppeteerGen option `embedFonts: "subset"` needs `resolveFontFile` to read the fonts: pass one, or use the Node entry ("@pdflapas/pptxgenjs"), which asks fontconfig');
+        }
+
+        this.fontFiles = options.embedFonts === undefined ? undefined : (options.resolveFontFile ?? undefined);
     }
 
     get version(): string {
@@ -371,9 +398,10 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     }
 
     /**
-     * What this presentation laid out differently than asked without failing, one line each: today a font file a font
-     * resolver found but could not read, whose face falls back to the built-in metrics and natural advances (and can wrap
-     * differently from PowerPoint). Filled as objects are laid out, so read it after toHtml(), toPdf() or getModel().
+     * What this presentation laid out differently than asked without failing, one line each: a font file a font resolver
+     * found but could not read, whose face falls back to the built-in metrics and natural advances (and can wrap
+     * differently from PowerPoint), and an `embedFonts` face left out of the HTML (its licence forbids embedding, or its
+     * file cannot be read). Filled as objects are laid out, so read it after toHtml(), toPdf() or getModel().
      */
     warnings(): string[] {
         return [...this.warningLines];
@@ -394,14 +422,32 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     /** The complete self-contained HTML document (images inlined as data URIs). Does not launch a browser. */
     async toHtml(): Promise<HtmlPresentationDocument> {
         // Not getModel(): its defensive copy was a tenth of a pooled request's main-thread time (#609).
-        return trustedModelToHtml(this.sharedModel(), { components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument });
+        const model = this.sharedModel();
+
+        return trustedModelToHtml(model, { components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, fontFaces: this.fontFaces(model) });
     }
 
     /** PDF bytes from the configured renderer; nothing is written to disk. */
     async toPdf(): Promise<Uint8Array> {
         const renderer = checkedRenderer("toPdf()", this.renderer, 'pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for the Puppeteer default');
+        const model = this.sharedModel();
 
-        return trustedModelToPdf(this.sharedModel(), { renderer, components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, htmlModule: this.htmlModule });
+        return trustedModelToPdf(model, { renderer, components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, htmlModule: this.htmlModule, fontFaces: this.fontFaces(model) });
+    }
+
+    /** The `embedFonts` @font-face rules of `model`, empty without the option. Throws for a `resolveFontFile` result that is not one. */
+    private fontFaces(model: NormalizedPresentation): string {
+        if (this.fontFiles === undefined) {
+            return "";
+        }
+
+        const faces = embeddedFontFaces(model, this.fontFiles, message => this.warningLines.add(message));
+
+        if (faces.kind === "invalid") {
+            throw new TypeError(faces.message);
+        }
+
+        return faces.css;
     }
 
     /** PptxGenJS `writeFile()`: in a browser, downloads the PDF as PptxGenJS downloads its .pptx; returns the file name. */

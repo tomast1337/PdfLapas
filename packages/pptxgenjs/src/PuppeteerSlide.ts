@@ -205,7 +205,7 @@ export class PuppeteerSlide implements PptxSlide {
         const slideNumber = this.slideNumberProps ? [normalizeSlideNumber(this.slideNumberProps, inherited, this.context.slideIndex + 1, this.pageSize, this.context.bodyFontFace(), this.context.target, this.context.fontMetrics)] : [];
 
         // Text as the target draws it on this page (RENDERING_TARGETS.textStretchInches).
-        const objects = stretchSlideText([...background.objects, ...masterObjects, ...this.model.objects, ...slideNumber], pageSize, this.context.target);
+        const objects = stretchSlideText([...background.objects, ...masterObjects, ...this.model.objects, ...slideNumber], pageSize, this.context.target, this.context.fontMetrics.glyphPositions);
 
         return { ...this.model, background: background.color, objects };
     }

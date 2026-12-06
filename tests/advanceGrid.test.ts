@@ -6,7 +6,7 @@ import { FontFileError, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readGly
 import type { GlyphAdvances, GlyphAdvancesResult } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
-import { advanceGridWordSpacing, devicePositions, type InWordAdvances, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
+import { advanceGridWordSpacing, devicePositions, type GridCursor, type InWordAdvances, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
 import { floorTextWrapWidth, normalizeText } from "../packages/pptxgenjs/src/normalize/text";
 import { installedAdvances } from "./installedFonts";
 import { pdfContentStreams } from "./pdfContentStreams";
@@ -1307,6 +1307,50 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
         // A one-glyph word, and the spaces, as on the layout.
         expect(device.words.slice(1)).toEqual(layout.words.slice(1));
         expect(device.space).toBe(layout.space);
+    });
+
+    test("ends each word of a right-aligned or centred paragraph at its device end from the paragraph's start, its spaces keeping the next word's start (#837)", () => {
+        const layout = wordSpacing("xxxxxxxx xxxxxxxx", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE);
+        const cursor: GridCursor = { rounded: 0, laidOut: 0, endsByDevice: true };
+        const device = wordSpacing("xxxxxxxx xxxxxxxx", 6, X_FONT, GRID, 0, NO_PAIRS, cursor, "", 6, DEVICE);
+        const natural = pointsToPixels(pt(6 / 2));
+        const spaceNatural = pointsToPixels(pt((6 * 569) / 2048));
+        // A word's width in break units: its glyphs' natural advances and letter-spacing.
+        const width = (word: Px | readonly NormalizedWordPiece[] | undefined, count: number) => {
+            if (typeof word === "number") {
+                return Math.round(count * (natural + word) * BREAK_UNITS_PER_PX);
+            }
+
+            let sum = 0;
+
+            for (const piece of word ?? []) {
+                sum += piece.characters * (natural + piece.spacing);
+            }
+
+            return Math.round(sum * BREAK_UNITS_PER_PX);
+        };
+        // The 8th glyph starts at 171 px at 600 dpi and steps 24: the word ends at 195, short of the layout's 32 px by
+        // its trim, floored to a break unit.
+        const trim = Math.floor((32 - 195 / 6.25) * BREAK_UNITS_PER_PX);
+        const deviceEnd = 32 * BREAK_UNITS_PER_PX - trim;
+        const spaceWidth = (spacing: Px | undefined) => Math.round((spaceNatural + (spacing ?? 0)) * BREAK_UNITS_PER_PX);
+
+        expect(width(layout.words[0], 8)).toBe(32 * BREAK_UNITS_PER_PX);
+        expect(width(device.words[0], 8)).toBe(deviceEnd);
+        // The second word ends at its last glyph's device end from the paragraph's start, a whole px at 600 dpi (within
+        // the break unit it is ceiled to), short of the layout's end.
+        const lineEnd = deviceEnd + spaceWidth(device.spaces?.[0]) + width(device.words[1], 8);
+        const layoutLineEnd = 32 * BREAK_UNITS_PER_PX + spaceWidth(layout.space) + width(layout.words[1], 8);
+
+        expect(Math.abs((lineEnd / BREAK_UNITS_PER_PX) * 6.25 - Math.round((lineEnd / BREAK_UNITS_PER_PX) * 6.25))).toBeLessThan(6.25 / BREAK_UNITS_PER_PX);
+        expect(lineEnd).toBeLessThan(layoutLineEnd);
+        // The space takes the first word's trim: the second word starts where it does on the layout's ends.
+        expect(spaceWidth(device.spaces?.[0])).toBe(spaceWidth(layout.space) + trim);
+        // The last word's trim (its own, from where it starts) waits for the spaces of the next run.
+        const carried = Math.round((cursor.trim ?? 0) * BREAK_UNITS_PER_PX);
+
+        expect(carried).toBeGreaterThan(0);
+        expect(spaceWidth(wordSpacing(" x", 6, X_FONT, GRID, 0, NO_PAIRS, cursor, "", 6, DEVICE).spaces?.[0])).toBe(spaceWidth(layout.space) + carried);
     });
 
     test("keeps the layout's advances inside a word with character spacing, or a character the font lacks", () => {

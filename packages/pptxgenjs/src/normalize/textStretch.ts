@@ -8,13 +8,16 @@ import { RENDERING_TARGETS, type RenderingTarget } from "#src/target/index";
  * horizontal text moves its text down by the stretch's share (over the slide's height) of its text area's anchor edge
  * from the slide's top: its top, middle or bottom by its vertical anchor. When all its paragraphs are left-aligned or
  * justified and left to right, it also moves right by the share (over the slide's width) of its lines' start, its text
- * area's left edge from the slide's left edge. The text moves by its insets: the top (left) one grows and the bottom
- * (right) one shrinks by the move, so lines wrap and rows size as before. A text box whose bottom or right inset is
+ * area's left edge from the slide's left edge. With glyphs at device widths inside words (`glyphPositions`, where
+ * right-aligned and centred lines align by their device width, GridCursor.endsByDevice), text all right-aligned or all
+ * centred left to right moves right by the share of its lines' end or middle: its text area's right edge or middle.
+ * The text moves by its insets: the top (left) one grows and the bottom (right) one shrinks by the move, so lines wrap
+ * and rows size as before. A text box whose bottom or right inset is
  * narrower than the move grows by the rest; a table cell moves at most by that inset.
  * shortcut: a table cell's move stops at its bottom or right inset, as its row or column cannot grow; that leaves at
  * most 1/600 in of a margin-0 cell's move out.
  */
-export function stretchSlideText(objects: readonly NormalizedSlideObject[], pageSize: PageSize, target: RenderingTarget): NormalizedSlideObject[] {
+export function stretchSlideText(objects: readonly NormalizedSlideObject[], pageSize: PageSize, target: RenderingTarget, glyphPositions?: "device"): NormalizedSlideObject[] {
     const stretch = RENDERING_TARGETS[target].textStretchInches;
 
     if (stretch === undefined) {
@@ -23,9 +26,9 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
 
     const shareX = stretch / pageSize.width;
     const shareY = stretch / pageSize.height;
-    // The text moved right by `shareX` of its start and down by `shareY` of its anchor; `left`, `top` and `height` are
-    // its box's or cell's edges on the slide, in px.
-    const moved = (text: NormalizedTextBox, left: number, top: number, height: number, grows: boolean): { text: NormalizedTextBox; growX: number; growY: number } => {
+    // The text moved right by `shareX` of its anchor across and down by `shareY` of its anchor down; `left`, `top`,
+    // `width` and `height` are its box's or cell's edges on the slide, in px.
+    const moved = (text: NormalizedTextBox, left: number, top: number, width: number, height: number, grows: boolean): { text: NormalizedTextBox; growX: number; growY: number } => {
         if (text.direction !== "horizontal") {
             return { text, growX: 0, growY: 0 };
         }
@@ -33,11 +36,18 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
         const [topInset, right, bottom, inset] = text.margin;
         const anchorY = top + topInset + (height - topInset - bottom) * (text.verticalAlign === "top" ? 0 : text.verticalAlign === "middle" ? 0.5 : 1);
         const down = Math.max(0, grows ? anchorY * shareY : Math.min(anchorY * shareY, bottom));
-        // shortcut: right-aligned, centred and RTL lines stay where the layout puts them across; they join the rule
-        // together with #837's device-width alignment, which their ends need first.
-        const startsLeft = !text.rtl && text.paragraphs.every(paragraph => !paragraph.rtl && (paragraph.align === "left" || paragraph.align === "justify"));
-        const anchorX = left + inset;
-        const across = startsLeft ? Math.max(0, grows ? anchorX * shareX : Math.min(anchorX * shareX, right)) : 0;
+        const ltr = !text.rtl && text.paragraphs.every(paragraph => !paragraph.rtl);
+        const startsLeft = ltr && text.paragraphs.every(paragraph => paragraph.align === "left" || paragraph.align === "justify");
+        // shortcut: on the layout's widths inside words, right-aligned and centred lines stay where the layout puts them
+        // across: their ends are off PowerPoint's by their device width, and moving them measured worse on synthetic
+        // decks (#837); move them when their ends align by device width there too. RTL and mixed lines stay put.
+        // shortcut: PowerPoint floors a centred line's offset in its text area to a whole px at 600 dpi, so a line an
+        // odd number of px narrower than an even text area starts 0.5 px left of this; floor it when the text area's
+        // width reaches normalizeText.
+        const endsRight = glyphPositions === "device" && ltr && text.paragraphs.every(paragraph => paragraph.align === "right");
+        const centres = glyphPositions === "device" && ltr && text.paragraphs.every(paragraph => paragraph.align === "center");
+        const anchorX = endsRight ? left + width - right : centres ? left + (inset + width - right) / 2 : left + inset;
+        const across = startsLeft || endsRight || centres ? Math.max(0, grows ? anchorX * shareX : Math.min(anchorX * shareX, right)) : 0;
 
         if (down === 0 && across === 0) {
             return { text, growX: 0, growY: 0 };
@@ -63,7 +73,7 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
 
         if (object.kind === "text") {
             const { width = 0, height } = geometry;
-            const { text, growX, growY } = moved(object.text, geometry.x, geometry.y, height ?? 0, true);
+            const { text, growX, growY } = moved(object.text, geometry.x, geometry.y, width, height ?? 0, true);
             const grown = {
                 ...geometry,
                 ...(growX > 0 ? { width: px(width + growX) } : {}),
@@ -126,9 +136,14 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
                 }
 
                 let left: number = geometry.x;
+                let width = 0;
 
                 for (const value of columns.slice(0, column)) {
                     left += value;
+                }
+
+                for (const value of columns.slice(column, column + cell.colspan)) {
+                    width += value;
                 }
 
                 for (let r = rowIndex; r < rowIndex + cell.rowspan; r++) {
@@ -142,7 +157,7 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
                 const top = tops[rowIndex] ?? rowTop;
                 const bottom = tops[Math.min(rowIndex + cell.rowspan, tops.length - 1)] ?? rowTop;
 
-                cells.push({ ...cell, text: moved(cell.text, left, top, bottom - top, false).text });
+                cells.push({ ...cell, text: moved(cell.text, left, top, width, bottom - top, false).text });
             }
 
             rows.push({ ...row, cells });

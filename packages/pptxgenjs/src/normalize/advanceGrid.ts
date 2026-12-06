@@ -86,14 +86,19 @@ export type GridSpacing = { kind: "grid"; spacing: WordSpacing } | { kind: "natu
  * `atRunSize`: the paragraph breaks without spaces somewhere (breaksWithoutSpaces), so its runs are drawn at their own
  * size, Latin ones beside Han included. `layoutInWord`: its glyphs stay on the layout's advances inside words whatever
  * the target's `inWordDeviceAdvances`, as in such a paragraph or one stacked in columns, where each character's
- * letter-spacing steps it down its column (neither measured).
+ * letter-spacing steps it down its column (neither measured). `endsByDevice`: the paragraph is right-aligned or centred
+ * left to right, so each word with in-word device widths ends at its last glyph's device end, where PowerPoint aligns
+ * the line by (#837), and `trim`, how far that is before its layout end, goes to the spaces after it, so the next word
+ * starts where it did.
  */
 export type GridCursor = {
     rounded: number;
     laidOut: number;
     word?: readonly NormalizedWordPiece[] | undefined;
+    trim?: number;
     readonly atRunSize?: boolean;
     readonly layoutInWord?: boolean;
+    readonly endsByDevice?: boolean;
 };
 
 /** Whether `piece` (`runPieces`) is a stretch of spaces, which `WordSpacing.spaces` spaces: no word, no tab. */
@@ -321,8 +326,11 @@ export function advanceGridWordSpacing(
 ): GridSpacing {
     const spaceAdvance = font.advances.get(" ".codePointAt(0) ?? 0);
     const continued = cursor.word;
+    // How far the last word ended before its layout end (GridCursor.trim), for the spaces after it.
+    let trim = cursor.trim ?? 0;
 
     cursor.word = undefined;
+    cursor.trim = undefined;
     if (spaceAdvance === undefined) {
         cursor.rounded = 0;
         cursor.laidOut = 0;
@@ -403,6 +411,7 @@ export function advanceGridWordSpacing(
         if (piece.includes("\t")) {
             rounded = 0;
             laidOut = 0;
+            trim = 0;
             continue;
         }
 
@@ -436,8 +445,10 @@ export function advanceGridWordSpacing(
             rounded += width + inner + edge;
             // Its kerned width rounded up to a unit, so the word after it starts within a unit of PowerPoint's start;
             // spaces as wide as `spaceWidth` each take the run's letter-spacing, others a span of their own.
-            const stretch = ceilBreakUnit(width + inner + edge);
+            // The trim of the word before them too, so the word after them starts where it would.
+            const stretch = ceilBreakUnit(width + inner + edge) + trim;
 
+            trim = 0;
             if (stretch === characters.length * spaceWidth) {
                 spaces.push(spacing(spaceSpacing));
             } else {
@@ -484,7 +495,20 @@ export function advanceGridWordSpacing(
             const wordPieces: NormalizedWordPiece[] = [];
 
             rounded += pairs + edge + roundedSum;
-            const end = floorBreakUnit(rounded);
+            // In a right-aligned or centred paragraph the word ends at its last glyph's device end (GridCursor
+            // .endsByDevice), from the paragraph's start, on a break unit, before or past its layout end; its glyphs
+            // keep their layout start. Measured against PowerPoint's PDF export of synthetic decks: right-aligned and
+            // centred lines start within 0.5 px (600 dpi) of PowerPoint's for 98% and 87% of table cells, from 23% and
+            // 38%, and for every right-aligned text box line.
+            // shortcut: a line's last word fits by its device end too, so a line ending within its trim of the wrap width
+            // can take or leave that word unlike the layout (unmeasured; no line moved on those decks); move the trim
+            // into the renderers' alignment if a deck shows one.
+            const layoutEnd = floorBreakUnit(rounded);
+            // Its last glyph's device end, from the paragraph's start as `rounded` is.
+            const deviceEnd = ((positions[total - 1] ?? first) + (glyphs[total - 1]?.device ?? 0)) / devicePerPx;
+
+            trim = cursor.endsByDevice === true ? floorBreakUnit(layoutEnd - deviceEnd) : 0;
+            const end = layoutEnd - trim;
             // Where glyph `at` starts, px from the word's start; glyph `total` is the word's end, the layout's.
             const target = (at: number) => (at >= total ? end - laidOut : ((positions[at] ?? first) - first) / devicePerPx);
             let from = 0;
@@ -595,11 +619,15 @@ export function advanceGridWordSpacing(
             }
 
             laidOut = end;
+            trim = 0;
         }
     }
 
     cursor.rounded = rounded;
     cursor.laidOut = laidOut;
+    if (trim !== 0) {
+        cursor.trim = trim;
+    }
 
     return { kind: "grid", spacing: { space: spacing(spaceSpacing), words, ...(ownSpaces ? { spaces } : {}) } };
 }

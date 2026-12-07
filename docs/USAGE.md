@@ -473,13 +473,13 @@ const pres = new PuppeteerGenPowerPoint(undefined, {
 An entry may also carry `pairKerning: boolean`: whether PowerPoint pair-kerns the face. PowerPoint
 kerns a font with a `kern` table from that table alone, so only when it is Microsoft-format (version 0)
 with a horizontal format 0 subtable; a face whose only pair kerning is an Apple-format `kern` table plus
-GPOS is drawn unkerned at every size, and so is a font with no `kern` table: PowerPoint never kerns from
-GPOS. PowerPoint
+GPOS is drawn unkerned at every size, and so is a TrueType font with no `kern` table: PowerPoint kerns
+from GPOS only a CFF-flavoured face without a `kern` table. PowerPoint
 kerns text from 12pt only in a face it kerns, and the PowerPoint target draws a face with
 `pairKerning: false` unkerned at every size. Left out, the face is kerned from 12pt only when its glyph
 advances are read (`resolveGlyphAdvances`) with `kern` pairs, and unkerned when they are not read, since
 most recent faces kern from GPOS alone. `readFontWinMetrics` (and so the default resolver) reads it from
-the font: true only for a version 0 `kern` table as above. `FONT_WIN_METRICS` sets it for Arial, Calibri,
+the font: true only for a version 0 `kern` table as above, or a CFF face with GPOS and no `kern` table. `FONT_WIN_METRICS` sets it for Arial, Calibri,
 Times New Roman, Cambria (true) and Courier New (false). A face whose glyph advances are read with no
 `kern` pairs is drawn unkerned too.
 

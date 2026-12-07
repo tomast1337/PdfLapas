@@ -147,7 +147,7 @@ sets a color, as the layout has no slide `color`.
 | Rotation/transparency |                                     0 | Mapped                         |
 | Outline without width |       Hairline (`<a:ln>` without `w`) | 0.75pt (one CSS px)            |
 | Kerning               |    From 12pt, none with `charSpacing` | PowerPoint target (see below)  |
-| Kerning font support  |        Version 0 `kern` only, no GPOS | PowerPoint target (see below)  |
+| Kerning font support  |    Version 0 `kern`; GPOS in CFF only | PowerPoint target (see below)  |
 | Run `shadow`          |      Not written (only run `glow` is) | Ignored, as PptxGenJS          |
 
 A falsy `align`, `valign` or `hyperlink` (`0`, `""`, `false`, `null`, none of them declared types) is
@@ -174,7 +174,10 @@ whose only kerning is an Apple-format `kern` table plus GPOS is not kerned at
 any size (its 12 and 18pt lines come out 6 to 7% wider on kerning-heavy text).
 A font with no `kern` table is not kerned either: PowerPoint does not kern
 from GPOS. Measured against its PDF export of decks in GPOS-only faces: at
-12pt and above, 0 of 8,861 GPOS pairs applied. The PowerPoint target leaves a
+12pt and above, 0 of 8,861 GPOS pairs applied. A CFF-flavoured face (OpenType
+with PostScript outlines) without a `kern` table is the exception: PowerPoint
+kerns it from its GPOS `kern` feature from 12pt, and `readGlyphAdvances` reads
+those pairs as its kerning. The PowerPoint target leaves a
 face unkerned when its metrics say `pairKerning: false` (the `fontMetrics`
 option, else `resolveFontMetrics`, which reads the installed font's `kern`
 table on Node, else `FONT_WIN_METRICS`, which says `true` for Arial, Calibri,

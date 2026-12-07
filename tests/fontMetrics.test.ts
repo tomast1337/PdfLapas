@@ -12,8 +12,8 @@ const NO_WARNINGS = (): void => {};
 
 /**
  * A minimal sfnt: a head table with unitsPerEm and an OS/2 table with usWinAscent and usWinDescent (`os2Length` bytes),
- * `kern` as its kern table when given, an empty GPOS table with `gpos`, and `version` as its sfnt version (TrueType's
- * 0x00010000, or OpenType CFF's OTTO).
+ * `kern` as its kern table when given, an empty GPOS table with `gpos`, an empty CFF table with `cff`, and `version` as
+ * its sfnt version (TrueType's 0x00010000, or OpenType CFF's OTTO).
  */
 function sfnt({
     unitsPerEm = 1000,
@@ -23,6 +23,7 @@ function sfnt({
     base = 0,
     kern = undefined as Uint8Array | undefined,
     gpos = false,
+    cff = false,
     version = 0x00010000,
     hhea = undefined as readonly [number, number] | undefined,
     typo = undefined as readonly [number, number] | undefined,
@@ -33,6 +34,7 @@ function sfnt({
         { tag: "head", length: 54 },
         ...(kern ? [{ tag: "kern", length: kern.length }] : []),
         ...(gpos ? [{ tag: "GPOS", length: 10 }] : []),
+        ...(cff ? [{ tag: "CFF ", length: 4 }] : []),
         ...(hhea ? [{ tag: "hhea", length: 36 }] : []),
         ...(vhea ? [{ tag: "vhea", length: 36 }] : []),
     ];
@@ -333,15 +335,16 @@ describe("readFontWinMetrics", () => {
         expect(readFontWinMetrics(ttc(base => sfnt({ base, kern: kernV0(subtable(HORIZONTAL_FORMAT_0, 1)) }))).pairKerning).toBe(true);
     });
 
-    test("without a kern table, reports no pair kerning, GPOS or not: PowerPoint does not kern from GPOS", () => {
-        expect(readFontWinMetrics(sfnt({ version: OTTO, gpos: true })).pairKerning).toBe(false);
+    test("without a kern table, reports pair kerning only for a CFF face with GPOS: PowerPoint kerns only those from GPOS", () => {
+        expect(readFontWinMetrics(sfnt({ version: OTTO, cff: true, gpos: true })).pairKerning).toBe(true);
         expect(readFontWinMetrics(sfnt({ gpos: true })).pairKerning).toBe(false);
-        expect(readFontWinMetrics(sfnt({ version: OTTO })).pairKerning).toBe(false);
+        expect(readFontWinMetrics(sfnt({ version: OTTO, cff: true })).pairKerning).toBe(false);
         expect(readFontWinMetrics(sfnt())).toEqual({ ...BRAND, pairKerning: false });
     });
 
     test("a kern table decides alone: an Apple-format one gives false and a version 0 one true, GPOS or not", () => {
         expect(readFontWinMetrics(sfnt({ kern: KERN_APPLE, gpos: true })).pairKerning).toBe(false);
+        expect(readFontWinMetrics(sfnt({ version: OTTO, cff: true, kern: KERN_APPLE, gpos: true })).pairKerning).toBe(false);
         expect(readFontWinMetrics(sfnt({ kern: kernV0(subtable(HORIZONTAL_FORMAT_0, 0)), gpos: true })).pairKerning).toBe(false);
         expect(readFontWinMetrics(sfnt({ kern: kernV0(subtable(HORIZONTAL_FORMAT_0, 1)), gpos: true })).pairKerning).toBe(true);
     });

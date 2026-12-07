@@ -110,7 +110,8 @@ function inheritedOptions(parent: PptxGenJS.TextPropsOptions, child: PptxGenJS.T
 
 /**
  * Whether `target` kerns a run: PptxGenJS writes `kern="0"` with `charSpacing`, and inherits 12pt otherwise. PowerPoint
- * kerns only from a face's `kern` table, never from GPOS (target/powerpoint.ts): a face whose `pairKerning` is false, or
+ * kerns only from a face's `kern` table, and from GPOS only in a CFF face without one (target/powerpoint.ts,
+ * readGlyphAdvances): a face whose `pairKerning` is false, or
  * whose advances in the run's weight and style are read with no `kern` pairs, is drawn unkerned. A face whose advances
  * are not read (its font is not found or not readable) is kerned only when its metrics say `pairKerning: true`
  * (FONT_WIN_METRICS for the Office faces with a `kern` table): most recent faces kern from GPOS alone, which
@@ -396,7 +397,7 @@ export function normalizeTextRun(
         verticalAlign: runVerticalAlign,
         baselineOffset: px(escapement === undefined ? 0 : escapement * fontSize),
         ...spacing,
-        // On the advance grid the letter-spacing carries the `kern` table's pairs (advanceGridWordSpacing), not GPOS.
+        // On the advance grid the letter-spacing carries the pairs PowerPoint kerns (advanceGridWordSpacing), not GPOS.
         ...(grid.kind === "grid" || !kerned(options, target, fontMetrics) ? { kerning: false as const } : {}),
         ...(bold && syntheticBoldStrokeEm !== undefined ? { syntheticBold: syntheticBoldStrokeEm } : {}),
         ...(italic && syntheticItalicShear !== undefined ? { syntheticItalic: syntheticItalicShear } : {}),

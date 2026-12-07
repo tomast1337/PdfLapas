@@ -549,6 +549,50 @@ describe("readGlyphAdvances", () => {
         expect(() => readGlyphAdvances(sfnt({ cmap: CMAP_FORMAT_4, advances: [500], glyphs: 4, kern: words(0, 1, 0, 20, 0x0001, 3, 0, 0, 0, 1, 2, 3) }))).toThrow(FontFileError);
     });
 
+    test("reads a CFF face's GPOS kern feature without a kern table: first subtable per lookup, lookups summed", () => {
+        // GPOS: header, a feature list with "kern" (lookups 2 and 0) and "mark" (lookup 1), then three lookups. Lookup 0:
+        // a format 1 pair subtable (A C -50), then a format 2 one over glyphs 1-3 whose value records also hold an
+        // XPlacement (classes: C is class 1 first, A class 1 second; class 0 then A -30, class 1 then A 15). Lookup 1
+        // (A B -999) is not in "kern"; lookup 2 is an extension to a format 1 subtable (A C -5).
+        const pairSubtable = (second: number, value: number) => [1, 18, 4, 0, 1, 12, 1, second, value, 1, 1, 1];
+        const gpos = words(
+            ...[1, 0, 10, 10, 38],
+            ...[2, 0x6b65, 0x726e, 14, 0x6d61, 0x726b, 22, 0, 2, 2, 0, 0, 1, 1],
+            ...[3, 8, 106, 138],
+            ...[2, 0, 2, 10, 34, ...pairSubtable(3, -50)],
+            ...[2, 32, 5, 0, 42, 54, 2, 2, 7, 0, 7, -30, 0, 0, 0, 15, 2, 1, 1, 3, 0, 1, 1, 3, 0, 0, 1, 2, 1, 1, 1, 1],
+            ...[2, 0, 1, 8, ...pairSubtable(2, -999)],
+            ...[9, 0, 1, 8, 1, 2, 0, 8, ...pairSubtable(3, -5)],
+        );
+        const face = (tables: string, kern?: Uint8Array) =>
+            readGlyphAdvances(
+                sfnt({
+                    cmap: CMAP_FORMAT_4,
+                    advances: [500, 600, 700],
+                    glyphs: 4,
+                    ...(kern ? { kern } : {}),
+                    extra: [...(tables.includes("cff") ? [{ tag: "CFF ", bytes: words(0) }] : []), { tag: "GPOS", bytes: gpos }],
+                }),
+            );
+
+        expect(face("cff").kerning).toEqual(
+            new Map([
+                [
+                    65,
+                    new Map([
+                        [67, -55],
+                        [65, -30],
+                    ]),
+                ],
+                [66, new Map([[65, -30]])],
+                [67, new Map([[65, 15]])],
+            ]),
+        );
+        // A TrueType face's GPOS is not read, and a kern table, even Apple's, replaces GPOS.
+        expect(face("truetype")).not.toHaveProperty("kerning");
+        expect(face("cff", words(1, 0, 0, 0))).not.toHaveProperty("kerning");
+    });
+
     test("kerns a glyph several code points map only as the last of them, and as the space, as PowerPoint does (#539)", () => {
         // cmap (3,1) format 4, six segments (endCode, startCode, idDelta): U+0020 and U+00A0 to glyph 2, U+002D and
         // U+2010 to glyph 1 (Segoe UI's hyphen), "C" to glyph 3.

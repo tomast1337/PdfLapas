@@ -605,9 +605,9 @@ export type FontWinMetrics = {
     readonly winAscent: number;
     readonly winDescent: number;
     /**
-     * Whether PowerPoint pair-kerns the face: from its `kern` table alone (version 0 with a horizontal format 0
-     * subtable), never from GPOS. `false`: PowerPoint does not kern it at any size, as with a font whose pair kerning is
-     * GPOS alone or an Apple-format `kern` table (version 1.0). Omitted: kerned from `text.kernMinSizePt` only when the
+     * Whether PowerPoint pair-kerns the face: from its `kern` table (version 0 with a horizontal format 0 subtable), and
+     * from GPOS only in a CFF-flavoured face without one. `false`: PowerPoint does not kern it at any size, as with a
+     * TrueType font whose pair kerning is GPOS alone or an Apple-format `kern` table (version 1.0). Omitted: kerned from `text.kernMinSizePt` only when the
      * face's glyph advances are read with `kern` pairs, unkerned when they are not read (#607).
      */
     readonly pairKerning?: boolean;

@@ -325,7 +325,10 @@ const HIGHLIGHT_BAND = Object.freeze({
  * pair kerning is an Apple-format `kern` table plus GPOS comes out of its PDF export unkerned at 12 and 18pt, lines
  * 6-7% wider on kerning-heavy text, and so does a font with no `kern` table, measured against PowerPoint's PDF export
  * of decks in GPOS-only faces: at 12pt and above, 0 of 8,861 GPOS pairs applied. Such a run is written with
- * `font-kerning: none`, as one under 12pt is, so neither renderer kerns it from GPOS. A face with both tables follows
+ * `font-kerning: none`, as one under 12pt is, so neither renderer kerns it from GPOS. A CFF-flavoured face (OpenType
+ * with PostScript outlines) without a `kern` table is the exception: as the OpenType spec has a CFF font kern from
+ * GPOS alone, it is kerned from its GPOS `kern` feature from 12pt, each pair adjustment as a `kern` table pair would
+ * be, which PowerPoint's PDF export of such a face is consistent with. A face with both tables follows
  * its `kern` table too: measured against PowerPoint's PDF export at 24pt, each pair whose GPOS value differs from the
  * `kern` table's on its own word, the `kern` table puts every word start of Calibri Light, Constantia, Cambria, Tahoma
  * and Franklin Gothic Medium within 0.09pt, and GPOS-only pairs (Calibri Light's " -", Cambria's "f)") are not applied

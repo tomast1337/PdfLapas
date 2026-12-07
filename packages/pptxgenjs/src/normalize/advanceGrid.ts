@@ -288,7 +288,8 @@ const spacing = (value: number): Px => px(Math.round(value * SPACING_DIGITS) / S
  * tab stop.
  * Kerned, PowerPoint kerns each pair on its left glyph's advance, so a pair whose left glyph is the space before a
  * break leaves the line's width with that space, and one whose left glyph ends the line stays in it (target/
- * powerpoint.ts). Kerning is the `kern` table's (GlyphAdvances.kerning), the only one PowerPoint reads, and the
+ * powerpoint.ts). Kerning is the `kern` table's (GlyphAdvances.kerning), the only one PowerPoint reads but in a CFF
+ * face without one, whose GPOS pairs GlyphAdvances.kerning holds instead, and the
  * renderers draw every run on the grid unkerned (`font-kerning: none`, normalize/text.ts): they would kern from GPOS,
  * which differs from the `kern` table in Calibri Light, Constantia and Cambria and leaves Segoe UI and Palatino
  * Linotype unkerned (#399). So a word's letter-spacing carries each pair whose left character is in it, and a pair whose left glyph is a space goes to the spaces' own span (`spaces`): the word ends where

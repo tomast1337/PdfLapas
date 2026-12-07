@@ -90,7 +90,8 @@ export type GridSpacing = { kind: "grid"; spacing: WordSpacing } | { kind: "natu
  * left to right, so each word with in-word device widths ends at its last glyph's device end, where PowerPoint aligns
  * the line by (#837), and `trim`, how far that is before its layout end, goes to the spaces after it; the next word starts
  * on its first glyph's device position, as PowerPoint's does. `area`: where a right-aligned or centred paragraph's lines go,
- * when the caller knows it (DeviceTextArea), so each word ends where a line ending with it lands on PowerPoint's. */
+ * when the caller knows it (DeviceTextArea), so each word ends where a line ending with it lands on PowerPoint's. `gaps`:
+ * how many stretches of spaces the line has had so far, for DeviceAdvanceRule.gapLeadEm. */
 export type GridCursor = {
     rounded: number;
     laidOut: number;
@@ -100,6 +101,7 @@ export type GridCursor = {
     readonly layoutInWord?: boolean;
     readonly endsByDevice?: boolean;
     readonly area?: DeviceTextArea;
+    gaps?: number;
 };
 
 /**
@@ -342,6 +344,7 @@ export function advanceGridWordSpacing(
     if (spaceAdvance === undefined) {
         cursor.rounded = 0;
         cursor.laidOut = 0;
+        cursor.gaps = undefined;
 
         return { kind: "natural" };
     }
@@ -422,6 +425,7 @@ export function advanceGridWordSpacing(
             rounded = 0;
             laidOut = 0;
             trim = 0;
+            cursor.gaps = undefined;
             continue;
         }
 
@@ -460,15 +464,25 @@ export function advanceGridWordSpacing(
             // centred paragraph a word after them with in-word device widths starts on its first glyph's device position
             // (devicePositions), on a break unit: measured against PowerPoint's PDF export of synthetic decks, the second
             // word of "Dolor sit" in Arial 12pt starts 0.4 px (600 dpi) past its layout start, and lines end there.
+            // On the first line of a box or cell whose width is known (`area`), each stretch of spaces before it after the
+            // first moves it `gapLeadEm` further left; the word keeps its end, so the line keeps its start (#857).
             // shortcut: spaces that end a run leave the next run's first word on its layout start; take it there when a
             // deck shows the difference.
+            // shortcut: the lines after a wrap keep their words on their device positions, as the gaps of the lines
+            // before them would count too; count gaps per line if a deck of wrapped lines shows the lead there.
             let stretch = ceilBreakUnit(width + inner + edge) + trim;
 
             if (cursor.endsByDevice === true && inWord.kind === "device" && nextWord !== undefined && isWord(nextWord.join("")) && takesDeviceWidths(nextWord)) {
                 const devicePerPx = inWord.rule.dotsPerInch / CSS_PX_PER_INCH;
                 const [start = rounded * devicePerPx] = devicePositions([], rounded * devicePerPx, inWord.rule);
+                let lead = 0;
 
-                stretch = floorBreakUnit(start / devicePerPx) - laidOut;
+                if (cursor.area !== undefined && rounded * devicePerPx < cursor.area.width) {
+                    cursor.gaps = (cursor.gaps ?? 0) + 1;
+                    lead = ((cursor.gaps - 1) * inWord.rule.gapLeadEm * drawnSizePt * inWord.rule.dotsPerInch) / POINTS_PER_INCH;
+                }
+
+                stretch = floorBreakUnit((start - lead) / devicePerPx) - laidOut;
             }
 
             trim = 0;

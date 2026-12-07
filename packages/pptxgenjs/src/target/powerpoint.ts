@@ -19,8 +19,11 @@ const KERN_GRID_PER_INCH = 14400;
 // 8.335 x 6.0104 and 8.3524 x 6.015625 in do, convert them when a deck shows a 0.12pt page difference.
 const PAGE_GRID = Object.freeze({ layoutPerInch: ADVANCE_GRID_PER_INCH, devicePerInch: PAGE_GRID_PER_INCH });
 // How it pulls glyphs inside a word toward the layout's positions, in 600 dpi px (`inWordDeviceAdvances`, #699): fitted
-// against its PDF export of synthetic decks (see POWERPOINT), not explained.
-const IN_WORD_DEVICE_ADVANCES = Object.freeze({ dotsPerInch: PAGE_GRID_PER_INCH, catchUpPx: 5.5, catchUpLimitPx: 4.5, holdBackPx: 4.5, leadLimitPx: 3.5, tiePx: 1024 });
+// against its PDF export of synthetic decks (see POWERPOINT), not explained. From the third word on, each word of a
+// right-aligned or centred line starts 3.5/1000 em further left per stretch of spaces before it after the first
+// (`gapLeadEm`, #857): fitted against its PDF export of synthetic decks (Arial 10 and 12pt, lines of 2 to 6 words in text
+// boxes and table cells), where the second word already ends where lines end; not explained.
+const IN_WORD_DEVICE_ADVANCES = Object.freeze({ dotsPerInch: PAGE_GRID_PER_INCH, catchUpPx: 5.5, catchUpLimitPx: 4.5, holdBackPx: 4.5, leadLimitPx: 3.5, tiePx: 1024, gapLeadEm: 0.0035 });
 /** Its font fallback chain (`fallbackFaces`), first to last. */
 const FALLBACK_FACES = Object.freeze(["Arial", "Cambria Math", "Segoe UI Symbol"]);
 /** The East Asian faces it links to Arial, Calibri and the other sans-serif faces measured (`eastAsianFallback`). */

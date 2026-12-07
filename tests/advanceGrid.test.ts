@@ -1399,6 +1399,46 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
         }
     });
 
+    test("starts the third word of a right-aligned or centred line on its text area gapLeadEm left of its device position, per stretch of spaces after the first (#857)", () => {
+        const natural = pointsToPixels(pt(6 / 2));
+        const spaceNatural = pointsToPixels(pt((6 * 569) / 2048));
+        // Each word's start, 600 dpi px from the line's start.
+        const starts = (area: DeviceTextArea | undefined) => {
+            const spacing = wordSpacing("xxxxxxxx xxxxxxxx xxxxxxxx", 6, X_FONT, GRID, 0, NO_PAIRS, { rounded: 0, laidOut: 0, endsByDevice: true, ...(area === undefined ? {} : { area }) }, "", 6, DEVICE);
+            const result: number[] = [];
+            let at = 0;
+
+            for (const [index, word] of spacing.words.entries()) {
+                result.push(at * 6.25);
+
+                if (typeof word === "number" || word === undefined) {
+                    throw new Error("a word in device mode carries its pieces");
+                }
+
+                for (const piece of word) {
+                    at += piece.characters * (natural + piece.spacing);
+                }
+
+                at += spaceNatural + (spacing.spaces?.[index] ?? 0);
+            }
+
+            return result;
+        };
+        const free = starts(undefined);
+        // 3.5/1000 em of 6pt at 600 dpi.
+        const lead = (DEVICE_RULE.gapLeadEm * 6 * DEVICE_RULE.dotsPerInch) / 72;
+
+        expect(lead).toBeGreaterThan(0);
+
+        for (const align of ["right", "center"] as const) {
+            const onArea = starts({ align, left: 0, width: 1000, remainder: 0 });
+
+            expect(onArea[0]).toBe(0);
+            expect(onArea[1]).toBeCloseTo(free[1] ?? Number.NaN, 1);
+            expect(Math.abs((onArea[2] ?? Number.NaN) - ((free[2] ?? Number.NaN) - lead))).toBeLessThan(6.25 / BREAK_UNITS_PER_PX + 1e-9);
+        }
+    });
+
     test("keeps the layout's advances inside a word with character spacing, or a character the font lacks", () => {
         expect(wordSpacing("xxxxxxxx", 6, X_FONT, GRID, 1, NO_PAIRS, undefined, "", 6, DEVICE)).toEqual(wordSpacing("xxxxxxxx", 6, X_FONT, GRID, 1, NO_PAIRS));
         expect(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE)).toEqual(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS));

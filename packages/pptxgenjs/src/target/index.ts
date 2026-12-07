@@ -97,6 +97,8 @@ export type StackedInk = {
  * behind the layout's, then while its start is more than `catchUpLimitPx` behind; a pixel less when the next glyph's end
  * would run `holdBackPx` or more ahead; then a pixel less while its start is more than `leadLimitPx` ahead. A position
  * exactly on a threshold counts as just below it before `tiePx` from the run's start and just above it from there on.
+ * `gapLeadEm`: how far left of its device position, in ems of the drawn size, a word after spaces starts in a
+ * right-aligned or centred line, for each stretch of spaces before it in the line after the first (GridCursor.gaps).
  */
 export type DeviceAdvanceRule = {
     readonly dotsPerInch: number;
@@ -105,6 +107,7 @@ export type DeviceAdvanceRule = {
     readonly holdBackPx: number;
     readonly leadLimitPx: number;
     readonly tiePx: number;
+    readonly gapLeadEm: number;
 };
 
 /**

@@ -456,7 +456,7 @@ export function advanceGridWordSpacing(
 
         if (characters[0] === " ") {
             const width = characters.length * (space.rounded + charSpacing);
-            const nextWord = pieces[index + 1];
+            const nextWord = next;
 
             rounded += width + inner + edge;
             // Its kerned width rounded up to a unit, so the word after it starts within a unit of PowerPoint's start;
@@ -467,8 +467,10 @@ export function advanceGridWordSpacing(
             // word of "Dolor sit" in Arial 12pt starts 0.4 px (600 dpi) past its layout start, and lines end there.
             // On the first line of a box or cell whose width is known (`area`), each stretch of spaces before it after the
             // first moves it `gapLeadEm` further left; the word keeps its end, so the line keeps its start (#857).
-            // shortcut: spaces that end a run leave the next run's first word on its layout start; take it there when a
-            // deck shows the difference.
+            // Spaces that end a run see the next run's first word when it is kerned with this run (`next`: 12pt and above
+            // in one face), so a line of one run per word starts its words as one run does (#859).
+            // shortcut: below that, the next run's first word stays on its layout start; pass it apart from the kerned
+            // text when a deck of small split runs shows the difference.
             // shortcut: the lines after a wrap keep their words on their device positions, as the gaps of the lines
             // before them would count too; count gaps per line if a deck of wrapped lines shows the lead there.
             let stretch = ceilBreakUnit(width + inner + edge) + trim;

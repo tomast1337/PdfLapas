@@ -1483,6 +1483,44 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
         }
     });
 
+    test("starts the first word of a run after a run that ends in spaces as one run does, when the runs are kerned together (#859)", () => {
+        const natural = pointsToPixels(pt(6 / 2));
+        const spaceNatural = pointsToPixels(pt((6 * 569) / 2048));
+        const area: DeviceTextArea = { align: "right", left: 0, width: 1000, remainder: 0 };
+        // Each word's start, then where the word after the text's last spaces starts, 600 dpi px from the line's start.
+        const starts = (text: string, after: string) => {
+            const spacing = wordSpacing(text, 6, X_FONT, GRID, 0, NO_PAIRS, { rounded: 0, laidOut: 0, endsByDevice: true, area }, after, 6, DEVICE);
+            const result: number[] = [];
+            let at = 0;
+
+            for (const [index, word] of spacing.words.entries()) {
+                result.push(at * 6.25);
+
+                if (typeof word === "number" || word === undefined) {
+                    throw new Error("a word in device mode carries its pieces");
+                }
+
+                for (const piece of word) {
+                    at += piece.characters * (natural + piece.spacing);
+                }
+
+                at += spaceNatural + (spacing.spaces?.[index] ?? 0);
+            }
+
+            result.push(at * 6.25);
+
+            return result;
+        };
+        const oneRun = starts("xxxxxxxx xxxxxxxx xxxxxxxx", "")[2] ?? Number.NaN;
+        // Kerned with the next run (the caller passes its text from 12pt in one face): where one run starts it.
+        const kernedTogether = starts("xxxxxxxx xxxxxxxx ", "xxxxxxxx").at(-1) ?? Number.NaN;
+        // Not kerned with it (below 12pt or across a face change, no text after): its layout start, no device start or lead.
+        const apart = starts("xxxxxxxx xxxxxxxx ", "").at(-1) ?? Number.NaN;
+
+        expect(Math.abs(kernedTogether - oneRun)).toBeLessThan(6.25 / BREAK_UNITS_PER_PX + 1e-9);
+        expect(Math.abs(apart - oneRun)).toBeGreaterThan(6.25 / BREAK_UNITS_PER_PX);
+    });
+
     test("keeps the layout's advances inside a word with character spacing, or a character the font lacks", () => {
         expect(wordSpacing("xxxxxxxx", 6, X_FONT, GRID, 1, NO_PAIRS, undefined, "", 6, DEVICE)).toEqual(wordSpacing("xxxxxxxx", 6, X_FONT, GRID, 1, NO_PAIRS));
         expect(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE)).toEqual(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS));

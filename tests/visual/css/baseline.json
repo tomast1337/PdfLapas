@@ -2,13 +2,13 @@
   "block-margin-padding": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0382,
+      "rmse": 0.0354,
       "textDelta": 0.1,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0382,
+      "rmse": 0.0354,
       "textDelta": 0.13,
       "unmatched": 0
     }
@@ -16,13 +16,13 @@
   "block-collapsing-margins": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0383,
+      "rmse": 0.0355,
       "textDelta": 0.15,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0383,
+      "rmse": 0.0355,
       "textDelta": 0.13,
       "unmatched": 0
     }
@@ -30,13 +30,13 @@
   "block-line-height": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0924,
+      "rmse": 0.0862,
       "textDelta": 0.48,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0924,
+      "rmse": 0.0862,
       "textDelta": 0.5,
       "unmatched": 0
     }
@@ -44,13 +44,13 @@
   "inline-mixed-spans": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0619,
+      "rmse": 0.059,
       "textDelta": 0.1,
       "unmatched": 22
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0619,
+      "rmse": 0.059,
       "textDelta": 0.13,
       "unmatched": 23
     }
@@ -58,13 +58,13 @@
   "white-space": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0489,
+      "rmse": 0.0456,
       "textDelta": 0.65,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0489,
+      "rmse": 0.0456,
       "textDelta": 0.62,
       "unmatched": 0
     }
@@ -72,13 +72,13 @@
   "text-align": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0444,
+      "rmse": 0.041,
       "textDelta": 0.15,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0444,
+      "rmse": 0.0411,
       "textDelta": 0.13,
       "unmatched": 0
     }
@@ -116,13 +116,13 @@
   "flex-direction": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0474,
+      "rmse": 0.0442,
       "textDelta": 0.33,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0474,
+      "rmse": 0.0442,
       "textDelta": 0.34,
       "unmatched": 0
     }
@@ -130,13 +130,13 @@
   "flex-wrap": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0425,
+      "rmse": 0.0391,
       "textDelta": 0.15,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0425,
+      "rmse": 0.0391,
       "textDelta": 0.13,
       "unmatched": 0
     }
@@ -144,13 +144,13 @@
   "flex-grow-shrink": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0376,
+      "rmse": 0.0371,
       "textDelta": 0.1,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0376,
+      "rmse": 0.0371,
       "textDelta": 0.13,
       "unmatched": 0
     }
@@ -158,13 +158,13 @@
   "flex-alignment": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0405,
+      "rmse": 0.0384,
       "textDelta": 0.6,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0405,
+      "rmse": 0.0384,
       "textDelta": 0.58,
       "unmatched": 0
     }
@@ -172,13 +172,13 @@
   "flex-gap": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0354,
+      "rmse": 0.0328,
       "textDelta": 0.15,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0354,
+      "rmse": 0.0328,
       "textDelta": 0.13,
       "unmatched": 0
     }
@@ -186,13 +186,13 @@
   "flex-order": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0352,
+      "rmse": 0.0328,
       "textDelta": 0.22,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0352,
+      "rmse": 0.0328,
       "textDelta": 0.24,
       "unmatched": 0
     }
@@ -200,13 +200,13 @@
   "grid-tracks": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0429,
+      "rmse": 0.0396,
       "textDelta": 0.35,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0429,
+      "rmse": 0.0396,
       "textDelta": 0.35,
       "unmatched": 0
     }
@@ -214,13 +214,13 @@
   "grid-areas": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0353,
+      "rmse": 0.0325,
       "textDelta": 0.1,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0353,
+      "rmse": 0.0325,
       "textDelta": 0.13,
       "unmatched": 0
     }
@@ -228,13 +228,13 @@
   "grid-spans": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0427,
+      "rmse": 0.0399,
       "textDelta": 0.1,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0427,
+      "rmse": 0.0399,
       "textDelta": 0.13,
       "unmatched": 0
     }
@@ -242,13 +242,13 @@
   "grid-auto-placement": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0389,
+      "rmse": 0.0365,
       "textDelta": 0.44,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0389,
+      "rmse": 0.0365,
       "textDelta": 0.43,
       "unmatched": 0
     }
@@ -256,13 +256,13 @@
   "grid-gap": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0422,
+      "rmse": 0.0388,
       "textDelta": 0.1,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0422,
+      "rmse": 0.0388,
       "textDelta": 0.13,
       "unmatched": 0
     }
@@ -320,13 +320,13 @@
   "position-relative": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0194,
+      "rmse": 0.0179,
       "textDelta": 0.15,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0194,
+      "rmse": 0.0179,
       "textDelta": 0.13,
       "unmatched": 0
     }
@@ -334,13 +334,13 @@
   "position-absolute": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.031,
+      "rmse": 0.0289,
       "textDelta": 0.24,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.031,
+      "rmse": 0.0289,
       "textDelta": 0.26,
       "unmatched": 0
     }
@@ -362,13 +362,13 @@
   "overflow-clip": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0483,
+      "rmse": 0.045,
       "textDelta": 0.27,
       "unmatched": 1
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0483,
+      "rmse": 0.045,
       "textDelta": 0.25,
       "unmatched": 1
     }
@@ -458,7 +458,7 @@
   "opacity": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.003,
+      "rmse": 0.0029,
       "textDelta": 0.4,
       "unmatched": 0
     },
@@ -502,28 +502,28 @@
   "font-weight-style": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0912,
-      "textDelta": 5.4,
+      "rmse": 0.0632,
+      "textDelta": 1.2,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0912,
-      "textDelta": 5.39,
+      "rmse": 0.0632,
+      "textDelta": 1.12,
       "unmatched": 0
     }
   },
   "font-generic-families": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0918,
-      "textDelta": 18.36,
+      "rmse": 0.1112,
+      "textDelta": 19.17,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0922,
-      "textDelta": 18.36,
+      "rmse": 0.1112,
+      "textDelta": 19.17,
       "unmatched": 0
     }
   },
@@ -544,13 +544,13 @@
   "font-fallback": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0378,
+      "rmse": 0.0362,
       "textDelta": 1.15,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0382,
+      "rmse": 0.0366,
       "textDelta": 1.12,
       "unmatched": 0
     }
@@ -568,27 +568,27 @@
   "font-cjk": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0851,
-      "textDelta": 18.21,
+      "rmse": 0.0868,
+      "textDelta": 18.66,
       "unmatched": 1
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0851,
-      "textDelta": 3.15,
+      "rmse": 0.0868,
+      "textDelta": 4.87,
       "unmatched": 3
     }
   },
   "font-emoji": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0444,
+      "rmse": 0.0429,
       "textDelta": 8.34,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0822,
+      "rmse": 0.0831,
       "textDelta": 0.5,
       "unmatched": 8
     }
@@ -596,13 +596,13 @@
   "class-selectors": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0268,
+      "rmse": 0.0249,
       "textDelta": 0.15,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0268,
+      "rmse": 0.0249,
       "textDelta": 0.13,
       "unmatched": 0
     }
@@ -610,13 +610,13 @@
   "combinator-selectors": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0309,
+      "rmse": 0.0292,
       "textDelta": 0.27,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0309,
+      "rmse": 0.0292,
       "textDelta": 0.25,
       "unmatched": 0
     }
@@ -624,13 +624,13 @@
   "specificity": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0323,
+      "rmse": 0.0302,
       "textDelta": 0.4,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0323,
+      "rmse": 0.0303,
       "textDelta": 0.37,
       "unmatched": 0
     }
@@ -638,13 +638,13 @@
   "inheritance": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.1087,
+      "rmse": 0.1083,
       "textDelta": 0.53,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.1087,
+      "rmse": 0.1083,
       "textDelta": 0.5,
       "unmatched": 0
     }
@@ -652,13 +652,13 @@
   "custom-properties": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0231,
+      "rmse": 0.0214,
       "textDelta": 0.33,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0231,
+      "rmse": 0.0214,
       "textDelta": 0.34,
       "unmatched": 0
     }

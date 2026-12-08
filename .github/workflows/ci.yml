@@ -206,10 +206,14 @@ jobs:
           path: ~/.cache/ci-fonts
           key: ${{ steps.font-cache.outputs.cache-primary-key }}
 
+      # dpkg installs the cached .deb itself: `apt-get install ./file.deb` fetched the same version again from the
+      # mirror whenever the index offered it, so a slow mirror still stalled the job on 61 MB.
       - name: Install PDF tools, Arial and Times New Roman
+        timeout-minutes: 8
         run: |
           cd ~/.cache/ci-fonts
-          sudo apt-get install -y -q --no-install-recommends poppler-utils cabextract ./fonts-noto-cjk_*.deb
+          sudo apt-get install -y -q --no-install-recommends -o Acquire::Retries=5 -o Acquire::http::Timeout=30 poppler-utils cabextract
+          sudo dpkg -i ./fonts-noto-cjk_*.deb
           fonts="$HOME/.local/share/fonts/corefonts"
           mkdir -p "$fonts"
           cabextract -q -L -d "$fonts" -F '*.ttf' arial32.exe times32.exe

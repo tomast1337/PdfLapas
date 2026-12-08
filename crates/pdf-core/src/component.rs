@@ -451,16 +451,25 @@ impl<'d> Walk<'d> {
             }
         }
         for line in text.layout.lines() {
+            // A shaped run holds the text of every style drawn in one face and size; its glyph runs split it where the
+            // style changes, in visual order. `skip` counts the clusters of the current run its earlier glyph runs drew.
+            let mut current = None;
+            let mut skip = 0;
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(run) = item else { continue };
-                self.run(&run, id, &text.text, (x, y))?;
+                if current != Some(run.run().index()) {
+                    current = Some(run.run().index());
+                    skip = 0;
+                }
+                skip += self.run(&run, id, &text.text, (x, y), skip)?;
             }
         }
         Ok(())
     }
 
-    /// One glyph run of the inline formatting context of `root`, whose content box is at `at`.
-    fn run(&mut self, run: &GlyphRun<'_, TextBrush>, root: NodeId, source: &str, at: (f64, f64)) -> Result<(), String> {
+    /// One glyph run of the inline formatting context of `root`, whose content box is at `at`, whose clusters follow the
+    /// first `skip` clusters of its shaped run: how many clusters it holds.
+    fn run(&mut self, run: &GlyphRun<'_, TextBrush>, root: NodeId, source: &str, at: (f64, f64), skip: usize) -> Result<usize, String> {
         // Each inline box from the run's own up to the root: what the walk does not draw on them is an error, as on a box.
         let brush = run.style().brush.id;
         let mut walk = Some(brush);
@@ -491,11 +500,33 @@ impl<'d> Walk<'d> {
         if glyphs.is_rtl() {
             return Err("right-to-left text is not drawn by the WASM renderer".into());
         }
-        let range = glyphs.text_range();
+        // This glyph run's clusters: the next ones of its shaped run, up to its glyph count with the ligature parts that
+        // follow, and each glyph's source text, its cluster's, as `text::draw` maps glyphs for ToUnicode.
+        let count = run.glyphs().count();
+        let mut clusters = 0;
+        let mut ranges = Vec::with_capacity(count);
+        for cluster in glyphs.visual_clusters().skip(skip) {
+            if ranges.len() >= count && !cluster.is_ligature_continuation() {
+                break;
+            }
+            clusters += 1;
+            for _ in cluster.glyphs() {
+                ranges.push(cluster.text_range());
+            }
+        }
+        if ranges.len() != count {
+            return Err("internal: a glyph run's clusters do not match its glyphs".into());
+        }
+        // Left to right, so its text runs from its first cluster's start to its last one's end.
+        let (Some(first), Some(last)) = (ranges.first(), ranges.last()) else {
+            return Ok(clusters);
+        };
+        let range = first.start..last.end;
         let text = source.get(range.clone()).ok_or("internal: a glyph run's text range")?;
         let text = text.trim_end_matches(['\n', '\r']);
-        if text.trim().is_empty() {
-            return Ok(());
+        // A shaped run of white space only is not drawn; a blank glyph run beside text in its shaped run is.
+        if source.get(glyphs.text_range()).is_none_or(|all| all.trim().is_empty()) {
+            return Ok(clusters);
         }
         let font = glyphs.font();
         let key = (font.data.id(), font.index);
@@ -518,27 +549,11 @@ impl<'d> Walk<'d> {
             }
         };
         let size = glyphs.font_size();
-        // Each glyph's source text: its cluster's, from the run's start, as `text::draw` maps glyphs for ToUnicode; a
-        // glyph past the trimmed line end (a line break's) is not drawn.
-        let mut ranges = Vec::new();
-        for cluster in glyphs.visual_clusters() {
-            if cluster.style_index() == run.style_index() {
-                let r = cluster.text_range();
-                for _ in cluster.glyphs() {
-                    ranges.push(r.start.saturating_sub(range.start)..r.end.saturating_sub(range.start));
-                }
-            }
-        }
-        let count = run.positioned_glyphs().count();
-        if ranges.len() != count {
-            // shortcut: a run whose style repeats non-contiguously maps all glyphs to the run's text, as `text::draw`
-            // does; fix both if text extraction matters there.
-            ranges.clear();
-            ranges.resize(count, 0..text.len());
-        }
         let mut pen = run.offset();
         let mut list = Vec::with_capacity(count);
+        // A glyph past the trimmed line end (a line break's) is not drawn.
         for (g, r) in run.positioned_glyphs().zip(ranges) {
+            let r = r.start.saturating_sub(range.start)..r.end.saturating_sub(range.start);
             if r.start < text.len() {
                 list.push(Glyph {
                     id: g.id,
@@ -565,7 +580,7 @@ impl<'d> Walk<'d> {
             embolden: if synthesis.embolden() { size * chromium.bold_stroke_em } else { 0.0 },
             skew: if synthesis.skew().is_some() { chromium.italic_shear } else { 0.0 },
         }));
-        Ok(())
+        Ok(clusters)
     }
 }
 
@@ -805,6 +820,36 @@ mod tests {
         );
         // Border and padding put the first item 6px in; the gap and Revenue's width put 42 after it, on one baseline.
         assert!((rx - 6.0).abs() < 0.01 && *vx > rx + 8.0 && (ry - vy).abs() < 0.01, "{runs:?}");
+    }
+
+    #[test]
+    fn maps_each_span_of_a_shared_face_to_its_own_text() {
+        if liberation_sans().is_none() {
+            return eprintln!("Liberation Sans not installed: component text not checked");
+        }
+        // One face and size for the whole line, so one shaped run whose plain style comes back after the red span (#878).
+        let line = component(r#"<p style="margin:0;font-family:Arial;font-size:16px">Lorem ipsum <span style="color:#C00000">dolor</span> sit amet</p>"#);
+        let [ops] = &lay_out(&line).unwrap()[..] else { panic!("one component") };
+        let mut runs = Vec::new();
+        for op in ops {
+            let Op::Text(run) = op else { continue };
+            // Each glyph's text, read from the run's text by its range.
+            let mut read = String::new();
+            for g in &run.glyphs {
+                read += run.text.get(g.text.clone()).unwrap_or("?");
+            }
+            runs.push((run.text.as_str(), read, run.color));
+        }
+        let plain = Rgba(0, 0, 0, 1.0);
+        let red = Rgba(0xC0, 0, 0, 1.0);
+        assert_eq!(
+            runs,
+            vec![
+                ("Lorem ipsum ", "Lorem ipsum ".to_owned(), plain),
+                ("dolor", "dolor".to_owned(), red),
+                (" sit amet", " sit amet".to_owned(), plain),
+            ]
+        );
     }
 
     #[test]

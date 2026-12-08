@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { PresentationRenderer } from "@pdflapas/model";
+import { type PresentationRenderer, px } from "@pdflapas/model";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
 import { modelToHtml } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
@@ -98,9 +98,19 @@ test("Chromium and PDFKit draw a paragraph's valid line start faces and name the
     }
 
     // Set here, so the markup does not depend on the installed fonts.
-    paragraph.lineStartFaces = [{ start: 1, faces: [{ face: "MS Gothic", length: 2 }] }];
+    paragraph.lineStartFaces = [
+        {
+            start: 1,
+            faces: [
+                { face: "MS Gothic", length: 1, shift: { x: px(6.92), y: px(-6.2) } },
+                { face: "MS Gothic", length: 1 },
+            ],
+        },
+    ];
     const document = await modelToHtml(model);
-    const malformed = { ...document, html: document.html.replace('data-line-start-faces="1 2', 'data-line-start-faces="1 0') };
+
+    expect(document.html).toContain('data-line-start-faces="1 1 &quot;MS Gothic&quot; 6.92px -6.2px 1 &quot;MS Gothic&quot;"');
+    const malformed = { ...document, html: document.html.replace('data-line-start-faces="1 1', 'data-line-start-faces="1 0') };
     const chromium = new PuppeteerPdfRenderer();
     const pdfkit = await createPdfkitRenderer({ fonts: await loadPdfkitFonts() });
 
@@ -108,5 +118,5 @@ test("Chromium and PDFKit draw a paragraph's valid line start faces and name the
     await chromium.render(document);
     await pdfkit.render(document);
     await expect(chromium.render(malformed)).rejects.toThrow("Cannot print 'Faces': data-line-start-faces must list");
-    await expect(pdfkit.render(malformed)).rejects.toThrow("attribute 'data-line-start-faces' '1 0 \"MS Gothic\"' must list");
+    await expect(pdfkit.render(malformed)).rejects.toThrow("attribute 'data-line-start-faces' '1 0 \"MS Gothic\" 6.92px -6.2px 1 \"MS Gothic\"' must list");
 });

@@ -3,6 +3,7 @@ import type PptxGenJS from "pptxgenjs";
 import type { FontMetricsLookup, GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
 import { fallbackChain, fallbackSegments } from "../packages/pptxgenjs/src/normalize/fallback";
 import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
+import { pointsToPixels, pt } from "@pdflapas/model";
 
 // Which of the measured characters each face maps, as their cmaps do (PMingLiU as SimSun, ⅐ in the Arial PowerPoint drew).
 const COVERAGE: Readonly<Record<string, string>> = {
@@ -305,6 +306,38 @@ describe("the PowerPoint target's fallback faces", () => {
         expect(starts("这 是x是")).toEqual([undefined]);
         // LibreOffice holds no face.
         expect(starts("这是是这是", "libreoffice")).toEqual([undefined]);
+    });
+
+    // Measured against PowerPoint's PDF export of synthetic decks (#825): in an eaVert box the 是 a wrapped line starts
+    // in MS Gothic lies where MS Gothic's own win metrics put it, not where those of its run's Microsoft JhengHei do.
+    test("shifts an eaVert line start's face from its run's place by the two faces' win metrics", () => {
+        // Synthetic metrics of 1000 units: the run's face tall, with a shorter vertical ascent; the line start's face square.
+        const metrics: Readonly<Record<string, { unitsPerEm: number; winAscent: number; winDescent: number; line?: { ascent: number; descent: number } }>> = {
+            Arial: { unitsPerEm: 1000, winAscent: 900, winDescent: 200 },
+            "Microsoft JhengHei": { unitsPerEm: 1000, winAscent: 1100, winDescent: 250, line: { ascent: 880, descent: 120 } },
+            "MS Gothic": { unitsPerEm: 1000, winAscent: 860, winDescent: 140 },
+        };
+        const fonts: FontMetricsLookup = Object.assign(
+            (face: string) => {
+                const found = metrics[face];
+
+                return found ? ({ kind: "metrics", metrics: found } as const) : UNKNOWN;
+            },
+            { glyphAdvances: FONTS.glyphAdvances },
+        );
+        const starts = (vert: "eaVert" | undefined, target: "libreoffice" | "powerpoint" = "powerpoint") => normalizeText("这是这", { fontFace: "Arial", fontSize: 24, vert }, target, fonts).paragraphs[0]?.lineStartFaces;
+        const size = pointsToPixels(pt(24));
+
+        const [entry] = starts("eaVert") ?? [];
+        const [face] = entry?.faces ?? [];
+
+        expect(entry?.start).toBe(1);
+        expect(face?.face).toBe("MS Gothic");
+        expect(face?.shift?.x).toBeCloseTo(0.24 * size, 9);
+        expect(face?.shift?.y).toBeCloseTo(-0.22 * size, 9);
+        // Horizontal text, and LibreOffice, keep the run's place.
+        expect(starts(undefined)?.[0]?.faces[0]?.shift).toBeUndefined();
+        expect(starts("eaVert", "libreoffice")).toBeUndefined();
     });
 });
 

@@ -243,7 +243,7 @@ const textBox = z.strictObject({
                 })
                 .optional(),
             marginLeft: nonNegativePx.optional(),
-            lineStartFaces: z.array(z.strictObject({ start: integerFrom(0), faces: z.array(z.strictObject({ face: fontFace, length: integerFrom(1) })).min(1) })).optional(),
+            lineStartFaces: z.array(z.strictObject({ start: integerFrom(0), faces: z.array(z.strictObject({ face: fontFace, length: integerFrom(1), shift: z.strictObject({ x: pxValue, y: pxValue }).optional() })).min(1) })).optional(),
         }),
     ),
     margin: z.tuple([pxValue, pxValue, pxValue, pxValue]),

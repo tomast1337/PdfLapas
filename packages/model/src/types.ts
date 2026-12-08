@@ -352,11 +352,13 @@ export type NormalizedTextParagraph = {
 /**
  * A line that starts at code point `start` of the paragraph's text (its runs' text in order, a keycap run's counting
  * none) draws its characters from there in `faces`, in order: each face, put first in its characters' runs' fallback
- * faces, for its `length` code points. The characters after them keep their runs' faces.
+ * faces, for its `length` code points, moved by its `shift` (px right and down, past its run's own place) where the
+ * target places an upright glyph by its drawing face's metrics (`RenderingTargetProfile.winVerticalGlyphs`). The
+ * characters after them keep their runs' faces.
  */
 export type NormalizedLineStartFaces = {
     readonly start: number;
-    readonly faces: readonly { readonly face: string; readonly length: number }[];
+    readonly faces: readonly { readonly face: string; readonly length: number; readonly shift?: { readonly x: Px; readonly y: Px } }[];
 };
 
 export type NormalizedTextBox = {

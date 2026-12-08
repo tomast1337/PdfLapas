@@ -722,7 +722,8 @@ const HIGHLIGHT_BAND = Object.freeze({
  * (`syntheticItalicShear`: `1 0 0.3333 1` text matrices for 28pt Microsoft JhengHei and MS Gothic in horizontal boxes),
  * an upright glyph along the line about its advance's left edge (`1 -0.3333 0 1`, the glyph's origin in place).
  * shortcut: each run's baseline is that of the face of its first character, where PowerPoint takes the faces that draw
- * the line's underlined glyphs; a fallback glyph inside a run keeps its run's, until #797's line-start fallback is done.
+ * the line's underlined glyphs; a fallback glyph inside a run keeps its run's. A face a line start picks again places
+ * its glyphs by its own win metrics (`NormalizedLineStartFaces` shift, #825).
  * A spaced line of such a box (`spacedVerticalLine`, #822), measured against its PDF export of synthetic decks (Arial,
  * Calibri, regular and bold, at 12, 24 and 40pt, exact 12 to 72pt and 80 to 200%, wrapped and single, top, middle and
  * bottom anchors, Microsoft JhengHei and MS Gothic), puts the single line's 1.2em box three quarters of the room the

@@ -654,9 +654,12 @@ line is known only after layout, so on the PowerPoint target (`picksFallbackAtLi
 there where they differ from the runs' own: `data-line-start-faces='5 3 "MS Gothic", 12 1 "MS Gothic" 2 "Yu Gothic"'`.
 Each entry, separated by `, `, is a code point offset into the paragraph's run text (a keycap or empty run counts
 none, the U+200B and U+2060 the target writes count one each), then one or more `<length> "<face>"` pairs, the
-CSS family name quoted as in `font-family`, covering that many code points from it. A renderer draws a line that
-starts at an entry's offset with each pair's face first among its run's fallback faces, for no further than
-that line, and lays the paragraph out again when that moves a break (both renderers stop after 4 layouts, in
+CSS family name quoted as in `font-family`, covering that many code points from it. A pair may end in a shift,
+` <left>px <top>px`: in a turned box placed by its faces' win metrics, an upright glyph of that face lies where its
+own metrics put it, not where those of the face its run draws do (#825), so its characters move that far right
+and down past their run's place (`5 1 "MS Gothic" 6.92px -6.2px`). A renderer draws a line that
+starts at an entry's offset with each pair's face first among its run's fallback faces, moved by its shift, for
+no further than that line, and lays the paragraph out again when that moves a break (both renderers stop after 4 layouts, in
 the last one's breaks). It reads the line starts after placing the tab stops, which can move a break. The
 attribute is omitted when no line start would change a face, and on LibreOffice. Stacked text has none: there
 PowerPoint draws each character in the first linked face that has it (#756), so normalization does already.
@@ -1201,11 +1204,14 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextParagraph.tabStops[].position`       | profile | `<position>` in `data-tab-stops`, px.                                                                                                      |
 | `NormalizedTextParagraph.tabStops[].alignment`      | profile | `<alignment>` in `data-tab-stops`.                                                                                                         |
 | `NormalizedTextParagraph.defaultTabStop`            | profile | `tab-size: <n>px`.                                                                                                                         |
-| `NormalizedTextParagraph.lineStartFaces`            | profile | `data-line-start-faces` on the paragraph: each entry's `start` (code points), then its `faces` as `<length> "<face>"`; omitted when empty. |
+| `NormalizedTextParagraph.lineStartFaces`            | profile | `data-line-start-faces` on the paragraph: each entry's `start` (code points), then its `faces`; omitted when empty.                        |
 | `NormalizedLineStartFaces.start`                    | profile | Each `data-line-start-faces` entry's first number: the code point a line would start at, in the paragraph's run text.                      |
 | `NormalizedLineStartFaces.faces`                    | profile | The entry's `<length> "<face>"` pairs, in order.                                                                                           |
 | `NormalizedLineStartFaces.faces[].face`             | profile | The pair's quoted face, escaped as in `font-family`.                                                                                       |
 | `NormalizedLineStartFaces.faces[].length`           | profile | The pair's number: how many code points from the last pair's end it covers.                                                                |
+| `NormalizedLineStartFaces.faces[].shift`            | profile | The pair's ` <x>px <y>px` after its face, omitted when unshifted.                                                                          |
+| `NormalizedLineStartFaces.faces[].shift.x`          | profile | `<x>px`: px right past its run's place, verbatim.                                                                                          |
+| `NormalizedLineStartFaces.faces[].shift.y`          | profile | `<y>px`: px down past its run's place, verbatim.                                                                                           |
 | `NormalizedTextParagraph.marginLeft`                | profile | `padding-left` on a paragraph without a bullet (px), omitted when absent.                                                                  |
 | `NormalizedTextParagraph.bullet`                    | profile | `span.text-bullet` first child and `data-bullet-*`.                                                                                        |
 | `NormalizedTextBullet.kind`                         | profile | `data-bullet-type="bullet\|number"`.                                                                                                       |

@@ -108,9 +108,10 @@ export type Paragraph = {
     readonly bullet?: Bullet;
     /**
      * `data-line-start-faces`: for a line that starts at a key (an offset in the runs' text), the faces its first
-     * characters are drawn in, each first among its run's fallback faces up to `end`.
+     * characters are drawn in, each first among its run's fallback faces up to `end`, moved by `shift` (px right and
+     * down past the run's place) when given.
      */
-    readonly lineStartFaces: ReadonlyMap<number, readonly { readonly end: number; readonly face: string }[]>;
+    readonly lineStartFaces: ReadonlyMap<number, readonly LineStartFace[]>;
     /** Stacked in columns: the paragraph's column metrics (docs/HTML_PROFILE.md, Text direction). */
     readonly columns?: ParagraphColumns;
 };
@@ -184,9 +185,12 @@ const NON_BREAKING_HYPHEN_DRAWN: ReadonlyMap<string, string> = new Map([
     ["hyphen", "\u2010\u2060"],
 ]);
 const NON_BREAKING_HYPHEN = /\u2011/g;
-/** One `data-line-start-faces` entry, `<code point>` then ` <length> "<face>"` pairs, and the pairs in it. */
-const LINE_START_ENTRY = /(0|[1-9]\d*)((?: [1-9]\d* "(?:[^"\\]|\\.)*")+)(?:, |$)/y;
-const LINE_START_FACE = / ([1-9]\d*) ("(?:[^"\\]|\\.)*")/g;
+
+/** A line start's face up to `end` in the runs' text, and its shift: px right and down past its run's place. */
+export type LineStartFace = { readonly end: number; readonly face: string; readonly shift?: { readonly x: number; readonly y: number } };
+/** One `data-line-start-faces` entry, `<code point>` then ` <length> "<face>"` pairs, each with an optional ` <left>px <top>px` shift, and the pairs in it. */
+const LINE_START_ENTRY = /(0|[1-9]\d*)((?: [1-9]\d* "(?:[^"\\]|\\.)*"(?: -?\d+(?:\.\d+)?(?:e[+-]?\d+)?px -?\d+(?:\.\d+)?(?:e[+-]?\d+)?px)?)+)(?:, |$)/y;
+const LINE_START_FACE = / ([1-9]\d*) ("(?:[^"\\]|\\.)*")(?: (-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)px (-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)px)?/g;
 /** The value of each underline geometry property that the renderer draws (or the em band, read before these). */
 const UNDERLINE_FROM_FONT = Object.freeze([
     ["text-decoration-thickness", "from-font"],
@@ -855,7 +859,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         }
 
         // `data-line-start-faces="<code point> <length> \"<face>\"…, …"`, keyed by where its line would start in the runs' text.
-        const lineStartFaces = new Map<number, { end: number; face: string }[]>();
+        const lineStartFaces = new Map<number, LineStartFace[]>();
         const startFacesValue = attribute(paragraphElement, "data-line-start-faces", "");
 
         LINE_START_ENTRY.lastIndex = 0;
@@ -864,7 +868,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             const entry = LINE_START_ENTRY.exec(startFacesValue);
             const start = Number(entry?.[1]);
             const at = points[start]?.at;
-            const faces: { end: number; face: string }[] = [];
+            const faces: LineStartFace[] = [];
             let next = start;
 
             for (const pair of entry && at !== undefined ? (entry[2] ?? "").matchAll(LINE_START_FACE) : []) {
@@ -878,12 +882,14 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                     break;
                 }
 
-                faces.push({ end: last.end, face: face.value[0] ?? "" });
+                faces.push({ end: last.end, face: face.value[0] ?? "", ...(pair[3] === undefined ? {} : { shift: { x: Number(pair[3]), y: Number(pair[4]) } }) });
             }
 
             // The sticky entry matches where the last one ended or not at all, and holds at least one pair.
             if (at === undefined || !faces.length) {
-                throw new Error(`invalid PdfLapas HTML: attribute 'data-line-start-faces' '${startFacesValue}' must list '<code point> <length> "<face>"…' entries separated by ', ', each within the paragraph's ${points.length} code points`);
+                throw new Error(
+                    `invalid PdfLapas HTML: attribute 'data-line-start-faces' '${startFacesValue}' must list '<code point> <length> "<face>"[ <left>px <top>px]…' entries separated by ', ', each within the paragraph's ${points.length} code points`,
+                );
             }
 
             lineStartFaces.set(at, faces);

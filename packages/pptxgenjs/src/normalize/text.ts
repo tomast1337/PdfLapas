@@ -2,7 +2,7 @@ import type PptxGenJS from "pptxgenjs";
 import { type FontBand, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, type GlyphAdvances, PPTX_DEFAULTS } from "#src/defaults";
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, type StackedInk, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
 import { builtInFontMetrics } from "#src/fontMetrics";
-import type { NormalizedDecorationPiece, NormalizedDecorationShape, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
+import type { NormalizedDecorationPiece, NormalizedDecorationShape, NormalizedLineStartFaces, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
 import { CSS_PX_PER_INCH, inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
 import { advanceGridWordSpacing, breaksWithoutSpaces, type DeviceTextArea, fullWidthStretches, type GridCursor, type GridSpacing, type InWordAdvances, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
@@ -1612,8 +1612,7 @@ export function normalizeText(
     // shortcut: an upright face's hhea pair is taken as its win pair, as in Microsoft JhengHei, MS Gothic, Microsoft
     // YaHei, Malgun Gothic and SimSun (Yu Gothic's is 0.01em off it); read the hhea pair when a deck shows the difference.
     // shortcut: Chromium puts an upright glyph's baseline its vmtx top side bearing plus yMax below its pen, 0.5pt short
-    // of its vhea ascender in 28pt Microsoft JhengHei; a run moved by a super- or subscript, and a line start that picks
-    // another East Asian face (lineStartFaces), keep their run's central placement.
+    // of its vhea ascender in 28pt Microsoft JhengHei; a run moved by a super- or subscript keeps its central placement.
     let shifted = stacked;
     // A highlight drawn as a band (RENDERING_TARGETS.highlightBand, #819), on the lines whose band is measured.
     const highlightBands = RENDERING_TARGETS[target].highlightBand;
@@ -1702,7 +1701,60 @@ export function normalizeText(
                 runs.push({ ...run, decoration, ...(highlighted ? { highlightBand } : {}), verticalShift: { x: px(x), y: px(y), decorationX: px(central - half - under), ...pivot } });
             }
 
-            shifted.push({ ...paragraph, runs });
+            // A face a line start picks again places its upright glyphs by its own win metrics, not by those of the face
+            // its run draws (#825): measured against PowerPoint's PDF export of synthetic decks (Arial over Han at 12, 24
+            // and 44pt), a wrapped line's first 是 in MS Gothic, in a run whose Han is Microsoft JhengHei, lies centred
+            // on the line, its baseline winAscent below its pen (24pt: 55.20pt from the box's right, 20.62 down).
+            // shortcut: a stretch's shift is that of the run its first character is in, and its decorations and italic
+            // pivot stay the run's; measure a stretch across runs of other sizes, or a decorated one, when a deck has one.
+            let lineStartFaces = paragraph.lineStartFaces;
+
+            if (lineStartFaces) {
+                // The run each code point of the paragraph's text is in, a keycap run's counting none.
+                const owners: number[] = [];
+
+                for (const [index, run] of paragraph.runs.entries()) {
+                    if (run.keycap) {
+                        continue;
+                    }
+
+                    owners.push(...Array.from(run.text, () => index));
+                }
+
+                const entries: NormalizedLineStartFaces[] = [];
+
+                for (const entry of lineStartFaces) {
+                    const faces: NormalizedLineStartFaces["faces"][number][] = [];
+                    let at = entry.start;
+
+                    for (const startFace of entry.faces) {
+                        const index = owners[at] ?? -1;
+                        const run = paragraph.runs[index];
+                        const place = placed[index];
+                        const metrics = fontMetrics(startFace.face);
+
+                        at += startFace.length;
+
+                        if (!run || !place?.upright || place.face === startFace.face || metrics.kind === "unknown") {
+                            faces.push(startFace);
+                            continue;
+                        }
+
+                        const { drawn } = place;
+                        const own = metrics.metrics;
+                        const x = (drawn.winAscent / drawn.unitsPerEm - own.winAscent / own.unitsPerEm) * run.fontSize;
+                        const y = ((own.winAscent - (own.line?.ascent ?? own.winAscent)) / own.unitsPerEm - (drawn.winAscent - (drawn.line?.ascent ?? drawn.winAscent)) / drawn.unitsPerEm) * run.fontSize;
+
+                        faces.push(x || y ? { ...startFace, shift: { x: px(x), y: px(y) } } : startFace);
+                    }
+
+                    entries.push({ ...entry, faces });
+                }
+
+                lineStartFaces = entries;
+            }
+
+            shifted.push({ ...paragraph, runs, ...(lineStartFaces ? { lineStartFaces } : {}) });
         }
     }
 

@@ -370,8 +370,8 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
 }
 
 /// `data-line-start-faces` (HTML profile, Text): entries separated by `, `, each a line start's code point in the
-/// paragraph's text (its runs' text, a keycap run's counting none), then one or more `<length> "<face>"`, by run and
-/// byte of the run's text. A U+2011 drawn as two characters (`data-non-breaking-hyphen`) is one code point.
+/// paragraph's text (its runs' text, a keycap run's counting none), then one or more `<length> "<face>"`, each with an
+/// optional ` <left>px <top>px` shift, by run and byte of the run's text. A U+2011 drawn as two characters (`data-non-breaking-hyphen`) is one code point.
 fn line_start_faces(dom: &Dom<'_>, value: &str, runs: &[Run], elements: &[&Element<'_>]) -> Result<Vec<LineStartFaces>, String> {
     // Each code point of the paragraph's text: its run, its byte in the run's text and its length there.
     let mut points: Vec<(usize, usize, usize)> = Vec::new();
@@ -426,6 +426,18 @@ fn line_start_faces(dom: &Dom<'_>, value: &str, runs: &[Run], elements: &[&Eleme
                     c => face.push(c),
                 }
             }
+            rest = chars.as_str();
+            // Its optional shift, ` <left>px <top>px`.
+            let mut shift = (0.0, 0.0);
+            let mut tokens = rest.strip_prefix(' ').unwrap_or_default().splitn(3, [' ', ',']);
+            if let (Some(left), Some(top)) = (
+                tokens.next().and_then(|t| t.strip_suffix("px")),
+                tokens.next().and_then(|t| t.strip_suffix("px")),
+            ) {
+                let number = |t: &str| t.parse::<f32>().ok().filter(|v| v.is_finite()).ok_or_else(invalid);
+                shift = (number(left)?, number(top)?);
+                rest = rest.get(1 + left.len() + 2 + 1 + top.len() + 2..).ok_or_else(invalid)?;
+            }
             let end = at.checked_add(length).ok_or_else(invalid)?;
             let covered = points
                 .get(at..end)
@@ -433,16 +445,18 @@ fn line_start_faces(dom: &Dom<'_>, value: &str, runs: &[Run], elements: &[&Eleme
             // One face per run the code points lie in.
             for &(run, byte, len) in covered {
                 match faces.last_mut() {
-                    Some(LineStartFace { run: last, bytes, face: same }) if *last == run && *same == face && bytes.end == byte => bytes.end = byte + len,
+                    Some(LineStartFace {
+                        run: last, bytes, face: same, ..
+                    }) if *last == run && *same == face && bytes.end == byte => bytes.end = byte + len,
                     _ => faces.push(LineStartFace {
                         run,
                         bytes: byte..byte + len,
                         face: face.clone(),
+                        shift,
                     }),
                 }
             }
             at = end;
-            rest = chars.as_str();
             if rest.is_empty() {
                 break;
             }
@@ -1356,7 +1370,15 @@ mod tests {
         let spans: Vec<_> = read[0].faces.iter().map(|f| (f.run, f.bytes.clone(), f.face.as_str())).collect();
         assert_eq!(spans, [(0, 7..10, "MS Gothic"), (1, 0..6, "Yu \"Gothic\"")]);
         assert_eq!((read[1].run, read[1].byte, read[1].faces[0].bytes.clone()), (1, 0, 0..3));
+        // A face's optional shift, px right and down past its run's place.
+        let shifted = faces(r#"2 1 "MS Gothic" 6.92px -6.2px 2 "Yu Gothic", 3 1 "MS Gothic" 1e-3px 0px"#)
+            .unwrap()
+            .expect("text");
+        let shifts: Vec<_> = shifted.iter().flat_map(|entry| entry.faces.iter().map(|f| f.shift)).collect();
+        assert_eq!(shifts, [(6.92, -6.2), (0.0, 0.0), (0.001, 0.0)]);
         for bad in [
+            r#"2 1 "MS Gothic" 6.92px"#,
+            r#"2 1 "MS Gothic" 6.92px leftpx"#,
             r#"5 1 "MS Gothic""#,
             r#"4 2 "MS Gothic""#,
             r#"1 0 "MS Gothic""#,

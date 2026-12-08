@@ -1,5 +1,6 @@
 // SVG filter primitives (Filter Effects 1) on an element rasterized into its filter region: the subset PDFKit draws
-// (feGaussianBlur, feOffset, feFlood, feComposite, feMerge, feDropShadow). Images are four premultiplied planes (red,
+// (feGaussianBlur, feOffset, feFlood, feComposite, feMerge, feDropShadow, feColorMatrix, feComponentTransfer,
+// feMorphology). Images are four premultiplied planes (red,
 // green, blue, alpha in [0, 1]) in the filter's colour space, linearRGB unless `color-interpolation-filters` says sRGB,
 // as Chromium filters. The blur is the shadows' box-blur Gaussian (filter.ts).
 import type { Color } from "#src/css";
@@ -8,6 +9,14 @@ import { gaussianBlur } from "./filter";
 /** A primitive's `in`: the element's drawing, its alpha alone, or an earlier primitive's result by index. */
 export type FilterInput = { readonly kind: "source-graphic" } | { readonly kind: "source-alpha" } | { readonly kind: "result"; readonly index: number };
 
+/** One channel's `feFunc*` of an feComponentTransfer, on a value in [0, 1]. */
+export type TransferFunction =
+    | { readonly kind: "identity" }
+    | { readonly kind: "table"; readonly values: readonly number[] }
+    | { readonly kind: "discrete"; readonly values: readonly number[] }
+    | { readonly kind: "linear"; readonly slope: number; readonly intercept: number }
+    | { readonly kind: "gamma"; readonly amplitude: number; readonly exponent: number; readonly offset: number };
+
 /** Lengths are in the element's user units. */
 export type FilterPrimitive =
     | { readonly kind: "blur"; readonly input: FilterInput; readonly sx: number; readonly sy: number }
@@ -15,6 +24,12 @@ export type FilterPrimitive =
     | { readonly kind: "flood"; readonly color: Color }
     | { readonly kind: "composite"; readonly input: FilterInput; readonly input2: FilterInput; readonly operator: "over" | "in" | "out" | "atop" | "xor" | "arithmetic"; readonly k: readonly [number, number, number, number] }
     | { readonly kind: "merge"; readonly inputs: readonly FilterInput[] }
+    /** A 4 x 5 matrix, row-major, on unpremultiplied red, green, blue, alpha and 1 (every feColorMatrix type is one). */
+    | { readonly kind: "color-matrix"; readonly input: FilterInput; readonly matrix: readonly number[] }
+    /** Red, green, blue and alpha functions, on unpremultiplied values. */
+    | { readonly kind: "component-transfer"; readonly input: FilterInput; readonly functions: readonly [TransferFunction, TransferFunction, TransferFunction, TransferFunction] }
+    /** Each channel's minimum (erode) or maximum (dilate) over a `2 rx` x `2 ry` rectangle around each sample. */
+    | { readonly kind: "morphology"; readonly input: FilterInput; readonly dilate: boolean; readonly rx: number; readonly ry: number }
     /** `input` blurred, offset and flooded with `color`; with the input over it unless `shadowOnly`. */
     | { readonly kind: "drop-shadow"; readonly input: FilterInput; readonly dx: number; readonly dy: number; readonly sx: number; readonly sy: number; readonly color: Color; readonly shadowOnly: boolean };
 
@@ -144,6 +159,32 @@ export function runFilter(primitives: readonly FilterPrimitive[], linearRgb: boo
         return out;
     };
     const over = (a: Planes, b: Planes) => porterDuff(a, b, alphaA => [1, 1 - alphaA]);
+    // `change` on each sample's unpremultiplied red, green, blue and alpha, written back clamped and premultiplied.
+    const perSample = (image: Planes, change: (rgba: Float64Array) => void): Planes => {
+        const out: Planes = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+        const rgba = new Float64Array(4);
+
+        for (let index = 0; index < n; index++) {
+            // Below half an 8-bit step a sample is transparent, as in Chromium's 8-bit buffers: the rasterizer's
+            // float residue there would otherwise unpremultiply to the shape's colour.
+            const alpha = (image[3][index] ?? 0) < 0.5 / CHANNEL_MAX ? 0 : (image[3][index] ?? 0);
+
+            for (const channel of CHANNELS) {
+                const value = image[channel][index] ?? 0;
+
+                rgba[channel] = channel === 3 ? alpha : alpha > 0 ? value / alpha : 0;
+            }
+
+            change(rgba);
+            const outAlpha = Math.min(Math.max(rgba[3] ?? 0, 0), 1);
+
+            for (const channel of CHANNELS) {
+                out[channel][index] = channel === 3 ? outAlpha : Math.min(Math.max(rgba[channel] ?? 0, 0), 1) * outAlpha;
+            }
+        }
+
+        return out;
+    };
     let last: Planes = [zero, zero, zero, zero];
 
     for (const primitive of primitives) {
@@ -161,6 +202,85 @@ export function runFilter(primitives: readonly FilterPrimitive[], linearRgb: boo
             for (const input of primitive.inputs) {
                 last = over(read(input), last);
             }
+        } else if (primitive.kind === "color-matrix") {
+            const m = primitive.matrix;
+            const source = new Float64Array(4);
+
+            last = perSample(read(primitive.input), rgba => {
+                source.set(rgba);
+                for (const row of CHANNELS) {
+                    let value = m[row * 5 + 4] ?? 0;
+
+                    for (const column of CHANNELS) {
+                        value += (m[row * 5 + column] ?? 0) * (source[column] ?? 0);
+                    }
+
+                    rgba[row] = value;
+                }
+            });
+        } else if (primitive.kind === "component-transfer") {
+            const functions = primitive.functions;
+
+            last = perSample(read(primitive.input), rgba => {
+                for (const channel of CHANNELS) {
+                    const f = functions[channel];
+                    const c = Math.min(Math.max(rgba[channel] ?? 0, 0), 1);
+
+                    if (f.kind === "linear") {
+                        rgba[channel] = f.slope * c + f.intercept;
+                    } else if (f.kind === "gamma") {
+                        rgba[channel] = f.amplitude * c ** f.exponent + f.offset;
+                    } else if (f.kind === "discrete" && f.values.length) {
+                        rgba[channel] = f.values[Math.min(Math.floor(c * f.values.length), f.values.length - 1)] ?? c;
+                    } else if (f.kind === "table" && f.values.length) {
+                        // Linear between the n values spread evenly over [0, 1].
+                        const steps = f.values.length - 1;
+                        const k = Math.min(Math.floor(c * steps), Math.max(steps - 1, 0));
+                        const [v0 = c, v1 = v0] = [f.values[k], f.values[k + 1]];
+
+                        rgba[channel] = v0 + (c * steps - k) * (v1 - v0);
+                    }
+                }
+            });
+        } else if (primitive.kind === "morphology") {
+            // A rectangle is separable: rows, then columns. Samples outside the region are not read (as Skia).
+            // shortcut: radius times samples per plane; use van Herk/Gil-Werman's running extremes if a large radius is slow.
+            const [rx, ry] = [Math.round(primitive.rx * scale), Math.round(primitive.ry * scale)];
+            const pick = primitive.dilate ? Math.max : Math.min;
+            const planes: Float32Array[] = [];
+
+            for (const plane of read(primitive.input)) {
+                const across = new Float32Array(n);
+                const down = new Float32Array(n);
+
+                for (let y = 0; y < h; y++) {
+                    for (let x = 0; x < w; x++) {
+                        let value = plane[y * w + x] ?? 0;
+
+                        for (let i = Math.max(0, x - rx); i <= Math.min(w - 1, x + rx); i++) {
+                            value = pick(value, plane[y * w + i] ?? 0);
+                        }
+
+                        across[y * w + x] = value;
+                    }
+                }
+
+                for (let y = 0; y < h; y++) {
+                    for (let x = 0; x < w; x++) {
+                        let value = across[y * w + x] ?? 0;
+
+                        for (let j = Math.max(0, y - ry); j <= Math.min(h - 1, y + ry); j++) {
+                            value = pick(value, across[j * w + x] ?? 0);
+                        }
+
+                        down[y * w + x] = value;
+                    }
+                }
+
+                planes.push(down);
+            }
+
+            last = [planes[0] ?? zero, planes[1] ?? zero, planes[2] ?? zero, planes[3] ?? zero];
         } else if (primitive.kind === "drop-shadow") {
             const input = read(primitive.input);
             const shadow = offset(blur([zero, zero, zero, input[3]], primitive.sx, primitive.sy), primitive.dx, primitive.dy)[3];

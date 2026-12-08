@@ -14,7 +14,8 @@
     "glibc"
   ],
   "files": [
-    "pdflapas_native.so"
+    "pdflapas_native.so",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "repository": {
     "type": "git",

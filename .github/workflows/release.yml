@@ -79,7 +79,7 @@ jobs:
           pattern: native-*
           path: native
 
-      # Each library must match the checksum its build recorded; its platform package holds nothing else.
+      # Each library must match the checksum its build recorded; its platform package holds nothing else but the notices scripts/build.ts copies.
       - name: Put the native libraries in their platform packages
         run: |
           for directory in native/native-*/; do

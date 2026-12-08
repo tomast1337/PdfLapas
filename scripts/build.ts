@@ -190,6 +190,12 @@ if (await Bun.file(wasmBinary).exists()) {
     console.warn("packages/wasm/src/pdf_wasm_bg.wasm is not built (bun run build:wasm); @pdflapas/wasm will not work");
 }
 
+// The WASM binary and the native library link MPL-2.0 crates (Stylo and its Servo crates): every package that ships
+// either ships their notice. scripts/test-package.ts fails a tarball without it.
+for (const directory of ["wasm/dist", "native/dist", "native-linux-x64-gnu", "native-linux-arm64-gnu", "native-linux-x64-musl", "native-linux-arm64-musl"]) {
+    await copyFile(resolve(projectRoot, "THIRD_PARTY_NOTICES.md"), resolve(packagesDirectory, directory, "THIRD_PARTY_NOTICES.md"));
+}
+
 for (const { name } of PACKAGES) {
     for (const declarationFile of await declarationFiles(resolve(packagesDirectory, name, "dist"))) {
         // The vendored PptxGenJS declarations are copied verbatim; their only relative paths are in comments.

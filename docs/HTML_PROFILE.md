@@ -992,7 +992,7 @@ backend.
   `<progress>`, `<script>`, `<link>`, `<math>` and `<table>` (hidden or not); the properties `background-image` (gradients included),
   `box-shadow`, `filter`, `backdrop-filter`, `mix-blend-mode`, `transform`, `rotate`, `scale`, `translate`,
   `float`, `display: list-item`, `clip-path`, `mask-image`, `outline`, `text-shadow`,
-  `text-decoration-line`, `letter-spacing`, `word-spacing` and `text-align: justify`; border styles other
+  `text-decoration-line`, `letter-spacing`, `word-spacing` and `text-align: justify`; CSS that would fetch, which the WASM renderer never does: `@font-face`, `@import` or `url(...)` in a component's `<style>`, in a `style` attribute or in the deck stylesheet; border styles other
   than `solid`; `border-radius` with border colors that differ per side; a border or `opacity` on an inline
   box; right-to-left text. Weights pick the regular or the bold face (600 and up), as SVG text does. For
   example:

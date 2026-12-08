@@ -1082,6 +1082,12 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         unsupported.registerComponent("test/shadow", 1, { schema: z.object({}), render: () => '<div style="box-shadow: 0 1px 2px #000">Badge</div>' });
         unsupported.addSlide().addComponent({ type: "test/shadow", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Badge" });
         await expect(unsupported.toPdf()).rejects.toThrow("invalid PdfLapas HTML: slide 1: object 'Badge': component 'test/shadow' v1: CSS property 'box-shadow' on <div> is not drawn by the WASM renderer: render this component with Puppeteer");
+        // A font or stylesheet the component would fetch is not loaded: an error too, never a silent fallback.
+        const fetching = new PuppeteerGen(PAGE, { renderer });
+
+        fetching.registerComponent("test/font", 1, { schema: z.object({}), render: () => '<style>@font-face{font-family:Lorem;src:url(lorem.woff2)}</style><p style="font-family:Lorem">Badge</p>' });
+        fetching.addSlide().addComponent({ type: "test/font", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Badge" });
+        await expect(fetching.toPdf()).rejects.toThrow("invalid PdfLapas HTML: slide 1: object 'Badge': component 'test/font' v1: CSS '@font-face' in a <style> is not loaded by the WASM renderer: render this component with Puppeteer");
     });
 
     test("draws every chart type and chart extensions as SVG, with nothing skipped", async () => {

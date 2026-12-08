@@ -143,7 +143,9 @@ root=$PWD
 # +1,336,866 B: component markup is laid out by Blitz (html5ever, Stylo, Taffy) so a component's HTML and CSS draw
 # as in Chromium (#101); the accepted ceiling for it is about 3 MB. 1,108,542 -> 2,445,408 B measured; budget = that
 # size.
-GZIP_BUDGET=2445408
+# +1,811 B: CSS in component markup that would fetch (@font-face, @import, url()) is an error by name (#101),
+# 2,445,408 -> 2,447,219 B measured; budget = that size.
+GZIP_BUDGET=2447219
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

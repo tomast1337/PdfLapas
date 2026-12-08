@@ -61,6 +61,11 @@ try {
             throw new Error("@pdflapas/wasm was packed without dist/pdf_wasm_bg.wasm (run bun run build:wasm first)");
         }
 
+        // The WASM binary and the native library link MPL-2.0 crates: their notice ships with them (scripts/build.ts).
+        if ((manifest.name === "@pdflapas/wasm" || manifest.name === "@pdflapas/native") && !files.includes("package/dist/THIRD_PARTY_NOTICES.md")) {
+            throw new Error(`${manifest.name} was packed without dist/THIRD_PARTY_NOTICES.md`);
+        }
+
         if (manifest.name === "@pdflapas/pptxgenjs" && !files.includes("package/dist/pptxgenjs.d.ts")) {
             throw new Error("@pdflapas/pptxgenjs was packed without the vendored pptxgenjs types");
         }
@@ -83,6 +88,10 @@ try {
         await run([process.execPath, "pm", "pack", "--ignore-scripts", "--quiet", "--destination", temporaryRoot], packageDirectory);
         const tarball = join(temporaryRoot, `${name.replace(/^@/, "").replace("/", "-")}-${manifest.version}.tgz`);
         const files = (await output(["tar", "-tzf", tarball], temporaryRoot)).split("\n");
+
+        if (!files.includes("package/THIRD_PARTY_NOTICES.md")) {
+            throw new Error(`${name} was packed without THIRD_PARTY_NOTICES.md`);
+        }
 
         tarballs[name] = tarball;
         console.log(`packed ${name}@${manifest.version} (${files.includes("package/pdflapas_native.so") ? "with" : "without"} its library)`);

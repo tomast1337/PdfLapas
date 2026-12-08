@@ -118,6 +118,7 @@ impl Renderer {
             .query_selector_all("body > .slide-container > .slide-component")
             .map_err(|_| "internal: the component selector does not parse")?;
 
+        let deck_fetches = fetches(&model.stylesheet);
         let mut hosts = hosts.into_iter();
         for (index, slide) in model.slides.iter_mut().enumerate() {
             for object in &mut slide.objects {
@@ -131,8 +132,13 @@ impl Renderer {
                     families: &families,
                     svg: &mut svg.svg,
                 };
+                if let Some(css) = deck_fetches {
+                    return Err(at(format!(
+                        "CSS '{css}' in the deck stylesheet is not loaded by the WASM renderer: render this deck with Puppeteer"
+                    )));
+                }
                 // Any element the walk does not draw, hidden ones and the `display: none` `<script>` and `<link>`
-                // included: those are not laid out, so the walk would not see them.
+                // included: those are not laid out, so the walk would not see them. Likewise CSS that would fetch.
                 let mut stack = vec![host];
                 while let Some(id) = stack.pop() {
                     let node = walk.node(id).map_err(at)?;
@@ -143,6 +149,19 @@ impl Renderer {
                             "<{}> is not drawn by the WASM renderer: render this component with Puppeteer",
                             element.name.local
                         )));
+                    }
+                    if let NodeData::Element(element) = &node.data {
+                        let (css, place) = if &*element.name.local == "style" {
+                            (node.text_content(), "a <style>".to_owned())
+                        } else {
+                            let inline = element.attr(blitz_dom::local_name!("style")).unwrap_or_default().to_owned();
+                            (inline, format!("the style attribute of <{}>", element.name.local))
+                        };
+                        if let Some(css) = fetches(&css) {
+                            return Err(at(format!(
+                                "CSS '{css}' in {place} is not loaded by the WASM renderer: render this component with Puppeteer"
+                            )));
+                        }
                     }
                     stack.extend(node.children.iter().copied());
                 }
@@ -482,6 +501,14 @@ impl<'d> Walk<'d> {
     }
 }
 
+/// The first `@font-face`, `@import` or `url(` in CSS text: Blitz has no network or font loader, so the rule or value
+/// would be dropped and the component drawn without it.
+// shortcut: a CSS escape (`\75 rl(`) hides a match; read Stylo's parsed rules if a component ever escapes one.
+fn fetches(css: &str) -> Option<&'static str> {
+    let css = css.to_ascii_lowercase();
+    ["@font-face", "@import", "url("].into_iter().find(|needle| css.contains(needle))
+}
+
 /// The properties a box or inline box may not set to anything the walk would have to draw, by name.
 fn unsupported(styles: &ComputedValues, name: &str) -> Result<(), String> {
     let effects = styles.get_effects();
@@ -691,6 +718,17 @@ mod tests {
     }
 
     #[test]
+    fn fails_on_deck_css_that_would_fetch() {
+        let html = document(PROGRESS).replace(".slide-container {", "@import url(a.css); .slide-container {");
+        let mut model = parse(&html).unwrap();
+        let error = Renderer::new().lay_out_components(&mut model).err().unwrap_or_default();
+        assert!(
+            error.ends_with("CSS '@import' in the deck stylesheet is not loaded by the WASM renderer: render this deck with Puppeteer"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn fails_on_what_it_does_not_draw_naming_element_and_property() {
         for (markup, expected) in [
             (r#"<img src="data:image/png;base64,">"#, "<img> is not drawn by the WASM renderer"),
@@ -701,6 +739,15 @@ mod tests {
             (r#"<ul><li>x</li></ul>"#, "CSS property 'display: list-item' on <li>"),
             (r#"<link rel="stylesheet" href="https://example.com/a.css"><p>x</p>"#, "<link> is not drawn"),
             (r#"<p>x<img hidden src="a.png"></p>"#, "<img> is not drawn"),
+            (
+                r#"<style>@font-face{font-family:X;src:local(Arial)}</style><p>x</p>"#,
+                "CSS '@font-face' in a <style> is not loaded",
+            ),
+            (r#"<style>@import "a.css";</style><p>x</p>"#, "CSS '@import' in a <style> is not loaded"),
+            (
+                r#"<ul style="list-style-image: URL(a.png)"><p>x</p></ul>"#,
+                "CSS 'url(' in the style attribute of <ul> is not loaded",
+            ),
         ] {
             let error = lay_out(&component(markup)).err().unwrap_or_default();
             let prefix = "invalid PdfLapas HTML: slide 1: object 'Component 0': component 'fixture/progress' v1: ";

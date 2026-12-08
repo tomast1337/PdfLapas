@@ -8,6 +8,7 @@
 
 mod color;
 mod component;
+mod display_list;
 mod document_info;
 mod effect;
 mod image;
@@ -96,6 +97,10 @@ pub struct Renderer {
     positioned: Vec<parley::Glyph>,
     glyphs: Vec<KrillaGlyph>,
     decoration_segments: Vec<crate::text::draw::Segment>,
+    /// The blob of each font file `add_font` registered, in order: a component's face names its file by this order.
+    font_files: Vec<u64>,
+    /// The font of each face the current render's component display lists name (`lay_out_components`).
+    component_fonts: Vec<parley::FontData>,
 }
 
 impl Default for Renderer {
@@ -140,6 +145,8 @@ impl Renderer {
             positioned: Vec::new(),
             glyphs: Vec::new(),
             decoration_segments: Vec::new(),
+            font_files: Vec::new(),
+            component_fonts: Vec::new(),
         }
     }
 
@@ -162,6 +169,7 @@ impl Renderer {
 
     /// Registers a font file `text::font::usable_font_file` accepted.
     fn register_font(&mut self, data: SharedFont) -> u32 {
+        self.font_files.push(data.id());
         let families = self.fonts.collection.register_fonts(data, None);
         // parley appends the `emoji` generic family for emoji-presentation clusters.
         for (id, _) in &families {
@@ -194,11 +202,46 @@ impl Renderer {
     /// Renders a PdfLapas HTML profile document (`toHtml()`, docs/HTML_PROFILE.md): parses it into
     /// the `model` structs once, then draws them.
     pub fn render_html(&mut self, html: &str) -> Result<Vec<u8>, String> {
+        self.with_components(html, |r, model, _| r.draw_presentation(model))
+    }
+
+    /// The display list of every component of a PdfLapas HTML profile document, laid out as `render_html` lays them
+    /// out, as JSON (docs/COMPONENTS.md "Display list"): what PDFKit draws components from.
+    pub fn component_display_list(&mut self, html: &str) -> Result<String, String> {
+        self.with_components(html, |_, model, faces| {
+            let mut components = Vec::new();
+            for slide in &model.slides {
+                for object in &slide.objects {
+                    if let SlideObject::Svg(svg) = object
+                        && let Some(component) = &svg.component
+                    {
+                        let g = &svg.style.geometry;
+                        components.push(display_list::Component {
+                            x: g.x,
+                            y: g.y,
+                            width: g.width.unwrap_or(0.0),
+                            height: g.height.unwrap_or(0.0),
+                            ops: component.ops.clone(),
+                        });
+                    }
+                }
+            }
+            Ok(display_list::DisplayList { faces, components }.to_json())
+        })
+    }
+
+    /// Parses `html` into the `model` structs once, lays out its components with its embedded fonts registered, and
+    /// hands both and the components' faces to `then`.
+    fn with_components<T>(
+        &mut self,
+        html: &str,
+        then: impl FnOnce(&mut Self, &Presentation, Vec<display_list::Face>) -> Result<T, String>,
+    ) -> Result<T, String> {
         self.reset();
         let mut model = profile::parse(html).map_err(|e| format!("invalid PdfLapas HTML: {e}"))?;
         if model.fonts.is_empty() {
-            self.lay_out_components(&mut model)?;
-            return self.draw_presentation(&model);
+            let faces = self.lay_out_components(&mut model, &[])?;
+            return then(self, &model, faces);
         }
         // The embedded fonts hold for this render only: the collection comes back as it was, and their
         // PDF fonts leave the cache, so the next document draws with the registered fonts again.
@@ -207,8 +250,8 @@ impl Renderer {
         let drawn = embedded
             .as_ref()
             .map_err(String::clone)
-            .and_then(|_| self.lay_out_components(&mut model))
-            .and_then(|()| self.draw_presentation(&model));
+            .and_then(|ids| self.lay_out_components(&mut model, ids))
+            .and_then(|faces| then(self, &model, faces));
         self.fonts.collection = registered;
         if let Ok(ids) = &embedded {
             self.pdf_fonts.retain(|(id, _), _| !ids.contains(id));
@@ -396,7 +439,7 @@ impl Renderer {
             SlideObject::Shape(o) => (&o.style, o.shape.as_ref(), None, None, None, None),
             SlideObject::Image(o) => (&o.style, None, None, Some(&o.image), None, None),
             SlideObject::Table(o) => (&o.style, None, None, None, Some(&o.table), None),
-            SlideObject::Svg(o) => (&o.style, None, None, None, None, Some(&o.svg)),
+            SlideObject::Svg(o) => (&o.style, None, None, None, None, Some(o)),
         };
         let t = &style.transform;
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
@@ -411,8 +454,15 @@ impl Renderer {
             Some(image) => self.draw_image(surface, image, name, x, y, w, h),
             None => self.draw_geometry(surface, shape, style, x, y, w, h),
         };
-        if let Some(chart) = chart {
-            self.draw_svg(surface, chart, x, y, w, h);
+        if let Some(svg) = chart {
+            match &svg.component {
+                Some(component) => {
+                    let fonts = std::mem::take(&mut self.component_fonts);
+                    self.draw_component(surface, &component.ops, &fonts, (x, y, w, h));
+                    self.component_fonts = fonts;
+                }
+                None => self.draw_svg(surface, &svg.svg, x, y, w, h),
+            }
         }
         // The whole object box is clickable, as the Puppeteer renderer's <a> wrapper is. A straight
         // line's box is flat: it gets the stroke's thickness (Chromium's is the SVG's 1px-high box).

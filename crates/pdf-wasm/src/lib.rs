@@ -1,6 +1,6 @@
 //! wasm-bindgen binding. JS surface:
-//! `new Renderer()`, `addFont(bytes): number`, `renderHtml(html): Uint8Array`, `warnings(): string[]`,
-//! `missingFonts(): MissingFont[]`.
+//! `new Renderer()`, `addFont(bytes): number`, `renderHtml(html): Uint8Array`, `componentDisplayList(html): string`,
+//! `warnings(): string[]`, `missingFonts(): MissingFont[]`.
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -36,6 +36,13 @@ impl Renderer {
     #[wasm_bindgen(js_name = renderHtml)]
     pub fn render_html(&mut self, html: &str) -> Result<Vec<u8>, JsError> {
         self.0.render_html(html).map_err(|e| JsError::new(&e))
+    }
+
+    /// The display list of every component of a PdfLapas HTML profile document, as JSON (docs/COMPONENTS.md
+    /// "Display list"): what `@pdflapas/pdfkit` draws components from.
+    #[wasm_bindgen(js_name = componentDisplayList)]
+    pub fn component_display_list(&mut self, html: &str) -> Result<String, JsError> {
+        self.0.component_display_list(html).map_err(|e| JsError::new(&e))
     }
 
     pub fn warnings(&self) -> Vec<String> {

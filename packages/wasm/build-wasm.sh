@@ -145,7 +145,10 @@ root=$PWD
 # size.
 # +1,811 B: CSS in component markup that would fetch (@font-face, @import, url()) is an error by name (#101),
 # 2,445,408 -> 2,447,219 B measured; budget = that size.
-GZIP_BUDGET=2447219
+# +5,968 B: the component display list (#871: glyph runs shaped by Blitz drawn as given, nested opacity and clip
+# groups, the JSON writer and the componentDisplayList binding PDFKit draws components from), 2,447,219 -> 2,453,187 B
+# measured; budget = that size.
+GZIP_BUDGET=2453187
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

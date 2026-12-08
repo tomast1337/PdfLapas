@@ -38,6 +38,7 @@ pub(crate) fn object(dom: &Dom<'_>, element: &Element<'_>) -> Result<SvgObject, 
         component: Some(ComponentMarkup {
             label: format!("component '{kind}' v{version}"),
             html: dom.outer_html(element)?.to_owned(),
+            ops: Vec::new(),
         }),
     })
 }

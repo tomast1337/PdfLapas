@@ -24,6 +24,11 @@ export class Renderer {
     [Symbol.dispose](): void;
     addFont(data: Uint8Array | number[]): number;
     /**
+     * The display list of every component of a PdfLapas HTML profile document, as JSON (docs/COMPONENTS.md
+     * "Display list"): what `@pdflapas/pdfkit` draws components from.
+     */
+    componentDisplayList(html: string): string;
+    /**
      * The run faces of the last render no registered font provides.
      */
     missingFonts(): MissingFont[];
@@ -45,6 +50,7 @@ export interface InitOutput {
     readonly __wbg_missingfont_free: (a: number, b: number) => void;
     readonly __wbg_renderer_free: (a: number, b: number) => void;
     readonly renderer_addFont: (a: number, b: number, c: number) => number;
+    readonly renderer_componentDisplayList: (a: number, b: number, c: number, d: number) => void;
     readonly renderer_missingFonts: (a: number, b: number) => void;
     readonly renderer_new: () => number;
     readonly renderer_renderHtml: (a: number, b: number, c: number, d: number) => void;

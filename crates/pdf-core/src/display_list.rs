@@ -1,0 +1,531 @@
+//! The display list a component's layout produces (#871): positioned drawing operations with nothing left to lay
+//! out. pdf-core draws components only from it (`Renderer::draw_component`), and `@pdflapas/wasm` hands the same
+//! list to PDFKit as JSON (`to_json`; the TypeScript type and its validation are `ComponentDisplayList` in
+//! `@pdflapas/model`, docs/COMPONENTS.md "Display list").
+
+use std::fmt::Write as _;
+use std::ops::Range;
+
+use krilla::geom::{Point, Transform};
+use krilla::paint::FillRule;
+use krilla::surface::Surface;
+use krilla::text::{GlyphId, KrillaGlyph};
+use kurbo::{BezPath, Rect, Shape as _};
+
+use crate::Renderer;
+use crate::color::{Rgba, fill_of, unit};
+use crate::path::{rect_path, to_path};
+
+/// The format's version: a reader refuses any other.
+pub(crate) const VERSION: u32 = 1;
+/// How far krilla may reach past a glyph's pen when it unwraps a text run's box, per unit of font size, as
+/// `text::draw` checks a run before drawing it.
+const FONT_BOX_EM: f64 = 65536.0;
+
+/// Every component of a deck, laid out in one document, and the faces their text runs are drawn in.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DisplayList {
+    pub(crate) faces: Vec<Face>,
+    pub(crate) components: Vec<Component>,
+}
+
+/// A face a text run names by its index in `DisplayList::faces`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Face {
+    /// Face `index` of the renderer's font file `file`, counted in the order the fonts were added; `family` is the
+    /// family it was found under (Liberation Sans for a run asking for Arial).
+    File { file: u32, index: u32, family: String },
+    /// The `font`th `@font-face` font of the deck's `<style id="pdflapas-fonts">`, of the family `family`.
+    Embedded { font: u32, family: String },
+}
+
+/// One component: its box in slide px, and its operations in px from the box's top-left corner, clipped to the box.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Component {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) width: f32,
+    pub(crate) height: f32,
+    pub(crate) ops: Vec<Op>,
+}
+
+/// One drawing operation, in paint order.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Op {
+    Fill {
+        path: BezPath,
+        even_odd: bool,
+        color: Rgba,
+    },
+    /// `ops` drawn as one group at `opacity` (above 0, below 1).
+    Opacity {
+        opacity: f32,
+        ops: Vec<Op>,
+    },
+    /// `ops` clipped to `path` (nonzero).
+    Clip {
+        path: BezPath,
+        ops: Vec<Op>,
+    },
+    Text(TextRun),
+}
+
+/// A shaped run of one face and size: its glyphs from the pen at `x` on the baseline at `y`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TextRun {
+    pub(crate) face: usize,
+    /// px.
+    pub(crate) size: f32,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) color: Rgba,
+    /// The run's source text, which the glyphs' ranges index: what a PDF reader extracts.
+    pub(crate) text: String,
+    pub(crate) glyphs: Vec<Glyph>,
+    /// Synthetic bold: the width of the stroke drawn around the glyphs in px, 0 for none.
+    pub(crate) embolden: f32,
+    /// Synthetic italic: the shear to the right per px above the baseline, 0 for none.
+    pub(crate) skew: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Glyph {
+    pub(crate) id: u32,
+    /// px from this glyph's pen to the next one's.
+    pub(crate) advance: f32,
+    /// px from the pen, right and down.
+    pub(crate) dx: f32,
+    pub(crate) dy: f32,
+    /// The bytes of `TextRun::text` this glyph shows (in JSON: UTF-16 code units).
+    pub(crate) text: Range<usize>,
+}
+
+impl DisplayList {
+    /// The list as JSON (docs/COMPONENTS.md "Display list"). Numbers are written in Rust's shortest form that reads
+    /// back to the same value, so the list reads back exactly.
+    pub(crate) fn to_json(&self) -> String {
+        let mut out = format!(r#"{{"version":{VERSION},"faces":["#);
+        for (i, face) in self.faces.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            match face {
+                Face::File { file, index, family } => {
+                    let _ = write!(out, r#"{{"kind":"file","file":{file},"index":{index},"family":"#);
+                    json_string(&mut out, family);
+                }
+                Face::Embedded { font, family } => {
+                    let _ = write!(out, r#"{{"kind":"embedded","font":{font},"family":"#);
+                    json_string(&mut out, family);
+                }
+            }
+            out.push('}');
+        }
+        out += r#"],"components":["#;
+        for (i, c) in self.components.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            let _ = write!(out, r#"{{"x":{},"y":{},"width":{},"height":{},"ops":"#, c.x, c.y, c.width, c.height);
+            ops_json(&mut out, &c.ops);
+            out.push('}');
+        }
+        out += "]}";
+        out
+    }
+}
+
+fn ops_json(out: &mut String, ops: &[Op]) {
+    out.push('[');
+    for (i, op) in ops.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        match op {
+            Op::Fill { path, even_odd, color } => {
+                out.push_str(r#"{"kind":"fill","path":"#);
+                json_string(out, &path.to_svg());
+                let _ = write!(out, r#","evenOdd":{even_odd},"color":"#);
+                color_json(out, *color);
+            }
+            Op::Opacity { opacity, ops } => {
+                let _ = write!(out, r#"{{"kind":"opacity","opacity":{opacity},"ops":"#);
+                ops_json(out, ops);
+            }
+            Op::Clip { path, ops } => {
+                out.push_str(r#"{"kind":"clip","path":"#);
+                json_string(out, &path.to_svg());
+                out.push_str(r#","ops":"#);
+                ops_json(out, ops);
+            }
+            Op::Text(run) => {
+                let _ = write!(
+                    out,
+                    r#"{{"kind":"text","face":{},"size":{},"x":{},"y":{},"color":"#,
+                    run.face, run.size, run.x, run.y
+                );
+                color_json(out, run.color);
+                out.push_str(r#","text":"#);
+                json_string(out, &run.text);
+                let _ = write!(out, r#","embolden":{},"skew":{},"glyphs":["#, run.embolden, run.skew);
+                for (j, g) in run.glyphs.iter().enumerate() {
+                    if j > 0 {
+                        out.push(',');
+                    }
+                    // A glyph's text range in UTF-16 code units, which JavaScript strings index.
+                    let utf16 = |byte: usize| run.text.get(..byte).map_or(0, |s| s.encode_utf16().count());
+                    let _ = write!(out, "[{},{},{},{},{},{}]", g.id, g.advance, g.dx, g.dy, utf16(g.text.start), utf16(g.text.end));
+                }
+                out.push(']');
+            }
+        }
+        out.push('}');
+    }
+    out.push(']');
+}
+
+fn color_json(out: &mut String, Rgba(r, g, b, a): Rgba) {
+    let _ = write!(out, "[{r},{g},{b},{a}]");
+}
+
+/// `s` as a JSON string literal.
+fn json_string(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if u32::from(c) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+impl Renderer {
+    /// Draws a component's operations over its box `x, y, w, h` (px), clipped to it, with `fonts[i]` the face
+    /// `DisplayList::faces[i]` names.
+    pub(crate) fn draw_component(&mut self, surface: &mut Surface, ops: &[Op], fonts: &[parley::FontData], (x, y, w, h): (f32, f32, f32, f32)) {
+        let frame = rect_path(x, y, w, h, 0.0);
+        let Some(clip) = to_path(&frame) else { return };
+        if !self.push_clip(surface, &clip, frame.bounding_box(), FillRule::NonZero) {
+            return;
+        }
+        surface.push_transform(&Transform::from_translate(x, y));
+        self.draw_ops(surface, ops, fonts);
+        surface.pop();
+        surface.pop();
+    }
+
+    fn draw_ops(&mut self, surface: &mut Surface, ops: &[Op], fonts: &[parley::FontData]) {
+        for op in ops {
+            match op {
+                Op::Fill { path, even_odd, color } => {
+                    let rule = if *even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
+                    self.fill_with_rule(surface, path, *color, rule);
+                }
+                // krilla unwraps the box of an opacity layer when it pops it (a unit box when the layer is empty), and
+                // a clip path's when it pushes it (GHSA-fmx3-qwqc-h37c): a group it could not place is not drawn.
+                Op::Opacity { opacity, ops } => {
+                    if self.placed_box(surface, Rect::new(0.0, 0.0, 1.0, 1.0), "SVG group") {
+                        surface.push_opacity(unit(*opacity));
+                        self.draw_ops(surface, ops, fonts);
+                        surface.pop();
+                    }
+                }
+                Op::Clip { path, ops } => {
+                    if let Some(clip) = to_path(path)
+                        && self.placed_box(surface, path.bounding_box(), "clip path")
+                    {
+                        surface.push_clip_path(&clip, &FillRule::NonZero);
+                        self.draw_ops(surface, ops, fonts);
+                        surface.pop();
+                    }
+                }
+                Op::Text(run) => self.draw_run(surface, run, fonts),
+            }
+        }
+    }
+
+    /// One text run as one text object, as `text::draw` writes a run: its glyphs and ranges as given, the fill in its
+    /// colour, a stroke for synthetic bold, a shear about its baseline for synthetic italic.
+    fn draw_run(&mut self, surface: &mut Surface, run: &TextRun, fonts: &[parley::FontData]) {
+        if run.glyphs.is_empty() || run.size <= 0.0 {
+            return;
+        }
+        let Some(data) = fonts.get(run.face) else {
+            self.warn("a component text run names no face");
+            return;
+        };
+        // krilla unwraps the run's box: its pen positions grown by the font's box at this size.
+        let at = (f64::from(run.x), f64::from(run.y));
+        let mut bbox = Rect::from_points(at, at);
+        let mut pen = run.x;
+        for g in &run.glyphs {
+            let gy = f64::from(run.y + g.dy);
+            bbox = bbox.union_pt((f64::from(pen + g.dx), gy)).union_pt((f64::from(pen + g.dx + g.advance), gy));
+            pen += g.advance;
+        }
+        let reach = f64::from(run.size) * FONT_BOX_EM;
+        if !self.placed_box(surface, bbox.inflate(reach, reach), "text") {
+            return;
+        }
+        let Some(font) = self.pdf_font(data) else {
+            self.warn("font could not be embedded");
+            return;
+        };
+        let size = run.size;
+        let glyphs: Vec<KrillaGlyph> = run
+            .glyphs
+            .iter()
+            .map(|g| KrillaGlyph::new(GlyphId::new(g.id), g.advance / size, g.dx / size, -g.dy / size, 0.0, g.text.clone(), None))
+            .collect();
+        if run.skew != 0.0 {
+            surface.push_transform(&Transform::from_row(1.0, 0.0, -run.skew, 1.0, run.skew * run.y, 0.0));
+        }
+        surface.set_stroke((run.embolden > 0.0).then(|| crate::text::draw::stroke_of(run.color, run.embolden)).flatten());
+        surface.set_fill(Some(fill_of(run.color)));
+        surface.draw_glyphs(Point::from_xy(run.x, run.y), &glyphs, font, &run.text, size, false);
+        if self.effects.capturing() {
+            let mut pen = run.x;
+            let mut at = Vec::with_capacity(run.glyphs.len());
+            for g in &run.glyphs {
+                at.push((pen + g.dx, run.y + g.dy, g.id));
+                pen += g.advance;
+            }
+            let outline = crate::text::outline::glyph_outlines(data, size, at.into_iter());
+            self.effects.capture(surface.ctm(), &outline, run.color.3, None);
+        }
+        surface.set_stroke(None);
+        if run.skew != 0.0 {
+            surface.pop();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Component, DisplayList, Face, Glyph, Op, TextRun, VERSION};
+    use crate::Renderer;
+    use crate::color::Rgba;
+    use crate::profile::tests::{PROGRESS, document};
+    use crate::tests::liberation_sans;
+    use kurbo::BezPath;
+    use serde_json::Value;
+
+    /// A display list read back from `to_json`'s output, as a reader of the format reads it (glyph ranges in UTF-16).
+    fn read(json: &str) -> DisplayList {
+        let root: Value = serde_json::from_str(json).unwrap();
+        assert_eq!(root["version"], VERSION);
+        let f32_of = |v: &Value| v.as_f64().unwrap() as f32;
+        let color = |v: &Value| {
+            Rgba(
+                v[0].as_u64().unwrap() as u8,
+                v[1].as_u64().unwrap() as u8,
+                v[2].as_u64().unwrap() as u8,
+                f32_of(&v[3]),
+            )
+        };
+        let path = |v: &Value| BezPath::from_svg(v.as_str().unwrap()).unwrap();
+        fn ops(v: &Value, color: &dyn Fn(&Value) -> Rgba, path: &dyn Fn(&Value) -> BezPath) -> Vec<Op> {
+            let f32_of = |v: &Value| v.as_f64().unwrap() as f32;
+            let mut out = Vec::new();
+            for op in v.as_array().unwrap() {
+                out.push(match op["kind"].as_str().unwrap() {
+                    "fill" => Op::Fill {
+                        path: path(&op["path"]),
+                        even_odd: op["evenOdd"].as_bool().unwrap(),
+                        color: color(&op["color"]),
+                    },
+                    "opacity" => Op::Opacity {
+                        opacity: f32_of(&op["opacity"]),
+                        ops: ops(&op["ops"], color, path),
+                    },
+                    "clip" => Op::Clip {
+                        path: path(&op["path"]),
+                        ops: ops(&op["ops"], color, path),
+                    },
+                    "text" => {
+                        let text = op["text"].as_str().unwrap().to_owned();
+                        // UTF-16 offset -> byte offset.
+                        let byte = |units: u64| {
+                            let mut count = 0;
+                            for (at, c) in text.char_indices() {
+                                if count >= units {
+                                    return at;
+                                }
+                                count += c.len_utf16() as u64;
+                            }
+                            text.len()
+                        };
+                        let mut glyphs = Vec::new();
+                        for g in op["glyphs"].as_array().unwrap() {
+                            glyphs.push(Glyph {
+                                id: g[0].as_u64().unwrap() as u32,
+                                advance: f32_of(&g[1]),
+                                dx: f32_of(&g[2]),
+                                dy: f32_of(&g[3]),
+                                text: byte(g[4].as_u64().unwrap())..byte(g[5].as_u64().unwrap()),
+                            });
+                        }
+                        Op::Text(TextRun {
+                            face: op["face"].as_u64().unwrap() as usize,
+                            size: f32_of(&op["size"]),
+                            x: f32_of(&op["x"]),
+                            y: f32_of(&op["y"]),
+                            color: color(&op["color"]),
+                            text,
+                            glyphs,
+                            embolden: f32_of(&op["embolden"]),
+                            skew: f32_of(&op["skew"]),
+                        })
+                    }
+                    kind => panic!("unknown op {kind}"),
+                });
+            }
+            out
+        }
+        let mut faces = Vec::new();
+        for face in root["faces"].as_array().unwrap() {
+            let family = face["family"].as_str().unwrap().to_owned();
+            faces.push(match face["kind"].as_str().unwrap() {
+                "file" => Face::File {
+                    file: face["file"].as_u64().unwrap() as u32,
+                    index: face["index"].as_u64().unwrap() as u32,
+                    family,
+                },
+                _ => Face::Embedded {
+                    font: face["font"].as_u64().unwrap() as u32,
+                    family,
+                },
+            });
+        }
+        let mut components = Vec::new();
+        for c in root["components"].as_array().unwrap() {
+            components.push(Component {
+                x: f32_of(&c["x"]),
+                y: f32_of(&c["y"]),
+                width: f32_of(&c["width"]),
+                height: f32_of(&c["height"]),
+                ops: ops(&c["ops"], &color, &path),
+            });
+        }
+        DisplayList { faces, components }
+    }
+
+    #[test]
+    fn reads_back_what_it_writes() {
+        let mut curve = BezPath::new();
+        curve.move_to((0.1, 1.0 / 3.0));
+        curve.line_to((384.0, -2.5e-3));
+        curve.curve_to((1.0, 2.0), (3.0, 4.0), (5.123_456_789, 6.0));
+        curve.close_path();
+        let text = "Ünï \"q\"\\ \u{1}😀x";
+        let list = DisplayList {
+            faces: vec![
+                Face::File {
+                    file: 2,
+                    index: 1,
+                    family: "Liberation \"Sans\"".into(),
+                },
+                Face::Embedded {
+                    font: 3, family: "Ünï".into()
+                },
+            ],
+            components: vec![Component {
+                x: 0.1,
+                y: 96.0,
+                width: 384.5,
+                height: 1.0 / 3.0,
+                ops: vec![
+                    Op::Fill {
+                        path: curve.clone(),
+                        even_odd: true,
+                        color: Rgba(1, 2, 3, 0.25),
+                    },
+                    Op::Opacity {
+                        opacity: 0.5,
+                        ops: vec![Op::Clip {
+                            path: curve,
+                            ops: vec![Op::Text(TextRun {
+                                face: 1,
+                                size: 13.333_333,
+                                x: 6.1,
+                                y: 20.7,
+                                color: Rgba(0x17, 0x36, 0x5D, 1.0),
+                                text: text.into(),
+                                // Ü is 2 bytes, 😀 4 bytes and 2 UTF-16 units.
+                                glyphs: vec![
+                                    Glyph {
+                                        id: 7,
+                                        advance: 8.25,
+                                        dx: 0.0,
+                                        dy: -0.5,
+                                        text: 0..2,
+                                    },
+                                    Glyph {
+                                        id: 900,
+                                        advance: 12.0,
+                                        dx: 0.1,
+                                        dy: 0.0,
+                                        text: 12..16,
+                                    },
+                                    Glyph {
+                                        id: 3,
+                                        advance: 5.0,
+                                        dx: 0.0,
+                                        dy: 0.0,
+                                        text: 16..17,
+                                    },
+                                ],
+                                embolden: 0.625,
+                                skew: 0.25,
+                            })],
+                        }],
+                    },
+                ],
+            }],
+        };
+        assert_eq!(text.get(12..16), Some("😀"));
+        let json = list.to_json();
+        assert_eq!(read(&json), list, "{json}");
+    }
+
+    #[test]
+    fn exports_the_list_it_draws_with_faces_by_font_file() {
+        let Some(font) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: the exported display list not checked");
+        };
+        let markup = PROGRESS.replace(
+            r#"<div style="width:100%;height:100%;background:#E0E0E0"><div style="width:75%;height:200%;background:#4472C4"></div></div>"#,
+            r#"<p style="margin:0;font-family:Arial;font-size:20px;color:#17365D">Lorem ipsum</p>"#,
+        );
+        let mut r = Renderer::new();
+        r.add_font(font);
+        let list = read(&r.component_display_list(&document(&markup)).unwrap());
+        assert_eq!(
+            list.faces,
+            vec![Face::File {
+                file: 0,
+                index: 0,
+                family: "Liberation Sans".into()
+            }]
+        );
+        let [component] = &list.components[..] else { panic!("one component") };
+        assert_eq!((component.width, component.height), (384.0, 48.0));
+        let [Op::Text(run)] = &component.ops[..] else { panic!("{:?}", component.ops) };
+        assert_eq!((run.text.as_str(), run.size, run.color), ("Lorem ipsum", 20.0, Rgba(0x17, 0x36, 0x5D, 1.0)));
+        // One glyph per character, each showing its own, its pens from the run's start.
+        assert_eq!(run.glyphs.len(), 11);
+        assert!(
+            run.glyphs
+                .iter()
+                .enumerate()
+                .all(|(i, g)| g.text == (i..i + 1) && g.dx == 0.0 && g.advance > 0.0)
+        );
+        // The same document renders.
+        assert!(r.render_html(&document(&markup)).unwrap().starts_with(b"%PDF"));
+    }
+}

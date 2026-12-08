@@ -1,11 +1,9 @@
-//! Lays out `.slide-component` markup with Blitz (html5ever, Stylo, Taffy and parley) into the SVG display list
-//! `svg.rs` draws (#101).
+//! Lays out `.slide-component` markup with Blitz (html5ever, Stylo, Taffy and parley) into the display list
+//! (`display_list.rs`, #871) pdf-core draws and PDFKit gets as JSON (#101).
 //!
-//! Two steps, kept apart for the display list PDFKit will draw (#871): `lay_out` turns the markup into positioned
-//! drawing operations (`Svg` items: boxes, borders, clips and text runs with their source text), and `draw_svg`
-//! draws them like any other SVG. A text run is shaped again by pdf-core in the face Blitz picked, so its PDF text
-//! comes from the source text. What the walk does not draw is an error naming the element and the property, never
-//! skipped.
+//! The walk turns the laid-out boxes into positioned drawing operations: fills, solid borders, clips, opacity groups
+//! and text runs with the glyphs Blitz shaped, their positions and their source text. What the walk does not draw is
+//! an error naming the element and the property, never skipped.
 
 use std::collections::HashMap;
 
@@ -15,7 +13,7 @@ use blitz_dom::{BaseDocument, DocumentConfig, MediaType, Node, NodeData, NodeId}
 use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
 use krilla::paint::FillRule;
-use kurbo::{BezPath, Rect, Shape as _};
+use kurbo::{BezPath, Rect};
 use parley::fontique::{FontInfoOverride, GenericFamily, SourceCache, SourceKind};
 use parley::{FontContext, GlyphRun, PositionedLayoutItem};
 use style::properties::ComputedValues;
@@ -23,9 +21,9 @@ use style::values::computed::{BorderStyle, CSSPixelLength};
 
 use crate::Renderer;
 use crate::color::Rgba;
-use crate::model::{Presentation, SlideObject};
+use crate::display_list::{Face, Glyph, Op, TextRun};
+use crate::model::{Presentation, SlideObject, Synthesis};
 use crate::path::{rect_path, to_path};
-use crate::svg::{Anchor, Item, Paint, Shape, Svg, Text};
 use crate::text::font::{FALLBACK_FAMILIES, METRIC_ALIASES};
 
 /// Elements Blitz draws as replaced content, form controls or scripts, which the walk does not draw.
@@ -39,8 +37,11 @@ const KAPPA: f64 = 0.552_284_8;
 impl Renderer {
     /// Lays out every component of `model` with the render's fonts and fills its display list. All of them go in one
     /// Blitz document under the deck stylesheet, each in a `.slide-container` of its own, as Chromium cascades the
-    /// deck: a component's `<style>` reaches the others there too.
-    pub(crate) fn lay_out_components(&mut self, model: &mut Presentation) -> Result<(), String> {
+    /// deck: a component's `<style>` reaches the others there too. Returns the faces the runs name, whose fonts it
+    /// keeps in `component_fonts` for drawing.
+    /// `embedded` holds the blob of each of the deck's embedded fonts, in order.
+    pub(crate) fn lay_out_components(&mut self, model: &mut Presentation, embedded: &[u64]) -> Result<Vec<Face>, String> {
+        self.component_fonts.clear();
         let mut html = format!("<!DOCTYPE html><html><head><style>{}</style></head><body>", model.stylesheet);
         let mut count = 0usize;
         for slide in &model.slides {
@@ -56,7 +57,7 @@ impl Renderer {
             }
         }
         if count == 0 {
-            return Ok(());
+            return Ok(Vec::new());
         }
         html += "</body></html>";
 
@@ -118,19 +119,35 @@ impl Renderer {
             .query_selector_all("body > .slide-container > .slide-component")
             .map_err(|_| "internal: the component selector does not parse")?;
 
+        // Each font file's blob by the order it was added, which a face names to PDFKit.
+        let mut files: HashMap<u64, FaceFile> = HashMap::new();
+        for (file, id) in (0u32..).zip(&self.font_files) {
+            files.insert(*id, FaceFile::Added(file));
+        }
+        for (font, id) in (0u32..).zip(embedded) {
+            files.insert(*id, FaceFile::Embedded(font));
+        }
         let deck_fetches = fetches(&model.stylesheet);
+        let mut faces = Faces {
+            families,
+            files,
+            list: Vec::new(),
+            fonts: Vec::new(),
+            indices: HashMap::new(),
+        };
         let mut hosts = hosts.into_iter();
         for (index, slide) in model.slides.iter_mut().enumerate() {
             for object in &mut slide.objects {
                 let SlideObject::Svg(svg) = object else { continue };
-                let Some(component) = &svg.component else { continue };
+                let Some(component) = &mut svg.component else { continue };
                 let name = svg.style.object_name.as_deref().unwrap_or("?");
-                let at = |e: String| format!("invalid PdfLapas HTML: slide {}: object '{name}': {}: {e}", index + 1, component.label);
+                let label = &component.label;
+                let at = |e: String| format!("invalid PdfLapas HTML: slide {}: object '{name}': {label}: {e}", index + 1);
                 let host = hosts.next().ok_or_else(|| at("its markup closes the elements around it".into()))?;
                 let mut walk = Walk {
                     document: &document,
-                    families: &families,
-                    svg: &mut svg.svg,
+                    faces: &mut faces,
+                    ops: Vec::new(),
                 };
                 if let Some(css) = deck_fetches {
                     return Err(at(format!(
@@ -168,17 +185,39 @@ impl Renderer {
                 // The host box itself is drawn by `object_style`: its text, then its children, as `element` draws a box.
                 walk.text(host, (0.0, 0.0)).map_err(at)?;
                 walk.children(host, (0.0, 0.0)).map_err(at)?;
+                component.ops = walk.ops;
             }
         }
-        Ok(())
+        self.component_fonts = faces.fonts;
+        Ok(faces.list)
     }
+}
+
+/// The faces the runs of a deck's components are drawn in, each listed once.
+struct Faces {
+    /// The family of each font Blitz may pick, by its blob and index.
+    families: HashMap<(u64, u32), String>,
+    /// Where each font file Blitz may pick comes from, by its blob.
+    files: HashMap<u64, FaceFile>,
+    list: Vec<Face>,
+    /// The font of each face in `list`.
+    fonts: Vec<parley::FontData>,
+    indices: HashMap<(u64, u32), usize>,
+}
+
+#[derive(Clone, Copy)]
+enum FaceFile {
+    /// The renderer's font file added in this place.
+    Added(u32),
+    /// The deck's embedded font in this place.
+    Embedded(u32),
 }
 
 /// The walk over one component's laid-out boxes, in paint order, appending to its display list.
 struct Walk<'d> {
     document: &'d BaseDocument,
-    families: &'d HashMap<(u64, u32), String>,
-    svg: &'d mut Svg,
+    faces: &'d mut Faces,
+    ops: Vec<Op>,
 }
 
 impl<'d> Walk<'d> {
@@ -262,15 +301,9 @@ impl<'d> Walk<'d> {
         let inner = |(rx, ry): (f64, f64), wx: f64, wy: f64| ((rx - wx).max(0.0), (ry - wy).max(0.0));
         let inner_radii = [inner(tl, left, top), inner(tr, right, top), inner(br, right, bottom), inner(bl, left, bottom)];
 
-        let mut pops = 0u8;
-        if opacity < 1.0 {
-            self.svg.items.push(Item::Group {
-                transform: None,
-                opacity: Some(opacity),
-                clip: None,
-            });
-            pops += 1;
-        }
+        // An opacity group holds the box's paint and content, a clip only its content: each collects its operations
+        // in `self.ops` and is pushed around them once they are drawn.
+        let outside = (opacity < 1.0).then(|| std::mem::take(&mut self.ops));
         if !node.is_inline_with_only_block_children() {
             let current = styles.clone_color();
             let background = rgba(&styles.get_background().background_color.resolve_to_absolute(&current));
@@ -282,41 +315,30 @@ impl<'d> Walk<'d> {
         let clip_box = styles.get_box();
         let clips =
             clip_box.overflow_x != style::computed_values::overflow_x::T::Visible || clip_box.overflow_y != style::computed_values::overflow_x::T::Visible;
-        if clips {
-            let path = box_path(padding_box, inner_radii);
-            // A clip krilla cannot write is an empty one: nothing inside it shows.
-            let Some(clip) = to_path(&path) else {
-                return self.close(pops);
-            };
-            self.svg.clips.push((clip, path.bounding_box()));
-            self.svg.items.push(Item::Group {
-                transform: None,
-                opacity: None,
-                clip: Some(self.svg.clips.len() - 1),
-            });
-            pops += 1;
+        let clip = clips.then(|| box_path(padding_box, inner_radii));
+        // A clip krilla cannot write is an empty one: nothing inside it shows.
+        if clip.as_ref().is_none_or(|path| to_path(path).is_some()) {
+            let around = clip.as_ref().map(|_| std::mem::take(&mut self.ops));
+            self.text(id, origin)?;
+            self.children(id, origin)?;
+            if let (Some(path), Some(around)) = (clip, around) {
+                let ops = std::mem::replace(&mut self.ops, around);
+                self.ops.push(Op::Clip { path, ops });
+            }
         }
-        self.text(id, origin)?;
-        self.children(id, origin)?;
-        self.close(pops)
-    }
-
-    /// Closes the groups an element opened.
-    fn close(&mut self, pops: u8) -> Result<(), String> {
-        if pops > 0 {
-            self.svg.items.push(Item::End { pops });
+        if let Some(outside) = outside {
+            let ops = std::mem::replace(&mut self.ops, outside);
+            self.ops.push(Op::Opacity { opacity, ops });
         }
         Ok(())
     }
 
     fn fill(&mut self, path: BezPath, color: Rgba, rule: FillRule) {
-        self.svg.items.push(Item::Shape(Shape {
+        self.ops.push(Op::Fill {
             path,
-            transform: None,
-            fill: Some(Paint::Color(color)),
-            rule,
-            stroke: None,
-        }));
+            even_odd: rule == FillRule::EvenOdd,
+            color,
+        });
     }
 
     /// The solid border of a box: one ring when its sides share a color, else a trapezoid per side (square corners
@@ -469,33 +491,79 @@ impl<'d> Walk<'d> {
         if glyphs.is_rtl() {
             return Err("right-to-left text is not drawn by the WASM renderer".into());
         }
-        let text = source.get(glyphs.text_range()).ok_or("internal: a glyph run's text range")?;
+        let range = glyphs.text_range();
+        let text = source.get(range.clone()).ok_or("internal: a glyph run's text range")?;
         let text = text.trim_end_matches(['\n', '\r']);
         if text.trim().is_empty() {
             return Ok(());
         }
         let font = glyphs.font();
-        let family = self
-            .families
-            .get(&(font.data.id(), font.index))
-            .ok_or("internal: a glyph run's font is not registered")?;
+        let key = (font.data.id(), font.index);
+        let face = match self.faces.indices.get(&key) {
+            Some(&face) => face,
+            None => {
+                let family = self.faces.families.get(&key).ok_or("internal: a glyph run's font is not registered")?.clone();
+                self.faces.list.push(match self.faces.files.get(&key.0) {
+                    Some(FaceFile::Added(file)) => Face::File {
+                        file: *file,
+                        index: font.index,
+                        family,
+                    },
+                    Some(FaceFile::Embedded(font)) => Face::Embedded { font: *font, family },
+                    None => return Err("internal: a glyph run's font is not a registered file".into()),
+                });
+                self.faces.fonts.push(font.clone());
+                self.faces.indices.insert(key, self.faces.list.len() - 1);
+                self.faces.list.len() - 1
+            }
+        };
+        let size = glyphs.font_size();
+        // Each glyph's source text: its cluster's, from the run's start, as `text::draw` maps glyphs for ToUnicode; a
+        // glyph past the trimmed line end (a line break's) is not drawn.
+        let mut ranges = Vec::new();
+        for cluster in glyphs.visual_clusters() {
+            if cluster.style_index() == run.style_index() {
+                let r = cluster.text_range();
+                for _ in cluster.glyphs() {
+                    ranges.push(r.start.saturating_sub(range.start)..r.end.saturating_sub(range.start));
+                }
+            }
+        }
+        let count = run.positioned_glyphs().count();
+        if ranges.len() != count {
+            // shortcut: a run whose style repeats non-contiguously maps all glyphs to the run's text, as `text::draw`
+            // does; fix both if text extraction matters there.
+            ranges.clear();
+            ranges.resize(count, 0..text.len());
+        }
+        let mut pen = run.offset();
+        let mut list = Vec::with_capacity(count);
+        for (g, r) in run.positioned_glyphs().zip(ranges) {
+            if r.start < text.len() {
+                list.push(Glyph {
+                    id: g.id,
+                    advance: g.advance,
+                    dx: g.x - pen,
+                    dy: g.y - run.baseline(),
+                    text: r.start..r.end.min(text.len()),
+                });
+            }
+            pen += g.advance;
+        }
         let styles = self.node(brush)?.primary_styles().ok_or("internal: a text run without styles")?;
-        let font_style = styles.get_font();
-        self.svg.items.push(Item::Text(Text {
-            text: text.to_owned(),
+        // fontique asks for synthesis when the face it matched lacks the requested style: Chromium's stroke and shear.
+        let synthesis = glyphs.synthesis();
+        let chromium = Synthesis::default();
+        self.ops.push(Op::Text(TextRun {
+            face,
+            size,
             x: (at.0 + f64::from(run.offset())) as f32,
             y: (at.1 + f64::from(run.baseline())) as f32,
-            transform: None,
-            anchor: Anchor::Start,
-            central: false,
-            font_family: family.clone(),
-            font_size: glyphs.font_size(),
-            // shortcut: weights pick the regular or the bold face, as SVG text does; pass the weight when a
-            // component needs a light or semibold face.
-            bold: font_style.font_weight.value() >= 600.0,
-            italic: font_style.font_style != style::values::computed::FontStyle::NORMAL,
-            fill: rgba(&styles.clone_color()),
-            stroke: None,
+            color: rgba(&styles.clone_color()),
+            text: text.to_owned(),
+            glyphs: list,
+            embolden: if synthesis.embolden() { size * chromium.bold_stroke_em } else { 0.0 },
+            skew: if synthesis.skew().is_some() { chromium.italic_shear } else { 0.0 },
         }));
         Ok(())
     }
@@ -625,50 +693,60 @@ fn box_path(rect: Rect, radii: [(f64, f64); 4]) -> BezPath {
 mod tests {
     use crate::Renderer;
     use crate::color::Rgba;
+    use crate::display_list::{Face, Op};
     use crate::model::SlideObject;
     use crate::profile::parse;
     use crate::profile::tests::{PROGRESS, document};
-    use crate::svg::{Item, Paint, Svg};
     use crate::tests::liberation_sans;
     use kurbo::Shape as _;
 
-    /// The display lists of the components in `objects`, laid out by a renderer with Liberation Sans.
-    fn lay_out(objects: &str) -> Result<Vec<Svg>, String> {
+    /// The display lists of the components in `objects`, laid out by a renderer with Liberation Sans, and their faces.
+    fn lay_out_faces(objects: &str) -> Result<(Vec<Vec<Op>>, Vec<Face>), String> {
         let mut r = Renderer::new();
         if let Some(font) = liberation_sans() {
             r.add_font(font);
         }
         let mut model = parse(&document(objects))?;
-        r.lay_out_components(&mut model)?;
+        let faces = r.lay_out_components(&mut model, &[])?;
         let mut out = Vec::new();
         for object in model.slides.into_iter().flat_map(|s| s.objects) {
-            if let SlideObject::Svg(o) = object {
-                out.push(o.svg);
+            if let SlideObject::Svg(o) = object
+                && let Some(component) = o.component
+            {
+                out.push(component.ops);
             }
         }
-        Ok(out)
+        Ok((out, faces))
     }
 
-    /// Each filled shape's box (x, y, width, height) and color.
-    fn shapes(svg: &Svg) -> Vec<([f64; 4], Rgba)> {
+    fn lay_out(objects: &str) -> Result<Vec<Vec<Op>>, String> {
+        lay_out_faces(objects).map(|(ops, _)| ops)
+    }
+
+    /// Each fill's box (x, y, width, height) and color, groups included, in paint order.
+    fn shapes(ops: &[Op]) -> Vec<([f64; 4], Rgba)> {
         let mut out = Vec::new();
-        for item in &svg.items {
-            if let Item::Shape(shape) = item
-                && let Some(Paint::Color(color)) = shape.fill
-            {
-                let b = shape.path.bounding_box();
-                out.push(([b.x0, b.y0, b.width(), b.height()], color));
+        for op in ops {
+            match op {
+                Op::Fill { path, color, .. } => {
+                    let b = path.bounding_box();
+                    out.push(([b.x0, b.y0, b.width(), b.height()], *color));
+                }
+                Op::Opacity { ops, .. } | Op::Clip { ops, .. } => out.extend(shapes(ops)),
+                Op::Text(_) => {}
             }
         }
         out
     }
 
-    /// Each text run: its text, pen x, baseline y, family, size and bold.
-    fn texts(svg: &Svg) -> Vec<(String, f32, f32, String, f32, bool)> {
+    /// Each text run: its text, pen x, baseline y, face, size and whether it is emboldened, groups included.
+    fn texts(ops: &[Op]) -> Vec<(String, f32, f32, usize, f32, bool)> {
         let mut out = Vec::new();
-        for item in &svg.items {
-            if let Item::Text(t) = item {
-                out.push((t.text.clone(), t.x, t.y, t.font_family.clone(), t.font_size, t.bold));
+        for op in ops {
+            match op {
+                Op::Text(t) => out.push((t.text.clone(), t.x, t.y, t.face, t.size, t.embolden > 0.0)),
+                Op::Opacity { ops, .. } | Op::Clip { ops, .. } => out.extend(texts(ops)),
+                Op::Fill { .. } => {}
             }
         }
         out
@@ -701,17 +779,29 @@ mod tests {
         let card = component(
             r#"<style>.card{display:flex;gap:8px;padding:4px;border:2px solid #17365D;border-radius:6px;background:#EEF2FF;font-family:Arial;font-size:20px}</style><div class="card"><strong>Revenue</strong><span>42</span></div>"#,
         );
-        let [svg] = &lay_out(&card).unwrap()[..] else { panic!("one component") };
-        let boxes = shapes(svg);
+        let (components, faces) = lay_out_faces(&card).unwrap();
+        let [ops] = &components[..] else { panic!("one component") };
+        let boxes = shapes(ops);
         assert_eq!(boxes.first().map(|b| b.1), Some(Rgba(0xEE, 0xF2, 0xFF, 1.0)), "{boxes:?}");
         assert_eq!(boxes.get(1).map(|b| b.1), Some(Rgba(0x17, 0x36, 0x5D, 1.0)), "{boxes:?}");
-        let runs = texts(svg);
-        let [(revenue, rx, ry, family, size, bold), (value, vx, vy, _, _, false)] = &runs[..] else {
+        let runs = texts(ops);
+        let [(revenue, rx, ry, face, size, bold), (value, vx, vy, _, _, false)] = &runs[..] else {
             panic!("{runs:?}")
         };
+        // Arial is Liberation Sans, the first font file; it has no bold face, so <strong> is emboldened.
         assert_eq!(
-            (revenue.as_str(), value.as_str(), family.as_str(), *size, *bold),
-            ("Revenue", "42", "Liberation Sans", 20.0, true)
+            (revenue.as_str(), value.as_str(), faces.get(*face), *size, *bold),
+            (
+                "Revenue",
+                "42",
+                Some(&Face::File {
+                    file: 0,
+                    index: 0,
+                    family: "Liberation Sans".into()
+                }),
+                20.0,
+                true
+            )
         );
         // Border and padding put the first item 6px in; the gap and Revenue's width put 42 after it, on one baseline.
         assert!((rx - 6.0).abs() < 0.01 && *vx > rx + 8.0 && (ry - vy).abs() < 0.01, "{runs:?}");
@@ -721,7 +811,7 @@ mod tests {
     fn fails_on_deck_css_that_would_fetch() {
         let html = document(PROGRESS).replace(".slide-container {", "@import url(a.css); .slide-container {");
         let mut model = parse(&html).unwrap();
-        let error = Renderer::new().lay_out_components(&mut model).err().unwrap_or_default();
+        let error = Renderer::new().lay_out_components(&mut model, &[]).err().unwrap_or_default();
         assert!(
             error.ends_with("CSS '@import' in the deck stylesheet is not loaded by the WASM renderer: render this deck with Puppeteer"),
             "{error}"

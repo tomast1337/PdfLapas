@@ -155,7 +155,9 @@ const pres = new PuppeteerGenPowerPoint(); // or new pptxgen(undefined, { target
   [USAGE.md](./USAGE.md), which also shows how to keep the HTML independent of the installed fonts.
   LibreOffice puts it 1em below the line top whatever the font. PowerPoint lays text out with each glyph's
   advance rounded to 0.125pt; the PowerPoint target does too, from the advances of the installed font on
-  Node (`resolveGlyphAdvances` in USAGE.md), as a run's `letter-spacing`.
+  Node (`resolveGlyphAdvances` in USAGE.md), as a run's `letter-spacing`. Inside a word it places each glyph
+  at PowerPoint's 600 dpi device width by default (`glyphPositions` in USAGE.md), which makes the output of
+  text-heavy decks larger; `glyphPositions: "layout"` keeps it smaller.
 
 Both targets leave a text box's last paragraph's space after out of the height that middle and
 bottom anchoring centre, as PowerPoint and LibreOffice do. The target is written into the HTML

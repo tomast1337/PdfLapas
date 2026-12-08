@@ -1011,7 +1011,8 @@ describe("a kerned run on the PowerPoint grid in Chromium", () => {
             throw new Error("unreachable: skipped without Arial");
         }
 
-        const presentation = new PuppeteerGenPowerPoint();
+        // On the layout's advances inside a word, where a word is cut only at its pairs.
+        const presentation = new PuppeteerGenPowerPoint(undefined, { glyphPositions: "layout" });
         const slide = presentation.addSlide();
 
         for (const [index, fontSize] of SIZES.entries()) {
@@ -1141,7 +1142,8 @@ describe("a kerned line at the wrap limit in Chromium", () => {
 
     // Measured against PowerPoint's PDF export of the same deck: "A " counts in the line, " T" leaves with the space.
     test.skipIf(!cases.length)("keeps or wraps the last word of each measured box as PowerPoint does", async () => {
-        const { html } = await kernWrapDeck(new PuppeteerGenPowerPoint(), cases).toHtml();
+        // On the layout's advances inside a word, so each word is a span this finds by its text (the lines break the same).
+        const { html } = await kernWrapDeck(new PuppeteerGenPowerPoint(undefined, { glyphPositions: "layout" }), cases).toHtml();
         // Whether "AVAVA" is on its box's first line, for each case, printed as the PDF is.
         const drawn = await withBrowser(async browser => {
             const page = await browser.newPage();
@@ -1172,7 +1174,8 @@ describe("a line in a box whose width inside the insets is off the 1/576 in grid
     const cases = font ? boxFloorCases(font) : [];
     /** Whether the line's last word is on its box's first line, for each case, printed as the PDF is. */
     const fits = async (selected: readonly BoxFloorCase[]) => {
-        const { html } = await boxFloorDeck(new PuppeteerGenPowerPoint(), selected).toHtml();
+        // On the layout's advances inside a word, so a word is not cut into pieces this would count (the lines break the same).
+        const { html } = await boxFloorDeck(new PuppeteerGenPowerPoint(undefined, { glyphPositions: "layout" }), selected).toHtml();
 
         return withBrowser(async browser => {
             const page = await browser.newPage();
@@ -1488,7 +1491,7 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
         expect(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE)).toEqual(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS));
     });
 
-    test('writes the word\'s pieces in data-pieces on the PowerPoint target with glyphPositions: "device", and none without it', async () => {
+    test('writes the word\'s pieces in data-pieces on the PowerPoint target, by default or with glyphPositions: "device", and none with "layout"', async () => {
         const html = async (presentation: PuppeteerGenPowerPoint | PuppeteerGenLibreOffice) => {
             presentation.addSlide().addText("xxxxxxxx", { fontFace: "My Brand Sans", fontSize: 6, margin: 0 });
 
@@ -1497,7 +1500,8 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
         const options = { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT) };
 
         expect(await html(new PuppeteerGenPowerPoint(undefined, { ...options, glyphPositions: "device" }))).toMatch(/class="text-run"[^>]*><span style="letter-spacing: [-\d.]+px;" data-pieces="4:[-\d.]+ 3:[-\d.]+ 1:[-\d.]+">xxxxxxxx<\/span><\/span>/);
-        expect(await html(new PuppeteerGenPowerPoint(undefined, options))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
+        expect(await html(new PuppeteerGenPowerPoint(undefined, options))).toMatch(/class="text-run"[^>]*><span style="letter-spacing: [-\d.]+px;" data-pieces="4:[-\d.]+ 3:[-\d.]+ 1:[-\d.]+">xxxxxxxx<\/span><\/span>/);
+        expect(await html(new PuppeteerGenPowerPoint(undefined, { ...options, glyphPositions: "layout" }))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
         expect(await html(new PuppeteerGenLibreOffice(undefined, options))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
     });
 

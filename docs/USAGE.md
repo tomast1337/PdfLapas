@@ -591,12 +591,16 @@ const pres = new PuppeteerGenPowerPoint(undefined, {
 Like `resolveFontMetrics`, the default makes the PowerPoint target's HTML depend on the installed fonts;
 pass `resolveGlyphAdvances: null` too when it must be identical across machines.
 
-**Glyphs inside a word at device widths.** `glyphPositions: "device"` (PowerPoint target only; default
-`"layout"`) places each glyph inside a word where PowerPoint draws it at 600 dpi, from the font's `hdmx` widths
-when it has them: a word is cut into pieces of one `letter-spacing` each, written as one word span with
-`data-pieces` (docs/HTML_PROFILE.md). Words still start and end where `"layout"` puts them, so lines break the
-same; the HTML grows by about the pieces' attribute text. Any other value, or `"device"` on a target without the
-rule (`PuppeteerGen`, `PuppeteerGenLibreOffice`), throws a `TypeError`.
+**Glyphs inside a word at device widths.** `glyphPositions: "device"` (PowerPoint target only, and its default)
+places each glyph inside a word where PowerPoint draws it at 600 dpi, from the font's `hdmx` widths when it has
+them: a word is cut into pieces of one `letter-spacing` each, written as one word span with `data-pieces`
+(docs/HTML_PROFILE.md). Words still start and end where `"layout"` puts them, so lines break the same. It matches
+PowerPoint's PDF export better, at the cost of larger output on text-heavy decks: on the repository's synthetic
+text and table decks, the Chromium PDF grows by 8% and 2%, the WASM PDF by 2.5% and 0.7%, the HTML by 9.5% and
+5.5%, and a text-heavy deck can grow more (about 25% for the Chromium PDF). `glyphPositions: "layout"` keeps the
+smaller output, with each glyph inside a word on the layout's advances. The other targets (`PuppeteerGen`,
+`PuppeteerGenLibreOffice`) default to `"layout"`; any other value, or `"device"` on a target without the rule,
+throws a `TypeError`.
 
 **Embedding the fonts in the HTML.** `embedFonts: "subset"` writes, for each face, weight and style the deck's
 text is drawn in, an `@font-face` rule whose `src` is a `data:` URI of the font subset to the characters drawn in it

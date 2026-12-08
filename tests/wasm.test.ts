@@ -719,7 +719,8 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     // An empty run's U+200B only holds its line. Printed as a glyph, PDF text extraction reads it as a word and joins
     // the cells beside it into one line; PowerPoint's PDF has no text for an empty cell.
     test("prints no text for an empty table cell or paragraph, in Chromium and in WASM", async () => {
-        const pres = new PuppeteerGenPowerPoint(PAGE);
+        // On the layout's advances inside a word, so Chromium draws each word as one text object.
+        const pres = new PuppeteerGenPowerPoint(PAGE, { glyphPositions: "layout" });
 
         pres.addSlide()
             .addTable(
@@ -768,7 +769,8 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         const pageTopPt = inchesToPoints(PAGE.height);
 
         for (const [pres, growth] of [
-            [new PuppeteerGenPowerPoint(PAGE), 0],
+            // On the layout's advances inside a word, so Chromium draws each run as one text object.
+            [new PuppeteerGenPowerPoint(PAGE, { glyphPositions: "layout" }), 0],
             // LibreOffice: the 11.6pt run reaches 0.2 x 11.6 + 10pt below its line's baseline, 8.32pt past the 20pt
             // line's 4pt; the middle-anchored line moves up by half of that.
             [new PuppeteerGenLibreOffice(PAGE), pointsToPixels(pt((0.2 * 11.6 + 10 - 4) / 2))],

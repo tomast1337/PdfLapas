@@ -216,8 +216,10 @@ Node by default the installed font), so a line is never wider than PowerPoint's
 and at most 3/64 px narrower. A run in a face it does not find keeps the natural
 advances, as does every run of the LibreOffice target. The sums start again at
 each run, a word broken after a hyphen spreads its rounding evenly over its
-characters, and the 1/600 in word-start grid and PowerPoint's hinted glyph widths
-inside a word are not reproduced.
+characters, and the 1/600 in word-start grid is not reproduced. Inside a word it
+draws each glyph at PowerPoint's 600 dpi hinted width (`glyphPositions: "device"`,
+the PowerPoint target's default; `"layout"` keeps the rounded advances there, for
+smaller output).
 
 PowerPoint puts each baseline on a 1/600 in (0.12pt) grid. Measured against its
 PDF export of synthetic decks (one line of Arial, 6 to 18pt, in text boxes and

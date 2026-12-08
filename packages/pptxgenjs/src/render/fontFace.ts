@@ -3,8 +3,9 @@
 // a machine that does not have them (docs/HTML_PROFILE.md, "Embedded fonts").
 import type { NormalizedPresentation, NormalizedTextBox } from "@pdflapas/model";
 import type { FontFileResult, UnreadableFont } from "#src/defaults";
-import { sfntTables } from "#src/fontMetrics";
+import { sfntTables, unicodeGlyphs } from "#src/fontMetrics";
 import { subsetFont } from "#src/fontSubset";
+import { woffFont } from "#src/fontWoff";
 import { dataUri } from "#src/normalize/image";
 import { fontFamilyCSS } from "./text";
 
@@ -31,6 +32,8 @@ const MAX_WEIGHT = 1000;
 const NON_BREAKING_HYPHEN = 0x2011;
 const HYPHEN_SUBSTITUTES: readonly number[] = [0x002d, 0x2010];
 const NO_BREAK_SPACE = 0x00a0;
+/** A run's text in the clusters a browser picks one face for. */
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /**
  * The @font-face rules that embed the deck's faces: for each face, weight and style its text runs, bullets and line
@@ -60,6 +63,8 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
             }
         }
     };
+    // The code points each face, weight and style's font maps, by the same key; none for a face left to the renderer.
+    const coverage = new Map<string, ReadonlyMap<number, number>>();
     const boxes: NormalizedTextBox[] = [];
 
     for (const slide of model.slides) {
@@ -88,8 +93,47 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
             }
 
             for (const run of paragraph.runs) {
-                for (const face of [run.fontFace, ...(run.fallbackFaces ?? []), ...lineStartFaces]) {
-                    request(face, run.bold, run.italic, run.text);
+                // The run's face is embedded even without characters: its metrics set the line's height.
+                for (const face of [run.fontFace, ...lineStartFaces]) {
+                    request(face, run.bold, run.italic, face === run.fontFace ? "" : run.text);
+                }
+
+                // A cluster goes to the run's faces in order up to the first whose font maps all of it: a browser
+                // draws it there, so the faces after it never do (a CJK face's fallback CJK face would otherwise
+                // carry the same ideographs again). A non-breaking hyphen is drawn as another character: all faces.
+                for (const { segment } of GRAPHEMES.segment(run.text)) {
+                    for (const face of [run.fontFace, ...(run.fallbackFaces ?? [])]) {
+                        request(face, run.bold, run.italic, segment);
+                        const key = `${face.toLowerCase()}\u0000${run.bold}\u0000${run.italic}`;
+                        let cmap = coverage.get(key);
+
+                        if (cmap === undefined) {
+                            const found = resolve(face, run.bold, run.italic);
+
+                            cmap = new Map();
+                            try {
+                                if (typeof found === "object" && found !== null && found.kind === "font") {
+                                    const { field, field32 } = sfntTables(found.bytes, found.index, "subsetFont");
+
+                                    cmap = unicodeGlyphs(field, field32, "subsetFont");
+                                }
+                            } catch {
+                                // An unreadable font maps nothing here; the loop below reports it.
+                            }
+
+                            coverage.set(key, cmap);
+                        }
+
+                        let covered = !segment.includes(String.fromCodePoint(NON_BREAKING_HYPHEN));
+
+                        for (const character of segment) {
+                            covered &&= cmap.has(character.codePointAt(0) ?? 0);
+                        }
+
+                        if (covered) {
+                            break;
+                        }
+                    }
                 }
             }
 
@@ -176,9 +220,7 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
         }
 
         // `<` escaped as CSS reads it, so a face name cannot close the <style> element it is written in.
-        rules.push(
-            `@font-face { font-family: ${fontFamilyCSS(face.face).replaceAll("<", "\\3c ")}; font-style: ${face.italic ? "italic" : "normal"}; font-weight: ${face.weight}; src: url(${dataUri(subset.bytes, subset.format === "truetype" ? "font/ttf" : "font/otf")}); }`,
-        );
+        rules.push(`@font-face { font-family: ${fontFamilyCSS(face.face).replaceAll("<", "\\3c ")}; font-style: ${face.italic ? "italic" : "normal"}; font-weight: ${face.weight}; src: url(${dataUri(woffFont(subset.bytes), "font/woff")}); }`);
     }
 
     return { kind: "css", css: rules.join("\n") };

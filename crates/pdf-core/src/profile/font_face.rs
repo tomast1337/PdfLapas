@@ -7,8 +7,19 @@ use crate::model::EmbeddedFont;
 
 /// The rule's `font-weight` range (CSS Fonts 4).
 const WEIGHTS: std::ops::RangeInclusive<u16> = 1..=1000;
-/// The media types a rule's `src` may have: TrueType or CFF outlines.
-const FONT_TYPES: [&str; 2] = ["font/ttf", "font/otf"];
+/// The media types a rule's `src` may have: TrueType or CFF outlines, or either as WOFF 1.0 (what `toHtml()` writes).
+const FONT_TYPES: [&str; 3] = ["font/ttf", "font/otf", "font/woff"];
+const WOFF_TYPE: &str = "font/woff";
+/// WOFF 1.0: a 44-byte header (signature `wOFF`, flavor at 4, numTables at 12, totalSfntSize at 16), then 20-byte
+/// table records (tag, offset, compLength, origLength, origChecksum).
+const WOFF_SIGNATURE: &[u8; 4] = b"wOFF";
+const WOFF_HEADER_SIZE: usize = 44;
+const WOFF_RECORD_SIZE: usize = 20;
+/// sfnt: a 12-byte header, then 16-byte table records (tag, checksum, offset, length).
+const SFNT_HEADER_SIZE: usize = 12;
+const SFNT_RECORD_SIZE: usize = 16;
+/// The largest font a WOFF may unpack to, so a small `data:` URI cannot claim gigabytes: above any single face.
+const MAX_WOFF_SFNT_SIZE: usize = 128 << 20;
 /// A CSS escape holds at most six hex digits.
 const MAX_ESCAPE_DIGITS: usize = 6;
 
@@ -70,13 +81,18 @@ fn font_face(body: &str) -> Result<EmbeddedFont, String> {
         .ok_or_else(|| fail("src is not url(data:…)"))?;
     let (mime, bytes) = data_uri_bytes(uri).map_err(|e| fail(&e))?;
     if !FONT_TYPES.iter().any(|t| t.eq_ignore_ascii_case(mime)) {
-        return Err(fail(&format!("src type '{mime}' is not font/ttf or font/otf")));
+        return Err(fail(&format!("src type '{mime}' is not font/ttf, font/otf or font/woff")));
     }
+    let data = if mime.eq_ignore_ascii_case(WOFF_TYPE) {
+        sfnt_from_woff(&bytes).map_err(|e| fail(&e))?
+    } else {
+        bytes
+    };
     Ok(EmbeddedFont {
         italic: italic.ok_or_else(|| fail("no font-style"))?,
         weight: f32::from(weight.ok_or_else(|| fail("no font-weight"))?),
         family,
-        data: bytes,
+        data,
     })
 }
 
@@ -111,6 +127,66 @@ fn css_string(text: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// The sfnt a WOFF 1.0 font holds: each table inflated (zlib) or copied, 4-byte aligned behind a new table directory.
+fn sfnt_from_woff(woff: &[u8]) -> Result<Vec<u8>, String> {
+    let bytes = |at: usize, n: usize| woff.get(at..at.checked_add(n)?);
+    let u16_at = |at: usize| bytes(at, 2).and_then(|b| b.try_into().ok()).map(u16::from_be_bytes);
+    let u32_at = |at: usize| bytes(at, 4).and_then(|b| b.try_into().ok()).map(u32::from_be_bytes);
+    let truncated = || "the WOFF font is truncated".to_string();
+    if bytes(0, 4) != Some(&WOFF_SIGNATURE[..]) {
+        return Err("the font/woff data is not a WOFF font".into());
+    }
+    let flavor = u32_at(4).ok_or_else(truncated)?;
+    let count = usize::from(u16_at(12).ok_or_else(truncated)?);
+    let mut sfnt = Vec::new();
+    sfnt.extend_from_slice(&flavor.to_be_bytes());
+    // searchRange is 16 times the largest power of two not above numTables; entrySelector its log2.
+    let selector = u16::try_from(count.max(1).ilog2()).unwrap_or_default();
+    let count16 = u16::try_from(count).unwrap_or_default();
+    for field in [count16, 16 << selector, selector, count16.wrapping_mul(16).wrapping_sub(16 << selector)] {
+        sfnt.extend_from_slice(&field.to_be_bytes());
+    }
+    let mut at = SFNT_HEADER_SIZE + SFNT_RECORD_SIZE * count;
+    sfnt.resize(at, 0);
+    for index in 0..count {
+        let record = WOFF_HEADER_SIZE + WOFF_RECORD_SIZE * index;
+        let tag = bytes(record, 4).ok_or_else(truncated)?;
+        let [offset, compressed, length, checksum] = [4, 8, 12, 16].map(|field| u32_at(record + field).map(|v| v as usize));
+        let (offset, compressed, length) = (offset.ok_or_else(truncated)?, compressed.ok_or_else(truncated)?, length.ok_or_else(truncated)?);
+        let data = bytes(offset, compressed).ok_or_else(truncated)?;
+        if at.saturating_add(length) > MAX_WOFF_SFNT_SIZE {
+            return Err(format!("the WOFF font unpacks to more than {MAX_WOFF_SFNT_SIZE} bytes"));
+        }
+        if compressed == length {
+            sfnt.extend_from_slice(data);
+        } else {
+            let table = fdeflate::decompress_to_vec_bounded(data, length)
+                .ok()
+                .filter(|table| table.len() == length)
+                .ok_or_else(|| format!("WOFF table '{}' does not inflate to its {length} bytes", String::from_utf8_lossy(tag)))?;
+            sfnt.extend_from_slice(&table);
+        }
+        sfnt.resize(sfnt.len().next_multiple_of(4), 0);
+        let entry = SFNT_HEADER_SIZE + SFNT_RECORD_SIZE * index;
+        let fields = [
+            u32::from_be_bytes(tag.try_into().map_err(|_| truncated())?),
+            checksum.ok_or_else(truncated)? as u32,
+            at as u32,
+            length as u32,
+        ];
+        for (slot, field) in sfnt
+            .get_mut(entry..entry + SFNT_RECORD_SIZE)
+            .ok_or_else(truncated)?
+            .chunks_exact_mut(4)
+            .zip(fields)
+        {
+            slot.copy_from_slice(&field.to_be_bytes());
+        }
+        at = sfnt.len();
+    }
+    Ok(sfnt)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +206,48 @@ mod tests {
         Ok(())
     }
 
+    /// A WOFF of two tables: `abcd` x 4 deflated (zlib, 14 bytes) and `xyz` stored, each 4-byte aligned.
+    fn woff(tables: &[(&[u8; 4], &[u8], u32)]) -> Vec<u8> {
+        let mut out = b"wOFF\0\x01\0\0".to_vec();
+        out.resize(WOFF_HEADER_SIZE, 0);
+        out[12..14].copy_from_slice(&(tables.len() as u16).to_be_bytes());
+        let mut at = WOFF_HEADER_SIZE + WOFF_RECORD_SIZE * tables.len();
+        let mut data = Vec::new();
+        for (tag, bytes, length) in tables {
+            out.extend_from_slice(*tag);
+            for field in [at as u32, bytes.len() as u32, *length, 0x1234_5678] {
+                out.extend_from_slice(&field.to_be_bytes());
+            }
+            data.extend_from_slice(bytes);
+            data.resize(data.len().next_multiple_of(4), 0);
+            at = WOFF_HEADER_SIZE + WOFF_RECORD_SIZE * tables.len() + data.len();
+        }
+        out.extend_from_slice(&data);
+        out
+    }
+
+    #[test]
+    fn unpacks_a_woff_font_into_its_sfnt() -> Result<(), String> {
+        const DEFLATED: [u8; 14] = [120, 218, 75, 76, 74, 78, 73, 68, 194, 0, 52, 80, 6, 41];
+        let sfnt = sfnt_from_woff(&woff(&[(b"abcd", &DEFLATED, 16), (b"xyz ", b"xyz", 3)]))?;
+        let mut want = b"\0\x01\0\0\0\x02\0\x20\0\x01\0\0".to_vec();
+        want.extend_from_slice(b"abcd\x12\x34\x56\x78\0\0\0\x2c\0\0\0\x10xyz \x12\x34\x56\x78\0\0\0\x3c\0\0\0\x03");
+        want.extend_from_slice(&b"abcd".repeat(4));
+        want.extend_from_slice(b"xyz\0");
+        assert_eq!(sfnt, want);
+        // A table that inflates to other than its length, a record past the end, and a claim past the limit.
+        for (bad, error) in [
+            (woff(&[(b"abcd", &DEFLATED, 15)]), "does not inflate"),
+            (woff(&[(b"abcd", &DEFLATED, 17)]), "does not inflate"),
+            (woff(&[(b"abcd", &DEFLATED, 16)])[..50].to_vec(), "truncated"),
+            (woff(&[(b"abcd", &DEFLATED, u32::MAX)]), "unpacks to more than"),
+        ] {
+            let message = sfnt_from_woff(&bad).err().unwrap_or_default();
+            assert!(message.contains(error), "{error}: {message}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn rejects_anything_outside_the_profile() {
         let rule = |body: &str| read_font_faces(&format!("@font-face {{ {body} }}"));
@@ -139,7 +257,8 @@ mod tests {
             (base.replace("400", "0"), "not a whole number"),
             (base.replace("normal", "oblique"), "not normal or italic"),
             (base.replace(TTF, "https://example.test/a.ttf"), "not a data URI"),
-            (base.replace("font/ttf", "font/woff2"), "is not font/ttf or font/otf"),
+            (base.replace("font/ttf", "font/woff2"), "is not font/ttf, font/otf or font/woff"),
+            (base.replace("font/ttf", "font/woff"), "is not a WOFF font"),
             (base.replace("url(", "local("), "src is not url"),
             (format!("{base} font-display: swap;"), "not in the profile"),
             (format!("{base} font-weight: 700;"), "more than one font-weight"),

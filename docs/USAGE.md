@@ -607,9 +607,11 @@ finds the font files: by default on Node the one fontconfig matches, as for the 
 bytes, index }`, `{ kind: "unknown" }` (left to the renderer's fonts) or `{ kind: "unreadable", face, path, reason }`
 (a `warnings()` line). A face whose OS/2 `fsType` forbids embedding (bit 1, restricted licence, or bit 9, bitmap
 only) is left out with a `warnings()` line naming the face and the bit; one that forbids subsetting (bit 8) is
-embedded whole. The same deck and fonts give the same bytes. Subsets are big for CJK text: a 20-slide synthetic deck
-of about 1,650 distinct ideographs in one Noto Sans CJK face grew from 112 KB to 3.0 MB of HTML (25 KB to 1.5 MB
-gzipped). Chart text is not embedded yet. The `@pdflapas/pptxgenjs/html` entry has no default resolver, so the
+embedded whole. The same deck and fonts give the same bytes. Fonts are written as WOFF (zlib-compressed tables), and a
+fallback face carries only the characters the faces before it lack. Subsets are still big for CJK text, since they keep
+the face's glyph ids and with them its whole-font tables: a 20-slide synthetic deck of about 1,650 distinct ideographs
+in Noto Sans CJK JP is 26 KB of HTML without the option and 1.66 MB with it (1.22 MB gzipped). Chart text is not
+embedded yet. The `@pdflapas/pptxgenjs/html` entry has no default resolver, so the
 option needs one there:
 
 ```typescript

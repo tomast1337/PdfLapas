@@ -152,13 +152,13 @@ the head carries the deck's own faces:
         font-family: "Liberation Sans";
         font-style: normal;
         font-weight: 400;
-        src: url(data:font/ttf;base64,…);
+        src: url(data:font/woff;base64,…);
     }
     @font-face {
         font-family: "Liberation Sans";
         font-style: normal;
         font-weight: 700;
-        src: url(data:font/ttf;base64,…);
+        src: url(data:font/woff;base64,…);
     }
 </style>
 ```
@@ -170,15 +170,18 @@ the head carries the deck's own faces:
   shares its rule, so a renderer emboldens it as it would the installed face. Rules are in order of face name, then
   weight and style; the same deck gives the same bytes.
 - **The properties, in this order:** `font-family` (one quoted family, escaped as in a run's `font-family`, with `<`
-  written `\3c ` so it cannot end the element), `font-style`, `font-weight`, `src`. `src` is `url(data:font/ttf;base64,…)`
-  for TrueType outlines or `url(data:font/otf;base64,…)` for CFF ones, with no quotes or `format()`: only `data:`, so
-  the document never depends on a base URL or the network. Anything else in the element is an error for the WASM reader.
+  written `\3c ` so it cannot end the element), `font-style`, `font-weight`, `src`. `src` is `url(data:font/woff;base64,…)`,
+  the font as WOFF 1.0 (each table zlib-compressed, #845), with no quotes or `format()`: only `data:`, so the document
+  never depends on a base URL or the network. Readers also take an uncompressed `data:font/ttf` (TrueType outlines) or
+  `data:font/otf` (CFF), as `toHtml()` wrote before. Anything else in the element is an error for the WASM reader.
 - **A subset, glyph ids unchanged.** The font holds the face's tables with the outlines of every glyph the deck's
   characters reach (through the cmap, GSUB substitutions and composite glyphs) and every other glyph's outline empty;
   its cmap maps only those characters, and its `post` has no glyph names. GSUB, GPOS, `kern`, `hmtx` and `vmtx` are the
   face's own, so text shapes and advances exactly as with the installed face. A face whose OS/2 `fsType` sets bit 8
   (no subsetting) is embedded whole. Characters the subset lacks fall through to the run's next family, as they would
-  in the installed face.
+  in the installed face. A run's fallback face gets only the characters (grapheme clusters) that the faces before it
+  in the run's `font-family` do not map, since a browser never draws the others in it; the run's own face always gets
+  a rule, as its metrics set the line's height.
 - **Licences.** A face whose `fsType` sets bit 1 (restricted licence embedding) or bit 9 (bitmap embedding only) is
   not embedded: `warnings()` names it and the bit, and the renderers draw it from their own fonts. So is a font file
   that cannot be read.
@@ -931,8 +934,8 @@ backend.
   writes it: a bare name such as `Arial` or `sans-serif` is an error, since those are the print step's. A run's `font-kerning` is `none`, `normal` or `auto`; `none` turns the font's `kern` feature off
   in the layout.
 - **Embedded fonts are `data:` URIs.** `<style id="pdflapas-fonts">` holds only [`@font-face` rules](#embedded-fonts)
-  in the form `toHtml()` writes; another property, a `src` that is not a base64 `data:font/ttf` or `data:font/otf` URI,
-  or a font the renderer cannot read is an error naming the family.
+  in the form `toHtml()` writes; another property, a `src` that is not a base64 `data:font/woff`, `data:font/ttf` or
+  `data:font/otf` URI, or a font the renderer cannot read is an error naming the family.
 - **Images are `data:` URIs.** The parser fetches nothing; a path or URL in `src` is an error (`toHtml()`
   always inlines images). PNG, JPEG, GIF and WebP are recognized by their bytes, whatever the media type
   says, as browsers sniff them; an animated GIF or WebP draws its first frame, and a GIF whose first frame

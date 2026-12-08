@@ -7,6 +7,8 @@ publish = false
 [dependencies]
 # Already in the tree through krilla (same version): image data-URI payloads.
 base64 = "0.22.1"
+# Already in the tree through png (same version): the zlib-compressed tables of an embedded WOFF font.
+fdeflate = "0.3.7"
 # Already in the tree through krilla's raster-images (same versions): the alpha channel a picture's
 # drop-shadow() is cast from.
 gif = "0.14.2"

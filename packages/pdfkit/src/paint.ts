@@ -123,7 +123,7 @@ export type GlyphPiece = {
 };
 
 /** PDFKit's number in content (PDFObject.number): six decimals. */
-const pdfNumber = (n: number) => Math.round(n * 1e6) / 1e6;
+export const pdfNumber = (n: number) => Math.round(n * 1e6) / 1e6;
 
 /**
  * Draws `pieces`, unwrapped, in the current face, fill (`fill`) and stroke (`stroke`), with their baseline at `y`, as

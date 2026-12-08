@@ -1,14 +1,35 @@
 // One render: parses the profile HTML once, writes one PDFKit page per slide container and collects what the
 // renderer could not draw and the faces it had no font for.
-import { CSS_PX_PER_INCH, htmlDocument, inches, inchesToPoints, MAX_ELEMENT_DEPTH, type MissingFont, PDF_PRODUCER, POINTS_PER_INCH, checkProfileVersion, PROFILE_META_PREFIX } from "@pdflapas/model";
+import {
+    CSS_PX_PER_INCH,
+    type DisplayListComponent,
+    type HtmlPresentationDocument,
+    htmlDocument,
+    inches,
+    inchesToPoints,
+    MAX_ELEMENT_DEPTH,
+    type MissingFont,
+    PDF_PRODUCER,
+    POINTS_PER_INCH,
+    checkProfileVersion,
+    PROFILE_META_PREFIX,
+    readComponentDisplayList,
+} from "@pdflapas/model";
 import PDFDocument from "pdfkit";
-import { attribute, children, descendants, hasAttribute, hasClass, parseTree, textContent } from "./dom";
+import { componentBoxes, type ListFace } from "./component";
+import { attribute, children, descendants, type Element, hasAttribute, hasClass, parseTree, textContent } from "./dom";
 import { type Face, withEmbeddedFaces } from "./fonts";
-import { drawSlide } from "./slide";
+import { type ComponentLists, drawSlide } from "./slide";
 import { Effects } from "./effect/index";
 import { embedImagesInOrder } from "./internals";
 import type { RenderBudget } from "./paint";
 import { createShaper } from "./text/shaper";
+
+/**
+ * Lays the deck's components out with @pdflapas/wasm: the display list's JSON, or why it cannot (the package is not
+ * installed). Called only for a deck with a component PDFKit cannot draw as boxes.
+ */
+export type ComponentLayout = (document: HtmlPresentationDocument) => Promise<{ readonly kind: "json"; readonly json: string } | { readonly kind: "unavailable"; readonly reason: string }>;
 
 export type RenderResult = {
     readonly pdf: Uint8Array;
@@ -26,7 +47,7 @@ const FIXED_DATE = new Date(0);
 /** The profile's date: UTC to the second or millisecond, as `Date.prototype.toISOString()` writes it. */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
-export async function renderHtml(html: string, faces: readonly Face[]): Promise<RenderResult> {
+export async function renderHtml(html: string, faces: readonly Face[], layOut: ComponentLayout): Promise<RenderResult> {
     const { pageSize } = htmlDocument(html);
     const tree = parseTree(html, "document");
 
@@ -113,7 +134,56 @@ export async function renderHtml(html: string, faces: readonly Face[]): Promise<
     const warnings = new Set<string>();
     const missing = new Map<string, { objects: Set<string>; used: string | undefined }>();
     const fontStyle = head && children(head).find(element => element.tagName === "style" && attribute(element, "id", "") === "pdflapas-fonts");
-    const shaper = createShaper(fontStyle ? withEmbeddedFaces(textContent(fontStyle), faces) : faces);
+    const drawn = fontStyle ? withEmbeddedFaces(textContent(fontStyle), faces) : faces;
+    const shaper = createShaper(drawn);
+    const componentElements: Element[] = [];
+
+    for (const slide of slides) {
+        for (const element of children(slide)) {
+            if (hasClass(element, "slide-component")) {
+                componentElements.push(element);
+            }
+        }
+    }
+
+    let components: ComponentLists = { kind: "none" };
+
+    // Which markup is boxes does not depend on the size they are laid out in.
+    if (componentElements.some(element => componentBoxes(element, { width: 0, height: 0 }).kind === "layout")) {
+        const laidOut = await layOut({ html, pageSize });
+
+        if (laidOut.kind === "unavailable") {
+            components = laidOut;
+        } else {
+            const read = readComponentDisplayList(laidOut.json);
+
+            // The WASM module this package was built with writes what it reads: anything else is a mismatched install.
+            if (read.kind === "invalid") {
+                throw new Error(`@pdflapas/wasm returned a component display list @pdflapas/pdfkit cannot read (${read.reason}); install the versions released together`);
+            }
+
+            if (read.list.components.length !== componentElements.length) {
+                throw new Error(`@pdflapas/wasm laid out ${read.list.components.length} components, the document has ${componentElements.length}`);
+            }
+
+            const byElement = new Map<Element, DisplayListComponent>();
+            const listFaces: ListFace[] = [];
+
+            for (const [index, element] of componentElements.entries()) {
+                byElement.set(element, read.list.components[index]!);
+            }
+
+            // A face PDFKit dropped (one without outlines) has no match: its runs are reported.
+            for (const listFace of read.list.faces) {
+                const face = drawn.find(({ source }) => (listFace.kind === "file" ? source.kind === "file" && source.file === listFace.file && source.index === listFace.index : source.kind === "embedded" && source.font === listFace.font));
+
+                listFaces.push(face ? { kind: "face", face } : { kind: "none", family: listFace.family });
+            }
+
+            components = { kind: "lists", components: byElement, faces: listFaces };
+        }
+    }
+
     const registered = new Set<string>();
     const effects = new Effects();
     const budget: RenderBudget = { decorationPieces: 0, svgPoints: 0 };
@@ -139,6 +209,7 @@ export async function renderHtml(html: string, faces: readonly Face[]): Promise<
             slide,
             {
                 report,
+                components,
                 paint: object => ({
                     doc,
                     shaper,

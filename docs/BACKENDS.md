@@ -493,9 +493,11 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
   edge drawn once (the steps of `crates/pdf-core`'s `table.rs`).
 - Charts: the chart's SVG in the HTML, drawn with the SVG picture subset in its box and clipped to it, as
   `crates/pdf-core` draws it.
-- Components: nested sized `<div>` boxes, each at its parent's top-left and filled, clipped to the component box;
-  markup that needs CSS flow layout is reported. (WASM lays components out with Blitz; PDFKit will draw that
-  layout's display list, #871.)
+- Components: nested sized `<div>` boxes, each at its parent's top-left and filled, clipped to the component box,
+  are drawn by PDFKit itself. Any other markup is laid out by `@pdflapas/wasm` (an optional peer dependency, loaded
+  only for a deck that has such a component) and drawn from its display list, so it draws as the WASM backend
+  draws it, rejections included ([COMPONENTS.md](./COMPONENTS.md#pdfkit-backend)). Without `@pdflapas/wasm`
+  installed, such a component is reported, naming the package.
 
 **Reported** (an error by default, a `warnings()` line under `onUnsupported: "warn"`): SVG elements outside that
 subset; an inner shadow on anything but a picture (as WASM reports it); a keycap's ring (its base character is

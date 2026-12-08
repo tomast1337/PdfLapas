@@ -2,6 +2,9 @@
 // searched per character for a face that has its glyph (Chromium's and pdf-core's per-character fallback).
 import { create, type Font } from "fontkit";
 
+/** Where a face comes from, as a component display list names it: face `index` of the caller's font file `file`, or the deck's `font`th embedded font. */
+export type FaceSource = { readonly kind: "file"; readonly file: number; readonly index: number } | { readonly kind: "embedded"; readonly font: number };
+
 /** One face of the caller's font files. `key` names it in the PDFKit document. */
 export type Face = {
     readonly key: string;
@@ -9,6 +12,7 @@ export type Face = {
     readonly families: readonly string[];
     readonly bold: boolean;
     readonly italic: boolean;
+    readonly source: FaceSource;
 };
 
 /** What a run asks for: `font-family` (its face, then the target's fallback faces), `lang`, `font-weight: bold`, `font-style: italic`. */
@@ -90,14 +94,14 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
         }
 
         const fonts = "fonts" in parsed ? parsed.fonts : [parsed];
-        const drawable: Font[] = [];
+        const drawable: { font: Font; index: number }[] = [];
 
-        for (const font of fonts) {
+        for (const [face, font] of fonts.entries()) {
             // `as`: fontkit keeps the table directory on the font; @types/fontkit does not declare it.
             const tables = (font as unknown as { directory?: { tables?: Record<string, unknown> } }).directory?.tables ?? {};
 
             if (OUTLINE_TABLES.some(tag => tag in tables)) {
-                drawable.push(font);
+                drawable.push({ font, index: face });
             }
         }
 
@@ -105,7 +109,7 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
             throw new Error(`Font #${index} contains no usable font faces (PDFKit draws outline glyphs only, not bitmap color fonts)`);
         }
 
-        for (const font of drawable) {
+        for (const { font, index: face } of drawable) {
             // `as`: as above, the table directory @types/fontkit does not declare.
             const tables = (font as unknown as { directory?: { tables?: Record<string, unknown> } }).directory?.tables ?? {};
             const missing = REQUIRED_TABLES.filter(tag => !(tag in tables) && (tag !== "loca" || "glyf" in tables));
@@ -142,7 +146,7 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
                 throw new Error(`Font #${index} cannot draw its glyphs (${error instanceof Error ? error.message : String(error)}); the file is damaged`, { cause: error });
             }
 
-            faces.push({ key: `F${faces.length}`, font, families: [...new Set(families)], ...style });
+            faces.push({ key: `F${faces.length}`, font, families: [...new Set(families)], ...style, source: { kind: "file", file: index, index: face } });
         }
     }
 
@@ -160,11 +164,14 @@ const MAX_FONT_WEIGHT = 1000;
  */
 export function withEmbeddedFaces(css: string, faces: readonly Face[]): readonly Face[] {
     const embedded: Face[] = [];
+    let rules = 0;
 
     for (const rule of css.split("\n")) {
         if (!rule.trim()) {
             continue;
         }
+
+        const font = rules++;
 
         const match = FONT_FACE_RULE.exec(rule.trim());
         const weight = Number(match?.[3]);
@@ -184,7 +191,7 @@ export function withEmbeddedFaces(css: string, faces: readonly Face[]): readonly
         }
 
         for (const face of parsed) {
-            embedded.push({ ...face, key: `E${embedded.length}`, families: [family.toLowerCase()], bold: weight >= BOLD_WEIGHT, italic: match[2] === "italic" });
+            embedded.push({ ...face, key: `E${embedded.length}`, families: [family.toLowerCase()], bold: weight >= BOLD_WEIGHT, italic: match[2] === "italic", source: { kind: "embedded", font } });
         }
     }
 

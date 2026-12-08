@@ -20,6 +20,8 @@ import { record, strokeOutline } from "../packages/pdfkit/src/path";
 import { layoutText } from "../packages/pdfkit/src/text/layout";
 import { createShaper } from "../packages/pdfkit/src/text/shaper";
 import { parseFonts } from "../packages/pdfkit/src/fonts";
+import { wasmComponentLayout } from "../packages/pdfkit/src/component";
+import { renderHtml } from "../packages/pdfkit/src/document";
 import { populateWebpDeck } from "./visual/wasm/format-deck";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
@@ -234,22 +236,115 @@ describe("PDFKit renderer", () => {
         expect(renderer.warnings()).toEqual([]);
     });
 
-    test("draws a component's nested sized boxes and reports markup that needs CSS flow layout (#651)", async () => {
-        const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+    test("draws a component's nested sized boxes itself and other markup from @pdflapas/wasm's display list (#651, #871)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         const deck = new NodePuppeteerGen(PAGE);
 
         deck.registerComponent("test/bar", 1, { render: () => `<div style="width:100%;height:100%;background:#E0E0E0"><div style="width:75%;height:200%;background:#4472C4"></div></div>` });
-        deck.registerComponent("test/text", 1, { render: () => `<div style="width:100%;height:100%;background:#E0E0E0"><strong>Lorem</strong></div>` });
+        deck.registerComponent("test/text", 1, { render: () => `<div style="width:100%;height:100%;background:#E0E0E0;font-family:Arial"><strong>Lorem</strong> ipsum</div>` });
         deck.addSlide().addComponent({ type: "test/bar", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 0.5 });
         deck.addSlide().addComponent({ type: "test/text", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 0.5 });
-        const [bar = "", text = ""] = pageContents(await renderer.render(await deck.toHtml()));
+        const pdf = await renderer.render(await deck.toHtml());
+        const [bar = "", text = ""] = pageContents(pdf);
 
         // Each box at the component's top-left, the inner one 75% wide and 200% tall, clipped to the 384 x 48 px box.
         expect(bar).toContain("96 96 384 48 re\nW n");
         expect(bar).toMatch(/0\.87843\d* 0\.87843\d* 0\.87843\d* scn\n\/Gs1 gs\n96 96 384 48 re\nf/);
         expect(bar).toContain("96 96 288 96 re\nf");
-        expect(text).toContain("96 96 384 48 re\nf");
-        expect(renderer.warnings()).toEqual(["slide 2: object 'Component 0': component markup other than nested <div> boxes styled inline (<strong>) is not drawn"]);
+        // The text component's laid-out box, filled under the box, and its two runs (bold, regular) in glyph ids.
+        expect(text).toContain("96 96 384 48 re\nW n");
+        expect(text).toContain("1 0 0 1 96 96 cm");
+        const runs = [...text.matchAll(/\/(F\d+) [\d.]+ Tf\n\[([^\]]*)\] TJ/g)];
+
+        expect(runs.map(([, font]) => font)).toHaveLength(2);
+        expect(new Set(runs.map(([, font]) => font)).size).toBe(2);
+        // ToUnicode: the glyphs of each run read back as the run's text.
+        const unicode: string[][] = [];
+
+        for (const match of Buffer.from(pdf)
+            .toString("latin1")
+            .matchAll(/stream\n/g)) {
+            const start = (match.index ?? 0) + match[0].length;
+            const bytes = Buffer.from(pdf).subarray(start, Buffer.from(pdf).indexOf("endstream", start));
+            let cmap: string;
+
+            try {
+                cmap = inflateSync(bytes).toString("latin1");
+            } catch {
+                continue;
+            }
+
+            for (const [, first, entries] of cmap.matchAll(/<([0-9a-f]{4})> <[0-9a-f]{4}> \[([^\]]*)\]/g)) {
+                const map: string[] = [];
+
+                for (const [index, [, hex]] of [...(entries ?? "").matchAll(/<([0-9a-f ]*)>/g)].entries()) {
+                    let text = "";
+
+                    for (const [unit] of (hex ?? "").matchAll(/[0-9a-f]{4}/g)) {
+                        text += String.fromCharCode(Number.parseInt(unit, 16));
+                    }
+
+                    map[Number.parseInt(first ?? "0", 16) + index] = text;
+                }
+
+                unicode.push(map);
+            }
+        }
+
+        // Fonts are numbered in the order PDFKit embeds them; try each CMap for each run.
+        const read = runs.map(([, , glyphs]) => {
+            const ids = [...(glyphs ?? "").matchAll(/<([0-9a-f]{4})>/g)].map(([, hex]) => Number.parseInt(hex ?? "0", 16));
+
+            return unicode.map(map => ids.map(id => map[id] ?? "?").join(""));
+        });
+
+        expect(read[0]).toContain("Lorem");
+        expect(read[1]).toContain(" ipsum");
+        expect(renderer.warnings()).toEqual([]);
+        await renderer.close();
+    });
+
+    test("loads @pdflapas/wasm only for a component it cannot draw as boxes, and reports by name when it is not installed (#871)", async () => {
+        const faces = parseFonts(liberationSans);
+        const html = async (markup: string | undefined) => {
+            const deck = new NodePuppeteerGen(PAGE);
+
+            deck.addSlide().addText("Lorem", { x: 1, y: 1, w: 3, h: 1 });
+            if (markup !== undefined) {
+                deck.registerComponent("test/markup", 1, { render: () => markup });
+                deck.addSlide().addComponent({ type: "test/markup", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 0.5, objectName: "Lorem" });
+            }
+
+            return (await deck.toHtml()).html;
+        };
+        let imports = 0;
+        const missing = wasmComponentLayout(liberationSans, async () => {
+            imports += 1;
+            throw new Error("Cannot find package '@pdflapas/wasm'");
+        });
+
+        for (const markup of [undefined, `<div style="width:50%;height:100%;background:#E0E0E0"></div>`]) {
+            expect((await renderHtml(await html(markup), faces, missing.layOut)).warnings).toEqual([]);
+        }
+
+        expect(imports).toBe(0);
+        const { warnings } = await renderHtml(await html("<p>Lorem</p>"), faces, missing.layOut);
+
+        expect(imports).toBe(1);
+        expect(warnings).toEqual(["slide 2: object 'Lorem': component markup other than nested <div> boxes styled inline (text) is not drawn: install @pdflapas/wasm to draw it, PDFKit lays components out with it"]);
+        await missing.close();
+    });
+
+    test("rejects the component markup the WASM renderer rejects, with its message (#871)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+        const deck = new NodePuppeteerGen(PAGE);
+
+        deck.registerComponent("test/shadow", 1, { render: () => '<div style="box-shadow: 0 1px 2px #000">Lorem</div>' });
+        deck.addSlide().addComponent({ type: "test/shadow", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Lorem" });
+        await expect(renderer.render(await deck.toHtml())).rejects.toThrow(
+            "invalid PdfLapas HTML: slide 1: object 'Lorem': component 'test/shadow' v1: CSS property 'box-shadow' on <div> is not drawn by the WASM renderer: render this component with Puppeteer",
+        );
+        await renderer.close();
     });
 
     test("turns vertical text a quarter, its lines down or up the box as pdf-core's draw_text does (#647)", async () => {

@@ -1,0 +1,226 @@
+// Component objects (docs/COMPONENTS.md "PDFKit"): nested sized boxes are read and drawn here; any other markup is
+// drawn from the display list @pdflapas/wasm lays it out into (#871), so PDFKit draws what WASM draws without a CSS
+// engine of its own.
+import type { DisplayListComponent, DisplayListOp, HtmlPresentationDocument } from "@pdflapas/model";
+import type { ComponentLayout } from "./document";
+import { type Color, color, type Parsed, px, readStyle, take } from "./css";
+import { children, type Element, hasAttribute, textContent } from "./dom";
+import type { Face } from "./fonts";
+import { internals, opacityGroup } from "./internals";
+import { captureFill, fill, type Paint, pdfNumber, stroke, useFace } from "./paint";
+import { reportUnread } from "./text/read";
+
+/** A box of a component made of nested sized boxes, each at its parent's top-left. */
+export type ComponentBox = { readonly width: number; readonly height: number; readonly background: Color | undefined };
+
+/**
+ * The nested sized `<div>` boxes styled inline a component's markup is, as PDFKit draws them itself (in a box
+ * `size` px), or what else it holds, which needs a layout.
+ */
+export type ComponentBoxes = { readonly kind: "boxes"; readonly boxes: readonly ComponentBox[] } | { readonly kind: "layout"; readonly reason: string };
+
+/** A component box's `width` or `height`: px, % of its parent's, or 0. */
+function componentLength(value: string, parent: number): Parsed<number> {
+    const percent = /^(\d*\.?\d+)%$/.exec(value)?.[1];
+
+    if (percent !== undefined) {
+        return { kind: "parsed", value: (Number(percent) / 100) * parent };
+    }
+
+    return value === "0" ? { kind: "parsed", value: 0 } : px(value);
+}
+
+export function componentBoxes(element: Element, size: { readonly width: number; readonly height: number }): ComponentBoxes {
+    const boxes: ComponentBox[] = [];
+    let parent = size;
+
+    if (textContent(element).trim()) {
+        return { kind: "layout", reason: "text" };
+    }
+
+    for (let level = children(element); level.length;) {
+        const [child, second] = level;
+
+        if (!child || second || child.tagName !== "div" || hasAttribute(child, "class")) {
+            return { kind: "layout", reason: `<${second?.tagName ?? child?.tagName ?? ""}>` };
+        }
+
+        const style = readStyle(child);
+        const width = componentLength(take(style, "width", ""), parent.width);
+        const height = componentLength(take(style, "height", ""), parent.height);
+        const paintValue = take(style, "background-color", take(style, "background", ""));
+        const background = paintValue ? color(paintValue) : undefined;
+        const unread: string[] = [];
+
+        reportUnread(child, style, [], what => unread.push(what));
+        if (width.kind === "invalid" || height.kind === "invalid" || background?.kind === "invalid" || unread.length) {
+            return { kind: "layout", reason: "<div> styled past a px or % width and height and a colour" };
+        }
+
+        boxes.push({ width: width.value, height: height.value, background: background?.value });
+        parent = { width: width.value, height: height.value };
+        level = children(child);
+    }
+
+    return { kind: "boxes", boxes };
+}
+
+/** A face of the display list, as the render's faces resolve it; none for one PDFKit has no outlines for. */
+export type ListFace = { readonly kind: "face"; readonly face: Face } | { readonly kind: "none"; readonly family: string };
+
+/** Draws `component`'s display list: its operations under its box's corner, clipped to the box. */
+export function drawComponent(paint: Paint, component: DisplayListComponent, faces: readonly ListFace[]): void {
+    const doc = paint.doc;
+
+    doc.save();
+    doc.rect(component.x, component.y, component.width, component.height).clip();
+    doc.translate(component.x, component.y);
+    drawOps(paint, component.ops, faces);
+    doc.restore();
+}
+
+function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: readonly ListFace[]): void {
+    const doc = paint.doc;
+
+    for (const op of ops) {
+        if (op.kind === "fill") {
+            const paintColor = { rgb: [op.color[0], op.color[1], op.color[2]] as const, alpha: op.color[3] };
+            const rule = op.evenOdd ? "even-odd" : "non-zero";
+
+            fill(paint, paintColor);
+            doc.path(op.path).fill(rule);
+            captureFill(paint, paintColor, pen => pen.path(op.path));
+        } else if (op.kind === "opacity") {
+            opacityGroup(doc, op.opacity, () => drawOps(paint, op.ops, faces));
+        } else if (op.kind === "clip") {
+            doc.save();
+            doc.path(op.path).clip();
+            drawOps(paint, op.ops, faces);
+            doc.restore();
+        } else {
+            const listFace = faces[op.face];
+
+            if (listFace?.kind !== "face") {
+                paint.report(`component text "${op.text}" in ${listFace?.family ?? "a face"}, which has no outline glyphs PDFKit can draw, is not drawn`);
+                continue;
+            }
+
+            // One text object per run, as pdf-core writes it: the glyphs given, each pen stepped to the next by the
+            // run's advance (a TJ number where it differs from the glyph's width), a glyph off its pen by its own Tm.
+            const face = listFace.face;
+            const runColor = { rgb: [op.color[0], op.color[1], op.color[2]] as const, alpha: op.color[3] };
+            const pdf = internals(doc);
+
+            useFace(paint, face, op.size);
+            const font = pdf._font;
+
+            doc.save();
+            fill(paint, runColor);
+            if (op.embolden > 0) {
+                stroke(paint, runColor, op.embolden);
+            }
+
+            // Synthetic italic: a shear about the baseline.
+            if (op.skew !== 0) {
+                doc.transform(1, 0, -op.skew, 1, op.skew * op.y, 0);
+            }
+
+            doc.transform(1, 0, 0, -1, 0, pdf.page.height);
+            pdf.page.fonts[font.id] ??= font.ref();
+            const on = pdf.page.height - op.y;
+            const commands: string[] = [];
+            const flush = () => {
+                if (commands.length) {
+                    pdf.addContent(`[${commands.join(" ")}] TJ`);
+                    commands.length = 0;
+                }
+            };
+            let pen = op.x;
+            let previous: readonly [number, number] | undefined;
+
+            pdf.addContent("BT");
+            pdf.addContent(`1 0 0 1 ${pdfNumber(pen)} ${pdfNumber(on)} Tm`);
+            pdf.addContent(`/${font.id} ${pdfNumber(op.size)} Tf`);
+            if (op.embolden > 0) {
+                pdf.addContent("2 Tr");
+            }
+
+            for (const [id, advance, dx, dy, start, end] of op.glyphs) {
+                const gid = font.subset.includeGlyph(id);
+                const width = (font.widths[gid] ??= face.font.getGlyph(id).advanceWidth * font.scale);
+
+                // ToUnicode: the first glyph of a cluster maps to its text, the others of it to nothing.
+                if (font.unicode[gid] === undefined) {
+                    const codePoints: number[] = [];
+
+                    if (previous?.[0] !== start || previous[1] !== end) {
+                        for (const character of op.text.slice(start, end)) {
+                            codePoints.push(character.codePointAt(0) ?? 0);
+                        }
+                    }
+
+                    font.unicode[gid] = codePoints;
+                }
+
+                previous = [start, end];
+                const hex = `0000${gid.toString(16)}`.slice(-4);
+                const step = pdfNumber(width - (advance * 1000) / op.size);
+
+                if (dx !== 0 || dy !== 0) {
+                    flush();
+                    pdf.addContent(`1 0 0 1 ${pdfNumber(pen + dx)} ${pdfNumber(on - dy)} Tm`);
+                    pdf.addContent(`<${hex}> Tj`);
+                    pdf.addContent(`1 0 0 1 ${pdfNumber(pen + advance)} ${pdfNumber(on)} Tm`);
+                } else {
+                    commands.push(step === 0 ? `<${hex}>` : `<${hex}> ${step}`);
+                }
+
+                pen += advance;
+            }
+
+            flush();
+            pdf.addContent("ET");
+            doc.restore();
+        }
+    }
+}
+
+/** The part of @pdflapas/wasm the layout uses; typed here so this package's declarations never name the optional package. */
+export type WasmModule = {
+    createWasmRenderer(options: { fonts: readonly Uint8Array[] }): Promise<{ componentDisplayList(document: HtmlPresentationDocument): string; close(): void }>;
+};
+
+type LoadedWasm = { readonly kind: "renderer"; readonly renderer: Awaited<ReturnType<WasmModule["createWasmRenderer"]>> } | { readonly kind: "unavailable"; readonly reason: string };
+
+/**
+ * Component layout by @pdflapas/wasm, an optional peer dependency: imported and given `fonts` on the first deck that
+ * needs it, then kept (one WASM renderer) until `close()`.
+ */
+export function wasmComponentLayout(fonts: readonly Uint8Array[], importWasm: () => Promise<WasmModule>): { readonly layOut: ComponentLayout; close(): Promise<void> } {
+    const kept = [...fonts];
+    let loaded: Promise<LoadedWasm> | undefined;
+
+    return {
+        layOut: async document => {
+            loaded ??= importWasm().then(
+                async wasm => ({ kind: "renderer", renderer: await wasm.createWasmRenderer({ fonts: kept }) }) as const,
+                () => ({ kind: "unavailable", reason: "install @pdflapas/wasm to draw it, PDFKit lays components out with it" }) as const,
+            );
+            // A renderer that failed to start (a broken install) is not kept: the next deck tries again.
+            loaded.catch(() => {
+                loaded = undefined;
+            });
+            const wasm = await loaded;
+
+            return wasm.kind === "unavailable" ? wasm : { kind: "json", json: wasm.renderer.componentDisplayList(document) };
+        },
+        close: async () => {
+            const wasm = await loaded?.catch(() => undefined);
+
+            loaded = undefined;
+            if (wasm?.kind === "renderer") {
+                wasm.renderer.close();
+            }
+        },
+    };
+}

@@ -1,7 +1,8 @@
 // Draws one slide container: its background, then each object in paint order with the common box
 // (docs/HTML_PROFILE.md "Slide objects"): position, size, rotation, flips, opacity, fill and line.
-import { assertLinkUrl, degreesToRadians } from "@pdflapas/model";
-import { color, type Parsed, px, readStyle, type Style, take, takePx } from "./css";
+import { assertLinkUrl, degreesToRadians, type DisplayListComponent } from "@pdflapas/model";
+import { componentBoxes, drawComponent, type ListFace } from "./component";
+import { color, px, readStyle, type Style, take, takePx } from "./css";
 import { attribute, children, type Element, hasAttribute, hasClass } from "./dom";
 import { type Effect, shadowEffect } from "./effect/index";
 import { drawImage } from "./image";
@@ -19,12 +20,17 @@ const DROP_SHADOW = /^drop-shadow\((.*)\)$/;
 const INNER_SHADOW_NOT_DRAWN = "inner shadow not rendered";
 /** Object-box properties the renderer does not need to draw: `toHtml()` states them for Chromium's layout. */
 const BOX_LAYOUT: ReadonlySet<string> = new Set(["transform-origin", "position", "overflow", "box-sizing", "white-space", "overflow-wrap"]);
-/** What a component's box may state (pdf-core's profile/component.rs): its size and its paint. */
-const COMPONENT_BOX: ReadonlySet<string> = new Set(["width", "height", "background", "background-color"]);
+
+/**
+ * How the render draws components it cannot draw as boxes: from their display lists (by element) and its faces, or not,
+ * for a reason; or there are none.
+ */
+export type ComponentLists = { readonly kind: "lists"; readonly components: ReadonlyMap<Element, DisplayListComponent>; readonly faces: readonly ListFace[] } | { readonly kind: "unavailable"; readonly reason: string } | { readonly kind: "none" };
 
 export type SlideContext = {
     readonly paint: (object: string) => Omit<Paint, "opacity">;
     readonly report: (what: string) => void;
+    readonly components: ComponentLists;
 };
 
 type Box = {
@@ -70,19 +76,8 @@ function drawBoxPaint(element: Element, style: Style, paint: Paint, frame: Frame
     doc.restore();
 }
 
-/** A component box's `width` or `height`: px, % of its parent's, or 0. */
-function componentLength(value: string, parent: number): Parsed<number> {
-    const percent = /^(\d*\.?\d+)%$/.exec(value)?.[1];
-
-    if (percent !== undefined) {
-        return { kind: "parsed", value: (Number(percent) / 100) * parent };
-    }
-
-    return value === "0" ? { kind: "parsed", value: 0 } : px(value);
-}
-
 /** Draws the object `element` in its box, transformed, with its link. */
-function drawBox(element: Element, style: Style, paint: Paint, box: Box): void {
+function drawBox(element: Element, style: Style, paint: Paint, box: Box, components: ComponentLists): void {
     const doc = paint.doc;
     const report = paint.report;
 
@@ -173,41 +168,26 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box): void {
         drawSvgChart(svg, paint, box);
     } else if (hasClass(element, "slide-component")) {
         drawBoxPaint(element, style, paint, box);
-        // Nested sized boxes, each at its parent's top-left, filled and clipped to the component box, as pdf-core draws
-        // component markup; anything needing CSS flow layout (text, siblings, padding) is reported, not drawn.
-        doc.save();
-        doc.rect(box.x, box.y, box.width, box.height).clip();
-        let parent = { width: box.width, height: box.height };
+        const boxes = componentBoxes(element, box);
+        const list = components.kind === "lists" ? components.components.get(element) : undefined;
 
-        for (let level = children(element); level.length;) {
-            const [child, second] = level;
-
-            if (!child || second || child.tagName !== "div" || hasAttribute(child, "class")) {
-                report(`component markup other than nested <div> boxes styled inline (<${second?.tagName ?? child?.tagName ?? ""}>) is not drawn`);
-                break;
+        if (boxes.kind === "boxes") {
+            // Nested sized boxes, each at its parent's top-left, filled and clipped to the component box.
+            doc.save();
+            doc.rect(box.x, box.y, box.width, box.height).clip();
+            for (const { width, height, background } of boxes.boxes) {
+                if (background && background.alpha > 0) {
+                    fill(paint, background);
+                    doc.rect(box.x, box.y, width, height).fill();
+                }
             }
 
-            const childStyle = readStyle(child);
-            const size = { width: componentLength(take(childStyle, "width", ""), parent.width), height: componentLength(take(childStyle, "height", ""), parent.height) };
-            const paintValue = take(childStyle, "background-color", take(childStyle, "background", ""));
-            const background = paintValue ? color(paintValue) : undefined;
-
-            reportUnread(child, childStyle, [], report);
-            if (size.width.kind === "invalid" || size.height.kind === "invalid" || background?.kind === "invalid") {
-                report(`a component box's width, height or background is not a px or % length and a colour; it is not drawn`);
-                break;
-            }
-
-            if (background && background.value.alpha > 0) {
-                fill(paint, background.value);
-                doc.rect(box.x, box.y, size.width.value, size.height.value).fill();
-            }
-
-            parent = { width: size.width.value, height: size.height.value };
-            level = children(child);
+            doc.restore();
+        } else if (list && components.kind === "lists") {
+            drawComponent(paint, list, components.faces);
+        } else {
+            report(`component markup other than nested <div> boxes styled inline (${boxes.reason}) is not drawn${components.kind === "unavailable" ? `: ${components.reason}` : ""}`);
         }
-
-        doc.restore();
     } else if (hasClass(element, "slide-table-container")) {
         drawBoxPaint(element, style, paint, box);
         drawTable(element, paint, box);
@@ -337,9 +317,9 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
         const paint: Paint = { ...context.paint(name), report, opacity: box.opacity };
 
         if (shadow) {
-            paint.effects.under(paint.doc, shadow, false, box.opacity, report, () => drawBox(element, style, paint, box));
+            paint.effects.under(paint.doc, shadow, false, box.opacity, report, () => drawBox(element, style, paint, box, context.components));
         } else {
-            drawBox(element, style, paint, box);
+            drawBox(element, style, paint, box, context.components);
         }
 
         reportUnread(

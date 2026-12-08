@@ -1,5 +1,6 @@
 //! Drawing laid-out text boxes: glyph runs, outlines, highlights and decorations.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use krilla::Data;
@@ -182,6 +183,24 @@ pub(crate) fn lower_upright_underlines(segments: &mut [Segment], paints: &[RunPa
             segment.baseline = lowest;
         }
     }
+}
+
+/// The glyph run of `count` glyphs that follows the first `skip` clusters of its shaped run `run`, in visual order: its
+/// clusters are the next ones up to its glyph count, with the ligature parts that follow. Fills `ranges` with each
+/// glyph's source text, its cluster's, and returns how many clusters the glyph run takes.
+pub(crate) fn glyph_run_clusters<B: parley::Brush>(run: &parley::Run<'_, B>, skip: usize, count: usize, ranges: &mut Vec<Range<usize>>) -> usize {
+    ranges.clear();
+    let mut clusters = 0;
+    for cluster in run.visual_clusters().skip(skip) {
+        if ranges.len() >= count && !cluster.is_ligature_continuation() {
+            break;
+        }
+        clusters += 1;
+        for _ in cluster.glyphs() {
+            ranges.push(cluster.text_range());
+        }
+    }
+    clusters
 }
 
 /// The band of a line's `data-underline-line-band` underlines: their own bands averaged by their segments' widths (a
@@ -536,9 +555,18 @@ impl Renderer {
             // PowerPoint writes a line's run, with the step to each run's start on the glyph before it.
             let mut pending: Option<(GlyphRun<'_, Brush>, &RunPaint)> = None;
             let mut pen = 0.0;
+            // A shaped run holds the text of every style drawn in one face and size; its glyph runs split it where the
+            // style changes, in visual order. `skip` counts the clusters of the current run its earlier glyph runs took.
+            let mut current = None;
+            let mut skip = 0;
             for item in line.items() {
                 match item {
                     PositionedLayoutItem::GlyphRun(glyph_run) => {
+                        if current != Some(glyph_run.run().index()) {
+                            current = Some(glyph_run.run().index());
+                            skip = 0;
+                        }
+                        skip += glyph_run_clusters(glyph_run.run(), skip, glyph_run.glyphs().count(), &mut self.glyph_ranges);
                         #[allow(clippy::expect_used)] // internal invariant, stated in the message
                         let paint = paints
                             .get(glyph_run.style().brush.0 as usize)
@@ -851,8 +879,9 @@ impl Renderer {
         }
     }
 
-    /// One glyph run of a line whose top is `oy`: its link area and highlight, and its glyphs added to the text object
-    /// being gathered (`draw_glyphs` draws it), whose pen `pen` is. Returns whether it added them.
+    /// One glyph run of a line whose top is `oy`, whose glyphs' source text `self.glyph_ranges` holds: its link area and
+    /// highlight, and its glyphs added to the text object being gathered (`draw_glyphs` draws it), whose pen `pen` is.
+    /// Returns whether it added them.
     fn draw_glyph_run(
         &mut self,
         surface: &mut Surface,
@@ -898,19 +927,12 @@ impl Renderer {
             return false;
         }
 
-        // Glyph -> source text cluster ranges, for the PDF ToUnicode map.
+        // Each glyph's source text, for the PDF ToUnicode map: the line walk took the glyph run's clusters (draw_layout).
         let mut ranges = std::mem::take(&mut self.glyph_ranges);
-        ranges.clear();
-        for cluster in run.visual_clusters() {
-            if cluster.style_index() == glyph_run.style_index() {
-                for _ in cluster.glyphs() {
-                    ranges.push(cluster.text_range());
-                }
-            }
-        }
         let count = glyph_run.positioned_glyphs().count();
         if ranges.len() != count {
-            // shortcut: a run whose style repeats non-contiguously maps all glyphs to the run's text; fix if text extraction matters.
+            // Keep the glyphs visible: map them all to the shaped run's text rather than dropping the run.
+            self.warn("internal: a glyph run's clusters do not match its glyphs; its text maps to the whole shaped run");
             ranges.clear();
             ranges.resize(count, run.text_range());
         }

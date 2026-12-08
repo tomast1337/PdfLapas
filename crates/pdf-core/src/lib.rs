@@ -1357,6 +1357,53 @@ mod tests {
     }
 
     #[test]
+    fn maps_each_glyph_run_of_a_returning_style_to_its_own_text() {
+        let Some(font) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: the text layer not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(font);
+        // Two paints, plain and red, from a box of two runs.
+        let red = model::Run {
+            color: css("#C00000"),
+            ..build::run("dolor", "Liberation Sans", 24.0)
+        };
+        let runs = vec![build::run("Lorem", "Liberation Sans", 24.0), red];
+        let mut boxed = BoxLayout::default();
+        r.fit_text(&build::text_box(vec![build::paragraph(runs, 28.8, 24.0)]), 800.0, 400.0, &mut boxed);
+        // parley's ranged builder gives every style its own index but the root style, 0: plain, red, plain in one face
+        // and size is one shaped run whose style 0 comes back after the red word (#883).
+        let text = "Lorem ipsum dolor sit amet";
+        let mut builder = r.layout_cx.ranged_builder(&mut r.fonts, text, 1.0, false);
+        builder.push_default(parley::StyleProperty::FontFamily("Liberation Sans".into()));
+        builder.push_default(parley::StyleProperty::FontSize(24.0));
+        builder.push(parley::StyleProperty::Brush(Brush(1)), 12..17);
+        let mut layout = builder.build(text);
+        layout.break_all_lines(None);
+        let mut document = Document::new();
+        let mut page = document.start_page_with(PageSettings::new(Size::from_wh(400.0, 100.0).unwrap()));
+        let mut surface = page.surface();
+        r.draw_layout(&mut surface, &layout, text, &boxed.paints, (10.0, 10.0), (&[30.0], &[], None));
+        surface.finish();
+        page.finish();
+        let pdf = document.finish().unwrap();
+        // Every stream inflated: a glyph mapped to more text than its own character is written in an ActualText span.
+        let mut streams = String::new();
+        let mut rest = &pdf[..];
+        while let Some(start) = rest.windows(7).position(|w| w == b"stream\n") {
+            rest = &rest[start + 7..];
+            let end = rest.windows(9).position(|w| w == b"endstream").unwrap_or(rest.len());
+            let data = &rest[..end];
+            if let Ok(data) = fdeflate::decompress_to_vec(data.strip_suffix(b"\n").unwrap_or(data)) {
+                streams += &String::from_utf8_lossy(&data);
+            }
+            rest = rest.get(end + 9..).unwrap_or_default();
+        }
+        assert!(streams.contains("beginbfchar"), "a ToUnicode map");
+        assert!(!streams.contains("ActualText"), "a glyph mapped to its shaped run's whole text");
+    }
+
+    #[test]
     fn a_line_band_underline_takes_its_runs_post_bands_averaged_by_width() {
         let run = |text, size| {
             let mut run = build::run(text, "Liberation Sans", size);

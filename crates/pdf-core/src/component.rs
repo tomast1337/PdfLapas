@@ -24,6 +24,7 @@ use crate::color::Rgba;
 use crate::display_list::{Face, Glyph, Op, TextRun};
 use crate::model::{Presentation, SlideObject, Synthesis};
 use crate::path::{rect_path, to_path};
+use crate::text::draw::glyph_run_clusters;
 use crate::text::font::{FALLBACK_FAMILIES, METRIC_ALIASES};
 
 /// Elements Blitz draws as replaced content, form controls or scripts, which the walk does not draw.
@@ -500,20 +501,10 @@ impl<'d> Walk<'d> {
         if glyphs.is_rtl() {
             return Err("right-to-left text is not drawn by the WASM renderer".into());
         }
-        // This glyph run's clusters: the next ones of its shaped run, up to its glyph count with the ligature parts that
-        // follow, and each glyph's source text, its cluster's, as `text::draw` maps glyphs for ToUnicode.
+        // Each glyph's source text, its cluster's, as `text::draw` maps glyphs for ToUnicode.
         let count = run.glyphs().count();
-        let mut clusters = 0;
         let mut ranges = Vec::with_capacity(count);
-        for cluster in glyphs.visual_clusters().skip(skip) {
-            if ranges.len() >= count && !cluster.is_ligature_continuation() {
-                break;
-            }
-            clusters += 1;
-            for _ in cluster.glyphs() {
-                ranges.push(cluster.text_range());
-            }
-        }
+        let clusters = glyph_run_clusters(glyphs, skip, count, &mut ranges);
         if ranges.len() != count {
             return Err("internal: a glyph run's clusters do not match its glyphs".into());
         }

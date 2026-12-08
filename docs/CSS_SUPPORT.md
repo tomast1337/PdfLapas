@@ -23,7 +23,7 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 
 | Feature group | Fixtures | WASM | PDFKit |
 | --- | --- | --- | --- |
-| Block and inline formatting | 9 | 4/9 | 4/9 |
+| Block and inline formatting | 9 | 5/9 | 5/9 |
 | Flexbox | 6 | 6/6 | 6/6 |
 | Grid | 5 | 5/5 | 5/5 |
 | Tables | 5 | 0/5 | 0/5 |
@@ -35,14 +35,14 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 
 ## Block and inline formatting
 
-Block and inline formatting: WASM 4/9, PDFKit 4/9.
+Block and inline formatting: WASM 5/9, PDFKit 5/9.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
 | `block-margin-padding` | margins and padding on nested blocks | pass (RMSE 0.0354, text 0.10 px) | pass (RMSE 0.0354, text 0.13 px) |
 | `block-collapsing-margins` | sibling and parent-child margin collapsing | pass (RMSE 0.0355, text 0.15 px) | pass (RMSE 0.0355, text 0.13 px) |
 | `block-line-height` | line-height as a number, a length and normal | fail (RMSE 0.0862, text 0.48 px) | fail (RMSE 0.0862, text 0.50 px) |
-| `inline-mixed-spans` | bold, italic, sized and coloured spans wrapping in one paragraph | fail (RMSE 0.0590, text 0.10 px, 22 unmatched) | fail (RMSE 0.0590, text 0.13 px, 23 unmatched) |
+| `inline-mixed-spans` | bold, italic, sized and coloured spans wrapping in one paragraph | pass (RMSE 0.0590, text 0.52 px) | pass (RMSE 0.0590, text 0.50 px) |
 | `white-space` | white-space: normal, nowrap, pre and pre-wrap | pass (RMSE 0.0456, text 0.65 px) | pass (RMSE 0.0456, text 0.62 px) |
 | `text-align` | text-align: left, center and right | pass (RMSE 0.0410, text 0.15 px) | pass (RMSE 0.0411, text 0.13 px) |
 | `text-align-justify` | text-align: justify over several lines | unsupported: CSS property 'text-align: justify' on &lt;p> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: CSS property 'text-align: justify' on &lt;p> is not drawn by the WASM renderer: render this component with Puppeteer |

@@ -43,16 +43,16 @@
   },
   "inline-mixed-spans": {
     "wasm": {
-      "result": "fail",
+      "result": "pass",
       "rmse": 0.059,
-      "textDelta": 0.1,
-      "unmatched": 22
+      "textDelta": 0.52,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "fail",
+      "result": "pass",
       "rmse": 0.059,
-      "textDelta": 0.13,
-      "unmatched": 23
+      "textDelta": 0.5,
+      "unmatched": 0
     }
   },
   "white-space": {

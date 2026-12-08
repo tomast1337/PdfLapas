@@ -49,13 +49,19 @@ export interface InitOutput {
     readonly renderer_new: () => number;
     readonly renderer_renderHtml: (a: number, b: number, c: number, d: number) => void;
     readonly renderer_warnings: (a: number, b: number) => void;
+    readonly Servo_NumericType_MatchesAngle: (a: number) => number;
+    readonly Servo_NumericType_MatchesLength: (a: number) => number;
+    readonly Servo_NumericType_MatchesLengthPercentage: (a: number) => number;
+    readonly Servo_NumericType_MatchesPercentage: (a: number) => number;
+    readonly Servo_NumericType_MatchesNumber: (a: number) => number;
+    readonly __wbindgen_export: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
-    readonly __wbindgen_export: (a: number, b: number, c: number) => void;
-    readonly __wbindgen_export2: (a: number, b: number) => void;
-    readonly __wbindgen_export3: (a: number, b: number) => number;
-    readonly __wbindgen_export4: (a: number, b: number, c: number, d: number) => number;
-    readonly __wbindgen_export5: (a: number) => void;
+    readonly __wbindgen_export2: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_export3: (a: number, b: number) => void;
+    readonly __wbindgen_export4: (a: number, b: number) => number;
+    readonly __wbindgen_export5: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_export6: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

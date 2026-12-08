@@ -1,5 +1,5 @@
 //! Renders a PdfLapas HTML profile document (`toHtml()`, docs/HTML_PROFILE.md) straight to PDF: text,
-//! shape, image, table and chart objects, and components made of sized boxes.
+//! shape, image, table and chart objects, and components (HTML and CSS laid out by Blitz, `component.rs`).
 //!
 //! Pure core of the `@pdflapas/wasm` backend, wrapped by `crates/pdf-wasm` (wasm-bindgen): HTML +
 //! font bytes in, PDF bytes out. `profile` parses the document into the `model` structs (the subset of
@@ -7,6 +7,7 @@
 //! drawn in px under a `PT_PER_PX` (0.75) scale.
 
 mod color;
+mod component;
 mod document_info;
 mod effect;
 mod image;
@@ -194,15 +195,20 @@ impl Renderer {
     /// the `model` structs once, then draws them.
     pub fn render_html(&mut self, html: &str) -> Result<Vec<u8>, String> {
         self.reset();
-        let model = profile::parse(html).map_err(|e| format!("invalid PdfLapas HTML: {e}"))?;
+        let mut model = profile::parse(html).map_err(|e| format!("invalid PdfLapas HTML: {e}"))?;
         if model.fonts.is_empty() {
+            self.lay_out_components(&mut model)?;
             return self.draw_presentation(&model);
         }
         // The embedded fonts hold for this render only: the collection comes back as it was, and their
         // PDF fonts leave the cache, so the next document draws with the registered fonts again.
         let registered = self.fonts.collection.clone();
         let embedded = self.register_embedded_fonts(&model.fonts);
-        let drawn = embedded.as_ref().map_err(String::clone).and_then(|_| self.draw_presentation(&model));
+        let drawn = embedded
+            .as_ref()
+            .map_err(String::clone)
+            .and_then(|_| self.lay_out_components(&mut model))
+            .and_then(|()| self.draw_presentation(&model));
         self.fonts.collection = registered;
         if let Ok(ids) = &embedded {
             self.pdf_fonts.retain(|(id, _), _| !ids.contains(id));

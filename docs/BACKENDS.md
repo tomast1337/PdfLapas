@@ -350,11 +350,12 @@ cell insets and alignment, vertical text, rows grown to fit their text) and char
 `addChartExtension()`, drawn from the chart's SVG in the HTML: paths, gradients,
 clip paths, opacity and text as text; an SVG outside the
 [subset](HTML_PROFILE.md#parsing-wasm) throws, naming the element) and
-components whose markup is nested sized `<div>` boxes (`width`/`height` in px
-or %, a background color), such as a progress bar. A component that needs CSS
-layout (text, siblings, padding, ...) throws, naming the slide, object,
-component and element or property; render it with Puppeteer
-([subset](HTML_PROFILE.md#parsing-wasm), issue #69).
+components, whose HTML and CSS are laid out by Blitz (block, inline, flexbox and
+grid layout, classes and `<style>`, backgrounds, solid borders, radii, clipping
+and text as text). What a component uses that is not drawn (images, SVG, shadows,
+gradients, transforms, ...) throws, naming the slide, object, component and
+element or property; render it with Puppeteer
+([subset](HTML_PROFILE.md#parsing-wasm), #101).
 
 **Shadows and glow:** outer shadows of shapes, text boxes and images and the
 glow of text runs are drawn as blurred rasters (a soft-masked image under the
@@ -389,7 +390,7 @@ the render instead of reaching the PDF (`LINK_URL_SCHEME` in `@pdflapas/model`).
 **Unsupported content:** by default `toPdf()` throws an error listing
 everything the backend could not draw. Pass `onUnsupported: "warn"` to get the
 PDF anyway; the skipped items are then in `renderer.warnings()`. HTML outside
-the profile, including a component that needs layout, is an error either way.
+the profile, including what a component uses that is not drawn, is an error either way.
 
 **Fonts:** WASM cannot see system fonts, so you pass font files (TTF/OTF/TTC
 bytes); at least one is required. Office faces fall back to their
@@ -492,8 +493,9 @@ parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the
   edge drawn once (the steps of `crates/pdf-core`'s `table.rs`).
 - Charts: the chart's SVG in the HTML, drawn with the SVG picture subset in its box and clipped to it, as
   `crates/pdf-core` draws it.
-- Components: nested sized `<div>` boxes, each at its parent's top-left and filled, clipped to the component box,
-  as WASM draws them ([COMPONENTS.md](./COMPONENTS.md#wasm-backend)); markup that needs CSS flow layout is reported.
+- Components: nested sized `<div>` boxes, each at its parent's top-left and filled, clipped to the component box;
+  markup that needs CSS flow layout is reported. (WASM lays components out with Blitz; PDFKit will draw that
+  layout's display list, #871.)
 
 **Reported** (an error by default, a `warnings()` line under `onUnsupported: "warn"`): SVG elements outside that
 subset; an inner shadow on anything but a picture (as WASM reports it); a keycap's ring (its base character is

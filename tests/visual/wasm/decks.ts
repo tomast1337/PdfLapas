@@ -39,6 +39,7 @@ import {
     populateChartValueAxisFixture,
     populateComponentFixture,
     populateFallbackFaceFixture,
+    populateHtmlComponentFixture,
     populateImageFixture,
     populatePlaceholderFixture,
     populateSlidePropertiesFixture,
@@ -435,6 +436,18 @@ export const DECKS: Record<string, { populate: Populate; pages: number; crop: (o
     components: {
         populate: presentation => {
             populateComponentFixture(presentation);
+
+            return presentation;
+        },
+        pages: 1,
+        crop: object => object.kind === "component",
+    },
+    // htmlComponents: components laid out by Blitz (#101): a React metric card, a text badge and a flexbox card styled by
+    // classes. The reference draws approximate PptxGenJS boxes and text; compare.ts's WASM vs Chromium columns score
+    // the components against Chromium's render of the same deck.
+    htmlComponents: {
+        populate: presentation => {
+            populateHtmlComponentFixture(presentation);
 
             return presentation;
         },

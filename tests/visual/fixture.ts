@@ -4227,3 +4227,60 @@ export function populateEastAsianVerticalMixedFixture(presentation: Presentation
         slide.addText(text, { ...box, x: 0.3 + index * 1.6, ...options });
     }
 }
+
+/** The HTML component slide (#101): a React metric card, a text badge and a flexbox card styled by classes. */
+export const HTML_COMPONENT_BOXES = {
+    metric: { x: 0.5, y: 0.5, w: 3, h: 1.25 },
+    badge: { x: 4, y: 0.5, w: 2, h: 0.5 },
+    card: { x: 0.5, y: 2.5, w: 6, h: 1.5 },
+};
+
+export function populateHtmlComponentFixture(presentation: Presentation): void {
+    const { metric, badge, card } = HTML_COMPONENT_BOXES;
+
+    if (presentation instanceof PuppeteerGen) {
+        registerReactComponent(
+            presentation,
+            "acme/metric",
+            1,
+            ({ label, value }: { label: string; value: number }) =>
+                createElement("div", { style: { height: "100%", padding: 16, boxSizing: "border-box", background: "#eef2ff", fontFamily: "Arial" } }, createElement("strong", null, label), createElement("div", { style: { fontSize: 32 } }, value)),
+            { schema: z.object({ label: z.string(), value: z.number() }) },
+        );
+        presentation.registerComponent("test/badge", 1, {
+            schema: z.object({ label: z.string() }),
+            render: props => `<strong style="color: #17365D">${String(props.label)}</strong>`,
+        });
+        presentation.registerComponent("fixture/card", 1, {
+            schema: z.object({ title: z.string(), items: z.array(z.string()) }),
+            render: props =>
+                `<style>.fx-card{display:flex;flex-direction:column;gap:8px;height:100%;box-sizing:border-box;padding:12px 16px;border:2px solid #4472C4;border-radius:10px;background:#F2F2F2;font-family:Arial;font-size:14px;color:#333333}.fx-card h3{margin:0;font-size:20px;color:#17365D}.fx-row{display:flex;gap:12px}.fx-pill{flex:1;padding:4px 8px;border-radius:6px;background:#DDEBF7;text-align:center}</style>` +
+                `<div class="fx-card"><h3>${String(props.title)}</h3><div class="fx-row">${(props.items as string[]).map(item => `<span class="fx-pill">${item}</span>`).join("")}</div></div>`,
+        });
+        const slide = presentation.addSlide();
+
+        slide.addComponent({ type: "acme/metric", version: 1, props: { label: "Lorem", value: 42 } }, metric);
+        slide.addComponent({ type: "test/badge", version: 1, props: { label: "Ipsum" } }, badge);
+        slide.addComponent({ type: "fixture/card", version: 1, props: { title: "Lorem ipsum", items: ["Dolor", "Sit amet", "Consectetur"] } }, card);
+    } else {
+        // Reference: the same boxes and text as PptxGenJS shapes (LibreOffice cannot lay out HTML).
+        const slide = presentation.addSlide();
+
+        slide.addText(
+            [
+                { text: "Lorem", options: { bold: true, fontSize: 12, breakLine: true } },
+                { text: "42", options: { fontSize: 24 } },
+            ],
+            {
+                ...metric,
+                fontFace: "Arial",
+                fill: { color: "EEF2FF" },
+                margin: 12,
+                valign: "top",
+            },
+        );
+        slide.addText("Ipsum", { ...badge, bold: true, color: "17365D", fontFace: "Calibri", fontSize: 12, margin: 0, valign: "top" });
+        slide.addShape("roundRect", { ...card, fill: { color: "F2F2F2" }, line: { color: "4472C4", width: 1.5 }, rectRadius: 0.1 });
+        slide.addText("Lorem ipsum", { x: card.x, y: card.y, w: card.w, h: 0.5, bold: true, color: "17365D", fontFace: "Arial", fontSize: 15, margin: [12, 16, 0, 16], valign: "top" });
+    }
+}

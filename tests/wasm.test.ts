@@ -1048,20 +1048,40 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         await expect(renderer.render(await innerShadowHtml(pres))).rejects.toThrow(/inner shadow not rendered/);
     });
 
-    test("draws components made of sized boxes and names the slide, object and element of one that needs layout", async () => {
+    test("lays out component HTML and CSS, its text extractable, and names the slide, object and element it does not draw", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts, onUnsupported: "warn" });
         const drawn = new PuppeteerGen(PAGE, { renderer });
 
         drawn.registerComponent("test/bar", 1, { schema: z.object({}), render: () => '<div style="width:50%;height:100%;background:#4472C4"></div>' });
-        drawn.addSlide().addComponent({ type: "test/bar", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1 });
-        expect(ascii(await drawn.toPdf()).startsWith("%PDF-")).toBe(true);
-        expect(renderer.warnings()).toEqual([]);
-        // Not skipped even with onUnsupported: "warn": the markup is outside the profile.
-        const text = new PuppeteerGen(PAGE, { renderer });
+        drawn.registerComponent("test/badge", 1, { schema: z.object({}), render: () => '<style>.pill{display:inline-block;padding:4px 8px;border-radius:9px;background:#EEF2FF}</style><div class="pill"><b>Badge</b> 42</div>' });
+        drawn.addSlide().addComponent({ type: "test/bar", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1 }).addComponent({ type: "test/badge", version: 1, props: {} }, { x: 4, y: 2, w: 2, h: 1 });
+        const pdf = await drawn.toPdf();
 
-        text.registerComponent("test/badge", 1, { schema: z.object({}), render: () => "<b>Badge</b>" });
-        text.addSlide().addComponent({ type: "test/badge", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Badge" });
-        await expect(text.toPdf()).rejects.toThrow("invalid PdfLapas HTML: slide 1: object 'Badge': component 'test/badge' v1: <b> is not in profile v2: component markup is nested <div> boxes");
+        expect(ascii(pdf).startsWith("%PDF-")).toBe(true);
+        expect(renderer.warnings()).toEqual([]);
+        const pdftotext = Bun.which("pdftotext");
+
+        if (pdftotext) {
+            const dir = await mkdtemp(join(tmpdir(), "component-"));
+
+            try {
+                await writeFile(join(dir, "deck.pdf"), pdf);
+                expect(
+                    Bun.spawnSync([pdftotext, join(dir, "deck.pdf"), "-"])
+                        .stdout.toString()
+                        .trim(),
+                ).toBe("Badge 42");
+            } finally {
+                await rm(dir, { recursive: true, force: true });
+            }
+        }
+
+        // Not skipped even with onUnsupported: "warn": nothing in a component is dropped.
+        const unsupported = new PuppeteerGen(PAGE, { renderer });
+
+        unsupported.registerComponent("test/shadow", 1, { schema: z.object({}), render: () => '<div style="box-shadow: 0 1px 2px #000">Badge</div>' });
+        unsupported.addSlide().addComponent({ type: "test/shadow", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Badge" });
+        await expect(unsupported.toPdf()).rejects.toThrow("invalid PdfLapas HTML: slide 1: object 'Badge': component 'test/shadow' v1: CSS property 'box-shadow' on <div> is not drawn by the WASM renderer: render this component with Puppeteer");
     });
 
     test("draws every chart type and chart extensions as SVG, with nothing skipped", async () => {

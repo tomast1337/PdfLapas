@@ -570,8 +570,8 @@ export const COMPATIBILITY = Object.freeze({
  * them through `warnings()` (and throws unless `onUnsupported: "warn"`).
  */
 export const WASM_COMPATIBILITY = Object.freeze({
-    // Every input option is read, but only markup made of nested sized <div> boxes is drawn; markup that
-    // needs CSS layout (text, siblings, padding, ...) throws naming the element (docs/HTML_PROFILE.md, #69).
+    // Every input option is read; the markup is laid out by Blitz, and what it uses that is not drawn (images,
+    // SVG, shadows, transforms, ...) throws naming the element or property (docs/HTML_PROFILE.md, #101).
     component: Object.freeze<CompatibilityEntry>({ status: "partial", options: COMPATIBILITY.component.options }),
     image: Object.freeze<CompatibilityEntry>({
         status: "partial",

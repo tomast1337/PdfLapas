@@ -1474,6 +1474,32 @@ describe("text DOM rendering", () => {
         expect([run?.style.position, run?.style.left, run?.style.top]).toEqual(["relative", `${latin?.verticalShift?.x}px`, "0px"]);
     });
 
+    // #822: measured against PowerPoint's PDF export of synthetic decks (Arial at 12, 24 and 40pt, exact 12 to 72pt and 80
+    // to 200%), a spaced eaVert line puts its single line's box three quarters of the added room past the over edge, but
+    // against the under edge while the line is taller than single and under 3em (24pt at exact 48pt: 9.5pt left).
+    test("places a spaced eaVert line's glyphs across it as PowerPoint does", () => {
+        const shift = (target: "libreoffice" | "powerpoint", spacing: { lineSpacing?: number; lineSpacingMultiple?: number }) =>
+            normalizeText([{ text: "Latin " }, { text: "中文" }], { fontFace: "Arial", fontSize: 24, vert: "eaVert", ...spacing }, target).paragraphs[0]!.runs.map(run => run.verticalShift?.x ?? 0);
+        const single = shift("powerpoint", {});
+        const em = pointsToPixels(pt(24));
+        const moved = (spacing: { lineSpacing?: number; lineSpacingMultiple?: number }) => shift("powerpoint", spacing).map((x, index) => x - (single[index] ?? 0));
+
+        // Under 3em: the single line's 1.2em box against the under edge, its middle 0.6em above it.
+        for (const x of moved({ lineSpacing: 48 })) {
+            expect(x).toBeCloseTo(-(pointsToPixels(pt(48)) - 0.6 * em - pointsToPixels(pt(24))), 6);
+        }
+
+        // From 3em, and below the single line: three quarters of the room past the over edge.
+        for (const lead of [72, 12]) {
+            for (const x of moved({ lineSpacing: lead })) {
+                expect(x).toBeCloseTo(-(0.75 * (pointsToPixels(pt(lead)) - 1.2 * em) + 0.6 * em - pointsToPixels(pt(lead)) / 2), 6);
+            }
+        }
+
+        expect(moved({ lineSpacingMultiple: 1 })).toEqual([0, 0]);
+        expect(shift("libreoffice", { lineSpacing: 48 })).toEqual([0, 0]);
+    });
+
     // #714: PowerPoint underlines an eaVert line once, on the lowest win baseline of its underlined runs, strikes each run
     // on its drawing face's own, and leans upright glyphs along the line about their advance's left edge by 1/3; measured
     // against its PDF export of synthetic decks (24pt Calibri over Han, kana and Latin, `1 -0.3333 0 1` text matrices).

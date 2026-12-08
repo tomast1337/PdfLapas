@@ -723,6 +723,16 @@ const HIGHLIGHT_BAND = Object.freeze({
  * an upright glyph along the line about its advance's left edge (`1 -0.3333 0 1`, the glyph's origin in place).
  * shortcut: each run's baseline is that of the face of its first character, where PowerPoint takes the faces that draw
  * the line's underlined glyphs; a fallback glyph inside a run keeps its run's, until #797's line-start fallback is done.
+ * A spaced line of such a box (`spacedVerticalLine`, #822), measured against its PDF export of synthetic decks (Arial,
+ * Calibri, regular and bold, at 12, 24 and 40pt, exact 12 to 72pt and 80 to 200%, wrapped and single, top, middle and
+ * bottom anchors, Microsoft JhengHei and MS Gothic), puts the single line's 1.2em box three quarters of the room the
+ * spacing adds past the over edge (a negative room when the line is shorter than single), but against the under edge
+ * while the line is taller than single and under 3em: 24pt at exact 48pt draws its glyphs 9.5pt left of the line's
+ * middle (Arial baseline 41.86pt from the box's right, 41.94 modelled; 12pt at exact 72 54.58, 54.53 modelled; 40pt at
+ * 200% 85.70, 85.88 modelled). `mongolianVert` moves the same distance the other way.
+ * shortcut: the switch lies between 2.4em (under edge) and 3em (three quarters) and is taken at 3em; measure that range
+ * when a deck spaces a line there. A spaced `eaVert` line of Latin alone takes another rule (24pt at exact 48pt: 41.76pt
+ * from the box's right, 36.00 drawn); measure it when a deck needs it.
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,
@@ -732,6 +742,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     turnsDefaultInsets: false,
     stackedText: { kind: "columns" as const, fontHeightScale: 1.166, faceCellEm: STACKED_FACE_CELL_EM, autofits: false, ink: STACKED_INK, spaceAfterLeft: true, exactOverflow: 0.25, centresMark: true },
     winVerticalGlyphs: true,
+    spacedVerticalLine: { share: 0.75, underBelowEm: 3 },
     spacedLineBaseline: 0.75,
     fontLineBaseline: true,
     emptyNumberedParagraph: "skipped",

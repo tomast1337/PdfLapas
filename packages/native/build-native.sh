@@ -38,12 +38,15 @@ case "$target" in
         # Alpine's host target is musl. Rust links musl statically by default, and a cdylib cannot be: -crt-static
         # links musl's libc.so, which Bun on Alpine has loaded already. Its own target dir keeps the glibc build's cache.
         # RUSTUP_TOOLCHAIN names the pinned compiler, so an image without it fails instead of building with another.
+        # Stylo's build script runs Python to generate its property code, and the Alpine Rust image has none.
         mkdir -p crates/target
+        image=pdflapas-musl-build:$(printf '%s' "$RUST_MUSL_IMAGE" | sha256sum | cut -c1-12)
+        printf 'FROM %s\nRUN apk add --no-cache python3\n' "$RUST_MUSL_IMAGE" | docker build -q -t "$image" - > /dev/null
         docker run --rm --user "$(id -u):$(id -g)" --volume "$root:/src" --workdir /src \
             --env HOME=/tmp --env CARGO_HOME=/src/crates/target/docker-cargo-home --env CARGO_TARGET_DIR=/src/crates/target/musl \
             --env RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" \
             --env RUSTFLAGS="-C target-feature=-crt-static --remap-path-prefix=/src=/pdflapas --remap-path-prefix=/src/crates/target/docker-cargo-home=/cargo" \
-            "$RUST_MUSL_IMAGE" $cargo_build
+            "$image" $cargo_build
         built=crates/target/musl/native/libpdflapas_native.so
         ;;
 esac

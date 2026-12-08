@@ -48,7 +48,7 @@ describe("native library lookup", () => {
             platforms[name] = { os, cpu, libc, version, files };
         }
 
-        const platform = (cpu: string, libc: string) => ({ os: ["linux"], cpu: [cpu], libc: [libc], version: manifest.version, files: ["pdflapas_native.so"] });
+        const platform = (cpu: string, libc: string) => ({ os: ["linux"], cpu: [cpu], libc: [libc], version: manifest.version, files: ["pdflapas_native.so", "THIRD_PARTY_NOTICES.md"] });
 
         expect(platforms).toEqual({
             "@pdflapas/native-linux-arm64-gnu": platform("arm64", "glibc"),

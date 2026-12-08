@@ -166,7 +166,8 @@ pres.registerComponent("acme/badge", 1, {
 ```
 
 Images, SVG, form controls, tables, list markers, shadows, gradients, transforms, filters, text decoration,
-letter and word spacing, justified text and non-solid borders are not drawn yet: the WASM renderer throws,
+letter and word spacing, justified text and non-solid borders are not drawn yet, and nothing is fetched
+(`@font-face`, `@import` and `url(...)` are errors; fonts come from the renderer's `fonts`): the WASM renderer throws,
 naming the slide, the object, the component and the element or property (`onUnsupported: "warn"` does not
 skip it). Render such components with Puppeteer. The exact list is in
 [HTML_PROFILE.md](./HTML_PROFILE.md#parsing-wasm).

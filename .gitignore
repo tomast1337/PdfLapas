@@ -49,6 +49,8 @@ notes/*
 packages/wasm/src/*.wasm
 # Built by `bun run build:native` into its platform package (CI's "Native build" jobs build all four)
 packages/native-*/pdflapas_native.so
+# Copied from the root by scripts/build.ts
+packages/native-*/THIRD_PARTY_NOTICES.md
 
 # Claude Code agent worktrees (full repo copies with their own node_modules and build output)
 .claude/worktrees/

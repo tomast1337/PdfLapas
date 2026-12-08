@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { create, type Font, type FontCollection } from "fontkit";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
+import { unzlibSync } from "fflate";
 import { subsetFont } from "../packages/pptxgenjs/src/fontSubset";
+import { woffFont } from "../packages/pptxgenjs/src/fontWoff";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import type { FontFileResult } from "../packages/pptxgenjs/src/defaults";
 import type { PresentationRenderer } from "../packages/model/src/renderer";
@@ -81,6 +83,43 @@ describe("subsetFont", () => {
     });
 });
 
+describe("woffFont", () => {
+    test("compresses each table of a subset, which fontkit reads as the sfnt it came from (#845)", () => {
+        const codePoints = Array.from(`${CJK_TEXT}Lorem`, character => character.codePointAt(0) ?? 0);
+        const subset = subsetFont(cjk, 0, codePoints);
+
+        if (subset.kind !== "font") {
+            throw new Error("the subset of the CJK face is not a font");
+        }
+
+        const woff = woffFont(subset.bytes);
+        const [sfnt, view] = [new DataView(subset.bytes.buffer, subset.bytes.byteOffset), new DataView(woff.buffer)];
+        const count = sfnt.getUint16(4);
+
+        // A third of the sfnt or less: the subset's whole-font hmtx, vmtx and CFF index are runs deflate shrinks.
+        expect(woff.length).toBeLessThan(subset.bytes.length / 2);
+        expect([view.getUint32(0), view.getUint32(4), view.getUint32(8), view.getUint16(12), view.getUint32(16)]).toEqual([0x774f4646, sfnt.getUint32(0), woff.length, count, subset.bytes.length]);
+        for (let index = 0; index < count; index++) {
+            const [record, sfntRecord] = [44 + index * 20, 12 + index * 16];
+            const [offset, compLength, origLength] = [view.getUint32(record + 4), view.getUint32(record + 8), view.getUint32(record + 12)];
+            const stored = woff.subarray(offset, offset + compLength);
+            const original = subset.bytes.subarray(sfnt.getUint32(sfntRecord + 8), sfnt.getUint32(sfntRecord + 8) + sfnt.getUint32(sfntRecord + 12));
+
+            expect(view.getUint32(record)).toBe(sfnt.getUint32(sfntRecord));
+            expect(view.getUint32(record + 16)).toBe(sfnt.getUint32(sfntRecord + 4));
+            expect(origLength).toBe(original.length);
+            expect(compLength < origLength ? unzlibSync(stored) : stored).toEqual(original);
+        }
+
+        expect(woffFont(subset.bytes)).toEqual(woff);
+        const font = create(Buffer.from(woff)) as Font;
+        const sfntFont = create(Buffer.from(subset.bytes)) as Font;
+
+        expect(font.layout(CJK_TEXT).positions.map(position => position.xAdvance)).toEqual(sfntFont.layout(CJK_TEXT).positions.map(position => position.xAdvance));
+        expect(font.layout(CJK_TEXT).glyphs.map(glyph => glyph.path.toSVG())).toEqual(sfntFont.layout(CJK_TEXT).glyphs.map(glyph => glyph.path.toSVG()));
+    });
+});
+
 describe('embedFonts: "subset"', () => {
     test("leaves the HTML without the option as it was", async () => {
         const html = (await deck({ embed: false }).toHtml()).html;
@@ -94,8 +133,21 @@ describe('embedFonts: "subset"', () => {
         const rules = html.match(/<style id="pdflapas-fonts">([^<]*)<\/style>/)?.[1]?.split("\n") ?? [];
 
         expect(rules).toHaveLength(1);
-        expect(rules[0]).toStartWith(`@font-face { font-family: "${FACE}"; font-style: normal; font-weight: 400; src: url(data:font/ttf;base64,`);
+        expect(rules[0]).toStartWith(`@font-face { font-family: "${FACE}"; font-style: normal; font-weight: 400; src: url(data:font/woff;base64,`);
         expect(html).toBe((await deck({}).toHtml()).html);
+    });
+
+    test("embeds a fallback face only with the characters the faces before it lack (#845)", async () => {
+        // Every face the run asks for resolves to the CJK font, which maps every character drawn: its fallback faces
+        // are never drawn in, so only the run's own face is embedded.
+        const pres = new PuppeteerGen(undefined, { embedFonts: "subset", resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile: () => ({ kind: "font", bytes: cjk, index: 0 }) });
+
+        pres.addSlide().addText(`${CJK_TEXT}Lorem`, { x: 1, y: 1, w: 8, h: 1, fontFace: FACE, fontSize: 28, lang: "ja-JP" });
+        const runs = pres.getModel().slides[0]?.objects[0];
+        const rules = (await pres.toHtml()).html.match(/<style id="pdflapas-fonts">([^<]*)<\/style>/)?.[1]?.split("\n") ?? [];
+
+        expect(runs?.kind === "text" ? runs.text.paragraphs[0]?.runs[0]?.fallbackFaces?.length : 0).toBeGreaterThan(0);
+        expect(rules.map(rule => rule.match(/font-family: "([^"]*)"/)?.[1])).toEqual([FACE]);
     });
 
     test("leaves out a face whose licence forbids embedding, naming it and the bit", async () => {
@@ -113,9 +165,10 @@ describe('embedFonts: "subset"', () => {
 
     test("embeds a face whose licence forbids subsetting whole", async () => {
         const html = (await deck({ font: withFsType(liberation, 0x0100) }).toHtml()).html;
-        const data = html.match(/base64,([^)]*)\)/)?.[1] ?? "";
+        const data = Buffer.from(html.match(/base64,([^)]*)\)/)?.[1] ?? "", "base64");
 
-        expect(Buffer.from(data, "base64").length).toBe(liberation.length);
+        // WOFF's totalSfntSize: the font it holds.
+        expect(data.readUInt32BE(16)).toBe(liberation.length);
     });
 
     test("checks the option and the resolver's result", async () => {

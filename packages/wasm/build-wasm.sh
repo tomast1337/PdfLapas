@@ -136,7 +136,9 @@ root=$PWD
 # 1,106,457 B measured; budget = that size.
 # +401 B: a word span's `data-pieces` read as a word span per piece (#773), 1,106,457 -> 1,106,858 B measured; budget =
 # that size.
-GZIP_BUDGET=1106858
+# +904 B: an embedded font's WOFF tables inflated with fdeflate (#845), 1,106,858 -> 1,107,762 B measured; budget =
+# that size.
+GZIP_BUDGET=1107762
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

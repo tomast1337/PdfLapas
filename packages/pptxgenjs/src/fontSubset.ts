@@ -5,8 +5,8 @@
 // drops the cmap and the layout tables, which a browser needs (its README: "unusable in any other contexts than PDF").
 import { FontFileError, type SfntTable, sfntTables, unicodeGlyphs } from "#src/fontMetrics";
 
-/** The subset's sfnt bytes and its outline format, or why the face could not be read. */
-export type FontSubsetResult = { kind: "font"; bytes: Uint8Array; format: "truetype" | "opentype" } | { kind: "invalid"; reason: string };
+/** The subset's sfnt bytes, or why the face could not be read. */
+export type FontSubsetResult = { kind: "font"; bytes: Uint8Array } | { kind: "invalid"; reason: string };
 
 // sfnt: uint32 version, uint16 numTables, searchRange, entrySelector, rangeShift, then 16-byte records (tag, checksum, offset, length).
 const SFNT_HEADER_SIZE = 12;
@@ -866,7 +866,6 @@ export function subsetFont(bytes: Uint8Array, faceIndex: number, codePoints: Ite
 
         const glyf = readers.get("glyf");
         const cff = readers.get("CFF ");
-        const format = glyf !== undefined ? "truetype" : "opentype";
 
         if (glyf === undefined && cff === undefined) {
             throw new FontFileError("the font has neither TrueType (glyf) nor CFF outlines", "subsetFont");
@@ -879,7 +878,7 @@ export function subsetFont(bytes: Uint8Array, faceIndex: number, codePoints: Ite
         }
 
         if (codePoints === "whole") {
-            return { kind: "font", bytes: writeSfnt(glyf !== undefined ? SFNT_TRUETYPE : SFNT_CFF, out), format };
+            return { kind: "font", bytes: writeSfnt(glyf !== undefined ? SFNT_TRUETYPE : SFNT_CFF, out) };
         }
 
         const glyphCount = field("maxp", MAXP_NUM_GLYPHS, "numGlyphs");
@@ -964,7 +963,7 @@ export function subsetFont(bytes: Uint8Array, faceIndex: number, codePoints: Ite
             out.set("CFF ", subsetCff(cff, glyphs));
         }
 
-        return { kind: "font", bytes: writeSfnt(glyf !== undefined ? SFNT_TRUETYPE : SFNT_CFF, out), format };
+        return { kind: "font", bytes: writeSfnt(glyf !== undefined ? SFNT_TRUETYPE : SFNT_CFF, out) };
     } catch (error) {
         if (error instanceof FontFileError) {
             return { kind: "invalid", reason: error.message };

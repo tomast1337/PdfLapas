@@ -138,7 +138,9 @@ root=$PWD
 # that size.
 # +904 B: an embedded font's WOFF tables inflated with fdeflate (#845), 1,106,858 -> 1,107,762 B measured; budget =
 # that size.
-GZIP_BUDGET=1107762
+# +780 B: a line start face's shift read from data-line-start-faces and drawn with a moved copy of its run's paint
+# (#825), 1,107,762 -> 1,108,542 B measured; budget = that size.
+GZIP_BUDGET=1108542
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

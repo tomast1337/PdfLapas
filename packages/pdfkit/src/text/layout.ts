@@ -111,6 +111,8 @@ type Piece = {
     readonly start: number;
     /** Its characters' UAX #9 embedding level: a piece holds one level, a tab its paragraph's. */
     readonly level: number;
+    /** A line start face's shift past its run's place, px right and down (data-line-start-faces). */
+    readonly shift?: { readonly x: number; readonly y: number };
 };
 
 /** The text a tab aligns on a right, center or decimal stop: its width and how far into it the first '.' is. */
@@ -218,7 +220,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
         // The stretches of the runs' text drawn with a line start's faces (data-line-start-faces), from where the last
         // layout started its lines: a face can move a later break, so the paragraph is laid out again until its line
         // starts ask for the faces it was laid out with, at most MAX_LINE_START_RELAYOUTS times.
-        let startFaces: { from: number; to: number; face: string }[] = [];
+        let startFaces: { from: number; to: number; face: string; shift?: { x: number; y: number } }[] = [];
 
         for (let relayout = 0; ; relayout++) {
             lines.length = firstLine;
@@ -288,7 +290,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                             missing(run);
                         }
 
-                        const faceRuns: { face: Face; text: string; start: number; level: number }[] = [];
+                        const faceRuns: { face: Face; text: string; start: number; level: number; shift?: { x: number; y: number } }[] = [];
                         let at = segment.start;
                         let cut = false;
 
@@ -304,7 +306,8 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
 
                             // The first face of the chain with a glyph for the character, else its first face; a line start's
                             // face goes first among the run's fallback faces.
-                            const startFace = tracked ? startFaces.find(stretch => stretch.from <= charStart && charStart < stretch.to)?.face : undefined;
+                            const stretch = tracked ? startFaces.find(candidate => candidate.from <= charStart && charStart < candidate.to) : undefined;
+                            const startFace = stretch?.face;
                             const charChain = startFace === undefined ? chain : shaper.chain({ ...run.face, fallbacks: [startFace, ...run.face.fallbacks.filter(face => face !== startFace)] });
                             const codePoint = char.codePointAt(0) ?? 0;
                             const face = charChain.faces.find(candidate => candidate.font.hasGlyphForCodePoint(codePoint)) ?? charChain.faces[0];
@@ -316,10 +319,10 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                             const last = faceRuns.at(-1);
                             const level = levels?.[charStart] ?? base;
 
-                            if (last?.face === face && last.level === level && !cut) {
+                            if (last?.face === face && last.level === level && last.shift === stretch?.shift && !cut) {
                                 faceRuns[faceRuns.length - 1] = { ...last, text: last.text + char };
                             } else {
-                                faceRuns.push({ face, text: char, start: charStart, level });
+                                faceRuns.push({ face, text: char, start: charStart, level, ...(stretch?.shift ? { shift: stretch.shift } : {}) });
                             }
 
                             cut = false;
@@ -339,7 +342,20 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                                 }
                             }
 
-                            word.push({ run, face: piece.face, text: piece.text, size, features: runFeatures, width: pieceWidth, inkWidth, tab: false, spaces: piece.text.length - trimmed.length, start: piece.start, level: piece.level });
+                            word.push({
+                                run,
+                                face: piece.face,
+                                text: piece.text,
+                                size,
+                                features: runFeatures,
+                                width: pieceWidth,
+                                inkWidth,
+                                tab: false,
+                                spaces: piece.text.length - trimmed.length,
+                                start: piece.start,
+                                level: piece.level,
+                                ...(piece.shift ? { shift: piece.shift } : {}),
+                            });
                             previous = { word, index: word.length - 1 };
                         }
                     }
@@ -636,7 +652,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                             const [first] = shaper.chain(run.face).faces;
                             const lift = first ? ((first.font.ascent + first.font.descent) / 2) * (piece.size / first.font.unitsPerEm) : 0;
 
-                            glyphsAt = { along: run.shift, down: lift - (run.left ?? 0) };
+                            glyphsAt = { along: run.shift + (piece.shift?.y ?? 0), down: lift - (run.left ?? 0) - (piece.shift?.x ?? 0) };
                             decorationAt = run.decorationLeft === undefined ? glyphsAt : { along: 0, down: lift - run.decorationLeft };
                         }
 
@@ -657,15 +673,15 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
             }
 
             // The faces each line start asks for, none past its line.
-            const wanted: { from: number; to: number; face: string }[] = [];
+            const wanted: { from: number; to: number; face: string; shift?: { x: number; y: number } }[] = [];
 
             for (const [index, start] of lineStarts.entries()) {
                 const lineEnd = lineStarts[index + 1] ?? Number.POSITIVE_INFINITY;
                 let from = start;
 
-                for (const { end, face } of paragraph.lineStartFaces.get(start) ?? []) {
+                for (const { end, face, shift } of paragraph.lineStartFaces.get(start) ?? []) {
                     if (from < Math.min(end, lineEnd)) {
-                        wanted.push({ from, to: Math.min(end, lineEnd), face });
+                        wanted.push({ from, to: Math.min(end, lineEnd), face, ...(shift ? { shift } : {}) });
                     }
 
                     from = end;

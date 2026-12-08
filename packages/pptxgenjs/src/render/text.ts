@@ -525,14 +525,14 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             paragraphCss.set("padding-left", cssPx(paragraph.marginLeft));
         }
 
-        // Each line start's faces: its code point, then each face's length and the face (docs/HTML_PROFILE.md).
+        // Each line start's faces: its code point, then each face's length, the face and its shift (docs/HTML_PROFILE.md).
         const lineStarts: string[] = [];
 
         for (const { start, faces } of paragraph.lineStartFaces ?? []) {
             let entry = String(start);
 
-            for (const { face, length } of faces) {
-                entry += ` ${length} ${fontFamilyCSS(face)}`;
+            for (const { face, length, shift } of faces) {
+                entry += ` ${length} ${fontFamilyCSS(face)}${shift ? ` ${cssPx(shift.x)} ${cssPx(shift.y)}` : ""}`;
             }
 
             lineStarts.push(entry);

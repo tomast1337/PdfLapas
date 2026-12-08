@@ -564,8 +564,9 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     // maxLineStartRelayouts times, in case breaks swap back and forth.
     // Horizontal and turned lines only: normalization already draws each stacked character in its own face (#756).
     {
-        const ENTRY = /(0|[1-9]\d*)((?: [1-9]\d* "(?:[^"\\]|\\.)*")+)(?:, |$)/y;
-        const FACE = / ([1-9]\d*) "((?:[^"\\]|\\.)*)"/g;
+        // A face's optional shift: px right and down past its run's place.
+        const ENTRY = /(0|[1-9]\d*)((?: [1-9]\d* "(?:[^"\\]|\\.)*"(?: -?\d+(?:\.\d+)?(?:e[+-]?\d+)?px -?\d+(?:\.\d+)?(?:e[+-]?\d+)?px)?)+)(?:, |$)/y;
+        const FACE = / ([1-9]\d*) "((?:[^"\\]|\\.)*)"(?: (-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)px (-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)px)?/g;
         const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
         const range = document.createRange();
 
@@ -577,7 +578,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             }
 
             const value = paragraph.dataset.lineStartFaces ?? "";
-            const starts = new Map<number, { length: number; face: string }[]>();
+            const starts = new Map<number, { length: number; face: string; shift: string[] | undefined }[]>();
 
             ENTRY.lastIndex = 0;
 
@@ -588,13 +589,13 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 if (!entry || entry.index !== at) {
                     const name = paragraph.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed text box";
 
-                    throw new Error(`Cannot print '${name}': data-line-start-faces must list '<code point> <length> "<face>"…' entries separated by ', ', got ${JSON.stringify(value)} (PdfLapas HTML profile)`);
+                    throw new Error(`Cannot print '${name}': data-line-start-faces must list '<code point> <length> "<face>"[ <left>px <top>px]…' entries separated by ', ', got ${JSON.stringify(value)} (PdfLapas HTML profile)`);
                 }
 
-                const faces: { length: number; face: string }[] = [];
+                const faces: { length: number; face: string; shift: string[] | undefined }[] = [];
 
                 for (const face of (entry[2] ?? "").matchAll(FACE)) {
-                    faces.push({ length: Number(face[1]), face: (face[2] ?? "").replace(/\\(.)/g, "$1") });
+                    faces.push({ length: Number(face[1]), face: (face[2] ?? "").replace(/\\(.)/g, "$1"), shift: face[3] === undefined ? undefined : [`${face[3]}px`, `${face[4]}px`] });
                 }
 
                 starts.set(Number(entry[1]), faces);
@@ -654,7 +655,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 }
 
                 // Each line start with faces, which reach no further than its line.
-                const wanted: { start: number; end: number; faces: { length: number; face: string }[] }[] = [];
+                const wanted: { start: number; end: number; faces: { length: number; face: string; shift: string[] | undefined }[] }[] = [];
 
                 for (const [line, start] of lineStarts.entries()) {
                     const faces = starts.get(start);
@@ -678,17 +679,17 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
                 for (const { start, end: lineEnd, faces } of wanted.toReversed()) {
                     let position = start;
-                    const pieces: { from: number; to: number; face: string }[] = [];
+                    const pieces: { from: number; to: number; face: string; shift: string[] | undefined }[] = [];
 
-                    for (const { length, face } of faces) {
+                    for (const { length, face, shift } of faces) {
                         if (position < lineEnd) {
-                            pieces.push({ from: position, to: Math.min(position + length, lineEnd), face });
+                            pieces.push({ from: position, to: Math.min(position + length, lineEnd), face, shift });
                         }
 
                         position += length;
                     }
 
-                    for (const { from, to, face } of pieces.toReversed()) {
+                    for (const { from, to, face, shift } of pieces.toReversed()) {
                         for (let index = to - 1; index >= from;) {
                             const end = characters[index];
 
@@ -711,6 +712,12 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
                                 span.dataset.lineStartFace = "";
                                 span.style.fontFamily = `${JSON.stringify(face)}, ${getComputedStyle(parent).fontFamily}`;
+
+                                if (shift) {
+                                    span.style.position = "relative";
+                                    span.style.left = shift[0] ?? "0px";
+                                    span.style.top = shift[1] ?? "0px";
+                                }
 
                                 if (end.at + end.size < end.node.length) {
                                     end.node.splitText(end.at + end.size);

@@ -39,7 +39,8 @@ pub(crate) const KEYCAP_BOX_ID: u64 = 1 << 32;
 const MAX_LINE_START_RELAYOUTS: u32 = 4;
 
 /// Bytes of a paragraph's text and the family stack they are drawn in.
-type FacedRange = (Range<usize>, String);
+/// Bytes of the laid-out text, the family stack that draws them and their shift (px right and down) past their run's place.
+type FacedRange = (Range<usize>, String, (f32, f32));
 
 /// `font-kerning: none`: the OpenType `kern` feature off.
 const NO_KERNING: [FontFeature; 1] = [FontFeature::new(Tag::new(b"kern"), 0)];
@@ -345,12 +346,12 @@ impl Renderer {
                         let mut fallback = Vec::with_capacity(run.fallback_faces.len() + 1);
                         fallback.push(face.face.clone());
                         fallback.extend(run.fallback_faces.iter().filter(|f| **f != face.face).cloned());
-                        faces.push((from..to, self.run_family_stack(&run.font_face, &fallback, run.language.as_deref())));
+                        faces.push((from..to, self.run_family_stack(&run.font_face, &fallback, run.language.as_deref()), face.shift));
                     }
                     line_starts.push((start, faces));
                 }
             }
-            let mut start_faces: Vec<(Range<usize>, &str)> = Vec::new();
+            let mut start_faces: Vec<(Range<usize>, &str, (f32, f32))> = Vec::new();
             let mut start_rounds = 0;
             let ruler = TabRuler {
                 stops: &paragraph.tab_stops,
@@ -506,8 +507,21 @@ impl Renderer {
                 if lead_spacing != 0.0 {
                     builder.push(StyleProperty::WordSpacing(-lead_spacing), 0..lead);
                 }
-                for (range, family) in &start_faces {
+                for (range, family, shift) in &start_faces {
                     builder.push(StyleProperty::FontFamily((*family).into()), range.clone());
+                    // A shifted stretch takes a copy of its run's paint (each run pushed one), moved across and along the line.
+                    if *shift != (0.0, 0.0)
+                        && let Some(paint) = spans
+                            .iter()
+                            .position(|span| span.contains(&range.start))
+                            .and_then(|run| paints.get(paints_start + run))
+                    {
+                        let mut paint = paint.clone();
+                        paint.baseline_offset += shift.0;
+                        paint.along += shift.1;
+                        builder.push(StyleProperty::Brush(Brush(paints.len() as u32)), range.clone());
+                        paints.push(paint);
+                    }
                 }
                 let mut layout: Layout<Brush> = builder.build(&s);
                 // parley applies the alignment while breaking lines, so set it first.
@@ -533,10 +547,10 @@ impl Renderer {
                             continue;
                         };
                         let Some((_, faces)) = line_starts.get(entry) else { continue };
-                        for (range, family) in faces {
+                        for (range, family, shift) in faces {
                             let range = range.start.max(line.start)..range.end.min(line.end);
                             if !range.is_empty() {
-                                wanted.push((range, family.as_str()));
+                                wanted.push((range, family.as_str(), *shift));
                             }
                         }
                     }

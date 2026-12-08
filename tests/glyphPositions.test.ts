@@ -1,4 +1,4 @@
-// The `glyphPositions` option (#773): glyphs inside a word at the PowerPoint target's device widths, opt-in, and the
+// The `glyphPositions` option (#773): glyphs inside a word at the PowerPoint target's device widths, its default, and the
 // `data-pieces` word span every renderer reads as a span per piece.
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
@@ -92,12 +92,14 @@ describe("the glyphPositions option", () => {
         expect(() => new PuppeteerGenPowerPoint(undefined, { glyphPositions: "device" })).not.toThrow();
     });
 
-    test('leaves the HTML as it was by default and with "layout": no data-pieces, a word span per kern piece', async () => {
+    test('is "device" by default on the PowerPoint target, and "layout" leaves no data-pieces, a word span per kern piece', async () => {
         const unset = (await deck().toHtml()).html;
+        const layout = (await deck({ glyphPositions: "layout" }).toHtml()).html;
 
-        expect((await deck({ glyphPositions: "layout" }).toHtml()).html).toBe(unset);
-        expect(unset).not.toContain("data-pieces");
-        expect(JSON.stringify(deck().getModel())).not.toContain("devicePieces");
+        expect((await deck({ glyphPositions: "device" }).toHtml()).html).toBe(unset);
+        expect(unset).toContain("data-pieces");
+        expect(layout).not.toContain("data-pieces");
+        expect(JSON.stringify(deck({ glyphPositions: "layout" }).getModel())).not.toContain("devicePieces");
     });
 
     test('with "device", cuts words whose hdmx widths differ into pieces, each word one span with data-pieces', async () => {
@@ -130,7 +132,7 @@ describe("the glyphPositions option", () => {
         // The text is the same, each word whole in the document.
         const text = (document: string) => document.replace(/<[^>]+>/g, "");
 
-        expect(text(html)).toBe(text((await deck().toHtml()).html));
+        expect(text(html)).toBe(text((await deck({ glyphPositions: "layout" }).toHtml()).html));
     });
 
     test('with "device", cuts a word of glyphs narrower on the device than on the layout into pieces covering it', async () => {

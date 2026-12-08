@@ -103,12 +103,13 @@ export type PuppeteerGenOptions = {
      */
     resolveFontFile?: ((fontFace: string, bold: boolean, italic: boolean) => FontFileResult | UnreadableFont) | null;
     /**
-     * Where glyphs inside a word go: `"layout"` (the default) on the target's layout advances, or `"device"` where the
-     * target draws them, at device widths (PowerPoint's 600 dpi positions, the font's hdmx widths): word starts and line
-     * breaks stay the layout's, and so do word ends but in right-aligned and centred lines, which align by their last
-     * word's device end, as PowerPoint's do. Only on a target that has the rule (PuppeteerGenPowerPoint); a word is then
-     * often several pieces of its own letter-spacing, so the PDF has more text objects and the HTML a `data-pieces`
-     * attribute on such words (docs/HTML_PROFILE.md).
+     * Where glyphs inside a word go: `"layout"` on the target's layout advances, or `"device"` where the target draws
+     * them, at device widths (PowerPoint's 600 dpi positions, the font's hdmx widths): word starts and line breaks stay
+     * the layout's, and so do word ends but in right-aligned and centred lines, which align by their last word's device
+     * end, as PowerPoint's do. `"device"` only on a target that has the rule (PuppeteerGenPowerPoint), where it is the
+     * default; elsewhere the default is `"layout"`. A word is then often several pieces of its own letter-spacing, so
+     * the PDF has more text objects and the HTML a `data-pieces` attribute on such words (docs/HTML_PROFILE.md), which
+     * makes text-heavy output larger: `"layout"` keeps it smaller.
      */
     glyphPositions?: "layout" | "device";
 };
@@ -184,7 +185,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
             );
         }
 
-        // `glyphPositions`, checked: "device" means nothing on a target without the rule, so it is refused there.
+        // `glyphPositions`, checked: "device" means nothing on a target without the rule, so it is refused there; left
+        // out, it is "device" on a target with the rule.
         if (options.glyphPositions !== undefined && options.glyphPositions !== "layout" && options.glyphPositions !== "device") {
             throw new TypeError(`PuppeteerGen option \`glyphPositions\` must be "layout" or "device", or left out; got ${JSON.stringify(options.glyphPositions)}`);
         }
@@ -196,7 +198,9 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         this.pdfMetadata = normalizePdfMetadata(options.pdfMetadata);
         const fontMetrics = fontMetricsLookup(options.fontMetrics, options.resolveFontMetrics, options.resolveGlyphAdvances, message => this.warningLines.add(message));
 
-        this.fontMetrics = options.glyphPositions === "device" ? Object.assign(fontMetrics, { glyphPositions: "device" as const }) : fontMetrics;
+        const deviceGlyphs = options.glyphPositions === "device" || (options.glyphPositions === undefined && RENDERING_TARGETS[this.target].inWordDeviceAdvances !== undefined);
+
+        this.fontMetrics = deviceGlyphs ? Object.assign(fontMetrics, { glyphPositions: "device" as const }) : fontMetrics;
         this.componentDocument = lazyDocument(this.createDocument);
 
         if (options.embedFonts !== undefined && options.embedFonts !== "subset") {

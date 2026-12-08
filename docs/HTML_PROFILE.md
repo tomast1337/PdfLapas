@@ -527,7 +527,7 @@ character is a piece of its own, so the pair moves only the glyphs after it): no
 add no line break opportunity, and a reader lays them out as one word.
 
 A word of several pieces may instead be **one word span with `data-pieces`** (`NormalizedTextRun.devicePieces`: on
-the PowerPoint target with `glyphPositions: "device"`, where each glyph inside a word steps its 600 dpi device width,
+the PowerPoint target with `glyphPositions: "device"`, its default, where each glyph inside a word steps its 600 dpi device width,
 #699, and a word is often a piece per glyph or two):
 `<span style="letter-spacing: 0.051658px;" data-pieces="1:0.038722 3:-0.00002 6:0.093012">adipiscing</span>`. Each
 space-separated `<code points>:<letter-spacing>` is a piece: that many code points of the span's text (a character

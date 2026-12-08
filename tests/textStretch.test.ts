@@ -4,8 +4,9 @@ import { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/ppt
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 
 // Metrics stated, not read from installed fonts. Insets of 9pt (1/8 in) and whole-inch widths sit on the wrap width grid,
-// so the PowerPoint target keeps the LibreOffice insets but for the move.
-const OPTIONS = { resolveFontMetrics: null, resolveGlyphAdvances: null } as const;
+// so the PowerPoint target keeps the LibreOffice insets but for the move. Glyphs inside a word on the layout's advances,
+// but where a test asks for "device".
+const OPTIONS = { resolveFontMetrics: null, resolveGlyphAdvances: null, glyphPositions: "layout" } as const;
 // LAYOUT_16x9: 10 x 5.625 in. The shares of a line's anchor its text moves right and down by on the PowerPoint target.
 const SHARE = (RENDERING_TARGETS.powerpoint.textStretchInches ?? 0) / 10;
 const SHARE_Y = (RENDERING_TARGETS.powerpoint.textStretchInches ?? 0) / 5.625;

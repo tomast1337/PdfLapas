@@ -12,6 +12,8 @@ ignorePatterns = [
     "packages/wasm/src/pdf_wasm.d.ts",
     # Written by scripts/generate-preset-shapes.ts.
     "packages/pptxgenjs/src/generatedPresetShapes.ts",
+    # Written by tests/visual/css/doc.ts; tests/cssSupport.test.ts checks it equals the script's output.
+    "docs/CSS_SUPPORT.md",
     # Rust and Cargo files: formatted by rustfmt (bun run fmt:rust).
     "crates/",
     "bun.lock",

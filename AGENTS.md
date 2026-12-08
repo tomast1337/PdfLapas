@@ -277,6 +277,8 @@ hash changes only when Rust code or its pins change.
   `tests/visual/Dockerfile` (the visual image). Bumping one is its own reviewed change.
 - `tests/visual/wasm/baseline.json` changes only through
   `WASM_BASELINE_UPDATE=1 bun run test:visual:wasm:docker`, and the PR explains every entry that went up.
+- `tests/visual/css/baseline.json` changes only through `WASM_BASELINE_UPDATE=1 bun run test:visual:css:docker`;
+  `docs/CSS_SUPPORT.md` is written from it by `bun run tests/visual/css/doc.ts`, never by hand.
 
 ## Testing requirements
 

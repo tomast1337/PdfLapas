@@ -12,3 +12,4 @@ export * from "./imagePixels";
 export * from "./elementDepth";
 export * from "./textFit";
 export * from "./lineStartFaces";
+export * from "./componentDisplayList";

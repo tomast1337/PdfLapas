@@ -67,6 +67,10 @@ class FakeBinding implements TextPdfBinding {
     missingFonts(): MissingFontBinding[] {
         return [];
     }
+    componentDisplayList(): string {
+        return "";
+    }
+    free(): void {}
 }
 
 describe("renderer contract", () => {

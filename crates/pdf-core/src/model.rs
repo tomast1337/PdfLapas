@@ -81,7 +81,7 @@ pub(crate) enum SlideObject {
 
 pub(crate) struct SvgObject {
     pub(crate) style: ObjectStyle,
-    /// A component's list is empty until `Renderer::lay_out_components` fills it from `component`.
+    /// Empty for a component, which is drawn from `component`'s display list.
     pub(crate) svg: Svg,
     pub(crate) component: Option<ComponentMarkup>,
 }
@@ -92,6 +92,8 @@ pub(crate) struct ComponentMarkup {
     pub(crate) label: String,
     /// The host `div.slide-element.slide-component` and its content, verbatim.
     pub(crate) html: String,
+    /// Its display list, empty until `Renderer::lay_out_components` fills it.
+    pub(crate) ops: Vec<crate::display_list::Op>,
 }
 
 pub(crate) struct TextObject {

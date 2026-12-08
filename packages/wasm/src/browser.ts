@@ -18,8 +18,10 @@ export type MissingFontBinding = {
 export interface TextPdfBinding {
     addFont(data: Uint8Array): number;
     renderHtml(html: string): Uint8Array;
+    componentDisplayList(html: string): string;
     warnings(): string[];
     missingFonts(): MissingFontBinding[];
+    free(): void;
 }
 
 /** Where to load `pdf_wasm_bg.wasm` from; a subset of wasm-bindgen's `InitInput` without DOM-only types. */
@@ -106,6 +108,21 @@ export class WasmRenderer implements PresentationRenderer {
         reportMissingFonts(this.missingFonts(), this.#onMissingFont);
 
         return pdf;
+    }
+
+    /**
+     * The display list of the document's components, laid out as render() lays them out, as JSON: what
+     * @pdflapas/pdfkit draws components from. Read it with `readComponentDisplayList` from @pdflapas/model.
+     */
+    componentDisplayList(document: HtmlPresentationDocument): string {
+        assertHtmlPresentationDocument(document);
+
+        return this.#binding.componentDisplayList(document.html);
+    }
+
+    /** Frees the renderer's WebAssembly memory, its fonts included; it cannot be used afterwards. */
+    close(): void {
+        this.#binding.free();
     }
 
     /** What the last render could not draw. */

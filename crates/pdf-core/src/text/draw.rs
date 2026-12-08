@@ -348,7 +348,7 @@ pub(crate) struct LinkQuad {
 }
 
 /// `None` for a width pdf-writer cannot write (stroke_width).
-fn stroke_of(Rgba(r, g, b, a): Rgba, width: f32) -> Option<Stroke> {
+pub(crate) fn stroke_of(Rgba(r, g, b, a): Rgba, width: f32) -> Option<Stroke> {
     Some(Stroke {
         paint: rgb::Color::new(r, g, b).into(),
         width: stroke_width(width)?,
@@ -503,7 +503,7 @@ impl Renderer {
         }
     }
 
-    fn pdf_font(&mut self, font: &parley::FontData) -> Option<Font> {
+    pub(crate) fn pdf_font(&mut self, font: &parley::FontData) -> Option<Font> {
         let key = (font.data.id(), font.index);
         if let Some(f) = self.pdf_fonts.get(&key) {
             return Some(f.clone());

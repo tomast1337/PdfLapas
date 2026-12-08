@@ -64,6 +64,8 @@ function fakeBinding(missing: { face: string; used?: string; objects: string[] }
         renderHtml: () => new TextEncoder().encode("%PDF-fake"),
         warnings: () => [],
         missingFonts: (): MissingFontBinding[] => missing.map(entry => ({ ...entry, free: () => {} })),
+        componentDisplayList: () => "",
+        free: () => {},
     };
 }
 

@@ -674,5 +674,10 @@
     "p1-Chart2": 0.1821,
     "p1-Chart3": 0.118,
     "p1-Chart4": 0.0842
+  },
+  "htmlComponents": {
+    "p1-Component0": 0.0937,
+    "p1-Component1": 0.0128,
+    "p1-Component2": 0.1303
   }
 }

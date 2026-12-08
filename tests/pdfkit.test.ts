@@ -727,7 +727,7 @@ describe("PDFKit renderer", () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
             const svg = [
                 `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><defs><filter id="b"><feGaussianBlur stdDeviation="2 0"/></filter>`,
-                `<filter id="c"><feColorMatrix type="saturate" values="0"/></filter></defs>`,
+                `<filter id="c"><feTurbulence baseFrequency="0.1"/></filter></defs>`,
                 `<rect x="10" y="10" width="30" height="20" fill="red" filter="url(#b)"/><rect x="60" y="10" width="30" height="20" fill="blue" filter="url(#c)"/>`,
                 `<rect x="60" y="35" width="10" height="10" fill="lime" filter="url(#none)"/></svg>`,
             ].join("");
@@ -740,9 +740,27 @@ describe("PDFKit renderer", () => {
             expect(content).toContain("60 10 30 20 re\nf");
             expect(content).toContain("60 35 10 10 re\nf");
             expect(renderer.warnings()).toEqual([
-                `slide 1: object 'Image 0': <filter id="c"> in an SVG image is not drawn (<feColorMatrix> is outside the subset); what it filters is drawn without it`,
+                `slide 1: object 'Image 0': <filter id="c"> in an SVG image is not drawn (<feTurbulence> is outside the subset); what it filters is drawn without it`,
                 "slide 1: object 'Image 0': filter 'url(#none)' in an SVG image is not a url() naming a <filter>; the <rect> is drawn without it",
             ]);
+        });
+
+        test("rasterizes SVG feColorMatrix, feComponentTransfer and feMorphology filters (#854)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+            const svg = [
+                `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><defs><filter id="g"><feColorMatrix type="saturate" values="0"/></filter>`,
+                `<filter id="t"><feComponentTransfer><feFuncR type="table" tableValues="1 0"/><feFuncA type="linear" slope="0.5"/></feComponentTransfer></filter>`,
+                `<filter id="m"><feMorphology operator="dilate" radius="2"/></filter><filter id="x"><feColorMatrix type="matrix" values="1 0 0"/></filter></defs>`,
+                `<rect x="10" y="10" width="20" height="20" fill="red" filter="url(#g)"/><rect x="40" y="10" width="20" height="20" fill="red" filter="url(#t)"/>`,
+                `<rect x="70" y="10" width="20" height="20" fill="blue" filter="url(#m)"/><rect x="70" y="35" width="10" height="10" fill="lime" filter="url(#x)"/></svg>`,
+            ].join("");
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
+            const [content = ""] = pageContents(pdf);
+
+            // Each filtered rectangle is its image; the one whose matrix is not 20 numbers is drawn without it.
+            expect(imageObjects(pdf).filter(object => object.includes("/SMask"))).toHaveLength(3);
+            expect(content).toContain("70 35 10 10 re\nf");
+            expect(renderer.warnings()).toEqual([`slide 1: object 'Image 0': <filter id="x"> in an SVG image is not drawn (values '1 0 0' on <feColorMatrix type="matrix"> is outside the subset); what it filters is drawn without it`]);
         });
 
         test("draws an SVG image element from a data: URI in its viewport, and reports one from elsewhere (#829)", async () => {
@@ -755,6 +773,20 @@ describe("PDFKit renderer", () => {
             expect(content).toContain("10 5 40 20 re\nW n");
             expect(content).toMatch(/20 0 0 -20 20 25 cm\n\/I\d+ Do/);
             expect(renderer.warnings()).toEqual(["slide 1: object 'Image 0': an <image> in an SVG image is drawn from a data: URI only, as in an <img>; this one is not drawn"]);
+        });
+
+        test("sizes an SVG image element without a width or height from its picture (#854)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+            // The 2x1 WebP: auto on both sides is 2 x 1 user units; a height of 10 alone makes it 20 wide.
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><image href="${WEBP}" x="10" y="5"/><image href="${WEBP}" x="30" y="5" height="10" width="auto"/><image href="data:image/svg+xml,%3Csvg/%3E" x="60"/></svg>`;
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
+            const [content = ""] = pageContents(pdf);
+
+            expect(content).toContain("10 5 2 1 re\nW n");
+            expect(content).toMatch(/2 0 0 -1 10 6 cm\n\/I\d+ Do/);
+            expect(content).toContain("30 5 20 10 re\nW n");
+            expect(content).toMatch(/20 0 0 -10 30 15 cm\n\/I\d+ Do/);
+            expect(renderer.warnings()).toEqual(["slide 1: object 'Image 0': an SVG <image> of an SVG picture without a width and height is not drawn"]);
         });
 
         test("keeps a gradient in place inside a translucent group, whose form is painted in default space", async () => {
@@ -1118,6 +1150,33 @@ describe("PDFKit renderer", () => {
             expect(shadow.sourceOnTop).toBe(true);
             expect(readsSourceColors(shadow.primitives)).toBe(false);
             expect(readsSourceColors(underSource([{ kind: "blur", input: { kind: "source-graphic" }, sx: 1, sy: 1 }]).primitives)).toBe(true);
+            // feColorMatrix on unpremultiplied colour: saturate 0 turns the red sample grey, alpha kept.
+            const r = 0.213;
+            const grey = runFilter([{ kind: "color-matrix", input: { kind: "source-graphic" }, matrix: [r, 0.715, 0.072, 0, 0, r, 0.715, 0.072, 0, 0, r, 0.715, 0.072, 0, 0, 0, 0, 0, 1, 0] }], false, source, w, h, 1);
+
+            expect(grey[3][1]).toBe(0.5);
+            expect(grey[0][1]).toBeCloseTo(r * 0.5, 6);
+            expect(grey[1][1]).toBeCloseTo(r * 0.5, 6);
+            // feComponentTransfer: red inverted by a table, alpha halved, both before premultiplying.
+            const identity = { kind: "identity" } as const;
+            const transfer = runFilter(
+                [{ kind: "component-transfer", input: { kind: "source-graphic" }, functions: [{ kind: "table", values: [1, 0] }, identity, { kind: "discrete", values: [0.25, 0.75] }, { kind: "linear", slope: 0.5, intercept: 0 }] }],
+                false,
+                source,
+                w,
+                h,
+                1,
+            );
+
+            expect([...transfer[3]]).toEqual([0, 0.25, 0, 0]);
+            expect([...transfer[0]]).toEqual([0, 0, 0, 0]);
+            expect([...transfer[2]]).toEqual([0, 0.0625, 0, 0]);
+            // feMorphology: a dilate takes each channel's maximum over the radius, an erode its minimum.
+            const dilated = runFilter([{ kind: "morphology", input: { kind: "source-alpha" }, dilate: true, rx: 1, ry: 0 }], false, source, w, h, 1);
+            const eroded = runFilter([{ kind: "morphology", input: { kind: "source-alpha" }, dilate: false, rx: 1, ry: 0 }], false, source, w, h, 1);
+
+            expect([...dilated[3]]).toEqual([0.5, 0.5, 0.5, 0]);
+            expect([...eroded[3]]).toEqual([0, 0, 0, 0]);
             // linearRGB round-trips each byte.
             for (let value = 0; value <= 255; value++) {
                 expect(outputChannel(filterChannel(value, true), true)).toBe(value);

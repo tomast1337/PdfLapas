@@ -9,7 +9,7 @@ import { MAX_ELEMENT_DEPTH } from "@pdflapas/model";
 import { type Color, color as cssColor, readStyle, type Style, take } from "./css";
 import { attribute, children, descendants, type Element, hasAttribute, isElement, parseTree } from "./dom";
 import type { Texture } from "./effect/index";
-import { type FilterInput, type FilterPrimitive, readsSourceColors, type SvgFilter, underSource } from "./effect/svgFilter";
+import { type FilterInput, type FilterPrimitive, readsSourceColors, type SvgFilter, type TransferFunction, underSource } from "./effect/svgFilter";
 import { alphaOf, DATA_URI, dataUriBytes, rasterOf } from "./imageData";
 import { opacityGroup, softMask } from "./internals";
 import { captureFill, captureStroke, dash, fill, glyphOutline, type Paint, stroke } from "./paint";
@@ -47,7 +47,15 @@ const PRIMITIVE_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
     feComposite: new Set(["in", "in2", "operator", "k1", "k2", "k3", "k4", "result"]),
     feMerge: new Set(["result"]),
     feDropShadow: new Set(["in", "dx", "dy", "stdDeviation", "flood-color", "flood-opacity", "result"]),
+    feColorMatrix: new Set(["in", "type", "values", "result"]),
+    feComponentTransfer: new Set(["in", "result"]),
+    feMorphology: new Set(["in", "operator", "radius", "result"]),
 };
+/** An feComponentTransfer's functions, in channel order, and what each reads. */
+const TRANSFER_FUNCTIONS = ["feFuncR", "feFuncG", "feFuncB", "feFuncA"] as const;
+const TRANSFER_ATTRIBUTES: ReadonlySet<string> = new Set(["type", "tableValues", "slope", "intercept", "amplitude", "exponent", "offset"]);
+/** Luminance weights of feColorMatrix's saturate, hueRotate and luminanceToAlpha (Filter Effects 1). */
+const LUMINANCE = [0.2125, 0.7154, 0.0721] as const;
 /** parse5's SVG tag-name table predates feDropShadow, so the HTML parser lowercases it. */
 const DROP_SHADOW_TAGS: ReadonlySet<string> = new Set(["feDropShadow", "fedropshadow"]);
 const COMPOSITE_OPERATORS: ReadonlySet<string> = new Set(["over", "in", "out", "atop", "xor", "arithmetic"]);
@@ -934,6 +942,95 @@ function readFilter(reader: Reader, element: Element): FilterValue {
             }
 
             primitive = { kind: "merge", inputs };
+        } else if (node.tagName === "feColorMatrix") {
+            // Every type as its 4 x 5 matrix (Filter Effects 1, 9.6).
+            const type = attribute(node, "type", "matrix");
+            const given = attribute(node, "values", "");
+            const list = numberList(given);
+            const values = list.kind === "numbers" ? list.numbers : [];
+            const [r, g, b] = [0.213, 0.715, 0.072];
+            let matrix = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
+
+            if (list.kind === "invalid" || (type === "matrix" && given && values.length !== 20) || ((type === "saturate" || type === "hueRotate") && values.length > 1)) {
+                problem = `values '${given}' on <feColorMatrix type="${type}">`;
+            } else if (type === "matrix" && given) {
+                matrix = [...values];
+            } else if (type === "saturate") {
+                const s = values[0] ?? 1;
+
+                matrix = [r + (1 - r) * s, g - g * s, b - b * s, 0, 0, r - r * s, g + (1 - g) * s, b - b * s, 0, 0, r - r * s, g - g * s, b + (1 - b) * s, 0, 0, 0, 0, 0, 1, 0];
+            } else if (type === "hueRotate") {
+                const angle = ((values[0] ?? 0) * Math.PI) / 180;
+                const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+
+                matrix = [
+                    ...[r + cos * (1 - r) - sin * r, g - cos * g - sin * g, b - cos * b + sin * (1 - b), 0, 0],
+                    ...[r - cos * r + sin * 0.143, g + cos * (1 - g) + sin * 0.14, b - cos * b - sin * 0.283, 0, 0],
+                    ...[r - cos * r - sin * (1 - r), g - cos * g + sin * g, b + cos * (1 - b) + sin * b, 0, 0],
+                    ...[0, 0, 0, 1, 0],
+                ];
+            } else if (type === "luminanceToAlpha") {
+                matrix = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...LUMINANCE, 0, 0];
+            } else if (type !== "matrix") {
+                problem = `type '${type}' on <feColorMatrix>`;
+            }
+
+            primitive = { kind: "color-matrix", input: input(node, "in"), matrix };
+        } else if (node.tagName === "feComponentTransfer") {
+            const functions: TransferFunction[] = [{ kind: "identity" }, { kind: "identity" }, { kind: "identity" }, { kind: "identity" }];
+
+            for (const func of children(node)) {
+                const channel = TRANSFER_FUNCTIONS.findIndex(name => name === func.tagName);
+                const type = attribute(func, "type", "identity");
+                const parameter = (name: string, fallback: number) => {
+                    const parsed = svgNumber(attribute(func, name, String(fallback)), fallback);
+
+                    if (parsed.kind === "invalid") {
+                        problem = `${name} '${attribute(func, name, "")}' on <${func.tagName}>, not a number`;
+                    }
+
+                    return parsed.kind === "number" ? parsed.value : fallback;
+                };
+                const table = numberList(attribute(func, "tableValues", ""));
+                const values = table.kind === "numbers" ? table.numbers : [];
+                let transfer: TransferFunction = { kind: "identity" };
+
+                if (channel < 0) {
+                    problem = `<${func.tagName}> in <feComponentTransfer>`;
+                    break;
+                }
+
+                reportOthers(reader, func, readStyle(func), [TRANSFER_ATTRIBUTES]);
+                if ((type === "table" || type === "discrete") && table.kind === "invalid") {
+                    problem = `tableValues on <${func.tagName}>, not numbers`;
+                } else if (type === "table" || type === "discrete") {
+                    transfer = { kind: type, values };
+                } else if (type === "linear") {
+                    transfer = { kind: "linear", slope: parameter("slope", 1), intercept: parameter("intercept", 0) };
+                } else if (type === "gamma") {
+                    transfer = { kind: "gamma", amplitude: parameter("amplitude", 1), exponent: parameter("exponent", 1), offset: parameter("offset", 0) };
+                } else if (type !== "identity") {
+                    problem = `type '${type}' on <${func.tagName}>`;
+                    break;
+                }
+
+                // The last function for a channel wins, as in Chromium.
+                functions[channel] = transfer;
+            }
+
+            const [fr, fg, fb, fa] = functions;
+
+            primitive = { kind: "component-transfer", input: input(node, "in"), functions: [fr ?? { kind: "identity" }, fg ?? { kind: "identity" }, fb ?? { kind: "identity" }, fa ?? { kind: "identity" }] };
+        } else if (node.tagName === "feMorphology") {
+            const operator = attribute(node, "operator", "erode");
+            const list = numberList(attribute(node, "radius", "0"));
+            const [rx, ry = rx] = list.kind === "numbers" ? list.numbers : [];
+
+            if ((operator !== "erode" && operator !== "dilate") || rx === undefined || ry === undefined || rx < 0 || ry < 0 || (list.kind === "numbers" && list.numbers.length > 2)) {
+                problem = `operator '${operator}' or radius '${attribute(node, "radius", "")}' on <feMorphology>`;
+            }
+
+            primitive = { kind: "morphology", input: input(node, "in"), dilate: operator === "dilate", rx: rx ?? 0, ry: ry ?? 0 };
         } else {
             const [sx, sy] = deviation(2);
 
@@ -1355,7 +1452,9 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
         // preserveAspectRatio as the root is, and clipped to the viewport.
         const href = attribute(child, "href", attribute(child, "xlink:href", ""));
         const dataUri = DATA_URI.exec(href);
-        const [x, y, width, height] = [svgNumber(attribute(child, "x", "0"), 0), svgNumber(attribute(child, "y", "0"), 0), svgNumber(attribute(child, "width", ""), Number.NaN), svgNumber(attribute(child, "height", ""), Number.NaN)];
+        // A width or height that is absent or `auto` comes from the picture (SVG 2), in px, which are user units.
+        const side = (name: string) => (["", "auto"].includes(attribute(child, name, "").trim()) ? ({ kind: "auto" } as const) : svgNumber(attribute(child, name, ""), Number.NaN));
+        const [x, y, width, height] = [svgNumber(attribute(child, "x", "0"), 0), svgNumber(attribute(child, "y", "0"), 0), side("width"), side("height")];
         const fitValue = attribute(child, "preserveAspectRatio", "xMidYMid meet");
         const [mode, slice] = fitValue.trim().split(/\s+/);
         const align = ALIGN.exec(mode ?? "");
@@ -1367,10 +1466,8 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
             return;
         }
 
-        // shortcut: an <image> without a width and height is not sized from its picture (SVG 2's auto); read the
-        // picture's size first when a deck needs one.
-        if (x.kind === "invalid" || y.kind === "invalid" || width.kind === "invalid" || height.kind === "invalid" || !(width.value > 0 && height.value > 0)) {
-            reader.report("an <image> in an SVG image without a numeric x, y and a positive width and height is not drawn");
+        if (x.kind === "invalid" || y.kind === "invalid" || width.kind === "invalid" || height.kind === "invalid" || (width.kind === "number" && !(width.value > 0)) || (height.kind === "number" && !(height.value > 0))) {
+            reader.report("an <image> in an SVG image without a numeric x, y and a positive (or auto) width and height is not drawn");
 
             return;
         }
@@ -1398,7 +1495,27 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
             return;
         }
 
-        const viewport = { x: x.value, y: y.value, width: width.value, height: height.value };
+        // `as`: PDFKit 0.20's openImage returns the parsed image with its pixel size (@types/pdfkit 0.17 omits it);
+        // a slice owns a fresh ArrayBuffer of exactly its bytes, which PDFKit takes whole.
+        let picture = { width: 0, height: 0 };
+
+        if (raster.kind !== "other") {
+            try {
+                picture = (doc as unknown as { openImage(src: ArrayBuffer): { width: number; height: number } }).openImage(raster.bytes.slice().buffer as ArrayBuffer);
+            } catch (error) {
+                // PDFKit's JPEG reader throws a bare string ("Invalid JPEG."), not an Error.
+                throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+            }
+        } else if (width.kind === "auto" || height.kind === "auto") {
+            // shortcut: a nested SVG's own size is not read; read its width, height and viewBox when a deck needs one.
+            reader.report("an SVG <image> of an SVG picture without a width and height is not drawn");
+
+            return;
+        }
+
+        // One side auto keeps the picture's aspect ratio.
+        const [autoWidth, autoHeight] = [height.kind === "number" ? (picture.width * height.value) / picture.height : picture.width, width.kind === "number" ? (picture.height * width.value) / picture.width : picture.height];
+        const viewport = { x: x.value, y: y.value, width: width.kind === "number" ? width.value : autoWidth, height: height.kind === "number" ? height.value : autoHeight };
 
         frame(() => {
             doc.rect(viewport.x, viewport.y, viewport.width, viewport.height).clip();
@@ -1412,17 +1529,6 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
                 drawSvgImage(new TextDecoder().decode(decoded.bytes), reader.paint, viewport);
 
                 return;
-            }
-
-            // `as`: PDFKit 0.20's openImage returns the parsed image with its pixel size (@types/pdfkit 0.17 omits it);
-            // a slice owns a fresh ArrayBuffer of exactly its bytes, which PDFKit takes whole.
-            let picture: { width: number; height: number };
-
-            try {
-                picture = (doc as unknown as { openImage(src: ArrayBuffer): { width: number; height: number } }).openImage(raster.bytes.slice().buffer as ArrayBuffer);
-            } catch (error) {
-                // PDFKit's JPEG reader throws a bare string ("Invalid JPEG."), not an Error.
-                throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
             }
 
             const scale = (slice === "slice" ? Math.max : Math.min)(viewport.width / picture.width, viewport.height / picture.height);

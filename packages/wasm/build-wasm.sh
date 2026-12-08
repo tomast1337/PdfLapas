@@ -148,7 +148,9 @@ root=$PWD
 # +5,699 B: the component display list (#871: glyph runs shaped by Blitz drawn as given, nested opacity and clip
 # groups, the JSON writer and the componentDisplayList binding PDFKit draws components from), 2,447,219 -> 2,452,918 B
 # measured; budget = that size.
-GZIP_BUDGET=2452918
+# +753 B: each component glyph run maps its glyphs to its own clusters' text, not its shaped run's, so a line of
+# styled spans in one face reads once (#878), 2,452,918 -> 2,453,671 B measured; budget = that size.
+GZIP_BUDGET=2453671
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

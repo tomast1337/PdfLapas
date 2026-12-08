@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { MAX_TEXT_FIT_STEPS, pointsToPixels, pt } from "@pdflapas/model";
 import { create as createFont, type Font } from "fontkit";
@@ -36,6 +39,7 @@ const WEBP = "data:image/webp;base64,UklGRhwAAABXRUJQVlA4TA8AAAAvAQAAAAcQ/Y/+ByK
 const createDocument = () => new JSDOM("<!DOCTYPE html><html><head></head><body></body></html>").window.document;
 const systemFonts = await loadSystemFonts();
 const liberationSans = await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ });
+const pdftotext = Bun.which("pdftotext");
 
 /** The inflated content streams of every page, in page order (PDFKit starts each with its y flip). */
 function pageContents(pdf: Uint8Array): string[] {
@@ -302,6 +306,30 @@ describe("PDFKit renderer", () => {
         expect(read[1]).toContain(" ipsum");
         expect(renderer.warnings()).toEqual([]);
         await renderer.close();
+    });
+
+    test.skipIf(!pdftotext)("reads each span of a component line once, where its spans share one face and size (#878)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const deck = new NodePuppeteerGen(PAGE);
+
+        // The plain style comes back after the red span, in the same shaped run.
+        deck.registerComponent("test/spans", 1, {
+            render: () => `<p style="margin:0;font-family:Arial;font-size:16px">Lorem ipsum <span style="color:#C00000">dolor</span> sit amet</p>`,
+        });
+        deck.addSlide().addComponent({ type: "test/spans", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 0.5 });
+        const directory = await mkdtemp(join(tmpdir(), "pdfkit-spans-"));
+
+        try {
+            const file = join(directory, "deck.pdf");
+
+            await writeFile(file, await renderer.render(await deck.toHtml()));
+            const text = Bun.spawnSync([pdftotext ?? "pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+
+            expect(text.trim()).toBe("Lorem ipsum dolor sit amet");
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+            await renderer.close();
+        }
     });
 
     test("loads @pdflapas/wasm only for a component it cannot draw as boxes, and reports by name when it is not installed (#871)", async () => {

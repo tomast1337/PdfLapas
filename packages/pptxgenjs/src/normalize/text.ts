@@ -1643,13 +1643,29 @@ export function normalizeText(
                 placed.push({ upright, face, own: own.metrics, drawn: drawn.metrics, half });
             }
 
+            // How far a spaced line's glyphs lie toward its under side from its middle (RENDERING_TARGETS.spacedVerticalLine,
+            // #822): where the single line's box lies across the line, as a share of the room the spacing adds past the
+            // over edge, or against the under edge.
+            // shortcut: a raised or lowered run and a keycap keep the line's middle; measure them when a deck spaces one.
+            let under = 0;
+            const spacedLine = RENDERING_TARGETS[target].spacedVerticalLine;
+
+            if (spacedLine) {
+                const fontSize = Math.max(...paragraph.runs.map(run => run.fontSize));
+                const single = PPTX_DEFAULTS.text.singleLineEm * fontSize;
+                const height = paragraph.lineBox.height;
+                const over = height > single && height < spacedLine.underBelowEm * fontSize ? height - single : spacedLine.share * (height - single);
+
+                under = over + single / 2 - height / 2;
+            }
+
             const runs: NormalizedTextRun[] = [];
 
             for (const [index, run] of paragraph.runs.entries()) {
                 const place = placed[index];
 
                 if (!place) {
-                    runs.push(run);
+                    runs.push(under && !run.baselineOffset && !run.keycap ? { ...run, verticalShift: { x: px(-under), y: px(0) } } : run);
                     continue;
                 }
 
@@ -1657,7 +1673,7 @@ export function normalizeText(
                 const ownLine = own.line ?? { ascent: own.winAscent, descent: own.winDescent };
                 const central = ((ownLine.ascent - ownLine.descent) / 2 / own.unitsPerEm) * run.fontSize;
                 const { unitsPerEm, winAscent, line } = drawn;
-                const x = upright ? run.fontSize / 2 - (winAscent / unitsPerEm) * run.fontSize + central : central - half;
+                const x = (upright ? run.fontSize / 2 - (winAscent / unitsPerEm) * run.fontSize + central : central - half) - under;
                 const y = upright ? ((winAscent - (line?.ascent ?? winAscent)) / unitsPerEm) * run.fontSize : 0;
                 // Where the central placement centres an upright glyph from the run face's line pair (#797), which an
                 // italic run's lean is pivoted from.
@@ -1683,7 +1699,7 @@ export function normalizeText(
                 const band = drawnBand ?? strikeShape?.band;
                 const decoration = strikeShape && band ? { ...run.decoration, strikeShape: { ...strikeShape, band } } : run.decoration;
 
-                runs.push({ ...run, decoration, ...(highlighted ? { highlightBand } : {}), verticalShift: { x: px(x), y: px(y), decorationX: px(central - half), ...pivot } });
+                runs.push({ ...run, decoration, ...(highlighted ? { highlightBand } : {}), verticalShift: { x: px(x), y: px(y), decorationX: px(central - half - under), ...pivot } });
             }
 
             shifted.push({ ...paragraph, runs });

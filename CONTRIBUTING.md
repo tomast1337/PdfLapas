@@ -219,6 +219,27 @@ git diff tests/visual/wasm/   # explain every baseline increase and every change
 
 Side-by-side crops (`montage-*.png`) land in `.visual-parity/wasm-parity/<deck>/`.
 
+### CSS fidelity suite
+
+```bash
+bun run test:visual:css:docker           # or append fixture or group names
+```
+
+This draws each fixture of `tests/visual/css/fixtures.ts` as one component with
+Chromium, WASM and PDFKit and scores WASM and PDFKit against Chromium. Each
+result (pass, fail or unsupported) must equal its entry in
+`tests/visual/css/baseline.json`, which `docs/CSS_SUPPORT.md` is generated from.
+When a change moves a result (a fixture now passes, or a new fixture), record it:
+
+```bash
+WASM_BASELINE_UPDATE=1 bun run test:visual:css:docker
+cp .visual-parity/css-fidelity/baseline.json tests/visual/css/
+bun run tests/visual/css/doc.ts   # rewrites docs/CSS_SUPPORT.md from the baseline
+git diff tests/visual/css/ docs/CSS_SUPPORT.md   # explain every result that is no longer a pass
+```
+
+The crops (`chromium.png`, `wasm.png`, `pdfkit.png`) land in `.visual-parity/css-fidelity/<fixture>/`.
+
 ## Releases
 
 `.github/workflows/release.yml` (manual, or on a `v*` tag) runs every CI job,

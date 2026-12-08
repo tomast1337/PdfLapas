@@ -170,7 +170,8 @@ letter and word spacing, justified text and non-solid borders are not drawn yet,
 (`@font-face`, `@import` and `url(...)` are errors; fonts come from the renderer's `fonts`): the WASM renderer throws,
 naming the slide, the object, the component and the element or property (`onUnsupported: "warn"` does not
 skip it). Render such components with Puppeteer. The exact list is in
-[HTML_PROFILE.md](./HTML_PROFILE.md#parsing-wasm).
+[HTML_PROFILE.md](./HTML_PROFILE.md#parsing-wasm). How each CSS feature scores against Chromium, per renderer, is
+in [CSS_SUPPORT.md](./CSS_SUPPORT.md).
 
 ## PDFKit backend
 

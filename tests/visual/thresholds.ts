@@ -34,3 +34,14 @@ export const TEXT_LINE_SNAP_CROP_THRESHOLDS: Readonly<Record<string, number>> = 
     "text-line-hairline": 0.088,
     "text-line-feed-tail-run": 0.082,
 };
+
+// CSS fidelity suite (tests/visual/css/compare.ts, #872): one pair of limits for every fixture, against Chromium, set
+// from what the components that draw today score against Chromium (htmlComponents deck, #875 and #876) and not tuned
+// per fixture. Those score RMSE 0.0104 (acme/metric), 0.0520 (test/badge, a quarter-pixel shift of small bold text)
+// and 0.0386 (flexbox card), with their words at most 0.92 px from Chromium's.
+
+/** A fixture's crop passes at or below this RMSE against Chromium's: the worst drawn component (0.052) plus headroom. */
+export const CSS_FIXTURE_RMSE = 0.06;
+
+/** Largest distance in px between a word and Chromium's (bottom-left corners): the worst drawn component's 0.92 px, rounded up. */
+export const CSS_FIXTURE_TEXT_DELTA = 1;

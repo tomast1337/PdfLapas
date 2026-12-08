@@ -1,0 +1,666 @@
+{
+  "block-margin-padding": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0382,
+      "textDelta": 0.1,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0382,
+      "textDelta": 0.13,
+      "unmatched": 0
+    }
+  },
+  "block-collapsing-margins": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0383,
+      "textDelta": 0.15,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0383,
+      "textDelta": 0.13,
+      "unmatched": 0
+    }
+  },
+  "block-line-height": {
+    "wasm": {
+      "result": "fail",
+      "rmse": 0.0924,
+      "textDelta": 0.48,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "fail",
+      "rmse": 0.0924,
+      "textDelta": 0.5,
+      "unmatched": 0
+    }
+  },
+  "inline-mixed-spans": {
+    "wasm": {
+      "result": "fail",
+      "rmse": 0.0619,
+      "textDelta": 0.1,
+      "unmatched": 22
+    },
+    "pdfkit": {
+      "result": "fail",
+      "rmse": 0.0619,
+      "textDelta": 0.13,
+      "unmatched": 23
+    }
+  },
+  "white-space": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0489,
+      "textDelta": 0.65,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0489,
+      "textDelta": 0.62,
+      "unmatched": 0
+    }
+  },
+  "text-align": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0444,
+      "textDelta": 0.15,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0444,
+      "textDelta": 0.13,
+      "unmatched": 0
+    }
+  },
+  "text-align-justify": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'text-align-justify': component 'css/fixture' v1: CSS property 'text-align: justify' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'text-align-justify': component 'css/fixture' v1: CSS property 'text-align: justify' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "letter-spacing": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'letter-spacing': component 'css/fixture' v1: CSS property 'letter-spacing' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'letter-spacing': component 'css/fixture' v1: CSS property 'letter-spacing' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "word-spacing": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'word-spacing': component 'css/fixture' v1: CSS property 'word-spacing' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'word-spacing': component 'css/fixture' v1: CSS property 'word-spacing' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "flex-direction": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0474,
+      "textDelta": 0.33,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0474,
+      "textDelta": 0.34,
+      "unmatched": 0
+    }
+  },
+  "flex-wrap": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0425,
+      "textDelta": 0.15,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0425,
+      "textDelta": 0.13,
+      "unmatched": 0
+    }
+  },
+  "flex-grow-shrink": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0376,
+      "textDelta": 0.1,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0376,
+      "textDelta": 0.13,
+      "unmatched": 0
+    }
+  },
+  "flex-alignment": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0405,
+      "textDelta": 0.6,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0405,
+      "textDelta": 0.58,
+      "unmatched": 0
+    }
+  },
+  "flex-gap": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0354,
+      "textDelta": 0.15,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0354,
+      "textDelta": 0.13,
+      "unmatched": 0
+    }
+  },
+  "flex-order": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0352,
+      "textDelta": 0.22,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0352,
+      "textDelta": 0.24,
+      "unmatched": 0
+    }
+  },
+  "grid-tracks": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0429,
+      "textDelta": 0.35,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0429,
+      "textDelta": 0.35,
+      "unmatched": 0
+    }
+  },
+  "grid-areas": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0353,
+      "textDelta": 0.1,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0353,
+      "textDelta": 0.13,
+      "unmatched": 0
+    }
+  },
+  "grid-spans": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0427,
+      "textDelta": 0.1,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0427,
+      "textDelta": 0.13,
+      "unmatched": 0
+    }
+  },
+  "grid-auto-placement": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0389,
+      "textDelta": 0.44,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0389,
+      "textDelta": 0.43,
+      "unmatched": 0
+    }
+  },
+  "grid-gap": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0422,
+      "textDelta": 0.1,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0422,
+      "textDelta": 0.13,
+      "unmatched": 0
+    }
+  },
+  "table-auto-layout": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'table-auto-layout': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'table-auto-layout': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "table-fixed-layout": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'table-fixed-layout': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'table-fixed-layout': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "table-spans": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'table-spans': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'table-spans': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "table-border-separate": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'table-border-separate': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'table-border-separate': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "table-border-collapse": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'table-border-collapse': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'table-border-collapse': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "position-relative": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0194,
+      "textDelta": 0.15,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0194,
+      "textDelta": 0.13,
+      "unmatched": 0
+    }
+  },
+  "position-absolute": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.031,
+      "textDelta": 0.24,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.031,
+      "textDelta": 0.26,
+      "unmatched": 0
+    }
+  },
+  "z-index": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0,
+      "textDelta": 0,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0,
+      "textDelta": 0,
+      "unmatched": 0
+    }
+  },
+  "overflow-clip": {
+    "wasm": {
+      "result": "fail",
+      "rmse": 0.0483,
+      "textDelta": 0.27,
+      "unmatched": 1
+    },
+    "pdfkit": {
+      "result": "fail",
+      "rmse": 0.0483,
+      "textDelta": 0.25,
+      "unmatched": 1
+    }
+  },
+  "overflow-radius-clip": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0029,
+      "textDelta": 0,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0029,
+      "textDelta": 0,
+      "unmatched": 0
+    }
+  },
+  "border-widths": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.008,
+      "textDelta": 0,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.008,
+      "textDelta": 0,
+      "unmatched": 0
+    }
+  },
+  "border-styles": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'border-styles': component 'css/fixture' v1: CSS property 'border-top-style: dashed' on <div> is not drawn by the WASM renderer (solid only)"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'border-styles': component 'css/fixture' v1: CSS property 'border-top-style: dashed' on <div> is not drawn by the WASM renderer (solid only)"
+    }
+  },
+  "border-radius": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0086,
+      "textDelta": 0,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0086,
+      "textDelta": 0,
+      "unmatched": 0
+    }
+  },
+  "box-shadow": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'box-shadow': component 'css/fixture' v1: CSS property 'box-shadow' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'box-shadow': component 'css/fixture' v1: CSS property 'box-shadow' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "linear-gradient": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'linear-gradient': component 'css/fixture' v1: CSS property 'background-image' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'linear-gradient': component 'css/fixture' v1: CSS property 'background-image' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "radial-gradient": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'radial-gradient': component 'css/fixture' v1: CSS property 'background-image' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'radial-gradient': component 'css/fixture' v1: CSS property 'background-image' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "opacity": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.003,
+      "textDelta": 0.4,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.002,
+      "textDelta": 0.37,
+      "unmatched": 0
+    }
+  },
+  "transform": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'transform': component 'css/fixture' v1: CSS property 'transform' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'transform': component 'css/fixture' v1: CSS property 'transform' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "img-object-fit": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'img-object-fit': component 'css/fixture' v1: <img> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'img-object-fit': component 'css/fixture' v1: <img> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "inline-svg": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'inline-svg': component 'css/fixture' v1: <svg> is not drawn by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'inline-svg': component 'css/fixture' v1: <svg> is not drawn by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "font-weight-style": {
+    "wasm": {
+      "result": "fail",
+      "rmse": 0.0912,
+      "textDelta": 5.4,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "fail",
+      "rmse": 0.0912,
+      "textDelta": 5.39,
+      "unmatched": 0
+    }
+  },
+  "font-generic-families": {
+    "wasm": {
+      "result": "fail",
+      "rmse": 0.0918,
+      "textDelta": 18.36,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "fail",
+      "rmse": 0.0922,
+      "textDelta": 18.36,
+      "unmatched": 0
+    }
+  },
+  "font-named-families": {
+    "wasm": {
+      "result": "fail",
+      "rmse": 0.0048,
+      "textDelta": 2.54,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0048,
+      "textDelta": 0.75,
+      "unmatched": 0
+    }
+  },
+  "font-fallback": {
+    "wasm": {
+      "result": "fail",
+      "rmse": 0.0378,
+      "textDelta": 1.15,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "fail",
+      "rmse": 0.0382,
+      "textDelta": 1.12,
+      "unmatched": 0
+    }
+  },
+  "font-face": {
+    "wasm": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'font-face': component 'css/fixture' v1: CSS '@font-face' in a <style> is not loaded by the WASM renderer: render this component with Puppeteer"
+    },
+    "pdfkit": {
+      "result": "unsupported",
+      "message": "invalid PdfLapas HTML: slide 1: object 'font-face': component 'css/fixture' v1: CSS '@font-face' in a <style> is not loaded by the WASM renderer: render this component with Puppeteer"
+    }
+  },
+  "font-cjk": {
+    "wasm": {
+      "result": "fail",
+      "rmse": 0.0851,
+      "textDelta": 18.21,
+      "unmatched": 1
+    },
+    "pdfkit": {
+      "result": "fail",
+      "rmse": 0.0851,
+      "textDelta": 3.15,
+      "unmatched": 3
+    }
+  },
+  "font-emoji": {
+    "wasm": {
+      "result": "fail",
+      "rmse": 0.0444,
+      "textDelta": 8.34,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "fail",
+      "rmse": 0.0822,
+      "textDelta": 0.5,
+      "unmatched": 8
+    }
+  },
+  "class-selectors": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0268,
+      "textDelta": 0.15,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0268,
+      "textDelta": 0.13,
+      "unmatched": 0
+    }
+  },
+  "combinator-selectors": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0309,
+      "textDelta": 0.27,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0309,
+      "textDelta": 0.25,
+      "unmatched": 0
+    }
+  },
+  "specificity": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0323,
+      "textDelta": 0.4,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0323,
+      "textDelta": 0.37,
+      "unmatched": 0
+    }
+  },
+  "inheritance": {
+    "wasm": {
+      "result": "fail",
+      "rmse": 0.1087,
+      "textDelta": 0.53,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "fail",
+      "rmse": 0.1087,
+      "textDelta": 0.5,
+      "unmatched": 0
+    }
+  },
+  "custom-properties": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0231,
+      "textDelta": 0.33,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0231,
+      "textDelta": 0.34,
+      "unmatched": 0
+    }
+  }
+}

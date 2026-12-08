@@ -1,6 +1,7 @@
 // Browser-safe PDFKit renderer ("@pdflapas/pdfkit" under the browser/default conditions): pure JavaScript, no
 // Chromium and no wasm. Must not load node:* modules, puppeteer or jsdom (enforced by scripts/build.ts).
 import { checkImagePixels, type HtmlPresentationDocument, type ImagePixelLimits, imagePixelLimits, type MissingFont, type MissingFontPolicy, missingFontPolicy, type PresentationRenderer, reportMissingFonts } from "@pdflapas/model";
+import { type WasmModule, wasmComponentLayout } from "./component";
 import { renderHtml } from "./document";
 import { type Face, parseFonts } from "./fonts";
 
@@ -68,6 +69,7 @@ export class PdfkitRenderer implements PresentationRenderer {
     readonly #onUnsupported: UnsupportedPolicy;
     readonly #onMissingFont: MissingFontPolicy;
     readonly #imageLimits: Required<ImagePixelLimits>;
+    readonly #components: ReturnType<typeof wasmComponentLayout>;
     #warnings: readonly string[] = [];
     #missingFonts: readonly MissingFont[] = [];
 
@@ -86,6 +88,8 @@ export class PdfkitRenderer implements PresentationRenderer {
         this.#onUnsupported = onUnsupported;
         this.#onMissingFont = missingFontPolicy(onMissingFont);
         this.#imageLimits = imagePixelLimits(imageLimits);
+        // `as`: the optional package's types are not this package's to depend on; WasmModule states what is used.
+        this.#components = wasmComponentLayout(fonts, async () => (await import("@pdflapas/wasm")) as unknown as WasmModule);
     }
 
     /** Parses the profile HTML once; out-of-profile or malformed HTML throws. Images must be data URIs. */
@@ -95,7 +99,7 @@ export class PdfkitRenderer implements PresentationRenderer {
         let result: Awaited<ReturnType<typeof renderHtml>>;
 
         try {
-            result = await renderHtml(document.html, this.#faces);
+            result = await renderHtml(document.html, this.#faces, this.#components.layOut);
         } catch (error) {
             // PDFKit writes no number at or past 1e21 (nor NaN) and throws its own message, which names no input: a
             // length in the HTML, or one it is multiplied into (an em thickness times the font size), is that large.
@@ -125,6 +129,14 @@ export class PdfkitRenderer implements PresentationRenderer {
     /** The font faces the last render asked for that none of the renderer's fonts provides. */
     missingFonts(): MissingFont[] {
         return [...this.#missingFonts];
+    }
+
+    /**
+     * Frees the @pdflapas/wasm renderer a deck's components loaded (docs/COMPONENTS.md "PDFKit"), if any; a later
+     * render loads it again.
+     */
+    async close(): Promise<void> {
+        await this.#components.close();
     }
 }
 

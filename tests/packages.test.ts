@@ -10,7 +10,8 @@ const ALLOWED: Record<string, string[]> = {
     model: [],
     puppeteer: ["@pdflapas/model"],
     wasm: ["@pdflapas/model"],
-    pdfkit: ["@pdflapas/model"],
+    // Lays out component markup past nested boxes with the WASM module (#871), an optional peer dependency loaded on demand.
+    pdfkit: ["@pdflapas/model", "@pdflapas/wasm"],
     pptxgenjs: ["@pdflapas/model", "@pdflapas/puppeteer"],
     react: ["@pdflapas/pptxgenjs"],
     native: ["@pdflapas/model"],

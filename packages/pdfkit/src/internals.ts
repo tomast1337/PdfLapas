@@ -27,6 +27,12 @@ type PdfkitInternals = {
         readonly id: string;
         ref(): unknown;
         encode(text: string, features: Record<string, boolean>): [string[], GlyphPosition[]];
+        /** What `encode` does per glyph, for glyphs shaped elsewhere (a component display list): the subset's glyph id, its width in thousandths of an em, and its text for ToUnicode. */
+        readonly subset: { includeGlyph(id: number): number };
+        readonly widths: (number | undefined)[];
+        readonly unicode: (readonly number[] | undefined)[];
+        /** Thousandths of an em per font unit. */
+        readonly scale: number;
     };
     readonly _fontSize: number;
     readonly page: {

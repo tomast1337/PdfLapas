@@ -970,7 +970,8 @@ backend.
   local `#id`, filters, masks, patterns, radial gradients, units other than px and editor namespaces
   (`inkscape:*`, `sodipodi:*`) among them. An SVG image is never fetched from: an external reference is
   an error.
-- **Components are laid out by Blitz.** A `div.slide-component` (the common box with
+- **Components are laid out by Blitz** (the PDFKit renderer draws the same layout, from `@pdflapas/wasm`'s display
+  list, [COMPONENTS.md](./COMPONENTS.md#pdfkit-backend)). A `div.slide-component` (the common box with
   `position: absolute`, `overflow: hidden`, `data-component-type` and `data-component-version`) keeps its
   markup verbatim; every component of the deck is laid out in one [Blitz](https://github.com/DioxusLabs/blitz)
   document (html5ever, Stylo, Taffy and parley) under the deck's `<style>`s, each in a `.slide-container` of its

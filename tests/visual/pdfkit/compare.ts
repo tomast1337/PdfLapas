@@ -1,10 +1,12 @@
 // Scores the PDFKit backend's PDFs against the same LibreOffice reference as the WASM decks, next to the Puppeteer
 // default's and the WASM backend's, with the tests/visual/wasm/compare.ts machinery (pdftoppm 96dpi, ImageMagick RMSE,
 // crops padded by 3 px). Run in the pinned visual image:
-//   bun run test:visual:pdfkit:docker [text|images|shapes|options|tables|tableOptions|svg|gif|webp|effects ...]
+//   bun run test:visual:pdfkit:docker [text|images|shapes|options|tables|tableOptions|svg|gif|webp|effects|htmlComponents ...]
 //
 // No gate and no baseline: the backend is a spike (#310), so this prints the score tables and writes
-// <out>/<deck>/fidelity.json plus a reference | puppeteer | wasm | pdfkit montage per crop for eyeballing.
+// <out>/<deck>/fidelity.json plus a reference | puppeteer | wasm | pdfkit montage per crop for eyeballing. Each crop is
+// also scored against Chromium (the Puppeteer default), as tests/visual/wasm/compare.ts does: WASM's and PDFKit's RMSE
+// and text delta, which is what the htmlComponents deck's components are measured by (#871).
 //
 // A text crop can score worse for PDFKit with every glyph in the same place (#652): poppler floors a glyph's origin to
 // the pixel row, and PDFKit writes a baseline that lands on a whole pixel exactly (the text deck's p4-Text1 line
@@ -23,7 +25,7 @@ import { CROP_TARGET, PAGE_THRESHOLD } from "../thresholds";
 import { createRenderer as createWasmRenderer } from "../wasm/backend";
 import { DECKS } from "../wasm/decks";
 
-const DEFAULT_DECKS = ["text", "images", "shapes", "options", "tables", "tableOptions", "svg", "gif", "webp", "effects"];
+const DEFAULT_DECKS = ["text", "images", "shapes", "options", "tables", "tableOptions", "svg", "gif", "webp", "effects", "htmlComponents"];
 const deckNames = process.argv.length > 2 ? process.argv.slice(2) : DEFAULT_DECKS;
 const root = join(tmpdir(), "pdfkit-parity");
 const ENGINES = ["puppeteer", "wasm", "pdfkit"] as const;
@@ -50,6 +52,21 @@ async function rmse(a: string, b: string): Promise<number> {
     }
 
     return Number(value);
+}
+
+/**
+ * The words pdftotext reads on a page of `pdf`, at their boxes' bottom-left corners in 96dpi px, as
+ * tests/visual/wasm/compare.ts reads them.
+ */
+async function words(pdf: string, page: number): Promise<{ text: string; x: number; y: number }[]> {
+    const xhtml = await run(["pdftotext", "-bbox", "-f", String(page), "-l", String(page), pdf, "-"]);
+    const out: { text: string; x: number; y: number }[] = [];
+
+    for (const match of xhtml.matchAll(/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="[\d.]+" yMax="([\d.]+)">([^<]*)<\/word>/g)) {
+        out.push({ text: match[3] ?? "", x: (Number(match[1]) * 96) / 72, y: (Number(match[2]) * 96) / 72 });
+    }
+
+    return out;
 }
 
 const f = (n: number) => n.toFixed(4);
@@ -114,7 +131,8 @@ for (const deckName of deckNames) {
         pages.push({ page, puppeteer: scores[0] ?? Number.NaN, wasm: scores[1] ?? Number.NaN, pdfkit: scores[2] ?? Number.NaN });
     }
 
-    const crops: ({ page: number; name: string; label: string } & Record<Engine, number>)[] = [];
+    type VsChromium = { readonly rmse: number; readonly textDelta: number; readonly unmatched: number };
+    const crops: ({ page: number; name: string; label: string; vsChromium: Record<"wasm" | "pdfkit", VsChromium> } & Record<Engine, number>)[] = [];
 
     for (const [index, slide] of model.slides.entries()) {
         const page = index + 1;
@@ -140,7 +158,40 @@ for (const deckName of deckNames) {
             const reference = files.reference ?? "";
             const scores = await Promise.all(ENGINES.map(engine => rmse(reference, files[engine] ?? "")));
 
-            crops.push({ page, name, label, puppeteer: scores[0] ?? Number.NaN, wasm: scores[1] ?? Number.NaN, pdfkit: scores[2] ?? Number.NaN });
+            // Against Chromium: the crop's RMSE and the largest distance in px between the bottom-left corners of the words
+            // both draw, in reading order (unmatched: words one draws and the other does not, or draws differently).
+            const inside = (word: { x: number; y: number }) => word.x >= x0 && word.y >= y0 && word.x < x0 + width + 7 && word.y < y0 + height + 7;
+            const chromiumWords = (await words(join(out, "puppeteer.pdf"), page)).filter(inside);
+            const vsChromium: Partial<Record<"wasm" | "pdfkit", VsChromium>> = {};
+
+            for (const engine of ["wasm", "pdfkit"] as const) {
+                const engineWords = (await words(join(out, `${engine}.pdf`), page)).filter(inside);
+                let textDelta = 0;
+                let unmatched = Math.abs(chromiumWords.length - engineWords.length);
+
+                for (const [i, word] of chromiumWords.entries()) {
+                    const other = engineWords[i];
+
+                    if (other === undefined || other.text !== word.text) {
+                        unmatched++;
+                        continue;
+                    }
+
+                    textDelta = Math.max(textDelta, Math.hypot(other.x - word.x, other.y - word.y));
+                }
+
+                vsChromium[engine] = { rmse: await rmse(files.puppeteer ?? "", files[engine] ?? ""), textDelta, unmatched };
+            }
+
+            crops.push({
+                page,
+                name,
+                label,
+                puppeteer: scores[0] ?? Number.NaN,
+                wasm: scores[1] ?? Number.NaN,
+                pdfkit: scores[2] ?? Number.NaN,
+                vsChromium: { wasm: vsChromium.wasm ?? { rmse: Number.NaN, textDelta: 0, unmatched: 0 }, pdfkit: vsChromium.pdfkit ?? { rmse: Number.NaN, textDelta: 0, unmatched: 0 } },
+            });
             await run(["magick", "montage", "-label", "%t", reference, ...ENGINES.map(engine => files[engine] ?? ""), "-tile", "4x", "-geometry", "+6+6", "-pointsize", "10", join(out, `montage-${name}.png`)]);
         }
     }
@@ -158,9 +209,11 @@ for (const deckName of deckNames) {
         console.log(`| ${p.page} | ${f(p.puppeteer)} | ${f(p.wasm)} | ${f(p.pdfkit)}${p.pdfkit > PAGE_THRESHOLD ? " (> page limit)" : ""} |`);
     }
 
-    console.log(`\n| crop | text | Puppeteer | WASM | PDFKit |\n|---|---|---|---|---|`);
+    console.log(`\n| crop | text | Puppeteer | WASM | PDFKit | WASM vs Chromium | PDFKit vs Chromium | WASM text delta px (unmatched) | PDFKit text delta px (unmatched) |\n|---|---|---|---|---|---|---|---|---|`);
     for (const c of crops) {
-        console.log(`| ${c.name} | ${c.label.replaceAll("|", "\\|")} | ${f(c.puppeteer)} | ${f(c.wasm)} | ${f(c.pdfkit)} |`);
+        const { wasm: w, pdfkit: p } = c.vsChromium;
+
+        console.log(`| ${c.name} | ${c.label.replaceAll("|", "\\|")} | ${f(c.puppeteer)} | ${f(c.wasm)} | ${f(c.pdfkit)} | ${f(w.rmse)} | ${f(p.rmse)} | ${w.textDelta.toFixed(2)} (${w.unmatched}) | ${p.textDelta.toFixed(2)} (${p.unmatched}) |`);
     }
 
     console.log(`\nPDFKit warnings (${warnings.length}):\n${warnings.map(warning => `- ${warning}`).join("\n")}`);

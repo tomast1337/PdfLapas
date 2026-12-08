@@ -59,5 +59,13 @@
     "linebreak": "1.1.0",
     "parse5": "7.3.0",
     "pdfkit": "0.20.2"
+  },
+  "peerDependencies": {
+    "@pdflapas/wasm": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@pdflapas/wasm": {
+      "optional": true
+    }
   }
 }

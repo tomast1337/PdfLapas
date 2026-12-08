@@ -171,3 +171,48 @@ letter and word spacing, justified text and non-solid borders are not drawn yet,
 naming the slide, the object, the component and the element or property (`onUnsupported: "warn"` does not
 skip it). Render such components with Puppeteer. The exact list is in
 [HTML_PROFILE.md](./HTML_PROFILE.md#parsing-wasm).
+
+## PDFKit backend
+
+`@pdflapas/pdfkit` has no CSS engine. It draws a component made only of nested sized `<div>` boxes (a `width`
+and `height` in px or %, a background color, no text) itself. For any other component it loads
+`@pdflapas/wasm`, which lays the markup out exactly as the WASM backend does, and draws that layout's display list
+in PDFKit: the same boxes, clips, opacity groups and glyphs, with the text real and extractable. What the WASM
+backend rejects, PDFKit rejects with the same error.
+
+`@pdflapas/wasm` is an optional peer dependency of `@pdflapas/pdfkit`; install it to draw such components:
+
+```sh
+bun add @pdflapas/wasm
+```
+
+It is imported on the first render that has such a component, never for a deck without one, and kept with
+one WASM renderer holding the PDFKit renderer's fonts; `await renderer.close()` frees it. Without the package,
+the component is reported (an error by default, a `warnings()` line under `onUnsupported: "warn"`):
+
+```text
+slide 1: object 'Badge': component markup other than nested <div> boxes styled inline (text) is not drawn: install @pdflapas/wasm to draw it, PDFKit lays components out with it
+```
+
+### Display list format
+
+`WasmRenderer.componentDisplayList(document)` returns the display list as JSON, and `readComponentDisplayList(json)`
+from `@pdflapas/model` checks it (an `invalid` result names what is wrong) into the `ComponentDisplayList` type.
+JSON keeps it readable and diffable, needs no parser in either package, and the Rust side writes it without
+a serializer dependency. Version 1:
+
+```text
+{ version: 1,
+  faces: [ { kind: "file", file, index, family }      // face `index` of the renderer's `file`th font
+         | { kind: "embedded", font, family } ],      // the deck's `font`th @font-face font
+  components: [ { x, y, width, height, ops } ] }      // document order; box in slide px
+op = { kind: "fill", path, evenOdd, color }           // SVG path data (M L Q C Z), color [r, g, b, alpha]
+   | { kind: "clip", path, ops }                      // ops clipped to the path
+   | { kind: "opacity", opacity, ops }                // ops drawn as one group
+   | { kind: "text", face, size, x, y, color, text,   // a run: pen at x on the baseline y
+       embolden, skew,                                // synthetic bold stroke width, italic shear
+       glyphs: [[id, advance, dx, dy, start, end]] }  // glyph id, px; UTF-16 range of `text` it shows
+```
+
+Lengths are px from the component box's top-left corner; a reader clips the ops to the box. A version other
+than the reader's is invalid.

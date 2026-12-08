@@ -857,8 +857,8 @@ resources. Its class names are deterministic after #66. The chart options are no
 ```
 
 `render/component.ts`. The content is whatever the registered definition rendered; its `props` are not
-in the HTML. Component images are resolved to `data:` URIs like slide images. The WASM reader draws only
-content made of [sized boxes](#parsing-wasm); Puppeteer prints any content.
+in the HTML. Component images are resolved to `data:` URIs like slide images. The WASM reader lays the
+content out with Blitz and draws [a subset](#parsing-wasm) of it; Puppeteer prints any content.
 
 ## Renderer workarounds
 
@@ -970,27 +970,35 @@ backend.
   local `#id`, filters, masks, patterns, radial gradients, units other than px and editor namespaces
   (`inkscape:*`, `sodipodi:*`) among them. An SVG image is never fetched from: an external reference is
   an error.
-- **Components are drawn when they need no layout.** A `div.slide-component` (the common box with
-  `position: absolute`, `overflow: hidden`, `data-component-type` and `data-component-version`) is drawn
-  from its markup when that markup is nested sized boxes, the subset the repository's own drawable
-  components emit (the shared fixture's HTML and React progress bars): `<div>` elements with no attribute
-  but `style`, each holding at most one `<div>` (whitespace between tags is formatting), placed at its
-  parent's top-left corner (the outermost at the component box's), sized by `width` and `height` (both
-  required: `<n>px`, `<n>%` of the parent's width or height, or `0`) and filled by `background` (a color
-  alone) or `background-color`, in the SVG subset's color forms. Each box becomes a filled rectangle,
-  clipped to the component box as `overflow: hidden` clips it; a box may overflow its parent. Anything
-  else needs CSS layout, which WASM does not do (#69 phase 8), and is an error naming the slide, the
+- **Components are laid out by Blitz.** A `div.slide-component` (the common box with
+  `position: absolute`, `overflow: hidden`, `data-component-type` and `data-component-version`) keeps its
+  markup verbatim; every component of the deck is laid out in one [Blitz](https://github.com/DioxusLabs/blitz)
+  document (html5ever, Stylo, Taffy and parley) under the deck's `<style>`s, each in a `.slide-container` of its
+  own, as Chromium cascades the deck. A component's own `<style>` therefore reaches the others too, as it does
+  in Chromium. Blitz's boxes are drawn by pdf-core: a background color fills the border box (rounded by
+  `border-radius`, elliptical corners included); a solid border is a ring, or a trapezoid per side when the
+  side colors differ; `overflow` other than `visible` clips to the padding box; `opacity` groups the box.
+  Text is drawn in the face Blitz picked, at its pen position, through pdf-core's own text drawing, so it is
+  real, extractable PDF text. What works: block, inline, `inline-block`, flexbox and grid layout; `padding`,
+  `margin`, `gap`, `box-sizing`, `width`/`height` in any CSS unit; classes, ids, selectors and `<style>`;
+  `font-family`, `font-size`, `font-weight`, `font-style`, `line-height`, `color`, `text-align` (not
+  `justify`), `white-space`, inline backgrounds; `display: none`, `visibility: hidden`. Font names resolve
+  in the render's fonts with the metric aliases profile text uses (Calibri to Carlito, Arial to Liberation
+  Sans, Times New Roman to Liberation Serif, Courier New to Liberation Mono, when the named face is not
+  loaded), and `sans-serif` to the fallback chain. What is not drawn is an error naming the slide, the
   object, the component's type and version and the element or property, never skipped, even with
-  `onUnsupported: "warn"`: text, a second element beside a box, any other element (`<span>`, `<b>`,
-  `<svg>`, `<img>`, `<style>`, `<script>` among them), `class`, `id` or any other attribute, any other
-  property (`padding`, `margin`, `border`, `display`, `box-sizing`, `font-*` among them), and a missing,
-  `auto` or negative size. The repository's text components (`test/badge` in
-  `tests/crossRuntimeDeck.ts`, the `acme/metric` card in `docs/COMPONENTS.md` and
-  `examples/react-component.ts`) need inline and block layout, so they are errors:
+  `onUnsupported: "warn"`: the elements `<img>`, `<svg>`, `<canvas>`, `<video>`, `<audio>`, `<iframe>`,
+  `<object>`, `<embed>`, `<picture>`, `<input>`, `<button>`, `<select>`, `<textarea>`, `<meter>`,
+  `<progress>`, `<script>`, `<link>`, `<math>` and `<table>` (hidden or not); the properties `background-image` (gradients included),
+  `box-shadow`, `filter`, `backdrop-filter`, `mix-blend-mode`, `transform`, `rotate`, `scale`, `translate`,
+  `float`, `display: list-item`, `clip-path`, `mask-image`, `outline`, `text-shadow`,
+  `text-decoration-line`, `letter-spacing`, `word-spacing` and `text-align: justify`; border styles other
+  than `solid`; `border-radius` with border colors that differ per side; a border or `opacity` on an inline
+  box; right-to-left text. Weights pick the regular or the bold face (600 and up), as SVG text does. For
+  example:
 
     ```text
-    invalid PdfLapas HTML: slide 1: object 'Component 0': component 'test/badge' v1: <strong> is not in profile v2: component markup is nested <div> boxes
-    invalid PdfLapas HTML: slide 1: object 'Component 0': component 'acme/metric' v1: CSS property 'padding' on <div> is not in profile v2
+    invalid PdfLapas HTML: slide 1: object 'Badge': component 'test/shadow' v1: CSS property 'box-shadow' on <div> is not drawn by the WASM renderer: render this component with Puppeteer
     ```
 
 - **Errors name the place.** Every error is prefixed `invalid PdfLapas HTML:` and names the slide, the object

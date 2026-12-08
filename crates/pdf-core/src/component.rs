@@ -1,0 +1,710 @@
+//! Lays out `.slide-component` markup with Blitz (html5ever, Stylo, Taffy and parley) into the SVG display list
+//! `svg.rs` draws (#101).
+//!
+//! Two steps, kept apart for the display list PDFKit will draw (#871): `lay_out` turns the markup into positioned
+//! drawing operations (`Svg` items: boxes, borders, clips and text runs with their source text), and `draw_svg`
+//! draws them like any other SVG. A text run is shaped again by pdf-core in the face Blitz picked, so its PDF text
+//! comes from the source text. What the walk does not draw is an error naming the element and the property, never
+//! skipped.
+
+use std::collections::HashMap;
+
+use blitz_dom::CopyStyleGetters;
+use blitz_dom::node::TextBrush;
+use blitz_dom::{BaseDocument, DocumentConfig, MediaType, Node, NodeData, NodeId};
+use blitz_html::HtmlDocument;
+use blitz_traits::shell::{ColorScheme, Viewport};
+use krilla::paint::FillRule;
+use kurbo::{BezPath, Rect, Shape as _};
+use parley::fontique::{FontInfoOverride, GenericFamily, SourceCache, SourceKind};
+use parley::{FontContext, GlyphRun, PositionedLayoutItem};
+use style::properties::ComputedValues;
+use style::values::computed::{BorderStyle, CSSPixelLength};
+
+use crate::Renderer;
+use crate::color::Rgba;
+use crate::model::{Presentation, SlideObject};
+use crate::path::{rect_path, to_path};
+use crate::svg::{Anchor, Item, Paint, Shape, Svg, Text};
+use crate::text::font::{FALLBACK_FAMILIES, METRIC_ALIASES};
+
+/// Elements Blitz draws as replaced content, form controls or scripts, which the walk does not draw.
+const UNDRAWN_ELEMENTS: [&str; 19] = [
+    "img", "svg", "canvas", "video", "audio", "iframe", "object", "embed", "picture", "input", "button", "select", "textarea", "meter", "progress", "script",
+    "link", "math", "table",
+];
+/// Control-point distance of a cubic quarter circle, per unit radius.
+const KAPPA: f64 = 0.552_284_8;
+
+impl Renderer {
+    /// Lays out every component of `model` with the render's fonts and fills its display list. All of them go in one
+    /// Blitz document under the deck stylesheet, each in a `.slide-container` of its own, as Chromium cascades the
+    /// deck: a component's `<style>` reaches the others there too.
+    pub(crate) fn lay_out_components(&mut self, model: &mut Presentation) -> Result<(), String> {
+        let mut html = format!("<!DOCTYPE html><html><head><style>{}</style></head><body>", model.stylesheet);
+        let mut count = 0usize;
+        for slide in &model.slides {
+            for object in &slide.objects {
+                if let SlideObject::Svg(svg) = object
+                    && let Some(component) = &svg.component
+                {
+                    html += r#"<div class="slide-container">"#;
+                    html += &component.html;
+                    html += "</div>";
+                    count += 1;
+                }
+            }
+        }
+        if count == 0 {
+            return Ok(());
+        }
+        html += "</body></html>";
+
+        // The faces Blitz may pick, by their file, to name the family pdf-core shapes each run in.
+        let mut families: HashMap<(u64, u32), String> = HashMap::new();
+        let mut collection = self.fonts.collection.clone();
+        let names: Vec<String> = collection.family_names().map(String::from).collect();
+        for name in &names {
+            if let Some(family) = collection.family_by_name(name) {
+                for font in family.fonts() {
+                    if let SourceKind::Memory(blob) = &font.source().kind {
+                        families.insert((blob.id(), font.index()), family.name().to_owned());
+                    }
+                }
+            }
+        }
+        // fontique ignores fontconfig's substitutions: each face without a font takes its metric alias's fonts under
+        // its own name, as `text::font::family_stack` does for profile text, and sans-serif is the fallback chain.
+        for (face, alias) in METRIC_ALIASES {
+            if collection.family_id(face).is_some() {
+                continue;
+            }
+            let Some(family) = collection.family_by_name(alias) else { continue };
+            let blobs: Vec<_> = family
+                .fonts()
+                .iter()
+                .filter_map(|font| match &font.source().kind {
+                    SourceKind::Memory(blob) => Some(blob.clone()),
+                    SourceKind::Path(_) => None,
+                })
+                .collect();
+            for blob in blobs {
+                collection.register_fonts(
+                    blob,
+                    Some(FontInfoOverride {
+                        family_name: Some(face),
+                        ..FontInfoOverride::default()
+                    }),
+                );
+            }
+        }
+        let sans: Vec<_> = FALLBACK_FAMILIES.iter().filter_map(|name| collection.family_id(name)).collect();
+        collection.set_generic_families(GenericFamily::SansSerif, sans.into_iter());
+
+        let (width, height) = (model.page_size.width * crate::PX_PER_IN, model.page_size.height * crate::PX_PER_IN);
+        let config = DocumentConfig {
+            viewport: Some(Viewport::new(width as u32, height as u32, 1.0, ColorScheme::Light)),
+            font_ctx: Some(FontContext {
+                collection,
+                source_cache: SourceCache::default(),
+            }),
+            // Chromium prints the deck.
+            media_type: Some(MediaType::print()),
+            ..DocumentConfig::default()
+        };
+        let mut document = HtmlDocument::from_html(&html, config);
+        document.resolve(0.0);
+        let hosts = document
+            .query_selector_all("body > .slide-container > .slide-component")
+            .map_err(|_| "internal: the component selector does not parse")?;
+
+        let mut hosts = hosts.into_iter();
+        for (index, slide) in model.slides.iter_mut().enumerate() {
+            for object in &mut slide.objects {
+                let SlideObject::Svg(svg) = object else { continue };
+                let Some(component) = &svg.component else { continue };
+                let name = svg.style.object_name.as_deref().unwrap_or("?");
+                let at = |e: String| format!("invalid PdfLapas HTML: slide {}: object '{name}': {}: {e}", index + 1, component.label);
+                let host = hosts.next().ok_or_else(|| at("its markup closes the elements around it".into()))?;
+                let mut walk = Walk {
+                    document: &document,
+                    families: &families,
+                    svg: &mut svg.svg,
+                };
+                // Any element the walk does not draw, hidden ones and the `display: none` `<script>` and `<link>`
+                // included: those are not laid out, so the walk would not see them.
+                let mut stack = vec![host];
+                while let Some(id) = stack.pop() {
+                    let node = walk.node(id).map_err(at)?;
+                    if let NodeData::Element(element) = &node.data
+                        && UNDRAWN_ELEMENTS.contains(&&*element.name.local)
+                    {
+                        return Err(at(format!(
+                            "<{}> is not drawn by the WASM renderer: render this component with Puppeteer",
+                            element.name.local
+                        )));
+                    }
+                    stack.extend(node.children.iter().copied());
+                }
+                // The host box itself is drawn by `object_style`: its text, then its children, as `element` draws a box.
+                walk.text(host, (0.0, 0.0)).map_err(at)?;
+                walk.children(host, (0.0, 0.0)).map_err(at)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The walk over one component's laid-out boxes, in paint order, appending to its display list.
+struct Walk<'d> {
+    document: &'d BaseDocument,
+    families: &'d HashMap<(u64, u32), String>,
+    svg: &'d mut Svg,
+}
+
+impl<'d> Walk<'d> {
+    fn node(&self, id: NodeId) -> Result<&'d Node, String> {
+        self.document.get_node(id).ok_or_else(|| format!("internal: no Blitz node #{id:?}"))
+    }
+
+    /// The children of `id`, whose border box is at `origin` (px from the component box), in Blitz's paint order:
+    /// negative z-index, then in flow, then positive z-index.
+    fn children(&mut self, id: NodeId, origin: (f64, f64)) -> Result<(), String> {
+        let node = self.node(id)?;
+        let mut placed: Vec<(NodeId, (f64, f64))> = Vec::new();
+        if let Some(context) = &node.stacking_context {
+            for child in context.neg_z_hoisted_children() {
+                let p = child.position(node.tree(), id);
+                placed.push((child.node_id, (origin.0 + f64::from(p.x), origin.1 + f64::from(p.y))));
+            }
+        }
+        if let Some(children) = &*node.paint_children.borrow() {
+            for &child in children {
+                let lifted = self.node(child)?.lifted_paint_offset(id);
+                let (dx, dy) = lifted.map_or((0.0, 0.0), |p| (f64::from(p.x), f64::from(p.y)));
+                placed.push((child, (origin.0 + dx, origin.1 + dy)));
+            }
+        }
+        if let Some(context) = &node.stacking_context {
+            for child in context.pos_z_hoisted_children() {
+                let p = child.position(node.tree(), id);
+                placed.push((child.node_id, (origin.0 + f64::from(p.x), origin.1 + f64::from(p.y))));
+            }
+        }
+        for (child, parent) in placed {
+            self.element(child, parent)?;
+        }
+        Ok(())
+    }
+
+    /// One element box, its parent's border box at `parent`: background, border, its clip, text and children.
+    fn element(&mut self, id: NodeId, parent: (f64, f64)) -> Result<(), String> {
+        let node = self.node(id)?;
+        if !matches!(node.data, NodeData::Element(_) | NodeData::AnonymousBlock(_)) {
+            return Ok(());
+        }
+        let Some(styles) = node.primary_styles() else { return Ok(()) };
+        if styles.get_box().display.is_none() {
+            return Ok(());
+        }
+        let name = match &node.data {
+            NodeData::Element(element) => format!("<{}>", element.name.local),
+            _ => "an anonymous box".to_owned(),
+        };
+        // Blitz paints neither a hidden box nor its descendants.
+        if styles.get_inherited_box().visibility != style::computed_values::visibility::T::Visible {
+            return Ok(());
+        }
+        let opacity = styles.get_effects().opacity;
+        if opacity <= 0.0 {
+            return Ok(());
+        }
+        unsupported(&styles, &name)?;
+
+        let layout = *node.final_layout();
+        let origin = (parent.0 + f64::from(layout.location.x), parent.1 + f64::from(layout.location.y));
+        let border_box = Rect::new(
+            origin.0,
+            origin.1,
+            origin.0 + f64::from(layout.size.width),
+            origin.1 + f64::from(layout.size.height),
+        );
+        let widths = [layout.border.top, layout.border.right, layout.border.bottom, layout.border.left].map(f64::from);
+        let padding_box = Rect::new(
+            border_box.x0 + widths[3],
+            border_box.y0 + widths[0],
+            border_box.x1 - widths[1],
+            border_box.y1 - widths[2],
+        );
+        let radii = radii(&styles, border_box);
+        // The padding box's corners: each radius less the widths of the two sides it joins.
+        let [top, right, bottom, left] = widths;
+        let [tl, tr, br, bl] = radii;
+        let inner = |(rx, ry): (f64, f64), wx: f64, wy: f64| ((rx - wx).max(0.0), (ry - wy).max(0.0));
+        let inner_radii = [inner(tl, left, top), inner(tr, right, top), inner(br, right, bottom), inner(bl, left, bottom)];
+
+        let mut pops = 0u8;
+        if opacity < 1.0 {
+            self.svg.items.push(Item::Group {
+                transform: None,
+                opacity: Some(opacity),
+                clip: None,
+            });
+            pops += 1;
+        }
+        if !node.is_inline_with_only_block_children() {
+            let current = styles.clone_color();
+            let background = rgba(&styles.get_background().background_color.resolve_to_absolute(&current));
+            if background.3 > 0.0 {
+                self.fill(box_path(border_box, radii), background, FillRule::NonZero);
+            }
+            self.border(&styles, &name, border_box, padding_box, radii, inner_radii, widths)?;
+        }
+        let clip_box = styles.get_box();
+        let clips =
+            clip_box.overflow_x != style::computed_values::overflow_x::T::Visible || clip_box.overflow_y != style::computed_values::overflow_x::T::Visible;
+        if clips {
+            let path = box_path(padding_box, inner_radii);
+            // A clip krilla cannot write is an empty one: nothing inside it shows.
+            let Some(clip) = to_path(&path) else {
+                return self.close(pops);
+            };
+            self.svg.clips.push((clip, path.bounding_box()));
+            self.svg.items.push(Item::Group {
+                transform: None,
+                opacity: None,
+                clip: Some(self.svg.clips.len() - 1),
+            });
+            pops += 1;
+        }
+        self.text(id, origin)?;
+        self.children(id, origin)?;
+        self.close(pops)
+    }
+
+    /// Closes the groups an element opened.
+    fn close(&mut self, pops: u8) -> Result<(), String> {
+        if pops > 0 {
+            self.svg.items.push(Item::End { pops });
+        }
+        Ok(())
+    }
+
+    fn fill(&mut self, path: BezPath, color: Rgba, rule: FillRule) {
+        self.svg.items.push(Item::Shape(Shape {
+            path,
+            transform: None,
+            fill: Some(Paint::Color(color)),
+            rule,
+            stroke: None,
+        }));
+    }
+
+    /// The solid border of a box: one ring when its sides share a color, else a trapezoid per side (square corners
+    /// only). Any other border style is an error.
+    #[allow(clippy::too_many_arguments)] // the box's geometry, as blitz-paint's CssBox holds it
+    fn border(
+        &mut self,
+        styles: &ComputedValues,
+        name: &str,
+        border_box: Rect,
+        padding_box: Rect,
+        radii: [(f64, f64); 4],
+        inner_radii: [(f64, f64); 4],
+        widths: [f64; 4],
+    ) -> Result<(), String> {
+        let border = styles.get_border();
+        let current = styles.clone_color();
+        let sides = [
+            (border.border_top_style, &border.border_top_color, "top"),
+            (border.border_right_style, &border.border_right_color, "right"),
+            (border.border_bottom_style, &border.border_bottom_color, "bottom"),
+            (border.border_left_style, &border.border_left_color, "left"),
+        ];
+        let mut colors = [Rgba::TRANSPARENT; 4];
+        for ((style, color, side), (out, width)) in sides.into_iter().zip(colors.iter_mut().zip(widths)) {
+            match style {
+                BorderStyle::None | BorderStyle::Hidden => {}
+                BorderStyle::Solid if width > 0.0 => *out = rgba(&color.resolve_to_absolute(&current)),
+                BorderStyle::Solid => {}
+                _ if width <= 0.0 => {}
+                other => {
+                    return Err(format!(
+                        "CSS property 'border-{side}-style: {}' on {name} is not drawn by the WASM renderer (solid only)",
+                        css_keyword(&format!("{other:?}"))
+                    ));
+                }
+            }
+        }
+        let visible: Vec<(usize, Rgba)> = colors.iter().copied().enumerate().filter(|(_, c)| c.3 > 0.0).collect();
+        let Some(&(_, first)) = visible.first() else { return Ok(()) };
+        if visible.iter().all(|(_, c)| *c == first) {
+            let mut ring = box_path(border_box, radii);
+            ring.extend(box_path(padding_box, inner_radii));
+            self.fill(ring, first, FillRule::EvenOdd);
+            return Ok(());
+        }
+        if radii.iter().any(|&(rx, ry)| rx > 0.0 || ry > 0.0) {
+            return Err(format!(
+                "CSS property 'border-radius' on {name} with border colors that differ per side is not drawn by the WASM renderer"
+            ));
+        }
+        let (o, i) = (border_box, padding_box);
+        let corners = [
+            [(o.x0, o.y0), (o.x1, o.y0), (i.x1, i.y0), (i.x0, i.y0)],
+            [(o.x1, o.y0), (o.x1, o.y1), (i.x1, i.y1), (i.x1, i.y0)],
+            [(o.x1, o.y1), (o.x0, o.y1), (i.x0, i.y1), (i.x1, i.y1)],
+            [(o.x0, o.y1), (o.x0, o.y0), (i.x0, i.y0), (i.x0, i.y1)],
+        ];
+        for (side, color) in visible {
+            let Some(points) = corners.get(side) else { continue };
+            let mut path = BezPath::new();
+            path.move_to(points[0]);
+            for &point in &points[1..] {
+                path.line_to(point);
+            }
+            path.close_path();
+            self.fill(path, color, FillRule::NonZero);
+        }
+        Ok(())
+    }
+
+    /// The text of `id` when it holds an inline formatting context, its border box at `origin`: the inline
+    /// backgrounds, then one text run per glyph run, in the face Blitz picked and at its pen position.
+    fn text(&mut self, id: NodeId, origin: (f64, f64)) -> Result<(), String> {
+        let node = self.node(id)?;
+        if !node.flags.is_inline_root() {
+            return Ok(());
+        }
+        let Some(text) = node.element_data().and_then(|element| element.inline_layout_data.as_deref()) else {
+            return Ok(());
+        };
+        let layout = node.final_layout();
+        let x = origin.0 + f64::from(layout.padding.left + layout.border.left + text.content_box_subpixel_offset.x);
+        let y = origin.1 + f64::from(layout.padding.top + layout.border.top + text.content_box_subpixel_offset.y + text.block_offset);
+        // Blitz paints the inline backgrounds of a layout before its text.
+        for line in text.layout.lines() {
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(run) = item else { continue };
+                let brush = run.style().brush.id;
+                if brush == id {
+                    continue;
+                }
+                let Some(styles) = self.node(brush)?.primary_styles() else { continue };
+                let background = rgba(&styles.get_background().background_color.resolve_to_absolute(&styles.clone_color()));
+                if background.3 > 0.0 {
+                    let metrics = run.run().font_metrics();
+                    let (left, baseline) = (x + f64::from(run.offset()), y + f64::from(run.baseline()));
+                    let rect = Rect::new(
+                        left,
+                        baseline - f64::from(metrics.ascent),
+                        left + f64::from(run.advance()),
+                        baseline + f64::from(metrics.descent),
+                    );
+                    self.fill(
+                        rect_path(rect.x0 as f32, rect.y0 as f32, rect.width() as f32, rect.height() as f32, 0.0),
+                        background,
+                        FillRule::NonZero,
+                    );
+                }
+            }
+        }
+        for line in text.layout.lines() {
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(run) = item else { continue };
+                self.run(&run, id, &text.text, (x, y))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// One glyph run of the inline formatting context of `root`, whose content box is at `at`.
+    fn run(&mut self, run: &GlyphRun<'_, TextBrush>, root: NodeId, source: &str, at: (f64, f64)) -> Result<(), String> {
+        // Each inline box from the run's own up to the root: what the walk does not draw on them is an error, as on a box.
+        let brush = run.style().brush.id;
+        let mut walk = Some(brush);
+        while let Some(id) = walk
+            && id != root
+        {
+            let node = self.node(id)?;
+            if let (NodeData::Element(element), Some(styles)) = (&node.data, node.primary_styles()) {
+                let name = format!("<{}>", element.name.local);
+                unsupported(&styles, &name)?;
+                let border = styles.get_border();
+                let sides = [
+                    border.border_top_style,
+                    border.border_right_style,
+                    border.border_bottom_style,
+                    border.border_left_style,
+                ];
+                if sides.iter().any(|s| !matches!(s, BorderStyle::None | BorderStyle::Hidden)) {
+                    return Err(format!("CSS property 'border' on the inline box {name} is not drawn by the WASM renderer"));
+                }
+                if styles.get_effects().opacity < 1.0 {
+                    return Err(format!("CSS property 'opacity' on the inline box {name} is not drawn by the WASM renderer"));
+                }
+            }
+            walk = node.parent;
+        }
+        let glyphs = run.run();
+        if glyphs.is_rtl() {
+            return Err("right-to-left text is not drawn by the WASM renderer".into());
+        }
+        let text = source.get(glyphs.text_range()).ok_or("internal: a glyph run's text range")?;
+        let text = text.trim_end_matches(['\n', '\r']);
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        let font = glyphs.font();
+        let family = self
+            .families
+            .get(&(font.data.id(), font.index))
+            .ok_or("internal: a glyph run's font is not registered")?;
+        let styles = self.node(brush)?.primary_styles().ok_or("internal: a text run without styles")?;
+        let font_style = styles.get_font();
+        self.svg.items.push(Item::Text(Text {
+            text: text.to_owned(),
+            x: (at.0 + f64::from(run.offset())) as f32,
+            y: (at.1 + f64::from(run.baseline())) as f32,
+            transform: None,
+            anchor: Anchor::Start,
+            central: false,
+            font_family: family.clone(),
+            font_size: glyphs.font_size(),
+            // shortcut: weights pick the regular or the bold face, as SVG text does; pass the weight when a
+            // component needs a light or semibold face.
+            bold: font_style.font_weight.value() >= 600.0,
+            italic: font_style.font_style != style::values::computed::FontStyle::NORMAL,
+            fill: rgba(&styles.clone_color()),
+            stroke: None,
+        }));
+        Ok(())
+    }
+}
+
+/// The properties a box or inline box may not set to anything the walk would have to draw, by name.
+fn unsupported(styles: &ComputedValues, name: &str) -> Result<(), String> {
+    let effects = styles.get_effects();
+    let box_ = styles.get_box();
+    let text = styles.get_text();
+    let inherited_text = styles.get_inherited_text();
+    let set = [
+        (
+            "background-image",
+            styles
+                .get_background()
+                .background_image
+                .0
+                .iter()
+                .any(|image| !matches!(image, style::values::computed::Image::None)),
+        ),
+        ("box-shadow", !effects.box_shadow.0.is_empty()),
+        ("filter", !effects.filter.0.is_empty()),
+        ("backdrop-filter", !effects.backdrop_filter.0.is_empty()),
+        ("mix-blend-mode", effects.mix_blend_mode != style::computed_values::mix_blend_mode::T::Normal),
+        ("transform", !box_.transform.0.is_empty()),
+        ("rotate", box_.rotate != style::values::computed::Rotate::None),
+        ("scale", box_.scale != style::values::computed::Scale::None),
+        ("translate", box_.translate != style::values::computed::Translate::None),
+        ("float", box_.float != style::computed_values::float::T::None),
+        ("display: list-item", box_.display.is_list_item()),
+        ("clip-path", styles.get_svg().clip_path != style::values::computed::basic_shape::ClipPath::None),
+        (
+            "mask-image",
+            styles
+                .get_svg()
+                .mask_image
+                .0
+                .iter()
+                .any(|image| !matches!(image, style::values::computed::Image::None)),
+        ),
+        (
+            "outline",
+            styles.get_outline().outline_style != style::values::computed::OutlineStyle::BorderStyle(BorderStyle::None),
+        ),
+        ("text-shadow", !inherited_text.text_shadow.0.is_empty()),
+        ("text-decoration-line", !text.text_decoration_line.is_empty()),
+        ("letter-spacing", inherited_text.letter_spacing.0.to_length().is_none_or(|l| l.px() != 0.0)),
+        ("word-spacing", inherited_text.word_spacing.to_length().is_none_or(|l| l.px() != 0.0)),
+        (
+            "text-align: justify",
+            inherited_text.text_align == style::computed_values::text_align::T::Justify,
+        ),
+    ];
+    match set.iter().find(|(_, is_set)| *is_set) {
+        Some((property, _)) => Err(format!(
+            "CSS property '{property}' on {name} is not drawn by the WASM renderer: render this component with Puppeteer"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// A kebab-case keyword from a Stylo enum variant's Debug name (`Dashed` -> `dashed`).
+fn css_keyword(debug: &str) -> String {
+    debug.to_ascii_lowercase()
+}
+
+fn rgba(color: &style::color::AbsoluteColor) -> Rgba {
+    let [r, g, b, a] = *color.to_color_space(style::color::ColorSpace::Srgb).raw_components();
+    let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Rgba(byte(r), byte(g), byte(b), a.clamp(0.0, 1.0))
+}
+
+/// The corner radii (x, y) of a box, top-left then clockwise, scaled down together when two of a side's overlap,
+/// as CSS Backgrounds 3 §5.5 says.
+fn radii(styles: &ComputedValues, border_box: Rect) -> [(f64, f64); 4] {
+    let (w, h) = (border_box.width(), border_box.height());
+    let border = styles.get_border();
+    let resolve = |radius: &style::values::computed::BorderCornerRadius| {
+        (
+            f64::from(radius.0.width.0.resolve(CSSPixelLength::new(w as f32)).px()),
+            f64::from(radius.0.height.0.resolve(CSSPixelLength::new(h as f32)).px()),
+        )
+    };
+    let r = [
+        resolve(&border.border_top_left_radius),
+        resolve(&border.border_top_right_radius),
+        resolve(&border.border_bottom_right_radius),
+        resolve(&border.border_bottom_left_radius),
+    ];
+    let [(tl_x, tl_y), (tr_x, tr_y), (br_x, br_y), (bl_x, bl_y)] = r;
+    let fit = |side: f64, sum: f64| if sum > side && sum > 0.0 { side / sum } else { 1.0 };
+    let f = fit(w, tl_x + tr_x).min(fit(w, bl_x + br_x)).min(fit(h, tl_y + bl_y)).min(fit(h, tr_y + br_y));
+    r.map(|(x, y)| (x * f, y * f))
+}
+
+/// A box, its corners rounded by `radii` (x, y; top-left then clockwise): `rect_path` when they are all square.
+fn box_path(rect: Rect, radii: [(f64, f64); 4]) -> BezPath {
+    if radii.iter().all(|&(x, y)| x <= 0.0 || y <= 0.0) {
+        return rect_path(rect.x0 as f32, rect.y0 as f32, rect.width() as f32, rect.height() as f32, 0.0);
+    }
+    let [(tl_x, tl_y), (tr_x, tr_y), (br_x, br_y), (bl_x, bl_y)] = radii;
+    let (x0, y0, x1, y1) = (rect.x0, rect.y0, rect.x1, rect.y1);
+    let mut path = BezPath::new();
+    path.move_to((x0 + tl_x, y0));
+    path.line_to((x1 - tr_x, y0));
+    path.curve_to((x1 - tr_x + tr_x * KAPPA, y0), (x1, y0 + tr_y - tr_y * KAPPA), (x1, y0 + tr_y));
+    path.line_to((x1, y1 - br_y));
+    path.curve_to((x1, y1 - br_y + br_y * KAPPA), (x1 - br_x + br_x * KAPPA, y1), (x1 - br_x, y1));
+    path.line_to((x0 + bl_x, y1));
+    path.curve_to((x0 + bl_x - bl_x * KAPPA, y1), (x0, y1 - bl_y + bl_y * KAPPA), (x0, y1 - bl_y));
+    path.line_to((x0, y0 + tl_y));
+    path.curve_to((x0, y0 + tl_y - tl_y * KAPPA), (x0 + tl_x - tl_x * KAPPA, y0), (x0 + tl_x, y0));
+    path.close_path();
+    path
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Renderer;
+    use crate::color::Rgba;
+    use crate::model::SlideObject;
+    use crate::profile::parse;
+    use crate::profile::tests::{PROGRESS, document};
+    use crate::svg::{Item, Paint, Svg};
+    use crate::tests::liberation_sans;
+    use kurbo::Shape as _;
+
+    /// The display lists of the components in `objects`, laid out by a renderer with Liberation Sans.
+    fn lay_out(objects: &str) -> Result<Vec<Svg>, String> {
+        let mut r = Renderer::new();
+        if let Some(font) = liberation_sans() {
+            r.add_font(font);
+        }
+        let mut model = parse(&document(objects))?;
+        r.lay_out_components(&mut model)?;
+        let mut out = Vec::new();
+        for object in model.slides.into_iter().flat_map(|s| s.objects) {
+            if let SlideObject::Svg(o) = object {
+                out.push(o.svg);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Each filled shape's box (x, y, width, height) and color.
+    fn shapes(svg: &Svg) -> Vec<([f64; 4], Rgba)> {
+        let mut out = Vec::new();
+        for item in &svg.items {
+            if let Item::Shape(shape) = item
+                && let Some(Paint::Color(color)) = shape.fill
+            {
+                let b = shape.path.bounding_box();
+                out.push(([b.x0, b.y0, b.width(), b.height()], color));
+            }
+        }
+        out
+    }
+
+    /// Each text run: its text, pen x, baseline y, family, size and bold.
+    fn texts(svg: &Svg) -> Vec<(String, f32, f32, String, f32, bool)> {
+        let mut out = Vec::new();
+        for item in &svg.items {
+            if let Item::Text(t) = item {
+                out.push((t.text.clone(), t.x, t.y, t.font_family.clone(), t.font_size, t.bold));
+            }
+        }
+        out
+    }
+
+    fn component(markup: &str) -> String {
+        PROGRESS.replace(
+            r#"<div style="width:100%;height:100%;background:#E0E0E0"><div style="width:75%;height:200%;background:#4472C4"></div></div>"#,
+            markup,
+        )
+    }
+
+    #[test]
+    fn lays_out_the_fixture_progress_bars_as_the_box_reader_did() {
+        let [progress] = &lay_out(PROGRESS).unwrap()[..] else {
+            panic!("one component")
+        };
+        let grey = Rgba(0xE0, 0xE0, 0xE0, 1.0);
+        let blue = Rgba(0x44, 0x72, 0xC4, 1.0);
+        // The inner box is 200% of its parent's height: drawn past the component box, which clips it.
+        assert_eq!(shapes(progress), vec![([0.0, 0.0, 384.0, 48.0], grey), ([0.0, 0.0, 288.0, 96.0], blue)]);
+        assert!(texts(progress).is_empty());
+    }
+
+    #[test]
+    fn lays_out_text_flexbox_and_class_styles() {
+        if liberation_sans().is_none() {
+            return eprintln!("Liberation Sans not installed: component text not checked");
+        }
+        let card = component(
+            r#"<style>.card{display:flex;gap:8px;padding:4px;border:2px solid #17365D;border-radius:6px;background:#EEF2FF;font-family:Arial;font-size:20px}</style><div class="card"><strong>Revenue</strong><span>42</span></div>"#,
+        );
+        let [svg] = &lay_out(&card).unwrap()[..] else { panic!("one component") };
+        let boxes = shapes(svg);
+        assert_eq!(boxes.first().map(|b| b.1), Some(Rgba(0xEE, 0xF2, 0xFF, 1.0)), "{boxes:?}");
+        assert_eq!(boxes.get(1).map(|b| b.1), Some(Rgba(0x17, 0x36, 0x5D, 1.0)), "{boxes:?}");
+        let runs = texts(svg);
+        let [(revenue, rx, ry, family, size, bold), (value, vx, vy, _, _, false)] = &runs[..] else {
+            panic!("{runs:?}")
+        };
+        assert_eq!(
+            (revenue.as_str(), value.as_str(), family.as_str(), *size, *bold),
+            ("Revenue", "42", "Liberation Sans", 20.0, true)
+        );
+        // Border and padding put the first item 6px in; the gap and Revenue's width put 42 after it, on one baseline.
+        assert!((rx - 6.0).abs() < 0.01 && *vx > rx + 8.0 && (ry - vy).abs() < 0.01, "{runs:?}");
+    }
+
+    #[test]
+    fn fails_on_what_it_does_not_draw_naming_element_and_property() {
+        for (markup, expected) in [
+            (r#"<img src="data:image/png;base64,">"#, "<img> is not drawn by the WASM renderer"),
+            (r#"<div style="box-shadow: 1px 1px red">x</div>"#, "CSS property 'box-shadow' on <div>"),
+            (r#"<div style="border: 1px dashed red">x</div>"#, "'border-top-style: dashed' on <div>"),
+            (r#"<p>a <u>b</u></p>"#, "CSS property 'text-decoration-line' on <u>"),
+            (r#"<div style="transform: rotate(3deg)">x</div>"#, "CSS property 'transform' on <div>"),
+            (r#"<ul><li>x</li></ul>"#, "CSS property 'display: list-item' on <li>"),
+            (r#"<link rel="stylesheet" href="https://example.com/a.css"><p>x</p>"#, "<link> is not drawn"),
+            (r#"<p>x<img hidden src="a.png"></p>"#, "<img> is not drawn"),
+        ] {
+            let error = lay_out(&component(markup)).err().unwrap_or_default();
+            let prefix = "invalid PdfLapas HTML: slide 1: object 'Component 0': component 'fixture/progress' v1: ";
+            assert!(error.starts_with(prefix) && error.contains(expected), "{markup}: {error}");
+        }
+    }
+}

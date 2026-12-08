@@ -5,7 +5,7 @@
 //! beyond what the profile itself says ("omitted at 0", "omitted at 1"). An element, attribute,
 //! CSS property or value outside the profile is an error naming the slide, the object and the
 //! property, and malformed markup is an error, never a guess. A chart's SVG is read as the subset
-//! its renderers write (`svg.rs`); a component's markup as nested sized boxes (`component.rs`).
+//! its renderers write (`svg.rs`); a component's markup is kept verbatim for Blitz (`component.rs`).
 
 mod chart;
 mod component;
@@ -42,7 +42,12 @@ pub(crate) fn parse(html: &str) -> Result<Presentation, String> {
     };
     expect_name(head, "head")?;
     expect_name(body, "body")?;
-    let Head { page_size, metadata, fonts } = read_head(&dom, head)?;
+    let Head {
+        page_size,
+        metadata,
+        fonts,
+        stylesheet,
+    } = read_head(&dom, head)?;
     let slides = dom
         .elements_of(&body.children)?
         .into_iter()
@@ -54,6 +59,7 @@ pub(crate) fn parse(html: &str) -> Result<Presentation, String> {
         metadata,
         slides,
         fonts,
+        stylesheet,
     })
 }
 
@@ -85,6 +91,7 @@ struct Head {
     page_size: PageSize,
     metadata: Metadata,
     fonts: Vec<EmbeddedFont>,
+    stylesheet: String,
 }
 
 /// Checks the profile version, reads the page size from the stylesheet's `@page` rule and the
@@ -94,6 +101,7 @@ fn read_head(dom: &Dom<'_>, head: &Element<'_>) -> Result<Head, String> {
     let mut page_size = None;
     let mut metadata = Metadata::default();
     let mut fonts = None;
+    let mut stylesheet = String::new();
     for element in dom.elements_of(&head.children)? {
         match element.name {
             "meta" => {
@@ -123,11 +131,19 @@ fn read_head(dom: &Dom<'_>, head: &Element<'_>) -> Result<Head, String> {
                 fonts = Some(font_face::read_font_faces(&dom.text_of(element)?)?);
             }
             "style" => {
-                if let Some(size) = page_rule(&dom.text_of(element)?)? {
+                let text = dom.text_of(element)?;
+                if let Some(size) = page_rule(&text)? {
                     if page_size.is_some() {
                         return Err("the stylesheet has more than one @page size".into());
                     }
                     page_size = Some(size);
+                }
+                // Raw, as a browser reads a <style>'s text: the deck stylesheet components are laid out under.
+                for node in &element.children {
+                    if let dom::Node::Text(id) = *node {
+                        stylesheet += dom.raw_text(id)?;
+                        stylesheet.push('\n');
+                    }
                 }
             }
             // As `document.title`: ASCII whitespace stripped and collapsed.
@@ -156,6 +172,7 @@ fn read_head(dom: &Dom<'_>, head: &Element<'_>) -> Result<Head, String> {
         page_size,
         metadata,
         fonts: fonts.unwrap_or_default(),
+        stylesheet,
     })
 }
 

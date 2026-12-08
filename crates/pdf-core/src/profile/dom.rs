@@ -53,6 +53,8 @@ pub(crate) struct Element<'a> {
     /// Names and raw (undecoded) values, in source order.
     attrs: Attrs<'a>,
     pub(crate) children: Vec<Node>,
+    /// The element's markup in the input, from its start tag to its end tag (`Dom::outer_html`).
+    outer: std::ops::Range<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -65,6 +67,7 @@ pub(crate) enum Node {
 
 /// The parsed document. `children` are the top-level nodes (the doctype is dropped).
 pub(crate) struct Dom<'a> {
+    html: &'a str,
     elements: Vec<Element<'a>>,
     texts: Vec<&'a str>,
     pub(crate) children: Vec<Node>,
@@ -100,6 +103,11 @@ impl<'a> Element<'a> {
 impl<'a> Dom<'a> {
     pub(crate) fn element(&self, id: usize) -> Result<&Element<'a>, String> {
         self.elements.get(id).ok_or_else(|| format!("internal: no element #{id}"))
+    }
+
+    /// The markup of `element` as the input has it, start tag to end tag: a component's host, which Blitz lays out.
+    pub(crate) fn outer_html(&self, element: &Element<'a>) -> Result<&'a str, String> {
+        self.html.get(element.outer.clone()).ok_or_else(|| "internal: element source range".into())
     }
 
     /// The raw text of a text node.
@@ -306,6 +314,7 @@ impl<'a> Tokenizer<'a> {
 pub(crate) fn parse(html: &str) -> Result<Dom<'_>, DomError> {
     let mut t = Tokenizer { input: html, rest: html };
     let mut dom = Dom {
+        html,
         elements: Vec::new(),
         texts: Vec::new(),
         children: Vec::new(),
@@ -340,7 +349,10 @@ pub(crate) fn parse(html: &str) -> Result<Dom<'_>, DomError> {
             t.skip_space()?;
             t.expect(">")?;
             let id = open.pop().ok_or_else(|| t.error(format!("</{name}> closes nothing")))?;
-            let element = dom.element(id)?;
+            let end = html.len() - t.rest.len();
+            let element = dom.elements.get_mut(id).ok_or_else(|| format!("internal: no element #{id}"))?;
+            element.outer.end = end;
+            let element = &*element;
             if !element.name.eq_ignore_ascii_case(name) {
                 return Err(t.error(format!("</{name}> closes <{}>", element.name)).into());
             }
@@ -352,6 +364,7 @@ pub(crate) fn parse(html: &str) -> Result<Dom<'_>, DomError> {
                 templates = templates.saturating_sub(1);
             }
         } else {
+            let start = html.len() - t.rest.len();
             t.expect("<")?;
             let name = t.name("tag")?;
             let (attrs, self_closing) = t.attributes()?;
@@ -360,10 +373,12 @@ pub(crate) fn parse(html: &str) -> Result<Dom<'_>, DomError> {
             }
             let id = dom.elements.len();
             push(&mut dom, &open, Node::Element(id))?;
+            let end = html.len() - t.rest.len();
             dom.elements.push(Element {
                 name,
                 attrs,
                 children: Vec::new(),
+                outer: start..end,
             });
             let void = VOID_ELEMENTS.iter().any(|v| v.eq_ignore_ascii_case(name));
             if self_closing && !void && svg_depth == 0 && name != "svg" {

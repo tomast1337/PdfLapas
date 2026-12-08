@@ -49,6 +49,21 @@ async function rmse(a: string, b: string): Promise<number> {
     return Number(value);
 }
 
+/**
+ * The words pdftotext reads on a page of `pdf`, at their boxes' bottom-left corners in 96dpi px. The bottom, not the top:
+ * pdftotext sizes a box by its font's ascent, which Chromium and krilla write differently for the same face.
+ */
+async function words(pdf: string, page: number): Promise<{ text: string; x: number; y: number }[]> {
+    const xhtml = await run(["pdftotext", "-bbox", "-f", String(page), "-l", String(page), pdf, "-"]);
+    const out: { text: string; x: number; y: number }[] = [];
+
+    for (const match of xhtml.matchAll(/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="[\d.]+" yMax="([\d.]+)">([^<]*)<\/word>/g)) {
+        out.push({ text: match[3]!, x: (Number(match[1]) * 96) / 72, y: (Number(match[2]) * 96) / 72 });
+    }
+
+    return out;
+}
+
 const f = (n: unknown) => (n as number).toFixed(4);
 const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]!;
 const failures: string[] = [];
@@ -152,8 +167,27 @@ for (const deckName of deckNames) {
             }
 
             const scores = Object.fromEntries(await Promise.all(engines.map(async e => [e, await rmse(files.reference!, files[e]!)])));
+            // Against Chromium (the Puppeteer default) too, at the same DPI: the WASM crop's RMSE and how far its words
+            // sit from Chromium's (the largest distance between their boxes' bottom-left corners in px over the words both draw, in reading order).
+            const chromium = await rmse(files.puppeteer!, files.wasm!);
+            const inside = (w: { x: number; y: number }) => w.x >= x0 && w.y >= y0 && w.x < x0 + width + 7 && w.y < y0 + height + 7;
+            const chromiumWords = (await words(join(out, "puppeteer.pdf"), page)).filter(inside);
+            const wasmWords = (await words(join(out, "wasm.pdf"), page)).filter(inside);
+            let textDelta = 0;
+            let unmatched = Math.abs(chromiumWords.length - wasmWords.length);
 
-            crops.push({ page, name, label, ...scores });
+            for (const [i, word] of chromiumWords.entries()) {
+                const other = wasmWords[i];
+
+                if (other === undefined || other.text !== word.text) {
+                    unmatched++;
+                    continue;
+                }
+
+                textDelta = Math.max(textDelta, Math.hypot(other.x - word.x, other.y - word.y));
+            }
+
+            crops.push({ page, name, label, ...scores, chromium, textDelta, unmatched });
             // Side-by-side for eyeballing: reference | puppeteer | wasm.
             await run(["magick", "montage", "-label", "%t", files.reference!, files.puppeteer!, files.wasm!, "-tile", "3x", "-geometry", "+6+6", "-pointsize", "10", join(out, `montage-${name}.png`)]);
         }
@@ -180,7 +214,7 @@ for (const deckName of deckNames) {
         console.log(`| ${p.page} | ${p.nonText.join(", ") || "-"} | ${f(p.puppeteer)} | ${f(p.wasm)}${fail ? " FAIL" : ""} |`);
     }
 
-    console.log(`\n| crop | text | Puppeteer | WASM | baseline |\n|---|---|---|---|---|`);
+    console.log(`\n| crop | text | Puppeteer | WASM | baseline | WASM vs Chromium | text delta px (unmatched words) |\n|---|---|---|---|---|---|---|`);
     for (const c of crops) {
         const name = c.name as string;
         const limit = expected[name];
@@ -196,7 +230,7 @@ for (const deckName of deckNames) {
             improved.push(name);
         }
 
-        console.log(`| ${name} | ${c.label} | ${f(c.puppeteer)} | ${f(c.wasm)}${status} | ${limit === undefined ? "-" : f(limit)} |`);
+        console.log(`| ${name} | ${c.label} | ${f(c.puppeteer)} | ${f(c.wasm)}${status} | ${limit === undefined ? "-" : f(limit)} | ${f(c.chromium)} | ${(c.textDelta as number).toFixed(2)} (${c.unmatched}) |`);
     }
 
     for (const stale of Object.keys(expected).filter(name => !(name in measured[deckName]!))) {

@@ -12,6 +12,9 @@ pub(crate) struct Presentation {
     pub(crate) slides: Vec<Slide>,
     /// `<style id="pdflapas-fonts">`'s `@font-face` rules, in order (docs/HTML_PROFILE.md, "Embedded fonts").
     pub(crate) fonts: Vec<EmbeddedFont>,
+    /// The text of `<head>`'s other `<style>` elements, in order: the deck stylesheet a component's markup is laid
+    /// out under, as Chromium cascades it.
+    pub(crate) stylesheet: String,
 }
 
 /// One `@font-face` rule: the font registered for the render under `family` in that weight and style.
@@ -72,13 +75,23 @@ pub(crate) enum SlideObject {
     Image(ImageObject),
     Table(TableObject),
     /// An object drawn from an SVG display list: a `.slide-chart`'s SVG (the chart options are not
-    /// in the HTML), or a `.slide-component`'s boxes as filled rectangles (its props are not either).
+    /// in the HTML), or a `.slide-component`'s markup as Blitz lays it out (its props are not either).
     Svg(SvgObject),
 }
 
 pub(crate) struct SvgObject {
     pub(crate) style: ObjectStyle,
+    /// A component's list is empty until `Renderer::lay_out_components` fills it from `component`.
     pub(crate) svg: Svg,
+    pub(crate) component: Option<ComponentMarkup>,
+}
+
+/// A `.slide-component` as the HTML has it, laid out with the render's fonts before drawing (`crate::component`).
+pub(crate) struct ComponentMarkup {
+    /// `component '<type>' v<version>`, which errors about its markup start with.
+    pub(crate) label: String,
+    /// The host `div.slide-element.slide-component` and its content, verbatim.
+    pub(crate) html: String,
 }
 
 pub(crate) struct TextObject {
@@ -638,6 +651,7 @@ pub(crate) mod build {
                 objects,
             }],
             fonts: Vec::new(),
+            stylesheet: String::new(),
         }
     }
 

@@ -21,5 +21,6 @@ pub(crate) fn object(dom: &Dom<'_>, element: &Element<'_>) -> Result<SvgObject, 
     Ok(SvgObject {
         style: object_style(element, &style, BoxPaint::OnBox)?,
         svg: super::svg::chart(dom, svg)?,
+        component: None,
     })
 }

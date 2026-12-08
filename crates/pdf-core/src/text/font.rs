@@ -12,7 +12,7 @@ use crate::model::{ObjectStyle, Presentation, SlideObject, TextBox};
 /// default sans-serif, which also covers Arabic/Greek/Cyrillic, then Liberation Sans, so Latin text
 /// keeps a Latin face on systems without DejaVu Sans (or Carlito/Caladea) instead of falling to the
 /// CJK face, and only then Noto Sans CJK JP for Han/Kana/Hangul.
-const FALLBACK_FAMILIES: [&str; 3] = ["DejaVu Sans", "Liberation Sans", "Noto Sans CJK JP"];
+pub(crate) const FALLBACK_FAMILIES: [&str; 3] = ["DejaVu Sans", "Liberation Sans", "Noto Sans CJK JP"];
 
 /// The units per em OpenType allows in `head` (16 to 16384).
 const UNITS_PER_EM: std::ops::RangeInclusive<u16> = 16..=16384;
@@ -27,18 +27,26 @@ pub(crate) fn usable_font_file(data: &[u8]) -> bool {
     })
 }
 
-/// The metric-compatible face the docker image's fontconfig (30-metric-aliases.conf) would pick for
-/// `face`, or `face` itself.
+/// Each face and the metric-compatible face the docker image's fontconfig (30-metric-aliases.conf) picks for it.
+pub(crate) const METRIC_ALIASES: [(&str, &str); 10] = [
+    ("Calibri", "Carlito"),
+    ("Calibri Light", "Carlito"),
+    ("Cambria", "Caladea"),
+    ("Arial", "Liberation Sans"),
+    ("Helvetica", "Liberation Sans"),
+    ("Arial Narrow", "Liberation Sans Narrow"),
+    ("Times New Roman", "Liberation Serif"),
+    ("Times", "Liberation Serif"),
+    ("Courier New", "Liberation Mono"),
+    ("Courier", "Liberation Mono"),
+];
+
+/// The metric-compatible face `METRIC_ALIASES` gives `face`, or `face` itself.
 fn metric_alias(face: &str) -> &str {
-    match face.to_ascii_lowercase().as_str() {
-        "calibri" | "calibri light" => "Carlito",
-        "cambria" => "Caladea",
-        "arial" | "helvetica" => "Liberation Sans",
-        "arial narrow" => "Liberation Sans Narrow",
-        "times new roman" | "times" => "Liberation Serif",
-        "courier new" | "courier" => "Liberation Mono",
-        _ => face,
-    }
+    METRIC_ALIASES
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(face))
+        .map_or(face, |(_, alias)| alias)
 }
 
 /// The Noto Sans CJK face Chromium on Linux takes, ahead of `FALLBACK_FAMILIES`, for a character the run's face

@@ -2,8 +2,8 @@
 
 `addComponent` places application-defined HTML (or React) content on a slide. It is a PdfLapas
 extension: standard PptxGenJS has no such method. Components are drawn by the Puppeteer backend and
-the `/html` entry. The WASM backend has no CSS layout: it draws a component only when its markup is
-nested sized boxes, and throws on anything else (see [WASM backend](#wasm-backend)).
+the `/html` entry. The WASM backend lays a component's HTML and CSS out with Blitz and throws, by name, on
+what it does not draw (see [WASM backend](#wasm-backend)).
 
 ## Custom HTML components
 
@@ -151,18 +151,22 @@ Run the repository example with `bun run examples/react-component.ts`.
 
 ## WASM backend
 
-The WASM backend reads the component's markup without a CSS layout engine, so it draws only nested
-`<div>` boxes, each at its parent's top-left corner, sized by `width` and `height` (px, % of the parent,
-or `0`) and filled by `background` or `background-color`. A progress bar fits:
+The WASM backend (and `@pdflapas/native`) lays a component's markup out with
+[Blitz](https://github.com/DioxusLabs/blitz) (html5ever, Stylo and Taffy) under the deck's stylesheet, as
+Chromium does, and draws the result itself: text stays real, extractable PDF text. Block, inline,
+`inline-block`, flexbox and grid layout, padding, margins, gaps, classes and `<style>`, background colors,
+solid borders, `border-radius`, `overflow` clipping, `opacity` and the font properties work, so the metric
+cards above draw as they do in Chromium:
 
 ```typescript
-pres.registerComponent("acme/progress", 1, {
-    schema: z.object({ percent: z.number().min(0).max(100) }),
-    render: ({ percent }) => `<div style="width:100%;height:100%;background:#E0E0E0"><div style="width:${percent}%;height:100%;background:#4472C4"></div></div>`,
+pres.registerComponent("acme/badge", 1, {
+    schema: z.object({ label: z.string() }),
+    render: ({ label }) => `<style>.pill{display:inline-block;padding:4px 8px;border-radius:9px;background:#EEF2FF}</style><div class="pill"><b>${label}</b></div>`,
 });
 ```
 
-Text, sibling elements, padding, classes, `<svg>`, `<img>` and every other element or property need
-layout; the WASM renderer throws, naming the slide, the object, the component and the element or
-property (`onUnsupported: "warn"` does not skip it). The metric cards above are such components: render
-them with Puppeteer. The exact subset is in [HTML_PROFILE.md](./HTML_PROFILE.md#parsing-wasm).
+Images, SVG, form controls, tables, list markers, shadows, gradients, transforms, filters, text decoration,
+letter and word spacing, justified text and non-solid borders are not drawn yet: the WASM renderer throws,
+naming the slide, the object, the component and the element or property (`onUnsupported: "warn"` does not
+skip it). Render such components with Puppeteer. The exact list is in
+[HTML_PROFILE.md](./HTML_PROFILE.md#parsing-wasm).

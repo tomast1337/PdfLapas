@@ -109,7 +109,7 @@ tables.
 | Images                | Partial: 28 of 29 options done                                                            | PNG, JPEG, GIF and WebP (first frame), SVG (as vectors), in every sizing mode, hyperlinks, shadows |
 | Tables and pagination | Partial: 46 of 48 options done, including `autoPage` and `tableToSlides`                  | Drawn: merges, fills, borders, rows sized to cell text, hyperlinks, underline styles               |
 | Charts                | ECharts: 9 of 11 chart types, `mixed` partial, `bubble3D` unsupported                     | Drawn from the chart SVG: every type Puppeteer draws, `addChartExtension()`, text as text          |
-| Components            | Implemented ([HTML and React](./docs/COMPONENTS.md))                                      | Nested sized `<div>` boxes (e.g. progress bars); markup that needs CSS layout throws               |
+| Components            | Implemented ([HTML and React](./docs/COMPONENTS.md))                                      | HTML and CSS laid out by Blitz; images, SVG, shadows, transforms and the like throw by name        |
 | Slide masters         | Background, objects, slide number, margin and placeholders filled by `addText`/`addImage` | Same (master objects are ordinary slide elements in the HTML)                                      |
 | Media                 | Throws `UnsupportedFeatureError`                                                          | Same                                                                                               |
 

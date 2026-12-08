@@ -62,6 +62,7 @@ const EXPECTED_SHA256: Record<string, string> = {
     "wasm-slides": "44dd0d9d8785331a34e157c7db436619780a3ed9aa2e246e559e0d02d6653fa5",
     "wasm-chartLabels": "c0c91524ad473cb225bc867f2542af3ca7ca1da4ecd7db354f0483eeb129d7c1",
     "wasm-components": "8a3992fb2289ec6bfe88a1f0670087e65a751ac3bdf283e079842c143bdd62af",
+    "wasm-htmlComponents": "5d0acad6551da7341c40896386d4c8ee8571703d6097db5dac5c2fd14aa416f5",
     "wasm-options": "586236bc73da192cafabdcd96678a63e48a29b336f6bb6b83a4fb23f3fb96c15",
     "wasm-tableOptions": "718d68643d1b5e66b593d0e7c16fda0e9b51822753a79d40e23ffe391446f853",
 };

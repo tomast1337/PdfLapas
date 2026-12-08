@@ -5,6 +5,14 @@ edition = "2024"
 publish = false
 
 [dependencies]
+# Lays out `.slide-component` markup (HTML + CSS: html5ever, Stylo, Taffy and the parley below); its text is drawn
+# through pdf-core's own parley drawing (#101). Default features off: no system fonts, SVG, WOFF, accessibility or
+# widgets.
+blitz-dom = { version = "=0.3.0-beta.6", default-features = false }
+blitz-html = { version = "=0.3.0-beta.6", default-features = false }
+blitz-traits = { version = "=0.3.0-beta.6", default-features = false }
+# Already in the tree through blitz-dom (same version and features): the computed values of component markup.
+style = { package = "stylo", version = "0.24.0" }
 # Already in the tree through krilla (same version): image data-URI payloads.
 base64 = "0.22.1"
 # Already in the tree through png (same version): the zlib-compressed tables of an embedded WOFF font.

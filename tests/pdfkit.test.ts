@@ -439,6 +439,37 @@ describe("PDFKit renderer", () => {
         }
     });
 
+    test.skipIf(!pdftotext)("keeps justified, letter-spaced and word-spaced component text extractable as the same words, in PDFKit and WASM (#894)", async () => {
+        const pdfkit = await createPdfkitRenderer({ fonts: systemFonts });
+        const wasm = await createWasmRenderer({ fonts: await loadWasmSystemFonts() });
+        const deck = new NodePuppeteerGen(PAGE);
+        const words = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore";
+        const p = "margin:0;font-family:Arial;font-size:14px;line-height:16px";
+
+        // Justified spaces widen, letter-spacing follows every character: neither splits a word or joins two.
+        deck.registerComponent("test/spaced", 1, {
+            render: () => `<p style="${p};width:220px;text-align:justify">${words}</p><p style="${p};letter-spacing:0.2em">Lorem ipsum</p><p style="${p};letter-spacing:-0.5px;word-spacing:6px">dolor sit amet</p>`,
+        });
+        deck.addSlide().addComponent({ type: "test/spaced", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 1.5 });
+        const directory = await mkdtemp(join(tmpdir(), "pdfkit-spaced-"));
+
+        try {
+            for (const renderer of [pdfkit, wasm]) {
+                const file = join(directory, "deck.pdf");
+
+                await writeFile(file, await renderer.render(await deck.toHtml()));
+                // Reading order, not -raw's stream order: -raw splits letter-spaced words, Chromium's PDF too.
+                const text = Bun.spawnSync([pdftotext ?? "pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+
+                expect(text.trim().split(/\s+/)).toEqual([...words.split(" "), "Lorem", "ipsum", "dolor", "sit", "amet"]);
+            }
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+            await pdfkit.close();
+            await wasm.close();
+        }
+    });
+
     test.skipIf(!pdftotext)("leaves the glyphs a component clips away out of the text layer, as Chromium does, in PDFKit and WASM (#879)", async () => {
         const pdfkit = await createPdfkitRenderer({ fonts: systemFonts });
         const wasm = await createWasmRenderer({ fonts: await loadWasmSystemFonts() });

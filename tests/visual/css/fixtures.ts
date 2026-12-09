@@ -77,6 +77,12 @@ export const CSS_FIXTURES: readonly CssFixture[] = [
     },
     {
         group: "block",
+        name: "text-align-justify-spans",
+        title: "text-align: justify across styled spans, a forced break and text-align-last",
+        html: `<p style="margin:0 0 8px;text-align:justify;width:300px">Lorem <b>ipsum dolor</b> sit amet, <span style="color:#C00000;letter-spacing:1px">consectetur adipiscing</span> elit, sed <i>do eiusmod</i> tempor<br>incididunt ut labore <span style="word-spacing:4px">et dolore magna</span> aliqua. Ut enim ad minim veniam, quis nostrud.</p><p style="margin:0;text-align:justify;text-align-last:justify;width:300px">Lorem ipsum dolor sit amet</p>`,
+    },
+    {
+        group: "block",
         name: "letter-spacing",
         title: "letter-spacing, positive and negative",
         html: `<p style="margin:0 0 8px;letter-spacing:3px">Lorem ipsum dolor</p><p style="margin:0 0 8px;letter-spacing:0.2em">Lorem ipsum dolor</p><p style="margin:0;letter-spacing:-1px">Lorem ipsum dolor</p>`,

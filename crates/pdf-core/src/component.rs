@@ -1782,12 +1782,6 @@ fn unsupported(styles: &ComputedValues, name: &str, effects: bool) -> Result<(),
         ),
         ("text-shadow", !inherited_text.text_shadow.0.is_empty()),
         ("text-decoration-line", !text.text_decoration_line.is_empty()),
-        ("letter-spacing", inherited_text.letter_spacing.0.to_length().is_none_or(|l| l.px() != 0.0)),
-        ("word-spacing", inherited_text.word_spacing.to_length().is_none_or(|l| l.px() != 0.0)),
-        (
-            "text-align: justify",
-            inherited_text.text_align == style::computed_values::text_align::T::Justify,
-        ),
     ];
     match set.iter().find(|(_, is_set)| *is_set) {
         Some((property, _)) => Err(format!(
@@ -2234,6 +2228,98 @@ mod tests {
             text(&format!(r#"<div style="overflow:hidden"><div style="{line}">Lima Mike</div></div>"#)),
             ["Lima Mike"]
         );
+    }
+
+    /// Each top-level text run of the one component holding `markup`: its text, and each glyph's text and advance.
+    fn glyphs_of(markup: &str) -> Vec<(String, Vec<(String, f32)>)> {
+        let [ops] = &lay_out(&component(markup)).unwrap()[..] else {
+            panic!("one component")
+        };
+        let mut out = Vec::new();
+        for op in ops {
+            let Op::Text(run) = op else { continue };
+            let mut glyphs = Vec::new();
+            for g in &run.glyphs {
+                glyphs.push((run.text.get(g.text.clone()).unwrap_or_default().to_owned(), g.advance));
+            }
+            out.push((run.text.clone(), glyphs));
+        }
+        out
+    }
+
+    #[test]
+    fn spaces_letters_and_words_as_chromium() {
+        if liberation_sans().is_none() {
+            return eprintln!("Liberation Sans not installed: component letter and word spacing not checked");
+        }
+        let p = "margin:0;font-family:Arial;font-size:16px";
+        let [(plain, base)] = &glyphs_of(&format!(r#"<p style="{p}">Lorem ipsum dolor</p>"#))[..] else {
+            panic!("one run")
+        };
+        // letter-spacing follows every character, the last one too; word-spacing every space. Each glyph keeps its own
+        // text, so the run reads as the same words.
+        for (style, letter, word) in [
+            ("letter-spacing:3px", 3.0, 0.0),
+            ("letter-spacing:0.2em", 3.2, 0.0),
+            ("letter-spacing:-1px", -1.0, 0.0),
+            ("word-spacing:12px", 0.0, 12.0),
+            ("word-spacing:-2px", 0.0, -2.0),
+            ("letter-spacing:2px;word-spacing:0.5em", 2.0, 8.0),
+        ] {
+            let runs = glyphs_of(&format!(r#"<p style="{p};{style}">Lorem ipsum dolor</p>"#));
+            let [(text, spaced)] = &runs[..] else { panic!("{style}: {runs:?}") };
+            assert_eq!(text, plain, "{style}");
+            assert_eq!(spaced.len(), base.len(), "{style}");
+            for ((t, a), (_, b)) in spaced.iter().zip(base) {
+                let extra = letter + if t == " " { word } else { 0.0 };
+                assert!((a - b - extra).abs() < 0.001, "{style}: {t:?} {a} {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn justifies_every_line_but_the_last_and_those_a_forced_break_ends() {
+        if liberation_sans().is_none() {
+            return eprintln!("Liberation Sans not installed: component justification not checked");
+        }
+        // Where each line's last visible glyph ends, and its text.
+        let ends = |markup: &str| -> Vec<(String, f32)> {
+            let [ops] = &lay_out(&component(markup)).unwrap()[..] else {
+                panic!("one component")
+            };
+            let mut out = Vec::new();
+            for op in ops {
+                let Op::Text(run) = op else { continue };
+                let mut pen = run.x;
+                let mut end = pen;
+                for g in &run.glyphs {
+                    pen += g.advance;
+                    if run.text.get(g.text.clone()).is_some_and(|t| !t.trim().is_empty()) {
+                        end = pen;
+                    }
+                }
+                out.push((run.text.clone(), end));
+            }
+            out
+        };
+        // Three lines fit in the 48 px component box, which clips.
+        let p = "margin:0;font-family:Arial;font-size:16px;line-height:14px;width:200px;text-align:justify";
+        let words = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor";
+        let lines = ends(&format!(r#"<p style="{p}">{words}</p>"#));
+        let Some(((_, last), full)) = lines.split_last() else { panic!("{lines:?}") };
+        assert!(full.len() >= 2 && full.iter().all(|(_, end)| (end - 200.0).abs() < 0.01), "{lines:?}");
+        assert!(*last < 190.0, "{lines:?}");
+        // Inter-word: the spaces widen, the words do not, so the lines read as the same words in the same order.
+        let mut read = Vec::new();
+        for (text, _) in &lines {
+            read.extend(text.split_whitespace());
+        }
+        assert_eq!(read, words.split_whitespace().collect::<Vec<_>>());
+        // A line a <br> ends stays start-aligned; text-align-last: justify stretches the last line too.
+        let broken = ends(&format!(r#"<p style="{p}">Lorem ipsum<br>dolor sit amet</p>"#));
+        assert!(broken.iter().all(|(_, end)| *end < 150.0), "{broken:?}");
+        let last = ends(&format!(r#"<p style="{p};text-align-last:justify">Lorem ipsum dolor</p>"#));
+        assert!(last.iter().all(|(_, end)| (end - 200.0).abs() < 0.01), "{last:?}");
     }
 
     /// Each fill's box rounded to 0.01 px, and its color, as `shapes` lists them.

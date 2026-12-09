@@ -160,7 +160,9 @@ root=$PWD
 # measured; budget = that size.
 # +281 B: blitz-dom vendored unchanged (#880), so its panic locations name vendor/blitz-dom/src/... instead of the
 # registry path and compress differently, 2,457,810 -> 2,458,091 B measured; budget = that size.
-GZIP_BUDGET=2458091
+# -319 B: component lines laid out unquantized and set from the unrounded box (#880), 2,458,091 -> 2,457,772 B measured;
+# budget = that size.
+GZIP_BUDGET=2457772
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

@@ -196,12 +196,12 @@ chrome-headless-shell in the pinned visual image):
 - **Per character**, a character no face of the list has falls back to the slide text's chain: DejaVu Sans, Liberation
   Sans, then Noto Sans CJK JP. Han text whose `lang` is `ja`, `ko`, `zh-TW` or `zh-HK` takes that language's Noto Sans
   CJK face first. An emoji no listed face has takes the registered colour emoji font.
+- **Line positions** keep their fractions, as Chromium's print layout does: Blitz is built without parley's pixel
+  quantization (`crates/vendor/blitz-dom/PATCHES.md`), and text starts from its box's unrounded position, while box
+  backgrounds and borders keep Blitz's whole-pixel edges.
 
 Where the result still differs from Chromium (see the fonts group of [CSS_SUPPORT.md](./CSS_SUPPORT.md)):
 
-- **Line positions.** Blitz lays text out with parley's pixel quantization, which rounds each font's ascent, descent
-  and line top to whole pixels; Chromium's print layout keeps them fractional. Lines after the first can sit up to
-  about 1 px off Chromium's (`font-weight-style`, `font-fallback`, `font-generic-families`, `font-cjk`).
 - **PDF font metrics.** The WASM renderer's PDF gives each font the OS/2 typographic ascent and descent, while
   Chromium and PDFKit give the `hhea` ones. The glyphs are drawn in the same place, but the word boxes a PDF reader
   computes differ, by 0.11 em for Liberation Mono's descent (`font-named-families`, `font-generic-families`). PDFKit's

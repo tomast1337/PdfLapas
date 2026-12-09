@@ -27,7 +27,7 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 | Flexbox | 6 | 6/6 | 6/6 |
 | Grid | 5 | 5/5 | 5/5 |
 | Tables | 5 | 0/5 | 0/5 |
-| Positioning | 5 | 4/5 | 4/5 |
+| Positioning | 5 | 5/5 | 5/5 |
 | Boxes | 8 | 3/8 | 3/8 |
 | Replaced content | 2 | 0/2 | 0/2 |
 | Fonts | 7 | 0/7 | 1/7 |
@@ -88,14 +88,14 @@ Tables: WASM 0/5, PDFKit 0/5.
 
 ## Positioning
 
-Positioning: WASM 4/5, PDFKit 4/5.
+Positioning: WASM 5/5, PDFKit 5/5.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
 | `position-relative` | position: relative offsets | pass (RMSE 0.0179, text 0.15 px) | pass (RMSE 0.0179, text 0.13 px) |
 | `position-absolute` | position: absolute inside a positioned box | pass (RMSE 0.0289, text 0.24 px) | pass (RMSE 0.0289, text 0.26 px) |
 | `z-index` | z-index stacking against source order | pass (RMSE 0.0000, text 0.00 px) | pass (RMSE 0.0000, text 0.00 px) |
-| `overflow-clip` | overflow: hidden clipping text and boxes | fail (RMSE 0.0450, text 0.27 px, 1 unmatched) | fail (RMSE 0.0450, text 0.25 px, 1 unmatched) |
+| `overflow-clip` | overflow: hidden clipping text and boxes | pass (RMSE 0.0450, text 0.27 px) | pass (RMSE 0.0450, text 0.25 px) |
 | `overflow-radius-clip` | overflow: hidden with border-radius | pass (RMSE 0.0029, text 0.00 px) | pass (RMSE 0.0029, text 0.00 px) |
 
 ## Boxes

@@ -6,6 +6,7 @@
 //! an error naming the element and the property, never skipped.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use blitz_dom::CopyStyleGetters;
 use blitz_dom::node::TextBrush;
@@ -14,9 +15,10 @@ use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
 use icu_collections::codepointtrie::TrieValue;
 use krilla::paint::FillRule;
-use kurbo::{BezPath, Rect};
+use kurbo::{BezPath, Rect, Shape as _};
 use parley::fontique::{FallbackKey, FontInfoOverride, FontStyle, GenericFamily, Script, SourceCache, SourceKind};
 use parley::{FontContext, GlyphRun, PositionedLayoutItem};
+use skrifa::{FontRef, MetadataProvider};
 use style::properties::ComputedValues;
 use style::values::computed::{BorderStyle, CSSPixelLength};
 
@@ -27,6 +29,7 @@ use crate::model::{Presentation, SlideObject, Synthesis};
 use crate::path::{rect_path, to_path};
 use crate::text::draw::glyph_run_clusters;
 use crate::text::font::{CJK_FALLBACK_BY_LANG, FALLBACK_FAMILIES, METRIC_ALIASES};
+use crate::text::outline::{Ink, glyph_ink};
 
 /// Elements Blitz draws as replaced content, form controls or scripts, which the walk does not draw.
 const UNDRAWN_ELEMENTS: [&str; 19] = [
@@ -233,10 +236,12 @@ impl Renderer {
                 let label = &component.label;
                 let at = |e: String| format!("invalid PdfLapas HTML: slide {}: object '{name}': {label}: {e}", index + 1);
                 let host = hosts.next().ok_or_else(|| at("its markup closes the elements around it".into()))?;
+                let g = &svg.style.geometry;
                 let mut walk = Walk {
                     document: &document,
                     faces: &mut faces,
                     ops: Vec::new(),
+                    clip: Rect::new(0.0, 0.0, f64::from(g.width.unwrap_or(0.0)), f64::from(g.height.unwrap_or(0.0))),
                 };
                 if let Some(css) = deck_fetches {
                     return Err(at(format!(
@@ -307,6 +312,8 @@ struct Walk<'d> {
     document: &'d BaseDocument,
     faces: &'d mut Faces,
     ops: Vec<Op>,
+    /// The bounds of the clips around `ops`, the component box's included, in px from the component box.
+    clip: Rect,
 }
 
 impl<'d> Walk<'d> {
@@ -408,8 +415,13 @@ impl<'d> Walk<'d> {
         // A clip krilla cannot write is an empty one: nothing inside it shows.
         if clip.as_ref().is_none_or(|path| to_path(path).is_some()) {
             let around = clip.as_ref().map(|_| std::mem::take(&mut self.ops));
+            let bounds = self.clip;
+            if let Some(path) = &clip {
+                self.clip = bounds.intersect(path.bounding_box());
+            }
             self.text(id, origin)?;
             self.children(id, origin)?;
+            self.clip = bounds;
             if let (Some(path), Some(around)) = (clip, around) {
                 let ops = std::mem::replace(&mut self.ops, around);
                 self.ops.push(Op::Clip { path, ops });
@@ -628,37 +640,105 @@ impl<'d> Walk<'d> {
             }
         };
         let size = glyphs.font_size();
+        let styles = self.node(brush)?.primary_styles().ok_or("internal: a text run without styles")?;
+        // fontique asks for synthesis when the face it matched lacks the requested style: Chromium's stroke and shear.
+        let synthesis = glyphs.synthesis();
+        let chromium = Synthesis::default();
+        let embolden = if synthesis.embolden() { size * chromium.bold_stroke_em } else { 0.0 };
+        let skew = if synthesis.skew().is_some() { chromium.italic_shear } else { 0.0 };
+        let baseline = at.1 + f64::from(run.baseline());
+        // Chromium (Skia's PDF device) leaves out of the PDF, drawing and text layer alike, each glyph whose ink box
+        // misses the bounds of the clips around it, and each blank one whose pen is outside them (docs/COMPONENTS.md
+        // "Clipped text"). A run 2 em inside those bounds keeps every glyph without measuring any.
+        let reach = 2.0 * f64::from(size);
+        let around = Rect::new(
+            at.0 + f64::from(run.offset()) - reach,
+            baseline - reach,
+            at.0 + f64::from(run.offset() + run.advance()) + reach,
+            baseline + reach,
+        );
+        let font = glyphs.font();
+        let outlines = if self.clip.contains_rect(around) {
+            None
+        } else {
+            FontRef::from_index(font.data.as_ref(), font.index).ok().map(|f| f.outline_glyphs())
+        };
         let mut pen = run.offset();
         let mut list = Vec::with_capacity(count);
+        // The glyphs of `list` each span of kept glyphs holds, with its first pen.
+        let mut spans: Vec<(Range<usize>, f32)> = Vec::new();
+        let mut dropped = false;
         // A glyph past the trimmed line end (a line break's) is not drawn.
         for (g, r) in run.positioned_glyphs().zip(ranges) {
             let r = r.start.saturating_sub(range.start)..r.end.saturating_sub(range.start);
             if r.start < text.len() {
-                list.push(Glyph {
+                let glyph = Glyph {
                     id: g.id,
                     advance: g.advance,
                     dx: g.x - pen,
                     dy: g.y - run.baseline(),
                     text: r.start..r.end.min(text.len()),
-                });
+                };
+                let (x, y) = (at.0 + f64::from(g.x), baseline + f64::from(glyph.dy));
+                let kept = match outlines.as_ref().map(|o| glyph_ink(o, size, g.id)) {
+                    // Synthetic italic shears the ink right above the baseline, synthetic bold strokes around it.
+                    Some(Ink::Box(ink)) => {
+                        let (shear, grow) = (f64::from(skew), f64::from(embolden) / 2.0);
+                        let ink = Rect::new(
+                            x + ink.x0 - shear * (f64::from(glyph.dy) + ink.y1) - grow,
+                            y + ink.y0 - grow,
+                            x + ink.x1 - shear * (f64::from(glyph.dy) + ink.y0) + grow,
+                            y + ink.y1 + grow,
+                        );
+                        ink.x0 < self.clip.x1 && self.clip.x0 < ink.x1 && ink.y0 < self.clip.y1 && self.clip.y0 < ink.y1
+                    }
+                    Some(Ink::Blank) => self.clip.contains((x, y)),
+                    // shortcut: a bitmap glyph (colour emoji) has no outline to bound, so it is kept; bound its strike
+                    // image if a clipped emoji ever lands in the text layer.
+                    Some(Ink::Unknown) | None => true,
+                };
+                if kept {
+                    match spans.last_mut() {
+                        Some((span, _)) if span.end == list.len() => span.end += 1,
+                        _ => spans.push((list.len()..list.len() + 1, pen)),
+                    }
+                }
+                dropped |= !kept;
+                list.push(glyph);
             }
             pen += g.advance;
         }
-        let styles = self.node(brush)?.primary_styles().ok_or("internal: a text run without styles")?;
-        // fontique asks for synthesis when the face it matched lacks the requested style: Chromium's stroke and shear.
-        let synthesis = glyphs.synthesis();
-        let chromium = Synthesis::default();
-        self.ops.push(Op::Text(TextRun {
-            face,
-            size,
-            x: (at.0 + f64::from(run.offset())) as f32,
-            y: (at.1 + f64::from(run.baseline())) as f32,
-            color: rgba(&styles.clone_color()),
-            text: text.to_owned(),
-            glyphs: list,
-            embolden: if synthesis.embolden() { size * chromium.bold_stroke_em } else { 0.0 },
-            skew: if synthesis.skew().is_some() { chromium.italic_shear } else { 0.0 },
-        }));
+        let text_run = |x: f64, text: &str, glyphs: Vec<Glyph>| {
+            Op::Text(TextRun {
+                face,
+                size,
+                x: x as f32,
+                y: baseline as f32,
+                color: rgba(&styles.clone_color()),
+                text: text.to_owned(),
+                glyphs,
+                embolden,
+                skew,
+            })
+        };
+        if !dropped {
+            self.ops.push(text_run(at.0 + f64::from(run.offset()), text, list));
+            return Ok(clusters);
+        }
+        // Each span of kept glyphs is a run of its own, with the text its glyphs show.
+        for (span, pen) in spans {
+            let Some(glyphs) = list.get(span) else { continue };
+            let (Some(first), Some(last)) = (glyphs.first(), glyphs.last()) else {
+                continue;
+            };
+            let from = first.text.start;
+            let shown = text.get(from..last.text.end).ok_or("internal: a glyph span's text range")?;
+            let mut own = glyphs.to_vec();
+            for g in &mut own {
+                g.text = g.text.start.saturating_sub(from)..g.text.end.saturating_sub(from);
+            }
+            self.ops.push(text_run(at.0 + f64::from(pen), shown, own));
+        }
         Ok(clusters)
     }
 }
@@ -965,7 +1045,8 @@ mod tests {
         for font in fonts {
             r.add_font(font);
         }
-        let mut model = parse(&document(&component(markup))).unwrap();
+        // The fixture box is 48 px tall and clips: make room for every paragraph, so none is clipped out of the text.
+        let mut model = parse(&document(&component(markup).replacen("height: 48px", "height: 960px", 1))).unwrap();
         let faces = r.lay_out_components(&mut model, &[]).unwrap();
         let mut out = Vec::new();
         for object in model.slides.into_iter().flat_map(|s| s.objects) {
@@ -1054,6 +1135,43 @@ mod tests {
                 "中 Noto Sans CJK KR",
                 "中 Noto Sans CJK TC"
             ]
+        );
+    }
+
+    #[test]
+    fn leaves_out_glyphs_outside_their_clips_as_chromium() {
+        if liberation_sans().is_none() {
+            return eprintln!("Liberation Sans not installed: clipped component text not checked");
+        }
+        // Each run's text and pen x: what Chromium's PDF holds of these boxes, measured with pdftotext (#879).
+        let runs = |markup: &str| -> Vec<(String, f32)> {
+            let [ops] = &lay_out(&component(markup)).unwrap()[..] else {
+                panic!("one component")
+            };
+            texts(ops).into_iter().map(|(text, x, ..)| (text, x)).collect()
+        };
+        let text = |markup: &str| -> Vec<String> { runs(markup).into_iter().map(|(text, _)| text).collect() };
+        let line = "white-space:nowrap;overflow:hidden;font-family:Arial;font-size:14px";
+        // Partly outside: a glyph whose ink reaches into the clip stays.
+        assert_eq!(
+            text(&format!(r#"<div style="{line};width:100px">Alpha Bravo Charlie Delta</div>"#)),
+            ["Alpha Bravo Cha"]
+        );
+        // Fully outside: the line below the box, and a glyph whose line box reaches into the clip but whose ink does not.
+        let tall = "overflow:hidden;font-family:Arial;font-size:40px;line-height:40px";
+        assert_eq!(text(&format!(r#"<div style="{tall};height:24px">Gamma<br>Kilo</div>"#)), ["Gamma"]);
+        let tops = runs(&format!(r#"<div style="{tall};height:10px">xHxxH</div>"#));
+        assert_eq!(tops.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>(), ["H", "H"]);
+        // Each span of kept glyphs keeps its pen: the second H is past the first, one x and two x further on.
+        assert!(tops[0].0 == "H" && tops[1].1 > tops[0].1 + 40.0, "{tops:?}");
+        // The comma's ink starts past the clip its advance reaches into.
+        assert_eq!(text(&format!(r#"<div style="{line};font-size:100px;width:71px">A,</div>"#)), ["A"]);
+        // Nested: the outer clip bounds the wider inner one; a run inside both is untouched.
+        let nested = format!(r#"<div style="overflow:hidden;width:100px"><div style="{line};width:300px">Lima Mike November</div></div>"#);
+        assert_eq!(text(&nested), ["Lima Mike Nove"]);
+        assert_eq!(
+            text(&format!(r#"<div style="overflow:hidden"><div style="{line}">Lima Mike</div></div>"#)),
+            ["Lima Mike"]
         );
     }
 

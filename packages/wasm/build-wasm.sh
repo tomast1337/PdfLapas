@@ -155,7 +155,10 @@ root=$PWD
 # +3,173 B: component fonts resolved as in Chromium (#880): generic families as its default font settings name them,
 # oblique taking a family's italic face, and per-script fallback along the slide text's chain, keyed by the ICU script
 # names parley already links, 2,453,945 -> 2,457,118 B measured; budget = that size.
-GZIP_BUDGET=2457118
+# +692 B: component glyphs whose ink misses their clips are left out, as Chromium leaves them out of its PDF (#879: the
+# clip bounds on the walk, each glyph's outline box, a run split at the glyphs it drops), 2,457,118 -> 2,457,810 B
+# measured; budget = that size.
+GZIP_BUDGET=2457810
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

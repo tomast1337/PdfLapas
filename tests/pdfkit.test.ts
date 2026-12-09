@@ -15,6 +15,7 @@ import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { createPdfkitRenderer as createBrowserPdfkitRenderer, loadSystemFonts as browserLoadSystemFonts, type PdfkitRenderer } from "../packages/pdfkit/src/browser";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
+import { createWasmRenderer, loadSystemFonts as loadWasmSystemFonts } from "../packages/wasm/src/node";
 import { boxRadii, dilate, gaussianBlur } from "../packages/pdfkit/src/effect/filter";
 import { composite } from "../packages/pdfkit/src/effect/raster";
 import { filterChannel, outputChannel, readsSourceColors, runFilter, underSource } from "../packages/pdfkit/src/effect/svgFilter";
@@ -329,6 +330,36 @@ describe("PDFKit renderer", () => {
         } finally {
             await rm(directory, { recursive: true, force: true });
             await renderer.close();
+        }
+    });
+
+    test.skipIf(!pdftotext)("leaves the glyphs a component clips away out of the text layer, as Chromium does, in PDFKit and WASM (#879)", async () => {
+        const pdfkit = await createPdfkitRenderer({ fonts: systemFonts });
+        const wasm = await createWasmRenderer({ fonts: await loadWasmSystemFonts() });
+        const deck = new NodePuppeteerGen(PAGE);
+        const line = "white-space:nowrap;overflow:hidden;font-family:Arial;font-size:14px";
+
+        // Partly outside (the glyph the clip cuts stays), fully outside (the line below the box), and nested clips.
+        deck.registerComponent("test/clipped", 1, {
+            render: () =>
+                `<div style="${line};width:100px">Alpha Bravo Charlie Delta</div><div style="overflow:hidden;font-family:Arial;font-size:20px;line-height:20px;height:12px">Gamma<br>Kilo</div><div style="overflow:hidden;width:100px"><div style="${line};width:300px">Lima Mike November</div></div>`,
+        });
+        deck.addSlide().addComponent({ type: "test/clipped", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 1 });
+        const directory = await mkdtemp(join(tmpdir(), "pdfkit-clipped-"));
+
+        try {
+            for (const renderer of [pdfkit, wasm]) {
+                const file = join(directory, "deck.pdf");
+
+                await writeFile(file, await renderer.render(await deck.toHtml()));
+                const text = Bun.spawnSync([pdftotext ?? "pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+
+                expect(text.trim().split(/\s+/)).toEqual(["Alpha", "Bravo", "Cha", "Gamma", "Lima", "Mike", "Nove"]);
+            }
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+            await pdfkit.close();
+            await wasm.close();
         }
     });
 

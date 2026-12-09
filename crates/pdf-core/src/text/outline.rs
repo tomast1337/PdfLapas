@@ -3,7 +3,7 @@
 
 use kurbo::BezPath;
 use skrifa::instance::{LocationRef, Size};
-use skrifa::outline::{DrawSettings, OutlinePen};
+use skrifa::outline::{DrawSettings, OutlineGlyphCollection, OutlinePen};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 
 /// Writes font-unit outlines (y up, origin on the pen) into a y-down path at the pen position.
@@ -67,6 +67,37 @@ pub(crate) fn glyph_outlines(font: &parley::FontData, size: f32, glyphs: impl It
         }
     }
     path
+}
+
+/// What a glyph inks, y down from its pen on the baseline.
+pub(crate) enum Ink {
+    /// The box of its outline, px.
+    Box(kurbo::Rect),
+    /// An empty outline: a space.
+    Blank,
+    /// No outline to measure: a bitmap glyph, or one skrifa cannot read.
+    Unknown,
+}
+
+/// The ink of glyph `id` of `outlines` at `size` px.
+pub(crate) fn glyph_ink(outlines: &OutlineGlyphCollection, size: f32, id: u32) -> Ink {
+    let Some(glyph) = outlines.get(GlyphId::new(id)) else {
+        return Ink::Unknown;
+    };
+    let mut path = BezPath::new();
+    let mut pen = Pen {
+        path: &mut path,
+        x: 0.0,
+        y: 0.0,
+    };
+    if glyph.draw(DrawSettings::unhinted(Size::new(size), LocationRef::default()), &mut pen).is_err() {
+        return Ink::Unknown;
+    }
+    if path.is_empty() {
+        Ink::Blank
+    } else {
+        Ink::Box(kurbo::Shape::bounding_box(&path))
+    }
 }
 
 #[cfg(test)]

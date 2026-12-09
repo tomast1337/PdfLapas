@@ -23,7 +23,7 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 
 | Feature group | Fixtures | WASM | PDFKit |
 | --- | --- | --- | --- |
-| Block and inline formatting | 9 | 6/9 | 6/9 |
+| Block and inline formatting | 10 | 10/10 | 10/10 |
 | Flexbox | 6 | 6/6 | 6/6 |
 | Grid | 5 | 5/5 | 5/5 |
 | Tables | 7 | 7/7 | 7/7 |
@@ -35,7 +35,7 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 
 ## Block and inline formatting
 
-Block and inline formatting: WASM 6/9, PDFKit 6/9.
+Block and inline formatting: WASM 10/10, PDFKit 10/10.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
@@ -45,9 +45,10 @@ Block and inline formatting: WASM 6/9, PDFKit 6/9.
 | `inline-mixed-spans` | bold, italic, sized and coloured spans wrapping in one paragraph | pass (RMSE 0.0079, text 0.14 px) | pass (RMSE 0.0079, text 0.15 px) |
 | `white-space` | white-space: normal, nowrap, pre and pre-wrap | pass (RMSE 0.0271, text 0.15 px) | pass (RMSE 0.0271, text 0.13 px) |
 | `text-align` | text-align: left, center and right | pass (RMSE 0.0286, text 0.05 px) | pass (RMSE 0.0286, text 0.03 px) |
-| `text-align-justify` | text-align: justify over several lines | unsupported: CSS property 'text-align: justify' on &lt;p> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: CSS property 'text-align: justify' on &lt;p> is not drawn by the WASM renderer: render this component with Puppeteer |
-| `letter-spacing` | letter-spacing, positive and negative | unsupported: CSS property 'letter-spacing' on &lt;p> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: CSS property 'letter-spacing' on &lt;p> is not drawn by the WASM renderer: render this component with Puppeteer |
-| `word-spacing` | word-spacing | unsupported: CSS property 'word-spacing' on &lt;p> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: CSS property 'word-spacing' on &lt;p> is not drawn by the WASM renderer: render this component with Puppeteer |
+| `text-align-justify` | text-align: justify over several lines | pass (RMSE 0.0479, text 0.10 px) | pass (RMSE 0.0481, text 0.08 px) |
+| `text-align-justify-spans` | text-align: justify across styled spans, a forced break and text-align-last | pass (RMSE 0.0476, text 0.10 px) | pass (RMSE 0.0476, text 0.08 px) |
+| `letter-spacing` | letter-spacing, positive and negative | pass (RMSE 0.0317, text 0.05 px) | pass (RMSE 0.0317, text 0.03 px) |
+| `word-spacing` | word-spacing | pass (RMSE 0.0386, text 0.02 px) | pass (RMSE 0.0386, text 0.03 px) |
 
 ## Flexbox
 

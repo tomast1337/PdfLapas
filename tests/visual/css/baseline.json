@@ -85,32 +85,44 @@
   },
   "text-align-justify": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'text-align-justify': component 'css/fixture' v1: CSS property 'text-align: justify' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0479,
+      "textDelta": 0.1,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'text-align-justify': component 'css/fixture' v1: CSS property 'text-align: justify' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0481,
+      "textDelta": 0.08,
+      "unmatched": 0
     }
   },
   "letter-spacing": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'letter-spacing': component 'css/fixture' v1: CSS property 'letter-spacing' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0317,
+      "textDelta": 0.05,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'letter-spacing': component 'css/fixture' v1: CSS property 'letter-spacing' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0317,
+      "textDelta": 0.03,
+      "unmatched": 0
     }
   },
   "word-spacing": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'word-spacing': component 'css/fixture' v1: CSS property 'word-spacing' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0386,
+      "textDelta": 0.02,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'word-spacing': component 'css/fixture' v1: CSS property 'word-spacing' on <p> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0386,
+      "textDelta": 0.03,
+      "unmatched": 0
     }
   },
   "flex-direction": {
@@ -778,6 +790,20 @@
       "result": "pass",
       "rmse": 0.0185,
       "textDelta": 0,
+      "unmatched": 0
+    }
+  },
+  "text-align-justify-spans": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0476,
+      "textDelta": 0.1,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0476,
+      "textDelta": 0.08,
       "unmatched": 0
     }
   }

@@ -287,6 +287,12 @@ export const CSS_FIXTURES: readonly CssFixture[] = [
     },
     {
         group: "replaced",
+        name: "img-object-position-radius",
+        title: "<img> with object-position, object-fit none and scale-down, and a rounded, padded, bordered box",
+        html: `<div style="display:flex;gap:8px;align-items:flex-start"><img src="${photo}" style="width:100px;height:70px;object-fit:cover;object-position:left top" alt=""><img src="${photo}" style="width:100px;height:70px;object-fit:none;object-position:20% 80%;background:#F2F2F2" alt=""><img src="${photo}" style="width:100px;height:70px;object-fit:scale-down;background:#F2F2F2" alt=""><img src="${photo}" style="width:120px;height:80px;object-fit:cover;padding:4px;border:3px solid #4472C4;border-radius:16px;background:#FCE4D6" alt=""></div>`,
+    },
+    {
+        group: "replaced",
         name: "inline-svg",
         title: "inline <svg> with shapes and text",
         html: `<svg width="240" height="120" viewBox="0 0 240 120"><rect x="4" y="4" width="100" height="60" rx="8" fill="#4472C4"/><circle cx="160" cy="50" r="40" fill="#ED7D31" stroke="#333333" stroke-width="3"/><path d="M10 110 L120 80 L230 110" fill="none" stroke="#70AD47" stroke-width="4"/><text x="20" y="40" font-family="Arial" font-size="16" fill="#FFFFFF">Lorem</text></svg>`,

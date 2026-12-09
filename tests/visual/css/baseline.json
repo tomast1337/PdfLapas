@@ -423,12 +423,16 @@
   },
   "border-styles": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'border-styles': component 'css/fixture' v1: CSS property 'border-top-style: dashed' on <div> is not drawn by the WASM renderer (solid only)"
+      "result": "pass",
+      "rmse": 0.013,
+      "textDelta": 0,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'border-styles': component 'css/fixture' v1: CSS property 'border-top-style: dashed' on <div> is not drawn by the WASM renderer (solid only)"
+      "result": "pass",
+      "rmse": 0.013,
+      "textDelta": 0,
+      "unmatched": 0
     }
   },
   "border-radius": {
@@ -447,32 +451,44 @@
   },
   "box-shadow": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'box-shadow': component 'css/fixture' v1: CSS property 'box-shadow' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0096,
+      "textDelta": 0,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'box-shadow': component 'css/fixture' v1: CSS property 'box-shadow' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0096,
+      "textDelta": 0,
+      "unmatched": 0
     }
   },
   "linear-gradient": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'linear-gradient': component 'css/fixture' v1: CSS property 'background-image' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0234,
+      "textDelta": 0,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'linear-gradient': component 'css/fixture' v1: CSS property 'background-image' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0234,
+      "textDelta": 0,
+      "unmatched": 0
     }
   },
   "radial-gradient": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'radial-gradient': component 'css/fixture' v1: CSS property 'background-image' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.022,
+      "textDelta": 0,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'radial-gradient': component 'css/fixture' v1: CSS property 'background-image' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.022,
+      "textDelta": 0,
+      "unmatched": 0
     }
   },
   "opacity": {
@@ -491,12 +507,16 @@
   },
   "transform": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'transform': component 'css/fixture' v1: CSS property 'transform' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0,
+      "textDelta": 0,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'transform': component 'css/fixture' v1: CSS property 'transform' on <div> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0,
+      "textDelta": 0,
+      "unmatched": 0
     }
   },
   "img-object-fit": {
@@ -729,6 +749,34 @@
     "pdfkit": {
       "result": "pass",
       "rmse": 0.0482,
+      "textDelta": 0,
+      "unmatched": 0
+    }
+  },
+  "transform-text": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.014,
+      "textDelta": 0.21,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0141,
+      "textDelta": 0.23,
+      "unmatched": 0
+    }
+  },
+  "box-shadow-multiple": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0184,
+      "textDelta": 0,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0185,
       "textDelta": 0,
       "unmatched": 0
     }

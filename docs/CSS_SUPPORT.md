@@ -28,7 +28,7 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 | Grid | 5 | 5/5 | 5/5 |
 | Tables | 7 | 7/7 | 7/7 |
 | Positioning | 5 | 5/5 | 5/5 |
-| Boxes | 8 | 3/8 | 3/8 |
+| Boxes | 10 | 10/10 | 10/10 |
 | Replaced content | 3 | 3/3 | 3/3 |
 | Fonts | 7 | 3/7 | 4/7 |
 | Selectors and cascade | 5 | 5/5 | 5/5 |
@@ -102,18 +102,20 @@ Positioning: WASM 5/5, PDFKit 5/5.
 
 ## Boxes
 
-Boxes: WASM 3/8, PDFKit 3/8.
+Boxes: WASM 10/10, PDFKit 10/10.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
 | `border-widths` | a different solid border width and colour per side | pass (RMSE 0.0080, text 0.00 px) | pass (RMSE 0.0080, text 0.00 px) |
-| `border-styles` | dashed, dotted and double borders | unsupported: CSS property 'border-top-style: dashed' on &lt;div> is not drawn by the WASM renderer (solid only) | unsupported: CSS property 'border-top-style: dashed' on &lt;div> is not drawn by the WASM renderer (solid only) |
+| `border-styles` | dashed, dotted and double borders | pass (RMSE 0.0130, text 0.00 px) | pass (RMSE 0.0130, text 0.00 px) |
 | `border-radius` | uniform, per-corner and elliptical radii | pass (RMSE 0.0086, text 0.00 px) | pass (RMSE 0.0086, text 0.00 px) |
-| `box-shadow` | outer and inset box-shadow | unsupported: CSS property 'box-shadow' on &lt;div> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: CSS property 'box-shadow' on &lt;div> is not drawn by the WASM renderer: render this component with Puppeteer |
-| `linear-gradient` | linear-gradient backgrounds | unsupported: CSS property 'background-image' on &lt;div> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: CSS property 'background-image' on &lt;div> is not drawn by the WASM renderer: render this component with Puppeteer |
-| `radial-gradient` | radial-gradient backgrounds | unsupported: CSS property 'background-image' on &lt;div> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: CSS property 'background-image' on &lt;div> is not drawn by the WASM renderer: render this component with Puppeteer |
+| `box-shadow` | outer and inset box-shadow | pass (RMSE 0.0096, text 0.00 px) | pass (RMSE 0.0096, text 0.00 px) |
+| `linear-gradient` | linear-gradient backgrounds | pass (RMSE 0.0234, text 0.00 px) | pass (RMSE 0.0234, text 0.00 px) |
+| `radial-gradient` | radial-gradient backgrounds | pass (RMSE 0.0220, text 0.00 px) | pass (RMSE 0.0220, text 0.00 px) |
 | `opacity` | opacity on overlapping boxes and text | pass (RMSE 0.0029, text 0.03 px) | pass (RMSE 0.0020, text 0.06 px) |
-| `transform` | rotate, scale and translate | unsupported: CSS property 'transform' on &lt;div> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: CSS property 'transform' on &lt;div> is not drawn by the WASM renderer: render this component with Puppeteer |
+| `transform` | rotate, scale and translate | pass (RMSE 0.0000, text 0.00 px) | pass (RMSE 0.0000, text 0.00 px) |
+| `transform-text` | text in rotated, scaled and nested transformed boxes | pass (RMSE 0.0140, text 0.21 px) | pass (RMSE 0.0141, text 0.23 px) |
+| `box-shadow-multiple` | several box-shadows with spread, offsets and rounded corners | pass (RMSE 0.0184, text 0.00 px) | pass (RMSE 0.0185, text 0.00 px) |
 
 ## Replaced content
 

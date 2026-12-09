@@ -990,7 +990,8 @@ backend.
   object, the component's type and version and the element or property, never skipped, even with
   `onUnsupported: "warn"`: the elements `<img>`, `<svg>`, `<canvas>`, `<video>`, `<audio>`, `<iframe>`,
   `<object>`, `<embed>`, `<picture>`, `<input>`, `<button>`, `<select>`, `<textarea>`, `<meter>`,
-  `<progress>`, `<script>`, `<link>`, `<math>` and `<table>` (hidden or not); the properties `background-image` (gradients included),
+  `<progress>`, `<script>`, `<link>` and `<math>` (hidden or not); the table features listed in
+  [COMPONENTS.md](./COMPONENTS.md#tables); the properties `background-image` (gradients included),
   `box-shadow`, `filter`, `backdrop-filter`, `mix-blend-mode`, `transform`, `rotate`, `scale`, `translate`,
   `float`, `display: list-item`, `clip-path`, `mask-image`, `outline`, `text-shadow`,
   `text-decoration-line`, `letter-spacing`, `word-spacing` and `text-align: justify`; CSS that would fetch, which the WASM renderer never does: `@font-face`, `@import` or `url(...)` in a component's `<style>`, in a `style` attribute or in the deck stylesheet; border styles other

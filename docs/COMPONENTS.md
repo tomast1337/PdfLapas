@@ -165,13 +165,40 @@ pres.registerComponent("acme/badge", 1, {
 });
 ```
 
-Images, SVG, form controls, tables, list markers, shadows, gradients, transforms, filters, text decoration,
-letter and word spacing, justified text and non-solid borders are not drawn yet, and nothing is fetched
+Tables work too, within [the limits below](#tables). Images, SVG, form controls, list markers, shadows, gradients,
+transforms, filters, text decoration, letter and word spacing, justified text and non-solid borders are not drawn
+yet, and nothing is fetched
 (`@font-face`, `@import` and `url(...)` are errors; fonts come from the renderer's `fonts`): the WASM renderer throws,
 naming the slide, the object, the component and the element or property (`onUnsupported: "warn"` does not
 skip it). Render such components with Puppeteer. The exact list is in
 [HTML_PROFILE.md](./HTML_PROFILE.md#parsing-wasm). How each CSS feature scores against Chromium, per renderer, is
 in [CSS_SUPPORT.md](./CSS_SUPPORT.md).
+
+### Tables
+
+`<table>` draws in both renderers as Chromium lays it out: `<thead>`, `<tbody>`, `<tfoot>`, `<tr>`, `<td>`, `<th>`,
+`<colgroup>` and `<col>` (or the matching `display: table-*` values); `colspan` and `rowspan`; `table-layout: auto`
+(column widths shared out as CSS Tables 3 and Chromium do) and `fixed`; `width` on the table, cells and `<col>` in
+lengths or percentages; `border-collapse: separate` with `border-spacing`, and `collapse`, its border conflicts
+resolved as CSS 2.1 does (`hidden`, then width, then style, then cell over row over row group over column over
+column group over table); backgrounds on the table, row groups, rows, column groups, columns and cells; `padding` on
+cells; `vertical-align: top`, `middle` and `bottom` on cells.
+
+These are errors naming the element or property, as above, since Blitz does not lay them out as Chromium does or
+pdf-core does not draw them yet:
+
+- `<caption>`, and text or boxes that are not table parts where only table parts go (directly in a `<table>`,
+  `<tbody>` or `<tr>`, or a `<td>` outside a row): Chromium wraps those in anonymous table boxes, Blitz builds none;
+- `vertical-align` other than `top`, `middle` and `bottom` on a cell (Blitz puts `baseline` text at the top);
+- in `border-collapse: collapse`, a border style other than `solid`, a translucent border color, and a row with fewer
+  cells than the table has columns (a grid slot no cell covers);
+- a `rowspan` reaching past its row group or the table, or `rowspan="0"`;
+- `opacity`, `position` other than `static`, or `visibility: collapse` on a table part, `empty-cells: hide`, and
+  `direction: rtl` on the table.
+
+Column widths match Chromium's to a fraction of a pixel; a spanning cell wider than its columns grows them in
+proportion to their max-content widths, which can differ from Chromium's when some of those columns have
+percentage or length widths.
 
 ### Fonts
 

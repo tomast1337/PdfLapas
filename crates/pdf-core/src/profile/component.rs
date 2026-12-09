@@ -31,6 +31,7 @@ pub(crate) fn object(dom: &Dom<'_>, element: &Element<'_>) -> Result<SvgObject, 
         svg: Svg {
             view_box: None,
             fit: Fit::CENTER_MEET,
+            size: None,
             items: Vec::new(),
             gradients: Vec::new(),
             clips: Vec::new(),

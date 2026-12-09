@@ -23,6 +23,9 @@ pub(crate) struct Svg {
     /// user units are px from the box corner.
     pub(crate) view_box: Option<[f32; 4]>,
     pub(crate) fit: Fit,
+    /// An SVG image's natural size in px (its root's px `width` and `height`), which an `<img>` in a component is
+    /// sized from; `None` for a chart, or an image without both.
+    pub(crate) size: Option<(f32, f32)>,
     pub(crate) items: Vec<Item>,
     pub(crate) gradients: Vec<Gradient>,
     /// Each clip path with its bounding box (user space), which `push_clip` checks.

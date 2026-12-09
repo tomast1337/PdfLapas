@@ -43,7 +43,12 @@ export type DisplayListOp =
           readonly glyphs: readonly DisplayListGlyph[];
           readonly embolden: number;
           readonly skew: number;
-      };
+      }
+    /**
+     * The picture of `src`, a base64 data URI (PNG, JPEG, GIF, WebP or SVG), drawn over the rectangle at `x, y`, `width`
+     * by `height`: a component's `<img>`, or its inline `<svg>` as an SVG image.
+     */
+    | { readonly kind: "image"; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly src: string };
 
 /** One component: its box in slide px and its operations, clipped to the box. */
 export type DisplayListComponent = { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly ops: readonly DisplayListOp[] };
@@ -192,6 +197,14 @@ export function readComponentDisplayList(json: string): ReadComponentDisplayList
                 }
 
                 out.push({ kind: "text", face: op.face, size: op.size, x: op.x, y: op.y, color: [color[0], color[1], color[2], color[3]], text, glyphs: checked, embolden: op.embolden, skew: op.skew });
+            } else if (op.kind === "image") {
+                const { x, y, width, height, src } = op;
+
+                if (!isFinite(x) || !isFinite(y) || !isFinite(width) || width < 0 || !isFinite(height) || height < 0 || typeof src !== "string" || !src.startsWith("data:")) {
+                    return { kind: "invalid", reason: `${at}: an image needs a rectangle and a data: URI` };
+                }
+
+                out.push({ kind: "image", x, y, width, height, src });
             } else {
                 return { kind: "invalid", reason: `${at}: unknown kind ${JSON.stringify(op.kind)}` };
             }

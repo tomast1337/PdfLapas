@@ -130,17 +130,21 @@ pub(crate) fn image(text: &str) -> Result<SvgImage, String> {
     if svg.attr("xmlns")?.as_deref() != Some(SVG_NAMESPACE) {
         return Err(format!(r#"the <svg> must have xmlns="{SVG_NAMESPACE}""#));
     }
+    let natural = match (size(svg, "width")?, size(svg, "height")?) {
+        (Some(w), Some(h)) => Some((w, h)),
+        _ => None,
+    };
     let (view_box, fit) = match svg.attr("viewBox")? {
         Some(value) => (Some(view_box(&value)?), fit(svg.attr("preserveAspectRatio")?.as_deref())?),
         // Chromium scales an SVG without a viewBox from its width and height to the picture, like a
         // raster image; without them, its user units are px.
-        None => match (size(svg, "width")?, size(svg, "height")?) {
-            (Some(w), Some(h)) => (Some([0.0, 0.0, w, h]), Fit::Stretch),
-            (None, None) => (None, Fit::CENTER_MEET),
+        None => match (natural, size(svg, "width")?, size(svg, "height")?) {
+            (Some((w, h)), ..) => (Some([0.0, 0.0, w, h]), Fit::Stretch),
+            (None, None, None) => (None, Fit::CENTER_MEET),
             _ => return Err("an <svg> without a viewBox must have both width and height in px, or neither".into()),
         },
     };
-    read(&dom, svg, view_box, fit, RootPaint::Inherit).map(SvgImage::Read)
+    read(&dom, svg, view_box, fit, RootPaint::Inherit).map(|svg| SvgImage::Read(Svg { size: natural, ..svg }))
 }
 
 /// Whether the `<svg>`'s own fill, stroke and font are inherited by its content.
@@ -157,6 +161,7 @@ fn read(dom: &Dom<'_>, svg: &Element<'_>, view_box: Option<[f32; 4]>, fit: Fit, 
         svg: Svg {
             view_box,
             fit,
+            size: None,
             items: Vec::new(),
             gradients: Vec::new(),
             clips: Vec::new(),

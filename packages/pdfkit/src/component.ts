@@ -6,8 +6,10 @@ import type { ComponentLayout } from "./document";
 import { type Color, color, type Parsed, px, readStyle, take } from "./css";
 import { children, type Element, hasAttribute, textContent } from "./dom";
 import type { Face } from "./fonts";
+import { DATA_URI, dataUriBytes, rasterOf } from "./imageData";
 import { internals, opacityGroup } from "./internals";
 import { captureFill, fill, type Paint, pdfNumber, stroke, useFace } from "./paint";
+import { drawSvgImage } from "./svgImage";
 import { reportUnread } from "./text/read";
 
 /** A box of a component made of nested sized boxes, each at its parent's top-left. */
@@ -97,6 +99,32 @@ function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: readonly Li
             doc.path(op.path).clip();
             drawOps(paint, op.ops, faces);
             doc.restore();
+        } else if (op.kind === "image") {
+            // A picture as image.ts draws one: PNG and JPEG as they are, GIF and WebP as PNG, SVG as vector paths.
+            const dataUri = DATA_URI.exec(op.src);
+            const decoded = dataUri && dataUriBytes(dataUri);
+
+            if (!dataUri || decoded?.kind !== "bytes") {
+                paint.report("a component image whose data: URI does not decode is not drawn");
+                continue;
+            }
+
+            const mime = dataUri[1] || "unknown";
+            const raster = rasterOf(decoded.bytes, mime);
+
+            if (raster.kind === "raster") {
+                doc.save();
+                // An image XObject is painted with the fill alpha (ISO 32000-1 11.6.4.4).
+                doc.fillOpacity(paint.opacity);
+                // `as`: a slice owns a fresh ArrayBuffer of exactly its bytes (never shared memory), which PDFKit takes whole.
+                doc.image(raster.bytes.slice().buffer as ArrayBuffer, op.x, op.y, { width: op.width, height: op.height });
+                doc.restore();
+            } else if (mime.toLowerCase() === "image/svg+xml") {
+                // The picture fades as one, as Chromium composites an `<img>`.
+                opacityGroup(doc, paint.opacity, () => drawSvgImage(new TextDecoder().decode(decoded.bytes), { ...paint, opacity: 1 }, op));
+            } else {
+                paint.report(`component image format '${mime}' is not drawn (not a PNG, JPEG, GIF, WebP or SVG image)`);
+            }
         } else {
             const listFace = faces[op.face];
 

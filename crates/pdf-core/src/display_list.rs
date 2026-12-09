@@ -5,8 +5,9 @@
 
 use std::fmt::Write as _;
 use std::ops::Range;
+use std::rc::Rc;
 
-use krilla::geom::{Point, Transform};
+use krilla::geom::{Point, Size, Transform};
 use krilla::paint::FillRule;
 use krilla::surface::Surface;
 use krilla::text::{GlyphId, KrillaGlyph};
@@ -14,6 +15,7 @@ use kurbo::{BezPath, Rect, Shape as _};
 
 use crate::Renderer;
 use crate::color::{Rgba, fill_of, unit};
+use crate::image::Picture;
 use crate::path::{rect_path, to_path};
 
 /// The format's version: a reader refuses any other.
@@ -68,6 +70,15 @@ pub(crate) enum Op {
         ops: Vec<Op>,
     },
     Text(TextRun),
+    /// The picture of `src`, a base64 data URI (PNG, JPEG, GIF, WebP or SVG), drawn over the rectangle at `x, y`,
+    /// `width` by `height` px: a component's `<img>`, or its inline `<svg>` as an SVG image.
+    Image {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        src: Rc<str>,
+    },
 }
 
 /// A shaped run of one face and size: its glyphs from the pen at `x` on the baseline at `y`.
@@ -178,6 +189,10 @@ fn ops_json(out: &mut String, ops: &[Op]) {
                 }
                 out.push(']');
             }
+            Op::Image { x, y, width, height, src } => {
+                let _ = write!(out, r#"{{"kind":"image","x":{x},"y":{y},"width":{width},"height":{height},"src":"#);
+                json_string(out, src);
+            }
         }
         out.push('}');
     }
@@ -245,6 +260,20 @@ impl Renderer {
                     }
                 }
                 Op::Text(run) => self.draw_run(surface, run, fonts),
+                // Decoded when the component was laid out, in this render.
+                Op::Image { x, y, width, height, src } => match self.images.get(&**src).cloned() {
+                    Some(Picture::Raster(image)) => {
+                        let Some(size) = Size::from_wh(*width, *height) else { continue };
+                        surface.push_transform(&Transform::from_translate(*x, *y));
+                        // krilla unwraps the image's box under the current transform.
+                        if self.placed_box(surface, Rect::new(0.0, 0.0, f64::from(*width), f64::from(*height)), "image") {
+                            surface.draw_image(image, size);
+                        }
+                        surface.pop();
+                    }
+                    Some(Picture::Svg(svg)) => self.draw_svg(surface, &svg, *x, *y, *width, *height),
+                    Some(Picture::TooDeepSvg) | None => self.warn("a component image was not decoded when it was laid out; it is not drawn"),
+                },
             }
         }
     }
@@ -382,6 +411,13 @@ mod tests {
                             skew: f32_of(&op["skew"]),
                         })
                     }
+                    "image" => Op::Image {
+                        x: f32_of(&op["x"]),
+                        y: f32_of(&op["y"]),
+                        width: f32_of(&op["width"]),
+                        height: f32_of(&op["height"]),
+                        src: op["src"].as_str().unwrap().into(),
+                    },
                     kind => panic!("unknown op {kind}"),
                 });
             }
@@ -484,6 +520,13 @@ mod tests {
                                 skew: 0.25,
                             })],
                         }],
+                    },
+                    Op::Image {
+                        x: -2.5,
+                        y: 1.0 / 3.0,
+                        width: 100.0,
+                        height: 70.25,
+                        src: "data:image/png;base64,iVBORw0KGgo=".into(),
                     },
                 ],
             }],

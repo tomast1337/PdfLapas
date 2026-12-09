@@ -19,11 +19,18 @@ const TEXT = {
     embolden: 0,
     skew: 0,
 };
+const IMAGE = { kind: "image", x: -2.5, y: 0, width: 100, height: 70.25, src: "data:image/png;base64,iVBORw0KGgo=" };
 const LIST = {
     version: 1,
     faces: [{ kind: "file", file: 0, index: 0, family: "Lorem" }],
     components: [
-        { x: 96, y: 96, width: 384, height: 48, ops: [{ kind: "opacity", opacity: 0.5, ops: [{ kind: "clip", path: "M0,0 L384,0 L384,48 Z", ops: [{ kind: "fill", path: "M0,0 C1,2 3,4 5,6 Q7,8 9,10 Z", evenOdd: false, color: [255, 0, 0, 1] }, TEXT] }] }] },
+        {
+            x: 96,
+            y: 96,
+            width: 384,
+            height: 48,
+            ops: [{ kind: "opacity", opacity: 0.5, ops: [{ kind: "clip", path: "M0,0 L384,0 L384,48 Z", ops: [{ kind: "fill", path: "M0,0 C1,2 3,4 5,6 Q7,8 9,10 Z", evenOdd: false, color: [255, 0, 0, 1] }, TEXT] }] }, IMAGE],
+        },
     ],
 };
 const json = (value: unknown) => JSON.stringify(value);
@@ -125,7 +132,9 @@ describe("component display list", () => {
         expect(reason(withOps([{ ...TEXT, face: 1 }]))).toBe("component 0 op 0: a text run needs a listed face, a size, a pen, embolden and skew");
         expect(reason(withOps([{ ...TEXT, glyphs: [[1, 9, 0, 0, 0, 3]] }]))).toBe("component 0 op 0: glyph 0 is not [id, advance, dx, dy, start, end] within the run's text");
         expect(reason(withOps([{ ...TEXT, glyphs: [[1, 9, 0, 0]] }]))).toBe("component 0 op 0: a glyph is not [id, advance, dx, dy, start, end]");
-        expect(reason(withOps([{ kind: "image" }]))).toBe('component 0 op 0: unknown kind "image"');
+        expect(reason(withOps([{ ...IMAGE, src: "a.png" }]))).toBe("component 0 op 0: an image needs a rectangle and a data: URI");
+        expect(reason(withOps([{ ...IMAGE, width: -1 }]))).toBe("component 0 op 0: an image needs a rectangle and a data: URI");
+        expect(reason(withOps([{ kind: "gradient" }]))).toBe('component 0 op 0: unknown kind "gradient"');
         expect(reason(withOps([nested]))).toEndWith(`groups nest deeper than ${2 * MAX_ELEMENT_DEPTH}`);
     });
 });

@@ -158,7 +158,9 @@ root=$PWD
 # +692 B: component glyphs whose ink misses their clips are left out, as Chromium leaves them out of its PDF (#879: the
 # clip bounds on the walk, each glyph's outline box, a run split at the glyphs it drops), 2,457,118 -> 2,457,810 B
 # measured; budget = that size.
-GZIP_BUDGET=2457810
+# +281 B: blitz-dom vendored unchanged (#880), so its panic locations name vendor/blitz-dom/src/... instead of the
+# registry path and compress differently, 2,457,810 -> 2,458,091 B measured; budget = that size.
+GZIP_BUDGET=2458091
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

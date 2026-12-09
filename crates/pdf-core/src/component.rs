@@ -19,18 +19,21 @@ use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
 use icu_collections::codepointtrie::TrieValue;
 use krilla::paint::FillRule;
-use kurbo::{BezPath, Rect, Shape as _};
+use kurbo::{Affine, BezPath, Rect, Shape as _};
 use parley::fontique::{FallbackKey, FontInfoOverride, FontStyle, GenericFamily, Script, SourceCache, SourceKind};
 use parley::{FontContext, GlyphRun, PositionedLayoutItem};
 use skrifa::{FontRef, MetadataProvider};
 use style::computed_values::object_fit::T as ObjectFit;
 use style::properties::ComputedValues;
 use style::values::computed::{BorderStyle, CSSPixelLength};
+use style::values::generics::image::{GenericCircle, GenericEllipse, GenericEndingShape, GenericGradient, GenericGradientItem, GradientFlags, ShapeExtent};
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
+use style::values::specified::position::{HorizontalPositionKeyword, VerticalPositionKeyword};
 
 use crate::Renderer;
 use crate::color::Rgba;
-use crate::display_list::{Face, Glyph, Op, TextRun};
+use crate::display_list::{Face, Glyph, Gradient, Op, TextRun};
+use crate::effect::{Effects, MAX_RENDER_SAMPLES};
 use crate::image::{BASE64, Picture};
 use crate::model::{Presentation, SlideObject, Synthesis};
 use crate::path::{rect_path, to_path};
@@ -69,6 +72,12 @@ const GENERIC_FAMILIES: [(GenericFamily, &[&str]); 12] = [
 ];
 /// Control-point distance of a cubic quarter circle, per unit radius.
 const KAPPA: f64 = 0.552_284_8;
+/// A Gaussian is below 0.5% of its peak past three standard deviations: how far a shadow's mask reaches past its shape.
+const SHADOW_SIGMAS: f64 = 3.0;
+/// Dashes or dots one border side may have; a longer side is solid.
+const MAX_DASHES: f64 = 10_000.0;
+/// How far inside a side's end blink lets its last dot stop, so that rounding never drops it (kEpsilon).
+const DOT_EPSILON: f64 = 1e-2;
 
 impl Renderer {
     /// Lays out every component of `model` with the render's fonts and fills its display list. All of them go in one
@@ -348,6 +357,7 @@ impl Renderer {
                     document: &document,
                     faces: &mut faces,
                     pictures: &pictures,
+                    effects: &mut self.effects,
                     ops: Vec::new(),
                     clip: Rect::new(0.0, 0.0, f64::from(g.width.unwrap_or(0.0)), f64::from(g.height.unwrap_or(0.0))),
                 };
@@ -455,7 +465,7 @@ impl Renderer {
                             }
                         }
                         if display.outside() == DisplayOutside::InternalTable && display.inside() != DisplayInside::TableCell {
-                            unsupported(&styles, &name).map_err(at)?;
+                            unsupported(&styles, &name, true).map_err(at)?;
                             if styles.get_effects().opacity < 1.0 {
                                 return Err(unsupported_part("opacity"));
                             }
@@ -464,6 +474,10 @@ impl Renderer {
                             return Err(unsupported_part("direction: rtl"));
                         }
                         if display.inside() == DisplayInside::TableCell {
+                            // A collapsed-border table paints its cells' backgrounds and borders under them.
+                            if transformed(&styles) {
+                                return Err(unsupported_part("transform"));
+                            }
                             // Taffy aligns a cell's content top, middle or bottom; Blitz has no row baseline.
                             let b = styles.get_box();
                             let aligned = matches!(
@@ -548,6 +562,8 @@ struct Walk<'d> {
     faces: &'d mut Faces,
     /// Each `<img>` and inline `<svg>`'s picture and natural size (`lay_out_components`).
     pictures: &'d HashMap<NodeId, Result<Picked, String>>,
+    /// The render's effect buffers and mask budget, which a blurred shadow's mask is made with.
+    effects: &'d mut Effects,
     ops: Vec<Op>,
     /// The bounds of the clips around `ops`, the component box's included, in px from the component box.
     clip: Rect,
@@ -729,8 +745,8 @@ impl<'d> Walk<'d> {
         let width = |edge: Option<&CollapsedEdge>| edge.map_or(0.0, |e| f64::from(e.width));
         let h = |r: usize, c: usize| borders.horizontal.get(r * borders.columns + c);
         let v = |r: usize, c: Option<usize>| c.and_then(|c| borders.vertical.get(r * (borders.columns + 1) + c));
-        // Each edge as (its rect, the edge), the horizontal ones then the vertical ones.
-        let mut edges: Vec<(Rect, &CollapsedEdge)> = Vec::new();
+        // Each edge as (its rect, the edge, whether it is horizontal), the horizontal ones then the vertical ones.
+        let mut edges: Vec<(Rect, &CollapsedEdge, bool)> = Vec::new();
         for r in 0..=borders.rows {
             for c in 0..borders.columns {
                 let Some(edge) = h(r, c).filter(|e| e.width > 0.0) else { continue };
@@ -739,6 +755,7 @@ impl<'d> Walk<'d> {
                 edges.push((
                     Rect::new(line(&xs, c)? - across(c) / 2.0, y - half, line(&xs, c + 1)? + across(c + 1) / 2.0, y + half),
                     edge,
+                    true,
                 ));
             }
         }
@@ -750,28 +767,30 @@ impl<'d> Walk<'d> {
                 edges.push((
                     Rect::new(x - half, line(&ys, r)? - across(r) / 2.0, x + half, line(&ys, r + 1)? + across(r + 1) / 2.0),
                     edge,
+                    false,
                 ));
             }
         }
         // The wider edge, then the higher style, covers the corners it shares with another, as it wins their conflict.
         edges.sort_by(|a, b| a.1.width.total_cmp(&b.1.width));
-        for (rect, edge) in edges {
-            if edge.style != BorderStyle::Solid {
-                return Err(format!(
-                    "CSS property 'border-style: {}' on a collapsed table border is not drawn by the WASM renderer (solid only)",
-                    css_keyword(&format!("{:?}", edge.style))
-                ));
-            }
+        for (rect, edge, horizontal) in edges {
+            let path = match edge.style {
+                BorderStyle::Solid => rect_path(rect.x0 as f32, rect.y0 as f32, rect.width() as f32, rect.height() as f32, 0.0),
+                // Each edge dashed along its own length, as Chromium paints a cell's.
+                BorderStyle::Dashed | BorderStyle::Dotted => dashes(rect, horizontal, edge.style == BorderStyle::Dotted),
+                style => {
+                    return Err(format!(
+                        "CSS property 'border-style: {}' on a collapsed table border is not drawn by the WASM renderer (solid, dashed and dotted only)",
+                        css_keyword(&format!("{style:?}"))
+                    ));
+                }
+            };
             let color = rgba(&edge.color);
             // Overlapping corners would show twice through a translucent border.
             if color.3 < 1.0 {
                 return Err("a translucent collapsed table border is not drawn by the WASM renderer: render this component with Puppeteer".into());
             }
-            self.fill(
-                rect_path(rect.x0 as f32, rect.y0 as f32, rect.width() as f32, rect.height() as f32, 0.0),
-                color,
-                FillRule::NonZero,
-            );
+            self.fill(path, color, FillRule::NonZero);
         }
         Ok(())
     }
@@ -799,7 +818,15 @@ impl<'d> Walk<'d> {
         if opacity <= 0.0 {
             return Ok(());
         }
-        unsupported(&styles, &name)?;
+        unsupported(&styles, &name, false)?;
+        let b = styles.get_box();
+        // Blitz leaves out a transform whose matrix is not 2D (rotateY(), perspective()), as no 3D context draws it.
+        let flat = b.transform.0.is_empty() || b.transform.to_transform_3d_matrix(None).is_ok_and(|(m, _)| m.is_2d());
+        if !flat || matches!(b.rotate, style::values::computed::Rotate::Rotate3D(x, y, ..) if x != 0.0 || y != 0.0) {
+            return Err(format!(
+                "CSS property 'transform' on {name} with a 3D function is not drawn by the WASM renderer (2D only): render this component with Puppeteer"
+            ));
+        }
 
         let layout = *node.final_layout();
         let origin = (parent.0 + f64::from(layout.location.x), parent.1 + f64::from(layout.location.y));
@@ -823,15 +850,48 @@ impl<'d> Walk<'d> {
         let inner = |(rx, ry): (f64, f64), wx: f64, wy: f64| ((rx - wx).max(0.0), (ry - wy).max(0.0));
         let inner_radii = [inner(tl, left, top), inner(tr, right, top), inner(br, right, bottom), inner(bl, left, bottom)];
 
-        // An opacity group holds the box's paint and content, a clip only its content: each collects its operations
-        // in `self.ops` and is pushed around them once they are drawn.
+        // The box's `transform` about its `transform-origin` (Blitz resolves both against its border box), from its border
+        // box's corner into the component box's space. A transform that flattens the box draws nothing, as in Chromium.
+        let transform = node
+            .transform()
+            .as_deref()
+            .map(|t| Affine::translate((origin.0, origin.1)) * *t * Affine::translate((-origin.0, -origin.1)));
+        if transform.is_some_and(|t| t.determinant() == 0.0) {
+            return Ok(());
+        }
+        // A transform group holds the box's paint and content, under it an opacity group the same, a clip only its
+        // content: each collects its operations in `self.ops` and is pushed around them once they are drawn.
+        let untransformed = transform.map(|_| std::mem::take(&mut self.ops));
+        let around = self.clip;
+        if let Some(t) = transform {
+            // The clips' bounds, in the box's space, where its glyphs are measured against them.
+            self.clip = t.inverse().transform_rect_bbox(around);
+        }
         let outside = (opacity < 1.0).then(|| std::mem::take(&mut self.ops));
+        let has_image = styles
+            .get_background()
+            .background_image
+            .0
+            .iter()
+            .any(|image| !matches!(image, style::values::computed::Image::None));
+        if !own_box && (has_image || !styles.get_effects().box_shadow.0.is_empty()) {
+            let property = if has_image { "background-image" } else { "box-shadow" };
+            return Err(format!(
+                "CSS property '{property}' on the cell {name} of a collapsed-border table is not drawn by the WASM renderer: render this component with Puppeteer"
+            ));
+        }
         if own_box && !node.is_inline_with_only_block_children() {
+            // Chromium's order: outer shadows, background colour, background images, inset shadows, border.
+            self.shadows(&styles, &name, false, (border_box, radii), (padding_box, inner_radii))?;
             let current = styles.clone_color();
             let background = rgba(&styles.get_background().background_color.resolve_to_absolute(&current));
             if background.3 > 0.0 {
                 self.fill(box_path(border_box, radii), background, FillRule::NonZero);
             }
+            if has_image {
+                self.gradients(&styles, &name, border_box, radii, padding_box)?;
+            }
+            self.shadows(&styles, &name, true, (border_box, radii), (padding_box, inner_radii))?;
             let collapsed =
                 matches!(node.element_data().map(|e| &e.special_data), Some(SpecialElementData::TableRoot(table)) if table.collapsed_borders.is_some());
             if !collapsed {
@@ -888,6 +948,14 @@ impl<'d> Walk<'d> {
                 let ops = std::mem::replace(&mut self.ops, outside);
                 self.ops.push(Op::Opacity { opacity, ops });
             }
+            self.clip = around;
+            if let (Some(t), Some(untransformed)) = (transform, untransformed) {
+                let ops = std::mem::replace(&mut self.ops, untransformed);
+                self.ops.push(Op::Transform {
+                    matrix: t.as_coeffs().map(|v| v as f32),
+                    ops,
+                });
+            }
             return Ok(());
         }
         let clip_box = styles.get_box();
@@ -913,6 +981,14 @@ impl<'d> Walk<'d> {
             let ops = std::mem::replace(&mut self.ops, outside);
             self.ops.push(Op::Opacity { opacity, ops });
         }
+        self.clip = around;
+        if let (Some(t), Some(untransformed)) = (transform, untransformed) {
+            let ops = std::mem::replace(&mut self.ops, untransformed);
+            self.ops.push(Op::Transform {
+                matrix: t.as_coeffs().map(|v| v as f32),
+                ops,
+            });
+        }
         Ok(())
     }
 
@@ -924,8 +1000,12 @@ impl<'d> Walk<'d> {
         });
     }
 
-    /// The solid border of a box: one ring when its sides share a color, else a trapezoid per side (square corners
-    /// only). Any other border style is an error.
+    /// The border of a box. Solid sides alone are one ring when they share a colour, else a trapezoid per side (square
+    /// corners only). Otherwise each side is drawn in its style and clipped to its trapezoid, as Chromium mitres the
+    /// corners of dashed and dotted sides (a double border of one colour all round is its two rings): a double side
+    /// is two stripes, the outer one a third of the width and the inner one a third from the inside, whole px as
+    /// Chromium rounds them (blink's GetDoubleBorderStripeWidths), solid under 3 px; a dashed or dotted side is
+    /// `dashes` along its full length (square corners only). Any other border style is an error.
     #[allow(clippy::too_many_arguments)] // the box's geometry, as blitz-paint's CssBox holds it
     fn border(
         &mut self,
@@ -946,33 +1026,31 @@ impl<'d> Walk<'d> {
             (border.border_left_style, &border.border_left_color, "left"),
         ];
         let mut colors = [Rgba::TRANSPARENT; 4];
-        for ((style, color, side), (out, width)) in sides.into_iter().zip(colors.iter_mut().zip(widths)) {
+        let mut kinds = [BorderStyle::None; 4];
+        for ((style, color, side), ((out, kind), width)) in sides.into_iter().zip(colors.iter_mut().zip(kinds.iter_mut()).zip(widths)) {
             match style {
                 BorderStyle::None | BorderStyle::Hidden => {}
-                BorderStyle::Solid if width > 0.0 => *out = rgba(&color.resolve_to_absolute(&current)),
-                BorderStyle::Solid => {}
                 _ if width <= 0.0 => {}
+                BorderStyle::Solid | BorderStyle::Dashed | BorderStyle::Dotted | BorderStyle::Double => {
+                    *out = rgba(&color.resolve_to_absolute(&current));
+                    *kind = if style == BorderStyle::Double && width < 3.0 {
+                        BorderStyle::Solid
+                    } else {
+                        style
+                    };
+                }
                 other => {
                     return Err(format!(
-                        "CSS property 'border-{side}-style: {}' on {name} is not drawn by the WASM renderer (solid only)",
+                        "CSS property 'border-{side}-style: {}' on {name} is not drawn by the WASM renderer (solid, dashed, dotted and double only)",
                         css_keyword(&format!("{other:?}"))
                     ));
                 }
             }
         }
         let visible: Vec<(usize, Rgba)> = colors.iter().copied().enumerate().filter(|(_, c)| c.3 > 0.0).collect();
-        let Some(&(_, first)) = visible.first() else { return Ok(()) };
-        if visible.iter().all(|(_, c)| *c == first) {
-            let mut ring = box_path(border_box, radii);
-            ring.extend(box_path(padding_box, inner_radii));
-            self.fill(ring, first, FillRule::EvenOdd);
-            return Ok(());
-        }
-        if radii.iter().any(|&(rx, ry)| rx > 0.0 || ry > 0.0) {
-            return Err(format!(
-                "CSS property 'border-radius' on {name} with border colors that differ per side is not drawn by the WASM renderer"
-            ));
-        }
+        let Some(&(first_side, first)) = visible.first() else { return Ok(()) };
+        let kind = |side: usize| kinds.get(side).copied().unwrap_or(BorderStyle::None);
+        let square = radii.iter().all(|&(rx, ry)| rx <= 0.0 && ry <= 0.0);
         let (o, i) = (border_box, padding_box);
         let corners = [
             [(o.x0, o.y0), (o.x1, o.y0), (i.x1, i.y0), (i.x0, i.y0)],
@@ -980,15 +1058,432 @@ impl<'d> Walk<'d> {
             [(o.x1, o.y1), (o.x0, o.y1), (i.x0, i.y1), (i.x1, i.y1)],
             [(o.x0, o.y1), (o.x0, o.y0), (i.x0, i.y0), (i.x0, i.y1)],
         ];
-        for (side, color) in visible {
-            let Some(points) = corners.get(side) else { continue };
+        let trapezoid = |side: usize| {
             let mut path = BezPath::new();
-            path.move_to(points[0]);
-            for &point in &points[1..] {
-                path.line_to(point);
+            if let Some(points) = corners.get(side) {
+                path.move_to(points[0]);
+                for &point in &points[1..] {
+                    path.line_to(point);
+                }
+                path.close_path();
             }
-            path.close_path();
-            self.fill(path, color, FillRule::NonZero);
+            path
+        };
+        if visible.iter().all(|&(side, _)| kind(side) == BorderStyle::Solid) {
+            if visible.iter().all(|(_, c)| *c == first) {
+                let mut ring = box_path(border_box, radii);
+                ring.extend(box_path(padding_box, inner_radii));
+                self.fill(ring, first, FillRule::EvenOdd);
+                return Ok(());
+            }
+            if !square {
+                return Err(format!(
+                    "CSS property 'border-radius' on {name} with border colors that differ per side is not drawn by the WASM renderer"
+                ));
+            }
+            for (side, color) in visible {
+                self.fill(trapezoid(side), color, FillRule::NonZero);
+            }
+            return Ok(());
+        }
+        // The border box shrunk by `by` (top, right, bottom, left), its corners less those widths.
+        let shrunk = |by: [f64; 4]| {
+            let [top, right, bottom, left] = by;
+            let [tl, tr, br, bl] = radii;
+            let inner = |(rx, ry): (f64, f64), wx: f64, wy: f64| ((rx - wx).max(0.0), (ry - wy).max(0.0));
+            box_path(
+                Rect::new(border_box.x0 + left, border_box.y0 + top, border_box.x1 - right, border_box.y1 - bottom),
+                [inner(tl, left, top), inner(tr, right, top), inner(br, right, bottom), inner(bl, left, bottom)],
+            )
+        };
+        let outer_stripe = widths.map(|w| ((w / 3.0).floor() + if w.rem_euclid(3.0) >= 2.0 { 1.0 } else { 0.0 }).round());
+        let inner_stripe = widths.map(|w| ((w * 2.0 / 3.0).floor() + if w.rem_euclid(3.0) == 1.0 { 1.0 } else { 0.0 }).round());
+        let uniform = visible.len() == 4 && visible.iter().all(|&(side, c)| c == first && kind(side) == kind(first_side));
+        for (side, color) in visible {
+            let (path, even_odd) = match kind(side) {
+                BorderStyle::Solid => {
+                    let mut ring = box_path(border_box, radii);
+                    ring.extend(box_path(padding_box, inner_radii));
+                    (ring, true)
+                }
+                BorderStyle::Double => {
+                    let mut stripes = box_path(border_box, radii);
+                    stripes.extend(shrunk(outer_stripe));
+                    stripes.extend(shrunk(inner_stripe));
+                    stripes.extend(box_path(padding_box, inner_radii));
+                    (stripes, true)
+                }
+                style => {
+                    // shortcut: a dashed or dotted side with rounded corners (Chromium strokes the rounded centre line
+                    // of the whole border) is refused; draw it if a component needs it.
+                    if !square {
+                        return Err(format!(
+                            "CSS property 'border-radius' on {name} with a dashed or dotted border is not drawn by the WASM renderer: render this component with Puppeteer"
+                        ));
+                    }
+                    let [top, right, bottom, left] = widths;
+                    let band = match side {
+                        0 => Rect::new(o.x0, o.y0, o.x1, o.y0 + top),
+                        1 => Rect::new(o.x1 - right, o.y0, o.x1, o.y1),
+                        2 => Rect::new(o.x0, o.y1 - bottom, o.x1, o.y1),
+                        _ => Rect::new(o.x0, o.y0, o.x0 + left, o.y1),
+                    };
+                    (dashes(band, side % 2 == 0, style == BorderStyle::Dotted), false)
+                }
+            };
+            let fill = Op::Fill { path, even_odd, color };
+            if uniform && kind(side) == BorderStyle::Double {
+                self.ops.push(fill);
+                return Ok(());
+            }
+            self.ops.push(Op::Clip {
+                path: trapezoid(side),
+                ops: vec![fill],
+            });
+        }
+        Ok(())
+    }
+
+    /// The box's outer (`inset` false) or inset `box-shadow`s, the first listed on top, as Chromium paints them
+    /// (CSS Backgrounds 3 §7.1): the border box (an inset one's padding box) grown (shrunk) by the spread with its radii,
+    /// moved by the offset, blurred by a Gaussian of half the blur radius; an outer one is clipped to outside the border
+    /// box, an inset one is what lies outside its shape, clipped to the padding box. Each box is (its rect, its radii).
+    fn shadows(
+        &mut self,
+        styles: &ComputedValues,
+        name: &str,
+        inset: bool,
+        border: (Rect, [(f64, f64); 4]),
+        padding: (Rect, [(f64, f64); 4]),
+    ) -> Result<(), String> {
+        let current = styles.clone_color();
+        for shadow in styles.get_effects().box_shadow.0.iter().rev() {
+            let color = rgba(&shadow.base.color.resolve_to_absolute(&current));
+            if shadow.inset != inset || color.3 <= 0.0 {
+                continue;
+            }
+            let (dx, dy) = (f64::from(shadow.base.horizontal.px()), f64::from(shadow.base.vertical.px()));
+            let sigma = f64::from(shadow.base.blur.px()) / 2.0;
+            let ((rect, radii), spread) = if inset {
+                (padding, -f64::from(shadow.spread.px()))
+            } else {
+                (border, f64::from(shadow.spread.px()))
+            };
+            // A radius grows with a spread, less so when smaller than it (§7.1.1), and shrinks with a negative one.
+            let grown = |r: f64| {
+                if r <= 0.0 {
+                    0.0
+                } else if spread > 0.0 && r < spread {
+                    r + spread * (1.0 + (r / spread - 1.0).powi(3))
+                } else {
+                    (r + spread).max(0.0)
+                }
+            };
+            let cast = Rect::new(rect.x0 - spread + dx, rect.y0 - spread + dy, rect.x1 + spread + dx, rect.y1 + spread + dy);
+            let empty = cast.width() <= 0.0 || cast.height() <= 0.0;
+            if empty && !inset {
+                continue;
+            }
+            let shape = if empty {
+                BezPath::new()
+            } else {
+                box_path(cast, radii.map(|(x, y)| (grown(x), grown(y))))
+            };
+            // The mask's whole-px rectangle: the shape and, inset, the padding box, with the blur's reach around them.
+            let reach = SHADOW_SIGMAS * sigma + 1.0;
+            let covered = if inset { rect.union(cast.abs()) } else { cast };
+            let area = covered.inflate(reach, reach).expand();
+            let clip = if inset {
+                box_path(rect, radii)
+            } else {
+                // Outside the border box: a frame around it drawn the other way round, so that nonzero leaves it out.
+                let frame = area.union(border.0).inflate(1.0, 1.0);
+                let mut path = BezPath::new();
+                path.move_to((frame.x0, frame.y0));
+                path.line_to((frame.x0, frame.y1));
+                path.line_to((frame.x1, frame.y1));
+                path.line_to((frame.x1, frame.y0));
+                path.close_path();
+                path.extend(box_path(border.0, border.1));
+                path
+            };
+            let op = if sigma <= 0.0 && inset {
+                let mut path = rect_path(area.x0 as f32, area.y0 as f32, area.width() as f32, area.height() as f32, 0.0);
+                path.extend(shape);
+                Op::Fill { path, even_odd: true, color }
+            } else if sigma <= 0.0 {
+                Op::Fill {
+                    path: shape,
+                    even_odd: false,
+                    color,
+                }
+            } else {
+                let (x, y, width, height) = (area.x0 as i32, area.y0 as i32, area.width() as u32, area.height() as u32);
+                let Some(alpha) = self.effects.box_shadow_mask(&shape, (x, y, width, height), sigma as f32, inset) else {
+                    return Err(format!(
+                        "CSS property 'box-shadow' on {name} is not drawn by the WASM renderer: the render's shadows pass {MAX_RENDER_SAMPLES} mask samples"
+                    ));
+                };
+                Op::Shadow {
+                    x,
+                    y,
+                    width,
+                    height,
+                    color,
+                    alpha: alpha.into(),
+                }
+            };
+            self.ops.push(Op::Clip { path: clip, ops: vec![op] });
+        }
+        Ok(())
+    }
+
+    /// The box's `linear-gradient()` and `radial-gradient()` background layers, the last listed at the bottom, each
+    /// sized to the padding box (the background positioning area) and painted over the border box, as Chromium paints
+    /// them (CSS Images 3 §3): stops without a position spread evenly between their neighbours, a position before an
+    /// earlier one moved up to it.
+    fn gradients(&mut self, styles: &ComputedValues, name: &str, border_box: Rect, radii: [(f64, f64); 4], padding_box: Rect) -> Result<(), String> {
+        use style::properties::longhands::{background_clip, background_origin, background_position_x, background_position_y, background_size};
+        let unsupported = |what: &str| format!("CSS {what} on {name} is not drawn by the WASM renderer: render this component with Puppeteer");
+        let background = styles.get_background();
+        let layered = background
+            .background_size
+            .0
+            .iter()
+            .all(|v| *v == background_size::single_value::get_initial_value())
+            && background
+                .background_position_x
+                .0
+                .iter()
+                .all(|v| *v == background_position_x::single_value::get_initial_value())
+            && background
+                .background_position_y
+                .0
+                .iter()
+                .all(|v| *v == background_position_y::single_value::get_initial_value())
+            && background
+                .background_origin
+                .0
+                .iter()
+                .all(|v| *v == background_origin::single_value::get_initial_value())
+            && background
+                .background_clip
+                .0
+                .iter()
+                .all(|v| *v == background_clip::single_value::get_initial_value());
+        // shortcut: the gradient pads past the padding box into the border area, where Chromium repeats it as a tile;
+        // only a dashed, dotted, double or translucent border shows the difference. Tile it if a component needs it.
+        if !layered {
+            return Err(unsupported(
+                "property 'background-size', 'background-position', 'background-origin' or 'background-clip' with a background-image",
+            ));
+        }
+        let current = styles.clone_color();
+        let (w, h) = (padding_box.width(), padding_box.height());
+        for image in background.background_image.0.iter().rev() {
+            let gradient = match image {
+                style::values::computed::Image::None => continue,
+                style::values::computed::Image::Gradient(gradient) => gradient,
+                _ => return Err(unsupported("property 'background-image' other than linear-gradient() and radial-gradient()")),
+            };
+            // Where its stops lie before any is placed past 0 to 1.
+            let (geometry, items, flags, method) = match &**gradient {
+                GenericGradient::Linear {
+                    direction,
+                    items,
+                    flags,
+                    color_interpolation_method,
+                    ..
+                } => {
+                    use style::values::computed::LineDirection;
+                    // The direction, down the page positive; a corner's is at right angles to the diagonal between the
+                    // other two corners.
+                    let (ux, uy) = match direction {
+                        LineDirection::Angle(angle) => {
+                            let (sin, cos) = angle.radians64().sin_cos();
+                            (sin, -cos)
+                        }
+                        LineDirection::Horizontal(HorizontalPositionKeyword::Right) => (1.0, 0.0),
+                        LineDirection::Horizontal(HorizontalPositionKeyword::Left) => (-1.0, 0.0),
+                        LineDirection::Vertical(VerticalPositionKeyword::Top) => (0.0, -1.0),
+                        LineDirection::Vertical(VerticalPositionKeyword::Bottom) => (0.0, 1.0),
+                        LineDirection::Corner(x, y) => {
+                            let sx = if *x == HorizontalPositionKeyword::Right { 1.0 } else { -1.0 };
+                            let sy = if *y == VerticalPositionKeyword::Bottom { 1.0 } else { -1.0 };
+                            let norm = w.hypot(h).max(f64::MIN_POSITIVE);
+                            (sx * h / norm, sy * w / norm)
+                        }
+                    };
+                    let half = ((w * ux).abs() + (h * uy).abs()) / 2.0;
+                    let c = padding_box.center();
+                    let line = Gradient::Linear {
+                        x1: (c.x - ux * half) as f32,
+                        y1: (c.y - uy * half) as f32,
+                        x2: (c.x + ux * half) as f32,
+                        y2: (c.y + uy * half) as f32,
+                    };
+                    (line, items, *flags, color_interpolation_method)
+                }
+                GenericGradient::Radial {
+                    shape,
+                    position,
+                    items,
+                    flags,
+                    color_interpolation_method,
+                    ..
+                } => {
+                    let at = |length: &style::values::computed::LengthPercentage, basis: f64| f64::from(length.resolve(CSSPixelLength::new(basis as f32)).px());
+                    let (cx, cy) = (at(&position.horizontal, w), at(&position.vertical, h));
+                    // The distances from the centre to the nearer and the farther side, across and down.
+                    let (near_x, far_x) = (cx.abs().min((w - cx).abs()), cx.abs().max((w - cx).abs()));
+                    let (near_y, far_y) = (cy.abs().min((h - cy).abs()), cy.abs().max((h - cy).abs()));
+                    let (rx, ry) = match shape {
+                        GenericEndingShape::Circle(GenericCircle::Radius(r)) => (f64::from(r.0.px()), f64::from(r.0.px())),
+                        GenericEndingShape::Circle(GenericCircle::Extent(extent)) => {
+                            let r = match extent {
+                                ShapeExtent::ClosestSide | ShapeExtent::Contain => near_x.min(near_y),
+                                ShapeExtent::FarthestSide => far_x.max(far_y),
+                                ShapeExtent::ClosestCorner => near_x.hypot(near_y),
+                                ShapeExtent::FarthestCorner | ShapeExtent::Cover => far_x.hypot(far_y),
+                            };
+                            (r, r)
+                        }
+                        GenericEndingShape::Ellipse(GenericEllipse::Radii(x, y)) => (at(&x.0, w), at(&y.0, h)),
+                        // A corner's ellipse has the aspect of its side's and passes through the corner.
+                        GenericEndingShape::Ellipse(GenericEllipse::Extent(extent)) => match extent {
+                            ShapeExtent::ClosestSide | ShapeExtent::Contain => (near_x, near_y),
+                            ShapeExtent::FarthestSide => (far_x, far_y),
+                            ShapeExtent::ClosestCorner => (near_x * std::f64::consts::SQRT_2, near_y * std::f64::consts::SQRT_2),
+                            ShapeExtent::FarthestCorner | ShapeExtent::Cover => (far_x * std::f64::consts::SQRT_2, far_y * std::f64::consts::SQRT_2),
+                        },
+                    };
+                    let ellipse = Gradient::Radial {
+                        cx: (padding_box.x0 + cx) as f32,
+                        cy: (padding_box.y0 + cy) as f32,
+                        rx: rx as f32,
+                        ry: ry as f32,
+                    };
+                    (ellipse, items, *flags, color_interpolation_method)
+                }
+                GenericGradient::Conic { .. } => return Err(unsupported("conic-gradient()")),
+            };
+            if flags.contains(GradientFlags::REPEATING) {
+                return Err(unsupported("repeating-linear-gradient() or repeating-radial-gradient()"));
+            }
+            // A gradient of legacy colours (hex, rgb(), named) interpolates in sRGB, as PDF does.
+            // shortcut: a default-method gradient with a modern colour (oklch()) interpolates in Oklab in Chromium and in
+            // sRGB here; split its stops if a component needs it.
+            if !flags.contains(GradientFlags::HAS_DEFAULT_COLOR_INTERPOLATION_METHOD) && method.space != style::color::ColorSpace::Srgb {
+                return Err(unsupported("gradient interpolated in a color space other than sRGB"));
+            }
+            // The length the stops' positions are taken along: the gradient line, or the ellipse's x radius.
+            let ray = f64::from(match geometry {
+                Gradient::Linear { x1, y1, x2, y2 } => (x2 - x1).hypot(y2 - y1),
+                // An ellipse without height is empty too.
+                Gradient::Radial { rx, ry, .. } => {
+                    if ry > 0.0 {
+                        rx
+                    } else {
+                        0.0
+                    }
+                }
+            });
+            let path = box_path(border_box, radii);
+            // Each stop's offset along the ray, where it has one, and colour.
+            let mut stops: Vec<(Option<f64>, Rgba)> = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                stops.push(match item {
+                    GenericGradientItem::SimpleColorStop(color) => (None, rgba(&color.resolve_to_absolute(&current))),
+                    GenericGradientItem::ComplexColorStop { color, position } => {
+                        let px = f64::from(position.resolve(CSSPixelLength::new(ray as f32)).px());
+                        (Some(if ray > 0.0 { px / ray } else { 0.0 }), rgba(&color.resolve_to_absolute(&current)))
+                    }
+                    GenericGradientItem::InterpolationHint(_) => return Err(unsupported("gradient interpolation hint")),
+                });
+            }
+            let Some(&(_, last)) = stops.last() else { continue };
+            // A zero-size ending shape or gradient line (an empty box) shows its last colour.
+            if ray <= 0.0 {
+                self.fill(path, last, FillRule::NonZero);
+                continue;
+            }
+            let count = stops.len();
+            if let Some(stop) = stops.first_mut() {
+                stop.0 = Some(stop.0.unwrap_or(0.0));
+            }
+            if let Some(stop) = stops.last_mut() {
+                stop.0 = Some(stop.0.unwrap_or(1.0));
+            }
+            let mut furthest = f64::NEG_INFINITY;
+            for stop in &mut stops {
+                if let Some(offset) = &mut stop.0 {
+                    *offset = offset.max(furthest);
+                    furthest = *offset;
+                }
+            }
+            let mut resolved: Vec<(f64, Rgba)> = Vec::with_capacity(count);
+            let mut before = 0;
+            for (index, &(offset, color)) in stops.iter().enumerate() {
+                let offset = match offset {
+                    Some(offset) => {
+                        before = index;
+                        offset
+                    }
+                    None => {
+                        let from = stops.get(before).and_then(|s| s.0).unwrap_or(0.0);
+                        let (after, to) = stops
+                            .iter()
+                            .enumerate()
+                            .skip(index)
+                            .find_map(|(i, s)| s.0.map(|o| (i, o)))
+                            .unwrap_or((count - 1, 1.0));
+                        from + (to - from) * (index - before) as f64 / (after - before) as f64
+                    }
+                };
+                resolved.push((offset, color));
+            }
+            // Stops outside 0 to 1 stretch the gradient to reach them.
+            let (low, high) = (resolved.first().map_or(0.0, |s| s.0).min(0.0), resolved.last().map_or(1.0, |s| s.0).max(1.0));
+            let (low32, high32) = (low as f32, high as f32);
+            let gradient = match geometry {
+                Gradient::Linear { x1, y1, x2, y2 } => Gradient::Linear {
+                    x1: x1 + (x2 - x1) * low32,
+                    y1: y1 + (y2 - y1) * low32,
+                    x2: x1 + (x2 - x1) * high32,
+                    y2: y1 + (y2 - y1) * high32,
+                },
+                Gradient::Radial { cx, cy, rx, ry } => {
+                    // shortcut: a radial stop before the centre is refused; resolve the colour at the centre if a
+                    // component needs it.
+                    if low < 0.0 {
+                        return Err(unsupported("radial-gradient() stop at a negative position"));
+                    }
+                    Gradient::Radial {
+                        cx,
+                        cy,
+                        rx: rx * high32,
+                        ry: ry * high32,
+                    }
+                }
+            };
+            let low = if matches!(gradient, Gradient::Radial { .. }) { 0.0 } else { low };
+            // PDF interpolates colour and alpha apart where CSS interpolates premultiplied colours: a transparent stop
+            // takes the colour of each neighbour on its side, so that nothing darkens towards it.
+            let mut out: Vec<(f32, Rgba)> = Vec::with_capacity(resolved.len() + 2);
+            for (index, &(offset, color)) in resolved.iter().enumerate() {
+                let offset = ((offset - low) / (high - low)) as f32;
+                if color.3 > 0.0 {
+                    out.push((offset, color));
+                    continue;
+                }
+                let tint = |neighbour: Option<&(f64, Rgba)>| neighbour.map_or(color, |&(_, Rgba(r, g, b, _))| Rgba(r, g, b, 0.0));
+                let (previous, next) = (tint(index.checked_sub(1).and_then(|i| resolved.get(i))), tint(resolved.get(index + 1)));
+                out.push((offset, if index == 0 { next } else { previous }));
+                if index > 0 && index + 1 < resolved.len() && next != previous {
+                    out.push((offset, next));
+                }
+            }
+            self.ops.push(Op::Gradient { path, gradient, stops: out });
         }
         Ok(())
     }
@@ -1065,7 +1560,7 @@ impl<'d> Walk<'d> {
             let node = self.node(id)?;
             if let (NodeData::Element(element), Some(styles)) = (&node.data, node.primary_styles()) {
                 let name = format!("<{}>", element.name.local);
-                unsupported(&styles, &name)?;
+                unsupported(&styles, &name, true)?;
                 let border = styles.get_border();
                 let sides = [
                     border.border_top_style,
@@ -1236,30 +1731,39 @@ fn fetches(css: &str) -> Option<&'static str> {
     ["@font-face", "@import", "url("].into_iter().find(|needle| css.contains(needle))
 }
 
-/// The properties a box or inline box may not set to anything the walk would have to draw, by name.
-fn unsupported(styles: &ComputedValues, name: &str) -> Result<(), String> {
-    let effects = styles.get_effects();
+/// Whether a box sets `transform`, `rotate`, `scale` or `translate`.
+fn transformed(styles: &ComputedValues) -> bool {
+    let box_ = styles.get_box();
+    !box_.transform.0.is_empty()
+        || box_.rotate != style::values::computed::Rotate::None
+        || box_.scale != style::values::computed::Scale::None
+        || box_.translate != style::values::computed::Translate::None
+}
+
+/// The properties a box or inline box may not set to anything the walk would have to draw, by name; with `effects`
+/// (an inline box or a table part, which draw none), `background-image`, `box-shadow` and the transforms too.
+fn unsupported(styles: &ComputedValues, name: &str, effects: bool) -> Result<(), String> {
     let box_ = styles.get_box();
     let text = styles.get_text();
     let inherited_text = styles.get_inherited_text();
+    let has_image = styles
+        .get_background()
+        .background_image
+        .0
+        .iter()
+        .any(|image| !matches!(image, style::values::computed::Image::None));
+    let transform = transformed(styles);
+    let styles_effects = styles.get_effects();
     let set = [
+        ("background-image", effects && has_image),
+        ("box-shadow", effects && !styles_effects.box_shadow.0.is_empty()),
+        ("transform", effects && transform),
+        ("filter", !styles_effects.filter.0.is_empty()),
+        ("backdrop-filter", !styles_effects.backdrop_filter.0.is_empty()),
         (
-            "background-image",
-            styles
-                .get_background()
-                .background_image
-                .0
-                .iter()
-                .any(|image| !matches!(image, style::values::computed::Image::None)),
+            "mix-blend-mode",
+            styles_effects.mix_blend_mode != style::computed_values::mix_blend_mode::T::Normal,
         ),
-        ("box-shadow", !effects.box_shadow.0.is_empty()),
-        ("filter", !effects.filter.0.is_empty()),
-        ("backdrop-filter", !effects.backdrop_filter.0.is_empty()),
-        ("mix-blend-mode", effects.mix_blend_mode != style::computed_values::mix_blend_mode::T::Normal),
-        ("transform", !box_.transform.0.is_empty()),
-        ("rotate", box_.rotate != style::values::computed::Rotate::None),
-        ("scale", box_.scale != style::values::computed::Scale::None),
-        ("translate", box_.translate != style::values::computed::Translate::None),
         ("float", box_.float != style::computed_values::float::T::None),
         ("display: list-item", box_.display.is_list_item()),
         ("clip-path", styles.get_svg().clip_path != style::values::computed::basic_shape::ClipPath::None),
@@ -1291,6 +1795,57 @@ fn unsupported(styles: &ComputedValues, name: &str) -> Result<(), String> {
         )),
         None => Ok(()),
     }
+}
+
+/// A dashed or dotted line along the middle of `band`, from end to end (`horizontal`, or down), as Chromium strokes a
+/// border side (blink's StyledStrokeData and GraphicsContext::DrawLine): dashes 2 widths long and 1 apart from 3 px wide,
+/// 3 and 2 below; dots round and one width across past 3 px wide, one-width square dashes one width apart up to it; the
+/// gap stretched so that a dash or dot ends each end (SelectBestDashGap). A band too short for two dashes is solid.
+fn dashes(band: Rect, horizontal: bool, dotted: bool) -> BezPath {
+    let (length, width) = if horizontal {
+        (band.width(), band.height())
+    } else {
+        (band.height(), band.width())
+    };
+    let (dash, gap) = if dotted {
+        (width, width)
+    } else if width >= 3.0 {
+        (2.0 * width, width)
+    } else {
+        (3.0 * width, 2.0 * width)
+    };
+    let solid = || rect_path(band.x0 as f32, band.y0 as f32, band.width() as f32, band.height() as f32, 0.0);
+    // shortcut: a side of more than MAX_DASHES dashes is solid; dash it if a component ever has one that long.
+    if length <= 2.0 * dash || length / (dash + gap) > MAX_DASHES {
+        return solid();
+    }
+    // Of the dash counts either side of the natural one, the one whose stretched gap is nearer the natural gap.
+    let fewer = ((length + gap) / (dash + gap)).floor();
+    let stretched = |count: f64| (length - count * dash) / (count - 1.0);
+    let (wide, narrow) = (stretched(fewer), stretched(fewer + 1.0));
+    let gap = if narrow <= 0.0 || (wide - gap).abs() < (narrow - gap).abs() {
+        wide
+    } else {
+        narrow
+    };
+    // The piece `size` px long from `from` px along the band.
+    let piece = |from: f64, size: f64| {
+        if horizontal {
+            Rect::new(band.x0 + from, band.y0, band.x0 + from + size, band.y1)
+        } else {
+            Rect::new(band.x0, band.y0 + from, band.x1, band.y0 + from + size)
+        }
+    };
+    let round = dotted && width > 3.0;
+    let mut path = BezPath::new();
+    let mut at = 0.0;
+    while at < length - if round { width - DOT_EPSILON } else { 0.0 } {
+        let rect = piece(at, dash.min(length - at));
+        let r = if round { width / 2.0 } else { 0.0 };
+        path.extend(box_path(rect, [(r, r); 4]));
+        at += dash + gap;
+    }
+    path
 }
 
 /// A kebab-case keyword from a Stylo enum variant's Debug name (`Dashed` -> `dashed`).
@@ -1352,7 +1907,7 @@ fn box_path(rect: Rect, radii: [(f64, f64); 4]) -> BezPath {
 mod tests {
     use crate::Renderer;
     use crate::color::Rgba;
-    use crate::display_list::{Face, Op};
+    use crate::display_list::{Face, Gradient, Op};
     use crate::model::SlideObject;
     use crate::profile::parse;
     use crate::profile::tests::{PROGRESS, document};
@@ -1391,8 +1946,8 @@ mod tests {
                     let b = path.bounding_box();
                     out.push(([b.x0, b.y0, b.width(), b.height()], *color));
                 }
-                Op::Opacity { ops, .. } | Op::Clip { ops, .. } => out.extend(shapes(ops)),
-                Op::Text(_) | Op::Image { .. } => {}
+                Op::Opacity { ops, .. } | Op::Clip { ops, .. } | Op::Transform { ops, .. } => out.extend(shapes(ops)),
+                Op::Text(_) | Op::Image { .. } | Op::Gradient { .. } | Op::Shadow { .. } => {}
             }
         }
         out
@@ -1404,8 +1959,8 @@ mod tests {
         for op in ops {
             match op {
                 Op::Text(t) => out.push((t.text.clone(), t.x, t.y, t.face, t.size, t.embolden > 0.0)),
-                Op::Opacity { ops, .. } | Op::Clip { ops, .. } => out.extend(texts(ops)),
-                Op::Fill { .. } | Op::Image { .. } => {}
+                Op::Opacity { ops, .. } | Op::Clip { ops, .. } | Op::Transform { ops, .. } => out.extend(texts(ops)),
+                Op::Fill { .. } | Op::Image { .. } | Op::Gradient { .. } | Op::Shadow { .. } => {}
             }
         }
         out
@@ -1788,10 +2343,42 @@ mod tests {
     fn fails_on_what_it_does_not_draw_naming_element_and_property() {
         for (markup, expected) in [
             (r#"<img src="data:image/png;base64,">"#, "<img> is not drawn by the WASM renderer"),
-            (r#"<div style="box-shadow: 1px 1px red">x</div>"#, "CSS property 'box-shadow' on <div>"),
-            (r#"<div style="border: 1px dashed red">x</div>"#, "'border-top-style: dashed' on <div>"),
+            (
+                r#"<p>a <span style="box-shadow: 1px 1px red">b</span></p>"#,
+                "CSS property 'box-shadow' on <span>",
+            ),
+            (r#"<div style="border: 1px groove red">x</div>"#, "'border-top-style: groove' on <div>"),
+            (
+                r#"<div style="border: 1px dashed red; border-radius: 4px">x</div>"#,
+                "'border-radius' on <div> with a dashed or dotted border",
+            ),
+            (
+                r#"<div style="background: repeating-linear-gradient(red, blue 10px)">x</div>"#,
+                "repeating-linear-gradient()",
+            ),
+            (r#"<div style="background: conic-gradient(red, blue)">x</div>"#, "conic-gradient()"),
+            (
+                r#"<div style="background: linear-gradient(red, 30%, blue)">x</div>"#,
+                "gradient interpolation hint",
+            ),
+            (
+                r#"<div style="background: linear-gradient(in oklab, red, blue)">x</div>"#,
+                "color space other than sRGB",
+            ),
+            (
+                r#"<div style="background: linear-gradient(red, blue) 0 0 / 10px 10px">x</div>"#,
+                "'background-size'",
+            ),
+            (r#"<div style="transform: rotateX(30deg)">x</div>"#, "'transform' on <div> with a 3D function"),
+            (
+                r#"<p>a <span style="transform: rotate(3deg)">b</span></p>"#,
+                "CSS property 'transform' on <span>",
+            ),
+            (
+                r#"<table style="border-collapse:collapse"><tr><td style="box-shadow: 1px 1px red">x</td></tr></table>"#,
+                "'box-shadow' on the cell <td> of a collapsed-border table",
+            ),
             (r#"<p>a <u>b</u></p>"#, "CSS property 'text-decoration-line' on <u>"),
-            (r#"<div style="transform: rotate(3deg)">x</div>"#, "CSS property 'transform' on <div>"),
             (r#"<ul><li>x</li></ul>"#, "CSS property 'display: list-item' on <li>"),
             (r#"<link rel="stylesheet" href="https://example.com/a.css"><p>x</p>"#, "<link> is not drawn"),
             (
@@ -1840,14 +2427,237 @@ mod tests {
                 "a collapsed-border table with a grid slot no cell covers",
             ),
             (
-                r#"<table style="border-collapse:collapse"><tr><td style="border:2px dashed red">x</td></tr></table>"#,
-                "'border-style: dashed' on a collapsed table border",
+                r#"<table style="border-collapse:collapse"><tr><td style="border:2px double red">x</td></tr></table>"#,
+                "'border-style: double' on a collapsed table border",
             ),
         ] {
             let error = lay_out(&component(markup)).err().unwrap_or_default();
             let prefix = "invalid PdfLapas HTML: slide 1: object 'Component 0': component 'fixture/progress' v1: ";
             assert!(error.starts_with(prefix) && error.contains(expected), "{markup}: {error}");
         }
+    }
+
+    /// The ops of the one component holding `markup`.
+    fn ops_of(markup: &str) -> Vec<Op> {
+        lay_out(&component(markup)).unwrap().into_iter().next().unwrap_or_default()
+    }
+
+    #[test]
+    fn dashes_and_dots_a_border_as_chromium_spaces_them_each_side_clipped_to_its_mitre() {
+        let red = Rgba(255, 0, 0, 1.0);
+        // 3 px dashes are 6 long, 3 apart, the gap stretched so that a dash ends each end: 6 across the 46 px top
+        // (2 px apart), 3 down the 26 px right side (4 apart).
+        let ops = ops_of(r#"<div style="width:40px;height:20px;border:3px dashed red"></div>"#);
+        let sides: Vec<_> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Op::Clip { path, ops } => Some((path.bounding_box(), shapes(ops))),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sides.len(), 4);
+        let (top, top_dashes) = &sides[0];
+        assert_eq!(*top, kurbo::Rect::new(0.0, 0.0, 46.0, 3.0));
+        assert_eq!(top_dashes, &vec![([0.0, 0.0, 46.0, 3.0], red)]);
+        let Some(Op::Clip { ops, .. }) = ops.first() else { panic!("{ops:?}") };
+        let Some(Op::Fill { path, .. }) = ops.first() else { panic!("{ops:?}") };
+        let starts: Vec<f64> = path
+            .elements()
+            .iter()
+            .filter_map(|e| match e {
+                kurbo::PathEl::MoveTo(p) => Some(p.x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(starts, [0.0, 8.0, 16.0, 24.0, 32.0, 40.0]);
+        let Some(Op::Clip { ops, .. }) = ops_of(r#"<div style="width:40px;height:20px;border:3px dashed red"></div>"#).get(1).cloned() else {
+            panic!()
+        };
+        let Some(Op::Fill { path, .. }) = ops.first() else { panic!("{ops:?}") };
+        let starts: Vec<f64> = path
+            .elements()
+            .iter()
+            .filter_map(|e| match e {
+                kurbo::PathEl::MoveTo(p) => Some(p.y),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(starts, [0.0, 10.0, 20.0]);
+
+        // 4 px dots are round, 4 across: 7 along the 48 px top, their gap stretched to 3.33.
+        let ops = ops_of(r#"<div style="width:40px;height:20px;border:4px dotted red"></div>"#);
+        let Some(Op::Clip { ops, .. }) = ops.first() else { panic!("{ops:?}") };
+        let Some(Op::Fill { path, .. }) = ops.first() else { panic!("{ops:?}") };
+        let curves = path.elements().iter().filter(|e| matches!(e, kurbo::PathEl::CurveTo(..))).count();
+        let dots = path.elements().iter().filter(|e| matches!(e, kurbo::PathEl::MoveTo(..))).count();
+        assert_eq!((dots, curves), (7, 28));
+        assert_eq!(path.bounding_box(), kurbo::Rect::new(0.0, 0.0, 48.0, 4.0));
+
+        // A dashed edge of a collapsed table is dashed too.
+        let ops =
+            ops_of(r#"<table style="border-collapse:collapse"><tr><td style="border:3px dashed red;width:40px;height:20px;padding:0"></td></tr></table>"#);
+        assert!(shapes(&ops).iter().any(|(_, c)| *c == red), "{ops:?}");
+    }
+
+    #[test]
+    fn draws_a_double_border_as_its_two_stripes() {
+        // 6 px: the outer stripe 2 px, the inner one from 4 px in; one even-odd path of the four edges when the
+        // sides match.
+        let ops = ops_of(r#"<div style="width:40px;height:20px;border:6px double red"></div>"#);
+        let [Op::Fill { path, even_odd: true, .. }] = &ops[..] else {
+            panic!("{ops:?}")
+        };
+        let corners: Vec<(f64, f64)> = path
+            .elements()
+            .iter()
+            .filter_map(|e| match e {
+                kurbo::PathEl::MoveTo(p) => Some((p.x, p.y)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(corners, [(0.0, 0.0), (2.0, 2.0), (4.0, 4.0), (6.0, 6.0)]);
+        // Under 3 px it is solid.
+        let ops = ops_of(r#"<div style="width:40px;height:20px;border:2px double red"></div>"#);
+        let [Op::Fill { path, even_odd: true, .. }] = &ops[..] else {
+            panic!("{ops:?}")
+        };
+        assert_eq!(path.elements().iter().filter(|e| matches!(e, kurbo::PathEl::MoveTo(..))).count(), 2);
+    }
+
+    #[test]
+    fn casts_outer_and_inset_box_shadows_blurred_outside_and_inside_the_box() {
+        let ops = ops_of(r#"<div style="width:40px;height:20px;box-shadow:2px 3px 4px red, inset 0 0 0 2px blue, inset 0 0 6px green"></div>"#);
+        // The outer one first, clipped to outside the box: its mask the box moved by (2, 3), 7 px of blur around it.
+        let Some(Op::Clip { path, ops: shadow }) = ops.first() else {
+            panic!("{ops:?}")
+        };
+        assert!(!path.contains((20.0, 10.0).into()) && path.contains((44.0, 22.0).into()));
+        let [
+            Op::Shadow {
+                x,
+                y,
+                width,
+                height,
+                color,
+                alpha,
+            },
+        ] = &shadow[..]
+        else {
+            panic!("{shadow:?}")
+        };
+        assert_eq!((*x, *y, *width, *height, *color), (-5, -4, 54, 34, Rgba(255, 0, 0, 1.0)));
+        let at = |px: u32, py: u32| alpha.get((py * width + px) as usize).copied().unwrap_or(0);
+        assert_eq!((at(27, 17), at(0, 0)), (255, 0));
+        assert!((100..160).contains(&at(7, 17)), "the edge is half covered: {}", at(7, 17));
+        // Then the inset ones, the last listed at the bottom: a blurred one inside the padding box, dark at the edge.
+        let Some(Op::Clip { path, ops: inset }) = ops.get(1) else { panic!("{ops:?}") };
+        assert_eq!(path.bounding_box(), kurbo::Rect::new(0.0, 0.0, 40.0, 20.0));
+        let [Op::Shadow { x, y, width, alpha, color, .. }] = &inset[..] else {
+            panic!("{inset:?}")
+        };
+        assert_eq!(*color, Rgba(0, 128, 0, 1.0));
+        let at = |px: i32, py: i32| alpha.get(((py - y) as u32 * width + (px - x) as u32) as usize).copied().unwrap_or(0);
+        assert!(at(0, 10) > 100 && at(20, 10) < 10, "{} {}", at(0, 10), at(20, 10));
+        // A spread without blur is a plain ring.
+        let Some(Op::Clip { ops: ring, .. }) = ops.get(2) else { panic!("{ops:?}") };
+        let [Op::Fill { even_odd: true, color, .. }] = &ring[..] else {
+            panic!("{ring:?}")
+        };
+        assert_eq!(*color, Rgba(0, 0, 255, 1.0));
+    }
+
+    #[test]
+    fn paints_linear_and_radial_gradients_over_the_padding_box() {
+        let gradient = |markup: &str| match &ops_of(markup)[..] {
+            [Op::Gradient { gradient, stops, .. }] => (*gradient, stops.clone()),
+            ops => panic!("{markup}: {ops:?}"),
+        };
+        let (red, blue) = (Rgba(255, 0, 0, 1.0), Rgba(0, 0, 255, 1.0));
+        // To a side, between that side and the other; a transparent stop takes each neighbour's colour.
+        assert_eq!(
+            gradient(r#"<div style="width:100px;height:50px;background:linear-gradient(to right, red, transparent, blue)"></div>"#),
+            (
+                Gradient::Linear {
+                    x1: 0.0,
+                    y1: 25.0,
+                    x2: 100.0,
+                    y2: 25.0
+                },
+                vec![(0.0, red), (0.5, Rgba(255, 0, 0, 0.0)), (0.5, Rgba(0, 0, 255, 0.0)), (1.0, blue)]
+            )
+        );
+        // An angle: 180deg is to bottom; stops at lengths, one before an earlier one moved up to it.
+        let (Gradient::Linear { x1, y1, x2, y2 }, stops) =
+            gradient(r#"<div style="width:100px;height:50px;background:linear-gradient(180deg, red 10px, blue 5px)"></div>"#)
+        else {
+            panic!()
+        };
+        assert_eq!([x1, y1.abs().round(), x2, y2], [50.0, 0.0, 50.0, 50.0]);
+        assert_eq!(stops, [(0.2, red), (0.2, blue)]);
+        // To a corner: at right angles to the other diagonal, long enough that the corners take the end colours.
+        let (Gradient::Linear { x1, y1, x2, y2 }, _) =
+            gradient(r#"<div style="width:100px;height:50px;background:linear-gradient(to bottom right, red, blue)"></div>"#)
+        else {
+            panic!()
+        };
+        assert!(((x2 - x1) * 100.0 + (y2 - y1) * -50.0).abs() < 1e-3 && (x1 + x2 - 100.0).abs() < 1e-3);
+        // A circle to the closest side, and an ellipse to the farthest corner.
+        assert_eq!(
+            gradient(r#"<div style="width:100px;height:50px;background:radial-gradient(circle closest-side, red, blue)"></div>"#).0,
+            Gradient::Radial {
+                cx: 50.0,
+                cy: 25.0,
+                rx: 25.0,
+                ry: 25.0
+            }
+        );
+        let (Gradient::Radial { rx, ry, .. }, _) = gradient(r#"<div style="width:100px;height:50px;background:radial-gradient(red, blue)"></div>"#) else {
+            panic!()
+        };
+        assert!((rx - 50.0 * std::f32::consts::SQRT_2).abs() < 1e-3 && (ry - 25.0 * std::f32::consts::SQRT_2).abs() < 1e-3);
+    }
+
+    #[test]
+    fn transforms_a_box_and_its_content_about_its_transform_origin() {
+        let markup =
+            r#"<div style="width:40px;height:20px;margin-left:100px;background:red;font-family:'Liberation Sans';transform:rotate(180deg) scale(2)">x</div>"#;
+        let ops = ops_of(markup);
+        let [Op::Transform { matrix, ops: inside }] = &ops[..] else {
+            panic!("{ops:?}")
+        };
+        // About the centre (120, 10): x' = 360 - 2x, y' = 30 - 2y.
+        let rounded = matrix.map(|v| (v * 1000.0).round() / 1000.0);
+        assert_eq!(rounded, [-2.0, 0.0, 0.0, -2.0, 360.0, 30.0]);
+        assert_eq!(shapes(inside), [([100.0, 0.0, 40.0, 20.0], Rgba(255, 0, 0, 1.0))]);
+        if crate::tests::liberation_sans().is_some() {
+            assert_eq!(texts(inside).len(), 1);
+        }
+        // Nested transforms nest.
+        let ops = ops_of(r#"<div style="transform:translate(5px,0)"><div style="width:4px;height:4px;background:red;transform:translate(0,3px)"></div></div>"#);
+        let [Op::Transform { ops: inner, .. }] = &ops[..] else { panic!("{ops:?}") };
+        assert!(
+            matches!(
+                &inner[..],
+                [Op::Transform {
+                    matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 3.0],
+                    ..
+                }]
+            ),
+            "{inner:?}"
+        );
+        // A 3D function whose matrix stays in the plane is 2D.
+        let ops = ops_of(r#"<div style="width:4px;height:4px;transform:rotateZ(90deg) translate3d(1px, 0, 0)"></div>"#);
+        assert!(matches!(&ops[..], [Op::Transform { .. }]), "{ops:?}");
+        // A transform that flattens the box draws nothing.
+        assert!(ops_of(r#"<div style="width:4px;height:4px;background:red;transform:scale(0)"></div>"#).is_empty());
+    }
+
+    #[test]
+    fn renders_every_box_effect_to_a_pdf() {
+        let markup = r#"<div style="width:60px;height:30px;border:4px dotted red;border-bottom-style:double;border-right:3px dashed blue;box-shadow:2px 2px 4px 1px rgba(0,0,0,0.5), inset 0 0 4px red;background:linear-gradient(45deg, red, transparent 40%, blue), radial-gradient(ellipse closest-side at 20% 30%, yellow, green);transform:rotate(10deg) translate(4px, 2px)"></div>"#;
+        let mut r = Renderer::new();
+        let pdf = r.render_html(&document(&component(markup))).unwrap();
+        assert!(pdf.starts_with(b"%PDF"));
     }
 
     /// A `w` x `h` px black PNG as a data URI.

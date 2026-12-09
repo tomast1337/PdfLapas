@@ -327,6 +327,59 @@ describe("PDFKit renderer", () => {
         await renderer.close();
     });
 
+    test("draws a component's gradients, shadows, transforms and dashed borders from the display list (#892)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const deck = new NodePuppeteerGen(PAGE);
+
+        deck.registerComponent("test/effects", 1, {
+            render: () =>
+                `<div style="display:flex;gap:20px;padding:10px"><div style="width:60px;height:30px;background:linear-gradient(to right, #FF0000, #0000FF)"></div><div style="width:60px;height:30px;background:radial-gradient(#FFFF00, transparent)"></div><div style="width:60px;height:30px;box-shadow:2px 2px 4px rgba(0,0,0,0.5)"></div><div style="width:60px;height:30px;border:3px dashed #00FF00;transform:rotate(90deg)"></div></div>`,
+        });
+        deck.addSlide().addComponent({ type: "test/effects", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 1 });
+        const pdf = await renderer.render(await deck.toHtml());
+        const [content = ""] = pageContents(pdf);
+        const text = new TextDecoder("latin1").decode(pdf);
+
+        // The gradients as shading patterns, the radial one fading through a soft mask.
+        expect(content).toMatch(/\/Pattern cs\n\/Sh\d+ scn/);
+        expect(text).toContain("/ShadingType 2");
+        expect(text).toContain("/ShadingType 3");
+        // The shadow as an image XObject masked by its blur, at its whole px box.
+        expect(content).toMatch(/\/CS\d+ Do/);
+        expect(text).toMatch(/\/ColorSpace \/DeviceGray[^]*\/Decode/);
+        // The rotated box about its centre (a quarter turn), its dashes clipped side by side.
+        expect(content).toMatch(/0 1 -1 0 [\d.-]+ [\d.-]+ cm/);
+        expect(renderer.warnings()).toEqual([]);
+        await renderer.close();
+    });
+
+    test.skipIf(!pdftotext)("keeps the text of a transformed component box extractable, in PDFKit and WASM (#892)", async () => {
+        const pdfkit = await createPdfkitRenderer({ fonts: systemFonts });
+        const wasm = await createWasmRenderer({ fonts: await loadWasmSystemFonts() });
+        const deck = new NodePuppeteerGen(PAGE);
+
+        deck.registerComponent("test/turned", 1, {
+            render: () => `<div style="margin:20px;width:200px;font-family:Arial;font-size:16px;transform:rotate(-5deg) scale(1.2);box-shadow:0 2px 6px #808080;background:linear-gradient(#FFFFFF, #E0E0E0)">Lorem ipsum dolor</div>`,
+        });
+        deck.addSlide().addComponent({ type: "test/turned", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 1 });
+        const directory = await mkdtemp(join(tmpdir(), "pdfkit-turned-"));
+
+        try {
+            for (const renderer of [pdfkit, wasm]) {
+                const file = join(directory, "deck.pdf");
+
+                await writeFile(file, await renderer.render(await deck.toHtml()));
+                const text = Bun.spawnSync([pdftotext ?? "pdftotext", "-raw", "-enc", "UTF-8", file, "-"]).stdout.toString();
+
+                expect(text.trim().split(/\s+/)).toEqual(["Lorem", "ipsum", "dolor"]);
+            }
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+            await pdfkit.close();
+            await wasm.close();
+        }
+    });
+
     test.skipIf(!pdftotext)("writes the text of an SVG picture so a reader extracts it, after a component drew its glyphs (#890)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="10" y="30" font-family="Liberation Sans" font-size="16">Lorem</text></svg>`;
@@ -451,10 +504,10 @@ describe("PDFKit renderer", () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
         const deck = new NodePuppeteerGen(PAGE);
 
-        deck.registerComponent("test/shadow", 1, { render: () => '<div style="box-shadow: 0 1px 2px #000">Lorem</div>' });
-        deck.addSlide().addComponent({ type: "test/shadow", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Lorem" });
+        deck.registerComponent("test/filter", 1, { render: () => '<div style="filter: blur(2px)">Lorem</div>' });
+        deck.addSlide().addComponent({ type: "test/filter", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Lorem" });
         await expect(renderer.render(await deck.toHtml())).rejects.toThrow(
-            "invalid PdfLapas HTML: slide 1: object 'Lorem': component 'test/shadow' v1: CSS property 'box-shadow' on <div> is not drawn by the WASM renderer: render this component with Puppeteer",
+            "invalid PdfLapas HTML: slide 1: object 'Lorem': component 'test/filter' v1: CSS property 'filter' on <div> is not drawn by the WASM renderer: render this component with Puppeteer",
         );
         await renderer.close();
     });

@@ -1083,9 +1083,9 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         // Not skipped even with onUnsupported: "warn": nothing in a component is dropped.
         const unsupported = new PuppeteerGen(PAGE, { renderer });
 
-        unsupported.registerComponent("test/shadow", 1, { schema: z.object({}), render: () => '<div style="box-shadow: 0 1px 2px #000">Badge</div>' });
-        unsupported.addSlide().addComponent({ type: "test/shadow", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Badge" });
-        await expect(unsupported.toPdf()).rejects.toThrow("invalid PdfLapas HTML: slide 1: object 'Badge': component 'test/shadow' v1: CSS property 'box-shadow' on <div> is not drawn by the WASM renderer: render this component with Puppeteer");
+        unsupported.registerComponent("test/filter", 1, { schema: z.object({}), render: () => '<div style="filter: blur(2px)">Badge</div>' });
+        unsupported.addSlide().addComponent({ type: "test/filter", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Badge" });
+        await expect(unsupported.toPdf()).rejects.toThrow("invalid PdfLapas HTML: slide 1: object 'Badge': component 'test/filter' v1: CSS property 'filter' on <div> is not drawn by the WASM renderer: render this component with Puppeteer");
         // A font or stylesheet the component would fetch is not loaded: an error too, never a silent fallback.
         const fetching = new PuppeteerGen(PAGE, { renderer });
 

@@ -268,6 +268,36 @@ impl Effects {
         }
     }
 
+    /// A CSS `box-shadow`'s mask over the whole-px rectangle `area` (x, y, width, height; px), one sample per px, row by
+    /// row: the coverage of `shape` blurred by a Gaussian of `sigma` px, or for an inset shadow (`inset`) of what lies
+    /// outside it. `area` must reach 3 sigma past `shape`. `None` when the render's mask samples would pass
+    /// MAX_RENDER_SAMPLES.
+    pub(crate) fn box_shadow_mask(&mut self, shape: &BezPath, area: (i32, i32, u32, u32), sigma: f32, inset: bool) -> Option<Vec<u8>> {
+        let (x, y, w, h) = (area.0, area.1, area.2 as usize, area.3 as usize);
+        let samples = self.samples.saturating_add(w.saturating_mul(h));
+        if samples > MAX_RENDER_SAMPLES {
+            self.over_budget = true;
+            return None;
+        }
+        self.samples = samples;
+        self.begin(None, Affine::translate((-f64::from(x), -f64::from(y))));
+        self.capture(Transform::identity(), shape, 1.0, None);
+        let capture = self.active.pop()?;
+        self.cells.clear();
+        self.cells.resize(w * h + 2, 0.0);
+        self.mask.clear();
+        self.mask.resize(w * h, 0.0);
+        raster::composite(&capture.lines, |_| 1.0, w, h, &mut self.cells, &mut self.mask);
+        self.spare.push(capture);
+        filter::gaussian_blur(&mut self.mask, w, h, sigma, &mut self.scratch);
+        Some(
+            self.mask
+                .iter()
+                .map(|a| ((if inset { 1.0 - a } else { *a }).clamp(0.0, 1.0) * 255.0).round() as u8)
+                .collect(),
+        )
+    }
+
     fn begin(&mut self, glow: Option<Effect>, inverse: Affine) {
         let mut capture = self.spare.pop().unwrap_or(Capture {
             glow: None,
@@ -486,6 +516,21 @@ impl CustomImage for Matte {
     fn color_space(&self) -> ImageColorspace {
         ImageColorspace::Rgb
     }
+}
+
+/// `color` over a `w` x `h` image whose alpha is `alpha` (row by row) times the colour's: a component's shadow.
+pub(crate) fn matte(color: Rgba, alpha: &[u8], w: u32, h: u32) -> Option<Image> {
+    let Rgba(r, g, b, a) = color;
+    let count = (w as usize).checked_mul(h as usize)?;
+    if alpha.len() != count {
+        return None;
+    }
+    let matte = Matte {
+        size: (w, h),
+        color: [r, g, b].repeat(count).into(),
+        alpha: alpha.iter().map(|v| (f32::from(*v) * a).round() as u8).collect(),
+    };
+    Image::from_custom(matte, true).ok()
 }
 
 /// What an effect is cast by.

@@ -20,6 +20,22 @@ const TEXT = {
     skew: 0,
 };
 const IMAGE = { kind: "image", x: -2.5, y: 0, width: 100, height: 70.25, src: "data:image/png;base64,iVBORw0KGgo=" };
+const LINEAR = {
+    kind: "linearGradient",
+    x1: 0,
+    y1: 25,
+    x2: 100,
+    y2: 25,
+    path: "M0,0 L100,0 L100,50 Z",
+    stops: [
+        [0, 255, 0, 0, 1],
+        [0.5, 255, 0, 0, 0],
+        [1, 0, 0, 255, 1],
+    ],
+};
+const RADIAL = { kind: "radialGradient", cx: 50, cy: 25, rx: 70.5, ry: 35, path: "M0,0 L100,0 L100,50 Z", stops: [[0, 1, 2, 3, 1]] };
+// A 2 x 2 px mask: 4 bytes.
+const SHADOW = { kind: "shadow", x: -5, y: 3, width: 2, height: 2, color: [0, 0, 0, 0.5], alpha: "AH+A/w==" };
 const LIST = {
     version: 1,
     faces: [{ kind: "file", file: 0, index: 0, family: "Lorem" }],
@@ -29,7 +45,12 @@ const LIST = {
             y: 96,
             width: 384,
             height: 48,
-            ops: [{ kind: "opacity", opacity: 0.5, ops: [{ kind: "clip", path: "M0,0 L384,0 L384,48 Z", ops: [{ kind: "fill", path: "M0,0 C1,2 3,4 5,6 Q7,8 9,10 Z", evenOdd: false, color: [255, 0, 0, 1] }, TEXT] }] }, IMAGE],
+            ops: [
+                { kind: "opacity", opacity: 0.5, ops: [{ kind: "clip", path: "M0,0 L384,0 L384,48 Z", ops: [{ kind: "fill", path: "M0,0 C1,2 3,4 5,6 Q7,8 9,10 Z", evenOdd: false, color: [255, 0, 0, 1] }, TEXT] }] },
+                IMAGE,
+                { kind: "transform", matrix: [-1, 0.5, 0, 2, 0.25, -7], ops: [LINEAR, RADIAL] },
+                SHADOW,
+            ],
         },
     ],
 };
@@ -114,7 +135,7 @@ describe("component display list", () => {
         const withOps = (ops: unknown[]) => ({ ...LIST, components: [{ ...component, ops }] });
         let nested: unknown = { kind: "fill", path: "Z", evenOdd: true, color: [0, 0, 0, 1] };
 
-        for (let depth = 0; depth <= 2 * MAX_ELEMENT_DEPTH + 1; depth++) {
+        for (let depth = 0; depth <= 3 * MAX_ELEMENT_DEPTH + 2; depth++) {
             nested = { kind: "opacity", opacity: 1, ops: [nested] };
         }
 
@@ -135,6 +156,27 @@ describe("component display list", () => {
         expect(reason(withOps([{ ...IMAGE, src: "a.png" }]))).toBe("component 0 op 0: an image needs a rectangle and a data: URI");
         expect(reason(withOps([{ ...IMAGE, width: -1 }]))).toBe("component 0 op 0: an image needs a rectangle and a data: URI");
         expect(reason(withOps([{ kind: "gradient" }]))).toBe('component 0 op 0: unknown kind "gradient"');
-        expect(reason(withOps([nested]))).toEndWith(`groups nest deeper than ${2 * MAX_ELEMENT_DEPTH}`);
+        expect(reason(withOps([{ ...LINEAR, stops: [] }]))).toBe("component 0 op 0: a gradient needs stops");
+        expect(
+            reason(
+                withOps([
+                    {
+                        ...LINEAR,
+                        stops: [
+                            [0.5, 0, 0, 0, 1],
+                            [0.25, 0, 0, 0, 1],
+                        ],
+                    },
+                ]),
+            ),
+        ).toBe("component 0 op 0: stop 1 is not [offset, r, g, b, a] with offsets ascending from 0 to 1");
+        expect(reason(withOps([{ ...LINEAR, stops: [[0, 0, 0, 0]] }]))).toBe("component 0 op 0: stop 0 is not [offset, r, g, b, a] with offsets ascending from 0 to 1");
+        expect(reason(withOps([{ ...LINEAR, x2: "100" }]))).toBe("component 0 op 0: a linear gradient needs its two ends");
+        expect(reason(withOps([{ ...LINEAR, path: "m0,0" }]))).toBe("component 0 op 0: path is not absolute SVG path data");
+        expect(reason(withOps([{ ...RADIAL, ry: 0 }]))).toBe("component 0 op 0: a radial gradient needs a centre and radii above 0");
+        expect(reason(withOps([{ kind: "transform", matrix: [1, 0, 0, 1, 0], ops: [] }]))).toBe("component 0 op 0: a transform needs six numbers");
+        expect(reason(withOps([{ ...SHADOW, x: 0.5 }]))).toBe("component 0 op 0: a shadow needs a whole px rectangle, a colour and its mask");
+        expect(reason(withOps([{ ...SHADOW, width: 4 }]))).toBe("component 0 op 0: a shadow's mask is not base64 of width x height bytes");
+        expect(reason(withOps([nested]))).toEndWith(`groups nest deeper than ${3 * MAX_ELEMENT_DEPTH + 1}`);
     });
 });

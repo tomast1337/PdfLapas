@@ -6,17 +6,21 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
+use base64::Engine as _;
 use krilla::geom::{Point, Size, Transform};
-use krilla::paint::FillRule;
+use krilla::num::NormalizedF32;
+use krilla::paint::{Fill, FillRule, LinearGradient, RadialGradient, SpreadMethod};
 use krilla::surface::Surface;
 use krilla::text::{GlyphId, KrillaGlyph};
 use kurbo::{BezPath, Rect, Shape as _};
 
 use crate::Renderer;
 use crate::color::{Rgba, fill_of, unit};
-use crate::image::Picture;
+use crate::image::{BASE64, Picture};
 use crate::path::{rect_path, to_path};
+use crate::svg::stop;
 
 /// The format's version: a reader refuses any other.
 pub(crate) const VERSION: u32 = 1;
@@ -79,6 +83,37 @@ pub(crate) enum Op {
         height: f32,
         src: Rc<str>,
     },
+    /// `path` (nonzero) filled with `gradient`, padded past its ends: its `stops` (offset from 0 to 1, ascending, and
+    /// colour) along it. A box's `linear-gradient()` or `radial-gradient()` background.
+    Gradient {
+        path: BezPath,
+        gradient: Gradient,
+        stops: Vec<(f32, Rgba)>,
+    },
+    /// `ops` drawn under `matrix` (`[a, b, c, d, e, f]`: x' = a x + c y + e, y' = b x + d y + f): a box's `transform`.
+    Transform {
+        matrix: [f32; 6],
+        ops: Vec<Op>,
+    },
+    /// A blurred `box-shadow`: `color` over the whole-px rectangle at `x, y`, `width` by `height` px, at each px the
+    /// colour's alpha times the px's `alpha` (row by row, 255 for full).
+    Shadow {
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        color: Rgba,
+        alpha: Arc<[u8]>,
+    },
+}
+
+/// Where a gradient's stops lie.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Gradient {
+    /// Along the line from `x1, y1` (offset 0) to `x2, y2` (offset 1).
+    Linear { x1: f32, y1: f32, x2: f32, y2: f32 },
+    /// From the centre `cx, cy` (offset 0) out to the ellipse of radii `rx, ry` (offset 1), both above 0.
+    Radial { cx: f32, cy: f32, rx: f32, ry: f32 },
 }
 
 /// A shaped run of one face and size: its glyphs from the pen at `x` on the baseline at `y`.
@@ -193,6 +228,39 @@ fn ops_json(out: &mut String, ops: &[Op]) {
                 let _ = write!(out, r#"{{"kind":"image","x":{x},"y":{y},"width":{width},"height":{height},"src":"#);
                 json_string(out, src);
             }
+            Op::Gradient { path, gradient, stops } => {
+                let _ = match gradient {
+                    Gradient::Linear { x1, y1, x2, y2 } => write!(out, r#"{{"kind":"linearGradient","x1":{x1},"y1":{y1},"x2":{x2},"y2":{y2},"path":"#),
+                    Gradient::Radial { cx, cy, rx, ry } => write!(out, r#"{{"kind":"radialGradient","cx":{cx},"cy":{cy},"rx":{rx},"ry":{ry},"path":"#),
+                };
+                json_string(out, &path.to_svg());
+                out.push_str(r#","stops":["#);
+                for (i, (offset, color)) in stops.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    let Rgba(r, g, b, a) = color;
+                    let _ = write!(out, "[{offset},{r},{g},{b},{a}]");
+                }
+                out.push(']');
+            }
+            Op::Transform { matrix, ops } => {
+                let [a, b, c, d, e, f] = matrix;
+                let _ = write!(out, r#"{{"kind":"transform","matrix":[{a},{b},{c},{d},{e},{f}],"ops":"#);
+                ops_json(out, ops);
+            }
+            Op::Shadow {
+                x,
+                y,
+                width,
+                height,
+                color,
+                alpha,
+            } => {
+                let _ = write!(out, r#"{{"kind":"shadow","x":{x},"y":{y},"width":{width},"height":{height},"color":"#);
+                color_json(out, *color);
+                let _ = write!(out, r#","alpha":"{}""#, BASE64.encode(alpha));
+            }
         }
         out.push('}');
     }
@@ -274,6 +342,74 @@ impl Renderer {
                     Some(Picture::Svg(svg)) => self.draw_svg(surface, &svg, *x, *y, *width, *height),
                     Some(Picture::TooDeepSvg) | None => self.warn("a component image was not decoded when it was laid out; it is not drawn"),
                 },
+                Op::Gradient { path, gradient, stops } => {
+                    let Some(pdf) = to_path(path) else { continue };
+                    if !self.placed(surface, path, None) {
+                        continue;
+                    }
+                    self.effects.capture(surface.ctm(), path, 1.0, None);
+                    let stops = stops.iter().map(|&(offset, color)| stop(offset, color)).collect();
+                    let paint = match *gradient {
+                        Gradient::Linear { x1, y1, x2, y2 } => LinearGradient {
+                            x1,
+                            y1,
+                            x2,
+                            y2,
+                            transform: Transform::identity(),
+                            spread_method: SpreadMethod::Pad,
+                            stops,
+                            anti_alias: false,
+                        }
+                        .into(),
+                        // A circle of radius `rx` about the origin, stretched to the ellipse and moved to the centre.
+                        Gradient::Radial { cx, cy, rx, ry } => RadialGradient {
+                            fx: 0.0,
+                            fy: 0.0,
+                            fr: 0.0,
+                            cx: 0.0,
+                            cy: 0.0,
+                            cr: rx,
+                            transform: Transform::from_row(1.0, 0.0, 0.0, ry / rx, cx, cy),
+                            spread_method: SpreadMethod::Pad,
+                            stops,
+                            anti_alias: false,
+                        }
+                        .into(),
+                    };
+                    surface.set_stroke(None);
+                    surface.set_fill(Some(Fill {
+                        paint,
+                        opacity: NormalizedF32::ONE,
+                        rule: FillRule::NonZero,
+                    }));
+                    surface.draw_path(&pdf);
+                }
+                Op::Transform { matrix, ops } => {
+                    let [a, b, c, d, e, f] = *matrix;
+                    surface.push_transform(&Transform::from_row(a, b, c, d, e, f));
+                    self.draw_ops(surface, ops, fonts);
+                    surface.pop();
+                }
+                Op::Shadow {
+                    x,
+                    y,
+                    width,
+                    height,
+                    color,
+                    alpha,
+                } => {
+                    let (Some(size), Some(image)) = (
+                        Size::from_wh(*width as f32, *height as f32),
+                        crate::effect::matte(*color, alpha, *width, *height),
+                    ) else {
+                        continue;
+                    };
+                    surface.push_transform(&Transform::from_translate(*x as f32, *y as f32));
+                    if self.placed_box(surface, Rect::new(0.0, 0.0, f64::from(*width), f64::from(*height)), "shadow") {
+                        surface.draw_image(image, size);
+                    }
+                    surface.pop();
+                }
             }
         }
     }
@@ -336,11 +472,13 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
-    use super::{Component, DisplayList, Face, Glyph, Op, TextRun, VERSION};
+    use super::{Component, DisplayList, Face, Glyph, Gradient, Op, TextRun, VERSION};
     use crate::Renderer;
     use crate::color::Rgba;
+    use crate::image::BASE64;
     use crate::profile::tests::{PROGRESS, document};
     use crate::tests::liberation_sans;
+    use base64::Engine as _;
     use kurbo::BezPath;
     use serde_json::Value;
 
@@ -418,6 +556,42 @@ mod tests {
                         height: f32_of(&op["height"]),
                         src: op["src"].as_str().unwrap().into(),
                     },
+                    kind @ ("linearGradient" | "radialGradient") => Op::Gradient {
+                        path: path(&op["path"]),
+                        gradient: if kind == "linearGradient" {
+                            Gradient::Linear {
+                                x1: f32_of(&op["x1"]),
+                                y1: f32_of(&op["y1"]),
+                                x2: f32_of(&op["x2"]),
+                                y2: f32_of(&op["y2"]),
+                            }
+                        } else {
+                            Gradient::Radial {
+                                cx: f32_of(&op["cx"]),
+                                cy: f32_of(&op["cy"]),
+                                rx: f32_of(&op["rx"]),
+                                ry: f32_of(&op["ry"]),
+                            }
+                        },
+                        stops: op["stops"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|s| (f32_of(&s[0]), color(&Value::from(s.as_array().unwrap()[1..].to_vec()))))
+                            .collect(),
+                    },
+                    "transform" => Op::Transform {
+                        matrix: std::array::from_fn(|i| f32_of(&op["matrix"][i])),
+                        ops: ops(&op["ops"], color, path),
+                    },
+                    "shadow" => Op::Shadow {
+                        x: op["x"].as_i64().unwrap() as i32,
+                        y: op["y"].as_i64().unwrap() as i32,
+                        width: op["width"].as_u64().unwrap() as u32,
+                        height: op["height"].as_u64().unwrap() as u32,
+                        color: color(&op["color"]),
+                        alpha: BASE64.decode(op["alpha"].as_str().unwrap()).unwrap().into(),
+                    },
                     kind => panic!("unknown op {kind}"),
                 });
             }
@@ -459,6 +633,7 @@ mod tests {
         curve.curve_to((1.0, 2.0), (3.0, 4.0), (5.123_456_789, 6.0));
         curve.close_path();
         let text = "Ünï \"q\"\\ \u{1}😀x";
+        let square = kurbo::Shape::to_path(&kurbo::Rect::new(0.0, 0.0, 10.0, 10.0), 0.1);
         let list = DisplayList {
             faces: vec![
                 Face::File {
@@ -527,6 +702,39 @@ mod tests {
                         width: 100.0,
                         height: 70.25,
                         src: "data:image/png;base64,iVBORw0KGgo=".into(),
+                    },
+                    Op::Transform {
+                        matrix: [-1.0, 0.5, -0.0, 2.0, 1.0 / 3.0, -7.25],
+                        ops: vec![
+                            Op::Gradient {
+                                path: square.clone(),
+                                gradient: Gradient::Linear {
+                                    x1: 0.1,
+                                    y1: -1.0,
+                                    x2: 100.0,
+                                    y2: 1.0 / 3.0,
+                                },
+                                stops: vec![(0.0, Rgba(255, 0, 0, 0.0)), (0.25, Rgba(255, 0, 0, 1.0)), (1.0, Rgba(0, 0, 255, 0.5))],
+                            },
+                            Op::Gradient {
+                                path: square,
+                                gradient: Gradient::Radial {
+                                    cx: 50.0,
+                                    cy: 25.0,
+                                    rx: 70.5,
+                                    ry: 1.0 / 3.0,
+                                },
+                                stops: vec![(0.0, Rgba(1, 2, 3, 1.0)), (1.0, Rgba(4, 5, 6, 1.0))],
+                            },
+                        ],
+                    },
+                    Op::Shadow {
+                        x: -5,
+                        y: 3,
+                        width: 3,
+                        height: 2,
+                        color: Rgba(0, 0, 0, 0.25),
+                        alpha: vec![0, 1, 127, 128, 254, 255].into(),
                     },
                 ],
             }],

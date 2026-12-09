@@ -48,7 +48,43 @@ export type DisplayListOp =
      * The picture of `src`, a base64 data URI (PNG, JPEG, GIF, WebP or SVG), drawn over the rectangle at `x, y`, `width`
      * by `height`: a component's `<img>`, or its inline `<svg>` as an SVG image.
      */
-    | { readonly kind: "image"; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly src: string };
+    | { readonly kind: "image"; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly src: string }
+    /**
+     * `path` (nonzero) filled with a linear gradient from `x1, y1` (offset 0) to `x2, y2` (offset 1), padded past both
+     * ends with their colours.
+     */
+    | {
+          readonly kind: "linearGradient";
+          readonly x1: number;
+          readonly y1: number;
+          readonly x2: number;
+          readonly y2: number;
+          readonly path: string;
+          readonly stops: readonly DisplayListStop[];
+      }
+    /**
+     * `path` (nonzero) filled with a radial gradient from the centre `cx, cy` (offset 0) to the ellipse of radii `rx`
+     * and `ry` (offset 1), padded past it with the last colour.
+     */
+    | {
+          readonly kind: "radialGradient";
+          readonly cx: number;
+          readonly cy: number;
+          readonly rx: number;
+          readonly ry: number;
+          readonly path: string;
+          readonly stops: readonly DisplayListStop[];
+      }
+    /** `ops` drawn through the affine `matrix` [a, b, c, d, e, f] (x' = a x + c y + e, y' = b x + d y + f). */
+    | { readonly kind: "transform"; readonly matrix: readonly [number, number, number, number, number, number]; readonly ops: readonly DisplayListOp[] }
+    /**
+     * A blurred shadow: `color` through the `width` x `height` px mask `alpha` (base64, one byte of coverage per px, row
+     * by row from the top), its top-left corner at the whole px `x, y`.
+     */
+    | { readonly kind: "shadow"; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly color: DisplayListColor; readonly alpha: string };
+
+/** A gradient stop: its offset (0-1, ascending) and colour; two stops at one offset make a hard edge. */
+export type DisplayListStop = readonly [offset: number, r: number, g: number, b: number, a: number];
 
 /** One component: its box in slide px and its operations, clipped to the box. */
 export type DisplayListComponent = { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly ops: readonly DisplayListOp[] };
@@ -62,8 +98,8 @@ const NUMBER = String.raw`-?\d+(?:\.\d+)?`;
 const POINT = `${NUMBER},${NUMBER}`;
 /** kurbo's `BezPath::to_svg`: absolute commands, each point `x,y`, one space between commands and between points. */
 const PATH = new RegExp(`^(?:(?:[ML]${POINT}|Q${POINT} ${POINT}|C${POINT} ${POINT} ${POINT}|Z)(?: |$))*$`);
-/** An element pushes at most an opacity group and a clip. */
-const MAX_OP_DEPTH = 2 * MAX_ELEMENT_DEPTH;
+/** An element pushes at most a transform, an opacity group and a clip; its shadows and border sides each one clip more. */
+const MAX_OP_DEPTH = 3 * MAX_ELEMENT_DEPTH + 1;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isFinite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -141,7 +177,7 @@ export function readComponentDisplayList(json: string): ReadComponentDisplayList
                 return { kind: "invalid", reason: `${at} is not an object` };
             }
 
-            if (op.kind === "fill" || op.kind === "clip") {
+            if (op.kind === "fill" || op.kind === "clip" || op.kind === "linearGradient" || op.kind === "radialGradient") {
                 if (typeof op.path !== "string" || !PATH.test(op.path)) {
                     return { kind: "invalid", reason: `${at}: path is not absolute SVG path data` };
                 }
@@ -155,6 +191,72 @@ export function readComponentDisplayList(json: string): ReadComponentDisplayList
                 }
 
                 out.push({ kind: "fill", path: op.path as string, evenOdd: op.evenOdd, color: [fill[0], fill[1], fill[2], fill[3]] });
+            } else if (op.kind === "linearGradient" || op.kind === "radialGradient") {
+                const path = op.path as string;
+                const stops: DisplayListStop[] = [];
+
+                if (!Array.isArray(op.stops) || op.stops.length === 0) {
+                    return { kind: "invalid", reason: `${at}: a gradient needs stops` };
+                }
+
+                for (const stop of op.stops as unknown[]) {
+                    const [offset, r, g, b, a] = Array.isArray(stop) && stop.length === 5 ? (stop as unknown[]) : [];
+                    const color = [r, g, b, a];
+                    const previous = stops.at(-1)?.[0] ?? 0;
+
+                    if (!isFinite(offset) || offset < previous || offset > 1 || !isColor(color)) {
+                        return { kind: "invalid", reason: `${at}: stop ${stops.length} is not [offset, r, g, b, a] with offsets ascending from 0 to 1` };
+                    }
+
+                    stops.push([offset, color[0], color[1], color[2], color[3]]);
+                }
+
+                if (op.kind === "linearGradient") {
+                    const { x1, y1, x2, y2 } = op;
+
+                    if (!isFinite(x1) || !isFinite(y1) || !isFinite(x2) || !isFinite(y2)) {
+                        return { kind: "invalid", reason: `${at}: a linear gradient needs its two ends` };
+                    }
+
+                    out.push({ kind: "linearGradient", x1, y1, x2, y2, path, stops });
+                } else {
+                    const { cx, cy, rx, ry } = op;
+
+                    if (!isFinite(cx) || !isFinite(cy) || !isFinite(rx) || rx <= 0 || !isFinite(ry) || ry <= 0) {
+                        return { kind: "invalid", reason: `${at}: a radial gradient needs a centre and radii above 0` };
+                    }
+
+                    out.push({ kind: "radialGradient", cx, cy, rx, ry, path, stops });
+                }
+            } else if (op.kind === "transform") {
+                const { matrix } = op;
+
+                if (!Array.isArray(matrix) || matrix.length !== 6 || !matrix.every(isFinite)) {
+                    return { kind: "invalid", reason: `${at}: a transform needs six numbers` };
+                }
+
+                const inner = ops(op.ops, at, depth + 1);
+
+                if (inner.kind === "invalid") {
+                    return inner;
+                }
+
+                const [a, b, c, d, e, f] = matrix as number[];
+
+                out.push({ kind: "transform", matrix: [a!, b!, c!, d!, e!, f!], ops: inner.ops });
+            } else if (op.kind === "shadow") {
+                const { x, y, width, height, color, alpha } = op;
+
+                if (!Number.isInteger(x) || !Number.isInteger(y) || !isIndex(width) || width === 0 || !isIndex(height) || height === 0 || !isColor(color) || typeof alpha !== "string") {
+                    return { kind: "invalid", reason: `${at}: a shadow needs a whole px rectangle, a colour and its mask` };
+                }
+
+                // Base64 of width x height bytes, its padding included.
+                if (!/^[A-Za-z0-9+/]*={0,2}$/.test(alpha) || alpha.length !== Math.ceil((width * height) / 3) * 4) {
+                    return { kind: "invalid", reason: `${at}: a shadow's mask is not base64 of width x height bytes` };
+                }
+
+                out.push({ kind: "shadow", x: x as number, y: y as number, width, height, color: [color[0], color[1], color[2], color[3]], alpha });
             } else if (op.kind === "opacity" || op.kind === "clip") {
                 const inner = ops(op.ops, at, depth + 1);
 

@@ -155,7 +155,7 @@ The WASM backend (and `@pdflapas/native`) lays a component's markup out with
 [Blitz](https://github.com/DioxusLabs/blitz) (html5ever, Stylo and Taffy) under the deck's stylesheet, as
 Chromium does, and draws the result itself: text stays real, extractable PDF text. Block, inline,
 `inline-block`, flexbox and grid layout, padding, margins, gaps, classes and `<style>`, background colors,
-solid borders, `border-radius`, `overflow` clipping, `opacity` and the font properties work, so the metric
+borders, `border-radius`, `overflow` clipping, `opacity`, [box effects](#box-effects) and the font properties work, so the metric
 cards above draw as they do in Chromium:
 
 ```typescript
@@ -166,9 +166,9 @@ pres.registerComponent("acme/badge", 1, {
 ```
 
 Tables work too, within [the limits below](#tables), and so do `<img>` and inline `<svg>`
-([below](#images-and-svg)). Form controls, list markers, shadows, gradients,
-transforms, filters, text decoration, letter and word spacing, justified text and non-solid borders are not drawn
-yet, and nothing is fetched
+([below](#images-and-svg)), and so do shadows, gradients and transforms ([below](#box-effects)). Form controls,
+list markers, filters, text decoration, letter and word spacing, justified text and grooved, ridged, inset and
+outset borders are not drawn yet, and nothing is fetched
 (`@font-face`, `@import` and `url(...)` are errors; fonts come from the renderer's `fonts`): the WASM renderer throws,
 naming the slide, the object, the component and the element or property (`onUnsupported: "warn"` does not
 skip it). Render such components with Puppeteer. The exact list is in
@@ -191,7 +191,8 @@ pdf-core does not draw them yet:
 - `<caption>`, and text or boxes that are not table parts where only table parts go (directly in a `<table>`,
   `<tbody>` or `<tr>`, or a `<td>` outside a row): Chromium wraps those in anonymous table boxes, Blitz builds none;
 - `vertical-align` other than `top`, `middle` and `bottom` on a cell (Blitz puts `baseline` text at the top);
-- in `border-collapse: collapse`, a border style other than `solid`, a translucent border color, and a row with fewer
+- in `border-collapse: collapse`, a border style other than `solid`, `dashed` and `dotted`, a translucent border
+  color, `background-image` or `box-shadow` on a cell, `transform` on any table part, and a row with fewer
   cells than the table has columns (a grid slot no cell covers);
 - a `rowspan` reaching past its row group or the table, or `rowspan="0"`;
 - `opacity`, `position` other than `static`, or `visibility: collapse` on a table part, `empty-cells: hide`, and
@@ -230,6 +231,44 @@ Where the result still differs from Chromium: an inline `<svg>` that gets no siz
 `stroke` inherited from the HTML around it, are not resolved into the SVG; inherited text in a generic family
 (`sans-serif`) draws in the SVG's default face; `object-fit` does not apply to an inline `<svg>` (its
 `preserveAspectRatio` does).
+
+### Box effects
+
+These draw in both renderers as Chromium paints them, in Chromium's order (outer shadows, background color,
+gradients, inset shadows, border, content):
+
+- **Borders** `dashed`, `dotted` and `double`, each side in its own style and clipped to its mitred corner. Dashes
+  follow Chromium's lengths for the border width (2 widths long and 1 apart from 3 px, 3 and 2 below), the gap
+  stretched so that a dash ends each end of the side; dots are round past 3 px wide, square below; a `double`
+  border is two stripes of a third of the width each, solid under 3 px. Collapsed table borders take `dashed` and
+  `dotted` too.
+- **`box-shadow`**, outer and `inset`, with offset, blur, spread and several shadows: the shape (radii grown or shrunk
+  by the spread as CSS says) is blurred by a Gaussian of half the blur radius, an outer shadow clipped to outside the
+  border box and an inset one to the padding box. The blur is rasterized once by pdf-core, so both renderers draw
+  the same mask: an image XObject with the blur as its soft mask, a few px larger than the shadow. A shadow without
+  blur is a vector fill. Blurred shadows count against the render's effect sample budget.
+- **`linear-gradient()`** (angles, `to <side>` and `to <corner>`) and **`radial-gradient()`** (`circle` or
+  `ellipse`, a length or `closest-side`, `farthest-side`, `closest-corner`, `farthest-corner`, `at <position>`)
+  backgrounds, several layers, stops at lengths or percentages, as PDF shadings sized to the padding box and
+  painted over the border box. A transparent stop takes its neighbours' colour, as CSS's premultiplied
+  interpolation shows it.
+- **`transform`** (and `rotate`, `scale`, `translate`), 2D, about `transform-origin`, nested: the box and
+  everything in it is drawn through the matrix, and its text stays extractable PDF text. A transform that flattens
+  the box (`scale(0)`) draws nothing.
+
+These are errors naming the element and property, as above:
+
+- `repeating-linear-gradient()`, `repeating-radial-gradient()`, `conic-gradient()`, `url()` images, interpolation
+  hints (a lone percentage between stops), interpolation in a color space other than sRGB (`in oklab`), a radial
+  stop at a negative position, and `background-size`, `background-position`, `background-origin` or
+  `background-clip` other than their initial values with a gradient;
+- a 3D transform (`rotateX()`, `perspective()`, `matrix3d()`, ...);
+- `transform` or `box-shadow` on an inline box, and `background-image` or `box-shadow` on a collapsed table cell;
+- `border-radius` with a dashed or dotted border.
+
+Where the result still differs from Chromium: a gradient pads past the padding box into the border area where
+Chromium repeats it as a tile, which only a dashed, dotted, double or translucent border shows; a default-method
+gradient with a modern color (`oklch()`) interpolates in sRGB.
 
 ### Fonts
 
@@ -310,10 +349,18 @@ op = { kind: "fill", path, evenOdd, color }           // SVG path data (M L Q C 
        embolden, skew,                                // synthetic bold stroke width, italic shear
        glyphs: [[id, advance, dx, dy, start, end]] }  // glyph id, px; UTF-16 range of `text` it shows
    | { kind: "image", x, y, width, height, src }      // a base64 data: URI picture over the rectangle
+   | { kind: "linearGradient", x1, y1, x2, y2,        // the path (nonzero) filled from (x1, y1) at 0
+       path, stops: [[offset, r, g, b, alpha]] }      // to (x2, y2) at 1, padded past both ends
+   | { kind: "radialGradient", cx, cy, rx, ry,        // from the centre at 0 to the ellipse of radii
+       path, stops }                                  // rx, ry at 1, padded past it
+   | { kind: "transform", matrix: [a, b, c, d, e, f], ops }  // ops drawn through the matrix
+   | { kind: "shadow", x, y, width, height, color,    // color through a width x height px mask at whole
+       alpha }                                        // px (x, y); alpha base64, a byte per px, by rows
 ```
 
-The `image` op came after the first lists: a list with no picture reads the same as before, and an older reader
-refuses one that has a picture (an unknown kind), so the version stays 1.
+The `image`, `linearGradient`, `radialGradient`, `transform` and `shadow` ops came after the first lists: a list
+without them reads the same as before, and an older reader refuses one that has them (an unknown kind), so the
+version stays 1.
 
 Lengths are px from the component box's top-left corner; a reader clips the ops to the box. A version other
 than the reader's is invalid.

@@ -29,7 +29,7 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 | Tables | 7 | 7/7 | 7/7 |
 | Positioning | 5 | 5/5 | 5/5 |
 | Boxes | 8 | 3/8 | 3/8 |
-| Replaced content | 2 | 0/2 | 0/2 |
+| Replaced content | 3 | 3/3 | 3/3 |
 | Fonts | 7 | 3/7 | 4/7 |
 | Selectors and cascade | 5 | 5/5 | 5/5 |
 
@@ -117,12 +117,13 @@ Boxes: WASM 3/8, PDFKit 3/8.
 
 ## Replaced content
 
-Replaced content: WASM 0/2, PDFKit 0/2.
+Replaced content: WASM 3/3, PDFKit 3/3.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `img-object-fit` | &lt;img> (data URI) with object-fit fill, contain and cover | unsupported: &lt;img> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: &lt;img> is not drawn by the WASM renderer: render this component with Puppeteer |
-| `inline-svg` | inline &lt;svg> with shapes and text | unsupported: &lt;svg> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: &lt;svg> is not drawn by the WASM renderer: render this component with Puppeteer |
+| `img-object-fit` | &lt;img> (data URI) with object-fit fill, contain and cover | pass (RMSE 0.0476, text 0.00 px) | pass (RMSE 0.0476, text 0.00 px) |
+| `img-object-position-radius` | &lt;img> with object-position, object-fit none and scale-down, and a rounded, padded, bordered box | pass (RMSE 0.0482, text 0.00 px) | pass (RMSE 0.0482, text 0.00 px) |
+| `inline-svg` | inline &lt;svg> with shapes and text | pass (RMSE 0.0150, text 0.02 px) | pass (RMSE 0.0150, text 0.00 px) |
 
 ## Fonts
 

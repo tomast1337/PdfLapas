@@ -501,22 +501,30 @@
   },
   "img-object-fit": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'img-object-fit': component 'css/fixture' v1: <img> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0476,
+      "textDelta": 0,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'img-object-fit': component 'css/fixture' v1: <img> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0476,
+      "textDelta": 0,
+      "unmatched": 0
     }
   },
   "inline-svg": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'inline-svg': component 'css/fixture' v1: <svg> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.015,
+      "textDelta": 0.02,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'inline-svg': component 'css/fixture' v1: <svg> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.015,
+      "textDelta": 0,
+      "unmatched": 0
     }
   },
   "font-weight-style": {
@@ -708,6 +716,20 @@
       "result": "pass",
       "rmse": 0.0025,
       "textDelta": 0.05,
+      "unmatched": 0
+    }
+  },
+  "img-object-position-radius": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0482,
+      "textDelta": 0,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0482,
+      "textDelta": 0,
       "unmatched": 0
     }
   }

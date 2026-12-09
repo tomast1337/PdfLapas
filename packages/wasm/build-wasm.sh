@@ -169,7 +169,9 @@ root=$PWD
 # +8,526 B: component box effects (#892): dashed, dotted and double borders, box-shadow masks, linear and radial
 # gradients and transforms in pdf-core's component walk, and their display list ops, 2,477,186 -> 2,485,712 B
 # measured; budget = that size.
-GZIP_BUDGET=2485712
+# -659 B: component letter-spacing, word-spacing and text-align: justify (#894): Parley already spaces and justifies
+# the glyphs, so pdf-core only drops three refusals, 2,485,712 -> 2,485,053 B measured; budget = that size.
+GZIP_BUDGET=2485053
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

@@ -155,7 +155,8 @@ The WASM backend (and `@pdflapas/native`) lays a component's markup out with
 [Blitz](https://github.com/DioxusLabs/blitz) (html5ever, Stylo and Taffy) under the deck's stylesheet, as
 Chromium does, and draws the result itself: text stays real, extractable PDF text. Block, inline,
 `inline-block`, flexbox and grid layout, padding, margins, gaps, classes and `<style>`, background colors,
-borders, `border-radius`, `overflow` clipping, `opacity`, [box effects](#box-effects) and the font properties work, so the metric
+borders, `border-radius`, `overflow` clipping, `opacity`, [box effects](#box-effects), the font properties,
+`letter-spacing`, `word-spacing` and `text-align: justify` work, so the metric
 cards above draw as they do in Chromium:
 
 ```typescript
@@ -167,8 +168,7 @@ pres.registerComponent("acme/badge", 1, {
 
 Tables work too, within [the limits below](#tables), and so do `<img>` and inline `<svg>`
 ([below](#images-and-svg)), and so do shadows, gradients and transforms ([below](#box-effects)). Form controls,
-list markers, filters, text decoration, letter and word spacing, justified text and grooved, ridged, inset and
-outset borders are not drawn yet, and nothing is fetched
+list markers, filters, text decoration and grooved, ridged, inset and outset borders are not drawn yet, and nothing is fetched
 (`@font-face`, `@import` and `url(...)` are errors; fonts come from the renderer's `fonts`): the WASM renderer throws,
 naming the slide, the object, the component and the element or property (`onUnsupported: "warn"` does not
 skip it). Render such components with Puppeteer. The exact list is in
@@ -361,6 +361,10 @@ op = { kind: "fill", path, evenOdd, color }           // SVG path data (M L Q C 
 The `image`, `linearGradient`, `radialGradient`, `transform` and `shadow` ops came after the first lists: a list
 without them reads the same as before, and an older reader refuses one that has them (an unknown kind), so the
 version stays 1.
+
+A glyph's `advance` is the pen step layout gave it, letter spacing, word spacing and justification included, so
+a justified or spaced line needs no op of its own: a reader steps each glyph by its `advance`, not by the face's
+width.
 
 Lengths are px from the component box's top-left corner; a reader clips the ops to the box. A version other
 than the reader's is invalid.

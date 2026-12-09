@@ -984,8 +984,10 @@ backend.
   Text is drawn in the face Blitz picked, at its pen position, through pdf-core's own text drawing, so it is
   real, extractable PDF text. What works: block, inline, `inline-block`, flexbox and grid layout; `padding`,
   `margin`, `gap`, `box-sizing`, `width`/`height` in any CSS unit; classes, ids, selectors and `<style>`;
-  `font-family`, `font-size`, `font-weight`, `font-style`, `line-height`, `color`, `text-align` (not
-  `justify`), `white-space`, inline backgrounds; `display: none`, `visibility: hidden`. Font names resolve
+  `font-family`, `font-size`, `font-weight`, `font-style`, `line-height`, `color`, `text-align` (`justify`
+  widens the spaces of every line but the last and those a forced break ends, as Chromium does; `text-align-last`),
+  `letter-spacing` (after every character, the last on a line too) and `word-spacing` (on every space), in any
+  unit and negative, `white-space`, inline backgrounds; `display: none`, `visibility: hidden`. Font names resolve
   in the render's fonts with the metric aliases profile text uses (Calibri to Carlito, Arial to Liberation
   Sans, Times New Roman to Liberation Serif, Courier New to Liberation Mono, when the named face is not
   loaded), and `sans-serif` to the fallback chain. What is not drawn is an error naming the slide, the
@@ -996,8 +998,8 @@ backend.
   `<progress>`, `<script>`, `<link>` and `<math>` (hidden or not); the table features listed in
   [COMPONENTS.md](./COMPONENTS.md#tables); the box effects [COMPONENTS.md](./COMPONENTS.md#box-effects) lists as
   not drawn (`background-image` other than those gradients, 3D transforms, `box-shadow` and `transform` on an
-  inline box); the properties `filter`, `backdrop-filter`, `mix-blend-mode`, `float`, `display: list-item`, `clip-path`, `mask-image`, `outline`, `text-shadow`,
-  `text-decoration-line`, `letter-spacing`, `word-spacing` and `text-align: justify`; CSS that would fetch, which the WASM renderer never does: `@font-face`, `@import` or `url(...)` in a component's `<style>`, in a `style` attribute or in the deck stylesheet; border styles other
+  inline box); the properties `filter`, `backdrop-filter`, `mix-blend-mode`, `float`, `display: list-item`, `clip-path`, `mask-image`, `outline`, `text-shadow`
+  and `text-decoration-line`; CSS that would fetch, which the WASM renderer never does: `@font-face`, `@import` or `url(...)` in a component's `<style>`, in a `style` attribute or in the deck stylesheet; border styles other
   than `solid`, `dashed`, `dotted` and `double`; `border-radius` with border colors that differ per side, or
   with a dashed or dotted border; a border or `opacity` on an inline
   box; right-to-left text. Weights pick the regular or the bold face (600 and up), as SVG text does. For

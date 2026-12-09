@@ -278,6 +278,18 @@ export const CSS_FIXTURES: readonly CssFixture[] = [
         title: "rotate, scale and translate",
         html: `<div style="display:flex;gap:30px;padding:20px">${swatch("background:#4472C4;transform:rotate(15deg)")}${swatch("background:#ED7D31;transform:scale(0.6)")}${swatch("background:#70AD47;transform:translate(10px, 20px)")}</div>`,
     },
+    {
+        group: "boxes",
+        name: "transform-text",
+        title: "text in rotated, scaled and nested transformed boxes",
+        html: `<div style="display:flex;gap:30px;padding:20px;font-size:16px"><div style="padding:6px;background:#DDEBF7;transform:rotate(-8deg)">Lorem ipsum</div><div style="padding:6px;border:2px solid #4472C4;transform:scale(1.3);transform-origin:0 0">dolor</div><div style="transform:translate(10px, 10px)"><div style="padding:6px;background:#FFF2CC;transform:rotate(90deg)">sit amet</div></div></div>`,
+    },
+    {
+        group: "boxes",
+        name: "box-shadow-multiple",
+        title: "several box-shadows with spread, offsets and rounded corners",
+        html: `<div style="display:flex;gap:30px;padding:16px">${swatch("background:#FFFFFF;border-radius:10px;box-shadow:0 0 0 3px #4472C4, 6px 6px 10px 2px rgba(0,0,0,0.4)")}${swatch("background:#FFFFFF;box-shadow:inset 6px 6px 8px -2px #ED7D31, inset -4px -4px 0 #70AD47")}${swatch("border:3px dashed #333333;box-shadow:-5px 4px 4px #888888")}</div>`,
+    },
     // Replaced content.
     {
         group: "replaced",

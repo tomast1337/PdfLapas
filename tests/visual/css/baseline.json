@@ -269,52 +269,72 @@
   },
   "table-auto-layout": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'table-auto-layout': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0383,
+      "textDelta": 0.02,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'table-auto-layout': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0383,
+      "textDelta": 0.03,
+      "unmatched": 0
     }
   },
   "table-fixed-layout": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'table-fixed-layout': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0266,
+      "textDelta": 0.07,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'table-fixed-layout': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0266,
+      "textDelta": 0.05,
+      "unmatched": 0
     }
   },
   "table-spans": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'table-spans': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0246,
+      "textDelta": 0.07,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'table-spans': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0246,
+      "textDelta": 0.05,
+      "unmatched": 0
     }
   },
   "table-border-separate": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'table-border-separate': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0316,
+      "textDelta": 0.02,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'table-border-separate': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0316,
+      "textDelta": 0.03,
+      "unmatched": 0
     }
   },
   "table-border-collapse": {
     "wasm": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'table-border-collapse': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0188,
+      "textDelta": 0.02,
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "unsupported",
-      "message": "invalid PdfLapas HTML: slide 1: object 'table-border-collapse': component 'css/fixture' v1: <table> is not drawn by the WASM renderer: render this component with Puppeteer"
+      "result": "pass",
+      "rmse": 0.0188,
+      "textDelta": 0.03,
+      "unmatched": 0
     }
   },
   "position-relative": {
@@ -660,6 +680,34 @@
       "result": "pass",
       "rmse": 0.0018,
       "textDelta": 0.03,
+      "unmatched": 0
+    }
+  },
+  "table-row-groups": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0395,
+      "textDelta": 0.1,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0395,
+      "textDelta": 0.08,
+      "unmatched": 0
+    }
+  },
+  "table-vertical-align": {
+    "wasm": {
+      "result": "pass",
+      "rmse": 0.0025,
+      "textDelta": 0.07,
+      "unmatched": 0
+    },
+    "pdfkit": {
+      "result": "pass",
+      "rmse": 0.0025,
+      "textDelta": 0.05,
       "unmatched": 0
     }
   }

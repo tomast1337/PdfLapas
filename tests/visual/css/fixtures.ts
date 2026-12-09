@@ -186,6 +186,18 @@ export const CSS_FIXTURES: readonly CssFixture[] = [
         title: "border-collapse: collapse with mixed widths",
         html: `<table style="border-collapse:collapse"><tr><th style="border:3px solid #4472C4;padding:4px">Lorem</th><th style="border:1px solid #333333;padding:4px">Ipsum</th></tr><tr><td style="border:1px solid #333333;padding:4px">Dolor</td><td style="border:1px solid #333333;padding:4px">Sit amet</td></tr></table>`,
     },
+    {
+        group: "tables",
+        name: "table-row-groups",
+        title: "thead and tbody with zebra row backgrounds and row borders, collapsed",
+        html: `<style>.fx-zebra tbody tr:nth-child(even){background:#F2F2F2}.fx-zebra tr{border-bottom:1px solid #A6A6A6}.fx-zebra td,.fx-zebra th{padding:3px 6px;text-align:left}</style><table class="fx-zebra" style="border-collapse:collapse;width:300px"><thead style="background:#4472C4;color:#FFFFFF"><tr style="border-bottom:2px solid #17365D"><th>Lorem</th><th>Ipsum</th><th>Dolor</th></tr></thead><tbody><tr><td>Sit</td><td>Amet</td><td>Elit</td></tr><tr><td>Sed</td><td>Do</td><td>Tempor</td></tr><tr><td>Magna</td><td>Aliqua</td><td>Enim</td></tr><tr><td>Minim</td><td>Veniam</td><td>Nostrud</td></tr></tbody></table>`,
+    },
+    {
+        group: "tables",
+        name: "table-vertical-align",
+        title: "vertical-align top, middle and bottom in cells of a tall row",
+        html: `<table style="border-spacing:4px"><tr style="height:70px"><td style="${cell};vertical-align:top">Lorem</td><td style="${cell}">Ipsum</td><td style="${cell};vertical-align:bottom">Dolor</td><td style="background:#FCE4D6;padding:4px 6px;width:90px">Sit amet, consectetur adipiscing elit</td></tr></table>`,
+    },
     // Positioning.
     {
         group: "positioning",

@@ -26,7 +26,7 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 | Block and inline formatting | 9 | 6/9 | 6/9 |
 | Flexbox | 6 | 6/6 | 6/6 |
 | Grid | 5 | 5/5 | 5/5 |
-| Tables | 5 | 0/5 | 0/5 |
+| Tables | 7 | 7/7 | 7/7 |
 | Positioning | 5 | 5/5 | 5/5 |
 | Boxes | 8 | 3/8 | 3/8 |
 | Replaced content | 2 | 0/2 | 0/2 |
@@ -76,15 +76,17 @@ Grid: WASM 5/5, PDFKit 5/5.
 
 ## Tables
 
-Tables: WASM 0/5, PDFKit 0/5.
+Tables: WASM 7/7, PDFKit 7/7.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `table-auto-layout` | table-layout: auto sizing columns by content | unsupported: &lt;table> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: &lt;table> is not drawn by the WASM renderer: render this component with Puppeteer |
-| `table-fixed-layout` | table-layout: fixed with column widths | unsupported: &lt;table> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: &lt;table> is not drawn by the WASM renderer: render this component with Puppeteer |
-| `table-spans` | colspan and rowspan | unsupported: &lt;table> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: &lt;table> is not drawn by the WASM renderer: render this component with Puppeteer |
-| `table-border-separate` | border-collapse: separate with border-spacing | unsupported: &lt;table> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: &lt;table> is not drawn by the WASM renderer: render this component with Puppeteer |
-| `table-border-collapse` | border-collapse: collapse with mixed widths | unsupported: &lt;table> is not drawn by the WASM renderer: render this component with Puppeteer | unsupported: &lt;table> is not drawn by the WASM renderer: render this component with Puppeteer |
+| `table-auto-layout` | table-layout: auto sizing columns by content | pass (RMSE 0.0383, text 0.02 px) | pass (RMSE 0.0383, text 0.03 px) |
+| `table-fixed-layout` | table-layout: fixed with column widths | pass (RMSE 0.0266, text 0.07 px) | pass (RMSE 0.0266, text 0.05 px) |
+| `table-spans` | colspan and rowspan | pass (RMSE 0.0246, text 0.07 px) | pass (RMSE 0.0246, text 0.05 px) |
+| `table-border-separate` | border-collapse: separate with border-spacing | pass (RMSE 0.0316, text 0.02 px) | pass (RMSE 0.0316, text 0.03 px) |
+| `table-border-collapse` | border-collapse: collapse with mixed widths | pass (RMSE 0.0188, text 0.02 px) | pass (RMSE 0.0188, text 0.03 px) |
+| `table-row-groups` | thead and tbody with zebra row backgrounds and row borders, collapsed | pass (RMSE 0.0395, text 0.10 px) | pass (RMSE 0.0395, text 0.08 px) |
+| `table-vertical-align` | vertical-align top, middle and bottom in cells of a tall row | pass (RMSE 0.0025, text 0.07 px) | pass (RMSE 0.0025, text 0.05 px) |
 
 ## Positioning
 

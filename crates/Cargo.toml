@@ -1,9 +1,16 @@
 [workspace]
 resolver = "2"
 members = ["pdf-core", "pdf-wasm", "pdf-ffi"]
+# Vendored third-party source, patched in below: not ours to lint or format.
+exclude = ["vendor"]
 
 [workspace.dependencies]
 pdf-core = { path = "pdf-core" }
+
+# blitz-dom with unquantized line layout, so component lines sit where Chromium puts them (#880).
+# vendor/blitz-dom/PATCHES.md has the diff and how to drop it.
+[patch.crates-io]
+blitz-dom = { path = "vendor/blitz-dom" }
 
 [profile.release]
 opt-level = "z"

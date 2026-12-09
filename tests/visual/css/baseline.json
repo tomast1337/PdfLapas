@@ -361,16 +361,16 @@
   },
   "overflow-clip": {
     "wasm": {
-      "result": "fail",
+      "result": "pass",
       "rmse": 0.045,
       "textDelta": 0.27,
-      "unmatched": 1
+      "unmatched": 0
     },
     "pdfkit": {
-      "result": "fail",
+      "result": "pass",
       "rmse": 0.045,
       "textDelta": 0.25,
-      "unmatched": 1
+      "unmatched": 0
     }
   },
   "overflow-radius-clip": {

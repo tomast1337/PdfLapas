@@ -255,3 +255,15 @@ op = { kind: "fill", path, evenOdd, color }           // SVG path data (M L Q C 
 
 Lengths are px from the component box's top-left corner; a reader clips the ops to the box. A version other
 than the reader's is invalid.
+
+### Clipped text
+
+Text that `overflow` clipping (or the component box) hides is left out of the PDF, as Chromium leaves it out:
+not drawn and not in the text layer, so copy-paste and `pdftotext` do not return it. The rule is Chromium's,
+measured with `pdftotext` on its PDFs, and it goes glyph by glyph: a glyph stays when the box of its ink
+meets the bounds of every clip around it (a rounded clip counts as its bounding box), and a blank glyph such as
+a space stays when its pen is inside them. A glyph the clip cuts through stays whole in the text layer, so a
+word cut at the edge reads as far as it shows (`Charlie` cut through its `a` reads `Cha`); a glyph whose
+advance reaches into the clip but whose ink does not is left out. Bitmap glyphs (colour emoji) have no outline to
+measure and always stay. The display list holds only the glyphs that stay, each span of them a text run of its
+own, so WASM and PDFKit extract the same words.

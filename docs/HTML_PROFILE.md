@@ -978,7 +978,9 @@ backend.
   own, as Chromium cascades the deck. A component's own `<style>` therefore reaches the others too, as it does
   in Chromium. Blitz's boxes are drawn by pdf-core: a background color fills the border box (rounded by
   `border-radius`, elliptical corners included); a solid border is a ring, or a trapezoid per side when the
-  side colors differ; `overflow` other than `visible` clips to the padding box; `opacity` groups the box.
+  side colors differ, and dashed, dotted and double borders, `box-shadow`, `linear-gradient()` and
+  `radial-gradient()` backgrounds and 2D `transform`s are drawn as [COMPONENTS.md](./COMPONENTS.md#box-effects)
+  describes; `overflow` other than `visible` clips to the padding box; `opacity` groups the box.
   Text is drawn in the face Blitz picked, at its pen position, through pdf-core's own text drawing, so it is
   real, extractable PDF text. What works: block, inline, `inline-block`, flexbox and grid layout; `padding`,
   `margin`, `gap`, `box-sizing`, `width`/`height` in any CSS unit; classes, ids, selectors and `<style>`;
@@ -992,16 +994,17 @@ backend.
   `<img>`'s) outside the SVG subset above ([COMPONENTS.md](./COMPONENTS.md#images-and-svg)); the elements `<canvas>`, `<video>`, `<audio>`, `<iframe>`,
   `<object>`, `<embed>`, `<picture>`, `<input>`, `<button>`, `<select>`, `<textarea>`, `<meter>`,
   `<progress>`, `<script>`, `<link>` and `<math>` (hidden or not); the table features listed in
-  [COMPONENTS.md](./COMPONENTS.md#tables); the properties `background-image` (gradients included),
-  `box-shadow`, `filter`, `backdrop-filter`, `mix-blend-mode`, `transform`, `rotate`, `scale`, `translate`,
-  `float`, `display: list-item`, `clip-path`, `mask-image`, `outline`, `text-shadow`,
+  [COMPONENTS.md](./COMPONENTS.md#tables); the box effects [COMPONENTS.md](./COMPONENTS.md#box-effects) lists as
+  not drawn (`background-image` other than those gradients, 3D transforms, `box-shadow` and `transform` on an
+  inline box); the properties `filter`, `backdrop-filter`, `mix-blend-mode`, `float`, `display: list-item`, `clip-path`, `mask-image`, `outline`, `text-shadow`,
   `text-decoration-line`, `letter-spacing`, `word-spacing` and `text-align: justify`; CSS that would fetch, which the WASM renderer never does: `@font-face`, `@import` or `url(...)` in a component's `<style>`, in a `style` attribute or in the deck stylesheet; border styles other
-  than `solid`; `border-radius` with border colors that differ per side; a border or `opacity` on an inline
+  than `solid`, `dashed`, `dotted` and `double`; `border-radius` with border colors that differ per side, or
+  with a dashed or dotted border; a border or `opacity` on an inline
   box; right-to-left text. Weights pick the regular or the bold face (600 and up), as SVG text does. For
   example:
 
     ```text
-    invalid PdfLapas HTML: slide 1: object 'Badge': component 'test/shadow' v1: CSS property 'box-shadow' on <div> is not drawn by the WASM renderer: render this component with Puppeteer
+    invalid PdfLapas HTML: slide 1: object 'Badge': component 'test/filter' v1: CSS property 'filter' on <div> is not drawn by the WASM renderer: render this component with Puppeteer
     ```
 
 - **Errors name the place.** Every error is prefixed `invalid PdfLapas HTML:` and names the slide, the object

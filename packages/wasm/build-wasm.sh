@@ -166,7 +166,10 @@ root=$PWD
 # the table walk in pdf-core, 2,457,772 -> 2,471,229 B measured; budget = that size.
 # +5,957 B: component <img> and inline <svg> (#890): the replaced-element walk and object-fit placement in pdf-core and
 # the display list image op, 2,471,229 -> 2,477,186 B measured; budget = that size.
-GZIP_BUDGET=2477186
+# +8,526 B: component box effects (#892): dashed, dotted and double borders, box-shadow masks, linear and radial
+# gradients and transforms in pdf-core's component walk, and their display list ops, 2,477,186 -> 2,485,712 B
+# measured; budget = that size.
+GZIP_BUDGET=2485712
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

@@ -92,6 +92,55 @@ function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: readonly Li
             fill(paint, paintColor);
             doc.path(op.path).fill(rule);
             captureFill(paint, paintColor, pen => pen.path(op.path));
+        } else if (op.kind === "linearGradient" || op.kind === "radialGradient") {
+            // The ellipse as pdf-core draws it: a circle of radius rx about the origin, stretched and moved.
+            // `as`: PDFKit 0.20's gradients have the stop and setTransform its typings leave out.
+            const gradient = (op.kind === "linearGradient" ? doc.linearGradient(op.x1, op.y1, op.x2, op.y2) : doc.radialGradient(0, 0, 0, 0, 0, op.rx)) as unknown as {
+                stop(offset: number, color: number[], opacity: number): void;
+                setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
+            };
+
+            if (op.kind === "radialGradient") {
+                gradient.setTransform(1, 0, 0, op.ry / op.rx, op.cx, op.cy);
+            }
+
+            for (const [offset, r, g, b, a] of op.stops) {
+                gradient.stop(offset, [r, g, b], a * paint.opacity);
+            }
+
+            doc.fillColor(gradient as unknown as PDFKit.PDFGradient);
+            doc.path(op.path).fill("non-zero");
+            captureFill(paint, { rgb: [op.stops[0]?.[1] ?? 0, op.stops[0]?.[2] ?? 0, op.stops[0]?.[3] ?? 0], alpha: 1 }, pen => pen.path(op.path));
+        } else if (op.kind === "transform") {
+            doc.save();
+            doc.transform(...op.matrix);
+            drawOps(paint, op.ops, faces);
+            doc.restore();
+        } else if (op.kind === "shadow") {
+            // The colour through the mask, as Effects draws an effect image: an RGB image XObject with the mask as
+            // its soft mask, painted with the fill alpha.
+            const pdf = internals(doc);
+            const pixels = op.width * op.height;
+            const mask = pdf.ref({ Type: "XObject", Subtype: "Image", Width: op.width, Height: op.height, BitsPerComponent: 8, ColorSpace: "DeviceGray", Decode: [0, 1] });
+
+            mask.end(Uint8Array.from(atob(op.alpha), char => char.charCodeAt(0)));
+            const rgb = new Uint8Array(pixels * 3);
+
+            for (let index = 0; index < pixels; index++) {
+                rgb.set([op.color[0], op.color[1], op.color[2]], index * 3);
+            }
+
+            const xobject = pdf.ref({ Type: "XObject", Subtype: "Image", Width: op.width, Height: op.height, BitsPerComponent: 8, ColorSpace: "DeviceRGB", Interpolate: true, SMask: mask });
+
+            xobject.end(rgb);
+            const name = `CS${Object.keys(pdf.page.xobjects).length + 1}`;
+
+            pdf.page.xobjects[name] = xobject;
+            doc.save();
+            doc.fillOpacity(op.color[3] * paint.opacity);
+            doc.transform(op.width, 0, 0, -op.height, op.x, op.y + op.height);
+            pdf.addContent(`/${name} Do`);
+            doc.restore();
         } else if (op.kind === "opacity") {
             opacityGroup(doc, op.opacity, () => drawOps(paint, op.ops, faces));
         } else if (op.kind === "clip") {

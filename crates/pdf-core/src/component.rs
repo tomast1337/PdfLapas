@@ -7,10 +7,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use base64::Engine as _;
 
 use blitz_dom::CopyStyleGetters;
-use blitz_dom::node::{SpecialElementData, TextBrush};
-use blitz_dom::{BaseDocument, CollapsedEdge, DocumentConfig, MediaType, Node, NodeData, NodeId};
+use blitz_dom::node::{ImageData, RasterImageData, SpecialElementData, TextBrush};
+use blitz_dom::{BaseDocument, CollapsedEdge, DocumentConfig, MediaType, Node, NodeData, NodeId, ns};
 use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
 use icu_collections::codepointtrie::TrieValue;
@@ -19,6 +23,7 @@ use kurbo::{BezPath, Rect, Shape as _};
 use parley::fontique::{FallbackKey, FontInfoOverride, FontStyle, GenericFamily, Script, SourceCache, SourceKind};
 use parley::{FontContext, GlyphRun, PositionedLayoutItem};
 use skrifa::{FontRef, MetadataProvider};
+use style::computed_values::object_fit::T as ObjectFit;
 use style::properties::ComputedValues;
 use style::values::computed::{BorderStyle, CSSPixelLength};
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
@@ -26,6 +31,7 @@ use style::values::specified::box_::{DisplayInside, DisplayOutside};
 use crate::Renderer;
 use crate::color::Rgba;
 use crate::display_list::{Face, Glyph, Op, TextRun};
+use crate::image::{BASE64, Picture};
 use crate::model::{Presentation, SlideObject, Synthesis};
 use crate::path::{rect_path, to_path};
 use crate::text::draw::glyph_run_clusters;
@@ -33,10 +39,11 @@ use crate::text::font::{CJK_FALLBACK_BY_LANG, FALLBACK_FAMILIES, METRIC_ALIASES}
 use crate::text::outline::{Ink, glyph_ink};
 
 /// Elements Blitz draws as replaced content, form controls or scripts, which the walk does not draw.
-const UNDRAWN_ELEMENTS: [&str; 18] = [
-    "img", "svg", "canvas", "video", "audio", "iframe", "object", "embed", "picture", "input", "button", "select", "textarea", "meter", "progress", "script",
-    "link", "math",
+const UNDRAWN_ELEMENTS: [&str; 16] = [
+    "canvas", "video", "audio", "iframe", "object", "embed", "picture", "input", "button", "select", "textarea", "meter", "progress", "script", "link", "math",
 ];
+/// Chromium's size for a replaced element without one of its own (CSS Images 3 default object size).
+const DEFAULT_OBJECT_SIZE: (f32, f32) = (300.0, 150.0);
 /// The faces each CSS generic family resolves to inside components, as in Chromium on Linux: Blink's default font
 /// settings (`WebPreferences`, third_party/blink/common/web_preferences/web_preferences.cc) name Times New Roman for
 /// the standard and serif fonts, Arial for sans-serif, Courier New for monospace, Script for cursive and Impact for
@@ -207,7 +214,106 @@ impl Renderer {
             ..DocumentConfig::default()
         };
         let mut document = HtmlDocument::from_html(&html, config);
+
+        // Each `<img>` and outermost inline `<svg>`: its picture's data URI and natural size, decoded once (within the
+        // pixel limits) and drawn as an image; or why it is not drawn. Blitz loads no image (no network): it sizes the
+        // box from the natural size set here, as Chromium does from the decoded image.
+        let mut pictures: HashMap<NodeId, Result<Picked, String>> = HashMap::new();
+        let mut inline_svgs = Vec::new();
+        let replaced = document
+            .query_selector_all("img, svg")
+            .map_err(|_| "internal: the image selector does not parse")?;
+        for id in replaced {
+            let Some(node) = document.get_node(id) else { continue };
+            let Some(element) = node.element_data() else { continue };
+            let in_svg = node
+                .parent
+                .and_then(|p| document.get_node(p))
+                .and_then(|p| p.element_data())
+                .is_some_and(|p| p.name.ns == ns!(svg));
+            let natural = match (&*element.name.local, &element.name.ns) {
+                ("img", &ns!(html)) => {
+                    let src = element.attr(blitz_dom::local_name!("src")).unwrap_or_default().trim();
+                    if !src.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:")) {
+                        continue;
+                    }
+                    let picture = match self.picture(src) {
+                        Ok(Picture::Raster(image)) => {
+                            let (w, h) = image.size();
+                            Ok(Some((w as f32, h as f32)))
+                        }
+                        Ok(Picture::Svg(svg)) => Ok(svg.size),
+                        Ok(Picture::TooDeepSvg) => Err(format!(
+                            "its SVG image's elements nest deeper than {} levels",
+                            crate::profile::svg::MAX_ELEMENT_DEPTH
+                        )),
+                        Err(e) => Err(e),
+                    };
+                    let natural = picture.as_ref().ok().copied().flatten();
+                    pictures.insert(id, picture.map(|size| (Rc::from(src), size)));
+                    natural
+                }
+                // Read once styled, below, for the font its text inherits.
+                // shortcut: an `<svg>` without a width and height is 300 x 150 px unless CSS sizes it, where Chromium
+                // stretches one with a viewBox across its container; follow it if a component needs it.
+                ("svg", &ns!(svg)) if !in_svg => {
+                    inline_svgs.push(id);
+                    None
+                }
+                _ => continue,
+            };
+            let (w, h) = natural.unwrap_or(DEFAULT_OBJECT_SIZE);
+            if let Some(element) = document.get_node_mut(id).and_then(|node| node.element_data_mut()) {
+                // Only the size is read: Blitz's own painter, which would read the pixels, is not used.
+                element.special_data = SpecialElementData::Image(Box::new(ImageData::Raster(RasterImageData::new(
+                    w.round() as u32,
+                    h.round() as u32,
+                    Arc::new(Vec::new()),
+                ))));
+            }
+        }
         document.resolve(0.0);
+        // Each inline `<svg>` as an SVG image: its markup, in the SVG namespace, with the font its text inherits from
+        // the component set on its root, where Chromium's CSS cascade gives it.
+        // shortcut: `currentColor` and a `fill` or `stroke` inherited from HTML are not resolved; resolve them from
+        // the computed styles if a component's SVG uses them.
+        for id in inline_svgs {
+            let Some(node) = document.get_node(id) else { continue };
+            let Some(element) = node.element_data() else { continue };
+            let has = |name: &str| element.attrs().iter().any(|a| &*a.name.local == name);
+            let mut root = String::new();
+            if !has("xmlns") {
+                root += r#" xmlns="http://www.w3.org/2000/svg""#;
+            }
+            if let Some(styles) = node.primary_styles() {
+                let font = styles.get_font();
+                // shortcut: a generic family (sans-serif) is left to the SVG's default face; map it to its face as
+                // `GENERIC_FAMILIES` does if a component's SVG text inherits one.
+                if !has("font-family")
+                    && let Some(style::values::computed::font::SingleFontFamily::FamilyName(family)) = font.font_family.families.iter().next()
+                {
+                    root += &format!(r#" font-family="{}""#, family.name.to_string().replace('&', "&amp;").replace('"', "&quot;"));
+                }
+                if !has("font-size") {
+                    root += &format!(r#" font-size="{}""#, font.font_size.computed_size().px());
+                }
+                if !has("font-weight") && font.font_weight.value() >= 600.0 {
+                    root += r#" font-weight="bold""#;
+                }
+                if !has("font-style") && font.font_style != style::values::computed::FontStyle::NORMAL {
+                    root += r#" font-style="italic""#;
+                }
+            }
+            let markup = node.outer_html();
+            let markup = format!("<svg{root}{}", markup.strip_prefix("<svg").unwrap_or(&markup));
+            let src = format!("data:image/svg+xml;base64,{}", BASE64.encode(markup));
+            let picture = match self.picture(&src) {
+                Ok(Picture::Svg(_)) => Ok((Rc::from(src), None)),
+                Ok(_) => Err(format!("it nests deeper than {} levels", crate::profile::svg::MAX_ELEMENT_DEPTH)),
+                Err(e) => Err(e),
+            };
+            pictures.insert(id, picture);
+        }
         let hosts = document
             .query_selector_all("body > .slide-container > .slide-component")
             .map_err(|_| "internal: the component selector does not parse")?;
@@ -241,6 +347,7 @@ impl Renderer {
                 let mut walk = Walk {
                     document: &document,
                     faces: &mut faces,
+                    pictures: &pictures,
                     ops: Vec::new(),
                     clip: Rect::new(0.0, 0.0, f64::from(g.width.unwrap_or(0.0)), f64::from(g.height.unwrap_or(0.0))),
                 };
@@ -260,6 +367,21 @@ impl Renderer {
                         return Err(at(format!(
                             "<{}> is not drawn by the WASM renderer: render this component with Puppeteer",
                             element.name.local
+                        )));
+                    }
+                    // An `<img>` or inline `<svg>` is drawn as one picture: an SVG's content is read as an SVG image.
+                    let picture = pictures.get(&id);
+                    if let (NodeData::Element(element), Some(Err(e))) = (&node.data, picture) {
+                        return Err(at(format!("<{}> is not drawn by the WASM renderer: {e}", element.name.local)));
+                    }
+                    if let NodeData::Element(element) = &node.data
+                        && picture.is_none()
+                        && &*element.name.local == "img"
+                        && element.name.ns == ns!(html)
+                    {
+                        let src = element.attr(blitz_dom::local_name!("src")).unwrap_or_default();
+                        return Err(at(format!(
+                            "<img src=\"{src}\"> is not drawn by the WASM renderer: a component loads no file or URL; inline the image as a base64 data: URI, or render this component with Puppeteer"
                         )));
                     }
                     // A table's parts nest as Blitz lays them out: it builds no anonymous table boxes, drops captions
@@ -382,7 +504,9 @@ impl Renderer {
                             )));
                         }
                     }
-                    stack.extend(node.children.iter().copied());
+                    if picture.is_none() {
+                        stack.extend(node.children.iter().copied());
+                    }
                 }
                 // The host box itself is drawn by `object_style`: its text, then its children, as `element` draws a box.
                 walk.text(host, (0.0, 0.0)).map_err(at)?;
@@ -394,6 +518,9 @@ impl Renderer {
         Ok(faces.list)
     }
 }
+
+/// An `<img>` or inline `<svg>`'s picture: its data URI and its natural size in px (`None` for an SVG without one).
+type Picked = (Rc<str>, Option<(f32, f32)>);
 
 /// The faces the runs of a deck's components are drawn in, each listed once.
 struct Faces {
@@ -419,6 +546,8 @@ enum FaceFile {
 struct Walk<'d> {
     document: &'d BaseDocument,
     faces: &'d mut Faces,
+    /// Each `<img>` and inline `<svg>`'s picture and natural size (`lay_out_components`).
+    pictures: &'d HashMap<NodeId, Result<Picked, String>>,
     ops: Vec<Op>,
     /// The bounds of the clips around `ops`, the component box's included, in px from the component box.
     clip: Rect,
@@ -708,6 +837,58 @@ impl<'d> Walk<'d> {
             if !collapsed {
                 self.border(&styles, &name, border_box, padding_box, radii, inner_radii, widths)?;
             }
+        }
+        // A picture in its content box, placed by `object-fit` and `object-position` and clipped to the box's inner
+        // corners, as Chromium paints replaced content; it has no text or children to draw.
+        if let Some(Ok((src, natural))) = self.pictures.get(&id) {
+            let padding = [layout.padding.top, layout.padding.right, layout.padding.bottom, layout.padding.left].map(f64::from);
+            let [top, right, bottom, left] = padding;
+            let content = Rect::new(padding_box.x0 + left, padding_box.y0 + top, padding_box.x1 - right, padding_box.y1 - bottom);
+            let [tl, tr, br, bl] = inner_radii;
+            let content_radii = [inner(tl, left, top), inner(tr, right, top), inner(br, right, bottom), inner(bl, left, bottom)];
+            let (cw, ch) = (content.width(), content.height());
+            let fit = styles.get_position().object_fit;
+            let (w, h) = match natural.map(|(w, h)| (f64::from(w), f64::from(h))) {
+                // An SVG without a size of its own fills the box; its viewBox fits inside it.
+                None => (cw, ch),
+                Some((iw, ih)) => {
+                    let contain = (cw / iw).min(ch / ih);
+                    match fit {
+                        ObjectFit::Fill => (cw, ch),
+                        ObjectFit::Contain => (iw * contain, ih * contain),
+                        ObjectFit::Cover => {
+                            let cover = (cw / iw).max(ch / ih);
+                            (iw * cover, ih * cover)
+                        }
+                        ObjectFit::None => (iw, ih),
+                        ObjectFit::ScaleDown => (iw * contain.min(1.0), ih * contain.min(1.0)),
+                    }
+                }
+            };
+            let position = &styles.get_position().object_position;
+            let offset = |length: &style::values::computed::LengthPercentage, free: f64| f64::from(length.resolve(CSSPixelLength::new(free as f32)).px());
+            let (x, y) = (
+                content.x0 + offset(&position.horizontal, cw - w),
+                content.y0 + offset(&position.vertical, ch - h),
+            );
+            let path = box_path(content, content_radii);
+            if to_path(&path).is_some() {
+                self.ops.push(Op::Clip {
+                    path,
+                    ops: vec![Op::Image {
+                        x: x as f32,
+                        y: y as f32,
+                        width: w as f32,
+                        height: h as f32,
+                        src: src.clone(),
+                    }],
+                });
+            }
+            if let Some(outside) = outside {
+                let ops = std::mem::replace(&mut self.ops, outside);
+                self.ops.push(Op::Opacity { opacity, ops });
+            }
+            return Ok(());
         }
         let clip_box = styles.get_box();
         let clips =
@@ -1211,7 +1392,7 @@ mod tests {
                     out.push(([b.x0, b.y0, b.width(), b.height()], *color));
                 }
                 Op::Opacity { ops, .. } | Op::Clip { ops, .. } => out.extend(shapes(ops)),
-                Op::Text(_) => {}
+                Op::Text(_) | Op::Image { .. } => {}
             }
         }
         out
@@ -1224,7 +1405,7 @@ mod tests {
             match op {
                 Op::Text(t) => out.push((t.text.clone(), t.x, t.y, t.face, t.size, t.embolden > 0.0)),
                 Op::Opacity { ops, .. } | Op::Clip { ops, .. } => out.extend(texts(ops)),
-                Op::Fill { .. } => {}
+                Op::Fill { .. } | Op::Image { .. } => {}
             }
         }
         out
@@ -1613,7 +1794,14 @@ mod tests {
             (r#"<div style="transform: rotate(3deg)">x</div>"#, "CSS property 'transform' on <div>"),
             (r#"<ul><li>x</li></ul>"#, "CSS property 'display: list-item' on <li>"),
             (r#"<link rel="stylesheet" href="https://example.com/a.css"><p>x</p>"#, "<link> is not drawn"),
-            (r#"<p>x<img hidden src="a.png"></p>"#, "<img> is not drawn"),
+            (
+                r#"<p>x<img hidden src="a.png"></p>"#,
+                "<img src=\"a.png\"> is not drawn by the WASM renderer: a component loads no file or URL",
+            ),
+            (
+                r#"<svg width="10" height="10"><foreignObject></foreignObject></svg>"#,
+                "<svg> is not drawn by the WASM renderer: SVG image: <foreignObject> is not in the SVG subset",
+            ),
             (
                 r#"<style>@font-face{font-family:X;src:local(Arial)}</style><p>x</p>"#,
                 "CSS '@font-face' in a <style> is not loaded",
@@ -1660,5 +1848,143 @@ mod tests {
             let prefix = "invalid PdfLapas HTML: slide 1: object 'Component 0': component 'fixture/progress' v1: ";
             assert!(error.starts_with(prefix) && error.contains(expected), "{markup}: {error}");
         }
+    }
+
+    /// A `w` x `h` px black PNG as a data URI.
+    fn png(w: u32, h: u32) -> String {
+        use base64::Engine as _;
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, w, h);
+            encoder.set_color(png::ColorType::Rgb);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&vec![0; (w * h * 3) as usize]).unwrap();
+        }
+        format!("data:image/png;base64,{}", crate::image::BASE64.encode(bytes))
+    }
+
+    /// Each picture: the bounds of the clip around it, its rectangle (x, y, width, height) and its source.
+    fn images(ops: &[Op]) -> Vec<([f64; 4], [f32; 4], String)> {
+        let mut out = Vec::new();
+        for op in ops {
+            match op {
+                Op::Clip { path, ops } => {
+                    for inner in ops {
+                        if let Op::Image { x, y, width, height, src } = inner {
+                            let b = path.bounding_box();
+                            out.push(([b.x0, b.y0, b.width(), b.height()], [*x, *y, *width, *height], src.to_string()));
+                        }
+                    }
+                    out.extend(images(ops));
+                }
+                Op::Opacity { ops, .. } => out.extend(images(ops)),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn sizes_and_places_an_img_by_object_fit_and_object_position() {
+        let src = png(40, 20);
+        let img = |style: &str| format!(r#"<img src="{src}" style="width:100px;height:70px;{style}">"#);
+        let markup = format!(
+            r#"<div style="display:flex;align-items:flex-start">{}{}{}{}{}{}</div>"#,
+            img("object-fit:fill"),
+            img("object-fit:contain"),
+            img("object-fit:cover"),
+            img("object-fit:none"),
+            img("object-fit:scale-down"),
+            img("object-fit:cover;object-position:left top"),
+        );
+        let [ops] = &lay_out(&component(&markup)).unwrap()[..] else {
+            panic!("one component")
+        };
+        let rects: Vec<_> = images(ops).into_iter().map(|(clip, rect, _)| (clip, rect)).collect();
+        // A 40 x 20 picture in each 100 x 70 box: stretched; scaled by 2.5 and centred; by 3.5 and centred; at its own
+        // size, centred; the same, as it is smaller than contained; by 3.5 at the box's top-left corner.
+        assert_eq!(
+            rects,
+            vec![
+                ([0.0, 0.0, 100.0, 70.0], [0.0, 0.0, 100.0, 70.0]),
+                ([100.0, 0.0, 100.0, 70.0], [100.0, 10.0, 100.0, 50.0]),
+                ([200.0, 0.0, 100.0, 70.0], [180.0, 0.0, 140.0, 70.0]),
+                ([300.0, 0.0, 100.0, 70.0], [330.0, 25.0, 40.0, 20.0]),
+                ([400.0, 0.0, 100.0, 70.0], [430.0, 25.0, 40.0, 20.0]),
+                ([500.0, 0.0, 100.0, 70.0], [500.0, 0.0, 140.0, 70.0]),
+            ]
+        );
+    }
+
+    #[test]
+    fn sizes_an_img_box_from_its_picture_and_clips_it_to_the_rounded_content_box() {
+        let src = png(40, 20);
+        // No size: the picture's own; a width only: the height by its ratio.
+        let markup = format!(
+            r#"<div style="display:flex;align-items:flex-start"><img src="{src}"><img src="{src}" style="width:80px"><img src="{src}" style="width:100px;height:40px;padding:5px;border:2px solid #FF0000;border-radius:12px;background:#00FF00"></div>"#
+        );
+        let [ops] = &lay_out(&component(&markup)).unwrap()[..] else {
+            panic!("one component")
+        };
+        let found = images(ops);
+        let rects: Vec<_> = found.iter().map(|(clip, rect, _)| (*clip, *rect)).collect();
+        assert_eq!(
+            rects,
+            vec![
+                ([0.0, 0.0, 40.0, 20.0], [0.0, 0.0, 40.0, 20.0]),
+                ([40.0, 0.0, 80.0, 40.0], [40.0, 0.0, 80.0, 40.0]),
+                ([127.0, 7.0, 100.0, 40.0], [127.0, 7.0, 100.0, 40.0]),
+            ]
+        );
+        assert!(found.iter().all(|(_, _, s)| *s == src));
+        // The box's background and border are drawn under the picture; its clip has the inner corners' curves.
+        assert_eq!(shapes(ops).iter().map(|(_, c)| *c).collect::<Vec<_>>(), [GREEN, RED]);
+        let rounded = ops
+            .iter()
+            .any(|op| matches!(op, Op::Clip { path, .. } if path.elements().iter().any(|e| matches!(e, kurbo::PathEl::CurveTo(..)))));
+        assert!(rounded, "{ops:?}");
+    }
+
+    #[test]
+    fn draws_an_inline_svg_as_an_svg_image_in_its_box() {
+        use base64::Engine as _;
+        let markup = r##"<div style="font-family:Arial;font-size:14px"><svg width="240" height="120" viewBox="0 0 240 120"><rect x="4" y="4" width="100" height="60" rx="8" fill="#4472C4"/><text x="20" y="40">Lorem &amp; ipsum</text></svg></div>"##;
+        let [ops] = &lay_out(&component(markup)).unwrap()[..] else {
+            panic!("one component")
+        };
+        // One picture, not the SVG's text as HTML text.
+        assert!(texts(ops).is_empty(), "{ops:?}");
+        let [(clip, rect, src)] = &images(ops)[..] else { panic!("{ops:?}") };
+        assert_eq!((*clip, *rect), ([0.0, 0.0, 240.0, 120.0], [0.0, 0.0, 240.0, 120.0]));
+        let svg = src.strip_prefix("data:image/svg+xml;base64,").unwrap();
+        let svg = String::from_utf8(crate::image::BASE64.decode(svg).unwrap()).unwrap();
+        // In the SVG namespace, with the font its text inherits from the component.
+        assert!(
+            svg.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg" font-family="Arial" font-size="14" width="240""#),
+            "{svg}"
+        );
+        assert!(svg.contains(r#"<text x="20" y="40">Lorem &amp; ipsum</text></svg>"#), "{svg}");
+        // It renders, drawn as vectors from the same picture.
+        let mut r = Renderer::new();
+        if let Some(font) = liberation_sans() {
+            r.add_font(font);
+        }
+        assert!(r.render_html(&document(&component(markup))).unwrap().starts_with(b"%PDF"));
+    }
+
+    #[test]
+    fn refuses_images_over_the_pixel_limit_before_decoding() {
+        use base64::Engine as _;
+        let (_, mut bytes) = crate::image::data_uri_bytes(&png(1, 1)).unwrap();
+        // IHDR's width and height (big-endian, from byte 16): 10000 x 10000 px.
+        bytes.splice(16..24, [10_000u32.to_be_bytes(), 10_000u32.to_be_bytes()].concat());
+        let src = format!("data:image/png;base64,{}", crate::image::BASE64.encode(bytes));
+        let error = lay_out(&component(&format!(r#"<img src="{src}" style="width:10px;height:10px">"#)))
+            .err()
+            .unwrap_or_default();
+        assert!(
+            error.contains("<img> is not drawn by the WASM renderer: 10000x10000 pixels is over the limit"),
+            "{error}"
+        );
     }
 }

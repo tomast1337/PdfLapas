@@ -309,6 +309,24 @@ describe("PDFKit renderer", () => {
         await renderer.close();
     });
 
+    test("draws a component's <img> and inline <svg> from the display list, clipped to their content boxes (#890)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const deck = new NodePuppeteerGen(PAGE);
+
+        deck.registerComponent("test/pictures", 1, {
+            render: () => `<div style="display:flex"><img src="${PNG}" style="width:40px;height:20px;border-radius:4px"><svg width="40" height="20"><rect width="40" height="20" fill="#FF0000"/></svg></div>`,
+        });
+        deck.addSlide().addComponent({ type: "test/pictures", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 0.5 });
+        const [content = ""] = pageContents(await renderer.render(await deck.toHtml()));
+
+        // The PNG as an image XObject over its 40 x 20 px box, under a clip with the rounded corners' curves.
+        expect(content).toMatch(/ c\n[^]*W n\nq\n[^]*40 0 0 -20 0 20 cm\n\/I1 Do/);
+        // The SVG as vector paths in red, beside it.
+        expect(content).toMatch(/1 0 0 scn\n[^]*re\nf/);
+        expect(renderer.warnings()).toEqual([]);
+        await renderer.close();
+    });
+
     test.skipIf(!pdftotext)("reads each span of a component line once, where its spans share one face and size (#878)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         const deck = new NodePuppeteerGen(PAGE);

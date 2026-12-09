@@ -165,7 +165,8 @@ pres.registerComponent("acme/badge", 1, {
 });
 ```
 
-Tables work too, within [the limits below](#tables). Images, SVG, form controls, list markers, shadows, gradients,
+Tables work too, within [the limits below](#tables), and so do `<img>` and inline `<svg>`
+([below](#images-and-svg)). Form controls, list markers, shadows, gradients,
 transforms, filters, text decoration, letter and word spacing, justified text and non-solid borders are not drawn
 yet, and nothing is fetched
 (`@font-face`, `@import` and `url(...)` are errors; fonts come from the renderer's `fonts`): the WASM renderer throws,
@@ -199,6 +200,36 @@ pdf-core does not draw them yet:
 Column widths match Chromium's to a fraction of a pixel; a spanning cell wider than its columns grows them in
 proportion to their max-content widths, which can differ from Chromium's when some of those columns have
 percentage or length widths.
+
+### Images and SVG
+
+`<img>` and inline `<svg>` draw in both renderers, each as one picture in its content box, as Chromium paints
+replaced content:
+
+- **`<img>`** with a `data:` URI source (base64) of a PNG, JPEG, GIF (its first frame), WebP or SVG image. Without a
+  `width` or `height`, the box takes the picture's own size, or keeps its ratio when one is set, as in Chromium.
+  `object-fit` (`fill`, `contain`, `cover`, `none`, `scale-down`) and `object-position` place the picture in the
+  content box, which clips it, with the inner corners of `border-radius`; `padding`, borders, a background and
+  `opacity` on the `<img>` draw as on any box. The pictures count against the renderer's image pixel limits
+  (`IMAGE_PIXEL_LIMITS`), checked from their headers before decoding.
+- **Inline `<svg>`** is drawn as vectors in its laid-out box, read as an SVG image: its markup in the SVG namespace,
+  with the `font-family`, `font-size`, `font-weight` and `font-style` it inherits from the component set on its root.
+  Its `width` and `height` attributes, or CSS, size the box; its `viewBox` and `preserveAspectRatio` fit the drawing
+  into it.
+
+These are errors naming the element, as above:
+
+- an `<img>` whose `src` is a path or URL (`toHtml()` inlines the images it resolves, but a component never loads a
+  file or URL itself), or a `data:` URI that is not base64 or does not decode;
+- an SVG, inline or as an image, outside the SVG subset the WASM renderer reads (shapes, paths, groups, single-line
+  `<text>`, linear gradients and clip paths; no `<use>`, `<style>`, `<foreignObject>`, `<image>` or filters; see
+  [HTML_PROFILE.md](./HTML_PROFILE.md#parsing-wasm)).
+
+Where the result still differs from Chromium: an inline `<svg>` that gets no size from its attributes or CSS is
+300 x 150 px (Chromium stretches one with a `viewBox` across its container); `currentColor`, and a `fill` or
+`stroke` inherited from the HTML around it, are not resolved into the SVG; inherited text in a generic family
+(`sans-serif`) draws in the SVG's default face; `object-fit` does not apply to an inline `<svg>` (its
+`preserveAspectRatio` does).
 
 ### Fonts
 
@@ -278,7 +309,11 @@ op = { kind: "fill", path, evenOdd, color }           // SVG path data (M L Q C 
    | { kind: "text", face, size, x, y, color, text,   // a run: pen at x on the baseline y
        embolden, skew,                                // synthetic bold stroke width, italic shear
        glyphs: [[id, advance, dx, dy, start, end]] }  // glyph id, px; UTF-16 range of `text` it shows
+   | { kind: "image", x, y, width, height, src }      // a base64 data: URI picture over the rectangle
 ```
+
+The `image` op came after the first lists: a list with no picture reads the same as before, and an older reader
+refuses one that has a picture (an unknown kind), so the version stays 1.
 
 Lengths are px from the component box's top-left corner; a reader clips the ops to the box. A version other
 than the reader's is invalid.

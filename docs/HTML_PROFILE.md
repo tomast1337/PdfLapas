@@ -988,7 +988,8 @@ backend.
   Sans, Times New Roman to Liberation Serif, Courier New to Liberation Mono, when the named face is not
   loaded), and `sans-serif` to the fallback chain. What is not drawn is an error naming the slide, the
   object, the component's type and version and the element or property, never skipped, even with
-  `onUnsupported: "warn"`: the elements `<img>`, `<svg>`, `<canvas>`, `<video>`, `<audio>`, `<iframe>`,
+  `onUnsupported: "warn"`: an `<img>` whose `src` is not a base64 `data:` URI, an SVG (inline `<svg>` or an
+  `<img>`'s) outside the SVG subset above ([COMPONENTS.md](./COMPONENTS.md#images-and-svg)); the elements `<canvas>`, `<video>`, `<audio>`, `<iframe>`,
   `<object>`, `<embed>`, `<picture>`, `<input>`, `<button>`, `<select>`, `<textarea>`, `<meter>`,
   `<progress>`, `<script>`, `<link>` and `<math>` (hidden or not); the table features listed in
   [COMPONENTS.md](./COMPONENTS.md#tables); the properties `background-image` (gradients included),

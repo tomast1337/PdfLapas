@@ -29,7 +29,7 @@ use crate::profile::svg::{MAX_ELEMENT_DEPTH, SvgImage};
 use crate::svg::Svg;
 
 /// The data-URI payload as the compatibility layer validates it: standard alphabet, padding optional.
-const BASE64: GeneralPurpose = GeneralPurpose::new(
+pub(crate) const BASE64: GeneralPurpose = GeneralPurpose::new(
     &base64::alphabet::STANDARD,
     GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
 );
@@ -290,22 +290,26 @@ pub(crate) fn placement(sizing: &ImageSizing, w: f32, h: f32) -> Placement {
 }
 
 impl Renderer {
+    /// The picture of data URI `source`, decoded once per render (a slide's image or a component's `<img>` and
+    /// inline `<svg>`), its raster pixels counted against `MAX_DECK_IMAGE_PIXELS`.
+    pub(crate) fn picture(&mut self, source: &str) -> Result<Picture, String> {
+        if let Some(decoded) = self.images.get(source) {
+            return Ok(decoded.clone());
+        }
+        let left = MAX_DECK_IMAGE_PIXELS.saturating_sub(self.image_pixels);
+        let decoded = decode_data_uri(source, left)?;
+        if let Picture::Raster(raster) = &decoded {
+            let (w, h) = raster.size();
+            self.image_pixels += u64::from(w) * u64::from(h);
+        }
+        self.images.insert(source.to_owned(), decoded.clone());
+        Ok(decoded)
+    }
+
     /// Draws the picture over the box `x, y, w, h` (px). `name` labels decode errors.
     #[allow(clippy::too_many_arguments)] // the box is four plain numbers, as in draw_geometry
     pub(crate) fn draw_image(&mut self, surface: &mut Surface, image: &ImageModel, name: &str, x: f32, y: f32, w: f32, h: f32) -> Result<(), String> {
-        let picture = match self.images.get(&image.source) {
-            Some(decoded) => decoded.clone(),
-            None => {
-                let left = MAX_DECK_IMAGE_PIXELS.saturating_sub(self.image_pixels);
-                let decoded = decode_data_uri(&image.source, left).map_err(|e| format!("image '{name}': {e}"))?;
-                if let Picture::Raster(raster) = &decoded {
-                    let (w, h) = raster.size();
-                    self.image_pixels += u64::from(w) * u64::from(h);
-                }
-                self.images.insert(image.source.clone(), decoded.clone());
-                decoded
-            }
-        };
+        let picture = self.picture(&image.source).map_err(|e| format!("image '{name}': {e}"))?;
         if let Picture::TooDeepSvg = picture {
             self.warn(format!(
                 "image '{name}': an SVG image's elements nest deeper than {MAX_ELEMENT_DEPTH} levels; the picture is not drawn"

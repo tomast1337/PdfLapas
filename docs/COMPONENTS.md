@@ -173,6 +173,44 @@ skip it). Render such components with Puppeteer. The exact list is in
 [HTML_PROFILE.md](./HTML_PROFILE.md#parsing-wasm). How each CSS feature scores against Chromium, per renderer, is
 in [CSS_SUPPORT.md](./CSS_SUPPORT.md).
 
+### Fonts
+
+A component's text is drawn only in the fonts the renderer was given (`fonts`, for example
+`await loadSystemFonts()`): there is no fontconfig and nothing is fetched, so the same fonts give the same PDF on every
+machine. Within that set, a `font-family` list resolves as Chromium resolves it on Linux (measured with
+chrome-headless-shell in the pinned visual image):
+
+- **Named faces** are tried in list order. A face without a font takes its metric-compatible alias, as fontconfig gives
+  it to Chromium: Arial and Helvetica take Liberation Sans, Times New Roman and Times take Liberation Serif, Courier
+  New and Courier take Liberation Mono, Calibri takes Carlito, Cambria takes Caladea.
+- **Generic families** take the faces Chromium's default font settings name: `serif` is Times New Roman, `sans-serif`
+  Arial and `monospace` Courier New, each through its alias. `cursive` (Script) and `fantasy` (Impact) draw in Times
+  New Roman unless the renderer has that face, as do `ui-serif`, `ui-sans-serif`, `ui-monospace`, `ui-rounded`,
+  `math` and `fangsong`. `system-ui` is the fallback chain below. A list that names no generic family ends with
+  `serif`, Chromium's standard font. A component that sets no `font-family` inherits the deck's default font (the `body`
+  rule of the deck stylesheet).
+- **Weight and style** pick the nearest face of the family by the CSS font matching algorithm: with regular and bold
+  faces only, 100 to 500 draw regular and 600 to 900 bold. `font-style: oblique` takes the family's italic face
+  when it has no oblique one, as Chromium does. Only a face the family lacks is synthesized: bold is emboldened and
+  italic slanted, as in Chromium.
+- **Per character**, a character no face of the list has falls back to the slide text's chain: DejaVu Sans, Liberation
+  Sans, then Noto Sans CJK JP. Han text whose `lang` is `ja`, `ko`, `zh-TW` or `zh-HK` takes that language's Noto Sans
+  CJK face first. An emoji no listed face has takes the registered colour emoji font.
+
+Where the result still differs from Chromium (see the fonts group of [CSS_SUPPORT.md](./CSS_SUPPORT.md)):
+
+- **Line positions.** Blitz lays text out with parley's pixel quantization, which rounds each font's ascent, descent
+  and line top to whole pixels; Chromium's print layout keeps them fractional. Lines after the first can sit up to
+  about 1 px off Chromium's (`font-weight-style`, `font-fallback`, `font-generic-families`, `font-cjk`).
+- **PDF font metrics.** The WASM renderer's PDF gives each font the OS/2 typographic ascent and descent, while
+  Chromium and PDFKit give the `hhea` ones. The glyphs are drawn in the same place, but the word boxes a PDF reader
+  computes differ, by 0.11 em for Liberation Mono's descent (`font-named-families`, `font-generic-families`). PDFKit's
+  descent for Noto Sans CJK differs from Chromium's the same way (`font-cjk`), and the WASM renderer's colour emoji
+  glyphs have a taller box (`font-emoji`).
+- **Colour emoji in PDFKit.** PDFKit cannot draw bitmap colour emoji fonts such as Noto Color Emoji, so its default
+  fonts leave them out and emoji draw as missing glyphs.
+- **`@font-face`** is not loaded (an error, see above).
+
 ## PDFKit backend
 
 `@pdflapas/pdfkit` has no CSS engine. It draws a component made only of nested sized `<div>` boxes (a `width`

@@ -1141,6 +1141,8 @@ dependencies = [
  "blitz-traits",
  "fdeflate",
  "gif",
+ "icu_collections",
+ "icu_properties",
  "image-webp",
  "krilla",
  "kurbo",

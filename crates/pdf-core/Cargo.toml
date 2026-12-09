@@ -27,6 +27,10 @@ krilla = { version = "0.8.2", default-features = false, features = ["raster-imag
 # Already in the tree through krilla's font subsetter (same version): SVG path data and arcs of the model's shape geometry.
 kurbo = { version = "0.13.1", default-features = false, features = ["std"] }
 parley = { version = "0.13.0", default-features = false, features = ["std"] }
+# Already in the tree through parley (same version and features): the script tags components fall back by
+# (`TrieValue` builds a script from its ICU value).
+icu_properties = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
+icu_collections = { version = "2.3.0", default-features = false }
 # Already in the tree through krilla (same versions and features): glyph outlines and strokes for
 # the silhouettes shadows and glow are blurred from.
 skrifa = "0.42.1"

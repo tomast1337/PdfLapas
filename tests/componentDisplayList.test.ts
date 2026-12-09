@@ -50,6 +50,58 @@ describe("component display list", () => {
         expect(readComponentDisplayList(json(LIST))).toEqual({ kind: "list", list: LIST as never });
     });
 
+    test("resolves generic families, weights and fallback as Chromium does with the renderer's fonts (#880)", async () => {
+        // Open faces only, as in the visual image: no Times New Roman, Arial or Courier New, so their aliases.
+        const renderer = await createWasmRenderer({ fonts: await loadSystemFonts({ match: /^(LiberationSans-(Regular|Bold|Italic)|LiberationSerif-Regular|LiberationMono-Regular)\.ttf$|^NotoSansCJK-Regular\.ttc$/ }) });
+        const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
+        const markup = [
+            `<p style="font-family:serif">serif</p><p style="font-family:sans-serif">sans</p><p style="font-family:monospace">mono</p><p style="font-family:fantasy">fantasy</p><p style="font-family:'No Such Face'">nogeneric</p>`,
+            `<p style="font-family:Arial"><span style="font-weight:300">w300</span> <span style="font-weight:600">w600</span> <i>italic</i> <span style="font-style:oblique">oblique</span> <b><i>bolditalic</i></b></p>`,
+            `<p style="font-family:'No Such Face', 'Times New Roman'">missing</p><p style="font-family:Arial">x 中</p><p lang="ko" style="font-family:Arial">中</p>`,
+        ].join("");
+
+        deck.registerComponent("test/fonts", 1, { render: () => `<div style="font-size:12px">${markup}</div>` });
+        deck.addSlide().addComponent({ type: "test/fonts", version: 1, props: {} }, { x: 0.5, y: 0.5, w: 8, h: 4 });
+        const read = readComponentDisplayList(renderer.componentDisplayList(await deck.toHtml()));
+
+        renderer.close();
+        if (read.kind !== "list") {
+            throw new Error(read.reason);
+        }
+
+        const runs: string[] = [];
+
+        for (const op of read.list.components[0]?.ops ?? []) {
+            if (op.kind !== "text" || op.text.trim() === "") {
+                continue;
+            }
+
+            const face = read.list.faces[op.face];
+            const synthesis = `${op.embolden > 0 ? " emboldened" : ""}${op.skew !== 0 ? " slanted" : ""}`;
+
+            runs.push(`${op.text.trim()}: ${face?.family}${synthesis}`);
+        }
+
+        // A list without a generic family ends with serif. Italic and oblique draw the italic face; bold italic has no
+        // face, so the italic one is emboldened.
+        expect(runs).toEqual([
+            "serif: Liberation Serif",
+            "sans: Liberation Sans",
+            "mono: Liberation Mono",
+            "fantasy: Liberation Serif",
+            "nogeneric: Liberation Serif",
+            "w300: Liberation Sans",
+            "w600: Liberation Sans",
+            "italic: Liberation Sans",
+            "oblique: Liberation Sans",
+            "bolditalic: Liberation Sans emboldened",
+            "missing: Liberation Serif",
+            "x: Liberation Sans",
+            "中: Noto Sans CJK JP",
+            "中: Noto Sans CJK KR",
+        ]);
+    });
+
     test("names what a malformed list breaks, never trusting its shape", () => {
         const component = LIST.components[0]!;
         const withOps = (ops: unknown[]) => ({ ...LIST, components: [{ ...component, ops }] });

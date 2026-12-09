@@ -2,84 +2,84 @@
   "block-margin-padding": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0354,
-      "textDelta": 0.1,
+      "rmse": 0.0281,
+      "textDelta": 0.02,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0354,
-      "textDelta": 0.13,
+      "rmse": 0.0281,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "block-collapsing-margins": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0355,
-      "textDelta": 0.15,
+      "rmse": 0.0283,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0355,
-      "textDelta": 0.13,
+      "rmse": 0.0283,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "block-line-height": {
     "wasm": {
-      "result": "fail",
-      "rmse": 0.0862,
-      "textDelta": 0.48,
+      "result": "pass",
+      "rmse": 0.0567,
+      "textDelta": 0.13,
       "unmatched": 0
     },
     "pdfkit": {
-      "result": "fail",
-      "rmse": 0.0862,
-      "textDelta": 0.5,
+      "result": "pass",
+      "rmse": 0.0567,
+      "textDelta": 0.15,
       "unmatched": 0
     }
   },
   "inline-mixed-spans": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.059,
-      "textDelta": 0.52,
+      "rmse": 0.0079,
+      "textDelta": 0.14,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.059,
-      "textDelta": 0.5,
+      "rmse": 0.0079,
+      "textDelta": 0.15,
       "unmatched": 0
     }
   },
   "white-space": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0456,
-      "textDelta": 0.65,
+      "rmse": 0.029,
+      "textDelta": 0.15,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0456,
-      "textDelta": 0.62,
+      "rmse": 0.029,
+      "textDelta": 0.13,
       "unmatched": 0
     }
   },
   "text-align": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.041,
-      "textDelta": 0.15,
+      "rmse": 0.0309,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0411,
-      "textDelta": 0.13,
+      "rmse": 0.0309,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
@@ -116,154 +116,154 @@
   "flex-direction": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0442,
-      "textDelta": 0.33,
+      "rmse": 0.0318,
+      "textDelta": 0.07,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0442,
-      "textDelta": 0.34,
+      "rmse": 0.0318,
+      "textDelta": 0.05,
       "unmatched": 0
     }
   },
   "flex-wrap": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0391,
-      "textDelta": 0.15,
+      "rmse": 0.0286,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0391,
-      "textDelta": 0.13,
+      "rmse": 0.0286,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "flex-grow-shrink": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0371,
-      "textDelta": 0.1,
+      "rmse": 0.0274,
+      "textDelta": 0.02,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0371,
-      "textDelta": 0.13,
+      "rmse": 0.0274,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "flex-alignment": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0384,
-      "textDelta": 0.6,
+      "rmse": 0.0032,
+      "textDelta": 0.09,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0384,
-      "textDelta": 0.58,
+      "rmse": 0.0032,
+      "textDelta": 0.05,
       "unmatched": 0
     }
   },
   "flex-gap": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0328,
-      "textDelta": 0.15,
+      "rmse": 0.0244,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0328,
-      "textDelta": 0.13,
+      "rmse": 0.0244,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "flex-order": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0328,
-      "textDelta": 0.22,
+      "rmse": 0.0027,
+      "textDelta": 0.01,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0328,
-      "textDelta": 0.24,
+      "rmse": 0.0027,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "grid-tracks": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0396,
-      "textDelta": 0.35,
+      "rmse": 0.0279,
+      "textDelta": 0.02,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0396,
-      "textDelta": 0.35,
+      "rmse": 0.0279,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "grid-areas": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0325,
-      "textDelta": 0.1,
+      "rmse": 0.0071,
+      "textDelta": 0.01,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0325,
-      "textDelta": 0.13,
+      "rmse": 0.0071,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "grid-spans": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0399,
-      "textDelta": 0.1,
+      "rmse": 0.0068,
+      "textDelta": 0.01,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0399,
-      "textDelta": 0.13,
+      "rmse": 0.0068,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "grid-auto-placement": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0365,
-      "textDelta": 0.44,
+      "rmse": 0.0237,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0365,
-      "textDelta": 0.43,
+      "rmse": 0.0237,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "grid-gap": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0388,
-      "textDelta": 0.1,
+      "rmse": 0.0282,
+      "textDelta": 0.02,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0388,
-      "textDelta": 0.13,
+      "rmse": 0.0282,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
@@ -320,28 +320,28 @@
   "position-relative": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0179,
-      "textDelta": 0.15,
+      "rmse": 0.0052,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0179,
-      "textDelta": 0.13,
+      "rmse": 0.0052,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "position-absolute": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0289,
-      "textDelta": 0.24,
+      "rmse": 0.0025,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0289,
-      "textDelta": 0.26,
+      "rmse": 0.0025,
+      "textDelta": 0.05,
       "unmatched": 0
     }
   },
@@ -362,14 +362,14 @@
   "overflow-clip": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.045,
-      "textDelta": 0.27,
+      "rmse": 0.034,
+      "textDelta": 0.07,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.045,
-      "textDelta": 0.25,
+      "rmse": 0.034,
+      "textDelta": 0.05,
       "unmatched": 0
     }
   },
@@ -458,14 +458,14 @@
   "opacity": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0029,
-      "textDelta": 0.4,
+      "rmse": 0.003,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
       "rmse": 0.002,
-      "textDelta": 0.37,
+      "textDelta": 0.06,
       "unmatched": 0
     }
   },
@@ -502,28 +502,28 @@
   "font-weight-style": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0551,
-      "textDelta": 1.2,
+      "rmse": 0.07,
+      "textDelta": 5.01,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0552,
-      "textDelta": 1.12,
+      "rmse": 0.0702,
+      "textDelta": 5,
       "unmatched": 0
     }
   },
   "font-generic-families": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0632,
-      "textDelta": 2.91,
+      "rmse": 0.0056,
+      "textDelta": 1.8,
       "unmatched": 0
     },
     "pdfkit": {
-      "result": "fail",
-      "rmse": 0.0634,
-      "textDelta": 1.12,
+      "result": "pass",
+      "rmse": 0.0074,
+      "textDelta": 0.1,
       "unmatched": 0
     }
   },
@@ -531,27 +531,27 @@
     "wasm": {
       "result": "fail",
       "rmse": 0.0048,
-      "textDelta": 2.54,
+      "textDelta": 1.82,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
       "rmse": 0.0048,
-      "textDelta": 0.75,
+      "textDelta": 0.1,
       "unmatched": 0
     }
   },
   "font-fallback": {
     "wasm": {
-      "result": "fail",
-      "rmse": 0.0362,
-      "textDelta": 1.15,
+      "result": "pass",
+      "rmse": 0.0046,
+      "textDelta": 0.09,
       "unmatched": 0
     },
     "pdfkit": {
-      "result": "fail",
-      "rmse": 0.0366,
-      "textDelta": 1.12,
+      "result": "pass",
+      "rmse": 0.0067,
+      "textDelta": 0.1,
       "unmatched": 0
     }
   },
@@ -568,98 +568,98 @@
   "font-cjk": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0699,
-      "textDelta": 0.13,
+      "rmse": 0.0692,
+      "textDelta": 2.17,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0699,
-      "textDelta": 3.15,
+      "rmse": 0.0692,
+      "textDelta": 3.03,
       "unmatched": 0
     }
   },
   "font-emoji": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0429,
-      "textDelta": 8.34,
+      "rmse": 0.0134,
+      "textDelta": 7.89,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0831,
-      "textDelta": 0.5,
+      "rmse": 0.0822,
+      "textDelta": 0.07,
       "unmatched": 8
     }
   },
   "class-selectors": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0249,
-      "textDelta": 0.15,
+      "rmse": 0.0192,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0249,
-      "textDelta": 0.13,
+      "rmse": 0.0192,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   },
   "combinator-selectors": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0292,
-      "textDelta": 0.27,
+      "rmse": 0.0246,
+      "textDelta": 0.07,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0292,
-      "textDelta": 0.25,
+      "rmse": 0.0246,
+      "textDelta": 0.05,
       "unmatched": 0
     }
   },
   "specificity": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0302,
-      "textDelta": 0.4,
+      "rmse": 0.0288,
+      "textDelta": 0.1,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0303,
-      "textDelta": 0.37,
+      "rmse": 0.0288,
+      "textDelta": 0.08,
       "unmatched": 0
     }
   },
   "inheritance": {
     "wasm": {
-      "result": "fail",
-      "rmse": 0.1083,
-      "textDelta": 0.53,
+      "result": "pass",
+      "rmse": 0.0155,
+      "textDelta": 0.06,
       "unmatched": 0
     },
     "pdfkit": {
-      "result": "fail",
-      "rmse": 0.1083,
-      "textDelta": 0.5,
+      "result": "pass",
+      "rmse": 0.0155,
+      "textDelta": 0.09,
       "unmatched": 0
     }
   },
   "custom-properties": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0214,
-      "textDelta": 0.33,
+      "rmse": 0.0019,
+      "textDelta": 0.01,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0214,
-      "textDelta": 0.34,
+      "rmse": 0.0019,
+      "textDelta": 0.03,
       "unmatched": 0
     }
   }

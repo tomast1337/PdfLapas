@@ -521,9 +521,21 @@ impl<'d> Walk<'d> {
         let Some(text) = node.element_data().and_then(|element| element.inline_layout_data.as_deref()) else {
             return Ok(());
         };
-        let layout = node.final_layout();
-        let x = origin.0 + f64::from(layout.padding.left + layout.border.left + text.content_box_subpixel_offset.x);
-        let y = origin.1 + f64::from(layout.padding.top + layout.border.top + text.content_box_subpixel_offset.y + text.block_offset);
+        // Blitz rounds box edges to whole px but not line positions, so the lines start from the unrounded content box,
+        // as Chromium sets text at its fractional layout position and snaps only box paint: `origin` plus how far the
+        // box's rounding moved it (its unrounded position less that rounded, as Blitz rounds it).
+        let mut unrounded = (0.0_f32, 0.0_f32);
+        let mut walk = Some(id);
+        while let Some(at) = walk {
+            let box_node = self.node(at)?;
+            unrounded.0 += box_node.unrounded_layout().location.x;
+            unrounded.1 += box_node.unrounded_layout().location.y;
+            walk = box_node.containing_block();
+        }
+        let layout = node.unrounded_layout();
+        let x = origin.0 + f64::from(unrounded.0 - unrounded.0.round() + layout.padding.left + layout.border.left + text.content_box_subpixel_offset.x);
+        let y = origin.1
+            + f64::from(unrounded.1 - unrounded.1.round() + layout.padding.top + layout.border.top + text.content_box_subpixel_offset.y + text.block_offset);
         // Blitz paints the inline backgrounds of a layout before its text.
         for line in text.layout.lines() {
             for item in line.items() {
@@ -1136,6 +1148,27 @@ mod tests {
                 "中 Noto Sans CJK TC"
             ]
         );
+    }
+
+    #[test]
+    fn stacks_lines_and_blocks_at_unrounded_line_heights_as_chromium() {
+        if liberation_sans().is_none() {
+            return eprintln!("Liberation Sans not installed: component line positions not checked");
+        }
+        // Arial 14px has a 16.1px normal line height: Chromium keeps the fraction, within a block and from one block to
+        // the next, where whole-pixel lines or boxes would put each line 16px or 17px below the one above (#880).
+        let [ops] = &lay_out(&component(
+            r#"<div style="font-family:Arial;font-size:14px"><div>Alpha<br>Bravo</div><div>Charlie</div></div>"#,
+        ))
+        .unwrap()[..] else {
+            panic!("one component")
+        };
+        let runs = texts(ops);
+        let [(_, _, a, ..), (_, _, b, ..), (_, _, c, ..)] = &runs[..] else {
+            panic!("{runs:?}")
+        };
+        let gaps = [b - a, c - b];
+        assert!(gaps.iter().all(|gap| (gap - gaps[0]).abs() < 0.01 && (gap - 16.1).abs() < 0.05), "{runs:?}");
     }
 
     #[test]

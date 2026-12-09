@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use blitz_dom::CopyStyleGetters;
-use blitz_dom::node::TextBrush;
-use blitz_dom::{BaseDocument, DocumentConfig, MediaType, Node, NodeData, NodeId};
+use blitz_dom::node::{SpecialElementData, TextBrush};
+use blitz_dom::{BaseDocument, CollapsedEdge, DocumentConfig, MediaType, Node, NodeData, NodeId};
 use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
 use icu_collections::codepointtrie::TrieValue;
@@ -21,6 +21,7 @@ use parley::{FontContext, GlyphRun, PositionedLayoutItem};
 use skrifa::{FontRef, MetadataProvider};
 use style::properties::ComputedValues;
 use style::values::computed::{BorderStyle, CSSPixelLength};
+use style::values::specified::box_::{DisplayInside, DisplayOutside};
 
 use crate::Renderer;
 use crate::color::Rgba;
@@ -32,9 +33,9 @@ use crate::text::font::{CJK_FALLBACK_BY_LANG, FALLBACK_FAMILIES, METRIC_ALIASES}
 use crate::text::outline::{Ink, glyph_ink};
 
 /// Elements Blitz draws as replaced content, form controls or scripts, which the walk does not draw.
-const UNDRAWN_ELEMENTS: [&str; 19] = [
+const UNDRAWN_ELEMENTS: [&str; 18] = [
     "img", "svg", "canvas", "video", "audio", "iframe", "object", "embed", "picture", "input", "button", "select", "textarea", "meter", "progress", "script",
-    "link", "math", "table",
+    "link", "math",
 ];
 /// The faces each CSS generic family resolves to inside components, as in Chromium on Linux: Blink's default font
 /// settings (`WebPreferences`, third_party/blink/common/web_preferences/web_preferences.cc) name Times New Roman for
@@ -261,6 +262,113 @@ impl Renderer {
                             element.name.local
                         )));
                     }
+                    // A table's parts nest as Blitz lays them out: it builds no anonymous table boxes, drops captions
+                    // and draws no row, row group or column box of its own.
+                    let parent = node
+                        .parent
+                        .and_then(|p| walk.document.get_node(p))
+                        .and_then(|p| p.primary_styles())
+                        .map(|s| s.get_box().display);
+                    let in_table = parent.is_some_and(|d| {
+                        matches!(
+                            d.inside(),
+                            DisplayInside::Table
+                                | DisplayInside::TableRowGroup
+                                | DisplayInside::TableHeaderGroup
+                                | DisplayInside::TableFooterGroup
+                                | DisplayInside::TableRow
+                        )
+                    });
+                    if let NodeData::Text(text) = &node.data
+                        && in_table
+                        && !text.content.trim().is_empty()
+                    {
+                        return Err(at(
+                            "text directly inside a table, row group or row is not drawn by the WASM renderer (no anonymous cells): put it in a <td>, or render this component with Puppeteer".into(),
+                        ));
+                    }
+                    if let (NodeData::Element(element), Some(styles)) = (&node.data, node.primary_styles())
+                        && !styles.get_box().display.is_none()
+                    {
+                        let name = format!("<{}>", element.name.local);
+                        let display = styles.get_box().display;
+                        let parent = parent.map(|d| d.inside());
+                        let group = |inside: Option<DisplayInside>| {
+                            matches!(
+                                inside,
+                                Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup)
+                            )
+                        };
+                        let nests = match (display.outside(), display.inside()) {
+                            (DisplayOutside::TableCaption, _) => {
+                                return Err(at(format!(
+                                    "the table caption {name} is not drawn by the WASM renderer: render this component with Puppeteer"
+                                )));
+                            }
+                            (DisplayOutside::InternalTable, DisplayInside::TableColumnGroup) => parent == Some(DisplayInside::Table),
+                            (DisplayOutside::InternalTable, DisplayInside::TableColumn) => {
+                                matches!(parent, Some(DisplayInside::Table | DisplayInside::TableColumnGroup))
+                            }
+                            (DisplayOutside::InternalTable, DisplayInside::TableRow) => parent == Some(DisplayInside::Table) || group(parent),
+                            (DisplayOutside::InternalTable, DisplayInside::TableCell) => parent == Some(DisplayInside::TableRow),
+                            (DisplayOutside::InternalTable, _) => parent == Some(DisplayInside::Table),
+                            _ => !in_table,
+                        };
+                        if !nests {
+                            return Err(at(format!(
+                                "{name} is not drawn by the WASM renderer where it is: a table part outside its table, row group or row, or another box inside one (Blitz builds no anonymous table boxes); nest them as <table>, <tbody>, <tr> and <td> do, or render this component with Puppeteer"
+                            )));
+                        }
+                        let unsupported_part = |property: &str| {
+                            at(format!(
+                                "CSS property '{property}' on the table part {name} is not drawn by the WASM renderer: render this component with Puppeteer"
+                            ))
+                        };
+                        if display.outside() == DisplayOutside::InternalTable || display.inside() == DisplayInside::Table {
+                            if styles.get_box().position != style::computed_values::position::T::Static {
+                                return Err(unsupported_part("position"));
+                            }
+                            if styles.get_inherited_box().visibility == style::computed_values::visibility::T::Collapse {
+                                return Err(unsupported_part("visibility: collapse"));
+                            }
+                        }
+                        if display.outside() == DisplayOutside::InternalTable && display.inside() != DisplayInside::TableCell {
+                            unsupported(&styles, &name).map_err(at)?;
+                            if styles.get_effects().opacity < 1.0 {
+                                return Err(unsupported_part("opacity"));
+                            }
+                        }
+                        if display.inside() == DisplayInside::Table && styles.get_inherited_box().direction == style::computed_values::direction::T::Rtl {
+                            return Err(unsupported_part("direction: rtl"));
+                        }
+                        if display.inside() == DisplayInside::TableCell {
+                            // Taffy aligns a cell's content top, middle or bottom; Blitz has no row baseline.
+                            let b = styles.get_box();
+                            let aligned = matches!(
+                                (b.slow_clone_alignment_baseline(), b.slow_clone_baseline_shift()),
+                                (
+                                    _,
+                                    style::values::computed::BaselineShift::Keyword(
+                                        style::values::generics::box_::BaselineShiftKeyword::Top | style::values::generics::box_::BaselineShiftKeyword::Bottom
+                                    )
+                                ) | (style::values::computed::AlignmentBaseline::Middle, _)
+                            );
+                            if !aligned {
+                                return Err(at(format!(
+                                    "CSS property 'vertical-align' on the table cell {name} is not drawn by the WASM renderer (top, middle and bottom only): render this component with Puppeteer"
+                                )));
+                            }
+                            if styles.get_inherited_table().empty_cells == style::computed_values::empty_cells::T::Hide {
+                                return Err(unsupported_part("empty-cells: hide"));
+                            }
+                            if element
+                                .attr(blitz_dom::local_name!("rowspan"))
+                                .is_some_and(|v| v.trim().parse::<u32>() == Ok(0))
+                            {
+                                return Err(unsupported_part("rowspan=\"0\""));
+                            }
+                        }
+                    }
                     if let NodeData::Element(element) = &node.data {
                         let (css, place) = if &*element.name.local == "style" {
                             (node.text_content(), "a <style>".to_owned())
@@ -321,6 +429,27 @@ impl<'d> Walk<'d> {
         self.document.get_node(id).ok_or_else(|| format!("internal: no Blitz node #{id:?}"))
     }
 
+    /// How far Blitz's rounding moved the border box of `id`: its unrounded position less that rounded, as Blitz rounds it.
+    fn subpixel(&self, id: NodeId) -> Result<(f32, f32), String> {
+        let mut unrounded = (0.0_f32, 0.0_f32);
+        let mut walk = Some(id);
+        while let Some(at) = walk {
+            let node = self.node(at)?;
+            unrounded.0 += node.unrounded_layout().location.x;
+            unrounded.1 += node.unrounded_layout().location.y;
+            walk = node.containing_block();
+        }
+        Ok((unrounded.0 - unrounded.0.round(), unrounded.1 - unrounded.1.round()))
+    }
+
+    /// An element's name for an error, `<td>`.
+    fn name(&self, id: NodeId) -> Result<String, String> {
+        Ok(match &self.node(id)?.data {
+            NodeData::Element(element) => format!("<{}>", element.name.local),
+            _ => "an anonymous box".to_owned(),
+        })
+    }
+
     /// The children of `id`, whose border box is at `origin` (px from the component box), in Blitz's paint order:
     /// negative z-index, then in flow, then positive z-index.
     fn children(&mut self, id: NodeId, origin: (f64, f64)) -> Result<(), String> {
@@ -345,14 +474,182 @@ impl<'d> Walk<'d> {
                 placed.push((child.node_id, (origin.0 + f64::from(p.x), origin.1 + f64::from(p.y))));
             }
         }
+        let table = match node.element_data().map(|element| &element.special_data) {
+            Some(SpecialElementData::TableRoot(table)) => Some(table.clone()),
+            _ => None,
+        };
+        let Some(table) = table else {
+            for (child, parent) in placed {
+                self.element(child, parent, true)?;
+            }
+            return Ok(());
+        };
+
+        // A table's grid: each cell by its node, which grid slots each covers and the table's rows.
+        let (rows, columns) = (
+            table.rows.len(),
+            table
+                .columns
+                .len()
+                .max(table.cells.iter().map(|c| usize::from(c.column) + usize::from(c.colspan)).max().unwrap_or(0)),
+        );
+        let mut cells = HashMap::new();
+        let mut covered = vec![false; rows * columns];
+        for cell in &table.cells {
+            let (row, end) = (usize::from(cell.row), usize::from(cell.row) + usize::from(cell.rowspan));
+            let group = table.rows.get(row).map(|r| r.group);
+            if end > rows || table.rows.get(end - 1).map(|r| r.group) != group {
+                return Err(format!(
+                    "rowspan=\"{}\" on {} reaches past its row group, where Chromium stops it: it is not drawn by the WASM renderer, render this component with Puppeteer",
+                    cell.rowspan,
+                    self.name(cell.node_id)?
+                ));
+            }
+            for r in row..end {
+                for c in usize::from(cell.column)..usize::from(cell.column) + usize::from(cell.colspan) {
+                    if let Some(slot) = covered.get_mut(r * columns + c) {
+                        *slot = true;
+                    }
+                }
+            }
+            cells.insert(cell.node_id, cell);
+        }
+        // A collapsed-border table's unrounded grid lines (Blitz rounds the cells, not the lines): its cells' boxes run
+        // from line to line, as in Chromium, where Blitz's cells keep their own borders (their margins make up for it).
+        let mut xs = Vec::new();
+        let mut ys = Vec::new();
+        if let Some(borders) = &table.collapsed_borders {
+            if covered.contains(&false) {
+                return Err(
+                    "a collapsed-border table with a grid slot no cell covers (a row shorter than the others) is not drawn by the WASM renderer: render this component with Puppeteer"
+                        .into(),
+                );
+            }
+            let (dx, dy) = self.subpixel(id)?;
+            let info = table.computed_grid_info.borrow();
+            let info = info.as_ref().ok_or("internal: a laid-out table without its grid")?;
+            for (tracks, out, origin, count) in [
+                (&info.columns, &mut xs, origin.0 + f64::from(dx), borders.columns),
+                (&info.rows, &mut ys, origin.1 + f64::from(dy), borders.rows),
+            ] {
+                let explicit = tracks.positions.get(usize::from(tracks.negative_implicit_tracks)..).unwrap_or_default();
+                for track in explicit.iter().take(count) {
+                    out.push(origin + f64::from(track.start));
+                }
+                if let Some(last) = explicit.get(count.wrapping_sub(1)) {
+                    out.push(origin + f64::from(last.end));
+                }
+            }
+            if xs.len() != borders.columns + 1 || ys.len() != borders.rows + 1 {
+                return Err("internal: a collapsed-border table's grid lines do not match its edges".into());
+            }
+        }
+        let collapsed = table.collapsed_borders.is_some();
+        let line = |lines: &[f64], i: usize| lines.get(i).copied().ok_or("internal: a cell past its table's grid lines");
+
+        // The backgrounds of a cell's column group, column, row group and row, in that order, behind the cell only; in a
+        // collapsed-border table the cell's own too, over its grid slots.
+        let background = |document: &BaseDocument, part: Option<NodeId>| {
+            let styles = part.and_then(|id| document.get_node(id)).and_then(|node| node.primary_styles())?;
+            let color = rgba(&styles.get_background().background_color.resolve_to_absolute(&styles.clone_color()));
+            (color.3 > 0.0 && styles.get_inherited_box().visibility == style::computed_values::visibility::T::Visible).then_some(color)
+        };
         for (child, parent) in placed {
-            self.element(child, parent)?;
+            if let Some(cell) = cells.get(&child)
+                && let Some(styles) = self.node(child)?.primary_styles()
+                && styles.get_inherited_box().visibility == style::computed_values::visibility::T::Visible
+            {
+                let column = table.columns.get(usize::from(cell.column));
+                let row = table.rows.get(usize::from(cell.row));
+                let parts = [
+                    column.and_then(|c| c.group),
+                    column.map(|c| c.node_id),
+                    row.and_then(|r| r.group),
+                    row.map(|r| r.node_id),
+                    collapsed.then_some(child),
+                ];
+                let rect = if collapsed {
+                    let (c, r) = (usize::from(cell.column), usize::from(cell.row));
+                    Rect::new(
+                        line(&xs, c)?,
+                        line(&ys, r)?,
+                        line(&xs, c + usize::from(cell.colspan))?,
+                        line(&ys, r + usize::from(cell.rowspan))?,
+                    )
+                } else {
+                    let layout = self.node(child)?.final_layout();
+                    let (x, y) = (parent.0 + f64::from(layout.location.x), parent.1 + f64::from(layout.location.y));
+                    Rect::new(x, y, x + f64::from(layout.size.width), y + f64::from(layout.size.height))
+                };
+                for part in parts {
+                    if let Some(color) = background(self.document, part) {
+                        self.fill(
+                            rect_path(rect.x0 as f32, rect.y0 as f32, rect.width() as f32, rect.height() as f32, 0.0),
+                            color,
+                            FillRule::NonZero,
+                        );
+                    }
+                }
+            }
+            self.element(child, parent, !collapsed || !cells.contains_key(&child))?;
+        }
+
+        // The collapsed borders, each edge centred on its grid line, as Chromium draws them, reaching half the widest
+        // edge across each of its ends.
+        let Some(borders) = &table.collapsed_borders else { return Ok(()) };
+        let width = |edge: Option<&CollapsedEdge>| edge.map_or(0.0, |e| f64::from(e.width));
+        let h = |r: usize, c: usize| borders.horizontal.get(r * borders.columns + c);
+        let v = |r: usize, c: Option<usize>| c.and_then(|c| borders.vertical.get(r * (borders.columns + 1) + c));
+        // Each edge as (its rect, the edge), the horizontal ones then the vertical ones.
+        let mut edges: Vec<(Rect, &CollapsedEdge)> = Vec::new();
+        for r in 0..=borders.rows {
+            for c in 0..borders.columns {
+                let Some(edge) = h(r, c).filter(|e| e.width > 0.0) else { continue };
+                let across = |c: usize| width(r.checked_sub(1).and_then(|r| v(r, Some(c)))).max(width(if r < borders.rows { v(r, Some(c)) } else { None }));
+                let (y, half) = (line(&ys, r)?, f64::from(edge.width) / 2.0);
+                edges.push((
+                    Rect::new(line(&xs, c)? - across(c) / 2.0, y - half, line(&xs, c + 1)? + across(c + 1) / 2.0, y + half),
+                    edge,
+                ));
+            }
+        }
+        for r in 0..borders.rows {
+            for c in 0..=borders.columns {
+                let Some(edge) = v(r, Some(c)).filter(|e| e.width > 0.0) else { continue };
+                let across = |r: usize| width(c.checked_sub(1).and_then(|c| h(r, c))).max(width(if c < borders.columns { h(r, c) } else { None }));
+                let (x, half) = (line(&xs, c)?, f64::from(edge.width) / 2.0);
+                edges.push((
+                    Rect::new(x - half, line(&ys, r)? - across(r) / 2.0, x + half, line(&ys, r + 1)? + across(r + 1) / 2.0),
+                    edge,
+                ));
+            }
+        }
+        // The wider edge, then the higher style, covers the corners it shares with another, as it wins their conflict.
+        edges.sort_by(|a, b| a.1.width.total_cmp(&b.1.width));
+        for (rect, edge) in edges {
+            if edge.style != BorderStyle::Solid {
+                return Err(format!(
+                    "CSS property 'border-style: {}' on a collapsed table border is not drawn by the WASM renderer (solid only)",
+                    css_keyword(&format!("{:?}", edge.style))
+                ));
+            }
+            let color = rgba(&edge.color);
+            // Overlapping corners would show twice through a translucent border.
+            if color.3 < 1.0 {
+                return Err("a translucent collapsed table border is not drawn by the WASM renderer: render this component with Puppeteer".into());
+            }
+            self.fill(
+                rect_path(rect.x0 as f32, rect.y0 as f32, rect.width() as f32, rect.height() as f32, 0.0),
+                color,
+                FillRule::NonZero,
+            );
         }
         Ok(())
     }
 
-    /// One element box, its parent's border box at `parent`: background, border, its clip, text and children.
-    fn element(&mut self, id: NodeId, parent: (f64, f64)) -> Result<(), String> {
+    /// One element box, its parent's border box at `parent`: background and border (unless `own_box` is false: a cell of a
+    /// collapsed-border table, whose table draws them), its clip, text and children.
+    fn element(&mut self, id: NodeId, parent: (f64, f64), own_box: bool) -> Result<(), String> {
         let node = self.node(id)?;
         if !matches!(node.data, NodeData::Element(_) | NodeData::AnonymousBlock(_)) {
             return Ok(());
@@ -400,13 +697,17 @@ impl<'d> Walk<'d> {
         // An opacity group holds the box's paint and content, a clip only its content: each collects its operations
         // in `self.ops` and is pushed around them once they are drawn.
         let outside = (opacity < 1.0).then(|| std::mem::take(&mut self.ops));
-        if !node.is_inline_with_only_block_children() {
+        if own_box && !node.is_inline_with_only_block_children() {
             let current = styles.clone_color();
             let background = rgba(&styles.get_background().background_color.resolve_to_absolute(&current));
             if background.3 > 0.0 {
                 self.fill(box_path(border_box, radii), background, FillRule::NonZero);
             }
-            self.border(&styles, &name, border_box, padding_box, radii, inner_radii, widths)?;
+            let collapsed =
+                matches!(node.element_data().map(|e| &e.special_data), Some(SpecialElementData::TableRoot(table)) if table.collapsed_borders.is_some());
+            if !collapsed {
+                self.border(&styles, &name, border_box, padding_box, radii, inner_radii, widths)?;
+            }
         }
         let clip_box = styles.get_box();
         let clips =
@@ -522,20 +823,11 @@ impl<'d> Walk<'d> {
             return Ok(());
         };
         // Blitz rounds box edges to whole px but not line positions, so the lines start from the unrounded content box,
-        // as Chromium sets text at its fractional layout position and snaps only box paint: `origin` plus how far the
-        // box's rounding moved it (its unrounded position less that rounded, as Blitz rounds it).
-        let mut unrounded = (0.0_f32, 0.0_f32);
-        let mut walk = Some(id);
-        while let Some(at) = walk {
-            let box_node = self.node(at)?;
-            unrounded.0 += box_node.unrounded_layout().location.x;
-            unrounded.1 += box_node.unrounded_layout().location.y;
-            walk = box_node.containing_block();
-        }
+        // as Chromium sets text at its fractional layout position and snaps only box paint.
+        let (dx, dy) = self.subpixel(id)?;
         let layout = node.unrounded_layout();
-        let x = origin.0 + f64::from(unrounded.0 - unrounded.0.round() + layout.padding.left + layout.border.left + text.content_box_subpixel_offset.x);
-        let y = origin.1
-            + f64::from(unrounded.1 - unrounded.1.round() + layout.padding.top + layout.border.top + text.content_box_subpixel_offset.y + text.block_offset);
+        let x = origin.0 + f64::from(dx + layout.padding.left + layout.border.left + text.content_box_subpixel_offset.x);
+        let y = origin.1 + f64::from(dy + layout.padding.top + layout.border.top + text.content_box_subpixel_offset.y + text.block_offset);
         // Blitz paints the inline backgrounds of a layout before its text.
         for line in text.layout.lines() {
             for item in line.items() {
@@ -1208,6 +1500,98 @@ mod tests {
         );
     }
 
+    /// Each fill's box rounded to 0.01 px, and its color, as `shapes` lists them.
+    fn boxes(ops: &[Op]) -> Vec<([f64; 4], Rgba)> {
+        shapes(ops).into_iter().map(|(b, c)| (b.map(|v| (v * 100.0).round() / 100.0), c)).collect()
+    }
+
+    const RED: Rgba = Rgba(0xFF, 0, 0, 1.0);
+    const GREEN: Rgba = Rgba(0, 0xFF, 0, 1.0);
+    const BLUE: Rgba = Rgba(0, 0, 0xFF, 1.0);
+    const BLACK: Rgba = Rgba(0, 0, 0, 1.0);
+
+    #[test]
+    fn draws_separate_borders_with_border_spacing() {
+        let cell = "width:40px;height:20px;padding:0";
+        let [ops] = &lay_out(&component(&format!(
+            r#"<table style="border-spacing:6px 4px;border:2px solid #0000FF"><tr><td style="{cell};border:1px solid #FF0000"></td><td style="{cell};border:1px solid #00FF00"></td></tr></table>"#
+        )))
+        .unwrap()[..] else {
+            panic!("one component")
+        };
+        // The spacing sits between the table border and the cells and between the cells: 2 + 6 + 42 + 6 + 42 + 6 + 2.
+        assert_eq!(
+            boxes(ops),
+            vec![([0.0, 0.0, 106.0, 34.0], BLUE), ([8.0, 6.0, 42.0, 22.0], RED), ([56.0, 6.0, 42.0, 22.0], GREEN)]
+        );
+    }
+
+    #[test]
+    fn resolves_collapsed_border_conflicts_as_css_2_1() {
+        let cell = "width:20px;height:10px;padding:0";
+        let [ops] = &lay_out(&component(&format!(
+            r#"<table style="border-collapse:collapse"><tr style="border-bottom:2px solid #FF0000"><td style="{cell};border:3px solid #0000FF"></td><td style="{cell};border:1px solid #000000"></td></tr><tr><td style="{cell};border:1px solid #000000"></td><td style="{cell};border:1px solid #000000;border-right-color:#00FF00"></td></tr></table>"#
+        )))
+        .unwrap()[..] else {
+            panic!("one component")
+        };
+        let fills = boxes(ops);
+        // Grid lines: x 1.5, 24.5, 46.5 and y 1.5, 14.5, 26.5 (half the widest edge along each side of the table, then
+        // each cell's slot is half of its widest edges around 20 x 10).
+        // Under the blue cell its 3 px border beats the row's 2 px and the cell below's 1 px; under the black one the
+        // row's 2 px red border beats the cells' 1 px, reaching under the 3 px blue edge on its left.
+        assert!(fills.contains(&([0.0, 13.0, 26.0, 3.0], BLUE)), "{fills:?}");
+        assert!(fills.contains(&([23.0, 13.5, 24.0, 2.0], RED)), "{fills:?}");
+        // The last cell's green right border is the table's right edge in its row (the table has none); between the two
+        // black cells the edge stays black, reaching under the 3 px blue corner above it.
+        assert!(fills.contains(&([46.0, 13.5, 1.0, 13.5], GREEN)), "{fills:?}");
+        assert!(fills.contains(&([24.0, 13.0, 1.0, 14.0], BLACK)), "{fills:?}");
+        // The widest edges are drawn last, so the corners they share are theirs.
+        assert!(fills.iter().rev().take(4).all(|(_, c)| *c == BLUE), "{fills:?}");
+    }
+
+    #[test]
+    fn spans_rows_and_columns_with_row_and_column_backgrounds() {
+        let [ops] = &lay_out(&component(
+            r#"<table style="border-spacing:0"><colgroup><col style="background:#00FF00"></colgroup><tr style="background:#FF0000"><td rowspan="2" style="width:10px;padding:0"></td><td style="width:20px;height:10px;padding:0"></td></tr><tr><td style="height:10px;padding:0;background:#0000FF"></td></tr><tr><td colspan="2" style="height:5px;padding:0;background:#000000"></td></tr></table>"#,
+        ))
+        .unwrap()[..] else {
+            panic!("one component")
+        };
+        // Column, then row backgrounds behind each cell only, then the cell's own: the rowspan cell covers both rows and
+        // takes its first row's background, the colspan cell both columns.
+        assert_eq!(
+            boxes(ops),
+            vec![
+                ([0.0, 0.0, 10.0, 20.0], GREEN),
+                ([0.0, 0.0, 10.0, 20.0], RED),
+                ([10.0, 0.0, 20.0, 10.0], RED),
+                ([10.0, 10.0, 20.0, 10.0], BLUE),
+                ([0.0, 20.0, 30.0, 5.0], GREEN),
+                ([0.0, 20.0, 30.0, 5.0], BLACK),
+            ]
+        );
+    }
+
+    #[test]
+    fn shares_a_wide_table_out_by_max_content_as_chromium() {
+        if liberation_sans().is_none() {
+            return eprintln!("Liberation Sans not installed: table column widths not checked");
+        }
+        // Past the columns' max-content widths, each auto column grows in proportion to its own (CSS Tables 3), where
+        // Taffy's grid would grow them equally: the long column takes most of the extra width.
+        let [ops] = &lay_out(&component(
+            r#"<table style="border-spacing:0;width:300px;font-family:Arial;font-size:14px"><tr><td style="padding:0;background:#FF0000">a</td><td style="padding:0;background:#00FF00">Lorem ipsum dolor</td></tr></table>"#,
+        ))
+        .unwrap()[..] else {
+            panic!("one component")
+        };
+        let fills = boxes(ops);
+        let [(a, _), (b, _)] = &fills[..] else { panic!("{fills:?}") };
+        let (short, long) = (texts(ops)[0].1, a[2]);
+        assert!(short < 10.0 && (a[2] + b[2] - 300.0).abs() < 0.01 && b[2] > 8.0 * long, "{fills:?}");
+    }
+
     #[test]
     fn fails_on_deck_css_that_would_fetch() {
         let html = document(PROGRESS).replace(".slide-container {", "@import url(a.css); .slide-container {");
@@ -1238,6 +1622,38 @@ mod tests {
             (
                 r#"<ul style="list-style-image: URL(a.png)"><p>x</p></ul>"#,
                 "CSS 'url(' in the style attribute of <ul> is not loaded",
+            ),
+            (
+                r#"<table><caption>x</caption><tr><td>y</td></tr></table>"#,
+                "the table caption <caption> is not drawn",
+            ),
+            (
+                r#"<div style="display:table"><div>x</div></div>"#,
+                "<div> is not drawn by the WASM renderer where it is",
+            ),
+            (
+                r#"<div style="display:table-cell">x</div>"#,
+                "<div> is not drawn by the WASM renderer where it is",
+            ),
+            (
+                r#"<table><tr><td style="vertical-align:baseline">x</td></tr></table>"#,
+                "'vertical-align' on the table cell <td>",
+            ),
+            (
+                r#"<table><tr style="opacity:0.5"><td>x</td></tr></table>"#,
+                "CSS property 'opacity' on the table part <tr>",
+            ),
+            (
+                r#"<table><tr><td rowspan="3">x</td></tr><tr><td>y</td></tr></table>"#,
+                "rowspan=\"3\" on <td> reaches past its row group",
+            ),
+            (
+                r#"<table style="border-collapse:collapse"><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>"#,
+                "a collapsed-border table with a grid slot no cell covers",
+            ),
+            (
+                r#"<table style="border-collapse:collapse"><tr><td style="border:2px dashed red">x</td></tr></table>"#,
+                "'border-style: dashed' on a collapsed table border",
             ),
         ] {
             let error = lay_out(&component(markup)).err().unwrap_or_default();

@@ -162,7 +162,9 @@ root=$PWD
 # registry path and compress differently, 2,457,810 -> 2,458,091 B measured; budget = that size.
 # -319 B: component lines laid out unquantized and set from the unrounded box (#880), 2,458,091 -> 2,457,772 B measured;
 # budget = that size.
-GZIP_BUDGET=2457772
+# +13,457 B: component tables (#888): collapsed border resolution and the auto layout column widths in blitz-dom, and
+# the table walk in pdf-core, 2,457,772 -> 2,471,229 B measured; budget = that size.
+GZIP_BUDGET=2471229
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

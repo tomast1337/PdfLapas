@@ -128,12 +128,12 @@ Fonts: WASM 0/7, PDFKit 1/7.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `font-weight-style` | weights 400 to 900, italic and oblique | fail (RMSE 0.0632, text 1.20 px) | fail (RMSE 0.0632, text 1.12 px) |
-| `font-generic-families` | serif, sans-serif and monospace generic families | fail (RMSE 0.1112, text 19.17 px) | fail (RMSE 0.1112, text 19.17 px) |
+| `font-weight-style` | weights 400 to 900, italic and oblique | fail (RMSE 0.0551, text 1.20 px) | fail (RMSE 0.0552, text 1.12 px) |
+| `font-generic-families` | serif, sans-serif and monospace generic families | fail (RMSE 0.0632, text 2.91 px) | fail (RMSE 0.0634, text 1.12 px) |
 | `font-named-families` | named faces: Times New Roman and Courier New | fail (RMSE 0.0048, text 2.54 px) | pass (RMSE 0.0048, text 0.75 px) |
 | `font-fallback` | a missing face falling back along the font-family list | fail (RMSE 0.0362, text 1.15 px) | fail (RMSE 0.0366, text 1.12 px) |
 | `font-face` | @font-face naming a local face | unsupported: CSS '@font-face' in a &lt;style> is not loaded by the WASM renderer: render this component with Puppeteer | unsupported: CSS '@font-face' in a &lt;style> is not loaded by the WASM renderer: render this component with Puppeteer |
-| `font-cjk` | CJK text in Noto Sans CJK and by fallback | fail (RMSE 0.0868, text 18.66 px, 1 unmatched) | fail (RMSE 0.0868, text 4.87 px, 3 unmatched) |
+| `font-cjk` | CJK text in Noto Sans CJK and by fallback | fail (RMSE 0.0699, text 0.13 px) | fail (RMSE 0.0699, text 3.15 px) |
 | `font-emoji` | colour emoji by fallback | fail (RMSE 0.0429, text 8.34 px) | fail (RMSE 0.0831, text 0.50 px, 8 unmatched) |
 
 ## Selectors and cascade

@@ -152,7 +152,10 @@ root=$PWD
 # styled spans in one face reads once (#878), 2,452,918 -> 2,453,671 B measured; budget = that size.
 # +274 B: slide text and components share one glyph run cluster walk, so a returning style's glyphs map to their own
 # text (#883), 2,453,671 -> 2,453,945 B measured; budget = that size.
-GZIP_BUDGET=2453945
+# +3,173 B: component fonts resolved as in Chromium (#880): generic families as its default font settings name them,
+# oblique taking a family's italic face, and per-script fallback along the slide text's chain, keyed by the ICU script
+# names parley already links, 2,453,945 -> 2,457,118 B measured; budget = that size.
+GZIP_BUDGET=2457118
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

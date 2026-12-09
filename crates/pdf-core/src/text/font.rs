@@ -59,7 +59,7 @@ fn metric_alias(face: &str) -> &str {
 /// whole and case-insensitively, so `ko-KR`, `ja-JP` or `zh-Hant` match none. Measured with chrome-headless-shell
 /// in that image (pdffonts): a listed `lang` draws Han, Kana, Hangul and even `☆` (which DejaVu Sans has) in its
 /// face; any other `lang` keeps the default order, where Han, Kana and Hangul land on Noto Sans CJK JP.
-const CJK_FALLBACK_BY_LANG: [(&str, &str); 5] = [
+pub(crate) const CJK_FALLBACK_BY_LANG: [(&str, &str); 5] = [
     ("ja", "Noto Sans CJK JP"),
     ("ko", "Noto Sans CJK KR"),
     ("zh-cn", "Noto Sans CJK SC"),

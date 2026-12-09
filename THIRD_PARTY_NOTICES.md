@@ -12,3 +12,6 @@ source is published on crates.io at the versions in `crates/Cargo.lock`:
 
 Every other dependency is under MIT, Apache-2.0, BSD, Zlib, Unicode-3.0 or Unlicense terms, as each crate's
 `Cargo.toml` states (`cargo tree -e normal -f "{p} {l}"` in `crates/` lists them).
+
+`blitz-dom` (MIT OR Apache-2.0, <https://github.com/DioxusLabs/blitz>) is built from `crates/vendor/blitz-dom`, its
+0.3.0-beta.6 source with one change; `crates/vendor/blitz-dom/PATCHES.md` lists it.

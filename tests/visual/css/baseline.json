@@ -502,13 +502,13 @@
   "font-weight-style": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0632,
+      "rmse": 0.0551,
       "textDelta": 1.2,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0632,
+      "rmse": 0.0552,
       "textDelta": 1.12,
       "unmatched": 0
     }
@@ -516,14 +516,14 @@
   "font-generic-families": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.1112,
-      "textDelta": 19.17,
+      "rmse": 0.0632,
+      "textDelta": 2.91,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.1112,
-      "textDelta": 19.17,
+      "rmse": 0.0634,
+      "textDelta": 1.12,
       "unmatched": 0
     }
   },
@@ -568,15 +568,15 @@
   "font-cjk": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0868,
-      "textDelta": 18.66,
-      "unmatched": 1
+      "rmse": 0.0699,
+      "textDelta": 0.13,
+      "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0868,
-      "textDelta": 4.87,
-      "unmatched": 3
+      "rmse": 0.0699,
+      "textDelta": 3.15,
+      "unmatched": 0
     }
   },
   "font-emoji": {

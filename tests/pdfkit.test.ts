@@ -327,6 +327,41 @@ describe("PDFKit renderer", () => {
         await renderer.close();
     });
 
+    test.skipIf(!pdftotext)("writes the text of an SVG picture so a reader extracts it, after a component drew its glyphs (#890)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="10" y="30" font-family="Liberation Sans" font-size="16">Lorem</text></svg>`;
+        const directory = await mkdtemp(join(tmpdir(), "pdfkit-svg-text-"));
+        const text = async (deck: NodePuppeteerGen) => {
+            const file = join(directory, "deck.pdf");
+
+            await writeFile(file, await renderer.render(await deck.toHtml()));
+
+            return Bun.spawnSync([pdftotext ?? "pdftotext", "-enc", "UTF-8", file, "-"])
+                .stdout.toString()
+                .trim();
+        };
+
+        try {
+            // A component's text in the same face comes first: its glyphs are fontkit's cached ones from then on.
+            const first = new NodePuppeteerGen(PAGE);
+
+            first.registerComponent("test/text", 1, { render: () => `<p style="margin:0;font-family:'Liberation Sans';font-size:16px">Lorem</p>` });
+            first.addSlide().addComponent({ type: "test/text", version: 1, props: {} }, { x: 1, y: 1, w: 2, h: 1 });
+            expect(await text(first)).toBe("Lorem");
+
+            const second = new NodePuppeteerGen(PAGE);
+
+            second.registerComponent("test/svg", 1, { render: () => svg });
+            second.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 });
+            second.addSlide().addComponent({ type: "test/svg", version: 1, props: {} }, { x: 1, y: 1, w: 2, h: 1 });
+            expect((await text(second)).split("\f").map(page => page.trim())).toEqual(["Lorem", "Lorem"]);
+            expect(renderer.warnings()).toEqual([]);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+            await renderer.close();
+        }
+    });
+
     test.skipIf(!pdftotext)("reads each span of a component line once, where its spans share one face and size (#878)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         const deck = new NodePuppeteerGen(PAGE);

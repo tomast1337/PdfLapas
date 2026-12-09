@@ -175,20 +175,19 @@ function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: readonly Li
 
             for (const [id, advance, dx, dy, start, end] of op.glyphs) {
                 const gid = font.subset.includeGlyph(id);
-                const width = (font.widths[gid] ??= face.font.getGlyph(id).advanceWidth * font.scale);
-
                 // ToUnicode: the first glyph of a cluster maps to its text, the others of it to nothing.
-                if (font.unicode[gid] === undefined) {
-                    const codePoints: number[] = [];
+                const codePoints: number[] = [];
 
-                    if (previous?.[0] !== start || previous[1] !== end) {
-                        for (const character of op.text.slice(start, end)) {
-                            codePoints.push(character.codePointAt(0) ?? 0);
-                        }
+                if (previous?.[0] !== start || previous[1] !== end) {
+                    for (const character of op.text.slice(start, end)) {
+                        codePoints.push(character.codePointAt(0) ?? 0);
                     }
-
-                    font.unicode[gid] = codePoints;
                 }
+
+                font.unicode[gid] ??= codePoints;
+                // fontkit caches a glyph with the code points it is first given, and PDFKit's `encode` writes those
+                // to ToUnicode for later text in the face: without them, that text would not extract.
+                const width = (font.widths[gid] ??= face.font.getGlyph(id, codePoints).advanceWidth * font.scale);
 
                 previous = [start, end];
                 const hex = `0000${gid.toString(16)}`.slice(-4);

@@ -252,7 +252,11 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         // The 400 px link is cut by the first page break: an annotation on each of the first two pages.
         expect(pdf.match(/\/URI\s*\(https:\/\/example\.com\/\)/g)).toHaveLength(2);
         await expect(renderer.render({ html: `<div style="position: fixed">x</div>`, pageSize: PAGE })).rejects.toThrow("HTML document: CSS property 'position: fixed' on <div> (repeated on every page) is not drawn by the WASM renderer");
-        await expect(renderer.render({ html: "<style>@page :first { margin: 1in }</style>", pageSize: PAGE })).rejects.toThrow("'@page :first' (named pages and page selectors) is not drawn by the WASM renderer");
+        await expect(renderer.render({ html: "<style>@page chapter { margin: 1in }</style>", pageSize: PAGE })).rejects.toThrow("'@page chapter' (a named page) is not drawn by the WASM renderer");
+        // Page selectors and margin boxes are drawn: a footer with the page number on a :first page with its own margins.
+        const footer = `<style>@page { size: 4in 3in; margin: 0.25in; @bottom-center { content: "Page " counter(page) " of " counter(pages) } } @page :first { margin-top: 1in }</style><p>Lorem</p>`;
+
+        expect(ascii(await renderer.render({ html: footer, pageSize: PAGE }))).toMatch(/\/MediaBox\s*\[0 0 288 216\]/);
     });
 
     // PowerPoint draws only the cells inside the grid and keeps each row at its rowH (#286).

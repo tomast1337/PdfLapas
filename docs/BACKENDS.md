@@ -89,8 +89,27 @@ native one read profile documents only.
 - **Page box.** `@page { size; margin }`: the size keywords (`A5`, `A4`, `A3`, `B5`, `B4`, `JIS-B5`,
   `JIS-B4`, `letter`, `legal`, `ledger`), with `portrait` or `landscape`, or one or two absolute lengths.
   `pageSize` is the size when no `@page` rule sets one; margins default to 0, as the Puppeteer renderer
-  prints. Later rules win. Named pages, `@page :first` and the other page selectors, margin boxes
-  (`@top-center`, headers, footers, page numbers) and other descriptors throw.
+  prints. Chromium puts the page area at whole px (a 28.8px margin starts the content at 29px), and so does
+  the renderer.
+- **Page selectors.** `@page :first`, `:left` and `:right`, each with its own size and margins, cascade by
+  specificity, then source order, over the plain rule. Pages are right-first, as Chromium prints them: page 1
+  is a right page. `:blank` is read and matches no page, as in Chromium, which adds no blank page for a
+  left or right break. The canvas is laid out at one width, so every page's width less its left and right
+  margins must be the same; a `:first` page of another size or margins of another width throws (Chromium
+  lays each page out at its own width). Named pages (`@page chapter`, `page:`) throw.
+- **Margin boxes.** All 16 (`@top-left-corner` to `@left-top`) with `content` strings, `counter(page)` and
+  `counter(pages)`, drawn on every page whose rule has them. The three boxes of each side are sized from
+  their contents' min- and max-content widths as CSS Paged Media 3 §5.3.2 says, with its default
+  alignments. A box inherits from the `@page` context, which inherits from the root element (so set the
+  font on `<html>`, not `<body>`), and takes `color`, `font` and its longhands and `line-height` from the
+  `@page` rule; in the box: those, `background` and `background-color`, `border*`, `padding*`,
+  `text-align` and `vertical-align` (`top`, `middle`, `bottom`). Other box properties and counters other
+  than `page` throw.
+- **Page counter.** `counter-reset: page N` and `counter-increment: page N` on an `@page` rule, as Chromium
+  counts: a page that resets shows N and leaves the count of the next pages as it was; every other page
+  adds its increment (1 by default, also for `none`). `counter(pages)` is the number of pages.
+- **Header and footer templates.** Not offered: the Puppeteer renderer's document is `{ html, pageSize }`,
+  with no `headerTemplate` or `footerTemplate`; margin boxes are the way to header and footer text.
 - **Breaks.** Between blocks (the margins at an unforced break are dropped, a forced break keeps the next
   box's top margin), between the lines of a block (`orphans` and `widows`, 2 by default), between table
   rows (the `<thead>` and `<tfoot>` rows repeat on every page while together they take at most half of it)
@@ -109,6 +128,8 @@ Not drawn yet, each refused with an error naming it: `position: fixed`, a `backg
 `text-decoration`, so write `a { text-decoration: none }` over the default link underline; `display:
 list-item`; `float`; the `inset` border of `<hr>`). Flex and grid containers and table cells are not broken
 inside: one taller than the page is cut. An `@page` rule inside `@media` applies whatever the media.
+Margin boxes at fractional margins may sit up to 1px from where Chromium draws them: it rounds their edges
+by a rule the renderer does not follow (whole-px margins match).
 Missing fonts are not reported for documents.
 
 WASM errors name the place, as in `invalid PdfLapas HTML: slide 1: object 'Title': paragraph 1: run 1: CSS

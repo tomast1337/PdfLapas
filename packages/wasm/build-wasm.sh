@@ -173,7 +173,9 @@ root=$PWD
 # the glyphs, so pdf-core only drops three refusals, 2,485,712 -> 2,485,053 B measured; budget = that size.
 # +21,467 B: paginated HTML documents (#873): the @page reader, the fragmentation pass over the Blitz tree, the page
 # split and the renderDocument binding, 2,485,053 -> 2,506,520 B measured; budget = that size.
-GZIP_BUDGET=2506520
+# +13,727 B: paginated HTML page furniture (#873): @page :first, :left and :right, the 16 margin boxes with their
+# page counters, and per-page sizes, 2,506,520 -> 2,520,247 B measured; budget = that size.
+GZIP_BUDGET=2520247
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

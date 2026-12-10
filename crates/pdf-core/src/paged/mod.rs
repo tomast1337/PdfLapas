@@ -1,10 +1,11 @@
 //! Paginated HTML documents (#873): a whole HTML document that is not a profile document, laid out by Blitz as one
 //! continuous canvas the width of the `@page` box's content area, walked into one display list as components are
 //! (`component.rs`), then split into pages (`fragment.rs`) and drawn a page at a time as a component the size of the
-//! page. Box decorations at a break are cut (`box-decoration-break: slice`).
+//! page, its margin boxes with it (`margin.rs`). Box decorations at a break are cut (`box-decoration-break: slice`).
 
 mod css;
 mod fragment;
+mod margin;
 
 use std::collections::HashMap;
 
@@ -40,6 +41,8 @@ const DEFAULT_ORPHANS_WIDOWS: usize = 2;
 const MAX_REPEATED_SHARE: f64 = 0.5;
 /// How far a link's or glyph's bounds may reach past the canvas; past it nothing is laid out.
 const CANVAS_REACH: f64 = 1e9;
+/// How far two pages' content widths may differ (px) and still lay out as one canvas: float noise in their margins.
+const WIDTH_EPSILON: f64 = 1e-3;
 
 impl Renderer {
     /// Renders an HTML document that is not a PdfLapas profile document, split into pages: the page size and margins
@@ -89,7 +92,18 @@ impl Renderer {
                 stylesheets.push('\n');
             }
         }
-        let setup = css::page_setup(&stylesheets, (fallback_w, fallback_h))?;
+        // Each kind of page's box: the first page, a left page, a right page after the first (the first page is a
+        // right page); an error is the document's only if a page of its kind is printed.
+        let rules = css::page_rules(&stylesheets)?;
+        let kinds: Vec<Result<css::PageSetup, String>> = (0..3).map(|i| css::page_setup(&rules, (fallback_w, fallback_h), i)).collect();
+        let kind = |index: usize| -> usize {
+            match index {
+                0 => 0,
+                i if i % 2 == 1 => 1,
+                _ => 2,
+            }
+        };
+        let setup = kinds.first().cloned().unwrap_or_else(|| Err("internal: no first page".into()))?;
         let [margin_top, _, margin_bottom, margin_left] = setup.margins;
         let content = (setup.width - setup.margins[1] - margin_left, setup.height - margin_top - margin_bottom);
         // shortcut: Blitz's viewport is whole px, so a fractional content area (A4's 793.7 px) is rounded; pass the
@@ -163,6 +177,8 @@ impl Renderer {
             pictures: &pictures,
             effects: &mut self.effects,
             ops: Vec::new(),
+            // shortcut: the first page's margins bound what overflows the canvas sideways; take the widest of the
+            // pages' if a document overflows into a left page's wider margin.
             clip: Rect::new(-margin_left, -CANVAS_REACH, setup.width - margin_left, CANVAS_REACH),
             canvas: canvas.map(|(id, _)| id),
         };
@@ -204,9 +220,30 @@ impl Renderer {
             let layout = walk.node(root)?.final_layout();
             f64::from(layout.location.y + layout.size.height)
         };
-        let pages = fragment::paginate(&breaks, length, content.1);
+        let pages = fragment::paginate(&breaks, length, |index| {
+            kinds
+                .get(kind(index))
+                .and_then(|k| k.as_ref().ok())
+                .map_or(content.1, |s| s.height - s.margins[0] - s.margins[2])
+        });
         if pages.len() > MAX_PAGES {
             return Err(format!("it lays out to more than the {MAX_PAGES} pages the WASM renderer draws"));
+        }
+        // Each page's box. The canvas is laid out once, at the first page's width: Chromium lays each page out at its
+        // own.
+        let mut setups = Vec::new();
+        for index in 0..pages.len() {
+            let page = kinds.get(kind(index)).cloned().unwrap_or_else(|| Err("internal: no page kind".into()))?;
+            let width = page.width - page.margins[1] - page.margins[3];
+            if (width - content.0).abs() > WIDTH_EPSILON {
+                return Err(format!(
+                    "the @page rules give page {} a content area {} px wide and page 1 one {} px wide: the WASM renderer lays a document out at one width (give every page the same width less its left and right margins), render this document with Puppeteer",
+                    index + 1,
+                    width.round(),
+                    content.0.round()
+                ));
+            }
+            setups.push(page);
         }
 
         // Each link's boxes on the canvas: an inline link's glyph runs, line by line, or a link box's border box.
@@ -271,10 +308,10 @@ impl Renderer {
         }
         // Where each internal link lands: the page showing its target's top, and the place on that page (px).
         let page_of = |y: f64| -> Option<(usize, f64)> {
-            for (index, page) in pages.iter().enumerate() {
+            for ((index, page), setup) in pages.iter().enumerate().zip(&setups) {
                 if y < page.to || index + 1 == pages.len() {
                     let header = page.header.map_or(0.0, |h| h.height());
-                    return Some((index, margin_top + header + (y - page.from).max(0.0)));
+                    return Some((index, setup.margins[0].round() + header + (y - page.from).max(0.0)));
                 }
             }
             None
@@ -282,6 +319,12 @@ impl Renderer {
 
         let ops = std::mem::take(&mut walk.ops);
         drop(walk);
+        let root_style = document
+            .get_node(root)
+            .and_then(|n| n.primary_styles())
+            .map(|s| margin::inherited(&s))
+            .unwrap_or_default();
+        let furniture = self.margin_boxes(&setups, &mut faces, &root_style)?;
         let title = document
             .query_selector("head > title")
             .ok()
@@ -290,13 +333,15 @@ impl Renderer {
             .map(|n| n.text_content().split_ascii_whitespace().collect::<Vec<_>>().join(" "))
             .filter(|t| !t.is_empty());
         let mut paged = Paged {
-            width: setup.width,
-            height: setup.height,
             title,
             fonts: faces.fonts,
             pages: Vec::new(),
         };
-        for page in &pages {
+        for ((page, setup), boxes) in pages.iter().zip(&setups).zip(furniture) {
+            let [_, _, margin_bottom, _] = setup.margins;
+            // Chromium puts the page area at whole px: a 0.3in (28.8px) margin starts the content at 29px. Its margin
+            // boxes stay where the margins put them.
+            let (margin_top, margin_left) = (setup.margins[0].round(), setup.margins[3].round());
             // The canvas strips the page shows: the repeated header, the content, the repeated footer; each as its
             // canvas band, the horizontal extent it is clipped to, and where it lands on the page.
             let header_height = page.header.map_or(0.0, |h| h.height());
@@ -314,6 +359,7 @@ impl Renderer {
                     color,
                 });
             }
+            page_ops.extend(boxes);
             for s in strips.iter().copied() {
                 place(&mut page_ops, &ops, s, margin_left, setup.width);
             }
@@ -362,7 +408,12 @@ impl Renderer {
                     }
                 }
             }
-            paged.pages.push((page_ops, page_links));
+            paged.pages.push(DrawnPage {
+                width: setup.width,
+                height: setup.height,
+                ops: page_ops,
+                links: page_links,
+            });
         }
         // An internal link to no element, as Chromium's, goes nowhere.
         for (_, href, _) in &links {
@@ -383,9 +434,10 @@ impl Renderer {
         };
         let mut pdf = Document::new();
         pdf.set_metadata(document_info::krilla_metadata(&metadata));
-        let page_size = Size::from_wh(paged.width as f32 * PT_PER_PX, paged.height as f32 * PT_PER_PX).ok_or("invalid page size")?;
-        let (width, height) = (paged.width as f32, paged.height as f32);
-        for (ops, links) in &paged.pages {
+        for page in &paged.pages {
+            let (width, height) = (page.width as f32, page.height as f32);
+            let page_size = Size::from_wh(width * PT_PER_PX, height * PT_PER_PX).ok_or("invalid page size")?;
+            let (ops, links) = (&page.ops, &page.links);
             let mut out = pdf.start_page_with(PageSettings::new(page_size));
             let mut surface = out.surface();
             surface.push_transform(&Transform::from_scale(PT_PER_PX, PT_PER_PX));
@@ -433,13 +485,19 @@ impl Renderer {
 /// at the px from the top of the page given.
 type Strip = (f64, f64, Option<(f64, f64)>, f64);
 
-/// A document laid out into pages, in px: each page's display list and links.
+/// A document laid out into pages.
 pub(crate) struct Paged {
-    pub(crate) width: f64,
-    pub(crate) height: f64,
     pub(crate) title: Option<String>,
     pub(crate) fonts: Vec<parley::FontData>,
-    pub(crate) pages: Vec<(Vec<Op>, Vec<PageLink>)>,
+    pub(crate) pages: Vec<DrawnPage>,
+}
+
+/// A page's size, display list and links, in px.
+pub(crate) struct DrawnPage {
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) ops: Vec<Op>,
+    pub(crate) links: Vec<PageLink>,
 }
 
 /// A link's box on a page.
@@ -820,7 +878,7 @@ fn table(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f64,
 
 #[cfg(test)]
 mod tests {
-    use super::{LinkTarget, Paged};
+    use super::{DrawnPage, LinkTarget, Paged};
     use crate::Renderer;
     use crate::display_list::Op;
     use crate::tests::liberation_sans;
@@ -849,9 +907,9 @@ mod tests {
             }
         }
         let mut pages = Vec::new();
-        for (ops, _) in &paged.pages {
+        for page in &paged.pages {
             let mut runs = Vec::new();
-            walk(ops, &mut runs);
+            walk(&page.ops, &mut runs);
             runs.retain(|r| !r.is_empty());
             pages.push(runs.join(" "));
         }
@@ -870,7 +928,10 @@ mod tests {
     #[test]
     fn breaks_between_blocks_and_cuts_a_box_taller_than_the_page() {
         let paged = paginate("", &blocks(&["A", "B", "C", "D", "E"], 100)).unwrap();
-        assert_eq!((paged.width, paged.height, paged.title.as_deref()), (384.0, 288.0, Some("Paged test")));
+        assert_eq!(
+            (paged.pages[0].width, paged.pages[0].height, paged.title.as_deref()),
+            (384.0, 288.0, Some("Paged test"))
+        );
         assert_eq!(texts(&paged), ["A B", "C D", "E"]);
         // An empty box taller than three pages is cut where each page ends.
         let tall = paginate("", "<div>top</div><div style=\"height: 700px; background: #eee\"></div><div>end</div>").unwrap();
@@ -956,24 +1017,221 @@ mod tests {
     #[test]
     fn reads_the_page_size_and_margins() {
         let paged = paginate("@page { size: 5in 4in; margin: 0.5in 1in }", &blocks(&["A", "B", "C", "D"], 100)).unwrap();
-        assert_eq!((paged.width, paged.height), (480.0, 384.0));
+        assert_eq!((paged.pages[0].width, paged.pages[0].height), (480.0, 384.0));
         // 288 px of content height a page, from 48 px down and 96 px in.
         assert_eq!(texts(&paged), ["A B", "C D"]);
-        let Some((ops, _)) = paged.pages.first() else { panic!("no page") };
+        let Some(DrawnPage { ops, .. }) = paged.pages.first() else {
+            panic!("no page")
+        };
         let Some(Op::Clip { ops, .. }) = ops.first() else { panic!("{ops:?}") };
         let Some(Op::Transform { matrix, .. }) = ops.first() else { panic!("{ops:?}") };
         assert_eq!((matrix[4], matrix[5]), (96.0, 48.0));
         let landscape = paginate("@page { size: A5 landscape }", "x").unwrap();
-        assert!((landscape.width - 793.7).abs() < 0.01 && (landscape.height - 559.37).abs() < 0.01);
-        let error = paginate("@page :first { margin: 1in }", "x").err().unwrap_or_default();
-        assert!(error.contains("'@page :first'"), "{error}");
+        assert!((landscape.pages[0].width - 793.7).abs() < 0.01 && (landscape.pages[0].height - 559.37).abs() < 0.01);
+        let error = paginate("@page chapter { margin: 1in }", "x").err().unwrap_or_default();
+        assert!(error.contains("'@page chapter' (a named page)"), "{error}");
+    }
+
+    /// Each text run of `ops` drawn at `at`: its text, left and right ends and baseline, in page px.
+    fn runs(ops: &[Op], at: (f32, f32), out: &mut Vec<(String, f32, f32, f32)>) {
+        for op in ops {
+            match op {
+                Op::Text(run) => {
+                    let x = at.0 + run.x;
+                    let width: f32 = run.glyphs.iter().map(|g| g.advance).sum();
+                    out.push((run.text.trim().to_owned(), x, x + width, at.1 + run.y));
+                }
+                Op::Transform { matrix, ops } => runs(ops, (at.0 + matrix[4], at.1 + matrix[5]), out),
+                Op::Clip { ops, .. } | Op::Opacity { ops, .. } => runs(ops, at, out),
+                _ => {}
+            }
+        }
+    }
+
+    /// The run of page `page` whose text is `text`.
+    fn run(paged: &Paged, page: usize, text: &str) -> (String, f32, f32, f32) {
+        let mut out = Vec::new();
+        runs(&paged.pages[page].ops, (0.0, 0.0), &mut out);
+        out.into_iter()
+            .find(|r| r.0 == text)
+            .unwrap_or_else(|| panic!("no run '{text}' on page {}", page + 1))
+    }
+
+    #[test]
+    fn gives_first_left_and_right_pages_their_own_box() {
+        // The first page is a right page: :first adds its top margin to :right's sides. Every content area is
+        // 324 px wide.
+        let css = "@page :first { margin-top: 96px } @page :left { margin: 0 40px 0 20px } @page :right { margin: 0 20px 0 40px }";
+        let paged = paginate(css, &blocks(&["A", "B", "C", "D", "E"], 100)).unwrap();
+        assert_eq!(texts(&paged), ["A", "B C", "D E"]);
+        let offsets: Vec<(f32, f32)> = paged
+            .pages
+            .iter()
+            .map(|p| match p.ops.first() {
+                Some(Op::Clip { ops, .. }) => match ops.first() {
+                    Some(Op::Transform { matrix, .. }) => (matrix[4], matrix[5]),
+                    _ => panic!("{ops:?}"),
+                },
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        // The canvas from 0, 100 and 300 px down, at each page's top left content corner.
+        assert_eq!(offsets, [(40.0, 96.0), (20.0, -100.0), (40.0, -300.0)]);
+        // As Chromium, the content starts at whole px: 28.8 and 43.2 px margins put it at 29, 43.
+        let fractional = paginate("@page { margin: 43.2px 0 0 28.8px }", "x").unwrap();
+        assert!(
+            matches!(fractional.pages[0].ops.first(), Some(Op::Clip { ops, .. }) if matches!(ops.first(), Some(Op::Transform { matrix, .. }) if (matrix[4], matrix[5]) == (29.0, 43.0))),
+            "{:?}",
+            fractional.pages[0].ops.first()
+        );
+        // A size of its own for the first page.
+        let one = paginate("@page :first { size: 5in 3in }", "x").unwrap();
+        assert_eq!((one.pages[0].width, one.pages[0].height), (480.0, 288.0));
+        // The canvas is laid out at one width: a page of another fails.
+        let error = paginate("@page :first { size: 5in 3in }", &blocks(&["A", "B", "C", "D"], 100))
+            .err()
+            .unwrap_or_default();
+        assert!(error.contains("give page 2 a content area 384 px wide and page 1 one 480 px wide"), "{error}");
+    }
+
+    #[test]
+    fn draws_margin_boxes_where_css_paged_media_puts_them() {
+        let css = "@page { margin: 40px; @top-left { content: 'Left' } @top-center { content: 'Mid' } @top-right { content: 'Right' } @bottom-center { content: 'Page ' counter(page) ' of ' counter(pages) } @left-middle { content: 'LM' } @top-left-corner { content: 'C' } }";
+        let paged = paginate(css, &blocks(&["A", "B", "C"], 100)).unwrap();
+        assert_eq!(texts(&paged).len(), 2);
+        let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+        // The side boxes take their alignment: left, centred, right; in the middle of the 40 px margin.
+        let left = run(&paged, 0, "Left");
+        assert!(near(left.1, 40.0) && left.3 > 20.0 && left.3 < 40.0, "{left:?}");
+        let mid = run(&paged, 0, "Mid");
+        assert!(near((mid.1 + mid.2) / 2.0, 192.0), "{mid:?}");
+        assert!(near(run(&paged, 0, "Right").2, 344.0));
+        // A corner box aligns right; a left box centres both ways.
+        assert!(near(run(&paged, 0, "C").2, 40.0));
+        let lm = run(&paged, 0, "LM");
+        assert!(near((lm.1 + lm.2) / 2.0, 20.0) && lm.3 > 144.0 && lm.3 < 164.0, "{lm:?}");
+        for (page, text) in [(0, "Page 1 of 2"), (1, "Page 2 of 2")] {
+            let footer = run(&paged, page, text);
+            assert!(near((footer.1 + footer.2) / 2.0, 192.0) && footer.3 > 248.0, "{footer:?}");
+        }
+    }
+
+    #[test]
+    fn sizes_the_side_boxes_from_their_content() {
+        // A long top-left and a short top-right share the 304 px side by their content (CSS Paged Media 3 §5.3.2):
+        // the left box takes more than half, so its text does not wrap where it would in half the side.
+        let words = "alpha bravo charlie delta echo foxtrot";
+        let css = format!("html {{ font: 14px Arial }} @page {{ margin: 40px; @top-left {{ content: '{words}' }} @top-right {{ content: 'golf' }} }}");
+        let paged = paginate(&css, "x").unwrap();
+        let mut out = Vec::new();
+        runs(&paged.pages[0].ops, (0.0, 0.0), &mut out);
+        let line = out.iter().find(|r| r.0.starts_with("alpha")).unwrap_or_else(|| panic!("{out:?}"));
+        assert_eq!(line.0, words, "{out:?}");
+        assert!(line.2 > 192.0, "wider than half the side: {line:?}");
+        assert!((run(&paged, 0, "golf").2 - 344.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn counts_pages_as_chromium_does() {
+        // A reset page shows its value, and the next pages count on from the page before it; :first adds 3.
+        let css = "@page { margin: 0 0 40px; @bottom-center { content: counter(page) } } @page :left { counter-reset: page 7 } @page :first { counter-increment: page 3 }";
+        let body = "<div>A</div><div style=\"break-before: page\">B</div><div style=\"break-before: page\">C</div><div style=\"break-before: page\">D</div>";
+        let paged = paginate(css, body).unwrap();
+        assert_eq!(texts(&paged), ["3 A", "7 B", "4 C", "7 D"]);
+    }
+
+    #[test]
+    fn styles_margin_boxes_from_the_page_context_and_their_own_rules() {
+        let css = "html { color: rgb(0, 128, 0) } @page { margin: 40px; font-size: 12px; @top-center { content: 'Head'; color: rgb(0, 0, 255); text-align: left; vertical-align: top; background: rgb(255, 255, 0); border: 2px solid rgb(255, 0, 0) } @bottom-center { content: 'Foot' } }";
+        let paged = paginate(css, "x").unwrap();
+        let ops = &paged.pages[0].ops;
+        let fills: Vec<_> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Op::Fill { path, color, .. } => Some((kurbo::Shape::bounding_box(path), *color)),
+                _ => None,
+            })
+            .collect();
+        let yellow = fills
+            .iter()
+            .find(|(_, c)| (c.0, c.1, c.2) == (255, 255, 0))
+            .unwrap_or_else(|| panic!("{fills:?}"));
+        assert_eq!(yellow.0, kurbo::Rect::new(40.0, 0.0, 344.0, 40.0), "the box's background fills its border box");
+        assert!(fills.iter().any(|(_, c)| (c.0, c.1, c.2) == (255, 0, 0)), "{fills:?}");
+        let mut out = Vec::new();
+        runs(ops, (0.0, 0.0), &mut out);
+        let find = |text: &str| -> super::super::display_list::TextRun {
+            fn find_in(ops: &[Op], text: &str) -> Option<super::super::display_list::TextRun> {
+                for op in ops {
+                    match op {
+                        Op::Text(run) if run.text.trim() == text => return Some(run.clone()),
+                        Op::Clip { ops, .. } | Op::Opacity { ops, .. } | Op::Transform { ops, .. } => {
+                            if let Some(run) = find_in(ops, text) {
+                                return Some(run);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                None
+            }
+            find_in(ops, text).unwrap_or_else(|| panic!("no run '{text}'"))
+        };
+        let head = find("Head");
+        assert_eq!((head.size, (head.color.0, head.color.1, head.color.2)), (12.0, (0, 0, 255)));
+        // Left in its 2 px border, at the top of the box.
+        let placed = run(&paged, 0, "Head");
+        assert!((placed.1 - 42.0).abs() < 0.5 && placed.3 < 20.0, "{placed:?}");
+        // The page context's size, the root's colour.
+        let foot = find("Foot");
+        assert_eq!((foot.size, (foot.color.0, foot.color.1, foot.color.2)), (12.0, (0, 128, 0)));
+        let error = paginate("@page { margin: 40px; @top-center { content: 'x'; border: 2px inset red } }", "x")
+            .err()
+            .unwrap_or_default();
+        assert!(error.starts_with("the page margin box '@top-center': "), "{error}");
+    }
+
+    #[test]
+    fn writes_margin_box_text_a_pdf_reader_extracts() {
+        let mut r = Renderer::new();
+        let Some(font) = liberation_sans() else { return };
+        r.add_font(font);
+        let html = "<!DOCTYPE html><html><head><style>html { font: 14px Arial } body { margin: 0 } @page { size: 4in 3in; margin: 40px; @bottom-center { content: 'Page ' counter(page) ' of ' counter(pages) } @top-right { content: 'Lorem ipsum' } }</style></head><body><p>First</p><p style=\"break-before: page\">Second</p></body></html>";
+        let pdf = r.render_document(html, (4.0, 3.0)).unwrap();
+        // pdftotext (poppler) reads the PDF from stdin; without it there is nothing to check here.
+        let Ok(mut child) = std::process::Command::new("pdftotext")
+            .args(["-", "-"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+        else {
+            return;
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            std::io::Write::write_all(&mut stdin, &pdf).unwrap();
+        }
+        let output = child.wait_with_output().unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        let pages: Vec<Vec<&str>> = text
+            .split('\u{c}')
+            .map(|p| p.split_whitespace().collect())
+            .filter(|p: &Vec<&str>| !p.is_empty())
+            .collect();
+        assert_eq!(
+            pages,
+            [
+                ["Lorem", "ipsum", "First", "Page", "1", "of", "2"],
+                ["Lorem", "ipsum", "Second", "Page", "2", "of", "2"]
+            ],
+            "{text}"
+        );
     }
 
     #[test]
     fn links_every_fragment_and_internal_anchors_to_their_page() {
         let body = "<a href=\"https://example.com/\" style=\"display: block; height: 400px\">long</a><a href=\"#end\">to end</a><div style=\"height: 200px\"></div><h2 id=\"end\" style=\"margin: 0\">End</h2>";
         let paged = paginate("", body).unwrap();
-        let links: Vec<Vec<_>> = paged.pages.iter().map(|(_, links)| links.clone()).collect();
+        let links: Vec<Vec<_>> = paged.pages.iter().map(|p| p.links.clone()).collect();
         assert_eq!(links.len(), 3, "{links:?}");
         // The 400 px block link shows on the first two pages, cut at the break.
         let uri = |page: &Vec<super::PageLink>| {

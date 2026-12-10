@@ -1,6 +1,6 @@
 {
   "name": "@pdflapas/model",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Normalized presentation model and renderer interfaces shared by PdfLapas front ends and renderers",
   "license": "MIT",
   "type": "module",

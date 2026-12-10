@@ -1,6 +1,6 @@
 {
   "name": "@pdflapas/puppeteer",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Puppeteer renderer for PdfLapas: prints the HTML presentation document to PDF in Chromium",
   "license": "MIT",
   "type": "module",

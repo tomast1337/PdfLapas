@@ -29,7 +29,7 @@ returns it, you can read, diff or edit it, and you can write your own slide cont
 | `@pdflapas/react`     | `registerReactComponent`, for React components on slides                                      | `.`                                    |
 | `@pdflapas/diff`      | `diffDecks`, `diffHtml`: changes between two versions of a deck; `blacklineModel` draws them  | `.` (browser-safe)                     |
 
-Every package in this repository is at 0.2.0 and unpublished. `@pdflapas/pptxgenjs` depends on
+Every package in this repository is at 1.0.0 and unpublished. `@pdflapas/pptxgenjs` depends on
 `@pdflapas/model` and, for its Node entry's default renderer, `@pdflapas/wasm`; `@pdflapas/puppeteer` and
 `puppeteer` are optional peers, loaded only for `renderer: "puppeteer"`. The renderers depend only on
 `@pdflapas/model`, and so does `@pdflapas/diff` ([usage](docs/USAGE.md#diffing-two-versions-of-a-deck));
@@ -93,8 +93,8 @@ bun run build
 for p in model wasm pptxgenjs puppeteer; do (cd packages/$p && bun pm pack --destination ../../tarballs); done
 
 cd /path/to/your-app
-npm install /path/to/pdflapas/tarballs/pdflapas-{model,wasm,pptxgenjs}-0.2.0.tgz
-npm install /path/to/pdflapas/tarballs/pdflapas-puppeteer-0.2.0.tgz puppeteer   # optional: renderer "puppeteer"
+npm install /path/to/pdflapas/tarballs/pdflapas-{model,wasm,pptxgenjs}-1.0.0.tgz
+npm install /path/to/pdflapas/tarballs/pdflapas-puppeteer-1.0.0.tgz puppeteer   # optional: renderer "puppeteer"
 ```
 
 Inside this repository the workspace already resolves `@pdflapas/*`: after `bun install` and

@@ -1,1 +1,98 @@
-{}
+{
+  "entry/any-html": {
+    "result": "pass",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0136,
+    "textDelta": 0.06,
+    "unmatched": 0
+  },
+  "entry/empty-page": {
+    "result": "pass",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0,
+    "textDelta": 0,
+    "unmatched": 0
+  },
+  "flow/blocks": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0125,
+    "textDelta": 0.09,
+    "unmatched": 0
+  },
+  "flow/fallback-page": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0101,
+    "textDelta": 0.02,
+    "unmatched": 0
+  },
+  "flow/orphans-widows": {
+    "result": "pass",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0087,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "break/properties": {
+    "result": "pass",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0105,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "break/tall-box": {
+    "result": "pass",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0086,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "break/background-stretch": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0285,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "break/left-right": {
+    "result": "pass",
+    "pages": 4,
+    "chromiumPages": 4,
+    "rmse": 0.039,
+    "textDelta": 0.5,
+    "unmatched": 0
+  },
+  "table/thead-repeat": {
+    "result": "pass",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0135,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "page/size-keyword": {
+    "result": "pass",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0078,
+    "textDelta": 0.07,
+    "unmatched": 0
+  },
+  "links/across-pages": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0069,
+    "textDelta": 0.11,
+    "unmatched": 0
+  }
+}

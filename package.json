@@ -27,8 +27,6 @@
     "test:visual:pdfkit:docker": "sh scripts/test-visual-docker.sh test:visual:pdfkit",
     "test:visual:css": "bun run tests/visual/css/compare.ts",
     "test:visual:css:docker": "sh scripts/test-visual-docker.sh test:visual:css",
-    "test:visual:paged": "bun run tests/visual/paged/compare.ts",
-    "test:visual:paged:docker": "sh scripts/test-visual-docker.sh test:visual:paged",
     "bench": "bun run scripts/bench.ts",
     "bench:renderers": "bun run scripts/bench-renderers.ts",
     "bench:load": "bun run scripts/bench-load.ts",

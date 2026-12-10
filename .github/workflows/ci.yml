@@ -365,7 +365,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           VISUAL_IMAGE: ${{ steps.image.outputs.ref }}
-        run: sh scripts/test-visual-docker.sh test:visual:paged
+        run: sh scripts/test-visual-docker.sh tests/visual/paged/compare.ts
 
   # The library of each @pdflapas/native platform package (#612 phase 2), built on a runner of its CPU:
   # glibc with the pinned toolchain on the runner, musl in the pinned Alpine Rust image (build-native.sh).

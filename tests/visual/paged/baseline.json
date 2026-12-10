@@ -59,7 +59,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0285,
+    "rmse": 0.0138,
     "textDelta": 0.08,
     "unmatched": 0
   },
@@ -180,6 +180,54 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0121,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "flex/row-tall": {
+    "result": "pass",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0176,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "flex/column": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.015,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "grid/tall-row": {
+    "result": "pass",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0168,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "table/tall-cell": {
+    "result": "fail",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.084,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "break/clone-slice": {
+    "result": "pass",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0169,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "break/gradient": {
+    "result": "pass",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0311,
     "textDelta": 0.08,
     "unmatched": 0
   }

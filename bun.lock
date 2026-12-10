@@ -92,7 +92,6 @@
       "version": "0.2.0",
       "dependencies": {
         "@pdflapas/model": "workspace:*",
-        "@pdflapas/puppeteer": "workspace:*",
         "@pdflapas/wasm": "workspace:*",
         "echarts": "6.1.0",
         "fflate": "0.8.3",
@@ -100,6 +99,14 @@
         "parse5": "7.3.0",
         "zod": "^4.6.7",
       },
+      "peerDependencies": {
+        "@pdflapas/puppeteer": "workspace:*",
+        "puppeteer": "^25.18.1",
+      },
+      "optionalPeers": [
+        "@pdflapas/puppeteer",
+        "puppeteer",
+      ],
     },
     "packages/puppeteer": {
       "name": "@pdflapas/puppeteer",

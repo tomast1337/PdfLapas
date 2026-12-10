@@ -130,6 +130,16 @@ describe("workspace packages", () => {
         expect(manifest.peerDependenciesMeta).toEqual({ "@pdflapas/pptxgenjs": { optional: true } });
     });
 
+    test("@pdflapas/pptxgenjs installs WASM, and Puppeteer only as optional peers (#65)", async () => {
+        const manifest = JSON.parse(await readFile(join(PACKAGES_DIR, "pptxgenjs/package.json"), "utf8"));
+        const puppeteer = JSON.parse(await readFile(join(PACKAGES_DIR, "puppeteer/package.json"), "utf8"));
+
+        expect(manifest.dependencies["@pdflapas/wasm"]).toBe("workspace:*");
+        expect([manifest.dependencies["@pdflapas/puppeteer"], manifest.dependencies.puppeteer]).toEqual([undefined, undefined]);
+        expect(manifest.peerDependencies).toEqual({ "@pdflapas/puppeteer": "workspace:*", puppeteer: puppeteer.dependencies.puppeteer });
+        expect(manifest.peerDependenciesMeta).toEqual({ "@pdflapas/puppeteer": { optional: true }, puppeteer: { optional: true } });
+    });
+
     test("the root tsconfig paths point at the sources of each package's exports", async () => {
         // tsconfig.json has line comments and no "//" inside strings.
         const { compilerOptions } = JSON.parse((await readFile(resolve(import.meta.dir, "../tsconfig.json"), "utf8")).replace(/\/\/.*$/gm, ""));

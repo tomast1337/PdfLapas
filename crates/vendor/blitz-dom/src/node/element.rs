@@ -977,6 +977,9 @@ impl std::fmt::Debug for SpecialElementData {
 pub struct ListItemLayout {
     pub marker: Marker,
     pub position: ListItemLayoutPosition,
+    /// The letter spacing (px) of the no-break space an inside bullet takes in its item's first line, so that the
+    /// item's text starts where Chromium's does (`layout/list.rs`); 0 for any other marker.
+    pub inside_marker_spacing: f32,
     /// Offset (in physical CSS px) of the unrounded content box origin from the rounded one in
     /// `final_layout`. Paint draws text from the unrounded origin so that it keeps its sub-pixel
     /// position while box edges stay snapped. Set by the `writing-mode` layout pass; zero otherwise.

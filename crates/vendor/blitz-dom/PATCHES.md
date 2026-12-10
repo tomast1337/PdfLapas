@@ -43,6 +43,24 @@ where Chromium does. `git diff` of `crates/vendor/blitz-dom` against the commit 
   The column cursor kept a rowspan's columns one row too few, so a cell in the row after a `rowspan="2"` cell landed
   under it; it now counts the cell's own row.
 
+- **List numbering.** Upstream numbered an `<ol>` from `start - 1` (a `usize`, so `start="0"` underflowed), read
+  `reversed` only as `reversed="true"`, ignored `<li value>` and had no roman numerals. `layout/construct.rs` and
+  `layout/list.rs` now count with an `i64` ordinal: `start` as given (any integer), `reversed` as a boolean attribute
+  counting down from `start` or the item count, `<li value>` resetting the count, each item taking the next. Markers
+  for `lower-roman` and `upper-roman` (1 to 3999), and the decimal fallback outside a style's range (an alphabetic
+  marker for 0 or less), follow CSS Counter Styles 3.
+- **Marker font and inside spacing.** Upstream drew bullets in a bullet font family and an inside marker as a bullet
+  character. The marker now takes its list item's own font, as Chromium's does, with `tnum` on, and `kern` off for a
+  number (the UA `::marker` rule's `font-variant-numeric: tabular-nums`, with which Chromium sets "11. " unkerned but
+  kerns "IV."); the caller draws
+  bullets as shapes from that font's ascent. An inside bullet is a no-break space in the item's first line,
+  letter-spaced to the width Chromium gives the bullet and its gap (`ListItemLayout::inside_marker_spacing`: the
+  bullet's size plus 1 device px, at Puppeteer's print zoom of 8 device px a px, plus the font size), so the text
+  after it starts where Chromium's does.
+
+The pdf-core crate also turns on this crate's `floats` feature (Taffy's float layout and Blitz's inline float
+placement): upstream code, no patch.
+
 One comment in `src/document.rs` (lines 1619-1620) names two example font faces; they are made generic
 (`Example Book`, `Example 45 Book`). It changes no code.
 
@@ -53,4 +71,5 @@ No published blitz-dom exposes the flag: 0.3.0-beta.7 still passes `true` (to `s
 parley and stylo pins allow either lets the caller choose (a document or layout option) or passes `false`. Then check
 the CSS fidelity suite (`bun run test:visual:css:docker`): the line positions of its text fixtures must not move. The table
 changes stay until upstream resolves collapsed borders and distributes auto widths itself: then check the `tables`
-group of the same suite. To update instead, unpack the new `.crate` here, reapply these changes and update this file.
+group of the same suite. The list changes stay until upstream numbers lists and places markers as above: then check
+the `list-markers` and `list-numbering` fixtures. To update instead, unpack the new `.crate` here, reapply these changes and update this file.

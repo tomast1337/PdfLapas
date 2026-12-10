@@ -1,7 +1,10 @@
 //! C ABI over `pdf_core::Renderer` for `@pdflapas/native` (bun:ffi), mirroring what `crates/pdf-wasm` exposes:
-//! `pdflapas_renderer_new`, `pdflapas_add_font` (= `addFont`), `pdflapas_render` (= `renderHtml`), `pdflapas_report`
+//! `pdflapas_renderer_new`, `pdflapas_add_font` (= `addFont`), `pdflapas_render` (= `renderHtml`),
+//! `pdflapas_render_document` (= `renderDocument`), `pdflapas_set_resources` (= `setResources`), `pdflapas_add_resource`
+//! (= `addResource`), `pdflapas_document_resources` (= `documentResources`, a JSON array), `pdflapas_report`
 //! (`warnings()` and `missingFonts()` as one UTF-8 JSON buffer), `pdflapas_last_error`, `pdflapas_buffer_free` and
-//! `pdflapas_renderer_free`.
+//! `pdflapas_renderer_free`. The caller runs the resource rounds (`@pdflapas/model`'s `withDocumentResources`), as
+//! `@pdflapas/wasm` does: its loader is async JS, which cannot run inside a call.
 //!
 //! Every buffer a call writes to `out` belongs to the caller, who copies it and releases it with
 //! `pdflapas_buffer_free`. A panic never crosses the boundary: each call runs under `catch_unwind` (the `native`
@@ -226,6 +229,116 @@ pub unsafe extern "C" fn pdflapas_render(handle: *mut PdflapasRenderer, html: *c
     }
 }
 
+/// Renders an HTML document that is not a profile document (UTF-8), split into pages: `width` by `height` inches unless
+/// its `@page` rule sets a size (`pdf_core::Renderer::render_document`); PDF bytes written to `out`.
+///
+/// # Safety
+/// As `pdflapas_render`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pdflapas_render_document(
+    handle: *mut PdflapasRenderer,
+    html: *const u8,
+    len: usize,
+    width: f32,
+    height: f32,
+    out: *mut PdflapasBuffer,
+) -> i32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe {
+        run(handle, out, |state| {
+            // SAFETY: the caller guarantees `len` readable bytes at a non-null `html`.
+            let bytes = caller_bytes(html, len)?;
+            let text = std::str::from_utf8(bytes).map_err(|error| format!("the HTML is not UTF-8: {error}"))?;
+            state.renderer.render_document(text, (width, height))
+        })
+    }
+}
+
+/// Starts the resources of the next documents over (`pdf_core::Renderer::set_resources`): relative URLs resolve against
+/// `base_url` (UTF-8; null for none); with a nonzero `loader` the URLs a document names are drawn from the bytes
+/// `pdflapas_add_resource` adds. Writes an empty buffer to `out`.
+///
+/// # Safety
+/// As `pdflapas_render`, `base_url` and `len` for `html` and `len`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pdflapas_set_resources(handle: *mut PdflapasRenderer, base_url: *const u8, len: usize, loader: i32, out: *mut PdflapasBuffer) -> i32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe {
+        run(handle, out, |state| {
+            let base = if base_url.is_null() {
+                None
+            } else {
+                // SAFETY: the caller guarantees `len` readable bytes at a non-null `base_url`.
+                let bytes = caller_bytes(base_url, len)?;
+                Some(std::str::from_utf8(bytes).map_err(|error| format!("the base URL is not UTF-8: {error}"))?)
+            };
+            state.renderer.set_resources(base, loader != 0)?;
+            Ok(Vec::new())
+        })
+    }
+}
+
+/// Adds the bytes loaded for a resource (`pdf_core::Renderer::add_resource`): `entry` is `"<kind> <url>"` (UTF-8), as
+/// `pdflapas_document_resources` lists it; `data` is copied. Writes an empty buffer to `out`.
+///
+/// # Safety
+/// As `pdflapas_render`, for `entry` and `entry_len` and for `data` and `data_len`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pdflapas_add_resource(
+    handle: *mut PdflapasRenderer,
+    entry: *const u8,
+    entry_len: usize,
+    data: *const u8,
+    data_len: usize,
+    out: *mut PdflapasBuffer,
+) -> i32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe {
+        run(handle, out, |state| {
+            // SAFETY: the caller guarantees readable bytes at non-null `entry` and `data`.
+            let (entry, data) = (caller_bytes(entry, entry_len)?, caller_bytes(data, data_len)?);
+            let entry = std::str::from_utf8(entry).map_err(|error| format!("the resource is not UTF-8: {error}"))?;
+            let (kind, url) = entry.split_once(' ').ok_or_else(|| format!("'{entry}' is not '<kind> <url>'"))?;
+            let kind = pdf_core::ResourceKind::parse(kind).ok_or_else(|| format!("'{kind}' is not a resource kind"))?;
+            state.renderer.add_resource(kind, url, data.to_vec());
+            Ok(Vec::new())
+        })
+    }
+}
+
+/// Writes the resources an HTML document names that `pdflapas_add_resource` has not added to `out`, as a UTF-8 JSON
+/// array of `"<kind> <url>"` strings in the order to load them (`pdf_core::Renderer::document_resources`).
+///
+/// # Safety
+/// As `pdflapas_render`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pdflapas_document_resources(
+    handle: *mut PdflapasRenderer,
+    html: *const u8,
+    len: usize,
+    width: f32,
+    height: f32,
+    out: *mut PdflapasBuffer,
+) -> i32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe {
+        run(handle, out, |state| {
+            // SAFETY: the caller guarantees `len` readable bytes at a non-null `html`.
+            let bytes = caller_bytes(html, len)?;
+            let text = std::str::from_utf8(bytes).map_err(|error| format!("the HTML is not UTF-8: {error}"))?;
+            let mut json = String::from("[");
+            for (index, (kind, url)) in state.renderer.document_resources(text, (width, height))?.iter().enumerate() {
+                if index > 0 {
+                    json.push(',');
+                }
+                json_string(&mut json, &format!("{} {url}", kind.name()));
+            }
+            json.push(']');
+            Ok(json.into_bytes())
+        })
+    }
+}
+
 /// Writes the last render's warnings and missing fonts to `out` as UTF-8 JSON (see `report_json`).
 ///
 /// # Safety
@@ -331,6 +444,47 @@ mod tests {
         assert_eq!(unsafe { pdflapas_last_error(handle, &mut out) }, PDFLAPAS_OK);
         assert!(take(&out).starts_with("the native renderer panicked: boom;"));
         assert_eq!(unsafe { pdflapas_report(handle, &mut out) }, PDFLAPAS_ERROR);
+        unsafe { pdflapas_renderer_free(handle) };
+    }
+
+    #[test]
+    fn renders_documents_with_the_resources_added() {
+        let handle = pdflapas_renderer_new();
+        let mut out = PdflapasBuffer { ptr: ptr::null_mut(), len: 0 };
+        let base = b"https://example.test/docs/";
+        let html = br#"<link rel="stylesheet" href="a.css"><p class="x">x</p>"#;
+
+        assert_eq!(unsafe { pdflapas_set_resources(handle, base.as_ptr(), base.len(), 1, &mut out) }, PDFLAPAS_OK);
+        take(&out);
+        assert_eq!(
+            unsafe { pdflapas_document_resources(handle, html.as_ptr(), html.len(), 4.0, 3.0, &mut out) },
+            PDFLAPAS_OK
+        );
+        assert_eq!(take(&out), r#"["stylesheet https://example.test/docs/a.css"]"#);
+        let (entry, css) = (b"stylesheet https://example.test/docs/a.css", b".x { break-before: page }");
+        assert_eq!(
+            unsafe { pdflapas_add_resource(handle, entry.as_ptr(), entry.len(), css.as_ptr(), css.len(), &mut out) },
+            PDFLAPAS_OK
+        );
+        take(&out);
+        assert_eq!(
+            unsafe { pdflapas_document_resources(handle, html.as_ptr(), html.len(), 4.0, 3.0, &mut out) },
+            PDFLAPAS_OK
+        );
+        assert_eq!(take(&out), "[]");
+        assert_eq!(
+            unsafe { pdflapas_render_document(handle, html.as_ptr(), html.len(), 4.0, 3.0, &mut out) },
+            PDFLAPAS_OK
+        );
+        assert!(unsafe { std::slice::from_raw_parts(out.ptr, out.len) }.starts_with(b"%PDF"));
+        unsafe { pdflapas_buffer_free(out.ptr, out.len) };
+        let bad = b"sound https://example.test/a.wav";
+        assert_eq!(
+            unsafe { pdflapas_add_resource(handle, bad.as_ptr(), bad.len(), ptr::null(), 0, &mut out) },
+            PDFLAPAS_ERROR
+        );
+        assert_eq!(unsafe { pdflapas_last_error(handle, &mut out) }, PDFLAPAS_OK);
+        assert_eq!(take(&out), "'sound' is not a resource kind");
         unsafe { pdflapas_renderer_free(handle) };
     }
 

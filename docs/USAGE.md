@@ -1013,7 +1013,8 @@ await renderer.close();
 - **Runtime.** Bun only. Under Node.js the factories throw `UnsupportedRuntimeError`; use `createWasmRendererPool()`.
 - **Options.** `fonts`, `onUnsupported` and `onMissingFont` as in `createWasmRenderer()`; the pool adds `threads`,
   one per core but one, at most 8. `createNativeRenderer()` is a single renderer whose renders block the event loop,
-  as a `WasmRenderer`'s do.
+  as a `WasmRenderer`'s do. Its `render(document, { baseUrl, loadResource })` paginates any other HTML document as
+  the WASM renderer does ([BACKENDS.md](./BACKENDS.md#paginated-html-documents)); the pool paginates without a loader.
 - **Memory.** In `bench:load` (the mix above, 8 threads against 8 WASM workers) the native pool idled at about 0.8 GB
   RSS against 3.1 GB for the WASM pool, at the same renders/s once the calling thread is the limit.
 - **Install.** Not on npm yet (#458). In this repository, `bun run build:native` builds this host's library

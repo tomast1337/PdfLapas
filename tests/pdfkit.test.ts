@@ -476,6 +476,44 @@ describe("PDFKit renderer", () => {
         }
     });
 
+    test.skipIf(!pdftotext)("draws decorations, list markers, floats and <hr>, the text extracting as Chromium's does, in PDFKit and WASM (#873)", async () => {
+        const pdfkit = await createPdfkitRenderer({ fonts: systemFonts });
+        const wasm = await createWasmRenderer({ fonts: await loadWasmSystemFonts() });
+        const deck = new NodePuppeteerGen(PAGE);
+
+        // Underlined words read as the same words; bullets are shapes, numbers text before their item, as in Chromium's PDF.
+        deck.registerComponent("test/inline", 1, {
+            render: () =>
+                `<div style="font-family:Arial;font-size:14px;color:#C00000"><p style="margin:0"><u>Lorem gypsy</u> <s>ipsum</s> <a href="https://example.com/">dolor</a></p><hr><div style="float:left;width:30px;height:20px;background:#4472C4"></div><ul style="margin:0"><li>Alpha</li><li>Bravo</li></ul><ol start="9" style="margin:0"><li>Nine</li><li>Ten</li></ol></div>`,
+        });
+        deck.addSlide().addComponent({ type: "test/inline", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 2.5 });
+        const directory = await mkdtemp(join(tmpdir(), "pdfkit-inline-"));
+
+        try {
+            for (const renderer of [pdfkit, wasm]) {
+                const file = join(directory, "deck.pdf");
+                const pdf = await renderer.render(await deck.toHtml());
+
+                await writeFile(file, pdf);
+                const text = Bun.spawnSync([pdftotext ?? "pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+
+                expect(text.trim().split(/\s+/)).toEqual(["Lorem", "gypsy", "ipsum", "dolor", "Alpha", "Bravo", "9.", "Nine", "10.", "Ten"]);
+            }
+
+            // The underline in the text's red, the link's in its blue, the <hr>'s greys.
+            const [content = ""] = pageContents(await pdfkit.render(await deck.toHtml()));
+
+            expect(content).toMatch(/0\.7529\d* 0 0 scn\n\/Gs1 gs\n0 13\.625 m/);
+            expect(content).toMatch(/0 0 0\.9333\d* scn\n\/Gs1 gs\n[\d.]+ 13\.625 m/);
+            expect(content).toMatch(/0\.6039\d* 0\.6039\d* 0\.6039\d* scn/);
+            expect(pdfkit.warnings()).toEqual([]);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+            await pdfkit.close();
+            await wasm.close();
+        }
+    });
+
     test.skipIf(!pdftotext)("leaves the glyphs a component clips away out of the text layer, as Chromium does, in PDFKit and WASM (#879)", async () => {
         const pdfkit = await createPdfkitRenderer({ fonts: systemFonts });
         const wasm = await createWasmRenderer({ fonts: await loadWasmSystemFonts() });

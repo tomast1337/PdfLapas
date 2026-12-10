@@ -93,6 +93,30 @@ export const CSS_FIXTURES: readonly CssFixture[] = [
         title: "word-spacing",
         html: `<p style="margin:0 0 8px;word-spacing:12px">Lorem ipsum dolor sit amet</p><p style="margin:0;word-spacing:-2px">Lorem ipsum dolor sit amet</p>`,
     },
+    {
+        group: "block",
+        name: "text-decoration-lines",
+        title: "underline, overline and line-through, a link, and a decoration across a line break",
+        html: `<p style="margin:0 0 6px;font-size:16px"><u>Lorem gypsy</u> <span style="text-decoration:overline">ipsum</span> <s>dolor</s> <a href="https://example.com/">sit amet</a></p><p style="margin:0 0 6px;font-size:22px"><span style="text-decoration:underline overline">Quod</span> <del>erat</del></p><p style="margin:0;width:180px;font-size:14px"><span style="text-decoration:underline">Lorem ipsum dolor sit amet, consectetur adipiscing elit</span></p>`,
+    },
+    {
+        group: "block",
+        name: "text-decoration-styles",
+        title: "text-decoration-color, -style, -thickness and text-underline-offset, and ink skipped by descenders",
+        html: `<div style="font-size:18px;line-height:1.6"><span style="text-decoration:underline double #C00000">Lorem double</span> <span style="text-decoration:underline dotted #4472C4">ipsum dotted</span><br><span style="text-decoration:underline dashed #70AD47">dolor dashed</span> <span style="text-decoration:underline wavy #ED7D31">sit wavy</span><br><span style="text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:4px">amet offset</span> <span style="text-decoration:underline overline">jumpy quag</span> <span style="text-decoration:line-through 2px #C00000">elit</span></div>`,
+    },
+    {
+        group: "block",
+        name: "list-markers",
+        title: "<ul> disc, circle and square, <ol> decimal, alpha and roman, outside and inside",
+        html: `<div style="display:flex;gap:6px;font-size:14px"><ul style="margin:0;padding-left:22px"><li>Lorem</li><li style="list-style-type:circle">Ipsum</li><li style="list-style-type:square;color:#C00000">Dolor</li><li style="list-style-position:inside">Sit</li></ul><ol style="margin:0;padding-left:28px"><li>Lorem</li><li>Ipsum</li><li style="list-style-type:lower-alpha">Dolor</li><li style="list-style-type:upper-roman;font-size:18px">Sit</li></ol><ol style="margin:0;padding-left:28px;list-style-position:inside"><li>Lorem</li><li style="list-style-type:upper-alpha">Ipsum</li><li style="list-style-type:lower-roman">Dolor amet</li><li style="list-style:none">Sit</li></ol></div>`,
+    },
+    {
+        group: "block",
+        name: "list-numbering",
+        title: "<ol start>, <li value>, reversed and nested lists, and an item that wraps",
+        html: `<div style="display:flex;gap:10px;font-size:14px"><ol start="7" style="margin:0;padding-left:30px"><li>Lorem</li><li value="12">Ipsum</li><li>Dolor</li></ol><ol reversed style="margin:0;padding-left:30px"><li>Lorem</li><li>Ipsum</li><li>Dolor</li></ol><ul style="margin:0;padding-left:20px;width:120px"><li>Lorem ipsum dolor sit amet elit<ul style="padding-left:18px"><li>Ipsum</li><li>Dolor</li></ul></li><li><p style="margin:0">Sit amet</p></li></ul></div>`,
+    },
     // Flexbox.
     {
         group: "flexbox",
@@ -235,6 +259,18 @@ export const CSS_FIXTURES: readonly CssFixture[] = [
         title: "overflow: hidden with border-radius",
         html: `<div style="overflow:hidden;width:160px;height:120px;border-radius:30px;background:#F2F2F2"><div style="width:200px;height:60px;background:#4472C4"></div><div style="width:200px;height:60px;background:#ED7D31"></div></div>`,
     },
+    {
+        group: "positioning",
+        name: "float-wrap",
+        title: "float left and right boxes and an image with text wrapping around them",
+        html: `<div style="width:340px;font-size:13px;line-height:1.3"><div style="float:left;width:70px;height:50px;background:#4472C4;margin:0 8px 4px 0"></div><img src="${photo}" style="float:right;width:60px;height:80px;margin:0 0 4px 8px" alt="">Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</div>`,
+    },
+    {
+        group: "positioning",
+        name: "float-clear",
+        title: "floats side by side and clear: both",
+        html: `<div style="width:340px;font-size:13px"><div style="float:left;width:60px;height:40px;background:#4472C4"></div><div style="float:left;width:60px;height:60px;background:#ED7D31;margin-left:6px"></div><div style="float:right;width:80px;height:30px;background:#70AD47"></div><p style="margin:0">Lorem ipsum dolor sit amet</p><p style="clear:both;margin:0;background:#F2F2F2">Consectetur adipiscing elit, after the floats</p></div>`,
+    },
     // Boxes.
     {
         group: "boxes",
@@ -295,6 +331,12 @@ export const CSS_FIXTURES: readonly CssFixture[] = [
         name: "box-shadow-multiple",
         title: "several box-shadows with spread, offsets and rounded corners",
         html: `<div style="display:flex;gap:30px;padding:16px">${swatch("background:#FFFFFF;border-radius:10px;box-shadow:0 0 0 3px #4472C4, 6px 6px 10px 2px rgba(0,0,0,0.4)")}${swatch("background:#FFFFFF;box-shadow:inset 6px 6px 8px -2px #ED7D31, inset -4px -4px 0 #70AD47")}${swatch("border:3px dashed #333333;box-shadow:-5px 4px 4px #888888")}</div>`,
+    },
+    {
+        group: "boxes",
+        name: "hr-inset-outset",
+        title: "<hr> as the browser draws it, a coloured and a thick <hr>, and inset and outset borders",
+        html: `<div style="font-size:13px">Lorem<hr>ipsum<hr style="color:#C00000;width:200px;margin-left:0">dolor<hr style="border-width:3px">sit<hr style="border:2px inset #4472C4"></div><div style="display:flex;gap:16px;margin-top:6px">${swatch("border:6px inset #4472C4")}${swatch("border:6px outset #ED7D31")}${swatch("border:4px inset #000000")}</div>`,
     },
     // Replaced content.
     {

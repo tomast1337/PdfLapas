@@ -147,4 +147,25 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
             `<p><a href="#target">To the target</a> and <a href="https://example.com/a">an outside link</a>.</p><a class="box" href="https://example.com/b">A link box taller than a page</a><h2 id="target">Target</h2><p>${filler(20)}</p>`,
         ),
     },
+    {
+        name: "inline/decorated-links",
+        html: small(
+            "a { text-decoration: underline } .over { text-decoration: overline line-through #c00 }",
+            `<p style="height: 150px; margin: 0">${filler(12)}</p><p>${filler(6)} <a href="https://example.com/a">${filler(30, 3)}</a> ${filler(4)}</p><p class="over">${filler(20, 5)}</p>`,
+        ),
+    },
+    {
+        name: "inline/long-lists",
+        html: small(
+            "ol, ul { margin: 0 0 8px }",
+            `<ol start="3">${Array.from({ length: 14 }, (_, i) => `<li>${filler(3, i)}</li>`).join("")}</ol><ul>${Array.from({ length: 10 }, (_, i) => `<li${i % 3 === 1 ? ' style="list-style-type: square"' : ""}>${filler(8, i)}</li>`).join("")}</ul><ol reversed style="list-style-type: upper-roman">${Array.from({ length: 6 }, (_, i) => `<li>${filler(2, i)}</li>`).join("")}</ol>`,
+        ),
+    },
+    {
+        name: "inline/floats",
+        html: small(
+            ".l { float: left; width: 70px; height: 90px; background: #4472c4; margin: 0 8px 4px 0 } .r { float: right; width: 60px; height: 60px; background: #ed7d31; margin: 0 0 4px 8px }",
+            `<p>${filler(14)}</p><p style="margin-top: 40px"><span class="l"></span>${filler(40, 2)}</p><p><span class="r"></span>${filler(30, 4)}</p><p style="clear: both">${filler(12, 6)}</p>`,
+        ),
+    },
 ];

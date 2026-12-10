@@ -9,9 +9,9 @@ import { Worker } from "node:worker_threads";
 import { createWasmRenderer as createBrowserWasmRenderer, type SystemFontOptions, type WasmRenderer, type WasmRendererOptions, type WasmRendererPool, type WasmRendererPoolOptions } from "./browser";
 import type { PoolRequest, PoolWorkerData, PoolWorkerMessage } from "./nodeWorker";
 
-export type { MissingFontBinding, SystemFontOptions, TextPdfBinding, WasmRendererOptions, WasmRendererPool, WasmRendererPoolOptions, WasmSource } from "./browser";
+export type { DocumentRenderOptions, DocumentResourceKind, MissingFontBinding, SystemFontOptions, TextPdfBinding, WasmRendererOptions, WasmRendererPool, WasmRendererPoolOptions, WasmSource } from "./browser";
 export { type MissingFont, MissingFontError, type MissingFontPolicy } from "./browser";
-export { WasmRenderer } from "./browser";
+export { DOCUMENT_RESOURCE_LIMITS, WasmRenderer } from "./browser";
 
 /** The `pdf_wasm_bg.wasm` next to this module. */
 async function readWasmBinary(): Promise<Uint8Array> {

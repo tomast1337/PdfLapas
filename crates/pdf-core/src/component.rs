@@ -30,6 +30,7 @@ use style::properties::ComputedValues;
 use style::values::computed::{BorderStyle, BoxDecorationBreak, CSSPixelLength, TextDecorationLine};
 use style::values::generics::image::{GenericCircle, GenericEllipse, GenericEndingShape, GenericGradient, GenericGradientItem, GradientFlags, ShapeExtent};
 use style::values::generics::text::GenericTextDecorationLength;
+use style::values::specified::background::{BackgroundRepeat, BackgroundRepeatKeyword};
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
 use style::values::specified::position::{HorizontalPositionKeyword, VerticalPositionKeyword};
 
@@ -109,6 +110,11 @@ const MARKER_PADDING: f64 = 7.0;
 const PRINT_ZOOM: f64 = 8.0;
 /// Dashes or dots one border side may have; a longer side is solid.
 const MAX_DASHES: f64 = 10_000.0;
+/// Tiles one `background-image` layer may repeat into; more is an error, as an image that large would be.
+const MAX_BACKGROUND_TILES: usize = 10_000;
+/// Why a URL a document names is not loaded when the caller loads every URL `document_resources` lists: it did not
+/// resolve to one.
+pub(crate) const UNRESOLVED_URL: &str = "its URL does not resolve: a relative URL needs a base URL (pass baseUrl, or set <base href>)";
 /// How far inside a side's end blink lets its last dot stop, so that rounding never drops it (kEpsilon).
 const DOT_EPSILON: f64 = 1e-2;
 
@@ -178,6 +184,7 @@ impl Renderer {
                     clip: Rect::new(0.0, 0.0, f64::from(g.width.unwrap_or(0.0)), f64::from(g.height.unwrap_or(0.0))),
                     canvas: None,
                     clones: None,
+                    backgrounds: None,
                 };
                 if let Some(css) = deck_fetches {
                     return Err(at(format!(
@@ -331,18 +338,7 @@ impl Renderer {
                     if !src.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:")) {
                         continue;
                     }
-                    let picture = match self.picture(src) {
-                        Ok(Picture::Raster(image)) => {
-                            let (w, h) = image.size();
-                            Ok(Some((w as f32, h as f32)))
-                        }
-                        Ok(Picture::Svg(svg)) => Ok(svg.size),
-                        Ok(Picture::TooDeepSvg) => Err(format!(
-                            "its SVG image's elements nest deeper than {} levels",
-                            crate::profile::svg::MAX_ELEMENT_DEPTH
-                        )),
-                        Err(e) => Err(e),
-                    };
+                    let picture = natural_size(self.picture(src));
                     let natural = picture.as_ref().ok().copied().flatten();
                     pictures.insert(id, picture.map(|size| (Rc::from(src), size)));
                     natural
@@ -412,6 +408,21 @@ impl Renderer {
     }
 }
 
+/// The natural size of a decoded picture in px, `None` for an SVG without one; or why it is not drawn.
+pub(crate) fn natural_size(picture: Result<Picture, String>) -> Result<Option<(f32, f32)>, String> {
+    match picture? {
+        Picture::Raster(image) => {
+            let (w, h) = image.size();
+            Ok(Some((w as f32, h as f32)))
+        }
+        Picture::Svg(svg) => Ok(svg.size),
+        Picture::TooDeepSvg => Err(format!(
+            "its SVG image's elements nest deeper than {} levels",
+            crate::profile::svg::MAX_ELEMENT_DEPTH
+        )),
+    }
+}
+
 /// Each `<img>` and outermost inline `<svg>`'s picture by its node (`Renderer::resolve_with_pictures`).
 /// An inline formatting context's layout and where its lines start (`Walk::inline_layout`).
 pub(crate) type InlineLayout<'d> = (&'d TextLayout, (f64, f64));
@@ -447,8 +458,10 @@ impl Walk<'_> {
         let mut stack = vec![host];
         while let Some(id) = stack.pop() {
             let node = self.node(id)?;
+            // A document with a loader has its `<link>`s checked where they are loaded (`Renderer::paginate`).
             if let NodeData::Element(element) = &node.data
                 && UNDRAWN_ELEMENTS.contains(&&*element.name.local)
+                && !(self.backgrounds.is_some() && &*element.name.local == "link")
             {
                 return Err(format!(
                     "<{}> is not drawn by the WASM renderer: render this component with Puppeteer",
@@ -466,6 +479,9 @@ impl Walk<'_> {
                 && element.name.ns == ns!(html)
             {
                 let src = element.attr(blitz_dom::local_name!("src")).unwrap_or_default();
+                if self.backgrounds.is_some() {
+                    return Err(format!("<img src=\"{src}\"> is not loaded: {UNRESOLVED_URL}"));
+                }
                 return Err(format!(
                     "<img src=\"{src}\"> is not drawn by the WASM renderer: a component loads no file or URL; inline the image as a base64 data: URI, or render this component with Puppeteer"
                 ));
@@ -586,9 +602,23 @@ impl Walk<'_> {
                     let inline = element.attr(blitz_dom::local_name!("style")).unwrap_or_default().to_owned();
                     (inline, format!("the style attribute of <{}>", element.name.local))
                 };
-                if let Some(css) = fetches(&css) {
+                // With a loader, what CSS names is checked once loaded (`Renderer::paginate`) and drawn by the walk, but for
+                // `border-image`, which nothing draws.
+                if let Some(css) = fetches(&css)
+                    && self.backgrounds.is_none()
+                {
                     return Err(format!(
                         "CSS '{css}' in {place} is not loaded by the WASM renderer: render this component with Puppeteer"
+                    ));
+                }
+                if self.backgrounds.is_some()
+                    && node
+                        .primary_styles()
+                        .is_some_and(|s| !matches!(s.get_border().border_image_source, style::values::computed::Image::None))
+                {
+                    return Err(format!(
+                        "CSS property 'border-image' on <{}> is not drawn by the WASM renderer: render this document with Puppeteer",
+                        element.name.local
                     ));
                 }
                 // Blitz styles no `::marker` (a list marker takes its item's colour and font), and Stylo parses
@@ -655,7 +685,14 @@ pub(crate) struct Walk<'d> {
     /// background, border and shadows wrapped in a group at opacity 1 (no other group has it), which paginating paints
     /// once per fragment. None for a component, whose boxes never break.
     pub(crate) clones: Option<Vec<Rect>>,
+    /// A paginated document's walk with the caller's loader (`paged::resources`): the picture of each `url()` its
+    /// `background-image`s name, by URL, or why it is not drawn. None for a component and for a document without a
+    /// loader, which load no file or URL.
+    pub(crate) backgrounds: Option<&'d Backgrounds>,
 }
+
+/// The picture of each background `url()` by its absolute URL (`Walk::backgrounds`).
+pub(crate) type Backgrounds = HashMap<String, Result<Picked, String>>;
 
 impl<'d> Walk<'d> {
     pub(crate) fn node(&self, id: NodeId) -> Result<&'d Node, String> {
@@ -1402,10 +1439,71 @@ impl<'d> Walk<'d> {
         }
         let current = styles.clone_color();
         let (w, h) = (padding_box.width(), padding_box.height());
-        for image in background.background_image.0.iter().rev() {
+        for (layer, image) in background.background_image.0.iter().enumerate().rev() {
             let gradient = match image {
                 style::values::computed::Image::None => continue,
                 style::values::computed::Image::Gradient(gradient) => gradient,
+                // A document's url() image, with a loader: its picture at its natural size (an SVG without one fills the
+                // padding box) from the padding box's corner, repeated as `background-repeat` says over the border box
+                // it is clipped to (CSS Backgrounds 3 §3.4, §3.6).
+                style::values::computed::Image::Url(url) if self.backgrounds.is_some() => {
+                    let picked = url.url().and_then(|url| self.backgrounds.and_then(|b| b.get(url.as_str())));
+                    let (src, natural) = match picked {
+                        Some(Ok(picked)) => picked.clone(),
+                        Some(Err(e)) => return Err(format!("CSS property 'background-image' on {name} is not drawn by the WASM renderer: {e}")),
+                        None => return Err(format!("CSS property 'background-image' on {name} is not loaded: {UNRESOLVED_URL}")),
+                    };
+                    let (tile_w, tile_h) = natural.map_or((w, h), |(w, h)| (f64::from(w), f64::from(h)));
+                    let repeat = &background.background_repeat.0;
+                    let Some(BackgroundRepeat(repeat_x, repeat_y)) = repeat.get(layer % repeat.len().max(1)) else {
+                        continue;
+                    };
+                    // Where the tiles start along one axis: once at the padding edge, or every tile size from before the
+                    // border edge to past the far one.
+                    let starts = |repeat: &BackgroundRepeatKeyword, start: f64, size: f64, (near, far): (f64, f64)| -> Result<Vec<f64>, String> {
+                        match repeat {
+                            BackgroundRepeatKeyword::NoRepeat => Ok(vec![start]),
+                            BackgroundRepeatKeyword::Repeat => {
+                                let first = start - ((start - near) / size).ceil() * size;
+                                let count = ((far - first) / size).ceil();
+                                if count.is_nan() || count > MAX_BACKGROUND_TILES as f64 {
+                                    return Err(format!(
+                                        "CSS property 'background-image' on {name} repeats its image more than {MAX_BACKGROUND_TILES} times: give it a larger image"
+                                    ));
+                                }
+                                Ok((0..count as usize).map(|i| first + i as f64 * size).collect())
+                            }
+                            BackgroundRepeatKeyword::Space | BackgroundRepeatKeyword::Round => Err(unsupported("'background-repeat: space' or 'round'")),
+                        }
+                    };
+                    if !(tile_w > 0.0 && tile_h > 0.0) {
+                        continue;
+                    }
+                    let xs = starts(repeat_x, padding_box.x0, tile_w, (border_box.x0, border_box.x1))?;
+                    let ys = starts(repeat_y, padding_box.y0, tile_h, (border_box.y0, border_box.y1))?;
+                    if xs.len() * ys.len() > MAX_BACKGROUND_TILES {
+                        return Err(format!(
+                            "CSS property 'background-image' on {name} repeats its image more than {MAX_BACKGROUND_TILES} times: give it a larger image"
+                        ));
+                    }
+                    let mut tiles = Vec::with_capacity(xs.len() * ys.len());
+                    for &y in &ys {
+                        for &x in &xs {
+                            tiles.push(Op::Image {
+                                x: x as f32,
+                                y: y as f32,
+                                width: tile_w as f32,
+                                height: tile_h as f32,
+                                src: src.clone(),
+                            });
+                        }
+                    }
+                    self.ops.push(Op::Clip {
+                        path: box_path(border_box, radii),
+                        ops: tiles,
+                    });
+                    continue;
+                }
                 _ => return Err(unsupported("property 'background-image' other than linear-gradient() and radial-gradient()")),
             };
             // Where its stops lie before any is placed past 0 to 1.

@@ -15,7 +15,7 @@ import { CORE_SVG_SHAPES } from "../packages/pptxgenjs/src/normalize/shape";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { completeProfileHtml, pptxHtmlDocument } from "../packages/pptxgenjs/src/render/completion";
 import { loadSystemFonts as browserLoadSystemFonts, type MissingFontBinding, type TextPdfBinding, WasmRenderer, type WasmSource } from "../packages/wasm/src/browser";
-import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
+import { createWasmRenderer, DOCUMENT_RESOURCE_LIMITS, type DocumentRenderOptions, loadSystemFonts } from "../packages/wasm/src/node";
 import type { InitInput, Renderer } from "../packages/wasm/src/pdf_wasm.js";
 import { inchesToPoints, MAX_ELEMENT_DEPTH, MAX_TEXT_FIT_STEPS, pixelsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
 import { HAND_WRITTEN_OBJECTS, handWrittenDocument } from "./handWrittenHtml";
@@ -65,6 +65,11 @@ class FakeBinding implements TextPdfBinding {
         this.rendered.push(`document ${width}x${height}: ${html}`);
 
         return new TextEncoder().encode("%PDF-fake");
+    }
+    setResources(): void {}
+    addResource(): void {}
+    documentResources(): string[] {
+        return [];
     }
     warnings(): string[] {
         return this.skipped;
@@ -257,6 +262,96 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         const footer = `<style>@page { size: 4in 3in; margin: 0.25in; @bottom-center { content: "Page " counter(page) " of " counter(pages) } } @page :first { margin-top: 1in }</style><p>Lorem</p>`;
 
         expect(ascii(await renderer.render({ html: footer, pageSize: PAGE }))).toMatch(/\/MediaBox\s*\[0 0 288 216\]/);
+    });
+
+    test("loads a paginated document's URLs through loadResource, and only through it", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+        const tile = Buffer.from(PNG.slice(PNG.indexOf(",") + 1), "base64");
+        const files: Record<string, string | Uint8Array> = {
+            "https://example.test/site/css/main.css": "@import 'more.css'; .tile { width: 20px; height: 20px; background: url(../img/tile.png) }",
+            "https://example.test/site/css/more.css": "h1 { break-before: page }",
+            "https://example.test/site/img/tile.png": tile,
+            "https://example.test/site/img/photo.png": tile,
+        };
+        const html = `<html><head><base href="site/"><link rel="stylesheet" href="css/main.css"></head><body><img src="img/photo.png"><div class="tile"></div><h1>Two</h1></body></html>`;
+        const render = async (delay: (url: string) => number) => {
+            const asked: string[] = [];
+            const loadResource = async (url: string, kind: string) => {
+                asked.push(`${kind} ${url}`);
+                await new Promise(resolve => setTimeout(resolve, delay(url)));
+                const file = files[url];
+
+                return typeof file === "string" ? new TextEncoder().encode(file) : file;
+            };
+            const pdf = await renderer.render({ html, pageSize: PAGE }, { baseUrl: "https://example.test/", loadResource });
+
+            return { asked, pdf };
+        };
+        // The same PDF whichever load finishes first.
+        const fast = await render(() => 0);
+        const slow = await render(url => (url.endsWith(".png") ? 20 : 0));
+
+        expect(fast.asked).toEqual(["stylesheet https://example.test/site/css/main.css", "image https://example.test/site/img/photo.png", "stylesheet https://example.test/site/css/more.css", "image https://example.test/site/img/tile.png"]);
+        expect(Buffer.from(slow.pdf).equals(Buffer.from(fast.pdf))).toBe(true);
+        // The imported stylesheet's break-before split the document in two.
+        expect(ascii(fast.pdf).match(/\/Type\s*\/Page\b(?!s)/g)).toHaveLength(2);
+        // Without a loader nothing is loaded, as before.
+        await expect(renderer.render({ html, pageSize: PAGE }, { baseUrl: "https://example.test/" })).rejects.toThrow("is not drawn by the WASM renderer");
+        await expect(renderer.render({ html: `<img src="a.png">`, pageSize: PAGE })).rejects.toThrow("a document loads no file or URL");
+    });
+
+    test("refuses resources the loader fails, and past DOCUMENT_RESOURCE_LIMITS", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+        const options = (loadResource: DocumentRenderOptions["loadResource"]) => ({ baseUrl: "https://example.test/", loadResource });
+        const doc = (html: string) => ({ html, pageSize: PAGE });
+        const failing = async () => {
+            throw new Error("offline");
+        };
+
+        await expect(renderer.render(doc(`<img src="a.png">`), options(failing))).rejects.toThrow("loadResource failed for the image https://example.test/a.png: offline");
+        await expect(
+            renderer.render(
+                doc(`<img src="a.png">`),
+                options(async () => undefined),
+            ),
+        ).rejects.toThrow("loadResource returned nothing for the image https://example.test/a.png");
+        // A loaded image passes the pixel limit a data URI does: this PNG header claims 10000 x 10000 pixels.
+        const huge = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x27, 0x10, 0, 0, 0x27, 0x10, 8, 2, 0, 0, 0]);
+
+        await expect(
+            renderer.render(
+                doc(`<img src="a.png">`),
+                options(async () => huge),
+            ),
+        ).rejects.toThrow("over the limit of 67108864 pixels per image");
+        // Each stylesheet imports the next: the rounds stop at the depth limit.
+        const chain = async (url: string) => new TextEncoder().encode(`@import '${Number(url.match(/(\d+)\.css$/)?.[1]) + 1}.css';`);
+
+        await expect(renderer.render(doc(`<link rel="stylesheet" href="0.css">`), options(chain))).rejects.toThrow(`more than ${DOCUMENT_RESOURCE_LIMITS.maxStylesheetDepth} levels deep`);
+        const many = Array.from({ length: DOCUMENT_RESOURCE_LIMITS.maxResources + 1 }, (_, i) => `<img src="${i}.png">`).join("");
+
+        await expect(
+            renderer.render(
+                doc(many),
+                options(async () => huge),
+            ),
+        ).rejects.toThrow("more than 256 resources");
+        const big = new Uint8Array(DOCUMENT_RESOURCE_LIMITS.maxResourceBytes + 1);
+
+        await expect(
+            renderer.render(
+                doc(`<img src="a.png">`),
+                options(async () => big),
+            ),
+        ).rejects.toThrow("over the limit of 52428800 (DOCUMENT_RESOURCE_LIMITS.maxResourceBytes)");
+        const third = new Uint8Array(DOCUMENT_RESOURCE_LIMITS.maxTotalBytes / 3 + 1);
+
+        await expect(
+            renderer.render(
+                doc(`<img src="a.png"><img src="b.png"><img src="c.png">`),
+                options(async () => third),
+            ),
+        ).rejects.toThrow("(DOCUMENT_RESOURCE_LIMITS.maxTotalBytes)");
     });
 
     // PowerPoint draws only the cells inside the grid and keeps each row at its rowH (#286).

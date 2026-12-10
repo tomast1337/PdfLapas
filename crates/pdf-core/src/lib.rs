@@ -40,6 +40,7 @@ use crate::effect::{Alpha, Effect, EffectSource, Effects};
 use crate::image::Picture;
 use crate::link::page_quad;
 use crate::model::{Presentation, SlideObject, TextFit};
+pub use crate::paged::ResourceKind;
 use crate::path::rect_path;
 use crate::table::{MAX_TABLE_GRID_CELLS, TableLayout};
 use crate::text::draw::LinkQuad;
@@ -102,6 +103,8 @@ pub struct Renderer {
     font_files: Vec<u64>,
     /// The font of each face the current render's component display lists name (`lay_out_components`).
     component_fonts: Vec<parley::FontData>,
+    /// The caller's base URL and loaded resources for the next paginated document (`set_resources`).
+    resources: paged::Resources,
 }
 
 impl Default for Renderer {
@@ -148,6 +151,7 @@ impl Renderer {
             decoration_segments: Vec::new(),
             font_files: Vec::new(),
             component_fonts: Vec::new(),
+            resources: paged::Resources::default(),
         }
     }
 

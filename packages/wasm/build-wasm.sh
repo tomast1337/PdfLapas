@@ -181,7 +181,10 @@ root=$PWD
 # +8,686 B: breaking inside flex lines, grid rows and table rows, and box-decoration-break (#873): the per-item page
 # split, the stitching of the display list across breaks and the cloned fragment decorations in pdf-core,
 # 2,541,404 -> 2,550,090 B measured; budget = that size.
-GZIP_BUDGET=2550090
+# +18,511 B: loading a paginated document's URLs through the caller's loader (#873): the resource listing, the
+# loaded-stylesheet, @import and @font-face checks, the url() background tiling in pdf-core and Blitz's net and
+# @font-face paths it now reaches, 2,550,090 -> 2,568,601 B measured; budget = that size.
+GZIP_BUDGET=2568601
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

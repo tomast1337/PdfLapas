@@ -134,7 +134,50 @@ native one read profile documents only.
   float is not split: the breaks beside it count against it, as `break-inside: avoid` does, unless it is taller
   than a page, when it is cut.
 - **Title.** `<title>` is the PDF's title.
-- **Resources.** Images and fonts must be data URIs; the renderer loads no file or URL.
+- **Resources.** Without a loader, images are data URIs and the renderer loads no file or URL: an `<img>`,
+  `<link>`, `@import`, `@font-face` or `url()` naming one throws. With one, see Loading resources below.
+
+#### Loading resources
+
+`render(document, { baseUrl, loadResource })` draws the URLs a document names from bytes the caller loads; the
+renderer never fetches anything itself, and without `loadResource` nothing changes from the above.
+
+```typescript
+const pdf = await renderer.render(
+    { html, pageSize },
+    {
+        baseUrl: "https://example.com/report/",
+        loadResource: async (url, kind) => new Uint8Array(await (await fetch(url)).arrayBuffer()),
+    },
+);
+```
+
+- **What is loaded.** `<img src>`, `url()` in `background-image` (and `background`), `<link rel="stylesheet" href>`,
+  `@import` in a `<style>` or a loaded stylesheet, and `url()` sources of `@font-face`. `kind` is `"image"`,
+  `"stylesheet"` or `"font"`; `url` is absolute. data: URLs are not passed to the loader: an image's is
+  decoded as it is, a stylesheet or font in one throws.
+- **Base URL.** Relative URLs resolve as a browser resolves them: against the document's first `<base href>`
+  (itself resolved against `baseUrl`), else `baseUrl`, which must be absolute; a stylesheet's against its own
+  URL. A relative URL with neither does not resolve, and its element throws.
+- **Order.** The renderer parses the document and lists its URLs, the loader is called for all of them at once,
+  then for the stylesheets and fonts the loaded stylesheets name, and so on; then the document is laid out with
+  every byte in hand. The bytes are applied in the order the URLs were listed, so the PDF does not depend on which
+  load finishes first.
+- **Checks.** A loaded image goes through the same checks as a data URI: its format is read from its bytes (PNG,
+  JPEG, GIF, WebP or SVG, never the URL or a declared type) and its pixel count is capped (`IMAGE_PIXEL_LIMITS`).
+  A font must be a TrueType or OpenType file, as `fonts` must; WOFF, WOFF2 and `local()` sources are skipped, and
+  an `@font-face` with no other source throws. Each `@font-face` font draws its rule's family and is embedded in
+  that document's PDF only.
+- **Limits** (`DOCUMENT_RESOURCE_LIMITS`): at most 256 URLs, 50 MiB a resource, 128 MiB in all, and 8 rounds of
+  loading (the document's own URLs, then each level of imports). Past one, `render()` throws naming the limit and
+  the URL, before anything is drawn.
+- **Failures.** A loader that throws, or returns nothing, fails the render with an error naming the kind and URL
+  (and the loader's error as its `cause`), as an image that does not decode does: nothing is drawn without it.
+- **Drawn.** A background image is drawn at its natural size (an SVG without one fills the padding box) from
+  the padding box's top-left corner, with `background-repeat` `repeat`, `repeat-x`, `repeat-y` or `no-repeat`,
+  clipped to the border box. `background-size`, `background-position`, `background-origin`, `background-clip`,
+  `space` and `round`, `list-style-image`, `border-image`, other `<link>` relations and `@page` rules in an
+  imported stylesheet throw. `createWasmRendererPool()` takes no loader: its documents cross into worker threads.
 
 Not drawn yet, each refused with an error naming it: `position: fixed`, a `background-image` on the root or
 `<body>` (the page background), and what [COMPONENTS.md](./COMPONENTS.md) lists for components. A row nested in an item of a row breaking inside, a table row a `rowspan` cell

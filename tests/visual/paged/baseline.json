@@ -158,5 +158,29 @@
     "rmse": 0.006,
     "textDelta": 0.4,
     "unmatched": 0
+  },
+  "inline/decorated-links": {
+    "result": "fail",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0776,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "inline/long-lists": {
+    "result": "pass",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0182,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "inline/floats": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0121,
+    "textDelta": 0.08,
+    "unmatched": 0
   }
 }

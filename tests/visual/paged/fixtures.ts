@@ -2,9 +2,8 @@
 // the WASM renderer splits into pages. Synthetic content in Arial (Liberation Sans in the visual image). The page size
 // comes from each document's @page rule; PAGED_FALLBACK is the `pageSize` both renderers get.
 //
-// Every @page margin is 0: the Puppeteer renderer prints with preferCSSPageSize and margin 0, and Chromium then drops
-// an @page rule that sets a margin (both its size and its margin), so a document with @page margins prints on the
-// fallback page with none. The Rust tests cover @page margins.
+// Margin boxes inherit from the root, so the documents with them set their font on <html>. Chromium adds no blank page
+// for a left or right break, so no page matches @page :blank; the Rust tests cover it.
 
 /** The `pageSize` both renderers get, in inches: US Letter, for a document whose @page rule sets no size. */
 export const PAGED_FALLBACK = { width: 8.5, height: 11 } as const;
@@ -90,6 +89,56 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
     {
         name: "page/size-keyword",
         html: `<!DOCTYPE html><html><head><style>@page { size: A5 landscape; margin: 0 } body { margin: 24px; font: 15px/20px Arial }</style></head><body><p>${filler(300)}</p></body></html>`,
+    },
+    {
+        name: "page/margins",
+        html: small("@page { margin: 0.4in 0.3in 0.25in 0.5in } p { margin: 0 0 8px }", `<p>${filler(50)}</p><p>${filler(50, 3)}</p>`),
+    },
+    {
+        name: "page/first-left-right",
+        html: small(
+            "@page :first { margin-top: 1in } @page :left { margin: 0.25in 0.5in 0.25in 0.25in } @page :right { margin: 0.25in 0.25in 0.25in 0.5in } body { margin: 0 } p { margin: 0 0 8px }",
+            `<p>${filler(60)}</p><p>${filler(60, 2)}</p><p>${filler(60, 5)}</p>`,
+        ),
+    },
+    {
+        name: "page/first-size",
+        html: small("@page :first { size: 5in 3in; margin: 0.25in }", `<p>${filler(30)}</p>`),
+    },
+    {
+        name: "margin/header-footer",
+        html: small(
+            `html { font: 11px Arial } @page { margin: 44px 28px; @top-left { content: "Lorem ipsum report" } @top-right { content: "Draft" } @bottom-center { content: "Page " counter(page) " of " counter(pages) } } body { margin: 0 } p { margin: 0 0 8px }`,
+            `<p>${filler(60)}</p><p>${filler(60, 4)}</p>`,
+        ),
+    },
+    {
+        name: "margin/all-boxes",
+        html: small(
+            `html { font: 10px Arial } @page { margin: 0.5in; @top-left-corner { content: "TLC" } @top-left { content: "TL" } @top-center { content: "TC" } @top-right { content: "TR" } @top-right-corner { content: "TRC" } @right-top { content: "RT" } @right-middle { content: "RM" } @right-bottom { content: "RB" } @bottom-right-corner { content: "BRC" } @bottom-right { content: "BR" } @bottom-center { content: "BC" } @bottom-left { content: "BL" } @bottom-left-corner { content: "BLC" } @left-bottom { content: "LB" } @left-middle { content: "LM" } @left-top { content: "LT" } } body { margin: 0 }`,
+            `<p>${filler(20)}</p>`,
+        ),
+    },
+    {
+        name: "margin/sizing",
+        html: small(
+            `html { font: 12px/16px Arial } @page { margin: 48px 28px; @top-left { content: "${filler(9)}" } @top-center { content: "Center" } @top-right { content: "R" } @bottom-left { content: "${filler(8, 3)}" } @bottom-right { content: "${filler(3, 6)}" } } body { margin: 0 }`,
+            `<p>${filler(20)}</p>`,
+        ),
+    },
+    {
+        name: "margin/styles",
+        html: small(
+            `html { font: 10px Arial; color: #333 } @page { margin: 0.5in; color: #1a4d80; @top-center { content: "Boxed header"; font: bold 12px Arial; background: #fdf3c4; border: 2px solid #b08a1e; padding: 0 6px; text-align: left; vertical-align: top } @bottom-right { content: "Bottom"; color: #8a1e1e; vertical-align: bottom } @left-middle { content: "Side"; background: #e3f0e3 } } body { margin: 0 }`,
+            `<p>${filler(20)}</p>`,
+        ),
+    },
+    {
+        name: "margin/counters",
+        html: small(
+            `html { font: 11px Arial } @page { margin: 0.25in 0.25in 0.4in; @bottom-center { content: "Page " counter(page) } } @page :first { counter-increment: page 3 } @page :left { counter-reset: page 7 } body { margin: 0 } .page { break-before: page }`,
+            `<p>${filler(10)}</p><p class="page">${filler(10, 1)}</p><p class="page">${filler(10, 2)}</p><p class="page">${filler(10, 3)}</p>`,
+        ),
     },
     {
         name: "links/across-pages",

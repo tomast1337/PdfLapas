@@ -36,18 +36,18 @@
     },
     "packages/diff": {
       "name": "@pdflapas/diff",
-      "version": "0.2.0",
+      "version": "1.0.0",
       "dependencies": {
         "@pdflapas/model": "workspace:*",
       },
     },
     "packages/model": {
       "name": "@pdflapas/model",
-      "version": "0.2.0",
+      "version": "1.0.0",
     },
     "packages/native": {
       "name": "@pdflapas/native",
-      "version": "0.2.0",
+      "version": "1.0.0",
       "dependencies": {
         "@pdflapas/model": "workspace:*",
       },
@@ -60,23 +60,23 @@
     },
     "packages/native-linux-arm64-gnu": {
       "name": "@pdflapas/native-linux-arm64-gnu",
-      "version": "0.2.0",
+      "version": "1.0.0",
     },
     "packages/native-linux-arm64-musl": {
       "name": "@pdflapas/native-linux-arm64-musl",
-      "version": "0.2.0",
+      "version": "1.0.0",
     },
     "packages/native-linux-x64-gnu": {
       "name": "@pdflapas/native-linux-x64-gnu",
-      "version": "0.2.0",
+      "version": "1.0.0",
     },
     "packages/native-linux-x64-musl": {
       "name": "@pdflapas/native-linux-x64-musl",
-      "version": "0.2.0",
+      "version": "1.0.0",
     },
     "packages/pdfkit": {
       "name": "@pdflapas/pdfkit",
-      "version": "0.2.0",
+      "version": "1.0.0",
       "dependencies": {
         "@pdflapas/model": "workspace:*",
         "bidi-js": "1.1.0",
@@ -89,7 +89,7 @@
     },
     "packages/pptxgenjs": {
       "name": "@pdflapas/pptxgenjs",
-      "version": "0.2.0",
+      "version": "1.0.0",
       "dependencies": {
         "@pdflapas/model": "workspace:*",
         "@pdflapas/wasm": "workspace:*",
@@ -110,7 +110,7 @@
     },
     "packages/puppeteer": {
       "name": "@pdflapas/puppeteer",
-      "version": "0.2.0",
+      "version": "1.0.0",
       "dependencies": {
         "@pdflapas/model": "workspace:*",
         "parse5": "7.3.0",
@@ -119,7 +119,7 @@
     },
     "packages/react": {
       "name": "@pdflapas/react",
-      "version": "0.2.0",
+      "version": "1.0.0",
       "dependencies": {
         "@pdflapas/pptxgenjs": "workspace:*",
         "zod": "^4.6.7",
@@ -135,7 +135,7 @@
     },
     "packages/wasm": {
       "name": "@pdflapas/wasm",
-      "version": "0.2.0",
+      "version": "1.0.0",
       "dependencies": {
         "@pdflapas/model": "workspace:*",
       },

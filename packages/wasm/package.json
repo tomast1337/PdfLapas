@@ -1,6 +1,6 @@
 {
   "name": "@pdflapas/wasm",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Opt-in WebAssembly text renderer for the PdfLapas model (browser, Node and Bun)",
   "license": "MIT",
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "name": "@pdflapas/native-linux-x64-musl",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "private": true,
   "description": "The linux x64 (musl) library of @pdflapas/native, which installs and loads it; not used directly",
   "license": "MIT",

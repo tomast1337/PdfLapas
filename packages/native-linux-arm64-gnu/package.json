@@ -1,6 +1,6 @@
 {
   "name": "@pdflapas/native-linux-arm64-gnu",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "private": true,
   "description": "The linux arm64 (glibc) library of @pdflapas/native, which installs and loads it; not used directly",
   "license": "MIT",

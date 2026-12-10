@@ -1,6 +1,6 @@
 {
   "name": "@pdflapas/react",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "React component adapter for @pdflapas/pptxgenjs",
   "license": "MIT",
   "type": "module",

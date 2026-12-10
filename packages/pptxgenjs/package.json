@@ -1,6 +1,6 @@
 {
   "name": "@pdflapas/pptxgenjs",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "A PptxGenJS-compatible API for generating PDFs, drawn by WebAssembly or Puppeteer",
   "license": "MIT",
   "type": "module",

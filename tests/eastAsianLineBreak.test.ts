@@ -185,7 +185,7 @@ describe("the measured East Asian boxes, in both renderers", () => {
     test.skipIf(!ready)(
         "breaks each box where PowerPoint does, in Chromium",
         async () => {
-            const pdf = await eastAsianBreakDeck(new PuppeteerGenPowerPoint(), measured).toPdf();
+            const pdf = await eastAsianBreakDeck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" }), measured).toPdf();
 
             expect(drawn(measured, await drawnLines(pdf, cases.length))).toEqual(expected(measured));
         },
@@ -224,7 +224,7 @@ describe("the measured boxes of full-width punctuation next to digits and Latin 
     test.skipIf(!ready)(
         "breaks each box where PowerPoint does, in Chromium",
         async () => {
-            const pdf = await mixedBreakDeck(new PuppeteerGenPowerPoint(), cases, fonts).toPdf();
+            const pdf = await mixedBreakDeck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" }), cases, fonts).toPdf();
 
             expect(drawn(await drawnLines(pdf, cases.length))).toEqual(expected);
         },

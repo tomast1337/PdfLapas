@@ -552,7 +552,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             return console.warn("pdftotext (poppler-utils) not installed: kerned breaks not compared");
         }
 
-        const pres = kernBreakDeck(new PuppeteerGenPowerPoint(), kernBreak);
+        const pres = kernBreakDeck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" }), kernBreak);
         const dir = await mkdtemp(join(tmpdir(), "kern-break-"));
 
         try {
@@ -622,7 +622,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             return console.warn("pdftotext (poppler-utils) not installed: keycaps not compared");
         }
 
-        const pres = new PuppeteerGenPowerPoint(PAGE);
+        const pres = new PuppeteerGenPowerPoint(PAGE, { renderer: "puppeteer" });
 
         pres.addSlide().addText("x1\uFE0F\u20E3x x#\uFE0F\u20E3x", { x: 0.5, y: 0.5, w: 6, h: 1, fontFace: "Arial", fontSize: 24, margin: 0 });
         const dir = await mkdtemp(join(tmpdir(), "keycap-"));
@@ -664,7 +664,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             return console.warn("pdftotext (poppler-utils) not installed: vertical keycaps not compared");
         }
 
-        const pres = new PuppeteerGenPowerPoint(PAGE);
+        const pres = new PuppeteerGenPowerPoint(PAGE, { renderer: "puppeteer" });
         const box = { y: 0.5, w: 1, h: 4, fontFace: "Arial", fontSize: 18, margin: 0, valign: "top" } as const;
 
         pres.addSlide()
@@ -811,7 +811,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
                     return [...names].sort();
                 });
             };
-            const chromium = await faces("chromium", await pdf(new PuppeteerGen(PAGE)));
+            const chromium = await faces("chromium", await pdf(new PuppeteerGen(PAGE, { renderer: "puppeteer" })));
 
             // Elsewhere fontconfig can pick faces loadSystemFonts does not load (Arch: Droid Sans Fallback, Arial); the
             // pinned visual image (tests/visual/Dockerfile) has Liberation, fonts-noto-cjk and its lang rules.
@@ -872,7 +872,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     // the cells beside it into one line; PowerPoint's PDF has no text for an empty cell.
     test("prints no text for an empty table cell or paragraph, in Chromium and in WASM", async () => {
         // On the layout's advances inside a word, so Chromium draws each word as one text object.
-        const pres = new PuppeteerGenPowerPoint(PAGE, { glyphPositions: "layout" });
+        const pres = new PuppeteerGenPowerPoint(PAGE, { glyphPositions: "layout", renderer: "puppeteer" });
 
         pres.addSlide()
             .addTable(
@@ -922,10 +922,10 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
         for (const [pres, growth] of [
             // On the layout's advances inside a word, so Chromium draws each run as one text object.
-            [new PuppeteerGenPowerPoint(PAGE, { glyphPositions: "layout" }), 0],
+            [new PuppeteerGenPowerPoint(PAGE, { glyphPositions: "layout", renderer: "puppeteer" }), 0],
             // LibreOffice: the 11.6pt run reaches 0.2 x 11.6 + 10pt below its line's baseline, 8.32pt past the 20pt
             // line's 4pt; the middle-anchored line moves up by half of that.
-            [new PuppeteerGenLibreOffice(PAGE), pointsToPixels(pt((0.2 * 11.6 + 10 - 4) / 2))],
+            [new PuppeteerGenLibreOffice(PAGE, { renderer: "puppeteer" }), pointsToPixels(pt((0.2 * 11.6 + 10 - 4) / 2))],
         ] as const) {
             // Each text object's baseline in CSS px from the page top, in drawing order, from both renderers' PDFs.
             const options = { y: 0.4, w: 4, h: 2.2, fontFace: "Arial", fontSize: 20, valign: "middle" } as const;

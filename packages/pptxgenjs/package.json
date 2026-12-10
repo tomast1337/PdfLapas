@@ -59,6 +59,7 @@
   "dependencies": {
     "@pdflapas/model": "workspace:*",
     "@pdflapas/puppeteer": "workspace:*",
+    "@pdflapas/wasm": "workspace:*",
     "echarts": "6.1.0",
     "fflate": "0.8.3",
     "jsdom": "^26.1.0",

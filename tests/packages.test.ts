@@ -5,21 +5,22 @@ import { join, relative, resolve } from "node:path";
 const PACKAGES_DIR = resolve(import.meta.dir, "../packages");
 
 // Dependency direction (issue #22): renderers depend only on the model; the compat layer needs
-// Puppeteer only for its Node entry's default renderer. Anything else is a layering regression.
+// WASM only for its Node entry's default renderer, and Puppeteer (an optional peer dependency) only for its
+// opt-in `renderer: "puppeteer"`. Anything else is a layering regression.
 const ALLOWED: Record<string, string[]> = {
     model: [],
     puppeteer: ["@pdflapas/model"],
     wasm: ["@pdflapas/model"],
     // Lays out component markup past nested boxes with the WASM module (#871), an optional peer dependency loaded on demand.
     pdfkit: ["@pdflapas/model", "@pdflapas/wasm"],
-    pptxgenjs: ["@pdflapas/model", "@pdflapas/puppeteer"],
+    pptxgenjs: ["@pdflapas/model", "@pdflapas/puppeteer", "@pdflapas/wasm"],
     react: ["@pdflapas/pptxgenjs"],
     native: ["@pdflapas/model"],
     // Diffs model values only (#730): a model producer's types or defaults would make it a second compat layer.
     // Its command line (#789) reads model JSON and draws PDFs through the compat layer, an optional peer dependency.
     diff: ["@pdflapas/model", "@pdflapas/pptxgenjs"],
 };
-const NODE_ONLY: Record<string, string[]> = { "@pdflapas/puppeteer": ["pptxgenjs/src/index.ts", "pptxgenjs/src/node.ts"] };
+const NODE_ONLY: Record<string, string[]> = { "@pdflapas/puppeteer": ["pptxgenjs/src/node.ts"] };
 // The diff library itself stays on model values: only its command line imports the compat layer.
 const DIFF_CLI = ["diff/src/cli/blackline.ts", "diff/src/cli/diffDecks.ts"];
 

@@ -360,6 +360,7 @@ describe("stacked by glyph ink (#740)", () => {
         const glyphs = readGlyphAdvances(bytes);
         const metrics = readFontWinMetrics(bytes);
         const presentation = new PuppeteerGenPowerPoint(undefined, {
+            renderer: "puppeteer",
             fontMetrics: { "Liberation Sans": metrics },
             resolveGlyphAdvances: (fontFace: string) => (fontFace === "Liberation Sans" ? { kind: "advances", advances: glyphs } : { kind: "unknown" }),
         });
@@ -419,6 +420,7 @@ describe("stacked by glyph ink (#740)", () => {
     test.skipIf(!existsSync(liberationSans) || !pdftotext)("makes each column as wide as the cells it holds in Chromium and in WASM", async () => {
         const bytes = readFileSync(liberationSans);
         const presentation = new PuppeteerGenPowerPoint(undefined, {
+            renderer: "puppeteer",
             fontMetrics: { "Liberation Sans": readFontWinMetrics(bytes) },
             resolveGlyphAdvances: () => ({ kind: "unknown" }),
         });
@@ -490,6 +492,7 @@ describe("stacked by glyph ink (#740)", () => {
 
     test.skipIf(!existsSync(liberationSans) || !pdftotext)("adds a column's largest parts above and below the baseline in Chromium and in WASM (#746)", async () => {
         const presentation = new PuppeteerGenPowerPoint(undefined, {
+            renderer: "puppeteer",
             fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) },
             resolveGlyphAdvances: () => ({ kind: "unknown" }),
         });

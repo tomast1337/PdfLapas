@@ -37,7 +37,7 @@ function fontDictionaries(pdf: Uint8Array): string[] {
 }
 
 async function cffDeck(): Promise<Uint8Array> {
-    const pptx = new PuppeteerGen();
+    const pptx = new PuppeteerGen(undefined, { renderer: "puppeteer" });
 
     pptx.addSlide().addText(WORDS.join(" "), { x: 1, y: 1, w: 6, h: 1, fontFace: CFF_FACE, fontSize: FONT_SIZE });
 

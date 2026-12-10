@@ -1,7 +1,8 @@
 // Render stored, edited or hand-written HTML (docs/HTML_PROFILE.md) on both backends.
 // Run: bun run examples/html-input.ts (the WASM half needs `bun run build:wasm` first).
 import { writeFile } from "node:fs/promises";
-import PuppeteerGen, { closeBrowser, PAGE_SIZES, pptxHtmlDocument, PuppeteerPdfRenderer, printHtml } from "@pdflapas/pptxgenjs";
+import PuppeteerGen, { PAGE_SIZES, pptxHtmlDocument } from "@pdflapas/pptxgenjs";
+import { closeBrowser, PuppeteerPdfRenderer, printHtml } from "@pdflapas/puppeteer";
 import { createWasmRenderer, loadSystemFonts } from "@pdflapas/wasm";
 
 // 1. Edit a toHtml() result: it is plain HTML, so a string replace (or any HTML tool) changes the deck.

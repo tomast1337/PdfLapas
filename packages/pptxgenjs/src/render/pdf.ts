@@ -8,7 +8,7 @@ import { createBrowserDocument } from "./slide";
 export type ModelToPdfOptions = ModelToHtmlOptions & {
     /**
      * Turns the model's HTML into PDF bytes, as PuppeteerGenOptions.renderer does for toPdf(). Required in the
-     * browser-safe entry; the Node entry ("@pdflapas/pptxgenjs") defaults to Puppeteer.
+     * browser-safe entry; the Node entry ("@pdflapas/pptxgenjs") defaults to its shared WASM renderer.
      */
     renderer?: PresentationRenderer;
 };
@@ -63,7 +63,7 @@ export async function trustedModelToPdf(model: NormalizedPresentation, options: 
  * (InvalidModelError), and not modified; its `metadata` is the PDF's document properties.
  */
 export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}): Promise<Uint8Array> {
-    const renderer = checkedRenderer("modelToPdf()", options.renderer, 'pass { renderer } in its options, or import modelToPdf from the Node entry ("@pdflapas/pptxgenjs") for the Puppeteer default');
+    const renderer = checkedRenderer("modelToPdf()", options.renderer, 'pass { renderer } in its options, or import modelToPdf from the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
 
     return trustedModelToPdf(parseModel(model), {
         renderer,

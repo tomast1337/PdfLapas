@@ -96,8 +96,9 @@ const started = performance.now();
 console.log(`| fixture | ${Object.values(CSS_RENDERERS).join(" | ")} |\n|---|---|---|`);
 for (const fixture of fixtures) {
     const out = join(root, fixture.name);
-    const deck = (renderer?: PresentationRenderer) => {
-        const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, renderer ? { renderer } : {});
+    // Chromium, opted into by name, is the reference.
+    const deck = (renderer: PresentationRenderer | "puppeteer") => {
+        const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
 
         presentation.registerComponent("css/fixture", 1, { schema: z.object({}), render: () => wrapFixture(fixture.html) });
         presentation.addSlide().addComponent({ type: "css/fixture", version: 1, props: {} }, { ...CSS_FIXTURE_BOX, objectName: fixture.name });
@@ -110,7 +111,7 @@ for (const fixture of fixtures) {
     };
 
     mkdirSync(out, { recursive: true });
-    await crop("chromium", await deck().toPdf());
+    await crop("chromium", await deck("puppeteer").toPdf());
     const chromiumWords = await words(join(out, "chromium.pdf"));
     const results: Partial<Record<CssRenderer, CssResult>> = {};
 

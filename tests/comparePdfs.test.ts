@@ -14,7 +14,7 @@ const ready = ["pdftotext", "pdftocairo", "pdftoppm", "magick"].every(tool => Bu
 
 /** A slide with a wrapped Arial paragraph and a filled rectangle; each variant changes one thing. */
 async function deck(directory: string, name: string, change: { text?: string; textWidth?: number; textY?: number; shapeX?: number; noteY?: number; noteSpacing?: number }): Promise<string> {
-    const pres = new PuppeteerGen();
+    const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
     const slide = pres.addSlide();
 
     slide.addText(change.text ?? TEXT, { x: 0.5, y: change.textY ?? 0.5, w: change.textWidth ?? 3, h: 1.5, fontFace: "Arial", fontSize: 14 });

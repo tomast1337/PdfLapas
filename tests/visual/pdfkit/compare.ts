@@ -5,7 +5,7 @@
 //
 // No gate and no baseline: the backend is a spike (#310), so this prints the score tables and writes
 // <out>/<deck>/fidelity.json plus a reference | puppeteer | wasm | pdfkit montage per crop for eyeballing. Each crop is
-// also scored against Chromium (the Puppeteer default), as tests/visual/wasm/compare.ts does: WASM's and PDFKit's RMSE
+// also scored against Chromium (the Puppeteer renderer), as tests/visual/wasm/compare.ts does: WASM's and PDFKit's RMSE
 // and text delta, which is what the htmlComponents deck's components are measured by (#871).
 //
 // A text crop can score worse for PDFKit with every glyph in the same place (#652): poppler floors a glyph's origin to
@@ -96,7 +96,7 @@ for (const deckName of deckNames) {
     await reference.writeFile({ fileName: join(out, "reference.pptx") });
     await run(["libreoffice", "--headless", `-env:UserInstallation=file://${join(out, "lo-profile")}`, "--convert-to", "pdf", "--outdir", out, join(out, "reference.pptx")]);
 
-    const deck = populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape));
+    const deck = populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: "puppeteer" }));
 
     writeFileSync(join(out, "puppeteer.pdf"), await deck.toPdf());
     const model = { slides: deck.getModel().slides.filter(slide => !slide.hidden) };

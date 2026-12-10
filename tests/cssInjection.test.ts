@@ -187,7 +187,7 @@ test("the advisory's deck sends no request: refused at the API, and blocked by t
 
     try {
         const origin = `http://127.0.0.1:${server.port}`;
-        const pres = new PuppeteerGen(undefined, { imageSources: { allowRemote: false } });
+        const pres = new PuppeteerGen(undefined, { imageSources: { allowRemote: false }, renderer: "puppeteer" });
         const slide = pres.addSlide();
 
         expect(() => slide.addText([{ text: "hello", options: { align: `left;background-image:url(${origin}/run-align)` as "left" } }], { x: 1, y: 1, w: 4, h: 1 })).toThrow("Text option `align`");

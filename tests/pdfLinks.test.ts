@@ -32,7 +32,7 @@ afterAll(closeBrowser);
 
 describe.skipIf(!hasQpdf)("Chromium PDF link URLs", () => {
     test("are the URLs the deck gives on text runs, shapes and images, not Chromium's canonical forms", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
         const text = pres.addSlide();
         const shapes = pres.addSlide();
         const images = pres.addSlide();

@@ -237,7 +237,7 @@ describe("Puppeteer PDF document information", () => {
 
     test("the same deck prints to the same bytes in two pages, across a change of the wall-clock second", async () => {
         const deck = () => {
-            const pres = new PuppeteerGen();
+            const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
 
             pres.addSlide().addText("Same bytes", { x: 1, y: 1, w: 3, h: 1 });
 
@@ -253,7 +253,7 @@ describe("Puppeteer PDF document information", () => {
     test.skipIf(!hasPdfinfo)(
         "every property reaches the Info dictionary, Company and Revision as custom keys; Chromium's own entries are replaced",
         async () => {
-            expect(await documentInfo(await fullDeck().toPdf())).toEqual(FULL_INFO);
+            expect(await documentInfo(await fullDeck({ renderer: "puppeteer" }).toPdf())).toEqual(FULL_INFO);
         },
         60_000,
     );
@@ -261,7 +261,7 @@ describe("Puppeteer PDF document information", () => {
     test.skipIf(!hasPdfinfo)(
         "a deck that sets none, or sets an empty title, gets only the Creator and Producer",
         async () => {
-            const pres = new PuppeteerGen();
+            const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
 
             pres.title = "";
             pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1 });
@@ -273,10 +273,10 @@ describe("Puppeteer PDF document information", () => {
     test.skipIf(!hasPdfinfo)(
         "pdfMetadata's creator, producer, keywords and dates replace the defaults; one date is both",
         async () => {
-            expect(await documentInfo(await pdfMetadataDeck({ pdfMetadata: PDF_METADATA }).toPdf())).toEqual(PDF_METADATA_INFO);
+            expect(await documentInfo(await pdfMetadataDeck({ renderer: "puppeteer", pdfMetadata: PDF_METADATA }).toPdf())).toEqual(PDF_METADATA_INFO);
             const created = { creationDate: PDF_METADATA.creationDate };
 
-            expect(await documentInfo(await pdfMetadataDeck({ pdfMetadata: created }).toPdf())).toEqual({ ...PRODUCER_INFO, CreationDate: "2026-01-02T03:04:05Z", ModDate: "2026-01-02T03:04:05Z" });
+            expect(await documentInfo(await pdfMetadataDeck({ renderer: "puppeteer", pdfMetadata: created }).toPdf())).toEqual({ ...PRODUCER_INFO, CreationDate: "2026-01-02T03:04:05Z", ModDate: "2026-01-02T03:04:05Z" });
         },
         60_000,
     );

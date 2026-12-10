@@ -48,8 +48,8 @@ async function pdfFonts(pdf: Uint8Array): Promise<string[]> {
 // box's line. "这" is in Microsoft JhengHei, which "是" stays in after it; at the second line's start PowerPoint picks
 // "是" again, from MS Gothic, the first linked face that has it. On one line "是" stays in Microsoft JhengHei.
 describe.skipIf(!installed || !hasPdffonts)("a wrapped line's East Asian face, picked again at its start (#721)", () => {
-    const renderers: readonly [string, () => Promise<{ renderer?: PresentationRenderer }>][] = [
-        ["Chromium", async () => ({})],
+    const renderers: readonly [string, () => Promise<{ renderer: PresentationRenderer | "puppeteer" }>][] = [
+        ["Chromium", async () => ({ renderer: "puppeteer" })],
         ["WASM", async () => ({ renderer: await createWasmRenderer({ fonts: await loadSystemFonts() }) })],
         ["PDFKit", async () => ({ renderer: await createPdfkitRenderer({ fonts: await loadPdfkitFonts({ match: PDFKIT_FONTS }) }) })],
     ];

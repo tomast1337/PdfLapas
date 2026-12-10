@@ -2,9 +2,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { htmlDocument } from "../packages/model/src/index";
 import { pptxHtmlDocument } from "../packages/pptxgenjs/src/html";
-import { PuppeteerGen, PuppeteerPdfRenderer, printHtml } from "../packages/pptxgenjs/src/index";
+import { PuppeteerGen } from "../packages/pptxgenjs/src/index";
 import { PAGE_SIZES, pageSize } from "../packages/pptxgenjs/src/pageLayouts";
-import { closeBrowser } from "../packages/puppeteer/src/browser";
+import { closeBrowser, PuppeteerPdfRenderer, printHtml } from "../packages/puppeteer/src/index";
 import { HAND_WRITTEN_OBJECTS, handWrittenDocument } from "./handWrittenHtml";
 
 afterAll(() => closeBrowser());

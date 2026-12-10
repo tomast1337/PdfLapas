@@ -1,20 +1,21 @@
 #!/usr/bin/env node
 // Blackline (#731), the package's pdflapas-blackline bin (#789): the second version of a deck with the changes from the
 // first marked, from their model JSON (`getModel()` written with JSON.stringify), as profile HTML or a PDF drawn by
-// Chromium. In the repository, `bun run blackline` runs this file.
+// the default WASM renderer (--inline: by Chromium, for its PDF comments). In the repository, `bun run blackline` runs this file.
 //
 //   pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list | --summary] [--inline] [--ignore-whitespace]
 //   pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html --side-by-side [--stacked] [--ignore-whitespace]
 //
-// --inline marks inserted text green and deleted text red, and puts each change on its object as a PDF comment (#776).
+// --inline marks inserted text green and deleted text red, and puts each change on its object as a PDF comment (#776);
+// the WASM renderer writes no PDF comments, so an --inline PDF needs @pdflapas/puppeteer and puppeteer installed.
 // --summary ends the marked deck with the side-by-side view's summary (default template) instead of the change list.
 // --side-by-side draws each slide pair old | new on one page (--stacked: old above new), then summary slides (#775).
 // --ignore-whitespace compares text without its spacing, so a change of spaces, tabs or line breaks alone is not marked.
 // Image paths in a model (addImage({ path })) resolve relative to the directory of the model JSON file they came from.
 //
 // Exits 0 when written, 2 on a usage error, a file that is not a valid model, an image or render error, or
-// @pdflapas/pptxgenjs (an optional peer dependency: it checks the models, builds the HTML and draws the PDF with
-// Chromium) not installed.
+// @pdflapas/pptxgenjs (an optional peer dependency: it checks the models, builds the HTML and draws the PDF) not
+// installed.
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -63,7 +64,7 @@ try {
     process.exit(2);
 }
 
-const { closeBrowser, modelToHtml, modelToPdf, parseModel } = pptxgenjs;
+const { closeBrowser, closeDefaultRenderer, modelToHtml, modelToPdf, parseModel } = pptxgenjs;
 
 const decks = [];
 
@@ -104,11 +105,12 @@ try {
         : blacklineModel(before, after, { changeList: !options.values["no-change-list"], style: options.values.inline ? "inline" : "marked", ignoreWhitespace, ...(summary ? { summary: "component" } : {}) });
     const render = sideBySide || summary ? { components: sideBySideComponents() } : {};
 
-    await writeFile(out, out.endsWith(".html") ? (await modelToHtml(model, render)).html : await modelToPdf(model, render));
+    await writeFile(out, out.endsWith(".html") ? (await modelToHtml(model, render)).html : await modelToPdf(model, options.values.inline ? { ...render, renderer: "puppeteer" } : render));
 } catch (error) {
     // A missing or unreadable image, or a render failure: the message names it, without a stack trace.
     console.error(`pdflapas-blackline ${options.positionals.join(" ")}: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 2;
 } finally {
     await closeBrowser();
+    await closeDefaultRenderer();
 }

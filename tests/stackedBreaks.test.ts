@@ -21,7 +21,7 @@ type Glyph = { text: string; x: number };
 
 /** A deck of one slide in Liberation Sans, the box `text` and `options` on it, and its HTML. */
 async function stackedBox(text: string, options: { h: number; bullet?: boolean }) {
-    const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) } });
+    const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer", fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) } });
 
     presentation.addSlide().addText(text, { ...box, ...options });
 

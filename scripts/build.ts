@@ -12,10 +12,11 @@ const packagesDirectory = resolve(projectRoot, "packages");
 const PACKAGES = [
     { name: "model", entrypoints: ["index"] },
     { name: "puppeteer", entrypoints: ["index"] },
+    // Before pptxgenjs: its Node entry's default renderer.
+    { name: "wasm", entrypoints: ["browser", "node", "nodeWorker"] },
     { name: "pptxgenjs", entrypoints: ["index", "html", "modelHtml"] },
     // After pptxgenjs: its command line (the package's bins, #789) imports it, an optional peer dependency.
     { name: "diff", entrypoints: ["index", "cli/diffDecks", "cli/blackline"] },
-    { name: "wasm", entrypoints: ["browser", "node", "nodeWorker"] },
     { name: "pdfkit", entrypoints: ["browser", "node", "nodeWorker"] },
     { name: "react", entrypoints: ["index"] },
     // bun.ts imports bun:ffi, so its declarations build with Bun's types.
@@ -245,7 +246,7 @@ if (typeof entrypoint.default !== "function" || entrypoint.default !== entrypoin
     throw new Error("Built entrypoint does not expose PuppeteerGen as its named and default export");
 }
 
-if (!entrypoint.PAGE_SIZES || !entrypoint.PPTX_DEFAULTS_VERSION || typeof entrypoint.PuppeteerPdfRenderer !== "function") {
+if (!entrypoint.PAGE_SIZES || !entrypoint.PPTX_DEFAULTS_VERSION || typeof entrypoint.closeDefaultRenderer !== "function") {
     throw new Error("Built entrypoint is missing public constants");
 }
 

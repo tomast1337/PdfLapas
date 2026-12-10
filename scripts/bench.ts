@@ -1,4 +1,4 @@
-// Measures writeFile wall time: sequential and concurrent decks.
+// Measures writeFile wall time with the Puppeteer renderer: sequential and concurrent decks.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ const RUNS = benchRuns("puppeteer");
 const dir = await mkdtemp(join(tmpdir(), "puppeteer-gen-bench-"));
 
 function deck() {
-    const pres = new PuppeteerGen();
+    const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
 
     for (let i = 0; i < 5; i++) {
         const slide = pres.addSlide();

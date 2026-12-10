@@ -1,6 +1,6 @@
 # PuppeteerGen Usage Guide
 
-PuppeteerGen is a library that implements the PptxGenJS interface to generate PDFs using Puppeteer instead of PowerPoint files. It provides the same familiar API with support for positioning elements in inches, styling, and multiple page layouts.
+PuppeteerGen is a library that implements the PptxGenJS interface to generate PDFs instead of PowerPoint files, drawn by its WASM renderer by default or by Chromium through Puppeteer. It provides the same familiar API with support for positioning elements in inches, styling, and multiple page layouts.
 
 ## Table of Contents
 
@@ -381,7 +381,9 @@ new PuppeteerGen(pageSize?: PageSize, options?: PuppeteerGenOptions)
 ```
 
 Creates a new PuppeteerGen instance with the specified page size (default: 16:9 landscape).
-`options` injects the `renderer`, `resolveImage` and `createDocument`; see [BACKENDS.md](./BACKENDS.md).
+`options` injects the `renderer`, `resolveImage` and `createDocument`; see [BACKENDS.md](./BACKENDS.md). From
+`@pdflapas/pptxgenjs`, `renderer` defaults to one WASM renderer shared by the process, and `renderer: "puppeteer"`
+prints with Chromium (install `@pdflapas/puppeteer` and `puppeteer`).
 `options.target` picks the rendering target, `"libreoffice"` (the default) or `"powerpoint"`.
 
 **Image paths and URLs from untrusted input.** Like PptxGenJS, the default resolver reads any image path
@@ -700,8 +702,8 @@ const { html } = await modelToHtml(model); // the document toHtml() gives, byte 
 - `modelToHtml(model: unknown, options?: ModelToHtmlOptions): Promise<HtmlPresentationDocument>`
 
 The options are the constructor's that apply to a built model, with the same defaults: `renderer` (`modelToPdf`
-only: Puppeteer from `@pdflapas/pptxgenjs`, required from `@pdflapas/pptxgenjs/html`; pass a `WasmRenderer` or a
-`PdfkitRenderer` as to the constructor), `resolveImage` or `imageSources`, `createDocument`, and `components`, the
+only: the shared WASM renderer from `@pdflapas/pptxgenjs`, where `"puppeteer"` picks Chromium, required from
+`@pdflapas/pptxgenjs/html`; pass a `WasmRenderer` or a `PdfkitRenderer` as to the constructor), `resolveImage` or `imageSources`, `createDocument`, and `components`, the
 definitions of the model's `component` objects (`{ get(type, version) }`, such as `sideBySideComponents()`). The
 document properties are the model's `metadata`, which `getModel()` fills from the presentation's `title`, `author`
 and the other fields and from `pdfMetadata`.
@@ -841,8 +843,8 @@ image sources, options or component props come from users, set these at the serv
 `bun run bench:load` (in a checkout) keeps N renders in flight for a fixed time, each building a deck and calling
 `toPdf()`, as a service does. The decks rotate through text, tables with automatic pagination, images, emoji and East
 Asian text, and preset shapes, plus one request in six whose PNG is cut after its header, which must fail inside the
-renderer without stalling the others. Puppeteer uses the default renderer (one shared Chromium through the Node
-entry); WASM and PDFKit use one long-lived renderer for every request. Every sample interval it prints per-render
+renderer without stalling the others. Puppeteer uses the Node entry's `"puppeteer"` renderer (one shared Chromium);
+WASM and PDFKit use one long-lived renderer for every request. Every sample interval it prints per-render
 latency (p50, p95, p99), throughput, the process's RSS and heap, and the number and total RSS of its child processes
 (Chromium, read from `/proc`, so Linux only); after each level it waits for the idle browser to close and prints the
 same after a full collection.
@@ -1397,7 +1399,9 @@ line as `pdflapas-diff` prints it (`slide 1: text "Title" text -"ipsum" +"magna"
 its marker, the deck's on the first slide's marker ("Deck properties changed"). PDF viewers list the comments in their
 comments panel, where reviewers can filter and reply to them. The comments are in the model
 (`NormalizedObjectStyle.comments`) and in the HTML (`data-pdf-comment`, docs/HTML_PROFILE.md); the Puppeteer and
-PDFKit renderers write them, the WASM renderer reports them through `warnings()` (an error by default).
+PDFKit renderers write them, the WASM renderer reports them through `warnings()` (an error by default). So
+`modelToPdf()` of an inline blackline needs `renderer: "puppeteer"` (or a PDFKit renderer), and `--inline` prints its
+PDF with Chromium: install `@pdflapas/puppeteer` and `puppeteer` beside `@pdflapas/pptxgenjs` for it.
 
 ```bash
 npx pdflapas-blackline before.json after.json --out blackline.pdf --inline   # --summary: the summary slides

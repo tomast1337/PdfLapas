@@ -11,7 +11,7 @@ a scratch directory, as CI does:
 
 ```bash
 bun install
-bun run build:wasm   # only for the examples that use @pdflapas/wasm
+bun run build:wasm   # the default renderer: every example that writes a PDF
 bun run build
 
 mkdir -p /tmp/pdflapas-examples && cd /tmp/pdflapas-examples
@@ -30,7 +30,7 @@ network access and no files outside this folder.
 | [`tables.ts`](./tables.ts)                               | Cell styling and `colspan`, `autoPage` across slides, `tableToSlides()` from HTML markup            | `tables.pdf`                                                            |
 | [`shapes.ts`](./shapes.ts)                               | Preset shapes, transparency, an outer shadow, text in a shape, lines with dashes and arrowheads     | `shapes.pdf`                                                            |
 | [`images.ts`](./images.ts)                               | Images from data URIs and a path, sizing, and the `imageSources` limits (`allowRemote: false`, ...) | `images.pdf`                                                            |
-| [`wasm-backend.ts`](./wasm-backend.ts)                   | The same deck rendered with Puppeteer and with `@pdflapas/wasm`                                     | `wasm-backend-puppeteer.pdf`, `wasm-backend-wasm.pdf`                   |
+| [`wasm-backend.ts`](./wasm-backend.ts)                   | The same deck rendered with your own `@pdflapas/wasm` renderer and with Puppeteer                   | `wasm-backend-puppeteer.pdf`, `wasm-backend-wasm.pdf`                   |
 | [`html-output.ts`](./html-output.ts)                     | `toHtml()` to read and diff a deck (deterministic output), `getModel()` as JSON                     | `html-output.html`, `html-output.model.json`                            |
 | [`html-input.ts`](./html-input.ts)                       | Rendering stored, edited or hand-written HTML on both backends                                      | `html-*.pdf`, `html-edited-preview.html`                                |
 | [`diff-blackline.ts`](./diff-blackline.ts)               | `diffDecks`, `diffHtml`, blacklines marked, side by side and inline with PDF comments; the CLI      | `diff-*.json`, `diff-*.html`, `blackline.html`, `blackline-*.pdf`       |
@@ -50,11 +50,12 @@ workflow on them:
 - `diffDecks(a, b)` on the two `getModel()` results, each change printed with `changeLine()`;
 - `diffHtml(a, b)` on two `toHtml()` documents, live and read back from disk;
 - `blacklineModel(a, b)`: deck `b` with the changes marked, written as HTML by `modelToHtml()` and drawn by
-  `modelToPdf()` in Chromium and in WASM, then without the change-list slides (`changeList: false`) and in custom `colors`;
+  `modelToPdf()` with the default WASM renderer, your own WASM renderer and Chromium, then without the change-list slides (`changeList: false`) and in custom `colors`;
 - `blacklineSideBySide(a, b)`: each slide pair on one page, with the default summary template, a stacked layout with
   a custom template (`sideBySideComponents(template)`), and the plain-text summary WASM draws (`summary: "text"`);
 - `blacklineModel(a, b, { style: "inline" })`: inserted words green, deleted red, each change a PDF comment that a
-  viewer lists in its comments panel (Chromium writes them; the WASM renderer does not).
+  viewer lists in its comments panel (Chromium writes them, so it is drawn with `renderer: "puppeteer"`; the WASM
+  renderer throws for them).
 
 A blackline is a model, not a `PuppeteerGen`, so `modelToPdf()` draws it with `toPdf()`'s defaults and options. The
 example also writes `diff-before.json` and `diff-after.json`, the models as JSON, which the command line reads. An
@@ -65,7 +66,7 @@ application runs it as the bins of `@pdflapas/diff`, `npx pdflapas-diff` and `np
 bun run diff:decks diff-before.json diff-after.json          # one line per change; --json for the list, --ignore-whitespace
 bun run diff:decks diff-before.html diff-after.html          # the same from stored HTML
 bun run blackline diff-before.json diff-after.json --out blackline.pdf                 # or .html; --no-change-list, --ignore-whitespace
-bun run blackline diff-before.json diff-after.json --out blackline.pdf --inline        # PDF comments
+bun run blackline diff-before.json diff-after.json --out blackline.pdf --inline        # PDF comments, printed by Chromium
 bun run blackline diff-before.json diff-after.json --out view.pdf --side-by-side       # --stacked
 ```
 
@@ -85,9 +86,10 @@ fi
 
 ## Backends
 
-Puppeteer (Chromium) is the default and the complete backend; every example uses it unless it says
-otherwise. `@pdflapas/wasm` draws the same HTML without a browser and needs font files
-(`loadSystemFonts()` under Node and Bun). Both read only the document `toHtml()` returns.
+The WASM renderer is the default: every example uses it unless it says otherwise, with the fonts
+`loadSystemFonts()` finds. Puppeteer (Chromium) is opt-in with `renderer: "puppeteer"` or a
+`PuppeteerPdfRenderer` from `@pdflapas/puppeteer`; this workspace installs it. Both read only the document
+`toHtml()` returns.
 
 ## Read more
 

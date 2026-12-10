@@ -1,7 +1,7 @@
 # Output and backends
 
-How a presentation becomes HTML or PDF: the output methods, the default Puppeteer backend, custom
-renderers, the browser-safe `/html` entry and the opt-in WASM and PDFKit backends. The main class is still named
+How a presentation becomes HTML or PDF: the output methods, the default WASM backend, the opt-in Puppeteer
+backend, custom renderers, the browser-safe `/html` entry and the PDFKit backend. The main class is still named
 `PuppeteerGen` (the default export of `@pdflapas/pptxgenjs`); the samples below import it under that
 name.
 
@@ -41,7 +41,7 @@ const pres = new PuppeteerGen();
 pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1 });
 
 const { html, pageSize } = await pres.toHtml(); // no browser launched
-const pdf = await pres.toPdf(); // Uint8Array from the Puppeteer renderer
+const pdf = await pres.toPdf(); // Uint8Array from the default WASM renderer
 ```
 
 ## Rendering stored, edited or hand-written HTML
@@ -64,8 +64,12 @@ returning only the string. `htmlDocument(html)` from `@pdflapas/model` is the st
 PptxGenJS rules: it checks the version and reads the page size from the `@page` rule, and throws when
 the document has none instead of filling it.
 
+Edit the HTML and print it with Puppeteer: install `@pdflapas/puppeteer` and `puppeteer` (optional peers of
+`@pdflapas/pptxgenjs`), keep `toHtml()` as it is, and hand the edited document to `PuppeteerPdfRenderer`.
+
 ```typescript
-import { pptxHtmlDocument, PuppeteerPdfRenderer, printHtml } from "@pdflapas/pptxgenjs";
+import { pptxHtmlDocument } from "@pdflapas/pptxgenjs";
+import { PuppeteerPdfRenderer, printHtml } from "@pdflapas/puppeteer";
 import { createWasmRenderer, loadSystemFonts } from "@pdflapas/wasm";
 
 const document = pptxHtmlDocument(storedHtml.replace(">Draft</span>", ">Final</span>"));
@@ -240,10 +244,51 @@ DEFLATE vs STORE. Unknown output types throw before rendering. `nodebuffer`
 and `STREAM` throw in runtimes without a global `Buffer` (for example a browser
 using `/html`); use another output type there.
 
-## Puppeteer backend (default)
+## Default renderer (WASM)
 
-The Node entry of `@pdflapas/pptxgenjs` renders through `PuppeteerPdfRenderer`
-from `@pdflapas/puppeteer`:
+Without a `renderer` option, `toPdf()`, `write()`, `stream()`, `writeFile()` and `modelToPdf()` in the Node entry of
+`@pdflapas/pptxgenjs` draw with one `WasmRenderer` per process ([WASM backend](#wasm-backend-pdflapaswasm-the-default)).
+It is created on the first such render, with the fonts `loadSystemFonts()` finds, and shared by every deck after
+it, so the module and the fonts load once. It keeps the default `onUnsupported: "error"`: a deck with content it
+does not draw throws, naming the slide and object, instead of a PDF with something missing. `closeDefaultRenderer()`
+frees it (fonts included); the next render creates it again. A deck given its own `renderer` never starts it.
+
+It is one renderer on the calling thread, not a worker pool: each pool worker holds its own copy of the module and
+the fonts (about 330 MB of RSS each with the system fonts). A server that renders decks in parallel passes its own
+`createWasmRendererPool()` ([Rendering in worker threads](./USAGE.md#rendering-in-worker-threads-wasm)).
+
+```typescript
+import PuppeteerGen, { closeDefaultRenderer } from "@pdflapas/pptxgenjs";
+
+const pres = new PuppeteerGen();
+pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1 });
+await pres.writeFile({ fileName: "hello.pdf" }); // the shared WASM renderer, started here
+await closeDefaultRenderer(); // optional: a long-running process frees its memory
+```
+
+The `/html` entry has no default renderer: a browser has no system fonts to load, so pass a
+`createWasmRenderer({ fonts })` there.
+
+## Puppeteer backend (opt-in)
+
+`@pdflapas/puppeteer` and `puppeteer` are optional peer dependencies of `@pdflapas/pptxgenjs`: install them to
+print with Chromium, then pass `renderer: "puppeteer"` (the Node entry loads `@pdflapas/puppeteer` on the first
+render) or a `PuppeteerPdfRenderer` instance:
+
+```typescript
+import PuppeteerGen, { modelToPdf } from "@pdflapas/pptxgenjs";
+import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
+
+const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+const pdf = await modelToPdf(model, { renderer: "puppeteer" });
+// Or with options: new PuppeteerGen(undefined, { renderer: new PuppeteerPdfRenderer({ tagged: true }) })
+```
+
+Without them, `renderer: "puppeteer"` throws on the first render: `renderer "puppeteer" needs the optional packages
+@pdflapas/puppeteer and puppeteer: install them (npm install @pdflapas/puppeteer puppeteer), or leave renderer out
+for the default WASM renderer`, followed by the module error.
+
+`PuppeteerPdfRenderer`:
 
 1. Builds HTML document with styled elements
 2. Injects CSS for layout and styling
@@ -290,7 +335,8 @@ are merged over the defaults, so `args` replaces the default args. Renderers
 with the same options share one browser:
 
 ```typescript
-import PuppeteerGen, { PuppeteerPdfRenderer } from "@pdflapas/pptxgenjs";
+import PuppeteerGen from "@pdflapas/pptxgenjs";
+import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
 
 // Keep Chromium's sandbox (needs a non-root user or a configured sandbox).
 const renderer = new PuppeteerPdfRenderer({ launchOptions: { args: [] } });
@@ -319,7 +365,8 @@ Carlito, Cambria in Caladea. Segoe UI drawn in Liberation Sans is reported: its
 widths differ. Chart text is not checked.
 
 ```typescript
-import PuppeteerGen, { MissingFontError, PuppeteerPdfRenderer } from "@pdflapas/pptxgenjs";
+import PuppeteerGen, { MissingFontError } from "@pdflapas/pptxgenjs";
+import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
 
 const pres = new PuppeteerGen(undefined, { renderer: new PuppeteerPdfRenderer({ onMissingFont: "throw" }) });
 pres.addSlide().addText("Q3", { x: 1, y: 1, w: 4, h: 1, fontFace: "Corporate Sans" });
@@ -374,15 +421,14 @@ Pass `tagged: true` to keep Chromium's tree:
 new PuppeteerPdfRenderer({ tagged: true });
 ```
 
-`@pdflapas/pptxgenjs` installs `@pdflapas/puppeteer` for its Node entry's
-default renderer; install `@pdflapas/puppeteer` directly only to use
-`PuppeteerPdfRenderer` or `closeBrowser` without the compatibility layer.
+`@pdflapas/pptxgenjs` does not install `@pdflapas/puppeteer`; its `closeBrowser()` does nothing when it is
+missing. `PuppeteerPdfRenderer` and `printHtml` are imported from `@pdflapas/puppeteer` itself.
 
 ## Custom renderer
 
 Any object implementing `PresentationRenderer` can turn the HTML into a PDF
-(Playwright, a remote rendering service, ...). The Node entry exports the
-default `PuppeteerPdfRenderer` adapter.
+(Playwright, a remote rendering service, ...). A deck given one never starts the
+default WASM renderer.
 
 ```typescript
 import PuppeteerGen, { PAGE_SIZES, type HtmlPresentationDocument, type PresentationRenderer } from "@pdflapas/pptxgenjs";
@@ -408,7 +454,7 @@ since component definitions cannot leave the caller's thread. `createWasmRendere
 implements it; the default pool does not, so its workers never load the HTML builder: about 1 ms less CPU per request
 on the caller's thread, for 250-400 MB more RSS across the workers.
 
-The default renderer lives in `@pdflapas/puppeteer` and works on any
+`PuppeteerPdfRenderer` from `@pdflapas/puppeteer` works on any
 `HtmlPresentationDocument`, for example one produced by the `/html` entry:
 
 ```typescript
@@ -444,7 +490,7 @@ Constructor options (both entries): `new PuppeteerGen(pageSize?, options?)`
 
 | Option                                               | Node entry default                                                                                                       | `/html` default                                                      |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| `renderer?: PresentationRenderer`                    | `PuppeteerPdfRenderer`                                                                                                   | none: `toPdf()` throws                                               |
+| `renderer?: PresentationRenderer`                    | the shared WASM renderer; `"puppeteer"` for Chromium (Node entry only)                                                   | none: `toPdf()` throws                                               |
 | `resolveImage?: (source: string) => Promise<string>` | data URIs, http(s), file paths relative to `process.cwd()`                                                               | data URIs and http(s); file paths throw                              |
 | `imageSources?: ImageSourceOptions`                  | 30 s fetch timeout, 50 MiB per image; opt-in `baseDir`, `allowLocalPaths`, `allowRemote`, `allowedHosts`, `maxRedirects` | same limits, `allowRemote`, `allowedHosts`, `maxRedirects`; no paths |
 | `createDocument?: () => Document`                    | jsdom                                                                                                                    | global `document`; throws without a DOM                              |
@@ -457,15 +503,17 @@ the markup into one (it needs a window for computed styles). `toHtml()` and `mod
 build the HTML as strings and call `createDocument` only for a component that reads `context.document`;
 so does `addComponent()`, which renders a component once to check it and creates at most one document per deck.
 
-## WASM backend (`@pdflapas/wasm`, opt-in, text, shapes, images and tables)
+## WASM backend (`@pdflapas/wasm`, the default)
 
-An experimental renderer that parses the `toHtml()` document and draws it to PDF in
-WebAssembly (Rust, `crates/`), without Chromium. Puppeteer stays the
-default; nothing loads the WASM code unless you import this entry, and the
-`.wasm` binary (~2.5 MB, ~1.0 MB gzip) is only fetched by `createWasmRenderer()`.
+A renderer that parses the `toHtml()` document and draws it to PDF in
+WebAssembly (Rust, `crates/`), without Chromium. It is the Node entry's
+[default renderer](#default-renderer-wasm) and a dependency of `@pdflapas/pptxgenjs`; the
+`.wasm` binary (~2.5 MB, ~1.0 MB gzip) is only loaded by `createWasmRenderer()`, which the default
+renderer calls on the first render without a `renderer`.
 The prebuilt binary ships in the `@pdflapas/wasm` tarball, so installing it
 needs no Rust toolchain.
-It implements `PresentationRenderer` like the Puppeteer default (it has no model input), so `toPdf()`, `write()`,
+Create your own to choose its fonts or `onUnsupported`.
+It implements `PresentationRenderer` like the Puppeteer renderer (it has no model input), so `toPdf()`, `write()`,
 `stream()` and `writeFile()` hand it `toHtml()`, and `renderer.render(await pres.toHtml())` does the
 same directly. It parses the [HTML profile](HTML_PROFILE.md#parsing-wasm) strictly:
 HTML outside the profile throws, naming the slide, object and property, and

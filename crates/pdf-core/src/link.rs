@@ -15,7 +15,7 @@ use crate::Renderer;
 use crate::model::Link;
 
 /// The schemes every renderer lets through (`LINK_URL_SCHEME`, packages/model/src/link.ts).
-const URL_SCHEMES: [&str; 3] = ["http:", "https:", "mailto:"];
+pub(crate) const URL_SCHEMES: [&str; 3] = ["http:", "https:", "mailto:"];
 
 fn map(t: &Transform, x: f32, y: f32) -> Point {
     Point::from_xy(t.sx() * x + t.kx() * y + t.tx(), t.ky() * x + t.sy() * y + t.ty())

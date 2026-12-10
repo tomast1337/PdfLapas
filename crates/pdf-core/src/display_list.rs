@@ -43,6 +43,8 @@ pub(crate) enum Face {
     File { file: u32, index: u32, family: String },
     /// The `font`th `@font-face` font of the deck's `<style id="pdflapas-fonts">`, of the family `family`.
     Embedded { font: u32, family: String },
+    /// Face `index` of the font a paginated document's loader loaded from `url`, for its `@font-face` family `family`.
+    Resource { url: String, index: u32, family: String },
 }
 
 /// One component: its box in slide px, and its operations in px from the box's top-left corner, clipped to the box.
@@ -150,24 +152,9 @@ impl DisplayList {
     /// The list as JSON (docs/COMPONENTS.md "Display list"). Numbers are written in Rust's shortest form that reads
     /// back to the same value, so the list reads back exactly.
     pub(crate) fn to_json(&self) -> String {
-        let mut out = format!(r#"{{"version":{VERSION},"faces":["#);
-        for (i, face) in self.faces.iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            match face {
-                Face::File { file, index, family } => {
-                    let _ = write!(out, r#"{{"kind":"file","file":{file},"index":{index},"family":"#);
-                    json_string(&mut out, family);
-                }
-                Face::Embedded { font, family } => {
-                    let _ = write!(out, r#"{{"kind":"embedded","font":{font},"family":"#);
-                    json_string(&mut out, family);
-                }
-            }
-            out.push('}');
-        }
-        out += r#"],"components":["#;
+        let mut out = String::new();
+        faces_json(&mut out, &self.faces);
+        out += r#","components":["#;
         for (i, c) in self.components.iter().enumerate() {
             if i > 0 {
                 out.push(',');
@@ -181,7 +168,35 @@ impl DisplayList {
     }
 }
 
-fn ops_json(out: &mut String, ops: &[Op]) {
+/// The start of a display list: its version and faces, up to the closing `]` of `faces`.
+pub(crate) fn faces_json(out: &mut String, faces: &[Face]) {
+    let _ = write!(out, r#"{{"version":{VERSION},"faces":["#);
+    for (i, face) in faces.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        match face {
+            Face::File { file, index, family } => {
+                let _ = write!(out, r#"{{"kind":"file","file":{file},"index":{index},"family":"#);
+                json_string(out, family);
+            }
+            Face::Embedded { font, family } => {
+                let _ = write!(out, r#"{{"kind":"embedded","font":{font},"family":"#);
+                json_string(out, family);
+            }
+            Face::Resource { url, index, family } => {
+                out.push_str(r#"{"kind":"resource","url":"#);
+                json_string(out, url);
+                let _ = write!(out, r#","index":{index},"family":"#);
+                json_string(out, family);
+            }
+        }
+        out.push('}');
+    }
+    out.push(']');
+}
+
+pub(crate) fn ops_json(out: &mut String, ops: &[Op]) {
     out.push('[');
     for (i, op) in ops.iter().enumerate() {
         if i > 0 {
@@ -272,7 +287,7 @@ fn color_json(out: &mut String, Rgba(r, g, b, a): Rgba) {
 }
 
 /// `s` as a JSON string literal.
-fn json_string(out: &mut String, s: &str) {
+pub(crate) fn json_string(out: &mut String, s: &str) {
     out.push('"');
     for c in s.chars() {
         match c {
@@ -606,6 +621,11 @@ mod tests {
                     index: face["index"].as_u64().unwrap() as u32,
                     family,
                 },
+                "resource" => Face::Resource {
+                    url: face["url"].as_str().unwrap().to_owned(),
+                    index: face["index"].as_u64().unwrap() as u32,
+                    family,
+                },
                 _ => Face::Embedded {
                     font: face["font"].as_u64().unwrap() as u32,
                     family,
@@ -640,6 +660,11 @@ mod tests {
                     file: 2,
                     index: 1,
                     family: "Liberation \"Sans\"".into(),
+                },
+                Face::Resource {
+                    url: "https://example.com/a\"b.ttf".into(),
+                    index: 0,
+                    family: "R".into(),
                 },
                 Face::Embedded {
                     font: 3, family: "Ünï".into()

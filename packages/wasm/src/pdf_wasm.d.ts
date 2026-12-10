@@ -34,6 +34,11 @@ export class Renderer {
      */
     componentDisplayList(html: string): string;
     /**
+     * The display list of an HTML document's pages, laid out as `renderDocument` lays them out, as JSON
+     * (docs/COMPONENTS.md "Display list"): what `@pdflapas/pdfkit` draws a paginated document from.
+     */
+    documentDisplayList(html: string, width: number, height: number): string;
+    /**
      * The resources an HTML document names that `addResource` has not added, each `"<kind> <url>"` with its absolute
      * URL, in the order to load them; empty without a loader.
      */
@@ -73,6 +78,7 @@ export interface InitOutput {
     readonly renderer_addFont: (a: number, b: number, c: number) => number;
     readonly renderer_addResource: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly renderer_componentDisplayList: (a: number, b: number, c: number, d: number) => void;
+    readonly renderer_documentDisplayList: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly renderer_documentResources: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly renderer_missingFonts: (a: number, b: number) => void;
     readonly renderer_new: () => number;

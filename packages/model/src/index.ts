@@ -13,3 +13,4 @@ export * from "./elementDepth";
 export * from "./textFit";
 export * from "./lineStartFaces";
 export * from "./componentDisplayList";
+export * from "./documentResources";

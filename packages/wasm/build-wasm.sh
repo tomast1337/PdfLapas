@@ -184,7 +184,10 @@ root=$PWD
 # +18,511 B: loading a paginated document's URLs through the caller's loader (#873): the resource listing, the
 # loaded-stylesheet, @import and @font-face checks, the url() background tiling in pdf-core and Blitz's net and
 # @font-face paths it now reaches, 2,550,090 -> 2,568,601 B measured; budget = that size.
-GZIP_BUDGET=2568601
+# +8,950 B: fixed and sticky boxes, named pages and the paginated document's display list for PDFKit (#873): the
+# repeated fixed layer, the sticky offsets, the per-name runs and @page name cascade, and the pages JSON writer in
+# pdf-core, 2,568,601 -> 2,577,551 B measured; budget = that size.
+GZIP_BUDGET=2577551
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

@@ -167,6 +167,42 @@ export class Renderer {
         }
     }
     /**
+     * The display list of an HTML document's pages, laid out as `renderDocument` lays them out, as JSON
+     * (docs/COMPONENTS.md "Display list"): what `@pdflapas/pdfkit` draws a paginated document from.
+     * @param {string} html
+     * @param {number} width
+     * @param {number} height
+     * @returns {string}
+     */
+    documentDisplayList(html, width, height) {
+        let deferred5_0;
+        let deferred5_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val2 = +width;
+            const val3 = +height;
+            const ptr0 = passStringToWasm0(html, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.renderer_documentDisplayList(retptr, this.__wbg_ptr, ptr0, len0, val2, val3);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            var ptr4 = r0;
+            var len4 = r1;
+            if (r3) {
+                ptr4 = 0; len4 = 0;
+                throw takeFromExternrefTable0(r2);
+            }
+            deferred5_0 = ptr4;
+            deferred5_1 = len4;
+            return getStringFromWasm0(ptr4, len4);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export2(deferred5_0, deferred5_1, 1);
+        }
+    }
+    /**
      * The resources an HTML document names that `addResource` has not added, each `"<kind> <url>"` with its absolute
      * URL, in the order to load them; empty without a loader.
      * @param {string} html

@@ -1,6 +1,7 @@
 // The component display list (#871): the laid-out drawing operations @pdflapas/wasm exports for a deck's components
-// (crates/pdf-core/src/display_list.rs writes it), which PDFKit draws. Read and checked here, where it enters
-// TypeScript: everything past readComponentDisplayList() may trust its shape.
+// and for a paginated document's pages (crates/pdf-core/src/display_list.rs writes it), which PDFKit draws. Read and
+// checked here, where it enters TypeScript: everything past readComponentDisplayList() and readDocumentDisplayList()
+// may trust its shape.
 import { MAX_ELEMENT_DEPTH } from "./elementDepth";
 
 /** The format version this reader takes; the writer's `display_list::VERSION`. */
@@ -94,6 +95,35 @@ export type ComponentDisplayList = { readonly version: typeof COMPONENT_DISPLAY_
 
 export type ReadComponentDisplayList = { readonly kind: "list"; readonly list: ComponentDisplayList } | { readonly kind: "invalid"; readonly reason: string };
 
+/** A face of a paginated document's runs: a listed one, or face `index` of the font its loader loaded from `url` for its `@font-face` family `family`. */
+export type DocumentDisplayListFace = DisplayListFace | { readonly kind: "resource"; readonly url: string; readonly index: number; readonly family: string };
+
+/** A link's box on a page (px from the page's top-left corner), where it goes, and its tooltip. */
+export type DisplayListLink = {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    /** A URL (http, https or mailto), or the page (from 0) and px from its top a link inside the document lands on. */
+    readonly target: { readonly kind: "uri"; readonly uri: string } | { readonly kind: "page"; readonly page: number; readonly top: number };
+    readonly tooltip: string | undefined;
+};
+
+/** One page of a paginated document: its size in px, its operations from its top-left corner, and its links. */
+export type DisplayListPage = { readonly width: number; readonly height: number; readonly ops: readonly DisplayListOp[]; readonly links: readonly DisplayListLink[] };
+
+/** A paginated document laid out into pages, its `<title>`, and the faces their runs are drawn in. */
+export type DocumentDisplayList = {
+    readonly version: typeof COMPONENT_DISPLAY_LIST_VERSION;
+    readonly faces: readonly DocumentDisplayListFace[];
+    readonly title: string | undefined;
+    readonly pages: readonly DisplayListPage[];
+};
+
+export type ReadDocumentDisplayList = { readonly kind: "list"; readonly list: DocumentDisplayList } | { readonly kind: "invalid"; readonly reason: string };
+
+type Invalid = { readonly kind: "invalid"; readonly reason: string };
+
 const NUMBER = String.raw`-?\d+(?:\.\d+)?`;
 const POINT = `${NUMBER},${NUMBER}`;
 /** kurbo's `BezPath::to_svg`: absolute commands, each point `x,y`, one space between commands and between points. */
@@ -120,8 +150,8 @@ const isColor = (value: unknown): value is DisplayListColor => {
     return isFinite(a) && a >= 0 && a <= 1;
 };
 
-/** Parses and checks the JSON `componentDisplayList()` returned; names the first thing that is not in the format. */
-export function readComponentDisplayList(json: string): ReadComponentDisplayList {
+/** Parses the JSON of a display list and checks its version and faces (`resource` faces only where `resources`). */
+function open(json: string, resources: boolean): { kind: "open"; root: Record<string, unknown>; faces: DocumentDisplayListFace[] } | Invalid {
     let root: unknown;
 
     try {
@@ -138,11 +168,11 @@ export function readComponentDisplayList(json: string): ReadComponentDisplayList
         return { kind: "invalid", reason: `version ${JSON.stringify(root.version)}, expected ${COMPONENT_DISPLAY_LIST_VERSION}` };
     }
 
-    if (!Array.isArray(root.faces) || !Array.isArray(root.components)) {
-        return { kind: "invalid", reason: "faces or components is not an array" };
+    if (!Array.isArray(root.faces)) {
+        return { kind: "invalid", reason: "faces is not an array" };
     }
 
-    const faces: DisplayListFace[] = [];
+    const faces: DocumentDisplayListFace[] = [];
 
     for (const [index, face] of root.faces.entries()) {
         if (!isRecord(face) || typeof face.family !== "string") {
@@ -153,167 +183,31 @@ export function readComponentDisplayList(json: string): ReadComponentDisplayList
             faces.push({ kind: "file", file: face.file, index: face.index, family: face.family });
         } else if (face.kind === "embedded" && isIndex(face.font)) {
             faces.push({ kind: "embedded", font: face.font, family: face.family });
+        } else if (resources && face.kind === "resource" && typeof face.url === "string" && isIndex(face.index)) {
+            faces.push({ kind: "resource", url: face.url, index: face.index, family: face.family });
         } else {
             return { kind: "invalid", reason: `face ${index} is neither a font file's face nor an embedded font` };
         }
     }
 
-    // Each op and its nested ops, depth first, rebuilt from checked fields only.
-    const ops = (value: unknown, where: string, depth: number): { kind: "ops"; ops: DisplayListOp[] } | { kind: "invalid"; reason: string } => {
-        if (!Array.isArray(value)) {
-            return { kind: "invalid", reason: `${where}: ops is not an array` };
-        }
+    return { kind: "open", root, faces };
+}
 
-        if (depth > MAX_OP_DEPTH) {
-            return { kind: "invalid", reason: `${where}: groups nest deeper than ${MAX_OP_DEPTH}` };
-        }
+/** Parses and checks the JSON `componentDisplayList()` returned; names the first thing that is not in the format. */
+export function readComponentDisplayList(json: string): ReadComponentDisplayList {
+    const opened = open(json, false);
 
-        const out: DisplayListOp[] = [];
+    if (opened.kind === "invalid") {
+        return opened;
+    }
 
-        for (const [index, op] of value.entries()) {
-            const at = `${where} op ${index}`;
+    const { root } = opened;
+    const faces = opened.faces as DisplayListFace[];
 
-            if (!isRecord(op)) {
-                return { kind: "invalid", reason: `${at} is not an object` };
-            }
+    if (!Array.isArray(root.components)) {
+        return { kind: "invalid", reason: "components is not an array" };
+    }
 
-            if (op.kind === "fill" || op.kind === "clip" || op.kind === "linearGradient" || op.kind === "radialGradient") {
-                if (typeof op.path !== "string" || !PATH.test(op.path)) {
-                    return { kind: "invalid", reason: `${at}: path is not absolute SVG path data` };
-                }
-            }
-
-            if (op.kind === "fill") {
-                const fill = op.color;
-
-                if (!isColor(fill) || typeof op.evenOdd !== "boolean") {
-                    return { kind: "invalid", reason: `${at}: a fill needs a colour and evenOdd` };
-                }
-
-                out.push({ kind: "fill", path: op.path as string, evenOdd: op.evenOdd, color: [fill[0], fill[1], fill[2], fill[3]] });
-            } else if (op.kind === "linearGradient" || op.kind === "radialGradient") {
-                const path = op.path as string;
-                const stops: DisplayListStop[] = [];
-
-                if (!Array.isArray(op.stops) || op.stops.length === 0) {
-                    return { kind: "invalid", reason: `${at}: a gradient needs stops` };
-                }
-
-                for (const stop of op.stops as unknown[]) {
-                    const [offset, r, g, b, a] = Array.isArray(stop) && stop.length === 5 ? (stop as unknown[]) : [];
-                    const color = [r, g, b, a];
-                    const previous = stops.at(-1)?.[0] ?? 0;
-
-                    if (!isFinite(offset) || offset < previous || offset > 1 || !isColor(color)) {
-                        return { kind: "invalid", reason: `${at}: stop ${stops.length} is not [offset, r, g, b, a] with offsets ascending from 0 to 1` };
-                    }
-
-                    stops.push([offset, color[0], color[1], color[2], color[3]]);
-                }
-
-                if (op.kind === "linearGradient") {
-                    const { x1, y1, x2, y2 } = op;
-
-                    if (!isFinite(x1) || !isFinite(y1) || !isFinite(x2) || !isFinite(y2)) {
-                        return { kind: "invalid", reason: `${at}: a linear gradient needs its two ends` };
-                    }
-
-                    out.push({ kind: "linearGradient", x1, y1, x2, y2, path, stops });
-                } else {
-                    const { cx, cy, rx, ry } = op;
-
-                    if (!isFinite(cx) || !isFinite(cy) || !isFinite(rx) || rx <= 0 || !isFinite(ry) || ry <= 0) {
-                        return { kind: "invalid", reason: `${at}: a radial gradient needs a centre and radii above 0` };
-                    }
-
-                    out.push({ kind: "radialGradient", cx, cy, rx, ry, path, stops });
-                }
-            } else if (op.kind === "transform") {
-                const { matrix } = op;
-
-                if (!Array.isArray(matrix) || matrix.length !== 6 || !matrix.every(isFinite)) {
-                    return { kind: "invalid", reason: `${at}: a transform needs six numbers` };
-                }
-
-                const inner = ops(op.ops, at, depth + 1);
-
-                if (inner.kind === "invalid") {
-                    return inner;
-                }
-
-                const [a, b, c, d, e, f] = matrix as number[];
-
-                out.push({ kind: "transform", matrix: [a!, b!, c!, d!, e!, f!], ops: inner.ops });
-            } else if (op.kind === "shadow") {
-                const { x, y, width, height, color, alpha } = op;
-
-                if (!Number.isInteger(x) || !Number.isInteger(y) || !isIndex(width) || width === 0 || !isIndex(height) || height === 0 || !isColor(color) || typeof alpha !== "string") {
-                    return { kind: "invalid", reason: `${at}: a shadow needs a whole px rectangle, a colour and its mask` };
-                }
-
-                // Base64 of width x height bytes, its padding included.
-                if (!/^[A-Za-z0-9+/]*={0,2}$/.test(alpha) || alpha.length !== Math.ceil((width * height) / 3) * 4) {
-                    return { kind: "invalid", reason: `${at}: a shadow's mask is not base64 of width x height bytes` };
-                }
-
-                out.push({ kind: "shadow", x: x as number, y: y as number, width, height, color: [color[0], color[1], color[2], color[3]], alpha });
-            } else if (op.kind === "opacity" || op.kind === "clip") {
-                const inner = ops(op.ops, at, depth + 1);
-
-                if (inner.kind === "invalid") {
-                    return inner;
-                }
-
-                if (op.kind === "clip") {
-                    out.push({ kind: "clip", path: op.path as string, ops: inner.ops });
-                } else if (isFinite(op.opacity) && op.opacity >= 0 && op.opacity <= 1) {
-                    out.push({ kind: "opacity", opacity: op.opacity, ops: inner.ops });
-                } else {
-                    return { kind: "invalid", reason: `${at}: opacity is not between 0 and 1` };
-                }
-            } else if (op.kind === "text") {
-                const { color, text, glyphs } = op;
-
-                if (!isIndex(op.face) || op.face >= faces.length || !isFinite(op.size) || op.size <= 0 || !isFinite(op.x) || !isFinite(op.y) || !isFinite(op.embolden) || op.embolden < 0 || !isFinite(op.skew)) {
-                    return { kind: "invalid", reason: `${at}: a text run needs a listed face, a size, a pen, embolden and skew` };
-                }
-
-                if (!isColor(color) || typeof text !== "string" || !Array.isArray(glyphs)) {
-                    return { kind: "invalid", reason: `${at}: a text run needs a colour, its text and its glyphs` };
-                }
-
-                const checked: DisplayListGlyph[] = [];
-
-                for (const glyph of glyphs as unknown[]) {
-                    if (!Array.isArray(glyph) || glyph.length !== 6) {
-                        return { kind: "invalid", reason: `${at}: a glyph is not [id, advance, dx, dy, start, end]` };
-                    }
-
-                    const [id, advance, dx, dy, start, end] = glyph as unknown[];
-
-                    if (!isIndex(id) || !isFinite(advance) || !isFinite(dx) || !isFinite(dy) || !isIndex(start) || !isIndex(end) || start > end || end > text.length) {
-                        return { kind: "invalid", reason: `${at}: glyph ${checked.length} is not [id, advance, dx, dy, start, end] within the run's text` };
-                    }
-
-                    checked.push([id, advance, dx, dy, start, end]);
-                }
-
-                out.push({ kind: "text", face: op.face, size: op.size, x: op.x, y: op.y, color: [color[0], color[1], color[2], color[3]], text, glyphs: checked, embolden: op.embolden, skew: op.skew });
-            } else if (op.kind === "image") {
-                const { x, y, width, height, src } = op;
-
-                if (!isFinite(x) || !isFinite(y) || !isFinite(width) || width < 0 || !isFinite(height) || height < 0 || typeof src !== "string" || !src.startsWith("data:")) {
-                    return { kind: "invalid", reason: `${at}: an image needs a rectangle and a data: URI` };
-                }
-
-                out.push({ kind: "image", x, y, width, height, src });
-            } else {
-                return { kind: "invalid", reason: `${at}: unknown kind ${JSON.stringify(op.kind)}` };
-            }
-        }
-
-        return { kind: "ops", ops: out };
-    };
     const components: DisplayListComponent[] = [];
 
     for (const [index, component] of root.components.entries()) {
@@ -321,7 +215,7 @@ export function readComponentDisplayList(json: string): ReadComponentDisplayList
             return { kind: "invalid", reason: `component ${index} has no box` };
         }
 
-        const checked = ops(component.ops, `component ${index}`, 0);
+        const checked = readOps(component.ops, `component ${index}`, 0, faces.length);
 
         if (checked.kind === "invalid") {
             return checked;
@@ -331,4 +225,216 @@ export function readComponentDisplayList(json: string): ReadComponentDisplayList
     }
 
     return { kind: "list", list: { version: COMPONENT_DISPLAY_LIST_VERSION, faces, components } };
+}
+
+/** Parses and checks the JSON `documentDisplayList()` returned; names the first thing that is not in the format. */
+export function readDocumentDisplayList(json: string): ReadDocumentDisplayList {
+    const opened = open(json, true);
+
+    if (opened.kind === "invalid") {
+        return opened;
+    }
+
+    const { root, faces } = opened;
+
+    if (!Array.isArray(root.pages) || (root.title !== null && typeof root.title !== "string")) {
+        return { kind: "invalid", reason: "pages is not an array or title is not a string or null" };
+    }
+
+    const pages: DisplayListPage[] = [];
+
+    for (const [index, page] of root.pages.entries()) {
+        if (!isRecord(page) || !isFinite(page.width) || page.width <= 0 || !isFinite(page.height) || page.height <= 0 || !Array.isArray(page.links)) {
+            return { kind: "invalid", reason: `page ${index} has no size or links` };
+        }
+
+        const checked = readOps(page.ops, `page ${index}`, 0, faces.length);
+
+        if (checked.kind === "invalid") {
+            return checked;
+        }
+
+        const links: DisplayListLink[] = [];
+
+        for (const link of page.links as unknown[]) {
+            const at = `page ${index} link ${links.length}`;
+
+            if (!isRecord(link) || !isFinite(link.x) || !isFinite(link.y) || !isFinite(link.width) || !isFinite(link.height) || (link.tooltip !== undefined && typeof link.tooltip !== "string")) {
+                return { kind: "invalid", reason: `${at} has no box` };
+            }
+
+            let target: DisplayListLink["target"];
+
+            if (typeof link.uri === "string") {
+                target = { kind: "uri", uri: link.uri };
+            } else if (isIndex(link.page) && link.page < root.pages.length && isFinite(link.top)) {
+                target = { kind: "page", page: link.page, top: link.top };
+            } else {
+                return { kind: "invalid", reason: `${at} goes neither to a URL nor to a page` };
+            }
+
+            links.push({ x: link.x, y: link.y, width: link.width, height: link.height, target, tooltip: link.tooltip as string | undefined });
+        }
+
+        pages.push({ width: page.width, height: page.height, ops: checked.ops, links });
+    }
+
+    return { kind: "list", list: { version: COMPONENT_DISPLAY_LIST_VERSION, faces, title: root.title ?? undefined, pages } };
+}
+
+/** Each op of `value` and its nested ops, depth first, rebuilt from checked fields only; a text run names one of `faces` faces. */
+function readOps(value: unknown, where: string, depth: number, faces: number): { kind: "ops"; ops: DisplayListOp[] } | Invalid {
+    if (!Array.isArray(value)) {
+        return { kind: "invalid", reason: `${where}: ops is not an array` };
+    }
+
+    if (depth > MAX_OP_DEPTH) {
+        return { kind: "invalid", reason: `${where}: groups nest deeper than ${MAX_OP_DEPTH}` };
+    }
+
+    const out: DisplayListOp[] = [];
+
+    for (const [index, op] of value.entries()) {
+        const at = `${where} op ${index}`;
+
+        if (!isRecord(op)) {
+            return { kind: "invalid", reason: `${at} is not an object` };
+        }
+
+        if (op.kind === "fill" || op.kind === "clip" || op.kind === "linearGradient" || op.kind === "radialGradient") {
+            if (typeof op.path !== "string" || !PATH.test(op.path)) {
+                return { kind: "invalid", reason: `${at}: path is not absolute SVG path data` };
+            }
+        }
+
+        if (op.kind === "fill") {
+            const fill = op.color;
+
+            if (!isColor(fill) || typeof op.evenOdd !== "boolean") {
+                return { kind: "invalid", reason: `${at}: a fill needs a colour and evenOdd` };
+            }
+
+            out.push({ kind: "fill", path: op.path as string, evenOdd: op.evenOdd, color: [fill[0], fill[1], fill[2], fill[3]] });
+        } else if (op.kind === "linearGradient" || op.kind === "radialGradient") {
+            const path = op.path as string;
+            const stops: DisplayListStop[] = [];
+
+            if (!Array.isArray(op.stops) || op.stops.length === 0) {
+                return { kind: "invalid", reason: `${at}: a gradient needs stops` };
+            }
+
+            for (const stop of op.stops as unknown[]) {
+                const [offset, r, g, b, a] = Array.isArray(stop) && stop.length === 5 ? (stop as unknown[]) : [];
+                const color = [r, g, b, a];
+                const previous = stops.at(-1)?.[0] ?? 0;
+
+                if (!isFinite(offset) || offset < previous || offset > 1 || !isColor(color)) {
+                    return { kind: "invalid", reason: `${at}: stop ${stops.length} is not [offset, r, g, b, a] with offsets ascending from 0 to 1` };
+                }
+
+                stops.push([offset, color[0], color[1], color[2], color[3]]);
+            }
+
+            if (op.kind === "linearGradient") {
+                const { x1, y1, x2, y2 } = op;
+
+                if (!isFinite(x1) || !isFinite(y1) || !isFinite(x2) || !isFinite(y2)) {
+                    return { kind: "invalid", reason: `${at}: a linear gradient needs its two ends` };
+                }
+
+                out.push({ kind: "linearGradient", x1, y1, x2, y2, path, stops });
+            } else {
+                const { cx, cy, rx, ry } = op;
+
+                if (!isFinite(cx) || !isFinite(cy) || !isFinite(rx) || rx <= 0 || !isFinite(ry) || ry <= 0) {
+                    return { kind: "invalid", reason: `${at}: a radial gradient needs a centre and radii above 0` };
+                }
+
+                out.push({ kind: "radialGradient", cx, cy, rx, ry, path, stops });
+            }
+        } else if (op.kind === "transform") {
+            const { matrix } = op;
+
+            if (!Array.isArray(matrix) || matrix.length !== 6 || !matrix.every(isFinite)) {
+                return { kind: "invalid", reason: `${at}: a transform needs six numbers` };
+            }
+
+            const inner = readOps(op.ops, at, depth + 1, faces);
+
+            if (inner.kind === "invalid") {
+                return inner;
+            }
+
+            const [a, b, c, d, e, f] = matrix as number[];
+
+            out.push({ kind: "transform", matrix: [a!, b!, c!, d!, e!, f!], ops: inner.ops });
+        } else if (op.kind === "shadow") {
+            const { x, y, width, height, color, alpha } = op;
+
+            if (!Number.isInteger(x) || !Number.isInteger(y) || !isIndex(width) || width === 0 || !isIndex(height) || height === 0 || !isColor(color) || typeof alpha !== "string") {
+                return { kind: "invalid", reason: `${at}: a shadow needs a whole px rectangle, a colour and its mask` };
+            }
+
+            // Base64 of width x height bytes, its padding included.
+            if (!/^[A-Za-z0-9+/]*={0,2}$/.test(alpha) || alpha.length !== Math.ceil((width * height) / 3) * 4) {
+                return { kind: "invalid", reason: `${at}: a shadow's mask is not base64 of width x height bytes` };
+            }
+
+            out.push({ kind: "shadow", x: x as number, y: y as number, width, height, color: [color[0], color[1], color[2], color[3]], alpha });
+        } else if (op.kind === "opacity" || op.kind === "clip") {
+            const inner = readOps(op.ops, at, depth + 1, faces);
+
+            if (inner.kind === "invalid") {
+                return inner;
+            }
+
+            if (op.kind === "clip") {
+                out.push({ kind: "clip", path: op.path as string, ops: inner.ops });
+            } else if (isFinite(op.opacity) && op.opacity >= 0 && op.opacity <= 1) {
+                out.push({ kind: "opacity", opacity: op.opacity, ops: inner.ops });
+            } else {
+                return { kind: "invalid", reason: `${at}: opacity is not between 0 and 1` };
+            }
+        } else if (op.kind === "text") {
+            const { color, text, glyphs } = op;
+
+            if (!isIndex(op.face) || op.face >= faces || !isFinite(op.size) || op.size <= 0 || !isFinite(op.x) || !isFinite(op.y) || !isFinite(op.embolden) || op.embolden < 0 || !isFinite(op.skew)) {
+                return { kind: "invalid", reason: `${at}: a text run needs a listed face, a size, a pen, embolden and skew` };
+            }
+
+            if (!isColor(color) || typeof text !== "string" || !Array.isArray(glyphs)) {
+                return { kind: "invalid", reason: `${at}: a text run needs a colour, its text and its glyphs` };
+            }
+
+            const checked: DisplayListGlyph[] = [];
+
+            for (const glyph of glyphs as unknown[]) {
+                if (!Array.isArray(glyph) || glyph.length !== 6) {
+                    return { kind: "invalid", reason: `${at}: a glyph is not [id, advance, dx, dy, start, end]` };
+                }
+
+                const [id, advance, dx, dy, start, end] = glyph as unknown[];
+
+                if (!isIndex(id) || !isFinite(advance) || !isFinite(dx) || !isFinite(dy) || !isIndex(start) || !isIndex(end) || start > end || end > text.length) {
+                    return { kind: "invalid", reason: `${at}: glyph ${checked.length} is not [id, advance, dx, dy, start, end] within the run's text` };
+                }
+
+                checked.push([id, advance, dx, dy, start, end]);
+            }
+
+            out.push({ kind: "text", face: op.face, size: op.size, x: op.x, y: op.y, color: [color[0], color[1], color[2], color[3]], text, glyphs: checked, embolden: op.embolden, skew: op.skew });
+        } else if (op.kind === "image") {
+            const { x, y, width, height, src } = op;
+
+            if (!isFinite(x) || !isFinite(y) || !isFinite(width) || width < 0 || !isFinite(height) || height < 0 || typeof src !== "string" || !src.startsWith("data:")) {
+                return { kind: "invalid", reason: `${at}: an image needs a rectangle and a data: URI` };
+            }
+
+            out.push({ kind: "image", x, y, width, height, src });
+        } else {
+            return { kind: "invalid", reason: `${at}: unknown kind ${JSON.stringify(op.kind)}` };
+        }
+    }
+
+    return { kind: "ops", ops: out };
 }

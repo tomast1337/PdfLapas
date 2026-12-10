@@ -398,6 +398,25 @@ width.
 Lengths are px from the component box's top-left corner; a reader clips the ops to the box. A version other
 than the reader's is invalid.
 
+`WasmRenderer.documentDisplayList(document, { baseUrl, loadResource })` lays a paginated document
+([BACKENDS.md](./BACKENDS.md#paginated-html-documents)) out into pages, loading its URLs as `render()` does, and
+returns the same format with `pages` in place of `components`; `readDocumentDisplayList(json)` checks it into the
+`DocumentDisplayList` type. It is what @pdflapas/pdfkit draws paginated documents from.
+
+```text
+{ version: 1,
+  faces: [ ...                                         // the kinds above, and
+         | { kind: "resource", url, index, family } ], // face `index` of the font the loader loaded from `url`
+  title: string | null,                                // the document's <title>
+  pages: [ { width, height, ops,                       // page size in px; ops as above, px from its top-left
+             links: [ { x, y, width, height,           // the link's box on the page
+                        uri | page, top,               // a URL, or the page (from 0) and px from its top
+                        tooltip? } ] } ] }             // the <a title>, when it has one
+```
+
+A reader of component lists refuses a `resource` face and a list with `pages`; the format is a superset, so the
+version stays 1. A loaded image is a data: URI in its `image` op, as a component's is.
+
 ### Clipped text
 
 Text that `overflow` clipping (or the component box) hides is left out of the PDF, as Chromium leaves it out:

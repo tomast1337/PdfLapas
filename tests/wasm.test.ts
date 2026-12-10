@@ -17,7 +17,7 @@ import { completeProfileHtml, pptxHtmlDocument } from "../packages/pptxgenjs/src
 import { loadSystemFonts as browserLoadSystemFonts, type MissingFontBinding, type TextPdfBinding, WasmRenderer, type WasmSource } from "../packages/wasm/src/browser";
 import { createWasmRenderer, DOCUMENT_RESOURCE_LIMITS, type DocumentRenderOptions, loadSystemFonts } from "../packages/wasm/src/node";
 import type { InitInput, Renderer } from "../packages/wasm/src/pdf_wasm.js";
-import { inchesToPoints, MAX_ELEMENT_DEPTH, MAX_TEXT_FIT_STEPS, pixelsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
+import { inchesToPoints, MAX_ELEMENT_DEPTH, MAX_TEXT_FIT_STEPS, pixelsToInches, pointsToPixels, pt, px, readDocumentDisplayList } from "@pdflapas/model";
 import { HAND_WRITTEN_OBJECTS, handWrittenDocument } from "./handWrittenHtml";
 import { pdfContentStreams } from "./pdfContentStreams";
 import { boxFloorCases, boxFloorDeck } from "./boxFloorCases";
@@ -79,6 +79,11 @@ class FakeBinding implements TextPdfBinding {
     }
     componentDisplayList(): string {
         return "";
+    }
+    documentDisplayList(html: string, width: number, height: number): string {
+        this.rendered.push(`list ${width}x${height}: ${html}`);
+
+        return "{}";
     }
     free(): void {}
 }
@@ -301,6 +306,25 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         // Without a loader nothing is loaded, as before.
         await expect(renderer.render({ html, pageSize: PAGE }, { baseUrl: "https://example.test/" })).rejects.toThrow("is not drawn by the WASM renderer");
         await expect(renderer.render({ html: `<img src="a.png">`, pageSize: PAGE })).rejects.toThrow("a document loads no file or URL");
+    });
+
+    test("lays a paginated document out into the display list PDFKit draws", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+        const html = `<!DOCTYPE html><html><head><title>Pages</title><style>@page { size: 4in 3in; margin: 0 } p { font: 16px Arial } #b { break-before: page }</style></head><body><p><a href="#b">A</a></p><p id="b"><a href="https://example.com/" title="Out">B</a></p></body></html>`;
+        const read = readDocumentDisplayList(await renderer.documentDisplayList({ html, pageSize: PAGE }));
+
+        if (read.kind !== "list") {
+            throw new Error(read.reason);
+        }
+
+        expect(read.list.title).toBe("Pages");
+        expect(read.list.pages.map(({ width, height }) => [width, height])).toEqual([
+            [384, 288],
+            [384, 288],
+        ]);
+        expect(read.list.pages[0]?.links[0]?.target).toMatchObject({ kind: "page", page: 1 });
+        expect(read.list.pages[1]?.links.find(({ target }) => target.kind === "uri")).toMatchObject({ target: { kind: "uri", uri: "https://example.com/" }, tooltip: "Out" });
+        await expect(renderer.documentDisplayList({ html: `<meta name="pdflapas-profile" content="1">`, pageSize: PAGE })).rejects.toThrow("documentDisplayList(): a PdfLapas profile document has no pages to lay out");
     });
 
     test("refuses resources the loader fails, and past DOCUMENT_RESOURCE_LIMITS", async () => {

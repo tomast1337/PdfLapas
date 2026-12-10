@@ -1,8 +1,21 @@
 // Browser-safe PDFKit renderer ("@pdflapas/pdfkit" under the browser/default conditions): pure JavaScript, no
 // Chromium and no wasm. Must not load node:* modules, puppeteer or jsdom (enforced by scripts/build.ts).
-import { checkImagePixels, type HtmlPresentationDocument, type ImagePixelLimits, imagePixelLimits, type MissingFont, type MissingFontPolicy, missingFontPolicy, type PresentationRenderer, reportMissingFonts } from "@pdflapas/model";
+import {
+    assertHtmlPresentationDocument,
+    checkImagePixels,
+    type DocumentRenderOptions,
+    type HtmlPresentationDocument,
+    isProfileDocument,
+    type ImagePixelLimits,
+    imagePixelLimits,
+    type MissingFont,
+    type MissingFontPolicy,
+    missingFontPolicy,
+    type PresentationRenderer,
+    reportMissingFonts,
+} from "@pdflapas/model";
 import { type WasmModule, wasmComponentLayout } from "./component";
-import { renderHtml } from "./document";
+import { renderDocument, renderHtml } from "./document";
 import { type Face, parseFonts } from "./fonts";
 
 /** How PDFKit's number() begins the error it throws for a number it cannot write (pdfkit/js/pdfkit.js). */
@@ -92,14 +105,24 @@ export class PdfkitRenderer implements PresentationRenderer {
         this.#components = wasmComponentLayout(fonts, async () => (await import("@pdflapas/wasm")) as unknown as WasmModule);
     }
 
-    /** Parses the profile HTML once; out-of-profile or malformed HTML throws. Images must be data URIs. */
-    async render(document: HtmlPresentationDocument): Promise<Uint8Array> {
-        // Before PDFKit decodes a PNG with transparency in JavaScript, or a GIF or WebP is decoded for it.
-        checkImagePixels(document.html, this.#imageLimits);
+    /**
+     * Parses the profile HTML once; out-of-profile or malformed HTML throws. Images must be data URIs. Any other HTML
+     * document is paginated (docs/BACKENDS.md "Paginated HTML documents"): @pdflapas/wasm lays it out into pages, its
+     * URLs loaded through `options.loadResource`, and PDFKit draws them.
+     */
+    async render(document: HtmlPresentationDocument, options: DocumentRenderOptions = {}): Promise<Uint8Array> {
+        assertHtmlPresentationDocument(document);
+        const profile = isProfileDocument(document.html);
         let result: Awaited<ReturnType<typeof renderHtml>>;
 
+        // Before PDFKit decodes a PNG with transparency in JavaScript, or a GIF or WebP is decoded for it; a paginated
+        // document's images pass the same limits in @pdflapas/wasm.
+        if (profile) {
+            checkImagePixels(document.html, this.#imageLimits);
+        }
+
         try {
-            result = await renderHtml(document.html, this.#faces, this.#components.layOut);
+            result = profile ? await renderHtml(document.html, this.#faces, this.#components.layOut) : await renderDocument(document, options, this.#faces, this.#components.layOutDocument);
         } catch (error) {
             // PDFKit writes no number at or past 1e21 (nor NaN) and throws its own message, which names no input: a
             // length in the HTML, or one it is multiplied into (an em thickness times the font size), is that large.

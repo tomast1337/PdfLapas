@@ -83,8 +83,20 @@ const printed = printHtml(document.html);
 
 `WasmRenderer.render({ html, pageSize })` lays out HTML that is not a profile document (no
 `pdflapas-profile` in it) with the same engine it draws components with ([COMPONENTS.md](./COMPONENTS.md)),
-and splits it into pages, as Chromium prints it. Puppeteer stays the reference; the PDFKit renderer and the
-native one read profile documents only.
+and splits it into pages, as Chromium prints it. Puppeteer stays the reference. The other renderers paginate the
+same subset, with the same `render(document, { baseUrl, loadResource })` options and errors:
+
+- **Native** (`@pdflapas/native`) runs the same Rust code, the loader's rounds in JavaScript as WASM runs them,
+  and writes the same bytes.
+- **PDFKit** (`@pdflapas/pdfkit`) has @pdflapas/wasm (its optional peer dependency, as for components) lay the
+  document out into one display list per page (`documentDisplayList()`, [COMPONENTS.md](./COMPONENTS.md#display-list-format))
+  and draws each page from it: its size, its content, its links (a URL as a URI annotation with the `title` as its
+  tooltip, `#id` as a named destination) and the `<title>`. A font the loader loads is parsed with fontkit and
+  embedded as a subset, as PDFKit embeds any face; a face it cannot draw (a bitmap colour font) is reported in
+  `warnings()`.
+
+The pools (`createWasmRendererPool()`, `createNativeRendererPool()`, `createPdfkitRendererPool()`) paginate too,
+without a loader: their documents cross into threads.
 
 - **Page box.** `@page { size; margin }`: the size keywords (`A5`, `A4`, `A3`, `B5`, `B4`, `JIS-B5`,
   `JIS-B4`, `letter`, `legal`, `ledger`), with `portrait` or `landscape`, or one or two absolute lengths.
@@ -189,7 +201,7 @@ const pdf = await renderer.render(
   the padding box's top-left corner, with `background-repeat` `repeat`, `repeat-x`, `repeat-y` or `no-repeat`,
   clipped to the border box. `background-size`, `background-position`, `background-origin`, `background-clip`,
   `space` and `round`, `list-style-image`, `border-image`, other `<link>` relations and `@page` rules in an
-  imported stylesheet throw. `createWasmRendererPool()` takes no loader: its documents cross into worker threads.
+  imported stylesheet throw.
 
 Not drawn yet, each refused with an error naming it: a `background-image` on the root or
 `<body>` (the page background), and what [COMPONENTS.md](./COMPONENTS.md) lists for components. A row nested in an item of a row breaking inside, a table row a `rowspan` cell
@@ -572,7 +584,8 @@ A third renderer in pure JavaScript on [PDFKit](https://pdfkit.org): no Chromium
 wherever JavaScript does. It is a first version (#310); the WASM backend covers far more. Like the others it
 implements `PresentationRenderer` and reads only the `toHtml()` document: it parses the HTML once per render with
 parse5 and draws the [profile](HTML_PROFILE.md) with PDFKit, so HTML outside the profile throws and images must be
-`data:` URIs (`toHtml()` inlines them).
+`data:` URIs (`toHtml()` inlines them). HTML with no profile `<meta>` at all is
+[paginated](#paginated-html-documents) through @pdflapas/wasm instead, with `render(document, { baseUrl, loadResource })`.
 
 **Drawn:**
 

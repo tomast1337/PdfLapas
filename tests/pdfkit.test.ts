@@ -194,10 +194,12 @@ describe("PDFKit renderer", () => {
         expect(content).toContain("96 0 0 -48 192 144 cm\n/I1 Do");
     });
 
-    test("refuses HTML that is not a profile document and names the renderers that paginate it", async () => {
+    test("paginates HTML that is not a profile document, at the page size when it sets none", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const pdf = Buffer.from(await renderer.render({ html: "<!DOCTYPE html><p>Any HTML</p>", pageSize: PAGE })).toString("latin1");
 
-        await expect(renderer.render({ html: "<!DOCTYPE html><p>Any HTML</p>", pageSize: PAGE })).rejects.toThrow('not a PdfLapas profile document: add <meta name="pdflapas-profile" content="2"> to <head>. Puppeteer and the WASM renderer print any HTML');
+        expect(pdf.match(/\/MediaBox \[[^\]]*\]/g)).toEqual(["/MediaBox [0 0 720 405]"]);
+        await renderer.close();
     });
 
     test("reads a data URI's parameters before base64, and names the image whose payload does not decode (#448)", async () => {
@@ -245,6 +247,41 @@ describe("PDFKit renderer", () => {
         expect(content).toContain("96 96 384 288 re\nW n");
         expect(texts(content).length).toBeGreaterThan(2);
         expect(renderer.warnings()).toEqual([]);
+    });
+
+    test("draws a paginated document's pages from @pdflapas/wasm's display list, a loaded font embedded (#873)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const [mono] = await loadWasmSystemFonts({ match: /^LiberationMono-Regular\.ttf$/ });
+        const html = `<!DOCTYPE html><html><head><title>Pages</title><style>@font-face { font-family: Loaded; src: url(mono.ttf) } @page { size: 4in 3in; margin: 0 } @page wide { size: 6in 3in } p { font: 16px Loaded } #b { page: wide }</style></head><body><p><a href="#b">Ahead</a></p><p id="b"><a href="https://example.com/" title="Out">Back</a></p></body></html>`;
+        const loaded: string[] = [];
+        const pdf = Buffer.from(
+            await renderer.render(
+                { html, pageSize: PAGE },
+                {
+                    baseUrl: "https://example.test/",
+                    loadResource: url => {
+                        loaded.push(url);
+
+                        return mono;
+                    },
+                },
+            ),
+        ).toString("latin1");
+
+        expect(loaded).toEqual(["https://example.test/mono.ttf"]);
+        // Each page at its own size; the named page's link, the other page's jump to it, the title.
+        expect(pdf.match(/\/MediaBox \[0 0 \d+ \d+\]/g)).toEqual(["/MediaBox [0 0 288 216]", "/MediaBox [0 0 432 216]"]);
+        expect(pdf).toContain("/URI (https://example.com/)");
+        expect(pdf).toContain("/Contents (Out)");
+        expect(pdf).toMatch(/\/S \/GoTo\n\/D \(page-1-16\)/);
+        // 16px down the 216pt page: 204pt up from its bottom.
+        expect(pdf).toMatch(/\(page-1-16\) \[\d+ 0 R \/XYZ null 204 null\]/);
+        expect(pdf).toMatch(/\/Title \d+ 0 R/);
+        expect(pdf).toContain("(Pages)");
+        expect(pdf).toMatch(/\/FontName \/[A-Z]{6}\+LiberationMono/);
+        expect(renderer.warnings()).toEqual([]);
+        await expect(renderer.render({ html: `<img src="a.png">`, pageSize: PAGE })).rejects.toThrow("a document loads no file or URL");
+        await renderer.close();
     });
 
     test("draws a component's nested sized boxes itself and other markup from @pdflapas/wasm's display list (#651, #871)", async () => {

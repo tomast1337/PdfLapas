@@ -77,7 +77,7 @@ export function htmlDocument(html: string): HtmlPresentationDocument {
  */
 export function checkProfileVersion(version: MetaContent): void {
     if (version.kind === "none") {
-        throw new Error(`invalid PdfLapas HTML: not a PdfLapas profile document: add ${PROFILE_META} to <head>. Puppeteer and the WASM renderer print any HTML through renderer.render({ html, pageSize }).`);
+        throw new Error(`invalid PdfLapas HTML: not a PdfLapas profile document: add ${PROFILE_META} to <head>. Every renderer prints any other HTML through renderer.render({ html, pageSize }).`);
     }
 
     if (version.content !== String(HTML_PROFILE_VERSION)) {

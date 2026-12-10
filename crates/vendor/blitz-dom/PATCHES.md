@@ -50,9 +50,9 @@ where Chromium does. `git diff` of `crates/vendor/blitz-dom` against the commit 
   for `lower-roman` and `upper-roman` (1 to 3999), and the decimal fallback outside a style's range (an alphabetic
   marker for 0 or less), follow CSS Counter Styles 3.
 - **Marker font and inside spacing.** Upstream drew bullets in a bullet font family and an inside marker as a bullet
-  character. The marker now takes its list item's own font, as Chromium's does, with `tnum` on, and `kern` off for a
-  number (the UA `::marker` rule's `font-variant-numeric: tabular-nums`, with which Chromium sets "11. " unkerned but
-  kerns "IV."); the caller draws
+  character. The marker now takes its list item's own font, as Chromium's does, with `tnum` on (the UA `::marker` rule's
+  `font-variant-numeric: tabular-nums`; kerning stays on, so "11. " is kerned in Liberation Sans, which has no
+  `tnum`, and not in Arial, whose `tnum` "1" has no kerning pair); the caller draws
   bullets as shapes from that font's ascent. An inside bullet is a no-break space in the item's first line,
   letter-spaced to the width Chromium gives the bullet and its gap (`ListItemLayout::inside_marker_spacing`: the
   bullet's size plus 1 device px, at Puppeteer's print zoom of 8 device px a px, plus the font size), so the text

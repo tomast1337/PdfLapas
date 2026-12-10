@@ -90,19 +90,14 @@ fn node_list_item_child(
     // §3.1). Without it the tree builder collapses the trailing space of
     // "1. " away and an outside marker ends flush against the item text.
     parley_style.white_space_collapse = parley::WhiteSpaceCollapse::Preserve;
-    // It also gives it `font-variant-numeric: tabular-nums`, with which Chromium sets the digits of "11. " unkerned
-    // (measured: Liberation Sans kerns the ones of the item's own "11", and Chromium still kerns "IV."); HarfBuzz keeps
-    // kerning digits with `tnum`, so `kern` goes off for a number.
+    // It also gives it `font-variant-numeric: tabular-nums` (only that: kerning stays on). Arial's `tnum` swaps "1"
+    // for a glyph without its kerning pair, so Chromium sets "11. " unkerned there; Liberation Sans has no `tnum` and
+    // kerns it.
     let mut features = match &parley_style.font_features {
         parley::FontFeatures::List(list) => list.to_vec(),
         _ => Vec::new(),
     };
     features.push(parley::FontFeature { tag: parley::setting::Tag::from_bytes(*b"tnum"), value: 1 });
-    if let Marker::String(text) = &marker
-        && text.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ' ' | '-'))
-    {
-        features.push(parley::FontFeature { tag: parley::setting::Tag::from_bytes(*b"kern"), value: 0 });
-    }
     parley_style.font_features = parley::FontFeatures::List(std::borrow::Cow::Owned(features));
     let inside = list_style_position == ListStylePosition::Inside;
     // A bullet is drawn as a shape (disc, circle, square) in the item's own font metrics, as Chromium paints it: an

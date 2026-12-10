@@ -3151,7 +3151,7 @@ mod tests {
         let texts: Vec<_> = baselines(&ops).into_iter().map(|(t, _)| t).filter(|t| t.ends_with(". ")).collect();
         assert_eq!(texts, ["7. ", "12. ", "13. ", "2. ", "1. ", "I. ", "II. ", "III. ", "IV. "]);
 
-        // Markers are tabular: "11. " is two whole advances of '1', not kerned as the item text is.
+        // Markers are tabular (`tnum`) but kerned: Liberation Sans has no `tnum`, so its "11. " kerns as the item's "11".
         let ops = tall_ops_of(r#"<ol start="11" style="margin:0;font:14px Arial"><li>11</li></ol>"#);
         let runs: Vec<_> = ops
             .iter()
@@ -3161,7 +3161,7 @@ mod tests {
             })
             .collect();
         assert_eq!(runs.len(), 2, "{ops:?}");
-        assert!(runs[1] - runs[0] > 1.0, "{runs:?}");
+        assert_eq!(runs[0], runs[1], "{runs:?}");
 
         // An item whose first child is a block: the marker sits on that block's first line.
         let ops = tall_ops_of(r#"<ol style="margin:0;font:16px Arial"><li><p style="margin:10px 0 0">Lorem</p></li></ol>"#);

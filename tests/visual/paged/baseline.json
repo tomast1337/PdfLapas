@@ -94,5 +94,69 @@
     "rmse": 0.0069,
     "textDelta": 0.11,
     "unmatched": 0
+  },
+  "page/margins": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0131,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "page/first-left-right": {
+    "result": "pass",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0128,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "page/first-size": {
+    "result": "pass",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0056,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "margin/header-footer": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0126,
+    "textDelta": 0.2,
+    "unmatched": 0
+  },
+  "margin/all-boxes": {
+    "result": "pass",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0178,
+    "textDelta": 0.55,
+    "unmatched": 0
+  },
+  "margin/sizing": {
+    "result": "fail",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0727,
+    "textDelta": 0.14,
+    "unmatched": 0
+  },
+  "margin/styles": {
+    "result": "pass",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0226,
+    "textDelta": 0.55,
+    "unmatched": 0
+  },
+  "margin/counters": {
+    "result": "pass",
+    "pages": 4,
+    "chromiumPages": 4,
+    "rmse": 0.006,
+    "textDelta": 0.4,
+    "unmatched": 0
   }
 }

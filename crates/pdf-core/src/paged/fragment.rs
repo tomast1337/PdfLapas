@@ -5,19 +5,10 @@ use kurbo::Rect;
 
 use crate::color::Rgba;
 
+/// The pages a document may have: a box sized in the millions of px would otherwise make millions of pages.
+pub(crate) const MAX_PAGES: usize = 10_000;
 /// How far a break may pass the end of the page and still fit, for float noise in the layout.
 const FIT_EPSILON: f64 = 1e-3;
-
-/// A forced break and the side of the spread the page after it must be on.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Forced {
-    No,
-    Page,
-    /// `left` or `verso`: the next page is a left page (even-numbered, as the first page is a right page).
-    Left,
-    /// `right` or `recto`: the next page is a right page (odd-numbered).
-    Right,
-}
 
 /// A place the canvas may break between pages, in canvas px.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,7 +21,9 @@ pub(crate) struct Break {
     /// Above `end` for a span: the break may fall anywhere from `end` to here, the page then ending and the next
     /// starting at the same place (the empty end of a box taller than its content).
     pub(crate) span_to: f64,
-    pub(crate) forced: Forced,
+    /// A forced break (`break-before: page` and the like). Chromium prints `left`, `right`, `recto` and `verso` as
+    /// `page`, adding no blank page.
+    pub(crate) forced: bool,
     /// How many rules the break goes against (`break-inside: avoid` around it, `break-before` or `break-after: avoid`,
     /// `orphans`, `widows`, a cell spanning the rows): the fewer the better, 0 being a break nothing avoids.
     pub(crate) avoid: u32,
@@ -49,7 +42,7 @@ impl Break {
             end,
             start,
             span_to: end,
-            forced: Forced::No,
+            forced: false,
             avoid: 0,
             header: None,
             footer: None,
@@ -59,7 +52,7 @@ impl Break {
 }
 
 /// One page: the canvas from `from` to `to` below the repeated `header` and above the repeated `footer`, and the
-/// backgrounds stretched from `to` to the end of the page. A blank page (left or right breaks) shows nothing.
+/// backgrounds stretched from `to` to the end of the page.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Page {
     pub(crate) from: f64,
@@ -69,7 +62,8 @@ pub(crate) struct Page {
     pub(crate) stretch: Vec<(f64, f64, Rgba)>,
 }
 
-/// The pages of a canvas `length` px long on pages `height` px tall, broken at `breaks` (in any order).
+/// The pages of a canvas `length` px long on pages `height` px tall, broken at `breaks` (in any order); past
+/// `MAX_PAGES`, the first `MAX_PAGES + 1` only.
 pub(crate) fn paginate(breaks: &[Break], length: f64, height: f64) -> Vec<Page> {
     let mut order: Vec<&Break> = breaks.iter().collect();
     order.sort_by(|a, b| a.end.total_cmp(&b.end));
@@ -77,11 +71,14 @@ pub(crate) fn paginate(breaks: &[Break], length: f64, height: f64) -> Vec<Page> 
     let mut top = 0.0;
     let mut header: Option<Rect> = None;
     loop {
+        if pages.len() > MAX_PAGES {
+            return pages;
+        }
         let limit = top + height - header.map_or(0.0, |h| h.height());
         let mut chosen: Option<(f64, &Break)> = None;
         // The first forced break on the page, past its start (none at the very top of a page: no empty page).
         for b in &order {
-            if b.forced != Forced::No && b.end > top && b.start > top && b.end <= limit + FIT_EPSILON {
+            if b.forced && b.end > top && b.start > top && b.end <= limit + FIT_EPSILON {
                 chosen = Some((b.end, b));
                 break;
             }
@@ -124,17 +121,6 @@ pub(crate) fn paginate(breaks: &[Break], length: f64, height: f64) -> Vec<Page> 
                     footer: b.footer,
                     stretch: b.stretch.clone(),
                 });
-                // A left or right break adds a blank page when the next one would be on the wrong side.
-                let next = pages.len() + 1;
-                if (b.forced == Forced::Left && next % 2 == 1) || (b.forced == Forced::Right && next % 2 == 0) {
-                    pages.push(Page {
-                        from: start,
-                        to: start,
-                        header: None,
-                        footer: None,
-                        stretch: Vec::new(),
-                    });
-                }
                 top = start;
                 header = b.header;
             }
@@ -156,7 +142,7 @@ pub(crate) fn paginate(breaks: &[Break], length: f64, height: f64) -> Vec<Page> 
 
 #[cfg(test)]
 mod tests {
-    use super::{Break, Forced, Page, paginate};
+    use super::{Break, MAX_PAGES, Page, paginate};
     use crate::color::Rgba;
     use kurbo::Rect;
 
@@ -204,26 +190,20 @@ mod tests {
     }
 
     #[test]
+    fn stops_past_the_page_limit() {
+        assert_eq!(paginate(&[], 1e12, 1.0).len(), MAX_PAGES + 1);
+    }
+
+    #[test]
     fn takes_the_first_forced_break_and_never_starts_with_an_empty_page() {
         let forced = |end: f64| Break {
-            forced: Forced::Page,
+            forced: true,
             ..Break::at(end, end + 5.0)
         };
         assert_eq!(
             spans(&paginate(&[forced(0.0), forced(30.0), forced(60.0)], 100.0, 500.0)),
             [(0.0, 30.0), (35.0, 60.0), (65.0, 100.0)]
         );
-        // A right break after the first page adds a blank second page; a left one does not.
-        let right = Break {
-            forced: Forced::Right,
-            ..Break::at(30.0, 30.0)
-        };
-        assert_eq!(spans(&paginate(&[right], 60.0, 500.0)), [(0.0, 30.0), (30.0, 30.0), (30.0, 60.0)]);
-        let left = Break {
-            forced: Forced::Left,
-            ..Break::at(30.0, 30.0)
-        };
-        assert_eq!(paginate(&[left], 60.0, 500.0).len(), 2);
     }
 
     #[test]

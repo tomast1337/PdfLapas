@@ -9,7 +9,7 @@
 
 mod chart;
 mod component;
-mod dom;
+pub(crate) mod dom;
 mod font_face;
 mod image;
 mod object;

@@ -3,6 +3,8 @@
 //! document's `<style>` elements; the fragmentation properties are renamed to custom properties before Blitz styles
 //! the document, so they cascade (selectors, specificity, inline styles) like any other declaration.
 
+/// The largest page side: 200 in, the largest PDF page (ISO 32000-1 annex C, 14,400 units).
+const MAX_PAGE_SIDE: f64 = 200.0 * PX_PER_IN;
 /// px per unit of the CSS absolute lengths (CSS Values 4 §6.2).
 const PX_PER_IN: f64 = 96.0;
 const PX_PER_CM: f64 = PX_PER_IN / 2.54;
@@ -208,6 +210,13 @@ pub(crate) fn page_setup(css: &str, fallback: (f64, f64)) -> Result<PageSetup, S
     {
         (width, height) = (height, width);
     }
+    if width > MAX_PAGE_SIDE || height > MAX_PAGE_SIDE {
+        return Err(format!(
+            "the {}x{} px page is larger than a PDF page can be (200 in a side)",
+            width.round(),
+            height.round()
+        ));
+    }
     if margins[1] + margins[3] >= width || margins[0] + margins[2] >= height {
         return Err(format!("the @page margins leave no room on the {}x{} px page", width.round(), height.round()));
     }
@@ -340,6 +349,7 @@ mod tests {
             ("@page { size: 4in landscape }", "'size: 4in landscape'"),
             ("@page { margin: 5% }", "'margin: 5%'"),
             ("@page { size: 1in; margin: 0.5in }", "the @page margins leave no room"),
+            ("@page { size: 300in 1in }", "larger than a PDF page can be"),
         ] {
             let got = setup(css).unwrap_err();
             assert!(got.contains(error), "{css}: {got}");

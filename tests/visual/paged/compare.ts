@@ -7,6 +7,11 @@
 // Each result is pass, fail or unsupported (the renderer threw; its message). The gate: every result equals
 // baseline.json's, so a pass cannot regress and an improvement has to be recorded. WASM_BASELINE_UPDATE=1 writes the
 // measured results to <out>/baseline.json instead; review it and copy it to tests/visual/paged/baseline.json.
+//
+// A fixture's `files` are what its relative URLs name: the WASM renderer loads them through `loadResource` against
+// PAGED_BASE_URL; Chromium, which loads nothing but data: URLs here, gets the same bytes with each reference (src, href,
+// url() and @import, in the document and in its stylesheets) rewritten to a data: URL, so it loads them honestly from
+// the same links, imports and @font-face rules.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +21,7 @@ import { PuppeteerPdfRenderer } from "../../../packages/puppeteer/src/index";
 import { createWasmRenderer, loadSystemFonts } from "../../../packages/wasm/src/node";
 import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA } from "../thresholds";
 import baseline from "./baseline.json";
-import { PAGED_FALLBACK, PAGED_FIXTURES } from "./fixtures";
+import { PAGED_BASE_URL, PAGED_FALLBACK, PAGED_FIXTURES, type PagedFixture } from "./fixtures";
 
 type PagedResult = { result: "pass" | "fail"; pages: number; chromiumPages: number; rmse: number; textDelta: number; unmatched: number } | { result: "unsupported"; message: string };
 
@@ -73,6 +78,57 @@ async function pages(pdf: string): Promise<Page[]> {
 
 const pageSize = { width: inches(PAGED_FALLBACK.width), height: inches(PAGED_FALLBACK.height), name: CUSTOM_PAGE_SIZE_NAME };
 const chromium = new PuppeteerPdfRenderer();
+
+/** Each of `fixture`'s files by its absolute URL. */
+async function fixtureFiles(fixture: PagedFixture): Promise<Map<string, Uint8Array>> {
+    const files = new Map<string, Uint8Array>();
+
+    for (const [path, file] of Object.entries(fixture.files ?? {})) {
+        let bytes: Uint8Array;
+
+        if (typeof file === "string") {
+            bytes = new TextEncoder().encode(file);
+        } else if ("path" in file) {
+            bytes = await Bun.file(file.path).bytes();
+        } else {
+            const match = new RegExp(`^${file.systemFont.replaceAll(".", "\\.")}$`);
+            const [font] = await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":"), match });
+
+            if (font === undefined) {
+                throw new Error(`${fixture.name}: the system font ${file.systemFont} is not installed`);
+            }
+
+            bytes = font;
+        }
+
+        files.set(new URL(path, PAGED_BASE_URL).href, bytes);
+    }
+
+    return files;
+}
+
+const MIME: Record<string, string> = { css: "text/css", png: "image/png", svg: "image/svg+xml", ttf: "font/ttf" };
+
+/** `text` (HTML or CSS at `base`) with each reference to one of `files` a data: URL; a stylesheet's own references first. */
+function inlineFiles(text: string, base: string, files: Map<string, Uint8Array>, depth = 0): string {
+    const pattern = /(\b(?:src|href)=")([^"]+)(")|(url\(\s*['"]?)([^'")]+)(['"]?\s*\))|(@import\s+['"])([^'"]+)(['"])/g;
+
+    return text.replace(pattern, (whole, ...groups: (string | undefined)[]) => {
+        const [before, ref, after] = [groups[0] ?? groups[3] ?? groups[6], groups[1] ?? groups[4] ?? groups[7], groups[2] ?? groups[5] ?? groups[8]];
+        const url = ref === undefined ? undefined : new URL(ref, base).href;
+        const bytes = url === undefined ? undefined : files.get(url);
+
+        if (url === undefined || bytes === undefined) {
+            return whole;
+        }
+
+        const extension = url.slice(url.lastIndexOf(".") + 1);
+        const content = extension === "css" && depth < 8 ? new TextEncoder().encode(inlineFiles(new TextDecoder().decode(bytes), url, files, depth + 1)) : bytes;
+
+        return `${before}data:${MIME[extension] ?? "application/octet-stream"};base64,${Buffer.from(content).toString("base64")}${after}`;
+    });
+}
+
 const wasm = await createWasmRenderer({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onMissingFont: "ignore" });
 const expected = baseline as Record<string, PagedResult>;
 const measured: Record<string, PagedResult> = {};
@@ -82,8 +138,14 @@ const started = performance.now();
 console.log("| fixture | WASM vs Chromium |\n|---|---|");
 for (const fixture of fixtures) {
     const out = join(root, fixture.name);
+    const files = await fixtureFiles(fixture);
     const print = async (name: string, renderer: PresentationRenderer) => {
-        writeFileSync(join(out, `${name}.pdf`), await renderer.render({ html: fixture.html, pageSize }));
+        const pdf =
+            renderer === chromium
+                ? await chromium.render({ html: files.size ? inlineFiles(fixture.html, PAGED_BASE_URL, files) : fixture.html, pageSize })
+                : await wasm.render({ html: fixture.html, pageSize }, files.size ? { baseUrl: PAGED_BASE_URL, loadResource: async url => files.get(url) } : {});
+
+        writeFileSync(join(out, `${name}.pdf`), pdf);
         await run(["pdftoppm", "-png", "-r", "96", join(out, `${name}.pdf`), join(out, name)]);
 
         return pages(join(out, `${name}.pdf`));

@@ -8,7 +8,19 @@
 /** The `pageSize` both renderers get, in inches: US Letter, for a document whose @page rule sets no size. */
 export const PAGED_FALLBACK = { width: 8.5, height: 11 } as const;
 
-export type PagedFixture = { name: string; html: string };
+/** Where a fixture's `files` are served from: relative URLs in its documents resolve against it. */
+export const PAGED_BASE_URL = "https://fixtures.invalid/paged/";
+
+/**
+ * A file a fixture's document names: CSS or SVG text, a file of the repository, or a system font of the visual image by
+ * its file name (no font file is added to the repository).
+ */
+export type PagedFile = string | { path: URL } | { systemFont: string };
+
+/** `files`: what the document's relative URLs name, by their path under PAGED_BASE_URL. */
+export type PagedFixture = { name: string; html: string; files?: Readonly<Record<string, PagedFile>> };
+
+const image = (name: string): PagedFile => ({ path: new URL(`../wasm/images/${name}`, import.meta.url) });
 
 const words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima"];
 
@@ -209,5 +221,41 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
             ".b { border: 2px solid #333; padding: 8px; margin-bottom: 12px; background: linear-gradient(#fde9d9, #c6dbef) } .c { box-decoration-break: clone }",
             `<p>${filler(25)}</p><div class="b">${filler(130, 1)}</div><div class="b c">${filler(130, 3)}</div>`,
         ),
+    },
+    // URLs the WASM renderer loads through `loadResource` (compare.ts serves `files`); Chromium gets the same bytes as
+    // data: URLs.
+    {
+        name: "resources/img",
+        html: small(
+            "p { margin: 0 0 8px } img { display: block; width: 160px; height: 80px; margin-bottom: 8px }",
+            `<p>${filler(10)}</p><img src="img/sample.png" alt=""><p>${filler(20, 2)}</p><img src="img/badge.png" alt="" style="width: 40px; height: 40px">`,
+        ),
+        files: { "img/sample.png": image("sample.png"), "img/badge.png": image("badge.png") },
+    },
+    {
+        name: "resources/background",
+        html: small(
+            "p { margin: 0 0 8px } .b { height: 60px; margin-bottom: 8px; border: 2px solid #333; padding: 6px } .tiles { background: url(img/badge.png) } .once { background: #eee url(img/badge.png) no-repeat; border-radius: 12px } .row { background-image: url('img/badge.png'); background-repeat: repeat-x }",
+            `<p>${filler(12)}</p><div class="b tiles">${filler(6)}</div><div class="b once">${filler(6, 1)}</div><div class="b row">${filler(6, 2)}</div>`,
+        ),
+        files: { "img/badge.png": image("badge.png") },
+    },
+    {
+        name: "resources/stylesheet-import",
+        html: `<!DOCTYPE html><html><head><title>Paged fixture</title><link rel="stylesheet" href="css/main.css"></head><body><h2>First</h2><p>${filler(40)}</p><div class="logo"></div><h2>Second</h2><p>${filler(30, 2)}</p></body></html>`,
+        files: {
+            "css/main.css": `@import "parts/breaks.css"; @page { size: 4in 3in; margin: 0 } body { margin: 16px; font: 14px/18px Arial, sans-serif } h2 { font: bold 18px/22px Arial; margin: 0 0 6px } p { margin: 0 0 8px } .logo { width: 60px; height: 60px; background: url(../img/badge.png) no-repeat; background-color: #eee }`,
+            "css/parts/breaks.css": "h2 { break-before: page; color: #4472c4 } h2:first-child { break-before: auto }",
+            "img/badge.png": image("badge.png"),
+        },
+    },
+    {
+        name: "resources/font-face",
+        html: small(
+            `@font-face { font-family: "Fixture Mono"; src: url(fonts/mono.ttf) format("truetype") } .mono { font-family: "Fixture Mono", monospace } p { margin: 0 0 8px }`,
+            `<p>${filler(15)}</p><p class="mono">${filler(30, 1)}</p><p>${filler(10, 2)}</p><p class="mono">${filler(20, 3)}</p>`,
+        ),
+        // Liberation Mono (SIL Open Font License), installed in the visual image.
+        files: { "fonts/mono.ttf": { systemFont: "LiberationMono-Regular.ttf" } },
     },
 ];

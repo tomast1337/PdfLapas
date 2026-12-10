@@ -27,7 +27,7 @@ use style::computed_values::object_fit::T as ObjectFit;
 use style::computed_values::text_decoration_style::T as DecorationStyle;
 use style::counter_style::CounterStyle;
 use style::properties::ComputedValues;
-use style::values::computed::{BorderStyle, CSSPixelLength, TextDecorationLine};
+use style::values::computed::{BorderStyle, BoxDecorationBreak, CSSPixelLength, TextDecorationLine};
 use style::values::generics::image::{GenericCircle, GenericEllipse, GenericEndingShape, GenericGradient, GenericGradientItem, GradientFlags, ShapeExtent};
 use style::values::generics::text::GenericTextDecorationLength;
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
@@ -177,6 +177,7 @@ impl Renderer {
                     ops: Vec::new(),
                     clip: Rect::new(0.0, 0.0, f64::from(g.width.unwrap_or(0.0)), f64::from(g.height.unwrap_or(0.0))),
                     canvas: None,
+                    clones: None,
                 };
                 if let Some(css) = deck_fetches {
                     return Err(at(format!(
@@ -650,6 +651,10 @@ pub(crate) struct Walk<'d> {
     /// The box whose background the page canvas takes instead (a document's root or `<body>`, CSS Backgrounds 3
     /// §2.11.2): the walk leaves its background colour out. None for a component.
     pub(crate) canvas: Option<NodeId>,
+    /// A paginated document's walk: the border box of each box with `box-decoration-break: clone`, in paint order, its
+    /// background, border and shadows wrapped in a group at opacity 1 (no other group has it), which paginating paints
+    /// once per fragment. None for a component, whose boxes never break.
+    pub(crate) clones: Option<Vec<Rect>>,
 }
 
 impl<'d> Walk<'d> {
@@ -964,6 +969,7 @@ impl<'d> Walk<'d> {
             ));
         }
         if own_box && !node.is_inline_with_only_block_children() {
+            let first = self.ops.len();
             // Chromium's order: outer shadows, background colour, background images, inset shadows, border.
             self.shadows(&styles, &name, false, (border_box, radii), (padding_box, inner_radii))?;
             let current = styles.clone_color();
@@ -979,6 +985,14 @@ impl<'d> Walk<'d> {
                 matches!(node.element_data().map(|e| &e.special_data), Some(SpecialElementData::TableRoot(table)) if table.collapsed_borders.is_some());
             if !collapsed {
                 self.border(&styles, &name, border_box, padding_box, radii, inner_radii, widths)?;
+            }
+            if let Some(clones) = &mut self.clones
+                && styles.get_border().box_decoration_break == BoxDecorationBreak::Clone
+                && self.ops.len() > first
+            {
+                let ops = self.ops.split_off(first);
+                self.ops.push(Op::Opacity { opacity: 1.0, ops });
+                clones.push(border_box);
             }
         }
         // A picture in its content box, placed by `object-fit` and `object-position` and clipped to the box's inner

@@ -62,9 +62,9 @@ pub(crate) struct Page {
     pub(crate) stretch: Vec<(f64, f64, Rgba)>,
 }
 
-/// The pages of a canvas `length` px long on pages `height` px tall, broken at `breaks` (in any order); past
-/// `MAX_PAGES`, the first `MAX_PAGES + 1` only.
-pub(crate) fn paginate(breaks: &[Break], length: f64, height: f64) -> Vec<Page> {
+/// The pages of a canvas `length` px long, page `i` (from 0) showing `height(i)` px of it, broken at `breaks` (in any
+/// order); past `MAX_PAGES`, the first `MAX_PAGES + 1` only.
+pub(crate) fn paginate(breaks: &[Break], length: f64, height: impl Fn(usize) -> f64) -> Vec<Page> {
     let mut order: Vec<&Break> = breaks.iter().collect();
     order.sort_by(|a, b| a.end.total_cmp(&b.end));
     let mut pages = Vec::new();
@@ -74,7 +74,7 @@ pub(crate) fn paginate(breaks: &[Break], length: f64, height: f64) -> Vec<Page> 
         if pages.len() > MAX_PAGES {
             return pages;
         }
-        let limit = top + height - header.map_or(0.0, |h| h.height());
+        let limit = top + height(pages.len()) - header.map_or(0.0, |h| h.height());
         let mut chosen: Option<(f64, &Break)> = None;
         // The first forced break on the page, past its start (none at the very top of a page: no empty page).
         for b in &order {
@@ -154,9 +154,9 @@ mod tests {
     fn breaks_as_late_as_it_can_and_skips_margins() {
         // Blocks 0-80, 100-180 and 200-280 with 20 px margins between them, on 150 px pages.
         let breaks = [Break::at(80.0, 100.0), Break::at(180.0, 200.0)];
-        assert_eq!(spans(&paginate(&breaks, 280.0, 150.0)), [(0.0, 80.0), (100.0, 180.0), (200.0, 280.0)]);
-        assert_eq!(spans(&paginate(&breaks, 280.0, 200.0)), [(0.0, 180.0), (200.0, 280.0)]);
-        assert_eq!(spans(&paginate(&[], 0.0, 200.0)), [(0.0, 0.0)]);
+        assert_eq!(spans(&paginate(&breaks, 280.0, |_| 150.0)), [(0.0, 80.0), (100.0, 180.0), (200.0, 280.0)]);
+        assert_eq!(spans(&paginate(&breaks, 280.0, |_| 200.0)), [(0.0, 180.0), (200.0, 280.0)]);
+        assert_eq!(spans(&paginate(&[], 0.0, |_| 200.0)), [(0.0, 0.0)]);
     }
 
     #[test]
@@ -166,16 +166,16 @@ mod tests {
             ..Break::at(140.0, 140.0)
         };
         assert_eq!(
-            spans(&paginate(&[Break::at(40.0, 40.0), avoided.clone()], 200.0, 150.0)),
+            spans(&paginate(&[Break::at(40.0, 40.0), avoided.clone()], 200.0, |_| 150.0)),
             [(0.0, 40.0), (40.0, 140.0), (140.0, 200.0)]
         );
-        assert_eq!(spans(&paginate(&[avoided], 200.0, 150.0)), [(0.0, 140.0), (140.0, 200.0)]);
+        assert_eq!(spans(&paginate(&[avoided], 200.0, |_| 150.0)), [(0.0, 140.0), (140.0, 200.0)]);
     }
 
     #[test]
     fn cuts_a_box_taller_than_the_page_where_the_page_ends() {
         assert_eq!(
-            spans(&paginate(&[Break::at(10.0, 10.0)], 330.0, 100.0)),
+            spans(&paginate(&[Break::at(10.0, 10.0)], 330.0, |_| 100.0)),
             [(0.0, 10.0), (10.0, 110.0), (110.0, 210.0), (210.0, 310.0), (310.0, 330.0)]
         );
         // The empty end of a tall box breaks anywhere.
@@ -184,14 +184,22 @@ mod tests {
             ..Break::at(20.0, 20.0)
         };
         assert_eq!(
-            spans(&paginate(&[Break::at(10.0, 10.0), tail], 300.0, 100.0)),
+            spans(&paginate(&[Break::at(10.0, 10.0), tail], 300.0, |_| 100.0)),
             [(0.0, 100.0), (100.0, 200.0), (200.0, 300.0)]
         );
     }
 
     #[test]
+    fn gives_each_page_its_own_height() {
+        // A first page 50 px tall (`@page :first { margin-top }`), then 100 px ones.
+        let breaks: Vec<Break> = (1..10).map(|i| Break::at(f64::from(i) * 25.0, f64::from(i) * 25.0)).collect();
+        let pages = paginate(&breaks, 250.0, |i| if i == 0 { 50.0 } else { 100.0 });
+        assert_eq!(spans(&pages), [(0.0, 50.0), (50.0, 150.0), (150.0, 250.0)]);
+    }
+
+    #[test]
     fn stops_past_the_page_limit() {
-        assert_eq!(paginate(&[], 1e12, 1.0).len(), MAX_PAGES + 1);
+        assert_eq!(paginate(&[], 1e12, |_| 1.0).len(), MAX_PAGES + 1);
     }
 
     #[test]
@@ -201,7 +209,7 @@ mod tests {
             ..Break::at(end, end + 5.0)
         };
         assert_eq!(
-            spans(&paginate(&[forced(0.0), forced(30.0), forced(60.0)], 100.0, 500.0)),
+            spans(&paginate(&[forced(0.0), forced(30.0), forced(60.0)], 100.0, |_| 500.0)),
             [(0.0, 30.0), (35.0, 60.0), (65.0, 100.0)]
         );
     }
@@ -216,7 +224,7 @@ mod tests {
             footer: Some(footer),
             ..Break::at(end, end)
         };
-        let pages = paginate(&[row(70.0), row(120.0), row(170.0)], 230.0, 100.0);
+        let pages = paginate(&[row(70.0), row(120.0), row(170.0)], 230.0, |_| 100.0);
         assert_eq!(spans(&pages), [(0.0, 70.0), (70.0, 120.0), (120.0, 170.0), (170.0, 230.0)]);
         assert_eq!((pages[0].header, pages[0].footer), (None, Some(footer)));
         assert_eq!((pages[1].header, pages[3].header, pages[3].footer), (Some(header), Some(header), None));
@@ -224,6 +232,6 @@ mod tests {
             stretch: vec![(0.0, 50.0, Rgba(1, 2, 3, 1.0))],
             ..Break::at(70.0, 80.0)
         };
-        assert_eq!(paginate(&[stretched], 150.0, 100.0)[0].stretch.len(), 1);
+        assert_eq!(paginate(&[stretched], 150.0, |_| 100.0)[0].stretch.len(), 1);
     }
 }

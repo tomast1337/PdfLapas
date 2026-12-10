@@ -2,6 +2,7 @@
 //! `new Renderer()`, `addFont(bytes): number`, `renderHtml(html): Uint8Array`,
 //! `renderDocument(html, widthIn, heightIn): Uint8Array`, `setResources(baseUrl?, loader)`,
 //! `addResource(kind, url, bytes)`, `documentResources(html, widthIn, heightIn): string[]`, `componentDisplayList(html): string`,
+//! `documentDisplayList(html, widthIn, heightIn): string`,
 //! `warnings(): string[]`, `missingFonts(): MissingFont[]`.
 use wasm_bindgen::prelude::*;
 
@@ -77,6 +78,13 @@ impl Renderer {
     #[wasm_bindgen(js_name = componentDisplayList)]
     pub fn component_display_list(&mut self, html: &str) -> Result<String, JsError> {
         self.0.component_display_list(html).map_err(|e| JsError::new(&e))
+    }
+
+    /// The display list of an HTML document's pages, laid out as `renderDocument` lays them out, as JSON
+    /// (docs/COMPONENTS.md "Display list"): what `@pdflapas/pdfkit` draws a paginated document from.
+    #[wasm_bindgen(js_name = documentDisplayList)]
+    pub fn document_display_list(&mut self, html: &str, width: f32, height: f32) -> Result<String, JsError> {
+        self.0.document_display_list(html, (width, height)).map_err(|e| JsError::new(&e))
     }
 
     pub fn warnings(&self) -> Vec<String> {

@@ -11,6 +11,7 @@ mod resources;
 pub use resources::ResourceKind;
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -30,7 +31,8 @@ use style::properties::ComputedValues;
 use style::values::specified::box_::DisplayInside;
 
 use crate::component::{Backgrounds, Faces, UNRESOLVED_URL, Walk, natural_size, rgba};
-use crate::display_list::{Gradient, Op};
+use crate::display_list::{self, Face, Gradient, Op};
+use crate::link::URL_SCHEMES;
 use crate::link::page_quad;
 use crate::model::{Link, Metadata};
 use crate::path::rect_path;
@@ -76,6 +78,77 @@ impl Renderer {
     /// not draw or load is an error naming the element and the property or URL.
     pub fn render_document(&mut self, html: &str, fallback: (f32, f32)) -> Result<Vec<u8>, String> {
         self.with_document(html, fallback, |r, paged| r.draw_document(&paged))
+    }
+
+    /// The display list of an HTML document's pages, laid out as `render_document` lays them out, as JSON
+    /// (docs/COMPONENTS.md "Display list"): what PDFKit draws a paginated document from. A font the loader loaded is
+    /// named by its URL. Errors as `render_document`'s.
+    pub fn document_display_list(&mut self, html: &str, fallback: (f32, f32)) -> Result<String, String> {
+        self.with_document(html, fallback, |r, paged| {
+            let mut faces = paged.faces;
+            for (face, font) in faces.iter_mut().zip(&paged.fonts) {
+                if let Face::Embedded { family, .. } = face {
+                    let url = r
+                        .resources
+                        .loaded
+                        .iter()
+                        .find(|((kind, _), bytes)| *kind == ResourceKind::Font && bytes.as_ref() == font.data.data())
+                        .map(|((_, url), _)| url.clone())
+                        .ok_or("internal: a font the document draws is neither added nor loaded")?;
+                    *face = Face::Resource {
+                        url,
+                        index: font.index,
+                        family: std::mem::take(family),
+                    };
+                }
+            }
+            let mut out = String::new();
+            display_list::faces_json(&mut out, &faces);
+            out += r#","title":"#;
+            match &paged.title {
+                Some(title) => display_list::json_string(&mut out, title),
+                None => out += "null",
+            }
+            out += r#","pages":["#;
+            for (i, page) in paged.pages.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                let _ = write!(out, r#"{{"width":{},"height":{},"ops":"#, page.width, page.height);
+                display_list::ops_json(&mut out, &page.ops);
+                out += r#","links":["#;
+                for (j, link) in page.links.iter().enumerate() {
+                    if j > 0 {
+                        out.push(',');
+                    }
+                    let rect = link.rect;
+                    let _ = write!(out, r#"{{"x":{},"y":{},"width":{},"height":{},"#, rect.x0, rect.y0, rect.width(), rect.height());
+                    match &link.target {
+                        LinkTarget::Page(index, y) => {
+                            let _ = write!(out, r#""page":{index},"top":{y}"#);
+                        }
+                        LinkTarget::Uri(href) => {
+                            if !URL_SCHEMES
+                                .iter()
+                                .any(|scheme| href.get(..scheme.len()).is_some_and(|s| s.eq_ignore_ascii_case(scheme)))
+                            {
+                                return Err(format!("<a href>: link '{href}' is not an http, https or mailto URL"));
+                            }
+                            out += r#""uri":"#;
+                            display_list::json_string(&mut out, href);
+                        }
+                    }
+                    if let Some(tooltip) = &link.tooltip {
+                        out += r#","tooltip":"#;
+                        display_list::json_string(&mut out, tooltip);
+                    }
+                    out.push('}');
+                }
+                out += "]}";
+            }
+            out += "]}";
+            Ok(out)
+        })
     }
 
     /// Lays out an HTML document into pages and hands them to `then`, its errors naming the document.
@@ -894,6 +967,7 @@ impl Renderer {
         }
         Ok(Paged {
             title,
+            faces: faces.list,
             fonts: faces.fonts,
             pages: drawn,
         })
@@ -981,6 +1055,8 @@ struct Laid {
 /// A document laid out into pages.
 pub(crate) struct Paged {
     pub(crate) title: Option<String>,
+    /// The face of each font in `fonts`, as a display list names it.
+    pub(crate) faces: Vec<Face>,
     pub(crate) fonts: Vec<parley::FontData>,
     pub(crate) pages: Vec<DrawnPage>,
 }

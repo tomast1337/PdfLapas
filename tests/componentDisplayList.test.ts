@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_ELEMENT_DEPTH, readComponentDisplayList } from "@pdflapas/model";
+import { MAX_ELEMENT_DEPTH, readComponentDisplayList, readDocumentDisplayList } from "@pdflapas/model";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
@@ -142,7 +142,9 @@ describe("component display list", () => {
         expect(reason("{")).toStartWith("not JSON");
         expect(reason([])).toBe("not an object");
         expect(reason({ ...LIST, version: 2 })).toBe("version 2, expected 1");
-        expect(reason({ ...LIST, faces: {} })).toBe("faces or components is not an array");
+        expect(reason({ ...LIST, faces: {} })).toBe("faces is not an array");
+        expect(reason({ ...LIST, components: {} })).toBe("components is not an array");
+        expect(reason({ ...LIST, faces: [{ kind: "resource", url: "https://example.test/a.ttf", index: 0, family: "A" }] })).toBe("face 0 is neither a font file's face nor an embedded font");
         expect(reason({ ...LIST, faces: [{ kind: "file", file: -1, index: 0, family: "Lorem" }] })).toBe("face 0 is neither a font file's face nor an embedded font");
         expect(reason({ ...LIST, faces: [{ kind: "embedded", font: 0 }] })).toBe("face 0 has no family");
         expect(reason({ ...LIST, components: [{ ...component, width: "384" }] })).toBe("component 0 has no box");
@@ -178,5 +180,40 @@ describe("component display list", () => {
         expect(reason(withOps([{ ...SHADOW, x: 0.5 }]))).toBe("component 0 op 0: a shadow needs a whole px rectangle, a colour and its mask");
         expect(reason(withOps([{ ...SHADOW, width: 4 }]))).toBe("component 0 op 0: a shadow's mask is not base64 of width x height bytes");
         expect(reason(withOps([nested]))).toEndWith(`groups nest deeper than ${3 * MAX_ELEMENT_DEPTH + 1}`);
+    });
+});
+
+describe("document display list", () => {
+    const PAGE = { width: 384, height: 288, ops: [TEXT], links: [{ x: 0, y: 10, width: 50, height: 20, page: 1, top: 16 }] };
+    const DOCUMENT = {
+        version: 1,
+        faces: [{ kind: "resource", url: "https://example.test/a.ttf", index: 0, family: "A" }],
+        title: null,
+        pages: [PAGE, { ...PAGE, width: 576, links: [{ x: 1, y: 2, width: 3, height: 4, uri: "https://example.com/", tooltip: "Out" }] }],
+    };
+    const documentReason = (value: unknown) => {
+        const read = readDocumentDisplayList(json(value));
+
+        return read.kind === "invalid" ? read.reason : "valid";
+    };
+
+    test("reads pages, their links and resource faces", () => {
+        const read = readDocumentDisplayList(json(DOCUMENT));
+
+        expect(read.kind === "list" && read.list.title).toBeUndefined();
+        expect(read.kind === "list" && read.list.faces).toEqual(DOCUMENT.faces as never);
+        expect(read.kind === "list" && read.list.pages.map(({ width, links }) => [width, links])).toEqual([
+            [384, [{ x: 0, y: 10, width: 50, height: 20, target: { kind: "page", page: 1, top: 16 }, tooltip: undefined }]],
+            [576, [{ x: 1, y: 2, width: 3, height: 4, target: { kind: "uri", uri: "https://example.com/" }, tooltip: "Out" }]],
+        ]);
+        expect(readDocumentDisplayList(json({ ...DOCUMENT, title: "T" }))).toMatchObject({ kind: "list", list: { title: "T" } });
+    });
+
+    test("names what a malformed list breaks", () => {
+        expect(documentReason({ ...DOCUMENT, title: 1 })).toBe("pages is not an array or title is not a string or null");
+        expect(documentReason({ ...DOCUMENT, pages: [{ ...PAGE, width: 0 }] })).toBe("page 0 has no size or links");
+        expect(documentReason({ ...DOCUMENT, pages: [PAGE] })).toBe("page 0 link 0 goes neither to a URL nor to a page");
+        expect(documentReason({ ...DOCUMENT, pages: [{ ...PAGE, links: [{ x: 0 }] }] })).toBe("page 0 link 0 has no box");
+        expect(documentReason({ ...DOCUMENT, pages: [{ ...PAGE, ops: [{ ...TEXT, face: 1 }], links: [] }] })).toBe("page 0 op 0: a text run needs a listed face, a size, a pen, embolden and skew");
     });
 });

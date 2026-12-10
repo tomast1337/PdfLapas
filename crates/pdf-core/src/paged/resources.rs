@@ -330,6 +330,26 @@ mod tests {
         let pdf = r.render_document(html, (4.0, 3.0)).unwrap();
         assert!(pdf.windows(14).any(|w| w == b"LiberationSans"));
         assert!(r.pdf_fonts.is_empty(), "a loaded font's PDF font is dropped after its render");
+        // The display list names it by its URL, with the pages, their size and their links.
+        let list = r
+            .document_display_list(
+                &format!("{html}<p><a href=\"https://example.com/\" title=\"t\">link</a> <a href=\"#x\">in</a></p><p id=\"x\">x</p>"),
+                (4.0, 3.0),
+            )
+            .unwrap();
+        assert!(
+            list.starts_with(r#"{"version":1,"faces":[{"kind":"resource","url":"https://example.test/docs/face.ttf","index":0,"family":"Loaded Face"}"#),
+            "{list}"
+        );
+        assert!(list.contains(r#""title":null,"pages":[{"width":384,"height":288,"ops":["#), "{list}");
+        assert!(
+            list.contains(r#","uri":"https://example.com/","tooltip":"t"}"#) && list.contains(r#""page":0,"top":"#),
+            "{list}"
+        );
+        let error = r
+            .document_display_list(&format!("{html}<p><a href=\"javascript:x\">x</a></p>"), (4.0, 3.0))
+            .unwrap_err();
+        assert_eq!(error, "HTML document: <a href>: link 'javascript:x' is not an http, https or mailto URL");
     }
 
     #[test]

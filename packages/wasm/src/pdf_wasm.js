@@ -156,6 +156,36 @@ export class Renderer {
         return this;
     }
     /**
+     * Renders an HTML document that is not a profile document, split into pages: `width` by `height` inches unless its
+     * `@page` rule sets a size (docs/BACKENDS.md "Paginated HTML documents (WASM)").
+     * @param {string} html
+     * @param {number} width
+     * @param {number} height
+     * @returns {Uint8Array}
+     */
+    renderDocument(html, width, height) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val2 = +width;
+            const val3 = +height;
+            const ptr0 = passStringToWasm0(html, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.renderer_renderDocument(retptr, this.__wbg_ptr, ptr0, len0, val2, val3);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            var v4 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export2(r0, r1 * 1, 1);
+            return v4;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * Renders a PdfLapas HTML profile document (`toHtml().html`).
      * @param {string} html
      * @returns {Uint8Array}

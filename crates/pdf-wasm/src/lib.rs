@@ -1,5 +1,6 @@
 //! wasm-bindgen binding. JS surface:
-//! `new Renderer()`, `addFont(bytes): number`, `renderHtml(html): Uint8Array`, `componentDisplayList(html): string`,
+//! `new Renderer()`, `addFont(bytes): number`, `renderHtml(html): Uint8Array`,
+//! `renderDocument(html, widthIn, heightIn): Uint8Array`, `componentDisplayList(html): string`,
 //! `warnings(): string[]`, `missingFonts(): MissingFont[]`.
 use wasm_bindgen::prelude::*;
 
@@ -36,6 +37,13 @@ impl Renderer {
     #[wasm_bindgen(js_name = renderHtml)]
     pub fn render_html(&mut self, html: &str) -> Result<Vec<u8>, JsError> {
         self.0.render_html(html).map_err(|e| JsError::new(&e))
+    }
+
+    /// Renders an HTML document that is not a profile document, split into pages: `width` by `height` inches unless its
+    /// `@page` rule sets a size (docs/BACKENDS.md "Paginated HTML documents (WASM)").
+    #[wasm_bindgen(js_name = renderDocument)]
+    pub fn render_document(&mut self, html: &str, width: f32, height: f32) -> Result<Vec<u8>, JsError> {
+        self.0.render_document(html, (width, height)).map_err(|e| JsError::new(&e))
     }
 
     /// The display list of every component of a PdfLapas HTML profile document, as JSON (docs/COMPONENTS.md

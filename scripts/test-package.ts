@@ -120,9 +120,6 @@ try {
         ),
     );
     await run([process.execPath, "install", "--ignore-scripts"], consumerDirectory);
-    // --ignore-scripts skips Puppeteer's browser download, and the consumer resolves the newest
-    // puppeteer@^24 (not our lockfile's), so fetch the browser that version renders with.
-    await run([process.execPath, "x", "puppeteer", "browsers", "install", "chrome-headless-shell"], consumerDirectory);
 
     try {
         await access(join(consumerDirectory, "node_modules/pptxgenjs"));
@@ -133,7 +130,8 @@ try {
         }
     }
 
-    for (const optional of ["react", "react-dom"]) {
+    // Optional peers: React for @pdflapas/react, Puppeteer for renderer: "puppeteer" (#65). The default renderer is WASM.
+    for (const optional of ["react", "react-dom", "@pdflapas/puppeteer", "puppeteer", "puppeteer-core"]) {
         if (await Bun.file(join(consumerDirectory, "node_modules", optional, "package.json")).exists()) {
             throw new Error(`Core-only installation unexpectedly installed ${optional}`);
         }
@@ -141,6 +139,8 @@ try {
 
     const consumerSource = `
 import PuppeteerGen, {
+    closeBrowser,
+    closeDefaultRenderer,
     InvalidModelError,
     modelToHtml,
     modelToPdf,
@@ -197,6 +197,13 @@ for (const [Target, unkerned] of [[ConsumerDeck, true], [PuppeteerGenLibreOffice
     deck.addSlide().addText("Target", { x: 1, y: 1, w: 3, h: 1, fontSize: 10 });
     if ((await deck.toHtml()).html.includes("font-kerning: none") !== unkerned) throw new Error(\`\${Target.name} wrote the wrong font-kerning\`);
 }
+// Without the optional Puppeteer packages: the default renders, "puppeteer" names what to install, closeBrowser() is a no-op.
+const pdf = await presentation.toPdf();
+if (new TextDecoder("latin1").decode(pdf.subarray(0, 5)) !== "%PDF-") throw new Error("The default renderer did not draw the consumer deck");
+const missing = await new PuppeteerGen(undefined, { renderer: "puppeteer" }).toPdf().then(() => "", (error: Error) => error.message);
+if (!missing.startsWith('renderer "puppeteer" needs the optional packages @pdflapas/puppeteer and puppeteer: install them (npm install @pdflapas/puppeteer puppeteer)')) throw new Error(\`renderer "puppeteer" without Puppeteer: \${missing}\`);
+await closeBrowser();
+await closeDefaultRenderer();
 console.log("standalone package consumer passed");
 `;
     const consumerSourcePath = join(consumerDirectory, "consumer.ts");
@@ -487,6 +494,41 @@ console.log(\`native package consumer passed under \${"Bun" in globalThis ? "Bun
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
     await run([process.execPath, "run", nativeConsumerPath], consumerDirectory);
     await run(["node", "--experimental-strip-types", nativeConsumerPath], consumerDirectory);
+    // Puppeteer opted into (#65): the optional peers installed beside the core, Chromium fetched for that version. The
+    // "edit the HTML, print with Puppeteer" path: toHtml() into PuppeteerPdfRenderer.render(), and renderer: "puppeteer".
+    const puppeteerManifest = (await Bun.file(resolve(projectRoot, "packages/puppeteer/package.json")).json()) as { dependencies: Record<string, string> };
+
+    await run([process.execPath, "add", "--ignore-scripts", `@pdflapas/puppeteer@file:${tarballs["@pdflapas/puppeteer"]}`, `puppeteer@${puppeteerManifest.dependencies.puppeteer}`], consumerDirectory);
+    // --ignore-scripts skips Puppeteer's browser download, and the consumer resolves the newest puppeteer in that range
+    // (not our lockfile's), so fetch the browser that version renders with.
+    await run([process.execPath, "x", "puppeteer", "browsers", "install", "chrome-headless-shell"], consumerDirectory);
+    const puppeteerConsumerSource = `
+import PuppeteerGen, { closeBrowser, modelToPdf, PAGE_SIZES, pptxHtmlDocument } from "${names.main}";
+import { PuppeteerPdfRenderer, printHtml } from "@pdflapas/puppeteer";
+
+const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, index) => byte === b[index]);
+const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: "puppeteer" });
+presentation.addSlide().addText("Draft", { x: 1, y: 1, w: 4, h: 1 });
+const document = await presentation.toHtml();
+const printed = await new PuppeteerPdfRenderer().render(document);
+if (new TextDecoder("latin1").decode(printed.subarray(0, 5)) !== "%PDF-") throw new Error("PuppeteerPdfRenderer did not print toHtml()");
+if (!same(await presentation.toPdf(), printed) || !same(await modelToPdf(presentation.getModel(), { renderer: "puppeteer" }), printed)) throw new Error('renderer: "puppeteer" printed other bytes than PuppeteerPdfRenderer');
+const edited = pptxHtmlDocument(document.html.replace(">Draft</span>", ">Final</span>"));
+if (!edited.html.includes(">Final</span>") || same(await new PuppeteerPdfRenderer().render(edited), printed)) throw new Error("PuppeteerPdfRenderer did not print the edited HTML");
+if (!printHtml(document.html).includes(">Draft</span>")) throw new Error("printHtml() lost the deck's text");
+await closeBrowser();
+console.log(\`Puppeteer package consumer printed toHtml() and edited HTML under \${"Bun" in globalThis ? "Bun" : "Node.js"}\`);
+`;
+    const puppeteerConsumerPath = join(consumerDirectory, "puppeteer-consumer.ts");
+
+    await Bun.write(puppeteerConsumerPath, puppeteerConsumerSource);
+    const puppeteerConfig = await Bun.file(join(consumerDirectory, "tsconfig.json")).json();
+
+    puppeteerConfig.files.push("puppeteer-consumer.ts");
+    await Bun.write(join(consumerDirectory, "tsconfig.json"), JSON.stringify(puppeteerConfig, null, 2));
+    await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
+    await run([process.execPath, "run", puppeteerConsumerPath], consumerDirectory);
+    await run(["node", "--experimental-strip-types", puppeteerConsumerPath], consumerDirectory);
     // Install React only after the core consumer has been typechecked and run without it.
     await run([process.execPath, "add", "--dev", "--ignore-scripts", ...["react", "react-dom", "@types/react", "@types/react-dom"].map(name => `${name}@${rootMetadata.devDependencies[name]}`)], consumerDirectory);
     const reactConsumerSource = `
@@ -525,7 +567,7 @@ console.log("React adapter package consumer passed");
 
     // The same consumers under Node's own resolution (nodenext), which needs file extensions in every
     // relative import of the shipped declarations (#226), plus a CommonJS file that requires each entry.
-    // The main entry's declarations reach @pdflapas/model and @pdflapas/puppeteer, and skipLibCheck is off.
+    // The main entry's declarations reach @pdflapas/model and @pdflapas/wasm, and skipLibCheck is off.
     const requireConsumerSource = `
 import Main = require("${names.main}");
 import Html = require("${names.html}");

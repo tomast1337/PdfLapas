@@ -153,6 +153,7 @@ impl Renderer {
             ops: Vec::new(),
             clip: Rect::ZERO,
             canvas: None,
+            clones: None,
         };
         let mut out = Vec::new();
         for ((page, drawn), setup) in pages.into_iter().zip(&placed).zip(setups) {

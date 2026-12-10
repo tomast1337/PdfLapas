@@ -178,7 +178,10 @@ root=$PWD
 # +21,157 B: text decoration, list markers, floats and inset borders (#873): the decoration and marker drawing and
 # glyph intercepts in pdf-core, Blitz's list numbering, and Taffy's float layout (the blitz-dom `floats` feature),
 # 2,520,247 -> 2,541,404 B measured; budget = that size.
-GZIP_BUDGET=2541404
+# +8,686 B: breaking inside flex lines, grid rows and table rows, and box-decoration-break (#873): the per-item page
+# split, the stitching of the display list across breaks and the cloned fragment decorations in pdf-core,
+# 2,541,404 -> 2,550,090 B measured; budget = that size.
+GZIP_BUDGET=2550090
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

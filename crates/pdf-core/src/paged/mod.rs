@@ -17,15 +17,14 @@ use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::destination::XyzDestination;
 use krilla::geom::{Point, Size, Transform};
 use krilla::page::PageSettings;
-use kurbo::{Affine, Rect, Shape as _};
+use kurbo::{Affine, BezPath, PathEl, Rect, Shape as _};
 use parley::fontique::SourceCache;
 use parley::{FontContext, PositionedLayoutItem};
 use style::properties::ComputedValues;
 use style::values::specified::box_::DisplayInside;
 
-use crate::color::Rgba;
 use crate::component::{Faces, Walk, rgba};
-use crate::display_list::Op;
+use crate::display_list::{Gradient, Op};
 use crate::link::page_quad;
 use crate::model::{Link, Metadata};
 use crate::path::rect_path;
@@ -33,7 +32,8 @@ use crate::profile::dom::{self, DomError, MAX_ELEMENT_DEPTH};
 use crate::{PT_PER_PX, PX_PER_IN, Renderer, document_info};
 use blitz_dom::CopyStyleGetters;
 use blitz_dom::node::SpecialElementData;
-use fragment::{Break, MAX_PAGES};
+use fragment::{Break, Column, MAX_PAGES, Page, Row, Shift};
+use style::values::computed::BoxDecorationBreak;
 
 /// `orphans` and `widows` when the document sets neither (CSS Fragmentation 3).
 const DEFAULT_ORPHANS_WIDOWS: usize = 2;
@@ -181,6 +181,7 @@ impl Renderer {
             // pages' if a document overflows into a left page's wider margin.
             clip: Rect::new(-margin_left, -CANVAS_REACH, setup.width - margin_left, CANVAS_REACH),
             canvas: canvas.map(|(id, _)| id),
+            clones: Some(Vec::new()),
         };
         walk.check(root)?;
         // Each element by its id, the links, and what paginating refuses: a fixed box, which Chromium repeats on
@@ -222,8 +223,8 @@ impl Renderer {
 
         // The breaks, the canvas's length, and the pages.
         let mut breaks = Vec::new();
-        let mut stretch = Vec::new();
-        collect(&walk, root, 0, content.1, &mut stretch, &mut breaks)?;
+        let mut rows = Vec::new();
+        collect(&walk, root, 0, (0.0, 0.0), content.1, &mut breaks, &mut rows)?;
         // A float is not split, unless taller than a page: the breaks beside it (between the lines wrapping it, or
         // the blocks next to it) go against that.
         for brk in &mut breaks {
@@ -238,7 +239,7 @@ impl Renderer {
             let layout = walk.node(root)?.final_layout();
             f64::from(layout.location.y + layout.size.height)
         };
-        let pages = fragment::paginate(&breaks, length, |index| {
+        let (pages, shifts) = fragment::paginate(&breaks, &rows, length, |index| {
             kinds
                 .get(kind(index))
                 .and_then(|k| k.as_ref().ok())
@@ -322,12 +323,17 @@ impl Renderer {
                     f64::from(p.y + size.height),
                 ));
             }
+            // On the stitched canvas the pages cut.
+            for rect in &mut rects {
+                let x = rect.center().x;
+                *rect = Rect::new(rect.x0, stitched(&shifts, x, rect.y0, rect.y0), rect.x1, stitched(&shifts, x, rect.y1, rect.y0));
+            }
             links.push((rects, href, title));
         }
         // Where each internal link lands: the page showing its target's top, and the place on that page (px).
         let page_of = |y: f64| -> Option<(usize, f64)> {
             for ((index, page), setup) in pages.iter().enumerate().zip(&setups) {
-                if y < page.to || index + 1 == pages.len() {
+                if y < page.end || index + 1 == pages.len() {
                     let header = page.header.map_or(0.0, |h| h.height());
                     return Some((index, setup.margins[0].round() + header + (y - page.from).max(0.0)));
                 }
@@ -335,7 +341,15 @@ impl Renderer {
             None
         };
 
-        let ops = std::mem::take(&mut walk.ops);
+        // The canvas stitched as the pages cut it, each clone box's decorations painted on each of its fragments.
+        let boxes = walk.clones.take().unwrap_or_default();
+        let mut clones = Clones {
+            boxes: &boxes,
+            next: 0,
+            pages: &pages,
+            shifts: &shifts,
+        };
+        let ops = reshape(&walk.ops, &|x, y, top| stitched(&shifts, x, y, top), Some(&mut clones));
         drop(walk);
         let root_style = document
             .get_node(root)
@@ -356,7 +370,6 @@ impl Renderer {
             pages: Vec::new(),
         };
         for ((page, setup), boxes) in pages.iter().zip(&setups).zip(furniture) {
-            let [_, _, margin_bottom, _] = setup.margins;
             // Chromium puts the page area at whole px: a 0.3in (28.8px) margin starts the content at 29px. Its margin
             // boxes stay where the margins put them.
             let (margin_top, margin_left) = (setup.margins[0].round(), setup.margins[3].round());
@@ -368,7 +381,10 @@ impl Renderer {
             if let Some(h) = page.header {
                 strips.push((h.y0, h.y1, Some((h.x0, h.x1)), margin_top));
             }
-            strips.push((page.from, page.to, None, margin_top + header_height));
+            // The page down to its end, where the boxes broken at its end reach; down to its content's end above a
+            // repeated footer.
+            let shown = if page.footer.is_some() { page.to } else { page.end };
+            strips.push((page.from, shown, None, margin_top + header_height));
             let mut page_ops = Vec::new();
             if let Some((_, color)) = canvas {
                 page_ops.push(Op::Fill {
@@ -380,17 +396,6 @@ impl Renderer {
             page_ops.extend(boxes);
             for s in strips.iter().copied() {
                 place(&mut page_ops, &ops, s, margin_left, setup.width);
-            }
-            // A box the page breaks inside fills the rest of the page with its background.
-            let bottom = setup.height - margin_bottom;
-            for &(x0, x1, color) in &page.stretch {
-                if bottom > below {
-                    page_ops.push(Op::Fill {
-                        path: rect_path((margin_left + x0) as f32, below as f32, (x1 - x0) as f32, (bottom - below) as f32, 0.0),
-                        even_odd: false,
-                        color,
-                    });
-                }
             }
             if let Some(f) = page.footer {
                 let strip = (f.y0, f.y1, Some((f.x0, f.x1)), below);
@@ -411,7 +416,10 @@ impl Renderer {
                         let target = match href.strip_prefix('#') {
                             Some(fragment) => {
                                 let target = ids.get(fragment).and_then(|&id| document.get_node(id));
-                                let Some((index, y)) = target.and_then(|t| page_of(f64::from(t.absolute_position(0.0, 0.0).y))) else {
+                                let Some((index, y)) = target.and_then(|t| {
+                                    let p = t.absolute_position(0.0, 0.0);
+                                    page_of(stitched(&shifts, f64::from(p.x), f64::from(p.y), f64::from(p.y)))
+                                }) else {
                                     continue;
                                 };
                                 LinkTarget::Page(index, y)
@@ -607,6 +615,239 @@ fn place(page: &mut Vec<Op>, ops: &[Op], (y0, y1, x, at): Strip, margin_left: f6
     });
 }
 
+/// Where the canvas point at `x`, `y` of a shape whose top is at `top` lands on the stitched canvas the pages cut
+/// (`Shift::y_on`).
+fn stitched(shifts: &[Shift], x: f64, y: f64, top: f64) -> f64 {
+    let (mut y, mut top) = (y, top);
+    for shift in shifts {
+        // A shift moves nothing above the page it was made on, nor does any later one.
+        if y < shift.top {
+            break;
+        }
+        (y, top) = (shift.y_on(x, y, top), shift.y_on(x, top, top));
+    }
+    y
+}
+
+/// The `box-decoration-break: clone` boxes the walk marked, in paint order, and the pages their fragments fall on.
+struct Clones<'a> {
+    boxes: &'a [Rect],
+    next: usize,
+    pages: &'a [Page],
+    shifts: &'a [Shift],
+}
+
+/// `ops` with each point moved down the page to `to(x, y, top)`, `x` being the op's centre (a text run's start)
+/// and `top` the op's top: a path
+/// point by point, so a box grows with what it holds; a text run, an image and a transformed group whole; a gradient
+/// stretched with its box; a shadow's mask by repeating its middle row. With `clones`, each group the walk marked as a
+/// clone box's decorations is painted once per fragment instead (`fragments`).
+fn reshape(ops: &[Op], to: &dyn Fn(f64, f64, f64) -> f64, mut clones: Option<&mut Clones>) -> Vec<Op> {
+    let mut out = Vec::with_capacity(ops.len());
+    for op in ops {
+        let moved = match op {
+            Op::Fill { path, even_odd, color } => {
+                // A fill starting between where a page ends and the next one starts (a collapsed border two table rows
+                // share) shows on both pages, as in Chromium.
+                let b = path.bounding_box();
+                let probe = b.y0 + 1e-3;
+                if to(b.center().x, probe, f64::NAN) != to(b.center().x, probe, probe) {
+                    out.push(Op::Fill {
+                        path: bend(path, &|x, y, _| to(x, y, f64::NAN)),
+                        even_odd: *even_odd,
+                        color: *color,
+                    });
+                }
+                Op::Fill {
+                    path: bend(path, to),
+                    even_odd: *even_odd,
+                    color: *color,
+                }
+            }
+            Op::Gradient { path, gradient, stops } => {
+                let b = path.bounding_box();
+                let x = b.center().x;
+                let (top, bottom) = (to(x, b.y0, b.y0), to(x, b.y1, b.y0));
+                let scale = if b.height() > 0.0 { (bottom - top) / b.height() } else { 1.0 };
+                let along = |y: f32| (top + (f64::from(y) - b.y0) * scale) as f32;
+                let gradient = match *gradient {
+                    Gradient::Linear { x1, y1, x2, y2 } => Gradient::Linear {
+                        x1,
+                        y1: along(y1),
+                        x2,
+                        y2: along(y2),
+                    },
+                    Gradient::Radial { cx, cy, rx, ry } => Gradient::Radial {
+                        cx,
+                        cy: along(cy),
+                        rx,
+                        ry: if scale > 0.0 { (f64::from(ry) * scale) as f32 } else { ry },
+                    },
+                };
+                Op::Gradient {
+                    path: bend(path, to),
+                    gradient,
+                    stops: stops.clone(),
+                }
+            }
+            Op::Image { x, y, width, height, src } => Op::Image {
+                x: *x,
+                y: to(f64::from(*x + width / 2.0), f64::from(*y), f64::from(*y)) as f32,
+                width: *width,
+                height: *height,
+                src: src.clone(),
+            },
+            Op::Text(run) => Op::Text(crate::display_list::TextRun {
+                y: to(f64::from(run.x), f64::from(run.y), f64::from(run.y)) as f32,
+                ..run.clone()
+            }),
+            Op::Shadow {
+                x,
+                y,
+                width,
+                height,
+                color,
+                alpha,
+            } => {
+                let cx = f64::from(*x) + f64::from(*width) / 2.0;
+                let top = to(cx, f64::from(*y), f64::from(*y)).round();
+                let rows = (to(cx, f64::from(*y) + f64::from(*height), f64::from(*y)) - top).round().max(0.0) as u32;
+                // The mask's top half from its top, its bottom half from its bottom, the middle row repeated between.
+                let (w, h, n) = (*width as usize, *height as usize, rows as usize);
+                let mut mask = Vec::with_capacity(w * n);
+                for r in 0..n {
+                    let source = if h == 0 {
+                        0
+                    } else if r < n / 2 {
+                        r.min(h / 2)
+                    } else {
+                        (h + r).saturating_sub(n).max(h / 2).min(h - 1)
+                    };
+                    mask.extend_from_slice(alpha.get(source * w..(source + 1) * w).unwrap_or_default());
+                }
+                Op::Shadow {
+                    x: *x,
+                    y: top as i32,
+                    width: *width,
+                    height: if mask.len() == w * n { rows } else { 0 },
+                    color: *color,
+                    alpha: mask.into(),
+                }
+            }
+            Op::Clip { path, ops } => Op::Clip {
+                path: bend(path, to),
+                ops: reshape(ops, to, clones.as_deref_mut()),
+            },
+            Op::Opacity { opacity, ops } if *opacity >= 1.0 && clones.is_some() => {
+                if let Some(clones) = clones.as_deref_mut() {
+                    out.extend(fragments(clones, ops));
+                }
+                continue;
+            }
+            Op::Opacity { opacity, ops } => Op::Opacity {
+                opacity: *opacity,
+                ops: reshape(ops, to, clones.as_deref_mut()),
+            },
+            Op::Transform { matrix, ops } => {
+                // A transformed box does not break: it moves whole, by as much as its top.
+                // shortcut: a transformed box a break crosses is not stretched (its background stays its height);
+                // bend transformed paths if documents need it.
+                let mut bounds: Option<Rect> = None;
+                extent(ops, Affine::new(matrix.map(f64::from)), &mut bounds);
+                let dy = bounds.map_or(0.0, |b| to(b.center().x, b.y0, b.y0) - b.y0);
+                let mut matrix = *matrix;
+                matrix[5] += dy as f32;
+                // A clone box inside it does not break either: its decorations stay as they are.
+                let mut ops = ops.clone();
+                if let Some(clones) = clones.as_deref_mut() {
+                    ops = reshape(&ops, &|_, y, _| y, Some(clones));
+                }
+                Op::Transform { matrix, ops }
+            }
+        };
+        out.push(moved);
+    }
+    out
+}
+
+/// A clone box's decorations, the next marked one's (`Clones`), painted on each of its fragments: each fragment its own
+/// box, from the box's top or its page's, to the box's bottom or its page's end (CSS Fragmentation 3 §5.4).
+fn fragments(clones: &mut Clones, ops: &[Op]) -> Vec<Op> {
+    let Some(&b) = clones.boxes.get(clones.next) else {
+        return ops.to_vec();
+    };
+    clones.next += 1;
+    let x = b.center().x;
+    let (top, bottom) = (stitched(clones.shifts, x, b.y0, b.y0), stitched(clones.shifts, x, b.y1, b.y0));
+    let middle = (b.y0 + b.y1) / 2.0;
+    let mut out = Vec::new();
+    for page in clones.pages {
+        let end = if page.footer.is_some() { page.to } else { page.end };
+        if top >= end - 0.5 || bottom <= page.from + 0.5 {
+            continue;
+        }
+        let (f0, f1) = (top.max(page.from), bottom.min(end));
+        // Its top edge from the fragment's top, its bottom edge from the fragment's bottom.
+        let anchored = reshape(ops, &|_, y, _| if y <= middle { f0 + (y - b.y0) } else { f1 - (b.y1 - y) }, None);
+        out.push(Op::Clip {
+            path: rect_path(
+                -CANVAS_REACH as f32,
+                page.from as f32,
+                (2.0 * CANVAS_REACH) as f32,
+                (end - page.from) as f32,
+                0.0,
+            ),
+            ops: anchored,
+        });
+    }
+    out
+}
+
+/// `path` with each point moved down the page to `to(x, y)`, `x` being the path's centre.
+fn bend(path: &BezPath, to: &dyn Fn(f64, f64, f64) -> f64) -> BezPath {
+    let b = path.bounding_box();
+    let x = b.center().x;
+    let at = |p: kurbo::Point| kurbo::Point::new(p.x, to(x, p.y, b.y0));
+    let mut out = BezPath::new();
+    for el in path.elements() {
+        out.push(match *el {
+            PathEl::MoveTo(p) => PathEl::MoveTo(at(p)),
+            PathEl::LineTo(p) => PathEl::LineTo(at(p)),
+            PathEl::QuadTo(a, p) => PathEl::QuadTo(at(a), at(p)),
+            PathEl::CurveTo(a, c, p) => PathEl::CurveTo(at(a), at(c), at(p)),
+            PathEl::ClosePath => PathEl::ClosePath,
+        });
+    }
+    out
+}
+
+/// Adds to `bounds` the bounds of `ops` under `affine` (a text run by its pen's start).
+fn extent(ops: &[Op], affine: Affine, bounds: &mut Option<Rect>) {
+    for op in ops {
+        let rect = match op {
+            Op::Fill { path, .. } | Op::Gradient { path, .. } => path.bounding_box(),
+            Op::Image { x, y, width, height, .. } => Rect::new(f64::from(*x), f64::from(*y), f64::from(x + width), f64::from(y + height)),
+            Op::Shadow { x, y, width, height, .. } => Rect::new(
+                f64::from(*x),
+                f64::from(*y),
+                f64::from(*x) + f64::from(*width),
+                f64::from(*y) + f64::from(*height),
+            ),
+            Op::Text(run) => Rect::new(f64::from(run.x), f64::from(run.y), f64::from(run.x), f64::from(run.y)),
+            Op::Clip { ops, .. } | Op::Opacity { ops, .. } => {
+                extent(ops, affine, bounds);
+                continue;
+            }
+            Op::Transform { matrix, ops } => {
+                extent(ops, affine * Affine::new(matrix.map(f64::from)), bounds);
+                continue;
+            }
+        };
+        let rect = affine.transform_rect_bbox(rect);
+        *bounds = Some(bounds.map_or(rect, |b| b.union(rect)));
+    }
+}
+
 /// A fragmentation property of `styles` as written, lower case (`css::RENAMED`), or `None` when unset.
 fn property(styles: &ComputedValues, name: &str) -> Option<String> {
     let value = styles.custom_properties().get_for_cssom(&style::Atom::from(name))?;
@@ -649,15 +890,18 @@ fn edge_break(walk: &Walk, id: NodeId, after: bool) -> Result<(bool, bool), Stri
     Ok((false, own_avoid))
 }
 
-/// Whether a box with `styles` fragments by its children: a block container in normal flow. A flex or grid container,
-/// a transformed box and a replaced element are monolithic.
-// shortcut: flex and grid containers and table cells are not broken inside, a row or item taller than a page is cut;
-// break them by their lines and items if documents need it.
+/// Whether a box with `styles` fragments by its children for `break-before` and `break-after`: a block container in
+/// normal flow. A flex or grid container, a transformed box and a replaced element pass none on.
 fn breakable_block(styles: &ComputedValues) -> bool {
     let b = styles.get_box();
     matches!(b.display.inside(), DisplayInside::Flow | DisplayInside::FlowRoot)
         && b.display.outside() == style::values::specified::box_::DisplayOutside::Block
         && b.transform.0.is_empty()
+}
+
+/// Whether `styles` avoid breaks inside its box (`break-inside: avoid`): 1 if so.
+fn avoids(styles: &ComputedValues) -> u32 {
+    u32::from(matches!(property(styles, "pdflapas-break-inside").as_deref(), Some("avoid" | "avoid-page")))
 }
 
 /// The children of `id` in normal flow, as Blitz lays them out (anonymous blocks included): no float.
@@ -682,27 +926,63 @@ fn in_flow(walk: &Walk, id: NodeId) -> Result<Vec<NodeId>, String> {
     Ok(kept)
 }
 
-/// Adds to `breaks` the places the box `id` breaks inside: between its block children, between its lines, between
-/// its table rows and in its empty end. `avoid` counts the `break-inside: avoid` boxes around it; `stretch` holds their
-/// background colours.
-fn collect(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f64, f64, Rgba)>, breaks: &mut Vec<Break>) -> Result<(), String> {
+/// A box of a row that breaks inside (a flex or grid item, a table cell) as a column: its extent, content and breaks;
+/// it reaches the row's `bottom` if stretched.
+fn column(walk: &Walk, id: NodeId, bottom: f64, page: f64) -> Result<Column, String> {
     let node = walk.node(id)?;
-    let Some(styles) = node.primary_styles() else { return Ok(()) };
-    if styles.get_box().display.is_none() || (id != walk.document.root_element().id && !breakable_block(&styles)) {
-        if let Some(SpecialElementData::TableRoot(_)) = node.element_data().map(|e| &e.special_data) {
-            return table(walk, id, avoid, page, stretch, breaks);
-        }
-        return Ok(());
-    }
-    let avoid = avoid + u32::from(matches!(property(&styles, "pdflapas-break-inside").as_deref(), Some("avoid" | "avoid-page")));
     let p = node.absolute_position(0.0, 0.0);
     let layout = node.final_layout();
-    let background = styles.get_background();
-    let color = rgba(&background.background_color.resolve_to_absolute(&styles.clone_color()));
-    let pushed = color.3 > 0.0 && walk.canvas != Some(id);
-    if pushed {
-        stretch.push((f64::from(p.x), f64::from(p.x + layout.size.width), color));
+    let mut breaks = Vec::new();
+    // shortcut: a row inside a box of a row does not break inside, so a box taller than the page in it is cut where the
+    // page ends; break nested rows if documents need it.
+    let end = collect(walk, id, 0, (0.0, 0.0), page, &mut breaks, &mut Vec::new())?;
+    Ok(Column {
+        x0: f64::from(p.x),
+        x1: f64::from(p.x + layout.size.width),
+        top: f64::from(p.y + layout.border.top + layout.padding.top),
+        end,
+        below: f64::from(layout.padding.bottom + layout.border.bottom),
+        stretched: f64::from(p.y + layout.size.height) >= bottom - 0.5,
+        avoid: node.primary_styles().map_or(0, |s| avoids(&s)),
+        breaks,
+    })
+}
+
+/// Adds to `breaks` the places the box `id` breaks: between its block children, flex lines and grid rows, between
+/// its lines, between its table rows and in its empty end; and to `rows` its flex lines, grid rows and table rows of
+/// boxes side by side, which break inside each box. `avoid` counts the `break-inside: avoid` boxes around it, `inset`
+/// sums the `box-decoration-break: clone` boxes' (`Break::inset`). Returns where its content ends.
+fn collect(walk: &Walk, id: NodeId, avoid: u32, inset: (f64, f64), page: f64, breaks: &mut Vec<Break>, rows: &mut Vec<Row>) -> Result<f64, String> {
+    let node = walk.node(id)?;
+    let p = node.absolute_position(0.0, 0.0);
+    let layout = node.final_layout();
+    let bottom = f64::from(p.y + layout.size.height);
+    let Some(styles) = node.primary_styles() else { return Ok(bottom) };
+    let b = styles.get_box();
+    // A block container, flex or grid container in normal flow, or a table cell, breaks inside; a transformed box and
+    // a replaced element do not.
+    let breakable = b.transform.0.is_empty()
+        && (b.display == style::values::specified::box_::Display::TableCell
+            || (b.display.outside() == style::values::specified::box_::DisplayOutside::Block
+                && matches!(
+                    b.display.inside(),
+                    DisplayInside::Flow | DisplayInside::FlowRoot | DisplayInside::Flex | DisplayInside::Grid
+                )));
+    if b.display.is_none() || (id != walk.document.root_element().id && !breakable) {
+        if let Some(SpecialElementData::TableRoot(_)) = node.element_data().map(|e| &e.special_data) {
+            table(walk, id, avoid, inset, page, breaks, rows)?;
+        }
+        return Ok(bottom);
     }
+    let avoid = avoid + avoids(&styles);
+    let inset = if styles.get_border().box_decoration_break == BoxDecorationBreak::Clone {
+        (
+            inset.0 + f64::from(layout.border.top + layout.padding.top),
+            inset.1 + f64::from(layout.padding.bottom + layout.border.bottom),
+        )
+    } else {
+        inset
+    };
     let content_top = f64::from(p.y + layout.border.top + layout.padding.top);
     let content_bottom = f64::from(p.y + layout.size.height - layout.border.bottom - layout.padding.bottom);
     let mut last = content_top;
@@ -728,7 +1008,7 @@ fn collect(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f6
                 let against = index < orphans || lines.len() - index < widows;
                 breaks.push(Break {
                     avoid: avoid + u32::from(against),
-                    stretch: stretch.clone(),
+                    inset,
                     ..Break::at(end, top.max(end))
                 });
             }
@@ -736,30 +1016,73 @@ fn collect(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f6
         }
         last = last.max(previous.unwrap_or(last));
     } else {
-        let kids = in_flow(walk, id)?;
-        let mut previous: Option<(NodeId, f64)> = None;
-        for &kid in &kids {
+        // The boxes that break as one: each block child alone; in a flex or grid container, the items whose boxes
+        // overlap down the page (a flex line, a grid row), from the top.
+        let mut kids: Vec<(NodeId, f64, f64)> = Vec::new();
+        for kid in in_flow(walk, id)? {
             let kid_node = walk.node(kid)?;
-            let kid_layout = kid_node.final_layout();
             let top = f64::from(kid_node.absolute_position(0.0, 0.0).y);
-            let bottom = top + f64::from(kid_layout.size.height);
+            kids.push((kid, top, top + f64::from(kid_node.final_layout().size.height)));
+        }
+        let banded = matches!(b.display.inside(), DisplayInside::Flex | DisplayInside::Grid);
+        if banded {
+            kids.sort_by(|a, b| a.1.total_cmp(&b.1));
+        }
+        let mut groups: Vec<(f64, f64, Vec<NodeId>)> = Vec::new();
+        for (kid, top, bottom) in kids {
+            if banded
+                && let Some(group) = groups.last_mut()
+                && top < group.1 - 0.5
+            {
+                group.1 = group.1.max(bottom);
+                group.2.push(kid);
+                continue;
+            }
+            groups.push((top, bottom, vec![kid]));
+        }
+        let mut previous: Option<(NodeId, f64)> = None;
+        for (top, bottom, items) in groups {
+            let (Some(&first), Some(&final_item)) = (items.first(), items.last()) else {
+                continue;
+            };
             if let Some((before, end)) = previous {
                 let (after_forced, after_avoid) = edge_break(walk, before, true)?;
-                let (before_forced, before_avoid) = edge_break(walk, kid, false)?;
+                let (before_forced, before_avoid) = edge_break(walk, first, false)?;
                 let forced = before_forced || after_forced;
                 // A forced break keeps the next box's top margin, an unforced one truncates it.
-                let start = if !forced { top } else { (top - f64::from(kid_layout.margin.top)).max(end) };
+                let margin = f64::from(walk.node(first)?.final_layout().margin.top);
+                let start = if !forced { top } else { (top - margin).max(end) };
                 breaks.push(Break {
                     forced,
                     avoid: avoid + u32::from(after_avoid) + u32::from(before_avoid),
-                    stretch: stretch.clone(),
+                    inset,
                     ..Break::at(end, start.max(end))
                 });
             }
-            collect(walk, kid, avoid, page, stretch, breaks)?;
-            previous = Some((kid, bottom));
+            if let [kid] = items[..] {
+                collect(walk, kid, avoid, inset, page, breaks, rows)?;
+            } else {
+                let mut columns = Vec::new();
+                for &item in &items {
+                    columns.push(column(walk, item, bottom, page)?);
+                }
+                rows.push(Row {
+                    top,
+                    bottom,
+                    avoid,
+                    inset,
+                    header: None,
+                    footer: None,
+                    columns,
+                });
+            }
+            previous = Some((final_item, bottom));
             // The last box's bottom margin is no empty end: an auto height ends there.
-            last = last.max(bottom + f64::from(kid_layout.margin.bottom));
+            for &item in &items {
+                let item_node = walk.node(item)?;
+                let item_bottom = f64::from(item_node.absolute_position(0.0, 0.0).y + item_node.final_layout().size.height);
+                last = last.max(item_bottom + f64::from(item_node.final_layout().margin.bottom));
+            }
         }
     }
     // The empty end of a box taller than its content (a `height` or `min-height`) breaks anywhere.
@@ -767,38 +1090,30 @@ fn collect(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f6
         breaks.push(Break {
             span_to: content_bottom,
             avoid,
-            stretch: stretch.clone(),
+            inset,
             ..Break::at(last, last)
         });
     }
-    if pushed {
-        stretch.pop();
-    }
-    Ok(())
+    Ok(last)
 }
 
 /// Adds to `breaks` the places the table `id` breaks: between its rows, each page after the first repeating its
-/// header rows and each but the last its footer rows (when they take at most half the page together).
-fn table(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f64, f64, Rgba)>, breaks: &mut Vec<Break>) -> Result<(), String> {
+/// header rows and each but the last its footer rows (when they take at most half the page together); and to `rows`
+/// its body rows, which break inside their cells.
+fn table(walk: &Walk, id: NodeId, avoid: u32, inset: (f64, f64), page: f64, breaks: &mut Vec<Break>, rows: &mut Vec<Row>) -> Result<(), String> {
     let node = walk.node(id)?;
     let Some(SpecialElementData::TableRoot(table)) = node.element_data().map(|e| &e.special_data) else {
         return Ok(());
     };
     let Some(styles) = node.primary_styles() else { return Ok(()) };
-    let avoid = avoid + u32::from(matches!(property(&styles, "pdflapas-break-inside").as_deref(), Some("avoid" | "avoid-page")));
+    let avoid = avoid + avoids(&styles);
     let p = node.absolute_position(0.0, 0.0);
     let (x0, x1) = (f64::from(p.x), f64::from(p.x + node.final_layout().size.width));
-    let background = styles.get_background();
-    let color = rgba(&background.background_color.resolve_to_absolute(&styles.clone_color()));
-    let pushed = color.3 > 0.0;
-    if pushed {
-        stretch.push((x0, x1, color));
-    }
     // Each row's extent, from the cells that start and end in it; and the rows a cell spans across.
-    let rows = table.rows.len();
-    let mut tops = vec![f64::INFINITY; rows];
-    let mut bottoms = vec![f64::NEG_INFINITY; rows];
-    let mut spanned = vec![false; rows];
+    let count = table.rows.len();
+    let mut tops = vec![f64::INFINITY; count];
+    let mut bottoms = vec![f64::NEG_INFINITY; count];
+    let mut spanned = vec![false; count];
     for cell in &table.cells {
         let cell_node = walk.node(cell.node_id)?;
         let top = f64::from(cell_node.absolute_position(0.0, 0.0).y);
@@ -882,23 +1197,47 @@ fn table(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f64,
                 avoid: avoid + against,
                 header,
                 footer,
-                stretch: stretch.clone(),
+                inset,
                 // A collapsed border shared by the two rows shows on both pages, as in Chromium.
                 ..Break::at(end, top)
             });
         }
         previous = Some((index, bottom));
-    }
-    if pushed {
-        stretch.pop();
+        // A row whose cells break inside, unless a cell spans it.
+        // shortcut: a row a `rowspan` cell starts in or crosses breaks only between rows, so such a row taller than the
+        // page is cut where the page ends; break spanned rows if documents need it.
+        let multi_row = table.cells.iter().any(|c| usize::from(c.row) == index && c.rowspan > 1);
+        if spanned.get(index).copied().unwrap_or(false) || multi_row {
+            continue;
+        }
+        let mut columns = Vec::new();
+        for cell in table.cells.iter().filter(|c| usize::from(c.row) == index) {
+            columns.push(column(walk, cell.node_id, bottom, page)?);
+        }
+        let row_avoid = walk.node(row.node_id)?.primary_styles().map_or(0, |s| avoids(&s));
+        // The rest of a cell starts below its half of a collapsed border it shares with the row above, as in Chromium.
+        let shared = index
+            .checked_sub(1)
+            .and_then(|i| bottoms.get(i))
+            .map_or(0.0, |&b| if b.is_finite() { (b - top).max(0.0) } else { 0.0 });
+        rows.push(Row {
+            top,
+            bottom,
+            avoid: avoid + row_avoid,
+            inset: (inset.0 + shared / 2.0, inset.1),
+            header,
+            footer,
+            columns,
+        });
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DrawnPage, LinkTarget, Paged, Rgba};
+    use super::{DrawnPage, LinkTarget, Paged};
     use crate::Renderer;
+    use crate::color::Rgba;
     use crate::display_list::Op;
     use crate::tests::liberation_sans;
     use kurbo::Shape;
@@ -1062,6 +1401,114 @@ mod tests {
     }
 
     #[test]
+    fn breaks_each_item_of_a_flex_line_grid_row_and_table_row_at_its_own_lines() {
+        let lines = |tag: &str, count: u32| (1..=count).map(|i| format!("{tag}{i}")).collect::<Vec<_>>().join("<br>");
+        // A 150 px spacer leaves 138 px: six lines of the tall item, five of the short one (widows keep two for the
+        // next page), the rest of each on the next page, what follows after the taller.
+        let row = format!(
+            "<div style=\"height: 150px\"></div><div class=\"row\"><div>{}</div><div>{}</div></div><p>after</p>",
+            lines("a", 20),
+            lines("b", 7)
+        );
+        let first = "a1 a2 a3 a4 a5 a6 b1 b2 b3 b4 b5";
+        let second = "a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 b6 b7";
+        for css in [
+            ".row { display: flex } .row > div { flex: 1 }",
+            ".row { display: grid; grid-template-columns: 1fr 1fr }",
+        ] {
+            assert_eq!(texts(&paginate(css, &row).unwrap()), [first, second, "after"], "{css}");
+        }
+        let table = format!(
+            "<div style=\"height: 150px\"></div><table style=\"border-spacing: 0\"><tr><td>{}</td><td>{}</td></tr></table><p>after</p>",
+            lines("a", 20),
+            lines("b", 7)
+        );
+        assert_eq!(
+            texts(&paginate("td { padding: 0; vertical-align: top }", &table).unwrap()),
+            [first, second, "after"]
+        );
+
+        // The second page starts each item's rest at its top: the stitched canvas from 288 px down.
+        let paged = paginate(".row { display: flex } .row > div { flex: 1 }", &row).unwrap();
+        let mut tops = Vec::new();
+        for op in &paged.pages[1].ops {
+            let Op::Clip { ops, .. } = op else { continue };
+            for op in ops {
+                let Op::Transform { matrix, ops } = op else { continue };
+                for op in ops {
+                    if let Op::Text(run) = op
+                        && matches!(run.text.trim(), "a7" | "b6")
+                    {
+                        tops.push(f64::from(run.y + matrix[5]));
+                    }
+                }
+            }
+        }
+        assert_eq!(tops.len(), 2, "{tops:?}");
+        assert!((tops[0] - tops[1]).abs() < 0.01 && tops[0] > 0.0 && tops[0] < 20.0, "{tops:?}");
+
+        // A column flex container breaks between and inside its items as blocks do.
+        let column = format!(
+            "<div style=\"height: 150px\"></div><div style=\"display: flex; flex-direction: column\"><div>{}</div><div>{}</div></div>",
+            lines("a", 8),
+            lines("b", 4)
+        );
+        assert_eq!(texts(&paginate("", &column).unwrap()), ["a1 a2 a3 a4 a5 a6", "a7 a8 b1 b2 b3 b4"]);
+
+        // An item that avoids breaks inside and fits a page pushes its line.
+        let avoid = format!(
+            "<div style=\"height: 150px\"></div><div class=\"row\"><div style=\"break-inside: avoid\">{}</div><div>{}</div></div>",
+            lines("a", 8),
+            lines("b", 4)
+        );
+        assert_eq!(
+            texts(&paginate(".row { display: flex } .row > div { flex: 1 }", &avoid).unwrap()),
+            ["", "a1 a2 a3 a4 a5 a6 a7 a8 b1 b2 b3 b4"]
+        );
+    }
+
+    #[test]
+    fn clones_or_slices_box_decorations_at_a_break() {
+        let red = Rgba(255, 0, 0, 1.0);
+        let lines = (1..=12).map(|i| format!("a{i}")).collect::<Vec<_>>().join("<br>");
+        let body = format!("<div style=\"height: 150px\"></div><div class=\"b\">{lines}</div>");
+        let css = |extra: &str| format!(".b {{ border: 6px solid red; padding: 10px; {extra} }}");
+        // Sliced, the box's lines run to the page's end; cloned, its bottom border and padding come first.
+        let slice = paginate(&css(""), &body).unwrap();
+        let clone = paginate(&css("box-decoration-break: clone"), &body).unwrap();
+        assert_eq!(texts(&slice)[0], "a1 a2 a3 a4 a5 a6");
+        assert_eq!(texts(&clone)[0], "a1 a2 a3 a4 a5");
+        // Each cloned fragment draws its own border from its page's top; a sliced box draws one, broken.
+        let starts = |paged: &Paged, page: usize| fills(paged, red)[page].iter().filter(|(top, _)| (top - 288.0).abs() < 0.01).count();
+        assert!(starts(&clone, 1) > 0, "{:?}", fills(&clone, red));
+        assert_eq!(starts(&slice, 1), 0, "{:?}", fills(&slice, red));
+
+        // A gradient spans a sliced box across its pages and starts again in each cloned fragment.
+        fn gradients(ops: &[Op], out: &mut Vec<(f64, f64)>) {
+            for op in ops {
+                match op {
+                    Op::Gradient { path, .. } => out.push((path.bounding_box().y0, path.bounding_box().y1)),
+                    Op::Clip { ops, .. } | Op::Opacity { ops, .. } | Op::Transform { ops, .. } => gradients(ops, out),
+                    _ => {}
+                }
+            }
+        }
+        let gradient = |extra: &str| {
+            let paged = paginate(&format!(".b {{ padding: 10px; background: linear-gradient(red, blue); {extra} }}"), &body).unwrap();
+            let mut out = Vec::new();
+            gradients(&paged.pages[1].ops, &mut out);
+            out
+        };
+        assert!(gradient("").iter().all(|&(top, bottom)| top < 288.0 && bottom > 288.0), "{:?}", gradient(""));
+        assert!(
+            gradient("box-decoration-break: clone").iter().all(|&(top, _)| top >= 288.0 - 0.01),
+            "{:?}",
+            gradient("box-decoration-break: clone")
+        );
+        assert!(!gradient("").is_empty() && !gradient("box-decoration-break: clone").is_empty());
+    }
+
+    #[test]
     fn honours_orphans_and_widows() {
         let lines = "<p style=\"margin: 0\">one<br>two<br>three<br>four<br>five</p>";
         // A 250 px spacer leaves room for one line: the default orphans (2) push the paragraph.
@@ -1163,8 +1610,9 @@ mod tests {
                 other => panic!("{other:?}"),
             })
             .collect();
-        // The canvas from 0, 100 and 300 px down, at each page's top left content corner.
-        assert_eq!(offsets, [(40.0, 96.0), (20.0, -100.0), (40.0, -300.0)]);
+        // The stitched canvas from 0, 192 and 480 px down (each page starting where the one before ends), at each
+        // page's top left content corner.
+        assert_eq!(offsets, [(40.0, 96.0), (20.0, -192.0), (40.0, -480.0)]);
         // As Chromium, the content starts at whole px: 28.8 and 43.2 px margins put it at 29, 43.
         let fractional = paginate("@page { margin: 43.2px 0 0 28.8px }", "x").unwrap();
         assert!(

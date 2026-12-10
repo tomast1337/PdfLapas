@@ -116,8 +116,17 @@ native one read profile documents only.
   and in the empty end of a box taller than its content. `break-before`, `break-after` (`page`, `avoid`;
   `left`, `right`, `recto` and `verso` break the page as Chromium prints them, adding no blank page) and
   `break-inside: avoid` are honoured, as are their `page-break-*` aliases (`always`). A box that fits no page, or has no break that does, is cut where the page ends.
-  Boxes are cut at a break (`box-decoration-break: slice`), and a box broken across a page fills the rest
-  of that page with its background colour.
+- **Breaking inside flex, grid and table rows.** A column flex container breaks between and inside its items
+  as blocks do. In a row flex line, a grid row or a table row that a page end crosses, each item or cell breaks
+  at its own lines (with `orphans` and `widows`) and continues at the top of the next page, as Chromium does
+  even when the row would fit the next page; what follows the row starts below its longest item. An item with
+  `break-inside: avoid` that fits a page pushes its whole row. A table row broken inside repeats the
+  `<thead>` and `<tfoot>` rows on each page.
+- **Box decorations at a break.** `box-decoration-break: slice` (the default): a box broken across pages
+  reaches the end of each page, its background, gradient, borders and shadow stretched over the whole box, and
+  each page shows its slice of them. `clone`: each fragment is a box of its own, with its own borders,
+  padding, radius, shadow and background or gradient; the box's bottom border and padding end each page and its
+  top ones start the next, so less of its content fits each page.
 - **Links.** `<a href>` (http, https, mailto) is a link annotation on each page it shows on; `href="#id"`
   goes to the page and place of the element with that id. Links are underlined by default, as in Chromium.
 - **Text decoration, lists and floats** draw as [COMPONENTS.md](./COMPONENTS.md#inline-and-lists) lists. A
@@ -128,8 +137,11 @@ native one read profile documents only.
 - **Resources.** Images and fonts must be data URIs; the renderer loads no file or URL.
 
 Not drawn yet, each refused with an error naming it: `position: fixed`, a `background-image` on the root or
-`<body>` (the page background), and what [COMPONENTS.md](./COMPONENTS.md) lists for components. Flex and grid containers and table cells are not broken
-inside: one taller than the page is cut. An `@page` rule inside `@media` applies whatever the media.
+`<body>` (the page background), and what [COMPONENTS.md](./COMPONENTS.md) lists for components. A row nested in an item of a row breaking inside, a table row a `rowspan` cell
+crosses, and a transformed box do not break inside: one taller than the page is cut. A forced break inside an
+item of a row is taken as an unforced one, and a middle or bottom aligned cell's content stays where it is laid
+out. A table row broken inside does not repeat the `<thead>`'s bottom border on the next page. An `@page` rule
+inside `@media` applies whatever the media.
 Margin boxes at fractional margins may sit up to 1px from where Chromium draws them: it rounds their edges
 by a rule the renderer does not follow (whole-px margins match).
 Missing fonts are not reported for documents.

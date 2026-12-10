@@ -285,11 +285,22 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("lays the document out at the print zoom, which page.pdf() scales back", () => {
-        const html = `<!DOCTYPE html><html lang="en"><head></head><body></body></html>`;
+        const meta = `<meta name="pdflapas-profile" content="2">`;
+        const html = `<!DOCTYPE html><html lang="en"><head>${meta}</head><body></body></html>`;
 
-        expect(printHtml(html)).toBe(`<!DOCTYPE html><html style="zoom: ${PRINT_ZOOM};" lang="en"><head></head><body></body></html>`);
-        expect(printHtml(`<!DOCTYPE html><html style="color: red"><body></body></html>`)).toBe(`<!DOCTYPE html><html style="color: red; zoom: ${PRINT_ZOOM};"><body></body></html>`);
+        expect(printHtml(html)).toBe(`<!DOCTYPE html><html style="zoom: ${PRINT_ZOOM};" lang="en"><head>${meta}</head><body></body></html>`);
+        expect(printHtml(`<!DOCTYPE html><html style="color: red">${meta}<body></body></html>`)).toBe(`<!DOCTYPE html><html style="color: red; zoom: ${PRINT_ZOOM};">${meta}<body></body></html>`);
         expect(() => printHtml("<p>fragment")).toThrow("Cannot print: <html> must be written out in the document");
+    });
+
+    // Under a zoomed <html> Chromium multiplied the @page margins by PRINT_ZOOM: 0.5in became 4in a side, which left no
+    // room on the 4in page, so it dropped the rule and printed on the fallback page with no margins.
+    test("zooms the <body> of a document outside the profile, so its @page box keeps its size", () => {
+        const html = `<!DOCTYPE html><html><head><style>@page { size: 4in 3in; margin: 0.5in }</style></head><body class="x"><p>Lorem</p></body></html>`;
+
+        expect(printHtml(html)).toBe(html.replace(`<body class="x">`, `<body style="zoom: ${PRINT_ZOOM};" class="x">`));
+        // No <body> written out: the zoom stays on <html>.
+        expect(printHtml(`<html><p>Lorem</p></html>`)).toBe(`<html style="zoom: ${PRINT_ZOOM};"><p>Lorem</p></html>`);
     });
 
     test("stops parsing at the element depth limit, so deep nesting is refused in milliseconds", () => {
@@ -1105,6 +1116,6 @@ describe("Puppeteer print workarounds", () => {
     test("passes HTML outside the profile through with only the print zoom added", () => {
         const html = `<!DOCTYPE html><html><head><style>h1 { color: red }</style></head><body><h1 class="title" style="top: 1.5px;">Any HTML</h1><svg><path stroke-dasharray="0 2 4"/></svg></body></html>`;
 
-        expect(printHtml(html)).toBe(html.replace("<html>", `<html style="zoom: ${PRINT_ZOOM};">`));
+        expect(printHtml(html)).toBe(html.replace("<body>", `<body style="zoom: ${PRINT_ZOOM};">`));
     });
 });

@@ -109,6 +109,15 @@ describe("Puppeteer renderer", () => {
         expect(ascii(pdf)).toContain("/MediaBox [0 0 288 216]");
     }, 60_000);
 
+    // Under a zoomed <html> Chromium multiplied the 0.5in margins by PRINT_ZOOM, found no room left on the page and
+    // dropped the rule: the page came out on the 8.5 x 11in fallback.
+    test("prints a document outside the profile on its @page size, with its margins", async () => {
+        const html = `<!DOCTYPE html><html><head><style>@page { size: 4in 3in; margin: 0.5in; @bottom-center { content: "Page " counter(page) } } body { margin: 0 }</style></head><body><p>Lorem ipsum</p></body></html>`;
+        const pdf = await new PuppeteerPdfRenderer().render({ html, pageSize: pageSize(8.5, 11, "Custom") });
+
+        expect(ascii(pdf)).toContain("/MediaBox [0 0 288 216]");
+    }, 60_000);
+
     // Without preferCSSPageSize Chromium printed this page on 595.92 x 842.88pt paper with the @page box centred
     // at a whole CSS px, so everything moved 0.75pt right and down.
     test("prints on the document's @page size, not a paper centred around it", async () => {

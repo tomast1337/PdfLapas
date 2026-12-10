@@ -6,7 +6,7 @@
  * finds the elements, and each change is spliced into the original string at its source offsets, so every
  * byte the print step does not change stays as it was. HTML outside the profile comes back unchanged.
  */
-import { applySourceEdits, degreesToRadians, LAYOUT_UNITS_PER_PX, MAX_ELEMENT_DEPTH, parseWithinDepth, type SourceEdit } from "@pdflapas/model";
+import { applySourceEdits, degreesToRadians, isProfileDocument, LAYOUT_UNITS_PER_PX, MAX_ELEMENT_DEPTH, parseWithinDepth, type SourceEdit } from "@pdflapas/model";
 import { type DefaultTreeAdapterTypes, defaultTreeAdapter, parse } from "parse5";
 
 type Element = DefaultTreeAdapterTypes.Element;
@@ -179,7 +179,8 @@ function addStyle(element: Element, declarations: string): SourceEdit {
  * browser to see what Chromium prints. It is for Chromium only: the declarations it adds are outside the
  * profile, so the WASM renderer, which needs none of them, rejects it, and it is laid out at PRINT_ZOOM times the
  * deck size, which `page.pdf()` scales back (a browser shows it at 1 / PRINT_ZOOM page zoom). The same input always
- * gives the same output. The document must write out its `<html>` start tag, which carries the zoom.
+ * gives the same output. The document must write out its `<html>` start tag, which carries the zoom; a document
+ * outside the profile carries it on its `<body>` when it writes that out, which leaves its @page box unzoomed.
  */
 export function printHtml(html: string): string {
     // parse5 tokenizes every character, so parse the document with data: URI payloads emptied (about 30 ms per MB
@@ -253,6 +254,20 @@ export function printHtml(html: string): string {
         throw new Error(`Cannot print: the HTML's elements nest deeper than ${MAX_ELEMENT_DEPTH} levels (toHtml() nests about a dozen); flatten the markup`);
     }
 
+    // The element the print zoom goes on: <html> in a profile document; in any other <body>, when written out, so the
+    // page context, which inherits from the root, is not zoomed: Chromium would multiply its @page margins and margin
+    // boxes by PRINT_ZOOM, and drop an @page rule (its size too) whose margins then leave no room on the page.
+    let zoomed = "html";
+
+    if (!isProfileDocument(masked)) {
+        for (const element of descendants(parsed.root)) {
+            if (element.tagName === "body") {
+                zoomed = element.sourceCodeLocation?.startTag ? "body" : "html";
+                break;
+            }
+        }
+    }
+
     for (const element of descendants(parsed.root)) {
         if (hasClass(element, "slide-element")) {
             // Inner shadow: the profile draws one only on a picture, over it and inside its frame. Chromium paints an inset
@@ -278,7 +293,7 @@ export function printHtml(html: string): string {
             }
         }
 
-        if (element.tagName === "html") {
+        if (element.tagName === zoomed) {
             edits.push(addStyle(element, `zoom: ${PRINT_ZOOM};`));
         } else if (hasClass(element, "text-run") || hasClass(element, "text-bullet")) {
             // text-shadow has no inset form either: Chromium would draw a run's inner shadow outside its glyphs.

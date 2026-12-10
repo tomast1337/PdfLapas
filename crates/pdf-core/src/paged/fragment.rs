@@ -7,6 +7,7 @@
 //! row, a table row) breaks inside each box at its own place, the content after each break moving to the top of the
 //! next page and what follows the row by as much as the row grows, as Chromium's parallel flows do.
 
+use blitz_dom::NodeId;
 use kurbo::Rect;
 
 /// The pages a document may have: a box sized in the millions of px would otherwise make millions of pages.
@@ -37,6 +38,9 @@ pub(crate) struct Break {
     /// The border and padding above and below the content of the `box-decoration-break: clone` boxes the break falls
     /// inside: the next page starts the content below the first, this page ends it above the second.
     pub(crate) inset: (f64, f64),
+    /// A break forced by a change of page name (CSS Paged Media 3 §6.1): the name of the pages after it ("" for
+    /// unnamed) and the box they start with, which finds the break again in a layout at another width.
+    pub(crate) page: Option<(String, NodeId)>,
 }
 
 impl Break {
@@ -51,6 +55,7 @@ impl Break {
             header: None,
             footer: None,
             inset: (0.0, 0.0),
+            page: None,
         }
     }
 }
@@ -202,10 +207,10 @@ enum Cut {
     Row(usize, Shift),
 }
 
-/// The pages of a canvas `length` px long, page `i` (from 0) showing `height(i)` px of it, broken at `breaks` (in any
-/// order) or inside `rows`, and the shifts that stitch the canvas the pages cut, in order; past `MAX_PAGES`, the first
-/// `MAX_PAGES + 1` pages only. The pages are in stitched px.
-pub(crate) fn paginate(breaks: &[Break], rows: &[Row], length: f64, height: impl Fn(usize) -> f64) -> (Vec<Page>, Vec<Shift>) {
+/// The pages of a canvas from `from` to `length` px, page `i` (from 0) showing `height(i)` px of it, broken at `breaks`
+/// (in any order) or inside `rows`, and the shifts that stitch the canvas the pages cut, in order; past `MAX_PAGES`, the
+/// first `MAX_PAGES + 1` pages only. The pages are in stitched px.
+pub(crate) fn paginate(breaks: &[Break], rows: &[Row], (from, length): (f64, f64), height: impl Fn(usize) -> f64) -> (Vec<Page>, Vec<Shift>) {
     let mut breaks = breaks.to_vec();
     breaks.sort_by(|a, b| a.end.total_cmp(&b.end));
     let mut rows = rows.to_vec();
@@ -214,7 +219,7 @@ pub(crate) fn paginate(breaks: &[Break], rows: &[Row], length: f64, height: impl
     let mut shifts: Vec<Shift> = Vec::new();
     // How many shifts there were when each page was cut: a footer below it moves with the later ones.
     let mut made: Vec<usize> = Vec::new();
-    let mut top = 0.0;
+    let mut top = from;
     let mut header: Option<Rect> = None;
     while pages.len() <= MAX_PAGES {
         let limit = top + height(pages.len()) - header.map_or(0.0, |h| h.height());
@@ -430,7 +435,7 @@ mod tests {
     use kurbo::Rect;
 
     fn run(breaks: &[Break], length: f64, height: impl Fn(usize) -> f64) -> Vec<Page> {
-        paginate(breaks, &[], length, height).0
+        paginate(breaks, &[], (0.0, length), height).0
     }
 
     /// Each page's content, as the canvas px it shows from and to (the stitched px less the page's top).
@@ -533,7 +538,7 @@ mod tests {
                 ..Break::at(f64::from(i) * 20.0, f64::from(i) * 20.0)
             })
             .collect();
-        let (pages, shifts) = paginate(&breaks, &[], 130.0, |_| 75.0);
+        let (pages, shifts) = paginate(&breaks, &[], (0.0, 130.0), |_| 75.0);
         // 75 px pages: the content ends 10 px above each page's end and starts 10 px below the next one's top.
         assert_eq!(spans(&pages), [(0.0, 60.0), (75.0, 125.0), (150.0, 190.0)]);
         let expected = Shift {
@@ -581,7 +586,7 @@ mod tests {
             columns: vec![column(0.0, 100.0, 50.0, 250.0), column(110.0, 200.0, 50.0, 130.0)],
         };
         let breaks = [Break::at(50.0, 50.0), Break::at(250.0, 250.0)];
-        let (pages, shifts) = paginate(&breaks, &[row], 300.0, |_| 95.0);
+        let (pages, shifts) = paginate(&breaks, &[row], (0.0, 300.0), |_| 95.0);
         // Both boxes break after their second line (90): the second box's 40 px stay on the second page, the first's
         // 160 px fill it and the next.
         assert_eq!(spans(&pages)[0], (0.0, 95.0));
@@ -610,7 +615,7 @@ mod tests {
             columns,
         };
         let breaks = [Break::at(60.0, 60.0), Break::at(180.0, 180.0)];
-        let (pages, _) = paginate(&breaks, &[row(vec![avoiding, column(110.0, 200.0, 60.0, 100.0)])], 180.0, |_| 150.0);
+        let (pages, _) = paginate(&breaks, &[row(vec![avoiding, column(110.0, 200.0, 60.0, 100.0)])], (0.0, 180.0), |_| 150.0);
         assert_eq!(spans(&pages), [(0.0, 60.0), (150.0, 270.0)]);
         // One line a box, crossing the page's end: the row moves whole, as no box can show a line on the page.
         let one = |x0: f64| Column {
@@ -622,7 +627,7 @@ mod tests {
             bottom: 160.0,
             ..row(vec![one(0.0), one(100.0)])
         };
-        let (pages, _) = paginate(&[Break::at(140.0, 140.0)], &[row], 160.0, |_| 150.0);
+        let (pages, _) = paginate(&[Break::at(140.0, 140.0)], &[row], (0.0, 160.0), |_| 150.0);
         assert_eq!(spans(&pages), [(0.0, 140.0), (150.0, 170.0)]);
     }
 }

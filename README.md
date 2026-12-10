@@ -175,7 +175,7 @@ its page size. `htmlDocument(html)` from `@pdflapas/model` does the same without
 document that already states every value. Either result goes to either renderer. Puppeteer also prints
 any other HTML through `render({ html, pageSize })`. WASM splits such a document into pages too, for a
 subset of HTML and CSS
-([docs/BACKENDS.md](./docs/BACKENDS.md#paginated-html-documents-wasm)), and names the element and the
+([docs/BACKENDS.md](./docs/BACKENDS.md#paginated-html-documents)), and names the element and the
 property it rejects. It fetches nothing: pass `render(document, { baseUrl, loadResource })` to hand it the
 images, stylesheets and fonts the document links to.
 

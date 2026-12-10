@@ -155,6 +155,7 @@ impl Renderer {
             canvas: None,
             clones: None,
             backgrounds: None,
+            fixed: None,
         };
         let mut out = Vec::new();
         for ((page, drawn), setup) in pages.into_iter().zip(&placed).zip(setups) {
@@ -345,7 +346,7 @@ mod tests {
     #[test]
     fn places_corners_and_sides_in_the_page_margins() {
         let rules = page_rules("@page { size: 400px 300px; margin: 40px 30px 20px 10px }").unwrap();
-        let setup = page_setup(&rules, (1.0, 1.0), 0).unwrap();
+        let setup = page_setup(&rules, (1.0, 1.0), 0, "").unwrap();
         let mut extents = [None; 16];
         for index in [0, 2, 6, 8, 10, 13] {
             extents[index] = Some((50.0, 50.0));

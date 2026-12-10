@@ -1,21 +1,24 @@
 // The paginated HTML suite (#873): prints every document of fixtures.ts with Chromium (the Puppeteer renderer, the
-// reference) and the WASM renderer, and compares where the pages break and what they show: the page count, each page's
-// size, each page's words in order (so a break at another line or row fails), the largest distance between the
-// bottom-left corners of matching words, and each page's ImageMagick RMSE at 96 dpi. Run in the pinned visual image:
+// reference) and the WASM, PDFKit and (when its library is built) native renderers, and compares where the pages break
+// and what they show: the page count, each page's size, each page's words in order (so a break at another line or row
+// fails), the largest distance between the bottom-left corners of matching words, and each page's ImageMagick RMSE at
+// 96 dpi. Run in the pinned visual image:
 //   sh scripts/test-visual-docker.sh tests/visual/paged/compare.ts [fixture or group ...]
 //
-// Each result is pass, fail or unsupported (the renderer threw; its message). The gate: every result equals
-// baseline.json's, so a pass cannot regress and an improvement has to be recorded. WASM_BASELINE_UPDATE=1 writes the
-// measured results to <out>/baseline.json instead; review it and copy it to tests/visual/paged/baseline.json.
+// Each result is pass, fail or unsupported (the renderer threw; its message), keyed by the fixture's name for WASM and
+// by `<fixture>@pdfkit` and `<fixture>@native` for the others. The gate: every result equals baseline.json's, so a pass
+// cannot regress and an improvement has to be recorded. WASM_BASELINE_UPDATE=1 writes the measured results to
+// <out>/baseline.json instead; review it and copy it to tests/visual/paged/baseline.json.
 //
-// A fixture's `files` are what its relative URLs name: the WASM renderer loads them through `loadResource` against
+// A fixture's `files` are what its relative URLs name: the other renderers load them through `loadResource` against
 // PAGED_BASE_URL; Chromium, which loads nothing but data: URLs here, gets the same bytes with each reference (src, href,
 // url() and @import, in the document and in its stylesheets) rewritten to a data: URL, so it loads them honestly from
 // the same links, imports and @font-face rules.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CUSTOM_PAGE_SIZE_NAME, inches, type PresentationRenderer } from "@pdflapas/model";
+import { CUSTOM_PAGE_SIZE_NAME, type DocumentRenderOptions, type HtmlPresentationDocument, inches } from "@pdflapas/model";
+import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../../../packages/pdfkit/src/node";
 import { closeBrowser } from "../../../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../../../packages/puppeteer/src/index";
 import { createWasmRenderer, loadSystemFonts } from "../../../packages/wasm/src/node";
@@ -129,22 +132,44 @@ function inlineFiles(text: string, base: string, files: Map<string, Uint8Array>,
     });
 }
 
-const wasm = await createWasmRenderer({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onMissingFont: "ignore" });
+const dirs = process.env.FONT_DIRS?.split(":");
+const wasm = await createWasmRenderer({ fonts: await loadSystemFonts({ dirs }), onMissingFont: "ignore" });
+// PDFKit with its own default fonts, as the CSS suite gives it (it leaves out bitmap colour emoji, which it cannot draw).
+const pdfkit = await createPdfkitRenderer({ fonts: await loadPdfkitFonts({ dirs }), onMissingFont: "ignore" });
+
+type Backend = { name: string; render: (document: HtmlPresentationDocument, options: DocumentRenderOptions) => Promise<Uint8Array>; close: () => Promise<void> | void };
+
+const backends: Backend[] = [
+    { name: "wasm", render: (document, options) => wasm.render(document, options), close: () => wasm.close() },
+    { name: "pdfkit", render: (document, options) => pdfkit.render(document, options), close: () => pdfkit.close() },
+];
+
+// The native library is in the image only when `bun run build:native` built it into its platform package: without it
+// the native results are not measured, and their baseline entries are kept.
+try {
+    const { createNativeRenderer } = await import("../../../packages/native/src/bun");
+    const native = await createNativeRenderer({ fonts: await loadSystemFonts({ dirs }), onMissingFont: "ignore" });
+
+    backends.push({ name: "native", render: (document, options) => native.render(document, options), close: () => native.close() });
+} catch (error) {
+    console.log(`Native renderer not measured: ${error instanceof Error ? error.message : String(error)}\n`);
+}
+
 const expected = baseline as Record<string, PagedResult>;
 const measured: Record<string, PagedResult> = {};
 const failures: string[] = [];
 const started = performance.now();
 
-console.log("| fixture | WASM vs Chromium |\n|---|---|");
+/** The baseline key of `fixture`'s result on `backend`: the fixture's name for WASM, as before the other backends. */
+const key = (fixture: string, backend: string) => (backend === "wasm" ? fixture : `${fixture}@${backend}`);
+
+console.log(`| fixture | ${backends.map(({ name }) => `${name} vs Chromium`).join(" | ")} |\n|---|${backends.map(() => "---|").join("")}`);
 for (const fixture of fixtures) {
     const out = join(root, fixture.name);
     const files = await fixtureFiles(fixture);
-    const print = async (name: string, renderer: PresentationRenderer) => {
-        const pdf =
-            renderer === chromium
-                ? await chromium.render({ html: files.size ? inlineFiles(fixture.html, PAGED_BASE_URL, files) : fixture.html, pageSize })
-                : await wasm.render({ html: fixture.html, pageSize }, files.size ? { baseUrl: PAGED_BASE_URL, loadResource: async url => files.get(url) } : {});
-
+    const document = { html: fixture.html, pageSize };
+    const options = files.size ? { baseUrl: PAGED_BASE_URL, loadResource: async (url: string) => files.get(url) } : {};
+    const print = async (name: string, pdf: Uint8Array) => {
         writeFileSync(join(out, `${name}.pdf`), pdf);
         await run(["pdftoppm", "-png", "-r", "96", join(out, `${name}.pdf`), join(out, name)]);
 
@@ -152,77 +177,87 @@ for (const fixture of fixtures) {
     };
 
     mkdirSync(out, { recursive: true });
-    const reference = await print("chromium", chromium);
-    let result: PagedResult;
+    const reference = await print("chromium", await chromium.render({ html: files.size ? inlineFiles(fixture.html, PAGED_BASE_URL, files) : fixture.html, pageSize }));
+    const cells: string[] = [];
 
-    try {
-        const drawn = await print("wasm", wasm);
-        let textDelta = 0;
-        let unmatched = 0;
-        let worst = 0;
-        let sameSize = drawn.length === reference.length;
+    for (const backend of backends) {
+        let result: PagedResult;
 
-        for (const [index, page] of reference.entries()) {
-            const other = drawn[index];
+        try {
+            const drawn = await print(backend.name, await backend.render(document, options));
+            let textDelta = 0;
+            let unmatched = 0;
+            let worst = 0;
+            let sameSize = drawn.length === reference.length;
 
-            if (other === undefined) {
-                unmatched += page.words.length;
-                continue;
-            }
+            for (const [index, page] of reference.entries()) {
+                const other = drawn[index];
 
-            sameSize &&= Math.abs(other.width - page.width) < 0.5 && Math.abs(other.height - page.height) < 0.5;
-            unmatched += Math.abs(other.words.length - page.words.length);
-            for (const [i, word] of page.words.entries()) {
-                const match = other.words[i];
-
-                if (match === undefined || match.text !== word.text) {
-                    unmatched++;
+                if (other === undefined) {
+                    unmatched += page.words.length;
                     continue;
                 }
 
-                textDelta = Math.max(textDelta, Math.hypot(match.x - word.x, match.y - word.y));
+                sameSize &&= Math.abs(other.width - page.width) < 0.5 && Math.abs(other.height - page.height) < 0.5;
+                unmatched += Math.abs(other.words.length - page.words.length);
+                for (const [i, word] of page.words.entries()) {
+                    const match = other.words[i];
+
+                    if (match === undefined || match.text !== word.text) {
+                        unmatched++;
+                        continue;
+                    }
+
+                    textDelta = Math.max(textDelta, Math.hypot(match.x - word.x, match.y - word.y));
+                }
+
+                // pdftoppm numbers the pages of a document with more than one with as many digits as the last one has.
+                const digits = String(reference.length).length;
+                const png = (name: string) => join(out, reference.length > 1 ? `${name}-${String(index + 1).padStart(digits, "0")}.png` : `${name}-1.png`);
+
+                if (sameSize) {
+                    worst = Math.max(worst, await rmse(png("chromium"), png(backend.name)));
+                }
             }
 
-            // pdftoppm numbers the pages of a document with more than one with as many digits as the last one has.
-            const digits = String(reference.length).length;
-            const png = (name: string) => join(out, reference.length > 1 ? `${name}-${String(index + 1).padStart(digits, "0")}.png` : `${name}-1.png`);
+            const score = Number(worst.toFixed(4));
+            const delta = Number(textDelta.toFixed(2));
+            const pass = sameSize && unmatched === 0 && score <= CSS_FIXTURE_RMSE && delta <= CSS_FIXTURE_TEXT_DELTA;
 
-            if (sameSize) {
-                worst = Math.max(worst, await rmse(png("chromium"), png("wasm")));
-            }
+            result = { result: pass ? "pass" : "fail", pages: drawn.length, chromiumPages: reference.length, rmse: score, textDelta: delta, unmatched };
+        } catch (error) {
+            result = { result: "unsupported", message: (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim() };
         }
 
-        const score = Number(worst.toFixed(4));
-        const delta = Number(textDelta.toFixed(2));
-        const pass = sameSize && unmatched === 0 && score <= CSS_FIXTURE_RMSE && delta <= CSS_FIXTURE_TEXT_DELTA;
+        const name = key(fixture.name, backend.name);
+        const before = expected[name];
+        const text = result.result === "unsupported" ? `unsupported: ${result.message}` : `${result.result} (${result.pages}/${result.chromiumPages} pages, RMSE ${result.rmse.toFixed(4)}, ${result.textDelta.toFixed(2)} px, ${result.unmatched} unmatched)`;
+        let status = "";
 
-        result = { result: pass ? "pass" : "fail", pages: drawn.length, chromiumPages: reference.length, rmse: score, textDelta: delta, unmatched };
-    } catch (error) {
-        result = { result: "unsupported", message: (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim() };
+        measured[name] = result;
+        if (before === undefined) {
+            failures.push(`${name}: no baseline entry`);
+            status = " CHANGED (no baseline)";
+        } else if (before.result !== result.result || (before.result === "unsupported" && result.result === "unsupported" && before.message !== result.message)) {
+            failures.push(`${name}: ${before.result} in baseline.json, now ${text}${before.result === "pass" ? " (regression)" : " (record it with WASM_BASELINE_UPDATE=1)"}`);
+            status = ` CHANGED (was ${before.result})`;
+        }
+
+        cells.push(`${text.replaceAll("|", "\\|")}${status}`);
     }
 
-    measured[fixture.name] = result;
-    const before = expected[fixture.name];
-    const text = result.result === "unsupported" ? `unsupported: ${result.message}` : `${result.result} (${result.pages}/${result.chromiumPages} pages, RMSE ${result.rmse.toFixed(4)}, ${result.textDelta.toFixed(2)} px, ${result.unmatched} unmatched)`;
-    let status = "";
-
-    if (before === undefined) {
-        failures.push(`${fixture.name}: no baseline entry`);
-        status = " CHANGED (no baseline)";
-    } else if (before.result !== result.result || (before.result === "unsupported" && result.result === "unsupported" && before.message !== result.message)) {
-        failures.push(`${fixture.name}: ${before.result} in baseline.json, now ${text}${before.result === "pass" ? " (regression)" : " (record it with WASM_BASELINE_UPDATE=1)"}`);
-        status = ` CHANGED (was ${before.result})`;
-    }
-
-    console.log(`| ${fixture.name} | ${text.replaceAll("|", "\\|")}${status} |`);
+    console.log(`| ${fixture.name} | ${cells.join(" | ")} |`);
 }
 
-for (const stale of Object.keys(expected).filter(name => !PAGED_FIXTURES.some(fixture => fixture.name === name))) {
+for (const stale of Object.keys(expected).filter(name => !PAGED_FIXTURES.some(fixture => name === fixture.name || name.startsWith(`${fixture.name}@`)))) {
     failures.push(`${stale}: in baseline.json but not a fixture`);
 }
 
 console.log(`\n${fixtures.length} fixtures in ${((performance.now() - started) / 1000).toFixed(1)} s (${root})`);
-await wasm.close();
+for (const backend of backends) {
+    await backend.close();
+}
+
 await closeBrowser();
 
 if (process.env.WASM_BASELINE_UPDATE === "1") {

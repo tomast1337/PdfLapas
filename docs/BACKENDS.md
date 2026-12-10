@@ -49,11 +49,11 @@ const pdf = await pres.toPdf(); // Uint8Array from the Puppeteer renderer
 Every renderer reads only `{ html, pageSize }`, so HTML that did not come from `toHtml()` in this process
 renders too: a stored document, an edited one, or one written by hand.
 
-| Input                                                                           | Puppeteer | WASM                                                                                        |
-| ------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------- |
-| `toHtml()` output, stored or edited, through `pptxHtmlDocument()`               | Yes       | Yes                                                                                         |
-| Hand-written [profile v1 or v2](./HTML_PROFILE.md) through `pptxHtmlDocument()` | Yes       | Yes                                                                                         |
-| Any other HTML, through `render({ html, pageSize })`                            | Yes       | Paginated, [a subset](#paginated-html-documents-wasm): an error names what it does not draw |
+| Input                                                                           | Puppeteer | WASM                                                                                   |
+| ------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------- |
+| `toHtml()` output, stored or edited, through `pptxHtmlDocument()`               | Yes       | Yes                                                                                    |
+| Hand-written [profile v1 or v2](./HTML_PROFILE.md) through `pptxHtmlDocument()` | Yes       | Yes                                                                                    |
+| Any other HTML, through `render({ html, pageSize })`                            | Yes       | Paginated, [a subset](#paginated-html-documents): an error names what it does not draw |
 
 `pptxHtmlDocument(html)` (from `@pdflapas/pptxgenjs` or the browser-safe `/html` entry) checks that `html`
 is a profile document (`<meta name="pdflapas-profile" content="2">`) and fills the values PptxGenJS
@@ -79,7 +79,7 @@ const custom = await new PuppeteerPdfRenderer().render({ html: myHtml, pageSize:
 const printed = printHtml(document.html);
 ```
 
-### Paginated HTML documents (WASM)
+### Paginated HTML documents
 
 `WasmRenderer.render({ html, pageSize })` lays out HTML that is not a profile document (no
 `pdflapas-profile` in it) with the same engine it draws components with ([COMPONENTS.md](./COMPONENTS.md)),
@@ -94,9 +94,21 @@ native one read profile documents only.
 - **Page selectors.** `@page :first`, `:left` and `:right`, each with its own size and margins, cascade by
   specificity, then source order, over the plain rule. Pages are right-first, as Chromium prints them: page 1
   is a right page. `:blank` is read and matches no page, as in Chromium, which adds no blank page for a
-  left or right break. The canvas is laid out at one width, so every page's width less its left and right
-  margins must be the same; a `:first` page of another size or margins of another width throws (Chromium
-  lays each page out at its own width). Named pages (`@page chapter`, `page:`) throw.
+  left or right break. The pages of one page name are laid out at one width, so their widths less their left
+  and right margins must be the same; a `:first` page of another size or margins of another width throws
+  (Chromium lays each page out at its own width).
+- **Named pages.** `page: <name>` puts an element on pages of that name (`auto`, the initial value, takes its
+  parent's). A change of name between siblings forces a break, even under `break-before: avoid` and with no
+  `@page <name>` rule; a box starts and ends with the names of its first and last children, as Chromium
+  propagates them, flex and grid containers included. `@page <name>` rules, alone or with the selectors
+  (`@page chapter:first`), set those pages' size, margins and margin boxes, and cascade by specificity (the
+  name, then `:first`, then `:left` or `:right`), then source order; `:first` is the document's first page only.
+  Each run of pages of one name is laid out at its own width, so named pages of other sizes and orientations
+  lay their content out as Chromium does.
+- **Fixed and sticky boxes.** A `position: fixed` box is laid out once against the first page's area and drawn
+  on every page at that place, over the page's content, with its links, as Chromium prints it. A
+  `position: sticky` box is placed as if the document were scrolled to its top, the first page's area being the
+  scrollport, and held inside its containing block.
 - **Margin boxes.** All 16 (`@top-left-corner` to `@left-top`) with `content` strings, `counter(page)` and
   `counter(pages)`, drawn on every page whose rule has them. The three boxes of each side are sized from
   their contents' min- and max-content widths as CSS Paged Media 3 §5.3.2 says, with its default
@@ -179,12 +191,14 @@ const pdf = await renderer.render(
   `space` and `round`, `list-style-image`, `border-image`, other `<link>` relations and `@page` rules in an
   imported stylesheet throw. `createWasmRendererPool()` takes no loader: its documents cross into worker threads.
 
-Not drawn yet, each refused with an error naming it: `position: fixed`, a `background-image` on the root or
+Not drawn yet, each refused with an error naming it: a `background-image` on the root or
 `<body>` (the page background), and what [COMPONENTS.md](./COMPONENTS.md) lists for components. A row nested in an item of a row breaking inside, a table row a `rowspan` cell
 crosses, and a transformed box do not break inside: one taller than the page is cut. A forced break inside an
 item of a row is taken as an unforced one, and a middle or bottom aligned cell's content stays where it is laid
 out. A table row broken inside does not repeat the `<thead>`'s bottom border on the next page. An `@page` rule
-inside `@media` applies whatever the media.
+inside `@media` applies whatever the media. A change of page name inside a table, or between the items of a
+flex or grid row, does not break. Later runs of named pages keep the first page's height as the viewport height
+(`vh`).
 Margin boxes at fractional margins may sit up to 1px from where Chromium draws them: it rounds their edges
 by a rule the renderer does not follow (whole-px margins match).
 Missing fonts are not reported for documents.
@@ -444,7 +458,7 @@ It implements `PresentationRenderer` like the Puppeteer default (it has no model
 same directly. It parses the [HTML profile](HTML_PROFILE.md#parsing-wasm) strictly:
 HTML outside the profile throws, naming the slide, object and property, and
 images must already be `data:` URIs (`toHtml()` inlines them). HTML with no profile `<meta>` at all is
-[paginated](#paginated-html-documents-wasm) instead.
+[paginated](#paginated-html-documents) instead.
 
 **Status:** text boxes (runs, paragraphs, bullets, tab stops, insets, rotation, fit) and
 every preset and custom shape (fills, transparency, multi-face shading, lines,

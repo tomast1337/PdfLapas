@@ -185,6 +185,7 @@ impl Renderer {
                     canvas: None,
                     clones: None,
                     backgrounds: None,
+                    fixed: None,
                 };
                 if let Some(css) = deck_fetches {
                     return Err(at(format!(
@@ -689,6 +690,10 @@ pub(crate) struct Walk<'d> {
     /// `background-image`s name, by URL, or why it is not drawn. None for a component and for a document without a
     /// loader, which load no file or URL.
     pub(crate) backgrounds: Option<&'d Backgrounds>,
+    /// A paginated document's walk: each box fixed to the viewport, with its parent's border box (as `element` takes
+    /// it), left out of `ops` to be walked on its own and repeated on every page, as Chromium prints it. None for a
+    /// component, which draws them where they are.
+    pub(crate) fixed: Option<Vec<(NodeId, (f64, f64))>>,
 }
 
 /// The picture of each background `url()` by its absolute URL (`Walk::backgrounds`).
@@ -929,6 +934,14 @@ impl<'d> Walk<'d> {
         }
         let Some(styles) = node.primary_styles() else { return Ok(()) };
         if styles.get_box().display.is_none() {
+            return Ok(());
+        }
+        // A box fixed to the viewport (its containing block the root's, not a transformed ancestor's), as Blitz places it.
+        if let Some(fixed) = &mut self.fixed
+            && styles.get_box().position == style::computed_values::position::T::Fixed
+            && node.containing_block() == Some(self.document.root_element().id)
+        {
+            fixed.push((id, parent));
             return Ok(());
         }
         let name = match &node.data {

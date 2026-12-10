@@ -11,8 +11,9 @@ const PX_PER_CM: f64 = PX_PER_IN / 2.54;
 const PX_PER_PT: f64 = PX_PER_IN / 72.0;
 
 /// The fragmentation properties renamed to custom properties, and the name each gets (a legacy `page-break-*` alias
-/// shares its property's, so the two cascade together; `paged::BreakValue` reads `always` as `page`).
-pub(crate) const RENAMED: [(&str, &str); 8] = [
+/// shares its property's, so the two cascade together; `paged::side_break` reads `always` as `page`). `page` too, which
+/// as a custom property inherits: its used value, the nearest ancestor's name for `auto` (CSS Paged Media 3 §6.1).
+pub(crate) const RENAMED: [(&str, &str); 9] = [
     ("page-break-before", "--pdflapas-break-before"),
     ("page-break-after", "--pdflapas-break-after"),
     ("page-break-inside", "--pdflapas-break-inside"),
@@ -21,6 +22,7 @@ pub(crate) const RENAMED: [(&str, &str); 8] = [
     ("break-inside", "--pdflapas-break-inside"),
     ("orphans", "--pdflapas-orphans"),
     ("widows", "--pdflapas-widows"),
+    ("page", "--pdflapas-page"),
 ];
 
 /// A user-agent rule that sets the renamed `break-*` properties back to nothing on every element, so they do not
@@ -112,6 +114,8 @@ const BOX_PROPERTIES: [&str; 11] = [
 /// One `@page` rule with one selector: which pages it matches, and its declarations and margin boxes in source order.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PageRule {
+    /// The page name it matches (`@page wide`), none for every page.
+    name: Option<String>,
     first: bool,
     blank: bool,
     left: bool,
@@ -122,16 +126,22 @@ pub(crate) struct PageRule {
 }
 
 impl PageRule {
-    /// Whether the rule applies to page `index` (from 0). The first page is a right page, as Chromium prints a
-    /// left-to-right document; no page is blank, as Chromium adds no page for a `left` or `right` break.
-    fn matches(&self, index: usize) -> bool {
+    /// Whether the rule applies to page `index` (from 0) of the name `name` ("" for an unnamed page). The first page
+    /// is a right page, as Chromium prints a left-to-right document, and `:first` the document's first page; no page is
+    /// blank, as Chromium adds no page for a `left` or `right` break.
+    fn matches(&self, index: usize, name: &str) -> bool {
         let left = index % 2 == 1;
-        !self.blank && (!self.first || index == 0) && (!self.left || left) && (!self.right || !left)
+        self.name.as_deref().is_none_or(|n| n == name) && !self.blank && (!self.first || index == 0) && (!self.left || left) && (!self.right || !left)
     }
 
-    /// The selector's specificity (CSS Paged Media 3 §3.4): `:first` and `:blank`, then `:left` and `:right`.
-    fn specificity(&self) -> (u8, u8) {
-        (u8::from(self.first) + u8::from(self.blank), u8::from(self.left) + u8::from(self.right))
+    /// The selector's specificity (CSS Paged Media 3 §3.4): the page name, then `:first` and `:blank`, then `:left`
+    /// and `:right`, as Chromium cascades them.
+    fn specificity(&self) -> (u8, u8, u8) {
+        (
+            u8::from(self.name.is_some()),
+            u8::from(self.first) + u8::from(self.blank),
+            u8::from(self.left) + u8::from(self.right),
+        )
     }
 }
 
@@ -185,8 +195,8 @@ struct Cascade {
 }
 
 /// The `@page` rules of a document whose stylesheets are `css` (the text of its `<style>` elements, in order), one per
-/// selector, in source order. A named page, a descriptor or a margin box property the renderer does not read, or a
-/// value it does not, is an error naming it.
+/// selector, in source order. A descriptor or a margin box property the renderer does not read, or a value it does
+/// not, is an error naming it.
 // shortcut: an `@page` rule inside a conditional rule (`@media screen { @page {...} }`) is read as if it applied, and
 // `!important` is ignored; evaluate them if a document needs it.
 pub(crate) fn page_rules(css: &str) -> Result<Vec<PageRule>, String> {
@@ -260,7 +270,14 @@ pub(crate) fn page_rules(css: &str) -> Result<Vec<PageRule>, String> {
         let list: Vec<&str> = if selectors.is_empty() { vec![""] } else { selectors.split(',').collect() };
         for text in list {
             let text = text.trim();
+            // A page name, then its pseudo-classes: `wide:first`.
+            let (name, pseudos) = text.split_at(text.find(':').unwrap_or(text.len()));
+            let name = name.trim();
+            if !name.is_empty() && !name.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') {
+                return Err(format!("'@page {text}': '{name}' is not a page name"));
+            }
             let mut rule = PageRule {
+                name: (!name.is_empty()).then(|| name.to_owned()),
                 first: false,
                 blank: false,
                 left: false,
@@ -268,12 +285,7 @@ pub(crate) fn page_rules(css: &str) -> Result<Vec<PageRule>, String> {
                 declarations: declarations.clone(),
                 boxes: boxes.clone(),
             };
-            if !text.is_empty() && !text.starts_with(':') {
-                return Err(format!(
-                    "'@page {text}' (a named page) is not drawn by the WASM renderer: write '@page', '@page :first', ':left', ':right' or ':blank' rules, or render this document with Puppeteer"
-                ));
-            }
-            for pseudo in text.split(':').skip(1) {
+            for pseudo in pseudos.split(':').skip(1) {
                 match pseudo.trim().to_ascii_lowercase().as_str() {
                     "first" => rule.first = true,
                     "blank" => rule.blank = true,
@@ -289,10 +301,11 @@ pub(crate) fn page_rules(css: &str) -> Result<Vec<PageRule>, String> {
     Ok(rules)
 }
 
-/// The box of page `index` (from 0) the `rules` give: `fallback` (px) unless one sets `size`, margins 0 (the
-/// Puppeteer renderer's) unless one sets them. The rules cascade by specificity, then source order.
-pub(crate) fn page_setup(rules: &[PageRule], fallback: (f64, f64), index: usize) -> Result<PageSetup, String> {
-    let mut matching: Vec<&PageRule> = rules.iter().filter(|r| r.matches(index)).collect();
+/// The box of page `index` (from 0), of the page name `name` ("" for an unnamed page), the `rules` give: `fallback`
+/// (px) unless one sets `size`, margins 0 (the Puppeteer renderer's) unless one sets them. The rules cascade by
+/// specificity, then source order.
+pub(crate) fn page_setup(rules: &[PageRule], fallback: (f64, f64), index: usize, name: &str) -> Result<PageSetup, String> {
+    let mut matching: Vec<&PageRule> = rules.iter().filter(|r| r.matches(index, name)).collect();
     matching.sort_by_key(|r| r.specificity());
     let mut cascade = Cascade::default();
     for rule in matching {
@@ -659,7 +672,7 @@ mod tests {
 
     /// Page `index`'s box under `css`.
     fn page(css: &str, index: usize) -> Result<PageSetup, String> {
-        page_setup(&page_rules(css)?, LETTER, index)
+        page_setup(&page_rules(css)?, LETTER, index, "")
     }
 
     /// The first page's size and margins under `css`.
@@ -719,6 +732,27 @@ mod tests {
     }
 
     #[test]
+    fn cascades_named_pages_over_first_left_and_right() {
+        let css = "@page { size: 4in 3in; margin: 1px } @page wide { size: 6in 3in } @page wide:first { margin-top: 80px } @page :first { margin-left: 70px } @page wide:right { margin-left: 50px } @page Wide { size: 1in }";
+        let named = |index: usize, name: &str| page_setup(&page_rules(css).unwrap(), LETTER, index, name).unwrap();
+        // As Chromium cascades them: the name before :first, :first before :right; names match by case.
+        assert_eq!((named(0, "wide").width, named(0, "wide").margins), (576.0, [80.0, 1.0, 1.0, 50.0]));
+        assert_eq!(named(1, "wide").margins, [1.0; 4]);
+        assert_eq!(named(2, "wide").margins, [1.0, 1.0, 1.0, 50.0]);
+        assert_eq!((named(0, "").width, named(0, "").margins[3]), (384.0, 70.0));
+        assert_eq!((named(1, "other").width, named(1, "Wide").width), (384.0, 96.0));
+        // `size: landscape` alone turns the fallback size, as in Chromium.
+        let turned = page_setup(
+            &page_rules("@page { size: 4in 3in } @page land { size: landscape }").unwrap(),
+            LETTER,
+            0,
+            "land",
+        )
+        .unwrap();
+        assert_eq!((turned.width, turned.height), (1056.0, 816.0));
+    }
+
+    #[test]
     fn reads_margin_boxes_and_the_page_counter() {
         let css = r#"@page { size: 4in 3in; margin: 40px; font: 10px Arial; color: red;
             @top-center { content: "Page " counter(page) ' of ' counter(pages, decimal); color: blue; vertical-align: top }
@@ -766,7 +800,7 @@ c' }
     #[test]
     fn refuses_what_it_does_not_read() {
         for (css, error) in [
-            ("@page wide { size: landscape }", "'@page wide' (a named page)"),
+            ("@page wide.x { size: landscape }", "'wide.x' is not a page name"),
             ("@page :nth(2) { margin: 0 }", "':nth(2)' is not a page selector"),
             ("@page { @footnote { content: 'x' } }", "'@footnote' in @page is not a page-margin box"),
             (

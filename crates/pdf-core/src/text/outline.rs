@@ -69,6 +69,67 @@ pub(crate) fn glyph_outlines(font: &parley::FontData, size: f32, glyphs: impl It
     path
 }
 
+/// Where each of `glyphs` (pen x, baseline y, glyph id; px) of `font` at `size` px inks the horizontal band from `y0`
+/// down to `y1`: the leftmost and rightmost x of its outline inside the band, as Skia's text intercepts give Chromium
+/// the gaps of an underline that skips ink. Glyphs that miss the band, or have no outline, give none.
+pub(crate) fn glyph_intercepts(font: &parley::FontData, size: f32, glyphs: impl Iterator<Item = (f32, f32, u32)>, (y0, y1): (f64, f64)) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    let Ok(font) = FontRef::from_index(font.data.as_ref(), font.index) else {
+        return out;
+    };
+    let outlines = font.outline_glyphs();
+    let mut path = BezPath::new();
+    for (x, y, id) in glyphs {
+        let Some(glyph) = outlines.get(GlyphId::new(id)) else { continue };
+        path.truncate(0);
+        let mut pen = Pen {
+            path: &mut path,
+            x: f64::from(x),
+            y: f64::from(y),
+        };
+        if glyph.draw(DrawSettings::unhinted(Size::new(size), LocationRef::default()), &mut pen).is_err() {
+            continue;
+        }
+        let bounds = kurbo::Shape::bounding_box(&path);
+        if bounds.y1 < y0 || bounds.y0 > y1 {
+            continue;
+        }
+        // Each flattened edge's part inside the band widens the glyph's interval.
+        let mut range: Option<(f64, f64)> = None;
+        let (mut start, mut last) = (kurbo::Point::ZERO, kurbo::Point::ZERO);
+        kurbo::flatten(&path, INTERCEPT_TOLERANCE, |element| {
+            let (a, b) = match element {
+                kurbo::PathEl::MoveTo(p) => {
+                    (start, last) = (p, p);
+                    return;
+                }
+                kurbo::PathEl::LineTo(p) => (last, p),
+                kurbo::PathEl::ClosePath => (last, start),
+                _ => return,
+            };
+            last = b;
+            if a.y.max(b.y) < y0 || a.y.min(b.y) > y1 {
+                return;
+            }
+            let (t0, t1) = if a.y == b.y {
+                (0.0, 1.0)
+            } else {
+                let (ta, tb) = ((y0 - a.y) / (b.y - a.y), (y1 - a.y) / (b.y - a.y));
+                (ta.min(tb).max(0.0), ta.max(tb).min(1.0))
+            };
+            for t in [t0, t1] {
+                let x = a.x + (b.x - a.x) * t;
+                range = Some(range.map_or((x, x), |(l, r)| (l.min(x), r.max(x))));
+            }
+        });
+        out.extend(range);
+    }
+    out
+}
+
+/// How far a flattened glyph outline may stray from its curves, px: well under what an underline's gap shows.
+const INTERCEPT_TOLERANCE: f64 = 0.05;
+
 /// What a glyph inks, y down from its pen on the baseline.
 pub(crate) enum Ink {
     /// The box of its outline, px.
@@ -118,5 +179,20 @@ mod tests {
         assert!(bounds.y0 < 200.0 - 70.0 && bounds.y1 > 200.0 + 15.0, "{bounds:?}");
         assert!(bounds.x0 > 10.0 && bounds.x1 > 60.0 && bounds.x1 < 80.0, "{bounds:?}");
         assert!(glyph_outlines(&font, 100.0, std::iter::once((0.0, 0.0, u32::MAX))).is_empty());
+    }
+
+    #[test]
+    fn intercepts_only_the_glyphs_that_ink_the_band() {
+        let Some(data) = crate::tests::liberation_sans() else { return };
+        let font = parley::FontData::new(parley::fontique::Blob::from(data), 0);
+        let face = FontRef::from_index(font.data.as_ref(), 0).unwrap();
+        let (g, h) = (face.charmap().map('g').unwrap().to_u32(), face.charmap().map('H').unwrap().to_u32());
+        // A band just below the baseline: 'g' descends through it, 'H' stops at the baseline.
+        let band = (102.0, 104.0);
+        let gaps = glyph_intercepts(&font, 20.0, [(0.0, 100.0, h), (20.0, 100.0, g)].into_iter(), band);
+        assert_eq!(gaps.len(), 1, "{gaps:?}");
+        let (left, right) = gaps[0];
+        assert!(left > 20.0 && right < 32.0 && right - left > 5.0, "{gaps:?}");
+        assert!(glyph_intercepts(&font, 20.0, std::iter::once((0.0, 100.0, h)), (90.0, 92.0)).len() == 1);
     }
 }

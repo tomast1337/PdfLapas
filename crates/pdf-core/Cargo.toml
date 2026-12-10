@@ -8,7 +8,7 @@ publish = false
 # Lays out `.slide-component` markup (HTML + CSS: html5ever, Stylo, Taffy and the parley below); its text is drawn
 # through pdf-core's own parley drawing (#101). Default features off: no system fonts, SVG, WOFF, accessibility or
 # widgets.
-blitz-dom = { version = "=0.3.0-beta.6", default-features = false }
+blitz-dom = { version = "=0.3.0-beta.6", default-features = false, features = ["floats"] }
 blitz-html = { version = "=0.3.0-beta.6", default-features = false }
 blitz-traits = { version = "=0.3.0-beta.6", default-features = false }
 # Already in the tree through blitz-dom (same version and features): the computed values of component markup.

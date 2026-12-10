@@ -1000,9 +1000,11 @@ backend.
   `<progress>`, `<script>`, `<link>` and `<math>` (hidden or not); the table features listed in
   [COMPONENTS.md](./COMPONENTS.md#tables); the box effects [COMPONENTS.md](./COMPONENTS.md#box-effects) lists as
   not drawn (`background-image` other than those gradients, 3D transforms, `box-shadow` and `transform` on an
-  inline box); the properties `filter`, `backdrop-filter`, `mix-blend-mode`, `float`, `display: list-item`, `clip-path`, `mask-image`, `outline`, `text-shadow`
-  and `text-decoration-line`; CSS that would fetch, which the WASM renderer never does: `@font-face`, `@import` or `url(...)` in a component's `<style>`, in a `style` attribute or in the deck stylesheet; border styles other
-  than `solid`, `dashed`, `dotted` and `double`; `border-radius` with border colors that differ per side, or
+  inline box); the properties `filter`, `backdrop-filter`, `mix-blend-mode`, `clip-path`, `mask-image`, `outline` and `text-shadow`;
+  the text decoration and list features [COMPONENTS.md](./COMPONENTS.md#inline-and-lists) lists as not drawn
+  (`text-underline-position`, `text-decoration-skip-ink` other than `auto`, `list-style-image`, `::marker`, other
+  `list-style-type`s); CSS that would fetch, which the WASM renderer never does: `@font-face`, `@import` or `url(...)` in a component's `<style>`, in a `style` attribute or in the deck stylesheet; border styles other
+  than `solid`, `dashed`, `dotted`, `double`, `inset` and `outset`; `border-radius` with border colors that differ per side, or
   with a dashed or dotted border; a border or `opacity` on an inline
   box; right-to-left text. Weights pick the regular or the bold face (600 and up), as SVG text does. For
   example:

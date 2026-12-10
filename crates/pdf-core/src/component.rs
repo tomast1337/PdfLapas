@@ -13,7 +13,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 
 use blitz_dom::CopyStyleGetters;
-use blitz_dom::node::{ImageData, RasterImageData, SpecialElementData, TextBrush, TextLayout};
+use blitz_dom::node::{ImageData, ListItemLayout, ListItemLayoutPosition, Marker, RasterImageData, SpecialElementData, TextBrush, TextLayout};
 use blitz_dom::{BaseDocument, CollapsedEdge, DocumentConfig, MediaType, Node, NodeData, NodeId, ns};
 use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
@@ -24,9 +24,12 @@ use parley::fontique::{FallbackKey, FontInfoOverride, FontStyle, GenericFamily, 
 use parley::{FontContext, GlyphRun, PositionedLayoutItem};
 use skrifa::{FontRef, MetadataProvider};
 use style::computed_values::object_fit::T as ObjectFit;
+use style::computed_values::text_decoration_style::T as DecorationStyle;
+use style::counter_style::CounterStyle;
 use style::properties::ComputedValues;
-use style::values::computed::{BorderStyle, CSSPixelLength};
+use style::values::computed::{BorderStyle, CSSPixelLength, TextDecorationLine};
 use style::values::generics::image::{GenericCircle, GenericEllipse, GenericEndingShape, GenericGradient, GenericGradientItem, GradientFlags, ShapeExtent};
+use style::values::generics::text::GenericTextDecorationLength;
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
 use style::values::specified::position::{HorizontalPositionKeyword, VerticalPositionKeyword};
 
@@ -39,7 +42,7 @@ use crate::model::{Presentation, SlideObject, Synthesis};
 use crate::path::{rect_path, to_path};
 use crate::text::draw::glyph_run_clusters;
 use crate::text::font::{CJK_FALLBACK_BY_LANG, FALLBACK_FAMILIES, METRIC_ALIASES};
-use crate::text::outline::{Ink, glyph_ink};
+use crate::text::outline::{Ink, glyph_ink, glyph_intercepts};
 
 /// Elements Blitz draws as replaced content, form controls or scripts, which the walk does not draw.
 const UNDRAWN_ELEMENTS: [&str; 16] = [
@@ -70,10 +73,40 @@ const GENERIC_FAMILIES: [(GenericFamily, &[&str]); 12] = [
     (GenericFamily::Math, &["Times New Roman"]),
     (GenericFamily::FangSong, &["Times New Roman"]),
 ];
+/// The greys Chromium paints an `<hr>`'s default inset border in: its top and left sides, then its bottom and right.
+const HR_DARK: Rgba = Rgba(154, 154, 154, 1.0);
+const HR_LIGHT: Rgba = Rgba(238, 238, 238, 1.0);
+/// The greys Chromium shades a black inset or outset side to, darker then lighter.
+const BLACK_DARK: Rgba = Rgba(84, 84, 84, 1.0);
+const BLACK_LIGHT: Rgba = Rgba(168, 168, 168, 1.0);
+/// blink's Color::Dark and Color::Light scale a channel from 0..1 to whole bytes by just under 256.
+const SHADE_SCALE: f64 = 255.999_98;
+/// The `list-style-type`s whose markers the walk draws, besides `none` and a string (`drawn_marker`).
+const MARKER_STYLES: [&str; 11] = [
+    "disc",
+    "circle",
+    "square",
+    "decimal",
+    "lower-alpha",
+    "upper-alpha",
+    "lower-latin",
+    "upper-latin",
+    "lower-roman",
+    "upper-roman",
+    "cjk-decimal",
+];
 /// Control-point distance of a cubic quarter circle, per unit radius.
 const KAPPA: f64 = 0.552_284_8;
 /// A Gaussian is below 0.5% of its peak past three standard deviations: how far a shadow's mask reaches past its shape.
 const SHADOW_SIGMAS: f64 = 3.0;
+/// How far a wavy decoration's outline may stray from its curve, px.
+const WAVE_TOLERANCE: f64 = 0.05;
+/// How far before an outside bullet's box Chromium ends its marker (blink's kCMarkerPaddingPx), less what its bullet
+/// starts inside that box: device px, not zoomed.
+const MARKER_PADDING: f64 = 7.0;
+/// Device px per CSS px in the reference: Puppeteer prints at this zoom (`PRINT_ZOOM` in @pdflapas/puppeteer's
+/// printWorkarounds.ts), so Chromium rounds decorations and markers to 1/8 CSS px.
+const PRINT_ZOOM: f64 = 8.0;
 /// Dashes or dots one border side may have; a longer side is solid.
 const MAX_DASHES: f64 = 10_000.0;
 /// How far inside a side's end blink lets its last dot stop, so that rounding never drops it (kEpsilon).
@@ -557,6 +590,20 @@ impl Walk<'_> {
                         "CSS '{css}' in {place} is not loaded by the WASM renderer: render this component with Puppeteer"
                     ));
                 }
+                // Blitz styles no `::marker` (a list marker takes its item's colour and font), and Stylo parses
+                // `text-decoration-skip-ink` for Gecko only (an underline always skips ink).
+                let lower = css.to_ascii_lowercase();
+                let skip_ink = lower.split("text-decoration-skip-ink").skip(1).any(|rest| {
+                    let value = rest.trim_start().trim_start_matches(':').trim_start();
+                    !value.starts_with("auto")
+                });
+                for (needle, found) in [("::marker", lower.contains("::marker")), ("text-decoration-skip-ink", skip_ink)] {
+                    if found {
+                        return Err(format!(
+                            "CSS '{needle}' in {place} is not drawn by the WASM renderer: render this component with Puppeteer"
+                        ));
+                    }
+                }
             }
             if picture.is_none() {
                 stack.extend(node.children.iter().copied());
@@ -1006,6 +1053,7 @@ impl<'d> Walk<'d> {
                 self.clip = bounds.intersect(path.bounding_box());
             }
             self.text(id, origin)?;
+            self.marker(id, origin)?;
             self.children(id, origin)?;
             self.clip = bounds;
             if let (Some(path), Some(around)) = (clip, around) {
@@ -1041,7 +1089,8 @@ impl<'d> Walk<'d> {
     /// corners of dashed and dotted sides (a double border of one colour all round is its two rings): a double side
     /// is two stripes, the outer one a third of the width and the inner one a third from the inside, whole px as
     /// Chromium rounds them (blink's GetDoubleBorderStripeWidths), solid under 3 px; a dashed or dotted side is
-    /// `dashes` along its full length (square corners only). Any other border style is an error.
+    /// `dashes` along its full length (square corners only). An inset or outset side is a solid one, shaded. Any other
+    /// border style is an error.
     #[allow(clippy::too_many_arguments)] // the box's geometry, as blitz-paint's CssBox holds it
     fn border(
         &mut self,
@@ -1075,9 +1124,32 @@ impl<'d> Walk<'d> {
                         style
                     };
                 }
+                // A solid side shaded as Chromium paints it (blink's CalculateBorderStyleColor with Color::Dark and
+                // Color::Light): an inset box's top and left sides darker, its bottom and right ones lighter, an
+                // outset box's the other way round.
+                BorderStyle::Inset | BorderStyle::Outset => {
+                    let darker = matches!(side, "top" | "left") == (style == BorderStyle::Inset);
+                    *kind = BorderStyle::Solid;
+                    *out = if name == "<hr>" && color.is_currentcolor() {
+                        // Measured: Chromium paints an `<hr>` whose border colour is its `color` in these greys,
+                        // whatever that colour.
+                        if darker { HR_DARK } else { HR_LIGHT }
+                    } else {
+                        let Rgba(r, g, b, a) = rgba(&color.resolve_to_absolute(&current));
+                        if (r, g, b) == (0, 0, 0) {
+                            // Measured: Chromium shades black to these greys.
+                            if darker { BLACK_DARK } else { BLACK_LIGHT }
+                        } else {
+                            let v = f64::from(r.max(g).max(b)) / 255.0;
+                            let k = if darker { ((v - 0.33) / v).max(0.0) } else { (v + 0.33).min(1.0) / v };
+                            let shade = |c: u8| (f64::from(c) / 255.0 * k * SHADE_SCALE).floor().min(255.0) as u8;
+                            Rgba(shade(r), shade(g), shade(b), a)
+                        }
+                    };
+                }
                 other => {
                     return Err(format!(
-                        "CSS property 'border-{side}-style: {}' on {name} is not drawn by the WASM renderer (solid, dashed, dotted and double only)",
+                        "CSS property 'border-{side}-style: {}' on {name} is not drawn by the WASM renderer (solid, dashed, dotted, double, inset and outset only)",
                         css_keyword(&format!("{other:?}"))
                     ));
                 }
@@ -1557,21 +1629,317 @@ impl<'d> Walk<'d> {
                 }
             }
         }
-        for line in text.layout.lines() {
+        // An inside bullet: the no-break space Blitz starts the item's first line with for it (its `layout/list.rs`)
+        // is drawn as the bullet's shape, not as text, as Chromium paints it.
+        let bullet = match self.node(id)?.element_data().and_then(|e| e.list_item_data.as_deref()) {
+            Some(ListItemLayout {
+                marker: Marker::Char(kind),
+                position: ListItemLayoutPosition::Inside,
+                ..
+            }) if text.text.starts_with('\u{a0}') => Some(*kind),
+            _ => None,
+        };
+        let marker = bullet.map_or(0, |_| '\u{a0}'.len_utf8());
+        for (index, line) in text.layout.lines().enumerate() {
             // A shaped run holds the text of every style drawn in one face and size; its glyph runs split it where the
             // style changes, in visual order. `skip` counts the clusters of the current run its earlier glyph runs drew.
             let mut current = None;
             let mut skip = 0;
-            for item in line.items() {
+            let last = line
+                .items()
+                .enumerate()
+                .filter(|(_, item)| matches!(item, PositionedLayoutItem::GlyphRun(_)))
+                .map(|(i, _)| i)
+                .last();
+            for (item_index, item) in line.items().enumerate() {
                 let PositionedLayoutItem::GlyphRun(run) = item else { continue };
                 if current != Some(run.run().index()) {
                     current = Some(run.run().index());
                     skip = 0;
                 }
-                skip += self.run(&run, id, &text.text, (x, y), skip)?;
+                if let Some(kind) = bullet
+                    && index == 0
+                    && item_index == 0
+                {
+                    let styles = self.node(id)?.primary_styles().ok_or("internal: a list item without styles")?;
+                    let ascent = run.run().font_metrics().ascent;
+                    self.bullet(
+                        kind,
+                        x + f64::from(run.offset()),
+                        y + f64::from(run.baseline()),
+                        ascent,
+                        rgba(&styles.clone_color()),
+                    );
+                }
+                // Underlines and overlines under the text, line-throughs over it, as Chromium paints them.
+                // Chromium leaves a line's trailing spaces, which hang past its end, undecorated.
+                let m = line.metrics();
+                let hanging = if Some(item_index) == last { m.hanging_advance } else { 0.0 };
+                // Chromium's baseline in device px (PRINT_ZOOM a px): the line's top, half its leading floored and
+                // its ascent (its runs' largest), each whole device px; a raised or lowered run keeps its offset.
+                let z = PRINT_ZOOM;
+                let (mut ascent, mut descent) = (0.0_f64, 0.0_f64);
+                for line_run in line.runs() {
+                    let metrics = line_run.font_metrics();
+                    ascent = ascent.max((f64::from(metrics.ascent) * z).round());
+                    descent = descent.max((f64::from(metrics.descent) * z).round());
+                }
+                let leading = (f64::from(m.line_height) * z).round() - ascent - descent;
+                let line_baseline = ((y + f64::from(m.block_min_coord)) * z).round() + (leading / 2.0).floor() + ascent;
+                let baseline = line_baseline + (f64::from(run.baseline() - m.baseline) * z).round();
+                let (under, over) = self.decorations(&run, (x, y), baseline, hanging)?;
+                self.ops.extend(under);
+                skip += self.run(&run, id, &text.text, (x, y), skip, marker)?;
+                self.ops.extend(over);
             }
         }
         Ok(())
+    }
+
+    /// The `text-decoration` lines of one glyph run of an inline formatting context whose content box is at `at`: those
+    /// of each decorating box from the run's own box up, a decoration reaching the in-flow text inside its box but not
+    /// into a float, an absolutely positioned box or an atomic inline (CSS Text Decoration 3 §2.1). Each is placed and
+    /// sized from the decorating box's font as Chromium draws it (blink's TextDecorationInfo, measured with its PDF
+    /// output), in device px (`PRINT_ZOOM`): `auto` thickness a tenth of the font size, at least 1, drawn cut to whole
+    /// device px; an underline below the baseline by half the thickness rounded up (at least 1), or by
+    /// `text-underline-offset`; an overline on the font's whole ascent; a line-through centred a third of that ascent
+    /// above the baseline; each line's top at a whole device px. A double line's second stripe is the thickness plus 1
+    /// further from the text. Underlines and
+    /// overlines skip the glyphs' ink by the thickness each side (`text-decoration-skip-ink: auto`). Returns the
+    /// underlines and overlines, drawn under the text, and the line-throughs, drawn over it. `base` is the run's baseline
+    /// as Chromium places it, in device px; `hanging` is the width of the run's trailing spaces that end its line, left
+    /// undecorated.
+    fn decorations(&self, run: &GlyphRun<'_, TextBrush>, at: (f64, f64), base: f64, hanging: f32) -> Result<(Vec<Op>, Vec<Op>), String> {
+        let (mut under, mut over) = (Vec::new(), Vec::new());
+        let glyphs = run.run();
+        let (metrics, size) = (glyphs.font_metrics(), glyphs.font_size());
+        let (x0, x1) = (at.0 + f64::from(run.offset()), at.0 + f64::from(run.offset() + run.advance() - hanging));
+        if x1 <= x0 || size <= 0.0 {
+            return Ok((under, over));
+        }
+        let drawn = TextDecorationLine::UNDERLINE | TextDecorationLine::OVERLINE | TextDecorationLine::LINE_THROUGH;
+        let mut walk = Some(run.style().brush.id);
+        while let Some(id) = walk {
+            let node = self.node(id)?;
+            walk = node.parent;
+            let Some(styles) = node.primary_styles() else { continue };
+            let (b, text) = (styles.get_box(), styles.get_text());
+            let lines = text.text_decoration_line;
+            if lines.intersects(drawn) && !b.display.is_contents() && text.text_decoration_style != DecorationStyle::None {
+                // In device px: Chromium rounds decorations to whole device px, PRINT_ZOOM of them a CSS px.
+                let z = PRINT_ZOOM;
+                let font_size = f64::from(styles.get_font().font_size.computed_size().px());
+                let ratio = font_size / f64::from(size);
+                let length = |l: &style::values::computed::LengthPercentage| f64::from(l.resolve(CSSPixelLength::new(font_size as f32)).px()) * z;
+                let auto = (font_size * z / 10.0).max(1.0);
+                let thickness = match &text.text_decoration_thickness {
+                    GenericTextDecorationLength::Auto => auto,
+                    GenericTextDecorationLength::FromFont if metrics.underline_size > 0.0 => f64::from(metrics.underline_size) * ratio * z,
+                    GenericTextDecorationLength::FromFont => auto,
+                    GenericTextDecorationLength::LengthPercentage(l) => length(l),
+                };
+                let whole = thickness.floor().max(1.0);
+                let ascent = (f64::from(metrics.ascent) * ratio * z).round();
+                let color = rgba(&text.text_decoration_color.resolve_to_absolute(&styles.clone_color()));
+                let offset = styles.get_inherited_text().text_underline_offset.non_auto().map(|l| length(&l));
+                let style = text.text_decoration_style;
+                let kinds = [
+                    (
+                        TextDecorationLine::UNDERLINE,
+                        base + offset.unwrap_or_else(|| (thickness / 2.0).ceil().max(1.0)),
+                        1.0,
+                    ),
+                    (TextDecorationLine::OVERLINE, base - ascent - whole, -1.0),
+                    (TextDecorationLine::LINE_THROUGH, base - ascent / 3.0 - thickness / 2.0, 1.0),
+                ];
+                for (kind, top, away) in kinds {
+                    if !lines.contains(kind) {
+                        continue;
+                    }
+                    let top = top.round();
+                    let stripe = Rect::new(x0, top / z, x1, (top + whole) / z);
+                    let height = stripe.height();
+                    let (path, band) = match style {
+                        DecorationStyle::Double => {
+                            let second = stripe + kurbo::Vec2::new(0.0, ((top + away * (thickness + 1.0)).round() - top) / z);
+                            let mut path = rect_path(x0 as f32, stripe.y0 as f32, (x1 - x0) as f32, height as f32, 0.0);
+                            path.extend(rect_path(x0 as f32, second.y0 as f32, (x1 - x0) as f32, height as f32, 0.0));
+                            (path, stripe.union(second))
+                        }
+                        DecorationStyle::Dotted | DecorationStyle::Dashed => (dashes(stripe, true, style == DecorationStyle::Dotted), stripe),
+                        DecorationStyle::Wavy => {
+                            // shortcut: a wavy line is a wave of twice the thickness each side of the stripe's middle,
+                            // three thicknesses per half wave; Chromium paints a tiled image of its own wave.
+                            let (middle, half) = (stripe.center().y, 3.0 * height);
+                            let mut wave = BezPath::new();
+                            wave.move_to((x0, middle));
+                            let mut x = x0;
+                            let mut up = true;
+                            while x < x1 {
+                                let next = (x + half).min(x1);
+                                let peak = if up { -4.0 } else { 4.0 } * height;
+                                wave.quad_to(((x + next) / 2.0, middle + peak), (next, middle));
+                                (x, up) = (next, !up);
+                            }
+                            let stroke = kurbo::Stroke::new(height);
+                            let path = kurbo::stroke(wave, &stroke, &kurbo::StrokeOpts::default(), WAVE_TOLERANCE);
+                            (path, Rect::new(x0, middle - 3.0 * height, x1, middle + 3.0 * height))
+                        }
+                        _ => (rect_path(x0 as f32, stripe.y0 as f32, (x1 - x0) as f32, height as f32, 0.0), stripe),
+                    };
+                    let fill = Op::Fill { path, even_odd: false, color };
+                    if kind == TextDecorationLine::LINE_THROUGH {
+                        over.push(fill);
+                        continue;
+                    }
+                    // The glyphs' ink across the line's band, widened by the thickness each side and merged, cut out
+                    // of it by a clip whose holes wind the other way round, so that nonzero leaves them out.
+                    let positions = run
+                        .positioned_glyphs()
+                        .map(|g| ((at.0 + f64::from(g.x)) as f32, (at.1 + f64::from(g.y)) as f32, g.id));
+                    // A wave's ink is cut where glyphs cross its middle stripe, not its whole swing.
+                    let across = if style == DecorationStyle::Wavy { stripe } else { band };
+                    let mut cuts = glyph_intercepts(glyphs.font(), size, positions, (across.y0, across.y1));
+                    if cuts.is_empty() {
+                        under.push(fill);
+                        continue;
+                    }
+                    cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let mut merged: Vec<(f64, f64)> = Vec::with_capacity(cuts.len());
+                    for (left, right) in cuts {
+                        let (left, right) = (left - thickness / z, right + thickness / z);
+                        match merged.last_mut() {
+                            Some(last) if left <= last.1 => last.1 = last.1.max(right),
+                            _ => merged.push((left, right)),
+                        }
+                    }
+                    let frame = band.inflate(1.0, 1.0);
+                    let mut clip = BezPath::new();
+                    clip.move_to((frame.x0, frame.y0));
+                    clip.line_to((frame.x1, frame.y0));
+                    clip.line_to((frame.x1, frame.y1));
+                    clip.line_to((frame.x0, frame.y1));
+                    clip.close_path();
+                    for (left, right) in merged {
+                        clip.move_to((left, frame.y0));
+                        clip.line_to((left, frame.y1));
+                        clip.line_to((right, frame.y1));
+                        clip.line_to((right, frame.y0));
+                        clip.close_path();
+                    }
+                    under.push(Op::Clip { path: clip, ops: vec![fill] });
+                }
+            }
+            let atomic = b.display.outside() == DisplayOutside::Inline && b.display.inside() != DisplayInside::Flow;
+            let out_of_flow = matches!(
+                b.position,
+                style::computed_values::position::T::Absolute | style::computed_values::position::T::Fixed
+            );
+            if atomic || out_of_flow || b.float != style::computed_values::float::T::None {
+                break;
+            }
+        }
+        Ok((under, over))
+    }
+
+    /// The outside marker of the list item `id`, its border box at `origin`, as Chromium places it (blink's
+    /// ListMarker, measured with its PDF output): a number or string ending where the item's content box starts, on
+    /// the baseline of the item's first line, in the item's font and colour; a bullet (`bullet`) two thirds of the
+    /// font's ascent plus 7, in device px (`PRINT_ZOOM`), before it. An inside marker is part of the item's first line (`text`).
+    fn marker(&mut self, id: NodeId, origin: (f64, f64)) -> Result<(), String> {
+        let node = self.node(id)?;
+        let Some(item) = node.element_data().and_then(|e| e.list_item_data.as_deref()) else {
+            return Ok(());
+        };
+        let ListItemLayoutPosition::Outside(layout) = &item.position else {
+            return Ok(());
+        };
+        let Some(styles) = node.primary_styles() else { return Ok(()) };
+        let Some(marker_line) = layout.lines().next() else { return Ok(()) };
+        // The item's first line, down its first in-flow boxes: its baseline.
+        let own = self.inline_layout(id, origin)?;
+        let mut first = None;
+        let mut at = Some((id, origin));
+        while let Some((box_id, box_origin)) = at.take() {
+            if let Some((text, (_, y))) = self.inline_layout(box_id, box_origin)? {
+                first = text.layout.lines().next().map(|line| y + f64::from(line.metrics().baseline));
+                break;
+            }
+            let children = self.node(box_id)?.layout_children.borrow();
+            for &child in children.as_deref().unwrap_or_default() {
+                let child_node = self.node(child)?;
+                let Some(child_styles) = child_node.primary_styles() else { continue };
+                let b = child_styles.get_box();
+                let out_of_flow = matches!(
+                    b.position,
+                    style::computed_values::position::T::Absolute | style::computed_values::position::T::Fixed
+                );
+                if b.display.is_none() || out_of_flow || b.float != style::computed_values::float::T::None {
+                    continue;
+                }
+                let l = child_node.final_layout();
+                at = Some((child, (box_origin.0 + f64::from(l.location.x), box_origin.1 + f64::from(l.location.y))));
+                break;
+            }
+        }
+        let l = node.final_layout();
+        let content = match own {
+            Some((_, (x, y))) => (x, y),
+            None => (
+                origin.0 + f64::from(l.border.left + l.padding.left),
+                origin.1 + f64::from(l.border.top + l.padding.top),
+            ),
+        };
+        let marker_baseline = f64::from(marker_line.metrics().baseline);
+        // An item with no line (empty, or a replaced box first) puts the marker's own first line at its top.
+        let baseline = first.unwrap_or(content.1 + marker_baseline);
+        match &item.marker {
+            Marker::Char(kind) => {
+                let ascent = marker_line.runs().next().map_or(0.0, |run| run.font_metrics().ascent);
+                let third = ((f64::from(ascent) * PRINT_ZOOM).round() as i64 * 2 / 3) as f64;
+                let left = content.0 - (third + MARKER_PADDING) / PRINT_ZOOM;
+                self.bullet(*kind, left, baseline, ascent, rgba(&styles.clone_color()));
+            }
+            Marker::String(text) => {
+                let at = (content.0 - f64::from(layout.full_width()), baseline - marker_baseline);
+                let mut current = None;
+                let mut skip = 0;
+                for item in marker_line.items() {
+                    let PositionedLayoutItem::GlyphRun(run) = item else { continue };
+                    if current != Some(run.run().index()) {
+                        current = Some(run.run().index());
+                        skip = 0;
+                    }
+                    skip += self.run(&run, id, text, at, skip, 0)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A list item's bullet, `kind` being Blitz's character for it (• disc, ◦ circle, ▪ square), from `left` on the line
+    /// whose baseline is at `baseline` in a font `ascent` px high, as blink's ListMarker::RelativeSymbolMarkerRect sizes
+    /// it in device px (`PRINT_ZOOM`): half of two thirds of the whole ascent across, its top half as far again below
+    /// the line's ascent as the ascent's last third. A circle is a 1 device px ring centred on that circle's edge.
+    fn bullet(&mut self, kind: char, left: f64, baseline: f64, ascent: f32, color: Rgba) {
+        // In device px, PRINT_ZOOM a CSS px, as Chromium rounds them.
+        let z = PRINT_ZOOM;
+        let a = (f64::from(ascent) * z).round() as i64;
+        let third = a * 2 / 3;
+        let size = ((third + 1) / 2) as f64 / z;
+        let top = ((baseline * z).round() - a as f64 + (3 * (a - third) / 2) as f64) / z;
+        let rect = Rect::new(left, top, left + size, top + size);
+        let r = size / 2.0;
+        match kind {
+            '◦' => {
+                let ring = 0.5 / z;
+                let mut path = box_path(rect.inflate(ring, ring), [(r + ring, r + ring); 4]);
+                path.extend(box_path(rect.inflate(-ring, -ring), [(r - ring, r - ring); 4]));
+                self.fill(path, color, FillRule::EvenOdd);
+            }
+            '▪' => self.fill(box_path(rect, [(0.0, 0.0); 4]), color, FillRule::NonZero),
+            _ => self.fill(box_path(rect, [(r, r); 4]), color, FillRule::NonZero),
+        }
     }
 
     /// The inline layout of `id` when it holds an inline formatting context, its border box at `origin`, and where its
@@ -1594,8 +1962,9 @@ impl<'d> Walk<'d> {
     }
 
     /// One glyph run of the inline formatting context of `root`, whose content box is at `at`, whose clusters follow the
-    /// first `skip` clusters of its shaped run: how many clusters it holds.
-    fn run(&mut self, run: &GlyphRun<'_, TextBrush>, root: NodeId, source: &str, at: (f64, f64), skip: usize) -> Result<usize, String> {
+    /// first `skip` clusters of its shaped run: how many clusters it holds. The first `marker` bytes of `source` are an
+    /// inside bullet's space, drawn as a shape instead (`text`).
+    fn run(&mut self, run: &GlyphRun<'_, TextBrush>, root: NodeId, source: &str, at: (f64, f64), skip: usize, marker: usize) -> Result<usize, String> {
         // Each inline box from the run's own up to the root: what the walk does not draw on them is an error, as on a box.
         let brush = run.style().brush.id;
         let mut walk = Some(brush);
@@ -1695,6 +2064,7 @@ impl<'d> Walk<'d> {
         let mut dropped = false;
         // A glyph past the trimmed line end (a line break's) is not drawn.
         for (g, r) in run.positioned_glyphs().zip(ranges) {
+            let bullet = r.end <= marker;
             let r = r.start.saturating_sub(range.start)..r.end.saturating_sub(range.start);
             if r.start < text.len() {
                 let glyph = Glyph {
@@ -1721,7 +2091,7 @@ impl<'d> Walk<'d> {
                     // shortcut: a bitmap glyph (colour emoji) has no outline to bound, so it is kept; bound its strike
                     // image if a clipped emoji ever lands in the text layer.
                     Some(Ink::Unknown) | None => true,
-                };
+                } && !bullet;
                 if kept {
                     match spans.last_mut() {
                         Some((span, _)) if span.end == list.len() => span.end += 1,
@@ -1809,8 +2179,14 @@ fn unsupported(styles: &ComputedValues, name: &str, effects: bool) -> Result<(),
             "mix-blend-mode",
             styles_effects.mix_blend_mode != style::computed_values::mix_blend_mode::T::Normal,
         ),
-        ("float", box_.float != style::computed_values::float::T::None),
-        ("display: list-item", box_.display.is_list_item()),
+        (
+            "list-style-image",
+            box_.display.is_list_item() && !matches!(styles.get_list().list_style_image, style::values::computed::Image::None),
+        ),
+        (
+            "list-style-type",
+            box_.display.is_list_item() && !drawn_marker(&styles.get_list().list_style_type),
+        ),
         ("clip-path", styles.get_svg().clip_path != style::values::computed::basic_shape::ClipPath::None),
         (
             "mask-image",
@@ -1826,13 +2202,27 @@ fn unsupported(styles: &ComputedValues, name: &str, effects: bool) -> Result<(),
             styles.get_outline().outline_style != style::values::computed::OutlineStyle::BorderStyle(BorderStyle::None),
         ),
         ("text-shadow", !inherited_text.text_shadow.0.is_empty()),
-        ("text-decoration-line", !text.text_decoration_line.is_empty()),
+        (
+            "text-underline-position",
+            text.text_decoration_line.contains(TextDecorationLine::UNDERLINE)
+                && inherited_text.text_underline_position != style::values::computed::TextUnderlinePosition::AUTO,
+        ),
     ];
     match set.iter().find(|(_, is_set)| *is_set) {
         Some((property, _)) => Err(format!(
             "CSS property '{property}' on {name} is not drawn by the WASM renderer: render this component with Puppeteer"
         )),
         None => Ok(()),
+    }
+}
+
+/// Whether the walk draws a list item's marker of this `list-style-type`: none, a bullet (disc, circle, square), a
+/// decimal, alphabetic or roman number, or a string.
+fn drawn_marker(kind: &style::values::computed::ListStyleType) -> bool {
+    match &kind.0 {
+        CounterStyle::None | CounterStyle::String(_) => true,
+        CounterStyle::Name(name) => MARKER_STYLES.contains(&&*name.0.to_string()),
+        CounterStyle::Symbols { .. } => false,
     }
 }
 
@@ -2509,8 +2899,18 @@ mod tests {
                 r#"<table style="border-collapse:collapse"><tr><td style="box-shadow: 1px 1px red">x</td></tr></table>"#,
                 "'box-shadow' on the cell <td> of a collapsed-border table",
             ),
-            (r#"<p>a <u>b</u></p>"#, "CSS property 'text-decoration-line' on <u>"),
-            (r#"<ul><li>x</li></ul>"#, "CSS property 'display: list-item' on <li>"),
+            (
+                r#"<p><u style="text-underline-position:under">b</u></p>"#,
+                "CSS property 'text-underline-position' on <u>",
+            ),
+            (
+                r#"<ul><li style="list-style-type:georgian">x</li></ul>"#,
+                "CSS property 'list-style-type' on <li>",
+            ),
+            (
+                r#"<style>li::marker{color:red}</style><ul><li>x</li></ul>"#,
+                "CSS '::marker' in a <style> is not drawn",
+            ),
             (r#"<link rel="stylesheet" href="https://example.com/a.css"><p>x</p>"#, "<link> is not drawn"),
             (
                 r#"<p>x<img hidden src="a.png"></p>"#,
@@ -2628,6 +3028,172 @@ mod tests {
         let ops =
             ops_of(r#"<table style="border-collapse:collapse"><tr><td style="border:3px dashed red;width:40px;height:20px;padding:0"></td></tr></table>"#);
         assert!(shapes(&ops).iter().any(|(_, c)| *c == red), "{ops:?}");
+    }
+
+    /// The ops of the one component holding `markup`, 400 px tall.
+    fn tall_ops_of(markup: &str) -> Vec<Op> {
+        let objects = component(markup).replace("height: 48px", "height: 400px");
+        lay_out(&objects).unwrap().into_iter().next().unwrap_or_default()
+    }
+
+    /// Each text run's text and baseline, in paint order, groups included.
+    fn baselines(ops: &[Op]) -> Vec<(String, f32)> {
+        let mut out = Vec::new();
+        for op in ops {
+            match op {
+                Op::Text(run) => out.push((run.text.clone(), run.y)),
+                Op::Opacity { ops, .. } | Op::Clip { ops, .. } | Op::Transform { ops, .. } => out.extend(baselines(ops)),
+                Op::Fill { .. } | Op::Image { .. } | Op::Gradient { .. } | Op::Shadow { .. } => {}
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn decorates_text_where_chromium_puts_its_lines() {
+        if liberation_sans().is_none() {
+            return;
+        }
+        // 16 px Arial at the print zoom (8 device px a px): auto thickness 12.8, drawn 12 (1.5 px); the ascent 116.
+        // The underline 7 under the baseline, the overline 128 over it, the line-through 45.07 over it, each top at a
+        // whole device px.
+        let ops = ops_of(r#"<p style="margin:0;font:16px Arial;color:red"><span style="text-decoration:underline overline line-through">HHH</span></p>"#);
+        let baseline = f64::from(baselines(&ops)[0].1);
+        let lines: Vec<_> = boxes(&ops).into_iter().filter(|(_, c)| *c == RED).map(|(b, _)| (b[1], b[3])).collect();
+        let at = |dy: f64| ((baseline * 8.0 + dy).round() / 8.0 * 100.0).round() / 100.0;
+        assert_eq!(lines, [(at(7.0), 1.5), (at(-128.0), 1.5), (at(-116.0 / 3.0 - 6.4), 1.5)], "{baseline}");
+        // Chromium's baseline, not Blitz's: an 18 px line of 14 px text has its baseline 9 + 101 device px down (half
+        // its leading floored, then the ascent), 13.75 px where Blitz has 13.85; the underline 6 below it.
+        let snapped = ops_of(r#"<p style="margin:0;font:14px/18px Arial;color:red"><u>HH</u></p>"#);
+        assert_eq!(
+            boxes(&snapped).into_iter().find(|(_, c)| *c == RED).map(|(b, _)| (b[1], b[3])),
+            Some((14.5, 1.38)),
+            "{snapped:?}"
+        );
+
+        // Under and over lines paint before the text, the line-through after.
+        let text = ops.iter().position(|op| matches!(op, Op::Text(_))).unwrap();
+        assert!(matches!(ops.last(), Some(Op::Fill { .. })) && text > 0, "{ops:?}");
+
+        // A link is underlined in the link blue; text-decoration-color and -thickness and text-underline-offset.
+        let ops = ops_of(r#"<p style="margin:0;font:16px Arial"><a href="https://example.com/">HH</a></p>"#);
+        assert!(boxes(&ops).iter().any(|(b, c)| *c == Rgba(0, 0, 238, 1.0) && b[3] == 1.5), "{ops:?}");
+        let ops = ops_of(
+            r#"<p style="margin:0;font:16px Arial"><span style="text-decoration:underline blue;text-decoration-thickness:3px;text-underline-offset:4px">HH</span></p>"#,
+        );
+        let baseline = f64::from(baselines(&ops)[0].1);
+        let (b, _) = boxes(&ops).into_iter().find(|(_, c)| *c == BLUE).unwrap();
+        assert_eq!((b[1], b[3]), ((((baseline * 8.0 + 32.0).round() / 8.0) * 100.0).round() / 100.0, 3.0));
+
+        // A double underline's second stripe is the thickness plus 1 device px under the first: 16 + 17 = 33.
+        let ops = ops_of(r#"<p style="margin:0;font:20px Arial"><span style="text-decoration:underline double red">HH</span></p>"#);
+        let (b, _) = boxes(&ops).into_iter().find(|(_, c)| *c == RED).unwrap();
+        assert_eq!(b[3], 4.13, "{ops:?}");
+
+        // A line spanning two lines decorates each of them; an inline-block's text is not decorated by its parent.
+        let ops = ops_of(
+            r#"<p style="margin:0;width:60px;font:16px Arial;text-decoration:underline red">HHH HHH <span style="display:inline-block;color:blue">HH</span></p>"#,
+        );
+        let lines: Vec<_> = boxes(&ops).into_iter().filter(|(_, c)| *c == RED).collect();
+        assert_eq!(lines.len(), 2, "{ops:?}");
+        // The space that ends the first line hangs past it, undecorated: the line is three 'H's wide.
+        assert_eq!(lines[0].0[2], 34.66, "{ops:?}");
+    }
+
+    #[test]
+    fn skips_the_ink_of_descenders_under_an_underline() {
+        if liberation_sans().is_none() {
+            return;
+        }
+        let ops = ops_of(r#"<p style="margin:0;font:16px Arial"><u style="color:red">gHg</u></p>"#);
+        let clips: Vec<_> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Op::Clip { path, .. } => Some(path.elements().iter().filter(|e| matches!(e, kurbo::PathEl::MoveTo(_))).count()),
+                _ => None,
+            })
+            .collect();
+        // The frame and one hole per 'g'.
+        assert_eq!(clips, [3], "{ops:?}");
+        let error = lay_out(&component(r#"<p><u style="text-decoration-skip-ink: none">gHg</u></p>"#)).unwrap_err();
+        assert!(
+            error.contains("CSS 'text-decoration-skip-ink' in the style attribute of <u> is not drawn"),
+            "{error}"
+        );
+        assert!(lay_out(&component(r#"<p><u style="text-decoration-skip-ink: auto">gHg</u></p>"#)).is_ok());
+    }
+
+    #[test]
+    fn draws_list_markers_where_chromium_puts_them() {
+        if liberation_sans().is_none() {
+            return;
+        }
+        // 16 px, in device px (8 a px): the ascent 116, a disc 39 across (4.875 px), 84 before the content edge (two
+        // thirds of the ascent plus 7: 10.5 px), its top 58 over the baseline.
+        let ops =
+            tall_ops_of(r#"<ul style="margin:0;padding-left:40px;font:16px Arial;color:red"><li>Lorem</li><li style="list-style-type:square">Ipsum</li></ul>"#);
+        let marks: Vec<_> = boxes(&ops).into_iter().filter(|(_, c)| *c == RED).map(|(b, _)| b).collect();
+        let lines = baselines(&ops);
+        assert_eq!(marks.len(), 2, "{ops:?}");
+        assert_eq!((marks[0][0], marks[0][2], marks[0][3]), (29.5, 4.88, 4.88));
+        assert_eq!(
+            marks[0][1],
+            (((f64::from(lines[0].1) * 8.0).round() - 58.0) / 8.0 * 100.0).round() / 100.0,
+            "{lines:?}"
+        );
+        assert_eq!(marks[1][0], 29.5);
+        assert!(lines.iter().all(|(text, _)| !text.contains('•')), "{lines:?}");
+
+        // Numbers end at the content edge on the first line's baseline, as text: <ol start>, <li value>, reversed.
+        let ops = tall_ops_of(
+            r#"<ol start="7" style="margin:0;font:16px Arial"><li>a</li><li value="12">b</li><li>c</li></ol><ol reversed style="margin:0"><li>a</li><li>b</li></ol><ol style="margin:0;list-style-type:upper-roman"><li>a</li><li>b</li><li>c</li><li>d</li></ol>"#,
+        );
+        let texts: Vec<_> = baselines(&ops).into_iter().map(|(t, _)| t).filter(|t| t.ends_with(". ")).collect();
+        assert_eq!(texts, ["7. ", "12. ", "13. ", "2. ", "1. ", "I. ", "II. ", "III. ", "IV. "]);
+
+        // Markers are tabular: "11. " is two whole advances of '1', not kerned as the item text is.
+        let ops = tall_ops_of(r#"<ol start="11" style="margin:0;font:14px Arial"><li>11</li></ol>"#);
+        let runs: Vec<_> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Op::Text(run) => Some(run.glyphs[0].advance),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(runs.len(), 2, "{ops:?}");
+        assert!(runs[1] - runs[0] > 1.0, "{runs:?}");
+
+        // An item whose first child is a block: the marker sits on that block's first line.
+        let ops = tall_ops_of(r#"<ol style="margin:0;font:16px Arial"><li><p style="margin:10px 0 0">Lorem</p></li></ol>"#);
+        let lines = baselines(&ops);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0].1, lines[1].1, "{lines:?}");
+
+        // Inside: the bullet starts the line and the text follows it by its size and 1 device px, and the font size.
+        let ops = tall_ops_of(r#"<ul style="margin:0;padding:0;list-style-position:inside;font:16px Arial;color:red"><li>Lorem</li></ul>"#);
+        let marks: Vec<_> = boxes(&ops).into_iter().filter(|(_, c)| *c == RED).map(|(b, _)| b).collect();
+        assert_eq!(marks.len(), 1, "{ops:?}");
+        assert_eq!(marks[0][0], 0.0);
+        let Some(Op::Text(run)) = ops.iter().find(|op| matches!(op, Op::Text(_))) else {
+            panic!("{ops:?}")
+        };
+        assert!(!run.text.contains('\u{a0}') || run.glyphs.iter().all(|g| g.text.start > 0), "{run:?}");
+        let first = run.x + run.glyphs.iter().find(|g| g.text.start > 0).map_or(0.0, |g| g.dx);
+        assert!((first - 21.0).abs() < 0.1, "{first} {run:?}");
+    }
+
+    #[test]
+    fn shades_inset_and_outset_borders_and_an_hr_as_chromium() {
+        let ops = ops_of(
+            r#"<div style="width:40px;height:20px;border:2px inset gray"></div><div style="width:40px;height:20px;border:2px outset red"></div><hr style="margin:0">"#,
+        );
+        let colors: Vec<_> = boxes(&ops).into_iter().map(|(_, c)| c).collect();
+        let (dark, light) = (Rgba(44, 44, 44, 1.0), Rgba(212, 212, 212, 1.0));
+        assert_eq!(colors[..4], [dark, light, light, dark], "{colors:?}");
+        let (dark, light) = (Rgba(171, 0, 0, 1.0), Rgba(255, 0, 0, 1.0));
+        assert_eq!(colors[4..8], [light, dark, dark, light], "{colors:?}");
+        let (dark, light) = (Rgba(154, 154, 154, 1.0), Rgba(238, 238, 238, 1.0));
+        assert_eq!(colors[8..], [dark, light, light, dark], "{colors:?}");
     }
 
     #[test]

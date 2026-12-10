@@ -7,6 +7,8 @@ import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { populateParityFixture } from "./visual/fixture";
 import { DECKS } from "./visual/wasm/decks";
+import { PAGED_BASE_URL, PAGED_FALLBACK, PAGED_FIXTURES } from "./visual/paged/fixtures";
+import { CUSTOM_PAGE_SIZE_NAME, inches } from "@pdflapas/model";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 // Both renderers are needed: the native output is checked against the WASM output of the same pdf-core.
@@ -116,6 +118,42 @@ describe.skipIf(!canRender)("native backend render", () => {
 
         await Promise.all(pooled);
         expect(different).toEqual([]);
+    }, 120_000);
+
+    test("renders every paginated fixture to the WASM renderer's bytes, its URLs loaded the same way, alone and on pool threads", async () => {
+        const options = { fonts: systemFonts, onMissingFont: "ignore" } as const;
+
+        using native = await createNativeRenderer(options);
+        await using pool = await createNativeRendererPool({ ...options, threads: 2 });
+        const wasm = await createWasmRenderer(options);
+        const pageSize = { width: inches(PAGED_FALLBACK.width), height: inches(PAGED_FALLBACK.height), name: CUSTOM_PAGE_SIZE_NAME };
+        const different: string[] = [];
+        const outcome = (rendering: Promise<Uint8Array>) =>
+            rendering.then(
+                pdf => Buffer.from(pdf).toString("base64"),
+                (error: Error) => error.message,
+            );
+
+        for (const fixture of PAGED_FIXTURES) {
+            const files = new Map<string, Uint8Array>();
+
+            for (const [path, file] of Object.entries(fixture.files ?? {})) {
+                // A system font stands in as bytes: the comparison needs the same bytes on both, not a face.
+                files.set(new URL(path, PAGED_BASE_URL).href, typeof file === "string" ? new TextEncoder().encode(file) : "path" in file ? await Bun.file(file.path).bytes() : systemFonts[0]!);
+            }
+
+            const document = { html: fixture.html, pageSize };
+            const loader = files.size ? { baseUrl: PAGED_BASE_URL, loadResource: async (url: string) => files.get(url) } : {};
+            const fromWasm = await outcome(wasm.render(document, loader));
+
+            if ((await outcome(native.render(document, loader))) !== fromWasm || (!files.size && (await outcome(pool.render(document))) !== fromWasm)) {
+                different.push(fixture.name);
+            }
+        }
+
+        expect(different).toEqual([]);
+        // The loader's errors are the WASM renderer's.
+        await expect(native.render({ html: `<img src="a.png">`, pageSize }, { baseUrl: "https://example.test/", loadResource: async () => undefined })).rejects.toThrow("render(): loadResource returned nothing for the image https://example.test/a.png");
     }, 120_000);
 
     test("the pool fails each document with the WASM renderer's error and goes on", async () => {

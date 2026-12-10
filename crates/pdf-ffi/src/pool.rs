@@ -32,6 +32,8 @@ pub type Wake = extern "C" fn();
 struct Job {
     id: u64,
     html: String,
+    /// A paginated document's fallback page size in inches (`pdflapas_pool_submit_document`); none for a profile one.
+    page: Option<(f32, f32)>,
 }
 
 struct Done {
@@ -95,7 +97,10 @@ fn work(fonts: Vec<SharedFont>, jobs: Arc<Mutex<Receiver<Job>>>, shared: Arc<Sha
             continue;
         }
         let done = match catch_unwind(AssertUnwindSafe(|| {
-            let pdf = renderer.render_html(&job.html);
+            let pdf = match job.page {
+                Some(page) => renderer.render_document(&job.html, page),
+                None => renderer.render_html(&job.html),
+            };
             (pdf, report_json(&renderer))
         })) {
             Ok((pdf, report)) => Done { id: job.id, pdf, report },
@@ -219,7 +224,43 @@ pub unsafe extern "C" fn pdflapas_pool_submit(pool: *mut PdflapasPool, id: u64, 
         return PDFLAPAS_ERROR;
     };
     match &pool.jobs {
-        Some(jobs) if jobs.send(Job { id, html: text.to_owned() }).is_ok() => PDFLAPAS_OK,
+        Some(jobs)
+            if jobs
+                .send(Job {
+                    id,
+                    html: text.to_owned(),
+                    page: None,
+                })
+                .is_ok() =>
+        {
+            PDFLAPAS_OK
+        }
+        _ => PDFLAPAS_ERROR,
+    }
+}
+
+/// Queues an HTML document that is not a profile document (UTF-8) as job `id`, to be split into `width` by `height`
+/// inch pages unless its `@page` rule sets a size; it loads no file or URL. As `pdflapas_pool_submit` otherwise.
+///
+/// # Safety
+/// As `pdflapas_pool_submit`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pdflapas_pool_submit_document(pool: *mut PdflapasPool, id: u64, html: *const u8, len: usize, width: f32, height: f32) -> i32 {
+    // SAFETY: the caller guarantees `pool` is null or live.
+    let Some(pool) = (unsafe { pool.as_ref() }) else {
+        return PDFLAPAS_ERROR;
+    };
+    // SAFETY: the caller guarantees `len` readable bytes at a non-null `html`.
+    let Ok(text) = (unsafe { caller_bytes(html, len) }).and_then(|bytes| std::str::from_utf8(bytes).map_err(|error| error.to_string())) else {
+        return PDFLAPAS_ERROR;
+    };
+    let job = Job {
+        id,
+        html: text.to_owned(),
+        page: Some((width, height)),
+    };
+    match &pool.jobs {
+        Some(jobs) if jobs.send(job).is_ok() => PDFLAPAS_OK,
         _ => PDFLAPAS_ERROR,
     }
 }
@@ -330,6 +371,19 @@ mod tests {
         }
         seen.sort_unstable();
         assert_eq!(seen, (0..20).collect::<Vec<_>>());
+        // A paginated document is split into pages.
+        assert_eq!(
+            unsafe { pdflapas_pool_submit_document(pool, 20, html.as_ptr(), html.len(), 4.0, 3.0) },
+            PDFLAPAS_OK
+        );
+        while unsafe { pdflapas_pool_next(pool, &mut out) } != 1 {
+            std::thread::yield_now();
+        }
+        assert_eq!((out.id, out.status), (20, 0));
+        assert!(unsafe { std::slice::from_raw_parts(out.pdf.ptr, out.pdf.len) }.starts_with(b"%PDF"));
+        for buffer in [&out.pdf, &out.report, &out.error] {
+            unsafe { pdflapas_buffer_free(buffer.ptr, buffer.len) };
+        }
         unsafe { pdflapas_pool_free(pool) };
     }
 

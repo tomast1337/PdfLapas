@@ -1,6 +1,6 @@
 // "@pdflapas/native" under Bun: the Rust renderer (crates/pdf-ffi, pdf-core) as a native library loaded with bun:ffi.
 // Same surface, options and errors as @pdflapas/wasm's WasmRenderer and WasmRendererPool.
-import { assertHtmlPresentationDocument, type HtmlPresentationDocument, type MissingFont, type MissingFontPolicy, missingFontPolicy, reportMissingFonts } from "@pdflapas/model";
+import { assertHtmlPresentationDocument, type DocumentRenderOptions, type HtmlPresentationDocument, isProfileDocument, type MissingFont, type MissingFontPolicy, missingFontPolicy, reportMissingFonts, withDocumentResources } from "@pdflapas/model";
 import { dlopen, FFIType, JSCallback, type Library, type Pointer, toArrayBuffer } from "bun:ffi";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
@@ -14,6 +14,10 @@ const SYMBOLS = {
     pdflapas_renderer_new: { args: [], returns: FFIType.ptr },
     pdflapas_add_font: { args: [FFIType.ptr, FFIType.ptr, FFIType.u64], returns: FFIType.u32 },
     pdflapas_render: { args: [FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+    pdflapas_render_document: { args: [FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.f32, FFIType.f32, FFIType.ptr], returns: FFIType.i32 },
+    pdflapas_set_resources: { args: [FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
+    pdflapas_add_resource: { args: [FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.ptr, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+    pdflapas_document_resources: { args: [FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.f32, FFIType.f32, FFIType.ptr], returns: FFIType.i32 },
     pdflapas_report: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
     pdflapas_last_error: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
     pdflapas_buffer_free: { args: [FFIType.ptr, FFIType.u64], returns: FFIType.void },
@@ -22,6 +26,7 @@ const SYMBOLS = {
     pdflapas_pool_add_font: { args: [FFIType.ptr, FFIType.ptr, FFIType.u64], returns: FFIType.u32 },
     pdflapas_pool_start: { args: [FFIType.ptr], returns: FFIType.i32 },
     pdflapas_pool_submit: { args: [FFIType.ptr, FFIType.u64, FFIType.ptr, FFIType.u64], returns: FFIType.i32 },
+    pdflapas_pool_submit_document: { args: [FFIType.ptr, FFIType.u64, FFIType.ptr, FFIType.u64, FFIType.f32, FFIType.f32], returns: FFIType.i32 },
     pdflapas_pool_next: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
     pdflapas_pool_free: { args: [FFIType.ptr], returns: FFIType.void },
 } as const;
@@ -139,31 +144,57 @@ class BunNativeRenderer implements NativeRenderer {
         this.#onMissingFont = missingFontPolicy(onMissingFont);
     }
 
-    /** Parses the profile HTML in Rust; out-of-profile or malformed HTML throws, naming slide, object and property. Images must be data URIs. */
-    async render(document: HtmlPresentationDocument): Promise<Uint8Array> {
+    /**
+     * Parses the profile HTML in Rust; out-of-profile or malformed HTML throws, naming slide, object and property. Images
+     * must be data URIs. Any other HTML document is paginated (docs/BACKENDS.md "Paginated HTML documents"), its URLs
+     * loaded through `options.loadResource` as WasmRenderer.render() loads them.
+     */
+    async render(document: HtmlPresentationDocument, options: DocumentRenderOptions = {}): Promise<Uint8Array> {
         assertHtmlPresentationDocument(document);
-        if (this.#handle === null) {
-            throw new Error("This native renderer is closed; create another with createNativeRenderer()");
-        }
-
-        const handle = this.#handle;
         const html = ENCODER.encode(document.html);
+        const size = [Number(document.pageSize?.width), Number(document.pageSize?.height)] as const;
         const { symbols } = this.#library;
         const out = this.#out;
+        // One call into the library on the open renderer (the loader may close it between rounds): its output, or its error thrown.
+        const call = (run: (handle: Pointer) => number): Uint8Array => {
+            const handle = this.#handle;
 
-        if (symbols.pdflapas_render(handle, html, html.byteLength, out) !== OK) {
-            symbols.pdflapas_last_error(handle, out);
-            throw new Error(DECODER.decode(take(this.#library, out[0] ?? 0n, out[1] ?? 0n)));
-        }
+            if (handle === null) {
+                throw new Error("This native renderer is closed; create another with createNativeRenderer()");
+            }
 
-        const pdf = take(this.#library, out[0] ?? 0n, out[1] ?? 0n);
+            if (run(handle) !== OK) {
+                symbols.pdflapas_last_error(handle, out);
+                throw new Error(DECODER.decode(take(this.#library, out[0] ?? 0n, out[1] ?? 0n)));
+            }
 
-        if (symbols.pdflapas_report(handle, out) !== OK) {
-            symbols.pdflapas_last_error(handle, out);
-            throw new Error(DECODER.decode(take(this.#library, out[0] ?? 0n, out[1] ?? 0n)));
-        }
+            return take(this.#library, out[0] ?? 0n, out[1] ?? 0n);
+        };
+        const pdf = isProfileDocument(document.html)
+            ? call(handle => symbols.pdflapas_render(handle, html, html.byteLength, out))
+            : await withDocumentResources(
+                  {
+                      setResources: (baseUrl, loader) => {
+                          const base = baseUrl === undefined ? null : ENCODER.encode(baseUrl);
 
-        ({ warnings: this.#warnings, missingFonts: this.#missingFonts } = readReport(take(this.#library, out[0] ?? 0n, out[1] ?? 0n)));
+                          call(handle => symbols.pdflapas_set_resources(handle, base, base?.byteLength ?? 0, loader ? 1 : 0, out));
+                      },
+                      addResource: (kind, url, bytes) => {
+                          const entry = ENCODER.encode(`${kind} ${url}`);
+
+                          call(handle => symbols.pdflapas_add_resource(handle, entry, entry.byteLength, bytes, bytes.byteLength, out));
+                      },
+                      // The library's own output: a JSON array of strings.
+                      documentResources: (_, width, height) => JSON.parse(DECODER.decode(call(handle => symbols.pdflapas_document_resources(handle, html, html.byteLength, width, height, out)))) as string[],
+                  },
+                  document.html,
+                  size,
+                  options,
+                  "render",
+                  () => call(handle => symbols.pdflapas_render_document(handle, html, html.byteLength, ...size, out)),
+              );
+
+        ({ warnings: this.#warnings, missingFonts: this.#missingFonts } = readReport(call(handle => symbols.pdflapas_report(handle, out))));
         if (this.#warnings.length && this.#onUnsupported !== "warn") {
             throw unsupportedError(this.#warnings);
         }
@@ -256,8 +287,12 @@ class BunNativePool implements NativeRendererPool {
 
         const html = ENCODER.encode(document.html);
         const id = this.#nextId++;
+        // A paginated document has no loader here, as in WasmRendererPool: its URLs fail the render.
+        const queued = isProfileDocument(document.html)
+            ? this.#library.symbols.pdflapas_pool_submit(this.#handle, id, html, html.byteLength)
+            : this.#library.symbols.pdflapas_pool_submit_document(this.#handle, id, html, html.byteLength, Number(document.pageSize?.width), Number(document.pageSize?.height));
 
-        if (this.#library.symbols.pdflapas_pool_submit(this.#handle, id, html, html.byteLength) !== OK) {
+        if (queued !== OK) {
             throw new Error("The native renderer pool could not queue this document");
         }
 

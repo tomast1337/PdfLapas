@@ -14,6 +14,7 @@ mod effect;
 mod image;
 mod link;
 mod model;
+mod paged;
 mod path;
 mod profile;
 mod shape;

@@ -28,13 +28,12 @@ use crate::display_list::Op;
 use crate::link::page_quad;
 use crate::model::{Link, Metadata};
 use crate::path::rect_path;
+use crate::profile::dom::{self, DomError, MAX_ELEMENT_DEPTH};
 use crate::{PT_PER_PX, PX_PER_IN, Renderer, document_info};
 use blitz_dom::CopyStyleGetters;
 use blitz_dom::node::SpecialElementData;
-use fragment::{Break, Forced};
+use fragment::{Break, MAX_PAGES};
 
-/// The pages a document may have: a box sized in the millions of px would otherwise make millions of pages.
-const MAX_PAGES: usize = 10_000;
 /// `orphans` and `widows` when the document sets neither (CSS Fragmentation 3).
 const DEFAULT_ORPHANS_WIDOWS: usize = 2;
 /// How much of the page a table's repeated header and footer may take together; taller ones are not repeated.
@@ -62,6 +61,10 @@ impl Renderer {
         let (fallback_w, fallback_h) = (f64::from(fallback.0 * PX_PER_IN), f64::from(fallback.1 * PX_PER_IN));
         if !(fallback_w > 0.0 && fallback_h > 0.0 && fallback_w.is_finite() && fallback_h.is_finite()) {
             return Err(format!("the page size {}x{} in is not a size", fallback.0, fallback.1));
+        }
+        // Blitz recurses once per level, so a deep document would exhaust the stack: the profile parser's limit first.
+        if let Err(DomError::TooDeep) = dom::parse(html) {
+            return Err(format!("elements nest deeper than {MAX_ELEMENT_DEPTH} levels"));
         }
         let (collection, families) = self.blitz_fonts();
         let config = DocumentConfig {
@@ -203,10 +206,7 @@ impl Renderer {
         };
         let pages = fragment::paginate(&breaks, length, content.1);
         if pages.len() > MAX_PAGES {
-            return Err(format!(
-                "it lays out to {} pages, more than the {MAX_PAGES} the WASM renderer draws",
-                pages.len()
-            ));
+            return Err(format!("it lays out to more than the {MAX_PAGES} pages the WASM renderer draws"));
         }
 
         // Each link's boxes on the canvas: an inline link's glyph runs, line by line, or a link box's border box.
@@ -538,19 +538,17 @@ fn property(styles: &ComputedValues, name: &str) -> Option<String> {
 }
 
 /// A box's `break-before` or `break-after`: the break it forces, and whether it avoids one.
-fn side_break(styles: &ComputedValues, name: &str) -> (Forced, bool) {
+fn side_break(styles: &ComputedValues, name: &str) -> (bool, bool) {
     match property(styles, name).as_deref() {
-        Some("page" | "always") => (Forced::Page, false),
-        Some("left" | "verso") => (Forced::Left, false),
-        Some("right" | "recto") => (Forced::Right, false),
-        Some("avoid" | "avoid-page") => (Forced::No, true),
-        _ => (Forced::No, false),
+        Some("page" | "always" | "left" | "right" | "recto" | "verso") => (true, false),
+        Some("avoid" | "avoid-page") => (false, true),
+        _ => (false, false),
     }
 }
 
 /// The break `break-before` (`after` false) or `break-after` of `id` and of its first (last) in-flow descendants
 /// forces at its edge, which they share (CSS Fragmentation 3 §3.1), and whether the box itself avoids one there.
-fn edge_break(walk: &Walk, id: NodeId, after: bool) -> Result<(Forced, bool), String> {
+fn edge_break(walk: &Walk, id: NodeId, after: bool) -> Result<(bool, bool), String> {
     let name = if after { "pdflapas-break-after" } else { "pdflapas-break-before" };
     let mut at = Some(id);
     let mut own_avoid = false;
@@ -563,7 +561,7 @@ fn edge_break(walk: &Walk, id: NodeId, after: bool) -> Result<(Forced, bool), St
             own_avoid = avoid;
             first = false;
         }
-        if forced != Forced::No {
+        if forced {
             return Ok((forced, own_avoid));
         }
         if !breakable_block(&styles) {
@@ -572,7 +570,7 @@ fn edge_break(walk: &Walk, id: NodeId, after: bool) -> Result<(Forced, bool), St
         let kids = in_flow(walk, id)?;
         at = if after { kids.last().copied() } else { kids.first().copied() };
     }
-    Ok((Forced::No, own_avoid))
+    Ok((false, own_avoid))
 }
 
 /// Whether a box with `styles` fragments by its children: a block container in normal flow. A flex or grid container,
@@ -671,13 +669,9 @@ fn collect(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f6
             if let Some((before, end)) = previous {
                 let (after_forced, after_avoid) = edge_break(walk, before, true)?;
                 let (before_forced, before_avoid) = edge_break(walk, kid, false)?;
-                let forced = if before_forced == Forced::No { after_forced } else { before_forced };
+                let forced = before_forced || after_forced;
                 // A forced break keeps the next box's top margin, an unforced one truncates it.
-                let start = if forced == Forced::No {
-                    top
-                } else {
-                    (top - f64::from(kid_layout.margin.top)).max(end)
-                };
+                let start = if !forced { top } else { (top - f64::from(kid_layout.margin.top)).max(end) };
                 breaks.push(Break {
                     forced,
                     avoid: avoid + u32::from(after_avoid) + u32::from(before_avoid),
@@ -687,10 +681,11 @@ fn collect(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f6
             }
             collect(walk, kid, avoid, page, stretch, breaks)?;
             previous = Some((kid, bottom));
-            last = last.max(bottom);
+            // The last box's bottom margin is no empty end: an auto height ends there.
+            last = last.max(bottom + f64::from(kid_layout.margin.bottom));
         }
     }
-    // The empty end of a box taller than its content breaks anywhere.
+    // The empty end of a box taller than its content (a `height` or `min-height`) breaks anywhere.
     if content_bottom > last + 0.5 {
         breaks.push(Break {
             span_to: content_bottom,
@@ -767,6 +762,24 @@ fn table(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f64,
             footer = Some(footer.map_or(band, |f| f.union(band)));
         }
     }
+    // The header runs down to the first body row and the footer up from the last, so a page shows them joined to its
+    // rows as the table is: a collapsed border shared with a body row keeps its width, border-spacing its gap.
+    let mut body = (f64::INFINITY, f64::NEG_INFINITY);
+    for (index, row) in table.rows.iter().enumerate() {
+        if group_of(row.group, DisplayInside::TableHeaderGroup) || group_of(row.group, DisplayInside::TableFooterGroup) {
+            continue;
+        }
+        if let (Some(&top), Some(&bottom)) = (tops.get(index), bottoms.get(index))
+            && top.is_finite()
+            && bottom.is_finite()
+        {
+            body = (body.0.min(top), body.1.max(bottom));
+        }
+    }
+    if body.0.is_finite() {
+        header = header.map(|h| Rect::new(h.x0, h.y0, h.x1, body.0.max(h.y0)));
+        footer = footer.map(|f| Rect::new(f.x0, body.1.min(f.y1), f.x1, f.y1));
+    }
     if header.map_or(0.0, |h| h.height()) + footer.map_or(0.0, |f| f.height()) > MAX_REPEATED_SHARE * page {
         (header, footer) = (None, None);
     }
@@ -783,9 +796,9 @@ fn table(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f64,
         }
         if let Some((before, end)) = previous {
             let row_styles = |i: usize| table.rows.get(i).and_then(|r| walk.node(r.node_id).ok()).and_then(|n| n.primary_styles());
-            let (after_forced, after_avoid) = row_styles(before).map_or((Forced::No, false), |s| side_break(&s, "pdflapas-break-after"));
-            let (before_forced, before_avoid) = row_styles(index).map_or((Forced::No, false), |s| side_break(&s, "pdflapas-break-before"));
-            let forced = if before_forced == Forced::No { after_forced } else { before_forced };
+            let (after_forced, after_avoid) = row_styles(before).map_or((false, false), |s| side_break(&s, "pdflapas-break-after"));
+            let (before_forced, before_avoid) = row_styles(index).map_or((false, false), |s| side_break(&s, "pdflapas-break-before"));
+            let forced = before_forced || after_forced;
             let against = u32::from(after_avoid) + u32::from(before_avoid) + u32::from(spanned.get(index).copied().unwrap_or(false));
             breaks.push(Break {
                 forced,
@@ -793,7 +806,8 @@ fn table(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f64,
                 header,
                 footer,
                 stretch: stretch.clone(),
-                ..Break::at(end, top.max(end))
+                // A collapsed border shared by the two rows shows on both pages, as in Chromium.
+                ..Break::at(end, top)
             });
         }
         previous = Some((index, bottom));
@@ -873,8 +887,9 @@ mod tests {
             (".B { break-before: page }", vec!["A", "B C"]),
             (".A { page-break-after: always }", vec!["A", "B C"]),
             (".B { page-break-before: always }", vec!["A", "B C"]),
-            (".A { break-after: right }", vec!["A", "", "B C"]),
-            (".A { break-after: left }", vec!["A", "B C"]),
+            // As Chromium prints them: a page break, and no blank page.
+            (".A { break-after: right }", vec!["A", "B C"]),
+            (".B { break-before: verso }", vec!["A", "B C"]),
         ] {
             let paged = paginate(css, &blocks(&names, 80)).unwrap();
             assert_eq!(texts(&paged), expected, "{css}");
@@ -983,6 +998,13 @@ mod tests {
         assert!(error.starts_with("HTML document: CSS property 'position: fixed' on <div>"), "{error}");
         let error = r.render_document("<p style=\"text-decoration: underline\">x</p>", (4.0, 3.0)).unwrap_err();
         assert!(error.contains("render this document with Puppeteer"), "{error}");
+        let deep = format!("{}{}", "<div>".repeat(300), "</div>".repeat(300));
+        assert_eq!(
+            r.render_document(&deep, (4.0, 3.0)).unwrap_err(),
+            "HTML document: elements nest deeper than 256 levels"
+        );
+        let long = r.render_document("<div style=\"height: 10000000px\"></div>", (4.0, 3.0)).unwrap_err();
+        assert_eq!(long, "HTML document: it lays out to more than the 10000 pages the WASM renderer draws");
         let pdf = r.render_document("<p>hello</p>", (4.0, 3.0)).unwrap();
         assert!(pdf.starts_with(b"%PDF"));
         assert!(r.render_document("x", (0.0, 3.0)).is_err());

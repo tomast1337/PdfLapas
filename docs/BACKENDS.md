@@ -119,14 +119,16 @@ native one read profile documents only.
   Boxes are cut at a break (`box-decoration-break: slice`), and a box broken across a page fills the rest
   of that page with its background colour.
 - **Links.** `<a href>` (http, https, mailto) is a link annotation on each page it shows on; `href="#id"`
-  goes to the page and place of the element with that id.
+  goes to the page and place of the element with that id. Links are underlined by default, as in Chromium.
+- **Text decoration, lists and floats** draw as [COMPONENTS.md](./COMPONENTS.md#inline-and-lists) lists. A
+  decoration breaks with its lines, each page drawing its own; a list marker goes with its item's first line. A
+  float is not split: the breaks beside it count against it, as `break-inside: avoid` does, unless it is taller
+  than a page, when it is cut.
 - **Title.** `<title>` is the PDF's title.
 - **Resources.** Images and fonts must be data URIs; the renderer loads no file or URL.
 
 Not drawn yet, each refused with an error naming it: `position: fixed`, a `background-image` on the root or
-`<body>` (the page background), and what [COMPONENTS.md](./COMPONENTS.md) lists for components (among them
-`text-decoration`, so write `a { text-decoration: none }` over the default link underline; `display:
-list-item`; `float`; the `inset` border of `<hr>`). Flex and grid containers and table cells are not broken
+`<body>` (the page background), and what [COMPONENTS.md](./COMPONENTS.md) lists for components. Flex and grid containers and table cells are not broken
 inside: one taller than the page is cut. An `@page` rule inside `@media` applies whatever the media.
 Margin boxes at fractional margins may sit up to 1px from where Chromium draws them: it rounds their edges
 by a rule the renderer does not follow (whole-px margins match).

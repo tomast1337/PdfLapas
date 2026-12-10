@@ -187,11 +187,19 @@ impl Renderer {
         // every page.
         let mut ids: HashMap<String, NodeId> = HashMap::new();
         let mut anchors: Vec<(NodeId, String, Option<String>)> = Vec::new();
+        let mut floats: Vec<(f64, f64)> = Vec::new();
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             let node = walk.node(id)?;
             stack.extend(node.children.iter().rev().copied());
             let NodeData::Element(element) = &node.data else { continue };
+            if let Some(styles) = node.primary_styles()
+                && styles.get_box().float != style::computed_values::float::T::None
+                && !styles.get_box().display.is_none()
+            {
+                let top = f64::from(node.absolute_position(0.0, 0.0).y);
+                floats.push((top, top + f64::from(node.final_layout().size.height)));
+            }
             if let Some(styles) = node.primary_styles()
                 && styles.get_box().position == style::computed_values::position::T::Fixed
             {
@@ -216,6 +224,16 @@ impl Renderer {
         let mut breaks = Vec::new();
         let mut stretch = Vec::new();
         collect(&walk, root, 0, content.1, &mut stretch, &mut breaks)?;
+        // A float is not split, unless taller than a page: the breaks beside it (between the lines wrapping it, or
+        // the blocks next to it) go against that.
+        for brk in &mut breaks {
+            let inside = floats
+                .iter()
+                .filter(|(top, bottom)| bottom - top <= content.1)
+                .filter(|&&(top, bottom)| brk.end > top + 0.5 && brk.end < bottom - 0.5)
+                .count();
+            brk.avoid += u32::try_from(inside).unwrap_or(u32::MAX);
+        }
         let length = {
             let layout = walk.node(root)?.final_layout();
             f64::from(layout.location.y + layout.size.height)
@@ -642,7 +660,7 @@ fn breakable_block(styles: &ComputedValues) -> bool {
         && b.transform.0.is_empty()
 }
 
-/// The children of `id` in normal flow, as Blitz lays them out (anonymous blocks included).
+/// The children of `id` in normal flow, as Blitz lays them out (anonymous blocks included): no float.
 fn in_flow(walk: &Walk, id: NodeId) -> Result<Vec<NodeId>, String> {
     let node = walk.node(id)?;
     let children: Vec<NodeId> = node.layout_children.borrow().as_deref().map(<[NodeId]>::to_vec).unwrap_or_default();
@@ -651,6 +669,7 @@ fn in_flow(walk: &Walk, id: NodeId) -> Result<Vec<NodeId>, String> {
         let Some(styles) = walk.node(child)?.primary_styles() else { continue };
         let b = styles.get_box();
         if b.display.is_none()
+            || b.float != style::computed_values::float::T::None
             || matches!(
                 b.position,
                 style::computed_values::position::T::Absolute | style::computed_values::position::T::Fixed
@@ -878,10 +897,11 @@ fn table(walk: &Walk, id: NodeId, avoid: u32, page: f64, stretch: &mut Vec<(f64,
 
 #[cfg(test)]
 mod tests {
-    use super::{DrawnPage, LinkTarget, Paged};
+    use super::{DrawnPage, LinkTarget, Paged, Rgba};
     use crate::Renderer;
     use crate::display_list::Op;
     use crate::tests::liberation_sans;
+    use kurbo::Shape;
 
     /// `body` lays out on 4in x 3in pages (384 x 288 px) unless `css` sets the page, with Liberation Sans.
     fn paginate(css: &str, body: &str) -> Result<Paged, String> {
@@ -971,6 +991,74 @@ mod tests {
         )
         .unwrap();
         assert_eq!(texts(&own), ["A", "B C"]);
+    }
+
+    /// Each page's fills of `color`: their top and height.
+    fn fills(paged: &Paged, color: Rgba) -> Vec<Vec<(f64, f64)>> {
+        fn walk(ops: &[Op], color: Rgba, out: &mut Vec<(f64, f64)>) {
+            for op in ops {
+                match op {
+                    Op::Fill { path, color: c, .. } if *c == color => {
+                        let b = path.bounding_box();
+                        out.push((b.y0, b.height()));
+                    }
+                    Op::Clip { ops, .. } | Op::Opacity { ops, .. } | Op::Transform { ops, .. } => walk(ops, color, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut pages = Vec::new();
+        for page in &paged.pages {
+            let mut out = Vec::new();
+            walk(&page.ops, color, &mut out);
+            pages.push(out);
+        }
+        pages
+    }
+
+    #[test]
+    fn keeps_markers_and_decorations_with_their_lines_and_floats_whole() {
+        let red = Rgba(255, 0, 0, 1.0);
+        // 20 items of 20 px: 14 a page. Each number goes with its item's line.
+        let items: String = (1..=20).map(|i| format!("<li>i{i}</li>")).collect();
+        let paged = paginate("ol { margin: 0 }", &format!("<ol>{items}</ol>")).unwrap();
+        let pages = texts(&paged);
+        assert_eq!(pages.len(), 2, "{pages:?}");
+        for page in &pages {
+            let words: Vec<&str> = page.split(' ').collect();
+            for word in &words {
+                if let Some(n) = word.strip_prefix('i') {
+                    assert!(words.contains(&format!("{n}.").as_str()), "{word} without its number: {page}");
+                }
+            }
+        }
+        // A bullet per item on each page.
+        let bullets = paginate("ul { margin: 0; color: red }", &format!("<ul>{items}</ul>")).unwrap();
+        let counts: Vec<usize> = fills(&bullets, red).iter().map(Vec::len).collect();
+        let lines: Vec<usize> = texts(&bullets).iter().map(|p| p.split(' ').count()).collect();
+        assert_eq!(counts, lines);
+
+        // An underlined link broken across pages: each page underlines its own lines.
+        let link = format!(
+            "<div style=\"height: 200px\"></div><p style=\"margin: 0; width: 50px\"><a href=\"https://example.com/\" style=\"text-decoration: underline red\">{}</a></p>",
+            "link ".repeat(6)
+        );
+        let paged = paginate("", &link).unwrap();
+        let lines: Vec<usize> = texts(&paged).iter().map(|p| p.split(' ').filter(|w| *w == "link").count()).collect();
+        let underlines: Vec<usize> = fills(&paged, red).iter().map(Vec::len).collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(underlines, lines);
+
+        // A float beside lines a page end would cut goes whole to the next page with them; one taller than a page is cut.
+        let lines: String = (1..=8).map(|i| format!("l{i}<br>")).collect();
+        let float = |height: u32| {
+            format!("<div style=\"height: 200px\"></div><div><div style=\"float: left; width: 50px; height: {height}px; background: red\"></div>{lines}</div>")
+        };
+        let paged = paginate("", &float(150)).unwrap();
+        assert_eq!(texts(&paged)[0], "", "{:?}", texts(&paged));
+        assert_eq!(fills(&paged, red).iter().map(Vec::len).collect::<Vec<_>>(), [0, 1]);
+        let paged = paginate("", &float(400)).unwrap();
+        assert!(fills(&paged, red)[0].len() == 1 && texts(&paged)[0].contains("l1"), "{:?}", texts(&paged));
     }
 
     #[test]
@@ -1185,7 +1273,7 @@ mod tests {
         // The page context's size, the root's colour.
         let foot = find("Foot");
         assert_eq!((foot.size, (foot.color.0, foot.color.1, foot.color.2)), (12.0, (0, 128, 0)));
-        let error = paginate("@page { margin: 40px; @top-center { content: 'x'; border: 2px inset red } }", "x")
+        let error = paginate("@page { margin: 40px; @top-center { content: 'x'; border: 2px groove red } }", "x")
             .err()
             .unwrap_or_default();
         assert!(error.starts_with("the page margin box '@top-center': "), "{error}");
@@ -1254,7 +1342,9 @@ mod tests {
         let mut r = Renderer::new();
         let error = r.render_document("<div style=\"position: fixed\">x</div>", (4.0, 3.0)).unwrap_err();
         assert!(error.starts_with("HTML document: CSS property 'position: fixed' on <div>"), "{error}");
-        let error = r.render_document("<p style=\"text-decoration: underline\">x</p>", (4.0, 3.0)).unwrap_err();
+        let error = r
+            .render_document("<ul><li style=\"list-style-type: georgian\">x</li></ul>", (4.0, 3.0))
+            .unwrap_err();
         assert!(error.contains("render this document with Puppeteer"), "{error}");
         let deep = format!("{}{}", "<div>".repeat(300), "</div>".repeat(300));
         assert_eq!(

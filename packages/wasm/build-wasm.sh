@@ -175,7 +175,10 @@ root=$PWD
 # split and the renderDocument binding, 2,485,053 -> 2,506,520 B measured; budget = that size.
 # +13,727 B: paginated HTML page furniture (#873): @page :first, :left and :right, the 16 margin boxes with their
 # page counters, and per-page sizes, 2,506,520 -> 2,520,247 B measured; budget = that size.
-GZIP_BUDGET=2520247
+# +21,297 B: text decoration, list markers, floats and inset borders (#873): the decoration and marker drawing and
+# glyph intercepts in pdf-core, Blitz's list numbering, and Taffy's float layout (the blitz-dom `floats` feature),
+# 2,520,247 -> 2,541,544 B measured; budget = that size.
+GZIP_BUDGET=2541544
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

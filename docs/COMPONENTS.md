@@ -167,8 +167,9 @@ pres.registerComponent("acme/badge", 1, {
 ```
 
 Tables work too, within [the limits below](#tables), and so do `<img>` and inline `<svg>`
-([below](#images-and-svg)), and so do shadows, gradients and transforms ([below](#box-effects)). Form controls,
-list markers, filters, text decoration and grooved, ridged, inset and outset borders are not drawn yet, and nothing is fetched
+([below](#images-and-svg)), and so do shadows, gradients and transforms ([below](#box-effects)), and text
+decoration, list markers and floats ([below](#inline-and-lists)). Form controls, filters and grooved and ridged
+borders are not drawn yet, and nothing is fetched
 (`@font-face`, `@import` and `url(...)` are errors; fonts come from the renderer's `fonts`): the WASM renderer throws,
 naming the slide, the object, the component and the element or property (`onUnsupported: "warn"` does not
 skip it). Render such components with Puppeteer. The exact list is in
@@ -231,6 +232,34 @@ Where the result still differs from Chromium: an inline `<svg>` that gets no siz
 `stroke` inherited from the HTML around it, are not resolved into the SVG; inherited text in a generic family
 (`sans-serif`) draws in the SVG's default face; `object-fit` does not apply to an inline `<svg>` (its
 `preserveAspectRatio` does).
+
+### Inline and lists
+
+These draw in both renderers as Chromium paints them (the display list carries them as fills, clips and text, so
+the PDFKit renderer draws them unchanged):
+
+- **`text-decoration`**: `underline`, `overline` and `line-through` with `text-decoration-color`, `-style`
+  (`solid`, `double`, `dotted`, `dashed`, `wavy`), `-thickness` (`auto`, `from-font`, a length or percentage)
+  and `text-underline-offset`. Each decorating box's lines reach the text inside it, across line breaks and into
+  its inline children, but not into an inline-block, a float or a positioned box; their position and thickness
+  come from the decorating box's font as Chromium's do (`auto` thickness a tenth of the font size, at least 1 px;
+  the underline below the baseline by half of it, the line-through a third of the ascent above it). Underlines
+  and overlines skip the glyphs' ink (`text-decoration-skip-ink: auto`), cut out by the thickness each side of
+  the ink. The default link underline (`a[href]`, in `#0000EE`) draws. A wavy line is the renderer's own wave,
+  not Chromium's.
+- **List markers** (`display: list-item`): `disc`, `circle` and `square` bullets as shapes (no bullet text to
+  extract, as in Chromium's PDF), `decimal`, `lower-alpha`/`upper-alpha` (and `-latin`), `lower-roman`/`upper-roman`
+  and string markers as text (`"3. "`, extracted with the item), and `none`; `list-style-position` `outside` (the
+  marker on the item's first line, its first block child's when it has one) and `inside`; `<ol start>`,
+  `<li value>` and `<ol reversed>`. The marker takes the item's colour and font.
+- **`float: left` and `right`**, boxes and images, with `clear`: the text beside them wraps round them, as Blitz
+  lays them out.
+- **`<hr>`** with the browser's inset border (grey #9A9A9A top and left, #EEEEEE bottom and right, as Chromium
+  paints it whatever its `color`), and `inset` and `outset` borders on any box, shaded per side as Chromium does.
+
+These are errors naming the element and property, as above: `text-underline-position` other than `auto`,
+`text-decoration-skip-ink` other than `auto` (Stylo does not read it), `list-style-image`, `::marker` rules, and a
+`list-style-type` other than those above.
 
 ### Box effects
 

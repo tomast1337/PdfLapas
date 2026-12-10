@@ -869,7 +869,9 @@ the shared stylesheet (driven by profile classes and attributes) or in the Puppe
 raw `style` text, never layout, so it is a pure string transform: the Puppeteer renderer passes its output
 to `setContent`, before fonts are awaited, shrink-to-fit and `page.pdf()`. It adds declarations and
 attributes inside start tags, an empty box for a picture's inner shadow and a span for the strike of an underlined run, writes a word span with `data-pieces` as a span per piece, and leaves every other byte as it was; the same input gives the same output,
-and HTML outside the profile gets only the print zoom, so it must write out its `<html>` start tag.
+and HTML outside the profile gets only the print zoom, on its `<body>` when it writes that out (else on
+`<html>`, so it must write out one of them): on `<html>` the zoom would reach the `@page` box, which
+inherits from the root, and Chromium would multiply the page margins and margin boxes by it.
 Opening the HTML in a browser shows the stylesheet rules but not the print step; open `printHtml(html)`
 (`@pdflapas/puppeteer`, re-exported by `@pdflapas/pptxgenjs`) to see what Chromium prints, at 12.5% page
 zoom to undo the print zoom. Its additions are outside the profile, so it is for Chromium only. A parser

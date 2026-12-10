@@ -14,15 +14,17 @@ import {
     checkProfileVersion,
     PROFILE_META_PREFIX,
     readComponentDisplayList,
+    readDocumentDisplayList,
+    type DocumentRenderOptions,
 } from "@pdflapas/model";
 import PDFDocument from "pdfkit";
-import { componentBoxes, type ListFace } from "./component";
+import { componentBoxes, drawOps, type ListFace } from "./component";
 import { attribute, children, descendants, type Element, hasAttribute, hasClass, parseTree, textContent } from "./dom";
-import { type Face, withEmbeddedFaces } from "./fonts";
+import { type Face, parseFonts, withEmbeddedFaces } from "./fonts";
 import { type ComponentLists, drawSlide } from "./slide";
 import { Effects } from "./effect/index";
 import { embedImagesInOrder } from "./internals";
-import type { RenderBudget } from "./paint";
+import type { Paint, RenderBudget } from "./paint";
 import { createShaper } from "./text/shaper";
 
 /**
@@ -30,6 +32,15 @@ import { createShaper } from "./text/shaper";
  * installed). Called only for a deck with a component PDFKit cannot draw as boxes.
  */
 export type ComponentLayout = (document: HtmlPresentationDocument) => Promise<{ readonly kind: "json"; readonly json: string } | { readonly kind: "unavailable"; readonly reason: string }>;
+
+/**
+ * Lays a paginated document out with @pdflapas/wasm, its URLs loaded through `options`: the display list's JSON with
+ * what WASM could not draw and the faces it had no font for, or why it cannot (the package is not installed).
+ */
+export type DocumentLayout = (
+    document: HtmlPresentationDocument,
+    options: DocumentRenderOptions,
+) => Promise<{ readonly kind: "json"; readonly json: string; readonly warnings: readonly string[]; readonly missingFonts: readonly MissingFont[] } | { readonly kind: "unavailable"; readonly reason: string }>;
 
 export type RenderResult = {
     readonly pdf: Uint8Array;
@@ -112,24 +123,7 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
         };
     }
 
-    const info = { Creator: PDF_PRODUCER, Producer: PDF_PRODUCER, ...properties };
-    const doc = new PDFDocument({
-        autoFirstPage: false,
-        size,
-        margin: 0,
-        // `as`: PDFKit 0.20 takes `font: null` to skip its default Helvetica, a standard font its browser build does not
-        // ship (every face here comes from the caller); @types/pdfkit 0.17 predates it.
-        font: null as unknown as string,
-        info: { CreationDate: FIXED_DATE, ...info },
-    });
-
-    // Without a date of the deck's the Info dictionary has none: PDFKit writes the enumerable entries of `doc.info`,
-    // and still reads CreationDate for its XMP packet (unwritten in PDF 1.3), so the date stays, hidden from the loop.
-    if (!info.CreationDate) {
-        Object.defineProperty(doc.info, "CreationDate", { value: FIXED_DATE, enumerable: false });
-    }
-
-    embedImagesInOrder(doc);
+    const doc = createDocument(size, properties);
 
     const warnings = new Set<string>();
     const missing = new Map<string, { objects: Set<string>; used: string | undefined }>();
@@ -230,7 +224,39 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
         );
     }
 
-    // The PDF bytes PDFKit streams out once the document ends.
+    return {
+        pdf: await finish(doc),
+        warnings: [...warnings],
+        missingFonts: [...missing].map(([face, { objects, used }]) => ({ face, objects: [...objects].sort(), ...(used ? { usedFace: used } : {}) })),
+    };
+}
+
+/** A PDFKit document with no page yet and the Info dictionary of `properties`. */
+function createDocument(size: number[], properties: PDFKit.DocumentInfo): PDFKit.PDFDocument {
+    const info = { Creator: PDF_PRODUCER, Producer: PDF_PRODUCER, ...properties };
+    const doc = new PDFDocument({
+        autoFirstPage: false,
+        size,
+        margin: 0,
+        // `as`: PDFKit 0.20 takes `font: null` to skip its default Helvetica, a standard font its browser build does not
+        // ship (every face here comes from the caller); @types/pdfkit 0.17 predates it.
+        font: null as unknown as string,
+        info: { CreationDate: FIXED_DATE, ...info },
+    });
+
+    // Without a date of the deck's the Info dictionary has none: PDFKit writes the enumerable entries of `doc.info`,
+    // and still reads CreationDate for its XMP packet (unwritten in PDF 1.3), so the date stays, hidden from the loop.
+    if (!info.CreationDate) {
+        Object.defineProperty(doc.info, "CreationDate", { value: FIXED_DATE, enumerable: false });
+    }
+
+    embedImagesInOrder(doc);
+
+    return doc;
+}
+
+/** Ends `doc` and returns the PDF bytes PDFKit streams out. */
+async function finish(doc: PDFKit.PDFDocument): Promise<Uint8Array> {
     const chunks: Uint8Array[] = [];
     const done = new Promise<void>((resolve, reject) => {
         doc.on("data", (chunk: Uint8Array) => chunks.push(chunk));
@@ -254,9 +280,120 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
         offset += chunk.byteLength;
     }
 
-    return {
-        pdf,
-        warnings: [...warnings],
-        missingFonts: [...missing].map(([face, { objects, used }]) => ({ face, objects: [...objects].sort(), ...(used ? { usedFace: used } : {}) })),
+    return pdf;
+}
+
+/**
+ * A paginated (not profile) HTML document (docs/BACKENDS.md "Paginated HTML documents"): laid out into pages by
+ * @pdflapas/wasm, as its render() lays them out, and each page drawn from the display list. The fonts its loader
+ * loads are drawn as PDFKit draws any face: parsed with fontkit and embedded as subsets.
+ */
+export async function renderDocument(document: HtmlPresentationDocument, options: DocumentRenderOptions, faces: readonly Face[], layOutDocument: DocumentLayout): Promise<RenderResult> {
+    const { loadResource } = options;
+    // The bytes the loader returns, by URL: what a resource face names.
+    const loaded = new Map<string, Uint8Array>();
+    const laidOut = await layOutDocument(
+        document,
+        typeof loadResource !== "function"
+            ? options
+            : {
+                  ...options,
+                  loadResource: async (url, kind) => {
+                      const bytes = await loadResource(url, kind);
+
+                      if (bytes instanceof Uint8Array) {
+                          // A copy, as the renderer keeps one: the caller may reuse its buffer.
+                          loaded.set(url, bytes.slice());
+                      }
+
+                      return bytes;
+                  },
+              },
+    );
+
+    if (laidOut.kind === "unavailable") {
+        throw new Error("The PDFKit renderer draws a paginated (not profile) HTML document as @pdflapas/wasm lays it out: install @pdflapas/wasm");
+    }
+
+    const read = readDocumentDisplayList(laidOut.json);
+
+    // The WASM module this package was built with writes what it reads: anything else is a mismatched install.
+    if (read.kind === "invalid") {
+        throw new Error(`@pdflapas/wasm returned a document display list @pdflapas/pdfkit cannot read (${read.reason}); install the versions released together`);
+    }
+
+    const { list } = read;
+    const listFaces: ListFace[] = [];
+    const resourceFaces = new Map<string, readonly Face[]>();
+    const warnings = new Set(laidOut.warnings);
+
+    for (const listFace of list.faces) {
+        let face: Face | undefined;
+
+        if (listFace.kind === "resource") {
+            let parsed = resourceFaces.get(listFace.url);
+
+            if (parsed === undefined) {
+                try {
+                    parsed = parseFonts([loaded.get(listFace.url) ?? new Uint8Array()]).map((each, index) => ({ ...each, key: `R${resourceFaces.size}_${index}` }));
+                } catch {
+                    // A face PDFKit cannot draw (a bitmap colour font): its runs are reported.
+                    parsed = [];
+                }
+
+                resourceFaces.set(listFace.url, parsed);
+            }
+
+            face = parsed.find(({ source }) => source.kind === "file" && source.index === listFace.index);
+        } else {
+            face = faces.find(({ source }) => listFace.kind === "file" && source.kind === "file" && source.file === listFace.file && source.index === listFace.index);
+        }
+
+        listFaces.push(face ? { kind: "face", face } : { kind: "none", family: listFace.family });
+    }
+
+    const doc = createDocument([0, 0], list.title === undefined ? {} : { Title: list.title });
+    const paint: Paint = {
+        doc,
+        shaper: createShaper(faces),
+        report: what => warnings.add(what),
+        missingFace: () => undefined,
+        opacity: 1,
+        registered: new Set(),
+        effects: new Effects(),
+        budget: { decorationPieces: 0, svgPoints: 0 },
     };
+    const destinations = new Map<number, Set<number>>();
+
+    for (const page of list.pages) {
+        for (const { target } of page.links) {
+            if (target.kind === "page") {
+                destinations.set(target.page, (destinations.get(target.page) ?? new Set()).add(target.top));
+            }
+        }
+    }
+
+    for (const [index, page] of list.pages.entries()) {
+        const scale = POINTS_PER_INCH / CSS_PX_PER_INCH;
+
+        doc.addPage({ size: [page.width * scale, page.height * scale], margin: 0 });
+        for (const top of destinations.get(index) ?? []) {
+            doc.addNamedDestination(`page-${index}-${top}`, "XYZ", null, top * scale, null);
+        }
+
+        doc.scale(scale);
+        drawOps(paint, page.ops, listFaces);
+        for (const { x, y, width, height, target, tooltip } of page.links) {
+            // `new String`: PDFKit writes a JavaScript string in a dictionary as a name, a String object as a string.
+            const options = tooltip === undefined ? {} : { Contents: new String(tooltip) as unknown as string };
+
+            if (target.kind === "uri") {
+                doc.link(x, y, width, height, target.uri, options);
+            } else {
+                doc.goTo(x, y, width, height, `page-${target.page}-${target.top}`, options);
+            }
+        }
+    }
+
+    return { pdf: await finish(doc), warnings: [...warnings], missingFonts: [...laidOut.missingFonts] };
 }

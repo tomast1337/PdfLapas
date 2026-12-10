@@ -1,8 +1,8 @@
 // Component objects (docs/COMPONENTS.md "PDFKit"): nested sized boxes are read and drawn here; any other markup is
 // drawn from the display list @pdflapas/wasm lays it out into (#871), so PDFKit draws what WASM draws without a CSS
 // engine of its own.
-import type { DisplayListComponent, DisplayListOp, HtmlPresentationDocument } from "@pdflapas/model";
-import type { ComponentLayout } from "./document";
+import type { DisplayListComponent, DisplayListOp, DocumentRenderOptions, HtmlPresentationDocument, MissingFont } from "@pdflapas/model";
+import type { ComponentLayout, DocumentLayout } from "./document";
 import { type Color, color, type Parsed, px, readStyle, take } from "./css";
 import { children, type Element, hasAttribute, textContent } from "./dom";
 import type { Face } from "./fonts";
@@ -81,7 +81,7 @@ export function drawComponent(paint: Paint, component: DisplayListComponent, fac
     doc.restore();
 }
 
-function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: readonly ListFace[]): void {
+export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: readonly ListFace[]): void {
     const doc = paint.doc;
 
     for (const op of ops) {
@@ -263,32 +263,53 @@ function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: readonly Li
 
 /** The part of @pdflapas/wasm the layout uses; typed here so this package's declarations never name the optional package. */
 export type WasmModule = {
-    createWasmRenderer(options: { fonts: readonly Uint8Array[] }): Promise<{ componentDisplayList(document: HtmlPresentationDocument): string; close(): void }>;
+    createWasmRenderer(options: { fonts: readonly Uint8Array[] }): Promise<{
+        componentDisplayList(document: HtmlPresentationDocument): string;
+        documentDisplayList(document: HtmlPresentationDocument, options: DocumentRenderOptions): Promise<string>;
+        warnings(): string[];
+        missingFonts(): MissingFont[];
+        close(): void;
+    }>;
 };
 
 type LoadedWasm = { readonly kind: "renderer"; readonly renderer: Awaited<ReturnType<WasmModule["createWasmRenderer"]>> } | { readonly kind: "unavailable"; readonly reason: string };
 
 /**
- * Component layout by @pdflapas/wasm, an optional peer dependency: imported and given `fonts` on the first deck that
- * needs it, then kept (one WASM renderer) until `close()`.
+ * Component and paginated document layout by @pdflapas/wasm, an optional peer dependency: imported and given `fonts`
+ * on the first deck or document that needs it, then kept (one WASM renderer) until `close()`.
  */
-export function wasmComponentLayout(fonts: readonly Uint8Array[], importWasm: () => Promise<WasmModule>): { readonly layOut: ComponentLayout; close(): Promise<void> } {
+export function wasmComponentLayout(fonts: readonly Uint8Array[], importWasm: () => Promise<WasmModule>): { readonly layOut: ComponentLayout; readonly layOutDocument: DocumentLayout; close(): Promise<void> } {
     const kept = [...fonts];
     let loaded: Promise<LoadedWasm> | undefined;
+    const load = async (): Promise<LoadedWasm> => {
+        loaded ??= importWasm().then(
+            async wasm => ({ kind: "renderer", renderer: await wasm.createWasmRenderer({ fonts: kept }) }) as const,
+            () => ({ kind: "unavailable", reason: "install @pdflapas/wasm to draw it, PDFKit lays components out with it" }) as const,
+        );
+        // A renderer that failed to start (a broken install) is not kept: the next deck tries again.
+        loaded.catch(() => {
+            loaded = undefined;
+        });
+
+        return await loaded;
+    };
 
     return {
         layOut: async document => {
-            loaded ??= importWasm().then(
-                async wasm => ({ kind: "renderer", renderer: await wasm.createWasmRenderer({ fonts: kept }) }) as const,
-                () => ({ kind: "unavailable", reason: "install @pdflapas/wasm to draw it, PDFKit lays components out with it" }) as const,
-            );
-            // A renderer that failed to start (a broken install) is not kept: the next deck tries again.
-            loaded.catch(() => {
-                loaded = undefined;
-            });
-            const wasm = await loaded;
+            const wasm = await load();
 
             return wasm.kind === "unavailable" ? wasm : { kind: "json", json: wasm.renderer.componentDisplayList(document) };
+        },
+        layOutDocument: async (document, options) => {
+            const wasm = await load();
+
+            if (wasm.kind === "unavailable") {
+                return wasm;
+            }
+
+            const json = await wasm.renderer.documentDisplayList(document, options);
+
+            return { kind: "json", json, warnings: wasm.renderer.warnings(), missingFonts: wasm.renderer.missingFonts() };
         },
         close: async () => {
             const wasm = await loaded?.catch(() => undefined);

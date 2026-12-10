@@ -230,5 +230,37 @@
     "rmse": 0.0311,
     "textDelta": 0.08,
     "unmatched": 0
+  },
+  "resources/img": {
+    "result": "pass",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.043,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "resources/background": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0339,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "resources/stylesheet-import": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0093,
+    "textDelta": 0.09,
+    "unmatched": 0
+  },
+  "resources/font-face": {
+    "result": "fail",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0123,
+    "textDelta": 1.46,
+    "unmatched": 0
   }
 }

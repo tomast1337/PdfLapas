@@ -13,6 +13,17 @@ const PROFILE_META = `<meta name="${PROFILE_META_PREFIX}profile" content="${HTML
 const PAGE_RULE = /@page\s*\{[^}]*?\bsize:\s*([^\s;}]+)in\s+([^\s;}]+)in\s*[;}]/;
 const CSS_COMMENT = /\/\*[\s\S]*?\*\//g;
 
+/**
+ * Whether a renderer reads `html` as a profile document rather than as any HTML document to paginate: whether it
+ * mentions `pdflapas-profile`, the name of the profile's version `<meta>`. A document that mentions it elsewhere is
+ * read as a profile document, and its error says what is missing.
+ */
+// shortcut: a substring test, not a parse, so a deck render scans nothing more; scan the <meta> elements if a document
+// ever needs that name in its text.
+export function isProfileDocument(html: string): boolean {
+    return html.includes(`${PROFILE_META_PREFIX}profile`);
+}
+
 /** The `content` of a `<meta>`; none when there is no such `<meta>` or it has no `content`. */
 export type MetaContent = { kind: "content"; content: string } | { kind: "none" };
 
@@ -66,7 +77,7 @@ export function htmlDocument(html: string): HtmlPresentationDocument {
  */
 export function checkProfileVersion(version: MetaContent): void {
     if (version.kind === "none") {
-        throw new Error(`invalid PdfLapas HTML: not a PdfLapas profile document: add ${PROFILE_META} to <head>. Puppeteer prints any HTML through renderer.render({ html, pageSize }).`);
+        throw new Error(`invalid PdfLapas HTML: not a PdfLapas profile document: add ${PROFILE_META} to <head>. Puppeteer and the WASM renderer print any HTML through renderer.render({ html, pageSize }).`);
     }
 
     if (version.content !== String(HTML_PROFILE_VERSION)) {

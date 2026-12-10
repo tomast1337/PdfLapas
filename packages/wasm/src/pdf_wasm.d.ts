@@ -34,6 +34,11 @@ export class Renderer {
     missingFonts(): MissingFont[];
     constructor();
     /**
+     * Renders an HTML document that is not a profile document, split into pages: `width` by `height` inches unless its
+     * `@page` rule sets a size (docs/BACKENDS.md "Paginated HTML documents (WASM)").
+     */
+    renderDocument(html: string, width: number, height: number): Uint8Array;
+    /**
      * Renders a PdfLapas HTML profile document (`toHtml().html`).
      */
     renderHtml(html: string): Uint8Array;
@@ -53,6 +58,7 @@ export interface InitOutput {
     readonly renderer_componentDisplayList: (a: number, b: number, c: number, d: number) => void;
     readonly renderer_missingFonts: (a: number, b: number) => void;
     readonly renderer_new: () => number;
+    readonly renderer_renderDocument: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly renderer_renderHtml: (a: number, b: number, c: number, d: number) => void;
     readonly renderer_warnings: (a: number, b: number) => void;
     readonly Servo_NumericType_MatchesAngle: (a: number) => number;

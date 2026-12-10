@@ -194,6 +194,12 @@ describe("PDFKit renderer", () => {
         expect(content).toContain("96 0 0 -48 192 144 cm\n/I1 Do");
     });
 
+    test("refuses HTML that is not a profile document and names the renderers that paginate it", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+
+        await expect(renderer.render({ html: "<!DOCTYPE html><p>Any HTML</p>", pageSize: PAGE })).rejects.toThrow('not a PdfLapas profile document: add <meta name="pdflapas-profile" content="2"> to <head>. Puppeteer and the WASM renderer print any HTML');
+    });
+
     test("reads a data URI's parameters before base64, and names the image whose payload does not decode (#448)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         const pres = new PuppeteerGen(PAGE, { renderer, createDocument });

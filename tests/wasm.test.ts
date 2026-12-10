@@ -61,6 +61,11 @@ class FakeBinding implements TextPdfBinding {
 
         return new TextEncoder().encode("%PDF-fake");
     }
+    renderDocument(html: string, width: number, height: number): Uint8Array {
+        this.rendered.push(`document ${width}x${height}: ${html}`);
+
+        return new TextEncoder().encode("%PDF-fake");
+    }
     warnings(): string[] {
         return this.skipped;
     }
@@ -149,7 +154,9 @@ describe("WasmRenderer failure behavior", () => {
         const binding = new FakeBinding();
 
         await new WasmRenderer(binding).render(EMPTY);
-        expect(binding.rendered).toEqual([EMPTY.html]);
+        await new WasmRenderer(binding).render({ ...EMPTY, html: '<meta name="pdflapas-profile" content="2">' });
+        // HTML that is not a profile document is paginated, at the page size when its @page rule sets none.
+        expect(binding.rendered).toEqual([`document ${PAGE.width}x${PAGE.height}: ${EMPTY.html}`, '<meta name="pdflapas-profile" content="2">']);
     });
 
     test("createWasmRenderer requires fonts before loading the binary", async () => {
@@ -231,6 +238,21 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
         expect(source.startsWith("%PDF-")).toBe(true);
         expect(source.match(/\/Type\s*\/Page\b(?!s)/g)).toHaveLength(3);
+    });
+
+    test("paginates HTML that is not a profile document, links on every page it shows on", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+        const rows = Array.from({ length: 30 }, (_, row) => `<tr><td>Row ${row}</td></tr>`).join("");
+        const html = `<!DOCTYPE html><html><head><title>Report</title><style>@page { size: 4in 3in; margin: 0.25in } body { margin: 0; font: 16px Arial } a { text-decoration: none } h1 { break-before: page }</style></head><body><a href="https://example.com/" style="display: block; height: 400px">Tall link</a><h1>Table</h1><table><thead><tr><th>Head</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
+        const pdf = ascii(await renderer.render({ html, pageSize: PAGE }));
+        const pages = pdf.match(/\/Type\s*\/Page\b(?!s)/g) ?? [];
+
+        expect(pages.length).toBeGreaterThanOrEqual(4);
+        expect(pdf).toMatch(/\/MediaBox\s*\[0 0 288 216\]/);
+        // The 400 px link is cut by the first page break: an annotation on each of the first two pages.
+        expect(pdf.match(/\/URI\s*\(https:\/\/example\.com\/\)/g)).toHaveLength(2);
+        await expect(renderer.render({ html: `<div style="position: fixed">x</div>`, pageSize: PAGE })).rejects.toThrow("HTML document: CSS property 'position: fixed' on <div> (repeated on every page) is not drawn by the WASM renderer");
+        await expect(renderer.render({ html: "<style>@page :first { margin: 1in }</style>", pageSize: PAGE })).rejects.toThrow("'@page :first' (named pages and page selectors) is not drawn by the WASM renderer");
     });
 
     // PowerPoint draws only the cells inside the grid and keeps each row at its rowH (#286).
@@ -1387,7 +1409,11 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
         const depth = 100_000;
 
-        await expect(renderer.render({ html: `${"<div>".repeat(depth)}${"</div>".repeat(depth)}`, pageSize: PAGE })).rejects.toThrow("invalid PdfLapas HTML: elements nest deeper than 256 levels (toHtml() nests about a dozen)");
+        const nested = `${"<div>".repeat(depth)}${"</div>".repeat(depth)}`;
+
+        await expect(renderer.render({ html: `<meta name="pdflapas-profile" content="2">${nested}`, pageSize: PAGE })).rejects.toThrow("invalid PdfLapas HTML: elements nest deeper than 256 levels (toHtml() nests about a dozen)");
+        // HTML that is not a profile document, paginated, has the same limit.
+        await expect(renderer.render({ html: nested, pageSize: PAGE })).rejects.toThrow("HTML document: elements nest deeper than 256 levels");
     });
 
     test("an SVG image draws every group within MAX_ELEMENT_DEPTH and is reported and skipped past it, as PDFKit does (#669)", async () => {

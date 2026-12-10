@@ -1,6 +1,6 @@
 // Browser-safe WASM text renderer ("@pdflapas/wasm" under the browser/default conditions).
 // Must not load node:* modules, puppeteer or jsdom (enforced by tests/wasm.test.ts and scripts/build.ts).
-import { assertHtmlPresentationDocument, type HtmlPresentationDocument, type MissingFont, type MissingFontPolicy, type ModelHtmlRequest, missingFontPolicy, type PresentationRenderer, reportMissingFonts } from "@pdflapas/model";
+import { assertHtmlPresentationDocument, type HtmlPresentationDocument, isProfileDocument, type MissingFont, type MissingFontPolicy, type ModelHtmlRequest, missingFontPolicy, type PresentationRenderer, reportMissingFonts } from "@pdflapas/model";
 import init, { Renderer } from "./pdf_wasm.js";
 
 export { type MissingFont, MissingFontError, type MissingFontPolicy } from "@pdflapas/model";
@@ -18,6 +18,7 @@ export type MissingFontBinding = {
 export interface TextPdfBinding {
     addFont(data: Uint8Array): number;
     renderHtml(html: string): Uint8Array;
+    renderDocument(html: string, widthIn: number, heightIn: number): Uint8Array;
     componentDisplayList(html: string): string;
     warnings(): string[];
     missingFonts(): MissingFontBinding[];
@@ -82,7 +83,8 @@ export type SystemFontOptions = {
 
 /**
  * PDF backend in WebAssembly instead of Chromium: renders the PdfLapas HTML profile document
- * `toHtml()` returns (docs/HTML_PROFILE.md).
+ * `toHtml()` returns (docs/HTML_PROFILE.md), and paginates any other HTML document (docs/BACKENDS.md
+ * "Rendering your own HTML").
  */
 export class WasmRenderer implements PresentationRenderer {
     readonly #binding: TextPdfBinding;
@@ -95,10 +97,15 @@ export class WasmRenderer implements PresentationRenderer {
         this.#onMissingFont = missingFontPolicy(onMissingFont);
     }
 
-    /** Parses the profile HTML in WebAssembly; out-of-profile or malformed HTML throws, naming slide, object and property. Images must be data URIs. */
+    /**
+     * Parses the profile HTML in WebAssembly; out-of-profile or malformed HTML throws, naming slide, object and property.
+     * HTML without `<meta name="pdflapas-profile">` is laid out and split into pages, `pageSize` being the page size when
+     * its `@page` rule sets none; what the renderer does not draw throws, naming element and property. Images must be
+     * data URIs.
+     */
     async render(document: HtmlPresentationDocument): Promise<Uint8Array> {
         assertHtmlPresentationDocument(document);
-        const pdf = this.#binding.renderHtml(document.html);
+        const pdf = isProfileDocument(document.html) ? this.#binding.renderHtml(document.html) : this.#binding.renderDocument(document.html, Number(document.pageSize?.width), Number(document.pageSize?.height));
         const skipped = this.#binding.warnings();
 
         if (skipped.length && this.#onUnsupported !== "warn") {

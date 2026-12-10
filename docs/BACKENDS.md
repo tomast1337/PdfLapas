@@ -49,11 +49,11 @@ const pdf = await pres.toPdf(); // Uint8Array from the Puppeteer renderer
 Every renderer reads only `{ html, pageSize }`, so HTML that did not come from `toHtml()` in this process
 renders too: a stored document, an edited one, or one written by hand.
 
-| Input                                                                           | Puppeteer | WASM                                   |
-| ------------------------------------------------------------------------------- | --------- | -------------------------------------- |
-| `toHtml()` output, stored or edited, through `pptxHtmlDocument()`               | Yes       | Yes                                    |
-| Hand-written [profile v1 or v2](./HTML_PROFILE.md) through `pptxHtmlDocument()` | Yes       | Yes                                    |
-| Any other HTML, through `render({ html, pageSize })`                            | Yes       | No: an error names the first violation |
+| Input                                                                           | Puppeteer | WASM                                                                                        |
+| ------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------- |
+| `toHtml()` output, stored or edited, through `pptxHtmlDocument()`               | Yes       | Yes                                                                                         |
+| Hand-written [profile v1 or v2](./HTML_PROFILE.md) through `pptxHtmlDocument()` | Yes       | Yes                                                                                         |
+| Any other HTML, through `render({ html, pageSize })`                            | Yes       | Paginated, [a subset](#paginated-html-documents-wasm): an error names what it does not draw |
 
 `pptxHtmlDocument(html)` (from `@pdflapas/pptxgenjs` or the browser-safe `/html` entry) checks that `html`
 is a profile document (`<meta name="pdflapas-profile" content="2">`) and fills the values PptxGenJS
@@ -72,12 +72,44 @@ const document = pptxHtmlDocument(storedHtml.replace(">Draft</span>", ">Final</s
 const viaChromium = await new PuppeteerPdfRenderer().render(document);
 const viaWasm = await (await createWasmRenderer({ fonts: await loadSystemFonts() })).render(document);
 
-// Puppeteer prints any HTML: the escape hatch for fully custom HTML and CSS.
+// Puppeteer prints any HTML: the escape hatch for fully custom HTML and CSS. WASM paginates a subset of it.
 const custom = await new PuppeteerPdfRenderer().render({ html: myHtml, pageSize: { width: 10, height: 5.625, name: "Custom" } });
 
 // The document as Puppeteer prints it, print workarounds written in, to open in a browser (Chromium only, not for WASM).
 const printed = printHtml(document.html);
 ```
+
+### Paginated HTML documents (WASM)
+
+`WasmRenderer.render({ html, pageSize })` lays out HTML that is not a profile document (no
+`pdflapas-profile` in it) with the same engine it draws components with ([COMPONENTS.md](./COMPONENTS.md)),
+and splits it into pages, as Chromium prints it. Puppeteer stays the reference; the PDFKit renderer and the
+native one read profile documents only.
+
+- **Page box.** `@page { size; margin }`: the size keywords (`A5`, `A4`, `A3`, `B5`, `B4`, `JIS-B5`,
+  `JIS-B4`, `letter`, `legal`, `ledger`), with `portrait` or `landscape`, or one or two absolute lengths.
+  `pageSize` is the size when no `@page` rule sets one; margins default to 0, as the Puppeteer renderer
+  prints. Later rules win. Named pages, `@page :first` and the other page selectors, margin boxes
+  (`@top-center`, headers, footers, page numbers) and other descriptors throw.
+- **Breaks.** Between blocks (the margins at an unforced break are dropped, a forced break keeps the next
+  box's top margin), between the lines of a block (`orphans` and `widows`, 2 by default), between table
+  rows (the `<thead>` and `<tfoot>` rows repeat on every page while together they take at most half of it)
+  and in the empty end of a box taller than its content. `break-before`, `break-after` (`page`, `avoid`;
+  `left`, `right`, `recto` and `verso` break the page as Chromium prints them, adding no blank page) and
+  `break-inside: avoid` are honoured, as are their `page-break-*` aliases (`always`). A box that fits no page, or has no break that does, is cut where the page ends.
+  Boxes are cut at a break (`box-decoration-break: slice`), and a box broken across a page fills the rest
+  of that page with its background colour.
+- **Links.** `<a href>` (http, https, mailto) is a link annotation on each page it shows on; `href="#id"`
+  goes to the page and place of the element with that id.
+- **Title.** `<title>` is the PDF's title.
+- **Resources.** Images and fonts must be data URIs; the renderer loads no file or URL.
+
+Not drawn yet, each refused with an error naming it: `position: fixed`, a `background-image` on the root or
+`<body>` (the page background), and what [COMPONENTS.md](./COMPONENTS.md) lists for components (among them
+`text-decoration`, so write `a { text-decoration: none }` over the default link underline; `display:
+list-item`; `float`; the `inset` border of `<hr>`). Flex and grid containers and table cells are not broken
+inside: one taller than the page is cut. An `@page` rule inside `@media` applies whatever the media.
+Missing fonts are not reported for documents.
 
 WASM errors name the place, as in `invalid PdfLapas HTML: slide 1: object 'Title': paragraph 1: run 1: CSS
 property 'font-variant' on <span> is not in profile v2`. `examples/html-input.ts` renders an edited and
@@ -333,7 +365,8 @@ It implements `PresentationRenderer` like the Puppeteer default (it has no model
 `stream()` and `writeFile()` hand it `toHtml()`, and `renderer.render(await pres.toHtml())` does the
 same directly. It parses the [HTML profile](HTML_PROFILE.md#parsing-wasm) strictly:
 HTML outside the profile throws, naming the slide, object and property, and
-images must already be `data:` URIs (`toHtml()` inlines them).
+images must already be `data:` URIs (`toHtml()` inlines them). HTML with no profile `<meta>` at all is
+[paginated](#paginated-html-documents-wasm) instead.
 
 **Status:** text boxes (runs, paragraphs, bullets, tab stops, insets, rotation, fit) and
 every preset and custom shape (fills, transparency, multi-face shading, lines,

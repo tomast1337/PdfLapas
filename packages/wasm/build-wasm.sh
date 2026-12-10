@@ -171,7 +171,9 @@ root=$PWD
 # measured; budget = that size.
 # -659 B: component letter-spacing, word-spacing and text-align: justify (#894): Parley already spaces and justifies
 # the glyphs, so pdf-core only drops three refusals, 2,485,712 -> 2,485,053 B measured; budget = that size.
-GZIP_BUDGET=2485053
+# +21,467 B: paginated HTML documents (#873): the @page reader, the fragmentation pass over the Blitz tree, the page
+# split and the renderDocument binding, 2,485,053 -> 2,506,520 B measured; budget = that size.
+GZIP_BUDGET=2506520
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

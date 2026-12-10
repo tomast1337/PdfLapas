@@ -173,8 +173,10 @@ so you can store it, edit it or write one by hand, and render it later. `pptxHtm
 the document, fills the values PptxGenJS would default (text insets, line box, font, colors) and reads
 its page size. `htmlDocument(html)` from `@pdflapas/model` does the same without filling anything, for a
 document that already states every value. Either result goes to either renderer. Puppeteer also prints
-any other HTML through `render({ html, pageSize })`. WASM reads only the profile and names the slide, the
-object and the property it rejects.
+any other HTML through `render({ html, pageSize })`. WASM splits such a document into pages too, for a
+subset of HTML and CSS
+([docs/BACKENDS.md](./docs/BACKENDS.md#paginated-html-documents-wasm)), and names the element and the
+property it rejects.
 
 ```typescript
 import { pptxHtmlDocument, PuppeteerPdfRenderer } from "@pdflapas/pptxgenjs";

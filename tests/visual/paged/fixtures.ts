@@ -168,4 +168,46 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
             `<p>${filler(14)}</p><p style="margin-top: 40px"><span class="l"></span>${filler(40, 2)}</p><p><span class="r"></span>${filler(30, 4)}</p><p style="clear: both">${filler(12, 6)}</p>`,
         ),
     },
+    {
+        name: "flex/row-tall",
+        html: small(
+            ".row { display: flex; gap: 10px } .row > div { flex: 1; background: #eef3fb; border: 3px solid #4472c4; padding: 6px; border-radius: 6px } p { margin: 0 0 8px }",
+            `<p>${filler(30)}</p><div class="row"><div><p>${filler(80, 1)}</p><p>${filler(60, 4)}</p></div><div><p>${filler(30, 2)}</p></div></div><p>${filler(14, 5)}</p>`,
+        ),
+    },
+    {
+        name: "flex/column",
+        html: small(
+            ".col { display: flex; flex-direction: column; gap: 10px } .col > div { background: #fdf0e6; border: 2px solid #ed7d31; padding: 4px } p { margin: 0 0 8px }",
+            `<p>${filler(30)}</p><div class="col"><div>${filler(60, 1)}</div><div>${filler(50, 3)}</div><div style="break-inside: avoid">${filler(25, 5)}</div></div>`,
+        ),
+    },
+    {
+        name: "grid/tall-row",
+        html: small(
+            ".g { display: grid; grid-template-columns: 2fr 1fr; gap: 8px } .g > div { background: #eef6ee; border: 2px solid #3c763d; padding: 4px } p { margin: 0 0 8px }",
+            `<p>${filler(25)}</p><div class="g"><div>${filler(120, 1)}</div><div>${filler(20, 2)}</div><div>${filler(15, 3)}</div><div>${filler(25, 4)}</div></div><p>${filler(12, 6)}</p>`,
+        ),
+    },
+    {
+        name: "table/tall-cell",
+        html: small(
+            "table { border-collapse: collapse; width: 100% } th, td { border: 1px solid #555; padding: 2px 4px; text-align: left; vertical-align: top } thead th { background: #dde }",
+            `<p>${filler(20)}</p><table><thead><tr><th>Name</th><th>Notes</th></tr></thead><tbody><tr><td>First</td><td>${filler(150, 1)}</td></tr><tr><td>Second</td><td>${filler(10, 2)}</td></tr></tbody></table>`,
+        ),
+    },
+    {
+        name: "break/clone-slice",
+        html: small(
+            ".b { border: 4px solid #4472c4; padding: 8px; border-radius: 8px; background: #eef3fb; box-shadow: 3px 3px 6px #999; margin-bottom: 12px } .c { box-decoration-break: clone }",
+            `<p>${filler(25)}</p><div class="b c">${filler(130, 1)}</div><div class="b">${filler(130, 3)}</div>`,
+        ),
+    },
+    {
+        name: "break/gradient",
+        html: small(
+            ".b { border: 2px solid #333; padding: 8px; margin-bottom: 12px; background: linear-gradient(#fde9d9, #c6dbef) } .c { box-decoration-break: clone }",
+            `<p>${filler(25)}</p><div class="b">${filler(130, 1)}</div><div class="b c">${filler(130, 3)}</div>`,
+        ),
+    },
 ];

@@ -492,18 +492,29 @@ fn collect_layout_children_with_wrap(
             return;
         }
 
-        //Only ol tags have start and reversed attributes
-        let (mut index, reversed) = if tag_name == "ol" {
-            (
-                el.attr_parsed(local_name!("start"))
-                    .map(|start: usize| start - 1)
-                    .unwrap_or(0),
-                el.attr_parsed(local_name!("reversed")).unwrap_or(false),
-            )
+        // Only ol tags have start and reversed attributes. `reversed` is a boolean attribute (any value), and a
+        // reversed list counts down from its number of items (HTML's "ol" element).
+        let ol = tag_name == "ol";
+        let reversed = ol && el.has_attr(local_name!("reversed"));
+        let start = if ol {
+            el.attr_parsed::<i64>(local_name!("start"))
         } else {
-            (0, false)
+            None
         };
-        collect_list_item_children(doc, &mut index, reversed, container_node_id);
+        let step = if reversed { -1 } else { 1 };
+        let mut ordinal = match start {
+            Some(start) => start,
+            None if reversed => {
+                let items = doc.nodes[container_node_id].children.iter().filter(|&&child| {
+                    doc.nodes[child]
+                        .primary_styles()
+                        .is_some_and(|style| style.get_box().display.is_list_item())
+                });
+                items.count() as i64
+            }
+            None => 1,
+        };
+        collect_list_item_children(doc, &mut ordinal, step, container_node_id);
     }
 
     // Skip further construction if the node has no children or psuedo-children

@@ -14,7 +14,6 @@ use stylo_taffy::CopyStyleGetters;
 
 use crate::{
     NodeData,
-    layout::list::BULLET_FONT_FAMILY,
     layout::replaced::is_inline_box_element,
     layout::text_transform::{CaseTransform, TextTransformer},
     node::{ListItemLayout, ListItemLayoutPosition, Marker, TextBrush, TextLayout},
@@ -63,21 +62,21 @@ pub(crate) fn build_inline_layout_into(
     if let Some(ListItemLayout {
         marker,
         position: ListItemLayoutPosition::Inside,
+        inside_marker_spacing,
         ..
     }) = root_node
         .element_data()
         .and_then(|el| el.list_item_data.as_deref())
     {
         match marker {
-            // Bullet glyphs live in the bundled bullet font. The position-outside
-            // path already asks for it; without the same span here a marker like
-            // disclosure-closed (U+25B8) falls back to the element's own font and
-            // renders as a missing glyph.
-            Marker::Char(char) => {
+            // A bullet is drawn as a shape by the caller: a no-break space reserves
+            // its width (`list.rs`), kept from collapsing as `::marker` keeps its own.
+            Marker::Char(_) => {
                 let mut marker_style = parley_style.clone();
-                marker_style.font_family = BULLET_FONT_FAMILY.into();
+                marker_style.letter_spacing = *inside_marker_spacing;
+                marker_style.white_space_collapse = WhiteSpaceCollapse::Preserve;
                 builder.push_style_span(marker_style);
-                builder.push_text(&format!("{char} "));
+                builder.push_text("\u{a0}");
                 builder.pop_style_span();
             }
             Marker::String(str) => builder.push_text(str),

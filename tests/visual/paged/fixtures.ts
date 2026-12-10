@@ -258,4 +258,33 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
         // Liberation Mono (SIL Open Font License), installed in the visual image.
         files: { "fonts/mono.ttf": { systemFont: "LiberationMono-Regular.ttf" } },
     },
+    // position: fixed repeats on every page at its place in the page area; the body's margins keep the flow clear of it.
+    {
+        name: "fixed/header-footer",
+        html: small(
+            `body { margin: 40px 16px 36px } p { margin: 0 0 8px } .head, .foot { position: fixed; left: 0; right: 0; padding: 4px 16px; font: bold 12px/16px Arial } .head { top: 0; background: #dde6f4; border-bottom: 2px solid #4472c4 } .foot { bottom: 0; text-align: right; color: #555 }`,
+            `<div class="head">Fixed header</div><div class="foot">Fixed footer <a href="https://example.com/a">link</a></div><p>${filler(40)}</p><p>${filler(50, 3)}</p><p>${filler(30, 5)}</p>`,
+        ),
+    },
+    // Named pages: each name's @page rule sets its size, one of them turned to landscape by keyword.
+    {
+        name: "named/sizes",
+        html: small(
+            `@page wide { size: 6in 3in } @page turned { size: A5 landscape } p { margin: 0 0 8px } .wide { page: wide } .turned { page: turned }`,
+            `<p>${filler(20)}</p><section class="wide"><p>${filler(45, 1)}</p></section><section class="turned"><p>${filler(25, 2)}</p></section><p>${filler(15, 3)}</p>`,
+        ),
+    },
+    // A named page's margins and margin boxes, over the unnamed page's, and :first for the document's first page only.
+    {
+        name: "named/margins",
+        html: `<!DOCTYPE html><html style="font: 14px/18px Arial, sans-serif"><head><title>Paged fixture</title><style>@page { size: 4in 3in; margin: 24px 16px; @bottom-center { content: counter(page) } } @page :first { margin-top: 48px } @page note { margin: 48px 64px; @top-center { content: "Note"; color: #4472c4 } } body { margin: 0 } p { margin: 0 0 8px } aside { page: note; background: #f3f3f3 }</style></head><body><p>${filler(20)}</p><aside><p>${filler(40, 1)}</p></aside><p>${filler(25, 2)}</p></body></html>`,
+    },
+    // A change of page name breaks even with no @page rule for the names and break-before: avoid.
+    {
+        name: "named/forced-break",
+        html: small(
+            `p { margin: 0 0 8px } .a { page: chapter-a } .b { page: chapter-b; break-before: avoid } .flex { display: flex; gap: 8px } .flex p { flex: 1 }`,
+            `<p class="a">${filler(8)}</p><p class="a">${filler(6, 1)}</p><p class="b">${filler(8, 2)}</p><div class="flex a"><p>${filler(4, 3)}</p><p>${filler(4, 4)}</p></div><p>${filler(5, 5)}</p>`,
+        ),
+    },
 ];

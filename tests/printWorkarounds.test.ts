@@ -37,7 +37,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("prints each baseline at data-line-baseline, within half a print device px", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PuppeteerGen(undefined, { renderer: "puppeteer" });
         const slide = presentation.addSlide();
         const boxes = [
             { fontSize: 6, y: 0.3137 },
@@ -90,7 +90,7 @@ describe("Puppeteer print workarounds", () => {
 
     // PptxGenJS writes <a:ext cx="0"> and PowerPoint and LibreOffice draw the stroke; Chromium paints no SVG root 0px wide.
     test("prints a zero-width line as a stroke at its x, from its y over its height", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PuppeteerGen(undefined, { renderer: "puppeteer" });
 
         presentation.addSlide().addShape("line", { x: 3.13, y: 1.07, w: 0, h: 2, line: { color: "2CA8E2", width: 1 } });
         const content = pdfContentStreams(await presentation.toPdf()).join("\n");
@@ -231,7 +231,7 @@ describe("Puppeteer print workarounds", () => {
     // PowerPoint keeps 0.2667in rows of 10pt text (0.05in margins, filling the row) 19.2pt apart whatever the borders;
     // Chromium grew each row by the half of the border above it that the cell itself does not write.
     test("prints rows at their height when the borders between them belong to one side only", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PuppeteerGen(undefined, { renderer: "puppeteer" });
         const line = { type: "solid", pt: 0.5, color: "000000" } as const;
         const none = { type: "none" } as const;
         const rows = (count: number): PptxGenJS.TableRow[] => Array.from({ length: count }, (_, index) => [{ text: `Row ${index + 1}`, options: { fill: { color: index % 2 ? "FF0000" : "0000FF" }, border: [none, none, line, none] } }]);
@@ -365,7 +365,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test.skipIf(Bun.which("pdftotext") === null)("writes no empty paragraph's U+200B and no word joiner into the PDF's text", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
         const slide = presentation.addSlide();
 
         // Verdana has no U+200B: the fallback face drew it with an advance, and pdftotext joined it to the line beside it.
@@ -796,7 +796,7 @@ describe("Puppeteer print workarounds", () => {
         // In the frame of the box's first `cm`: a sheared glyph is drawn under a `cm` of the scale and the shear, its
         // origin on the baseline at the `Tm`; upright glyphs under one plain scale.
         const content = async (italic: boolean) => {
-            const presentation = new PuppeteerGenPowerPoint();
+            const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
 
             presentation.addSlide().addText([{ text: "中文", options: { italic, fontFace: "Arial", fontSize: 28 } }], { x: 1, y: 1, w: 4, h: 1 });
 
@@ -995,7 +995,7 @@ describe("Puppeteer print workarounds", () => {
     test.skipIf(Bun.which("pdftotext") === null)(
         "prints a translucent box's glyph shadow without writing its text twice",
         async () => {
-            const presentation = new PuppeteerGenPowerPoint();
+            const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
 
             presentation.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fill: { color: "4472C4", transparency: 30 }, shadow: { type: "outer", blur: 4, offset: 14, angle: 90, color: "000000", opacity: 1 } });
             const directory = await mkdtemp(join(tmpdir(), "glyph-shadow-"));

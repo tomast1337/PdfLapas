@@ -144,7 +144,7 @@ describe("the measured justified boxes, in both renderers", () => {
         }
     };
 
-    test.skipIf(!ready)("widens only the spaces of each line, in Chromium", async () => check(await drawnLines(await deck(new PuppeteerGenPowerPoint()).toPdf())), 60_000);
+    test.skipIf(!ready)("widens only the spaces of each line, in Chromium", async () => check(await drawnLines(await deck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" })).toPdf())), 60_000);
 
     test.skipIf(!ready)(
         "widens only the spaces of each line, in the WASM renderer",
@@ -165,7 +165,7 @@ describe("the spacing pass moves no line break", () => {
     const HAN_PHRASES = ["這是用於測量", "文字間距的範例", "內容我們需要", "足夠長的一行", "來讀出每個字元的寬度", "以及整行比較。", "範例（內容）", "測量。"];
     const LATIN_PHRASES = ["Alpha Beta", "Gamma Delta Omega", "Sample Text", "Open Source Tool", "Test Case Value"];
     const deck = (align: "justify" | "left") => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
 
         for (let index = 0; index < 24; index++) {
             const runs = Array.from({ length: 24 }, (_, piece) =>

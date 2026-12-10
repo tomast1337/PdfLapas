@@ -455,7 +455,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
 
     /** PDF bytes from the configured renderer; nothing is written to disk. */
     async toPdf(): Promise<Uint8Array> {
-        const renderer = checkedRenderer("toPdf()", this.renderer, 'pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for the Puppeteer default');
+        const renderer = checkedRenderer("toPdf()", this.renderer, 'pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
         const model = this.sharedModel();
 
         return trustedModelToPdf(model, { renderer, components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, htmlModule: this.htmlModule, fontFaces: this.fontFaces(model) });

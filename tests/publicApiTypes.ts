@@ -1,20 +1,7 @@
 // Type-level consumer test (#277): the public API takes the plain numbers and strings of the PptxGenJS docs, never an
 // internal brand (Px, Pt, Inches, CssColor, Html, DataUri). `bun run typecheck` compiles it against the sources and
 // scripts/test-package.ts against the built declarations of each public entry. It is never run.
-import PuppeteerGen, {
-    colorToCSS,
-    convertToPixels,
-    generatePageCSS,
-    inchesToPixels,
-    PAGE_SIZES,
-    percentageToPixels,
-    pointsToPixels,
-    PuppeteerGenPowerPoint,
-    PuppeteerPdfRenderer,
-    printHtml,
-    type PresentationRenderer,
-    type PuppeteerSlide,
-} from "@pdflapas/pptxgenjs";
+import PuppeteerGen, { colorToCSS, convertToPixels, generatePageCSS, inchesToPixels, PAGE_SIZES, percentageToPixels, pointsToPixels, PuppeteerGenPowerPoint, type PresentationRenderer, type PuppeteerSlide } from "@pdflapas/pptxgenjs";
 import HtmlPuppeteerGen, { pptxHtmlDocument } from "@pdflapas/pptxgenjs/html";
 import { createWasmRenderer } from "@pdflapas/wasm";
 
@@ -54,13 +41,14 @@ export async function publicApiTypes(): Promise<void> {
 
     pres.setPageSize(document.pageSize);
     new PuppeteerGen(pres.getModel().pageSize);
+    // Chromium, opted into by name (the optional @pdflapas/puppeteer); without a renderer the shared WASM renderer draws.
+    new PuppeteerGen(pres.getModel().pageSize, { renderer: "puppeteer" });
 
     // A renderer called with a document the caller built from plain values.
-    const renderer: PresentationRenderer = new PuppeteerPdfRenderer();
+    const renderer: PresentationRenderer = await createWasmRenderer({ fonts: [] });
 
     await renderer.render({ html, pageSize: { width: 10, height: 5.625, name: "Custom" } });
-    await (await createWasmRenderer({ fonts: [] })).render({ html, pageSize: { width, height: 7.5, name: "Custom" } });
-    await renderer.render(pptxHtmlDocument(printHtml(html)));
+    await renderer.render(pptxHtmlDocument(html));
 
     // The exported helpers take plain numbers and strings, and their branded results read as plain ones.
     const css: string = generatePageCSS({ width: 10, height: 5.625, name: "Custom" }) + colorToCSS("FF0000") + colorToCSS({ color: "00FF00", transparency: 50 });

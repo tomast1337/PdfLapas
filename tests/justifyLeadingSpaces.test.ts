@@ -70,7 +70,7 @@ describe("a justified paragraph's leading spaces, in both renderers", () => {
         }
     };
 
-    test.skipIf(!ready)("keep their advance in Chromium", async () => check(await firstWords(await deck(new PuppeteerGenPowerPoint()))), 60_000);
+    test.skipIf(!ready)("keep their advance in Chromium", async () => check(await firstWords(await deck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" })))), 60_000);
 
     test.skipIf(!ready)(
         "keep their advance in the WASM renderer",

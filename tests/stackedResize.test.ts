@@ -17,7 +17,7 @@ const liberationSans = "/usr/share/fonts/liberation/LiberationSans-Regular.ttf";
 const pdftotext = Bun.which("pdftotext");
 
 test.skipIf(!existsSync(liberationSans) || !pdftotext)("wraps a resize box's columns at its height and overflows them from the anchor in Chromium and in WASM", async () => {
-    const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) } });
+    const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer", fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) } });
     const slide = presentation.addSlide();
     // 1.3in tall: 3 cells of 23.45pt a column, so "Lorem ipsum dolor" takes 6 columns, about 2in across a 1in box.
     const box = { y: 0.5, w: 1, h: 1.3, margin: 0, fit: "resize", fontFace: "Liberation Sans", fontSize: 18, vert: "wordArtVert" } as const;

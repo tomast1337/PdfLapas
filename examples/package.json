@@ -7,6 +7,7 @@
   "dependencies": {
     "@pdflapas/diff": "workspace:*",
     "@pdflapas/pptxgenjs": "workspace:*",
+    "@pdflapas/puppeteer": "workspace:*",
     "@pdflapas/react": "workspace:*",
     "@pdflapas/wasm": "workspace:*",
     "pptxgenjs": "4.0.1",

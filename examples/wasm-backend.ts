@@ -1,6 +1,7 @@
-// The WASM backend: the same deck drawn by the Rust renderer compiled to WebAssembly instead of Chromium.
+// The two backends: the same deck drawn by the Rust renderer compiled to WebAssembly (the default) and by Chromium.
 // Run: bun run examples/wasm-backend.ts after `bun run build:wasm` and `bun run build`
-// (writes wasm-backend-puppeteer.pdf and wasm-backend-wasm.pdf to the working directory).
+// (writes wasm-backend-puppeteer.pdf and wasm-backend-wasm.pdf to the working directory). Chromium needs the optional
+// @pdflapas/puppeteer and puppeteer packages installed.
 import pptxgen, { closeBrowser } from "@pdflapas/pptxgenjs";
 import { createWasmRenderer, loadSystemFonts } from "@pdflapas/wasm";
 
@@ -22,14 +23,14 @@ function buildDeck(pres: pptxgen): pptxgen {
     return pres;
 }
 
-// Set up once and reuse: one WASM renderer (module and fonts loaded once) can render many decks.
-// WASM cannot see system fonts; loadSystemFonts() reads the Office faces or their metric-compatible
-// equivalents (Carlito for Calibri, ...) from the system font directories under Node and Bun.
-const renderer = await createWasmRenderer({ fonts: await loadSystemFonts() });
+// Without a renderer, toPdf() uses one WASM renderer shared by the process, with loadSystemFonts()'s fonts: the Office
+// faces or their metric-compatible equivalents (Carlito for Calibri, ...) from the system font directories. Create your
+// own to choose the fonts or the policies; set it up once and reuse it, as the default does (module and fonts load once).
+const renderer = await createWasmRenderer({ fonts: await loadSystemFonts(), onUnsupported: "error" });
 // By default anything the renderer cannot draw throws; pass `onUnsupported: "warn"` to get the PDF and
 // read the skipped items from renderer.warnings() instead.
 
-await buildDeck(new pptxgen()).writeFile({ fileName: "wasm-backend-puppeteer.pdf" });
+await buildDeck(new pptxgen(undefined, { renderer: "puppeteer" })).writeFile({ fileName: "wasm-backend-puppeteer.pdf" });
 await buildDeck(new pptxgen(undefined, { renderer })).writeFile({ fileName: "wasm-backend-wasm.pdf" });
 console.log("Wrote wasm-backend-puppeteer.pdf and wasm-backend-wasm.pdf");
 await closeBrowser();

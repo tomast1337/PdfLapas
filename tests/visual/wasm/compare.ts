@@ -1,4 +1,4 @@
-// Scores the WASM backend's PDFs (and, for context, the Puppeteer default's) against the same
+// Scores the WASM backend's PDFs (and, for context, the Puppeteer renderer's) against the same
 // LibreOffice reference, with the tests/visual/compare.ts machinery (pdftoppm 96dpi, ImageMagick
 // RMSE, crops padded like PARITY_REGIONS). Run in the pinned visual image:
 //   bun run test:visual:wasm:docker [text|emoji|shapes|images|tables|effects ...]
@@ -82,8 +82,8 @@ for (const deckName of deckNames) {
     await reference.writeFile({ fileName: join(out, "reference.pptx") });
     await run(["libreoffice", "--headless", `-env:UserInstallation=file://${join(out, "lo-profile")}`, "--convert-to", "pdf", "--outdir", out, join(out, "reference.pptx")]);
 
-    // 2. The same deck through the Puppeteer default and the WASM backend; toPdf() hands both toHtml().
-    const deck = populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape));
+    // 2. The same deck through Puppeteer and the WASM backend; toPdf() hands both toHtml().
+    const deck = populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: "puppeteer" }));
 
     writeFileSync(join(out, "puppeteer.pdf"), await deck.toPdf());
     // The printed slides: a hidden one has no page.
@@ -158,7 +158,7 @@ for (const deckName of deckNames) {
             }
 
             const scores = Object.fromEntries(await Promise.all(engines.map(async e => [e, await rmse(files.reference!, files[e]!)])));
-            // Against Chromium (the Puppeteer default) too, at the same DPI: the WASM crop's RMSE and how far its words
+            // Against Chromium (the Puppeteer renderer) too, at the same DPI: the WASM crop's RMSE and how far its words
             // sit from Chromium's (the largest distance between their boxes' bottom-left corners in px over the words both draw, in reading order).
             const chromium = await rmse(files.puppeteer!, files.wasm!);
             const inside = (w: { x: number; y: number }) => w.x >= x0 && w.y >= y0 && w.x < x0 + width + 7 && w.y < y0 + height + 7;

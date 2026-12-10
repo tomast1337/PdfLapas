@@ -1,6 +1,7 @@
-// Puppeteer launch options: configure the Chromium the default backend starts.
-// Run: bun run examples/launch-options.ts (writes launch-options.pdf to the working directory).
-import pptxgen, { closeBrowser, PuppeteerPdfRenderer } from "@pdflapas/pptxgenjs";
+// Puppeteer launch options: configure the Chromium the opt-in Puppeteer backend starts (install the optional
+// @pdflapas/puppeteer and puppeteer packages). Run: bun run examples/launch-options.ts (writes launch-options.pdf).
+import pptxgen from "@pdflapas/pptxgenjs";
+import { closeBrowser, PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
 
 // The options are merged over the defaults, `{ headless: "shell", args: ["--no-sandbox", "--disable-setuid-sandbox"] }`;
 // `args` replaces the default list. Renderers with the same options share one browser.

@@ -272,7 +272,7 @@ describe("table rendering", () => {
     // PowerPoint and LibreOffice stroke each grid line once at the border's width; Chromium fills a CSS border as a
     // box floored to whole device px (0.47pt for 0.5pt), which viewers anti-alias to a pale line.
     test("prints table borders as one stroke per grid line, not filled boxes per cell side", async () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PuppeteerGen(PAGE, { renderer: "puppeteer" });
         const line = { type: "solid", pt: 0.5, color: "000000" } as const;
         const dash = { ...line, type: "dash" } as const;
         const slide = presentation.addSlide();

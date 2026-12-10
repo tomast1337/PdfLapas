@@ -1,5 +1,5 @@
 // Sustained concurrent load (#406): N requests in flight for a fixed time, each building a deck from the mix and
-// rendering it through toPdf(), as a service does. Puppeteer uses the Node entry's default renderer (one shared
+// rendering it through toPdf(), as a service does. Puppeteer uses the Node entry's "puppeteer" renderer (one shared
 // Chromium through withBrowser); WASM and PDFKit use one long-lived renderer for every request, wasm-pool one
 // long-lived createWasmRendererPool() (wasm-pool-html: with buildHtmlInWorkers), pdfkit-pool one createPdfkitRendererPool();
 // native and native-pool (createNativeRendererPool(), threads in the library, its default thread count) the same over
@@ -124,9 +124,9 @@ if (import.meta.main) {
     console.log(`start: ${memoryLine()}`);
 
     for (const engine of config.engines) {
-        // Puppeteer: the Node entry's default, a renderer per deck over the shared browser. WASM and PDFKit: one renderer
+        // Puppeteer: the Node entry's "puppeteer" renderer, a renderer per deck over the shared browser. WASM and PDFKit: one renderer
         // for every request (wasm-pool: createWasmRendererPool() with its default worker count), with system fonts loaded once and unsupported objects reported, as tests/visual/wasm/backend.ts.
-        let renderer: PresentationRenderer | undefined;
+        let renderer: PresentationRenderer | "puppeteer" = "puppeteer";
 
         if (engine === "wasm") {
             const { createRenderer } = await import("../tests/visual/wasm/backend");

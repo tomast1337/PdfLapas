@@ -1,4 +1,4 @@
-// Cold start and per-deck time for the text deck on every renderer: the Puppeteer default, WASM and PDFKit,
+// Cold start and per-deck time for the text deck on every renderer: Puppeteer, WASM and PDFKit,
 // each through PuppeteerGen.toPdf(), which hands it the toHtml() document. `bun run bench:renderers` spawns
 // fresh processes for cold numbers, then runs warm loops. Medians over BENCH_RUNS (default 20 warm, 7 cold).
 import { writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ const ALL_ENGINES = ["puppeteer", "wasm", "pdfkit", "native"] as const;
 const ENGINES = process.env.BENCH_RENDERERS ? ALL_ENGINES.filter(engine => process.env.BENCH_RENDERERS?.split(",").includes(engine)) : ALL_ENGINES;
 
 type Engine = (typeof ALL_ENGINES)[number];
-/** The renderer each engine hands PuppeteerGen: the Node entry's Puppeteer default, or a WASM or PDFKit renderer. */
+/** The renderer each engine hands PuppeteerGen: the Node entry's "puppeteer" renderer, or a WASM or PDFKit renderer. */
 type Backend = { readonly kind: "puppeteer" } | { readonly kind: "wasm"; readonly renderer: WasmRenderer } | { readonly kind: "pdfkit"; readonly renderer: PdfkitRenderer } | { readonly kind: "native"; readonly renderer: NativeRenderer };
 const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]!;
 
@@ -21,7 +21,7 @@ async function deckPdf(backend: Backend): Promise<Uint8Array> {
     const [{ PuppeteerGen }, { PAGE_SIZES }, { populateTextDeck }] = await Promise.all([import("../packages/pptxgenjs/src/node"), import("../packages/pptxgenjs/src/pageLayouts"), import("../tests/visual/wasm/deck")]);
     const page = PAGE_SIZES.SCREEN_16X9.landscape;
 
-    return populateTextDeck(new PuppeteerGen(page, { renderer: backend.kind === "puppeteer" ? undefined : backend.renderer })).toPdf();
+    return populateTextDeck(new PuppeteerGen(page, { renderer: backend.kind === "puppeteer" ? "puppeteer" : backend.renderer })).toPdf();
 }
 
 async function setup(engine: Engine): Promise<Backend> {

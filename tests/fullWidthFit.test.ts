@@ -155,7 +155,7 @@ describe("the measured boxes of Han next to digits, Latin words and ASCII parent
     test.skipIf(!arial || !times || !pdftotext)(
         "breaks each box where PowerPoint does, in Chromium",
         async () => {
-            const pdf = await fullWidthFitDeck(new PuppeteerGenPowerPoint(), cases, fonts).toPdf();
+            const pdf = await fullWidthFitDeck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" }), cases, fonts).toPdf();
 
             expect(drawn(await drawnLines(pdf, cases.length, pdftotext ?? "pdftotext"))).toEqual(expected);
         },

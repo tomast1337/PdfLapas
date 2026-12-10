@@ -1,10 +1,11 @@
-// Node runtime adapters: jsdom, filesystem image paths, installed font metrics and advances, Puppeteer PDF output and file writes.
+// Node runtime adapters: jsdom, filesystem image paths, installed font metrics and advances, the default WASM renderer, opt-in Puppeteer and file writes.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { type FileHandle, open, realpath, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
+import type { PresentationRenderer } from "@pdflapas/model";
+import { createWasmRenderer, loadSystemFonts, type WasmRenderer } from "@pdflapas/wasm";
 import { JSDOM } from "jsdom";
 import type { FontFileResult, FontMetricsResult, GlyphAdvancesResult, UnreadableFont } from "./defaults";
 import { readFontWinMetrics, readGlyphAdvances } from "./fontMetrics";
@@ -12,10 +13,10 @@ import { dataUri, IMAGE_SOURCE_LIMITS, type ImageSourceOptions, imageResolver, i
 import { resolveFileName } from "./output";
 import { parseModel } from "./modelSchema";
 import { type HtmlPresentationDocument, type ModelToHtmlOptions, trustedModelToHtml } from "./render/document";
-import { checkedRenderer, type ModelToPdfOptions, trustedModelToPdf } from "./render/pdf";
+import { checkedRenderer, type ModelToPdfOptions as CoreModelToPdfOptions, trustedModelToPdf } from "./render/pdf";
 import type { PageSizeInput } from "./pageLayouts";
 import type { PptxWriteFileProps } from "./pptx";
-import { PuppeteerGen as CorePuppeteerGen, type PuppeteerGenOptions } from "./PuppeteerGen";
+import { PuppeteerGen as CorePuppeteerGen, type PuppeteerGenOptions as CorePuppeteerGenOptions } from "./PuppeteerGen";
 import { POWERPOINT_FACES } from "./target";
 
 export function createNodeDocument(): Document {
@@ -316,11 +317,86 @@ export async function modelToHtml(model: unknown, options: ModelToHtmlOptions = 
 }
 
 /**
- * modelToPdf() with the Node entry's defaults, those of toPdf(): Puppeteer unless `renderer` is given, and the image
- * paths and document of modelToHtml() above. The same model and options give the PDF of the same HTML.
+ * The renderer toPdf() and modelToPdf() draw with when given none: one WasmRenderer with loadSystemFonts()'s fonts,
+ * created on the first such render. Global because the module and the system fonts are the process's, not a deck's: every
+ * presentation shares them, so they load once (AGENTS.md Performance). closeDefaultRenderer() releases it; the next
+ * render creates it again.
+ */
+let defaultWasmRenderer: Promise<WasmRenderer> | undefined;
+
+const DEFAULT_RENDERER: PresentationRenderer = {
+    async render(document) {
+        const creating = (defaultWasmRenderer ??= loadSystemFonts().then(fonts => createWasmRenderer({ fonts })));
+        let renderer: WasmRenderer;
+
+        try {
+            renderer = await creating;
+        } catch (error) {
+            // A font installed later is found by the next render.
+            if (defaultWasmRenderer === creating) {
+                defaultWasmRenderer = undefined;
+            }
+
+            throw new Error(`The default WASM renderer could not start: ${error instanceof Error ? error.message : String(error)}. Pass { renderer }: createWasmRenderer({ fonts }) from @pdflapas/wasm with your fonts, or "puppeteer"`, { cause: error });
+        }
+
+        return renderer.render(document);
+    },
+};
+
+/** Frees the default WASM renderer's memory, fonts included; a later toPdf() without a renderer creates it again. Renders in flight may fail. */
+export async function closeDefaultRenderer(): Promise<void> {
+    const closing = defaultWasmRenderer;
+
+    defaultWasmRenderer = undefined;
+    (await closing?.catch(() => undefined))?.close();
+}
+
+const PUPPETEER_MISSING = 'renderer "puppeteer" needs the optional packages @pdflapas/puppeteer and puppeteer: install them (npm install @pdflapas/puppeteer puppeteer), or leave renderer out for the default WASM renderer';
+
+/** Chromium through @pdflapas/puppeteer, an optional peer dependency loaded on the first render: `renderer: "puppeteer"`. */
+const PUPPETEER_RENDERER: PresentationRenderer = {
+    async render(document) {
+        const puppeteer = await import("@pdflapas/puppeteer").catch((error: unknown) => {
+            throw new Error(`${PUPPETEER_MISSING} (${error instanceof Error ? error.message : String(error)})`, { cause: error });
+        });
+
+        // Renderers with the same options share one Chromium (withBrowser), so one per render costs nothing.
+        return new puppeteer.PuppeteerPdfRenderer().render(document);
+    },
+};
+
+/**
+ * Closes the Chromium that Puppeteer renders share, now instead of after a second idle. Does nothing when the optional
+ * @pdflapas/puppeteer is not installed: no Chromium was started.
+ */
+export async function closeBrowser(): Promise<void> {
+    const puppeteer = await import("@pdflapas/puppeteer").catch(() => undefined);
+
+    await puppeteer?.closeBrowser();
+}
+
+/** A renderer option of the Node entry: a renderer, "puppeteer" for Chromium (optional peer dependency), or the default WASM renderer. */
+function nodeRenderer(renderer: PresentationRenderer | "puppeteer" | undefined): PresentationRenderer {
+    if (renderer === undefined) {
+        return DEFAULT_RENDERER;
+    }
+
+    return renderer === "puppeteer" ? PUPPETEER_RENDERER : renderer;
+}
+
+/** modelToPdf()'s options in the Node entry: `renderer` may also be "puppeteer", and defaults to the shared WASM renderer. */
+export type ModelToPdfOptions = Omit<CoreModelToPdfOptions, "renderer"> & {
+    /** Draws the HTML: a PresentationRenderer, or "puppeteer" (needs @pdflapas/puppeteer and puppeteer installed). Default: the shared WASM renderer. */
+    renderer?: PresentationRenderer | "puppeteer";
+};
+
+/**
+ * modelToPdf() with the Node entry's defaults, those of toPdf(): the shared WASM renderer unless `renderer` is given, and
+ * the image paths and document of modelToHtml() above. The same model and options give the PDF of the same HTML.
  */
 export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}): Promise<Uint8Array> {
-    const renderer = checkedRenderer("modelToPdf()", options.renderer ?? new PuppeteerPdfRenderer(), "pass { renderer } in its options");
+    const renderer = checkedRenderer("modelToPdf()", nodeRenderer(options.renderer), "pass { renderer } in its options");
 
     return trustedModelToPdf(parseModel(model), {
         renderer,
@@ -331,13 +407,19 @@ export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}
     });
 }
 
+/** PuppeteerGen's options in the Node entry: `renderer` may also be "puppeteer", and defaults to the shared WASM renderer. */
+export type PuppeteerGenOptions = Omit<CorePuppeteerGenOptions, "renderer"> & {
+    /** Draws the HTML: a PresentationRenderer, or "puppeteer" (needs @pdflapas/puppeteer and puppeteer installed). Default: the shared WASM renderer. */
+    renderer?: PresentationRenderer | "puppeteer";
+};
+
 export class PuppeteerGen extends CorePuppeteerGen {
     constructor(pageSize?: PageSizeInput, options: PuppeteerGenOptions = {}) {
         const { imageSources: _applied, ...rest } = options;
 
         super(pageSize, {
             ...rest,
-            renderer: options.renderer ?? new PuppeteerPdfRenderer(),
+            renderer: nodeRenderer(options.renderer),
             resolveImage: imageResolver(options, resolveImageSource),
             createDocument: options.createDocument ?? createNodeDocument,
             resolveFontMetrics: options.resolveFontMetrics === undefined ? resolveInstalledFontMetrics : options.resolveFontMetrics,

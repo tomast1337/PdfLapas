@@ -974,7 +974,7 @@ describe("the PowerPoint glyph size grid in Chromium", () => {
     // extraction splits two table cells. The layout stays the 10pt one ("lays an unkerned run out as wide as its
     // advances rounded to 0.125pt" above).
     test.skipIf(!installed)("prints a 10pt run's glyphs at 9.96pt and a 9pt run's at 9pt", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
         const slide = presentation.addSlide();
 
         for (const [index, fontSize] of [10, 9].entries()) {

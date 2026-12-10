@@ -39,7 +39,7 @@ function withFsType(bytes: Uint8Array, fsType: number): Uint8Array {
     return copy;
 }
 
-function deck(options: { embed?: boolean; font?: Uint8Array; renderer?: PresentationRenderer }) {
+function deck(options: { embed?: boolean; font?: Uint8Array; renderer?: PresentationRenderer | "puppeteer" }) {
     const font = options.font ?? liberation;
     const resolveFontFile = (face: string): FontFileResult => (face === FACE ? { kind: "font", bytes: font, index: 0 } : { kind: "unknown" });
     const pres = new PuppeteerGen(undefined, { ...(options.embed === false ? {} : { embedFonts: "subset" as const }), resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile, ...(options.renderer ? { renderer: options.renderer } : {}) });
@@ -181,10 +181,10 @@ describe('embedFonts: "subset"', () => {
     });
 
     test("Chromium draws the embedded subset of a face the machine lacks", async () => {
-        const pdf = Buffer.from(await deck({}).toPdf());
+        const pdf = Buffer.from(await deck({ renderer: "puppeteer" }).toPdf());
 
         expect(pdf.includes("LiberationSans")).toBe(true);
-        expect(Buffer.from(await deck({ embed: false }).toPdf()).includes("LiberationSans")).toBe(false);
+        expect(Buffer.from(await deck({ embed: false, renderer: "puppeteer" }).toPdf()).includes("LiberationSans")).toBe(false);
     });
 
     test.skipIf(!wasmBuilt)("the WASM renderer draws the embedded subset of a face it was not given", async () => {

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 
 use blitz_dom::CopyStyleGetters;
-use blitz_dom::node::{ImageData, RasterImageData, SpecialElementData, TextBrush};
+use blitz_dom::node::{ImageData, RasterImageData, SpecialElementData, TextBrush, TextLayout};
 use blitz_dom::{BaseDocument, CollapsedEdge, DocumentConfig, MediaType, Node, NodeData, NodeId, ns};
 use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
@@ -106,6 +106,65 @@ impl Renderer {
         }
         html += "</body></html>";
 
+        let (collection, families) = self.blitz_fonts();
+        let (width, height) = (model.page_size.width * crate::PX_PER_IN, model.page_size.height * crate::PX_PER_IN);
+        let config = DocumentConfig {
+            viewport: Some(Viewport::new(width as u32, height as u32, 1.0, ColorScheme::Light)),
+            font_ctx: Some(FontContext {
+                collection,
+                source_cache: SourceCache::default(),
+            }),
+            // Chromium prints the deck.
+            media_type: Some(MediaType::print()),
+            ..DocumentConfig::default()
+        };
+        let mut document = HtmlDocument::from_html(&html, config);
+        let pictures = self.resolve_with_pictures(&mut document)?;
+        let hosts = document
+            .query_selector_all("body > .slide-container > .slide-component")
+            .map_err(|_| "internal: the component selector does not parse")?;
+
+        let deck_fetches = fetches(&model.stylesheet);
+        let mut faces = Faces::new(families, &self.font_files, embedded);
+        let mut hosts = hosts.into_iter();
+        for (index, slide) in model.slides.iter_mut().enumerate() {
+            for object in &mut slide.objects {
+                let SlideObject::Svg(svg) = object else { continue };
+                let Some(component) = &mut svg.component else { continue };
+                let name = svg.style.object_name.as_deref().unwrap_or("?");
+                let label = &component.label;
+                let at = |e: String| format!("invalid PdfLapas HTML: slide {}: object '{name}': {label}: {e}", index + 1);
+                let host = hosts.next().ok_or_else(|| at("its markup closes the elements around it".into()))?;
+                let g = &svg.style.geometry;
+                let mut walk = Walk {
+                    document: &document,
+                    faces: &mut faces,
+                    pictures: &pictures,
+                    effects: &mut self.effects,
+                    ops: Vec::new(),
+                    clip: Rect::new(0.0, 0.0, f64::from(g.width.unwrap_or(0.0)), f64::from(g.height.unwrap_or(0.0))),
+                    canvas: None,
+                };
+                if let Some(css) = deck_fetches {
+                    return Err(at(format!(
+                        "CSS '{css}' in the deck stylesheet is not loaded by the WASM renderer: render this deck with Puppeteer"
+                    )));
+                }
+                walk.check(host).map_err(at)?;
+                // The host box itself is drawn by `object_style`: its text, then its children, as `element` draws a box.
+                walk.text(host, (0.0, 0.0)).map_err(at)?;
+                walk.children(host, (0.0, 0.0)).map_err(at)?;
+                component.ops = walk.ops;
+            }
+        }
+        self.component_fonts = faces.fonts;
+        Ok(faces.list)
+    }
+
+    /// The fonts Blitz lays HTML out with: the renderer's, each face without a font under its metric alias's fonts,
+    /// the generic families and the per-script fallbacks as Chromium resolves them. Also the family of each font Blitz
+    /// may pick, by its blob and index, to name the family pdf-core shapes each run in.
+    pub(crate) fn blitz_fonts(&self) -> (parley::fontique::Collection, HashMap<(u64, u32), String>) {
         // The faces Blitz may pick, by their file, to name the family pdf-core shapes each run in.
         let mut families: HashMap<(u64, u32), String> = HashMap::new();
         // The files with a face that is not italic: an override would restyle all of a file's faces.
@@ -210,24 +269,16 @@ impl Renderer {
             let first = collection.family_id(face);
             collection.set_fallbacks(key, first.into_iter().chain(chain.iter().copied().filter(|id| Some(*id) != first)));
         }
+        (collection, families)
+    }
 
-        let (width, height) = (model.page_size.width * crate::PX_PER_IN, model.page_size.height * crate::PX_PER_IN);
-        let config = DocumentConfig {
-            viewport: Some(Viewport::new(width as u32, height as u32, 1.0, ColorScheme::Light)),
-            font_ctx: Some(FontContext {
-                collection,
-                source_cache: SourceCache::default(),
-            }),
-            // Chromium prints the deck.
-            media_type: Some(MediaType::print()),
-            ..DocumentConfig::default()
-        };
-        let mut document = HtmlDocument::from_html(&html, config);
-
+    /// Styles and lays out `document` with its pictures: each `<img>` and outermost inline `<svg>`'s picture, decoded
+    /// once (within the pixel limits), by its node; or why it is not drawn.
+    pub(crate) fn resolve_with_pictures(&mut self, document: &mut HtmlDocument) -> Result<Pictures, String> {
         // Each `<img>` and outermost inline `<svg>`: its picture's data URI and natural size, decoded once (within the
         // pixel limits) and drawn as an image; or why it is not drawn. Blitz loads no image (no network): it sizes the
         // box from the natural size set here, as Chromium does from the decoded image.
-        let mut pictures: HashMap<NodeId, Result<Picked, String>> = HashMap::new();
+        let mut pictures: Pictures = HashMap::new();
         let mut inline_svgs = Vec::new();
         let replaced = document
             .query_selector_all("img, svg")
@@ -323,228 +374,210 @@ impl Renderer {
             };
             pictures.insert(id, picture);
         }
-        let hosts = document
-            .query_selector_all("body > .slide-container > .slide-component")
-            .map_err(|_| "internal: the component selector does not parse")?;
+        Ok(pictures)
+    }
+}
 
+/// Each `<img>` and outermost inline `<svg>`'s picture by its node (`Renderer::resolve_with_pictures`).
+/// An inline formatting context's layout and where its lines start (`Walk::inline_layout`).
+pub(crate) type InlineLayout<'d> = (&'d TextLayout, (f64, f64));
+
+pub(crate) type Pictures = HashMap<NodeId, Result<Picked, String>>;
+
+impl Faces {
+    /// No faces yet, for a document laid out with `blitz_fonts`'s `families`; `added` holds the blob of each font
+    /// file the renderer added and `embedded` of each embedded font, in order.
+    pub(crate) fn new(families: HashMap<(u64, u32), String>, added: &[u64], embedded: &[u64]) -> Self {
         // Each font file's blob by the order it was added, which a face names to PDFKit.
         let mut files: HashMap<u64, FaceFile> = HashMap::new();
-        for (file, id) in (0u32..).zip(&self.font_files) {
+        for (file, id) in (0u32..).zip(added) {
             files.insert(*id, FaceFile::Added(file));
         }
         for (font, id) in (0u32..).zip(embedded) {
             files.insert(*id, FaceFile::Embedded(font));
         }
-        let deck_fetches = fetches(&model.stylesheet);
-        let mut faces = Faces {
+        Faces {
             families,
             files,
             list: Vec::new(),
             fonts: Vec::new(),
             indices: HashMap::new(),
-        };
-        let mut hosts = hosts.into_iter();
-        for (index, slide) in model.slides.iter_mut().enumerate() {
-            for object in &mut slide.objects {
-                let SlideObject::Svg(svg) = object else { continue };
-                let Some(component) = &mut svg.component else { continue };
-                let name = svg.style.object_name.as_deref().unwrap_or("?");
-                let label = &component.label;
-                let at = |e: String| format!("invalid PdfLapas HTML: slide {}: object '{name}': {label}: {e}", index + 1);
-                let host = hosts.next().ok_or_else(|| at("its markup closes the elements around it".into()))?;
-                let g = &svg.style.geometry;
-                let mut walk = Walk {
-                    document: &document,
-                    faces: &mut faces,
-                    pictures: &pictures,
-                    effects: &mut self.effects,
-                    ops: Vec::new(),
-                    clip: Rect::new(0.0, 0.0, f64::from(g.width.unwrap_or(0.0)), f64::from(g.height.unwrap_or(0.0))),
-                };
-                if let Some(css) = deck_fetches {
-                    return Err(at(format!(
-                        "CSS '{css}' in the deck stylesheet is not loaded by the WASM renderer: render this deck with Puppeteer"
-                    )));
-                }
-                // Any element the walk does not draw, hidden ones and the `display: none` `<script>` and `<link>`
-                // included: those are not laid out, so the walk would not see them. Likewise CSS that would fetch.
-                let mut stack = vec![host];
-                while let Some(id) = stack.pop() {
-                    let node = walk.node(id).map_err(at)?;
-                    if let NodeData::Element(element) = &node.data
-                        && UNDRAWN_ELEMENTS.contains(&&*element.name.local)
-                    {
-                        return Err(at(format!(
-                            "<{}> is not drawn by the WASM renderer: render this component with Puppeteer",
-                            element.name.local
-                        )));
-                    }
-                    // An `<img>` or inline `<svg>` is drawn as one picture: an SVG's content is read as an SVG image.
-                    let picture = pictures.get(&id);
-                    if let (NodeData::Element(element), Some(Err(e))) = (&node.data, picture) {
-                        return Err(at(format!("<{}> is not drawn by the WASM renderer: {e}", element.name.local)));
-                    }
-                    if let NodeData::Element(element) = &node.data
-                        && picture.is_none()
-                        && &*element.name.local == "img"
-                        && element.name.ns == ns!(html)
-                    {
-                        let src = element.attr(blitz_dom::local_name!("src")).unwrap_or_default();
-                        return Err(at(format!(
-                            "<img src=\"{src}\"> is not drawn by the WASM renderer: a component loads no file or URL; inline the image as a base64 data: URI, or render this component with Puppeteer"
-                        )));
-                    }
-                    // A table's parts nest as Blitz lays them out: it builds no anonymous table boxes, drops captions
-                    // and draws no row, row group or column box of its own.
-                    let parent = node
-                        .parent
-                        .and_then(|p| walk.document.get_node(p))
-                        .and_then(|p| p.primary_styles())
-                        .map(|s| s.get_box().display);
-                    let in_table = parent.is_some_and(|d| {
-                        matches!(
-                            d.inside(),
-                            DisplayInside::Table
-                                | DisplayInside::TableRowGroup
-                                | DisplayInside::TableHeaderGroup
-                                | DisplayInside::TableFooterGroup
-                                | DisplayInside::TableRow
-                        )
-                    });
-                    if let NodeData::Text(text) = &node.data
-                        && in_table
-                        && !text.content.trim().is_empty()
-                    {
-                        return Err(at(
+        }
+    }
+}
+
+impl Walk<'_> {
+    /// Fails on any element under `host` the walk does not draw, hidden ones and the `display: none` `<script>` and
+    /// `<link>` included: those are not laid out, so the walk would not see them. Likewise CSS that would fetch.
+    pub(crate) fn check(&self, host: NodeId) -> Result<(), String> {
+        let mut stack = vec![host];
+        while let Some(id) = stack.pop() {
+            let node = self.node(id)?;
+            if let NodeData::Element(element) = &node.data
+                && UNDRAWN_ELEMENTS.contains(&&*element.name.local)
+            {
+                return Err(format!(
+                    "<{}> is not drawn by the WASM renderer: render this component with Puppeteer",
+                    element.name.local
+                ));
+            }
+            // An `<img>` or inline `<svg>` is drawn as one picture: an SVG's content is read as an SVG image.
+            let picture = self.pictures.get(&id);
+            if let (NodeData::Element(element), Some(Err(e))) = (&node.data, picture) {
+                return Err(format!("<{}> is not drawn by the WASM renderer: {e}", element.name.local));
+            }
+            if let NodeData::Element(element) = &node.data
+                && picture.is_none()
+                && &*element.name.local == "img"
+                && element.name.ns == ns!(html)
+            {
+                let src = element.attr(blitz_dom::local_name!("src")).unwrap_or_default();
+                return Err(format!(
+                    "<img src=\"{src}\"> is not drawn by the WASM renderer: a component loads no file or URL; inline the image as a base64 data: URI, or render this component with Puppeteer"
+                ));
+            }
+            // A table's parts nest as Blitz lays them out: it builds no anonymous table boxes, drops captions
+            // and draws no row, row group or column box of its own.
+            let parent = node
+                .parent
+                .and_then(|p| self.document.get_node(p))
+                .and_then(|p| p.primary_styles())
+                .map(|s| s.get_box().display);
+            let in_table = parent.is_some_and(|d| {
+                matches!(
+                    d.inside(),
+                    DisplayInside::Table
+                        | DisplayInside::TableRowGroup
+                        | DisplayInside::TableHeaderGroup
+                        | DisplayInside::TableFooterGroup
+                        | DisplayInside::TableRow
+                )
+            });
+            if let NodeData::Text(text) = &node.data
+                && in_table
+                && !text.content.trim().is_empty()
+            {
+                return Err(
                             "text directly inside a table, row group or row is not drawn by the WASM renderer (no anonymous cells): put it in a <td>, or render this component with Puppeteer".into(),
+                        );
+            }
+            if let (NodeData::Element(element), Some(styles)) = (&node.data, node.primary_styles())
+                && !styles.get_box().display.is_none()
+            {
+                let name = format!("<{}>", element.name.local);
+                let display = styles.get_box().display;
+                let parent = parent.map(|d| d.inside());
+                let group = |inside: Option<DisplayInside>| {
+                    matches!(
+                        inside,
+                        Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup)
+                    )
+                };
+                let nests = match (display.outside(), display.inside()) {
+                    (DisplayOutside::TableCaption, _) => {
+                        return Err(format!(
+                            "the table caption {name} is not drawn by the WASM renderer: render this component with Puppeteer"
                         ));
                     }
-                    if let (NodeData::Element(element), Some(styles)) = (&node.data, node.primary_styles())
-                        && !styles.get_box().display.is_none()
-                    {
-                        let name = format!("<{}>", element.name.local);
-                        let display = styles.get_box().display;
-                        let parent = parent.map(|d| d.inside());
-                        let group = |inside: Option<DisplayInside>| {
-                            matches!(
-                                inside,
-                                Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup)
-                            )
-                        };
-                        let nests = match (display.outside(), display.inside()) {
-                            (DisplayOutside::TableCaption, _) => {
-                                return Err(at(format!(
-                                    "the table caption {name} is not drawn by the WASM renderer: render this component with Puppeteer"
-                                )));
-                            }
-                            (DisplayOutside::InternalTable, DisplayInside::TableColumnGroup) => parent == Some(DisplayInside::Table),
-                            (DisplayOutside::InternalTable, DisplayInside::TableColumn) => {
-                                matches!(parent, Some(DisplayInside::Table | DisplayInside::TableColumnGroup))
-                            }
-                            (DisplayOutside::InternalTable, DisplayInside::TableRow) => parent == Some(DisplayInside::Table) || group(parent),
-                            (DisplayOutside::InternalTable, DisplayInside::TableCell) => parent == Some(DisplayInside::TableRow),
-                            (DisplayOutside::InternalTable, _) => parent == Some(DisplayInside::Table),
-                            _ => !in_table,
-                        };
-                        if !nests {
-                            return Err(at(format!(
-                                "{name} is not drawn by the WASM renderer where it is: a table part outside its table, row group or row, or another box inside one (Blitz builds no anonymous table boxes); nest them as <table>, <tbody>, <tr> and <td> do, or render this component with Puppeteer"
-                            )));
-                        }
-                        let unsupported_part = |property: &str| {
-                            at(format!(
-                                "CSS property '{property}' on the table part {name} is not drawn by the WASM renderer: render this component with Puppeteer"
-                            ))
-                        };
-                        if display.outside() == DisplayOutside::InternalTable || display.inside() == DisplayInside::Table {
-                            if styles.get_box().position != style::computed_values::position::T::Static {
-                                return Err(unsupported_part("position"));
-                            }
-                            if styles.get_inherited_box().visibility == style::computed_values::visibility::T::Collapse {
-                                return Err(unsupported_part("visibility: collapse"));
-                            }
-                        }
-                        if display.outside() == DisplayOutside::InternalTable && display.inside() != DisplayInside::TableCell {
-                            unsupported(&styles, &name, true).map_err(at)?;
-                            if styles.get_effects().opacity < 1.0 {
-                                return Err(unsupported_part("opacity"));
-                            }
-                        }
-                        if display.inside() == DisplayInside::Table && styles.get_inherited_box().direction == style::computed_values::direction::T::Rtl {
-                            return Err(unsupported_part("direction: rtl"));
-                        }
-                        if display.inside() == DisplayInside::TableCell {
-                            // A collapsed-border table paints its cells' backgrounds and borders under them.
-                            if transformed(&styles) {
-                                return Err(unsupported_part("transform"));
-                            }
-                            // Taffy aligns a cell's content top, middle or bottom; Blitz has no row baseline.
-                            let b = styles.get_box();
-                            let aligned = matches!(
-                                (b.slow_clone_alignment_baseline(), b.slow_clone_baseline_shift()),
-                                (
-                                    _,
-                                    style::values::computed::BaselineShift::Keyword(
-                                        style::values::generics::box_::BaselineShiftKeyword::Top | style::values::generics::box_::BaselineShiftKeyword::Bottom
-                                    )
-                                ) | (style::values::computed::AlignmentBaseline::Middle, _)
-                            );
-                            if !aligned {
-                                return Err(at(format!(
-                                    "CSS property 'vertical-align' on the table cell {name} is not drawn by the WASM renderer (top, middle and bottom only): render this component with Puppeteer"
-                                )));
-                            }
-                            if styles.get_inherited_table().empty_cells == style::computed_values::empty_cells::T::Hide {
-                                return Err(unsupported_part("empty-cells: hide"));
-                            }
-                            if element
-                                .attr(blitz_dom::local_name!("rowspan"))
-                                .is_some_and(|v| v.trim().parse::<u32>() == Ok(0))
-                            {
-                                return Err(unsupported_part("rowspan=\"0\""));
-                            }
-                        }
+                    (DisplayOutside::InternalTable, DisplayInside::TableColumnGroup) => parent == Some(DisplayInside::Table),
+                    (DisplayOutside::InternalTable, DisplayInside::TableColumn) => {
+                        matches!(parent, Some(DisplayInside::Table | DisplayInside::TableColumnGroup))
                     }
-                    if let NodeData::Element(element) = &node.data {
-                        let (css, place) = if &*element.name.local == "style" {
-                            (node.text_content(), "a <style>".to_owned())
-                        } else {
-                            let inline = element.attr(blitz_dom::local_name!("style")).unwrap_or_default().to_owned();
-                            (inline, format!("the style attribute of <{}>", element.name.local))
-                        };
-                        if let Some(css) = fetches(&css) {
-                            return Err(at(format!(
-                                "CSS '{css}' in {place} is not loaded by the WASM renderer: render this component with Puppeteer"
-                            )));
-                        }
+                    (DisplayOutside::InternalTable, DisplayInside::TableRow) => parent == Some(DisplayInside::Table) || group(parent),
+                    (DisplayOutside::InternalTable, DisplayInside::TableCell) => parent == Some(DisplayInside::TableRow),
+                    (DisplayOutside::InternalTable, _) => parent == Some(DisplayInside::Table),
+                    _ => !in_table,
+                };
+                if !nests {
+                    return Err(format!(
+                        "{name} is not drawn by the WASM renderer where it is: a table part outside its table, row group or row, or another box inside one (Blitz builds no anonymous table boxes); nest them as <table>, <tbody>, <tr> and <td> do, or render this component with Puppeteer"
+                    ));
+                }
+                let unsupported_part = |property: &str| {
+                    format!("CSS property '{property}' on the table part {name} is not drawn by the WASM renderer: render this component with Puppeteer")
+                };
+                if display.outside() == DisplayOutside::InternalTable || display.inside() == DisplayInside::Table {
+                    if styles.get_box().position != style::computed_values::position::T::Static {
+                        return Err(unsupported_part("position"));
                     }
-                    if picture.is_none() {
-                        stack.extend(node.children.iter().copied());
+                    if styles.get_inherited_box().visibility == style::computed_values::visibility::T::Collapse {
+                        return Err(unsupported_part("visibility: collapse"));
                     }
                 }
-                // The host box itself is drawn by `object_style`: its text, then its children, as `element` draws a box.
-                walk.text(host, (0.0, 0.0)).map_err(at)?;
-                walk.children(host, (0.0, 0.0)).map_err(at)?;
-                component.ops = walk.ops;
+                if display.outside() == DisplayOutside::InternalTable && display.inside() != DisplayInside::TableCell {
+                    unsupported(&styles, &name, true)?;
+                    if styles.get_effects().opacity < 1.0 {
+                        return Err(unsupported_part("opacity"));
+                    }
+                }
+                if display.inside() == DisplayInside::Table && styles.get_inherited_box().direction == style::computed_values::direction::T::Rtl {
+                    return Err(unsupported_part("direction: rtl"));
+                }
+                if display.inside() == DisplayInside::TableCell {
+                    // A collapsed-border table paints its cells' backgrounds and borders under them.
+                    if transformed(&styles) {
+                        return Err(unsupported_part("transform"));
+                    }
+                    // Taffy aligns a cell's content top, middle or bottom; Blitz has no row baseline.
+                    let b = styles.get_box();
+                    let aligned = matches!(
+                        (b.slow_clone_alignment_baseline(), b.slow_clone_baseline_shift()),
+                        (
+                            _,
+                            style::values::computed::BaselineShift::Keyword(
+                                style::values::generics::box_::BaselineShiftKeyword::Top | style::values::generics::box_::BaselineShiftKeyword::Bottom
+                            )
+                        ) | (style::values::computed::AlignmentBaseline::Middle, _)
+                    );
+                    if !aligned {
+                        return Err(format!(
+                            "CSS property 'vertical-align' on the table cell {name} is not drawn by the WASM renderer (top, middle and bottom only): render this component with Puppeteer"
+                        ));
+                    }
+                    if styles.get_inherited_table().empty_cells == style::computed_values::empty_cells::T::Hide {
+                        return Err(unsupported_part("empty-cells: hide"));
+                    }
+                    if element
+                        .attr(blitz_dom::local_name!("rowspan"))
+                        .is_some_and(|v| v.trim().parse::<u32>() == Ok(0))
+                    {
+                        return Err(unsupported_part("rowspan=\"0\""));
+                    }
+                }
+            }
+            if let NodeData::Element(element) = &node.data {
+                let (css, place) = if &*element.name.local == "style" {
+                    (node.text_content(), "a <style>".to_owned())
+                } else {
+                    let inline = element.attr(blitz_dom::local_name!("style")).unwrap_or_default().to_owned();
+                    (inline, format!("the style attribute of <{}>", element.name.local))
+                };
+                if let Some(css) = fetches(&css) {
+                    return Err(format!(
+                        "CSS '{css}' in {place} is not loaded by the WASM renderer: render this component with Puppeteer"
+                    ));
+                }
+            }
+            if picture.is_none() {
+                stack.extend(node.children.iter().copied());
             }
         }
-        self.component_fonts = faces.fonts;
-        Ok(faces.list)
+        Ok(())
     }
 }
 
 /// An `<img>` or inline `<svg>`'s picture: its data URI and its natural size in px (`None` for an SVG without one).
-type Picked = (Rc<str>, Option<(f32, f32)>);
+pub(crate) type Picked = (Rc<str>, Option<(f32, f32)>);
 
 /// The faces the runs of a deck's components are drawn in, each listed once.
-struct Faces {
+pub(crate) struct Faces {
     /// The family of each font Blitz may pick, by its blob and index.
     families: HashMap<(u64, u32), String>,
     /// Where each font file Blitz may pick comes from, by its blob.
     files: HashMap<u64, FaceFile>,
-    list: Vec<Face>,
+    pub(crate) list: Vec<Face>,
     /// The font of each face in `list`.
-    fonts: Vec<parley::FontData>,
+    pub(crate) fonts: Vec<parley::FontData>,
     indices: HashMap<(u64, u32), usize>,
 }
 
@@ -556,21 +589,24 @@ enum FaceFile {
     Embedded(u32),
 }
 
-/// The walk over one component's laid-out boxes, in paint order, appending to its display list.
-struct Walk<'d> {
-    document: &'d BaseDocument,
-    faces: &'d mut Faces,
-    /// Each `<img>` and inline `<svg>`'s picture and natural size (`lay_out_components`).
-    pictures: &'d HashMap<NodeId, Result<Picked, String>>,
+/// The walk over one component's laid-out boxes (or a whole document's), in paint order, appending to its display list.
+pub(crate) struct Walk<'d> {
+    pub(crate) document: &'d BaseDocument,
+    pub(crate) faces: &'d mut Faces,
+    /// Each `<img>` and inline `<svg>`'s picture and natural size (`resolve_with_pictures`).
+    pub(crate) pictures: &'d Pictures,
     /// The render's effect buffers and mask budget, which a blurred shadow's mask is made with.
-    effects: &'d mut Effects,
-    ops: Vec<Op>,
+    pub(crate) effects: &'d mut Effects,
+    pub(crate) ops: Vec<Op>,
     /// The bounds of the clips around `ops`, the component box's included, in px from the component box.
-    clip: Rect,
+    pub(crate) clip: Rect,
+    /// The box whose background the page canvas takes instead (a document's root or `<body>`, CSS Backgrounds 3
+    /// §2.11.2): the walk leaves its background colour out. None for a component.
+    pub(crate) canvas: Option<NodeId>,
 }
 
 impl<'d> Walk<'d> {
-    fn node(&self, id: NodeId) -> Result<&'d Node, String> {
+    pub(crate) fn node(&self, id: NodeId) -> Result<&'d Node, String> {
         self.document.get_node(id).ok_or_else(|| format!("internal: no Blitz node #{id:?}"))
     }
 
@@ -588,7 +624,7 @@ impl<'d> Walk<'d> {
     }
 
     /// An element's name for an error, `<td>`.
-    fn name(&self, id: NodeId) -> Result<String, String> {
+    pub(crate) fn name(&self, id: NodeId) -> Result<String, String> {
         Ok(match &self.node(id)?.data {
             NodeData::Element(element) => format!("<{}>", element.name.local),
             _ => "an anonymous box".to_owned(),
@@ -797,7 +833,7 @@ impl<'d> Walk<'d> {
 
     /// One element box, its parent's border box at `parent`: background and border (unless `own_box` is false: a cell of a
     /// collapsed-border table, whose table draws them), its clip, text and children.
-    fn element(&mut self, id: NodeId, parent: (f64, f64), own_box: bool) -> Result<(), String> {
+    pub(crate) fn element(&mut self, id: NodeId, parent: (f64, f64), own_box: bool) -> Result<(), String> {
         let node = self.node(id)?;
         if !matches!(node.data, NodeData::Element(_) | NodeData::AnonymousBlock(_)) {
             return Ok(());
@@ -885,7 +921,7 @@ impl<'d> Walk<'d> {
             self.shadows(&styles, &name, false, (border_box, radii), (padding_box, inner_radii))?;
             let current = styles.clone_color();
             let background = rgba(&styles.get_background().background_color.resolve_to_absolute(&current));
-            if background.3 > 0.0 {
+            if background.3 > 0.0 && self.canvas != Some(id) {
                 self.fill(box_path(border_box, radii), background, FillRule::NonZero);
             }
             if has_image {
@@ -1491,19 +1527,9 @@ impl<'d> Walk<'d> {
     /// The text of `id` when it holds an inline formatting context, its border box at `origin`: the inline
     /// backgrounds, then one text run per glyph run, in the face Blitz picked and at its pen position.
     fn text(&mut self, id: NodeId, origin: (f64, f64)) -> Result<(), String> {
-        let node = self.node(id)?;
-        if !node.flags.is_inline_root() {
-            return Ok(());
-        }
-        let Some(text) = node.element_data().and_then(|element| element.inline_layout_data.as_deref()) else {
+        let Some((text, (x, y))) = self.inline_layout(id, origin)? else {
             return Ok(());
         };
-        // Blitz rounds box edges to whole px but not line positions, so the lines start from the unrounded content box,
-        // as Chromium sets text at its fractional layout position and snaps only box paint.
-        let (dx, dy) = self.subpixel(id)?;
-        let layout = node.unrounded_layout();
-        let x = origin.0 + f64::from(dx + layout.padding.left + layout.border.left + text.content_box_subpixel_offset.x);
-        let y = origin.1 + f64::from(dy + layout.padding.top + layout.border.top + text.content_box_subpixel_offset.y + text.block_offset);
         // Blitz paints the inline backgrounds of a layout before its text.
         for line in text.layout.lines() {
             for item in line.items() {
@@ -1546,6 +1572,25 @@ impl<'d> Walk<'d> {
             }
         }
         Ok(())
+    }
+
+    /// The inline layout of `id` when it holds an inline formatting context, its border box at `origin`, and where its
+    /// lines start.
+    pub(crate) fn inline_layout(&self, id: NodeId, origin: (f64, f64)) -> Result<Option<InlineLayout<'d>>, String> {
+        let node = self.node(id)?;
+        if !node.flags.is_inline_root() {
+            return Ok(None);
+        }
+        let Some(text) = node.element_data().and_then(|element| element.inline_layout_data.as_deref()) else {
+            return Ok(None);
+        };
+        // Blitz rounds box edges to whole px but not line positions, so the lines start from the unrounded content box,
+        // as Chromium sets text at its fractional layout position and snaps only box paint.
+        let (dx, dy) = self.subpixel(id)?;
+        let layout = node.unrounded_layout();
+        let x = origin.0 + f64::from(dx + layout.padding.left + layout.border.left + text.content_box_subpixel_offset.x);
+        let y = origin.1 + f64::from(dy + layout.padding.top + layout.border.top + text.content_box_subpixel_offset.y + text.block_offset);
+        Ok(Some((text, (x, y))))
     }
 
     /// One glyph run of the inline formatting context of `root`, whose content box is at `at`, whose clusters follow the
@@ -1726,7 +1771,7 @@ impl<'d> Walk<'d> {
 /// The first `@font-face`, `@import` or `url(` in CSS text: Blitz has no network or font loader, so the rule or value
 /// would be dropped and the component drawn without it.
 // shortcut: a CSS escape (`\75 rl(`) hides a match; read Stylo's parsed rules if a component ever escapes one.
-fn fetches(css: &str) -> Option<&'static str> {
+pub(crate) fn fetches(css: &str) -> Option<&'static str> {
     let css = css.to_ascii_lowercase();
     ["@font-face", "@import", "url("].into_iter().find(|needle| css.contains(needle))
 }
@@ -1847,7 +1892,7 @@ fn css_keyword(debug: &str) -> String {
     debug.to_ascii_lowercase()
 }
 
-fn rgba(color: &style::color::AbsoluteColor) -> Rgba {
+pub(crate) fn rgba(color: &style::color::AbsoluteColor) -> Rgba {
     let [r, g, b, a] = *color.to_color_space(style::color::ColorSpace::Srgb).raw_components();
     let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
     Rgba(byte(r), byte(g), byte(b), a.clamp(0.0, 1.0))

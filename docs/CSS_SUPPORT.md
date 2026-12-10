@@ -23,19 +23,19 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 
 | Feature group | Fixtures | WASM | PDFKit |
 | --- | --- | --- | --- |
-| Block and inline formatting | 10 | 10/10 | 10/10 |
+| Block and inline formatting | 14 | 14/14 | 14/14 |
 | Flexbox | 6 | 6/6 | 6/6 |
 | Grid | 5 | 5/5 | 5/5 |
 | Tables | 7 | 7/7 | 7/7 |
-| Positioning | 5 | 5/5 | 5/5 |
-| Boxes | 10 | 10/10 | 10/10 |
+| Positioning | 7 | 7/7 | 7/7 |
+| Boxes | 11 | 10/11 | 10/11 |
 | Replaced content | 3 | 3/3 | 3/3 |
 | Fonts | 7 | 3/7 | 4/7 |
 | Selectors and cascade | 5 | 5/5 | 5/5 |
 
 ## Block and inline formatting
 
-Block and inline formatting: WASM 10/10, PDFKit 10/10.
+Block and inline formatting: WASM 14/14, PDFKit 14/14.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
@@ -49,6 +49,10 @@ Block and inline formatting: WASM 10/10, PDFKit 10/10.
 | `text-align-justify-spans` | text-align: justify across styled spans, a forced break and text-align-last | pass (RMSE 0.0476, text 0.10 px) | pass (RMSE 0.0476, text 0.08 px) |
 | `letter-spacing` | letter-spacing, positive and negative | pass (RMSE 0.0317, text 0.05 px) | pass (RMSE 0.0317, text 0.03 px) |
 | `word-spacing` | word-spacing | pass (RMSE 0.0386, text 0.02 px) | pass (RMSE 0.0386, text 0.03 px) |
+| `text-decoration-lines` | underline, overline and line-through, a link, and a decoration across a line break | pass (RMSE 0.0093, text 0.08 px) | pass (RMSE 0.0093, text 0.10 px) |
+| `text-decoration-styles` | text-decoration-color, -style, -thickness and text-underline-offset, and ink skipped by descenders | pass (RMSE 0.0339, text 0.16 px) | pass (RMSE 0.0339, text 0.19 px) |
+| `list-markers` | &lt;ul> disc, circle and square, &lt;ol> decimal, alpha and roman, outside and inside | pass (RMSE 0.0368, text 0.07 px) | pass (RMSE 0.0368, text 0.05 px) |
+| `list-numbering` | &lt;ol start>, &lt;li value>, reversed and nested lists, and an item that wraps | pass (RMSE 0.0427, text 0.10 px) | pass (RMSE 0.0427, text 0.08 px) |
 
 ## Flexbox
 
@@ -91,7 +95,7 @@ Tables: WASM 7/7, PDFKit 7/7.
 
 ## Positioning
 
-Positioning: WASM 5/5, PDFKit 5/5.
+Positioning: WASM 7/7, PDFKit 7/7.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
@@ -100,10 +104,12 @@ Positioning: WASM 5/5, PDFKit 5/5.
 | `z-index` | z-index stacking against source order | pass (RMSE 0.0000, text 0.00 px) | pass (RMSE 0.0000, text 0.00 px) |
 | `overflow-clip` | overflow: hidden clipping text and boxes | pass (RMSE 0.0315, text 0.07 px) | pass (RMSE 0.0315, text 0.05 px) |
 | `overflow-radius-clip` | overflow: hidden with border-radius | pass (RMSE 0.0029, text 0.00 px) | pass (RMSE 0.0029, text 0.00 px) |
+| `float-wrap` | float left and right boxes and an image with text wrapping around them | pass (RMSE 0.0308, text 0.11 px) | pass (RMSE 0.0308, text 0.13 px) |
+| `float-clear` | floats side by side and clear: both | pass (RMSE 0.0049, text 0.16 px) | pass (RMSE 0.0049, text 0.18 px) |
 
 ## Boxes
 
-Boxes: WASM 10/10, PDFKit 10/10.
+Boxes: WASM 10/11, PDFKit 10/11.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
@@ -117,6 +123,7 @@ Boxes: WASM 10/10, PDFKit 10/10.
 | `transform` | rotate, scale and translate | pass (RMSE 0.0000, text 0.00 px) | pass (RMSE 0.0000, text 0.00 px) |
 | `transform-text` | text in rotated, scaled and nested transformed boxes | pass (RMSE 0.0140, text 0.21 px) | pass (RMSE 0.0141, text 0.23 px) |
 | `box-shadow-multiple` | several box-shadows with spread, offsets and rounded corners | pass (RMSE 0.0184, text 0.00 px) | pass (RMSE 0.0185, text 0.00 px) |
+| `hr-inset-outset` | &lt;hr> as the browser draws it, a coloured and a thick &lt;hr>, and inset and outset borders | fail (RMSE 0.0628, text 0.31 px) | fail (RMSE 0.0628, text 0.33 px) |
 
 ## Replaced content
 

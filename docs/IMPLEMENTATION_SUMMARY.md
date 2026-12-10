@@ -189,7 +189,7 @@ The generated CSS includes:
 │   │   ├── PuppeteerGen.ts    # Runtime-neutral core (no Puppeteer, jsdom or node:*)
 │   │   ├── PuppeteerSlide.ts  # The slide addText(), addTable() and the other add*() calls build
 │   │   ├── slideContext.ts    # What a slide reads from its presentation, created by addSlide()
-│   │   ├── node.ts            # Node defaults: jsdom, file images, Puppeteer, writeFile
+│   │   ├── node.ts            # Node defaults: jsdom, file images, the shared WASM renderer, opt-in Puppeteer, writeFile
 │   │   ├── output.ts          # write()/stream() outputType conversion of PDF bytes
 │   │   ├── pageLayouts.ts     # Page size definitions
 │   │   ├── units.ts           # Inch, point and percentage to pixel conversion

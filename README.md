@@ -12,24 +12,26 @@ Every deck goes through standard HTML and CSS, the most widely known layout syst
 returns it, you can read, diff or edit it, and you can write your own slide content in it
 ([components](./docs/COMPONENTS.md)). Two backends turn that HTML into PDF:
 
-- **Puppeteer** (default): headless Chromium. Prints any HTML and CSS.
-- **WASM** (opt-in): a Rust renderer with no browser, for servers first (Node, Bun) and also web
-  pages. Draws text, shapes, images, tables and charts; components only when they are made of sized
-  boxes, so far ([#69](https://github.com/tomast1337/Puppeter-PptxGenJS/issues/69)).
+- **WASM** (default): a Rust renderer with no browser, for servers first (Node, Bun) and also web
+  pages. Draws text, shapes, images, tables, charts and components laid out from their HTML and CSS,
+  and throws, naming the object, for what it does not draw.
+- **Puppeteer** (opt-in): headless Chromium. Prints any HTML and CSS. An optional peer dependency:
+  install `@pdflapas/puppeteer` and `puppeteer`, then pass `{ renderer: "puppeteer" }`.
 
 ## Packages
 
-| Package               | What it is                                                                                   | Entries                                |
-| --------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `@pdflapas/pptxgenjs` | The PptxGenJS-compatible API (class `PuppeteerGen`), defaults, normalization, HTML renderers | `.` (Node), `./html` (browser-safe)    |
-| `@pdflapas/model`     | The normalized presentation model and the renderer interface (`PresentationRenderer`)        | `.` (types only)                       |
-| `@pdflapas/puppeteer` | `PuppeteerPdfRenderer`, the default backend, and the shared Chromium (`closeBrowser`)        | `.` (Node)                             |
-| `@pdflapas/wasm`      | `createWasmRenderer`, the opt-in WebAssembly backend                                         | `.` (browser, Node and Bun conditions) |
-| `@pdflapas/react`     | `registerReactComponent`, for React components on slides                                     | `.`                                    |
-| `@pdflapas/diff`      | `diffDecks`, `diffHtml`: changes between two versions of a deck; `blacklineModel` draws them | `.` (browser-safe)                     |
+| Package               | What it is                                                                                    | Entries                                |
+| --------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `@pdflapas/pptxgenjs` | The PptxGenJS-compatible API (class `PuppeteerGen`), defaults, normalization, HTML renderers  | `.` (Node), `./html` (browser-safe)    |
+| `@pdflapas/model`     | The normalized presentation model and the renderer interface (`PresentationRenderer`)         | `.` (types only)                       |
+| `@pdflapas/puppeteer` | `PuppeteerPdfRenderer`, the opt-in Chromium backend, and the shared Chromium (`closeBrowser`) | `.` (Node)                             |
+| `@pdflapas/wasm`      | `createWasmRenderer`, the default WebAssembly backend                                         | `.` (browser, Node and Bun conditions) |
+| `@pdflapas/react`     | `registerReactComponent`, for React components on slides                                      | `.`                                    |
+| `@pdflapas/diff`      | `diffDecks`, `diffHtml`: changes between two versions of a deck; `blacklineModel` draws them  | `.` (browser-safe)                     |
 
 Every package in this repository is at 0.2.0 and unpublished. `@pdflapas/pptxgenjs` depends on
-`@pdflapas/model`, and its Node entry on `@pdflapas/puppeteer`; the renderers depend only on
+`@pdflapas/model` and, for its Node entry's default renderer, `@pdflapas/wasm`; `@pdflapas/puppeteer` and
+`puppeteer` are optional peers, loaded only for `renderer: "puppeteer"`. The renderers depend only on
 `@pdflapas/model`, and so does `@pdflapas/diff` ([usage](docs/USAGE.md#diffing-two-versions-of-a-deck));
 `@pdflapas/react` takes `react` and `react-dom` 19 as peers. Node.js 22 or newer and
 Bun 1.2 or newer are supported.
@@ -40,7 +42,7 @@ Bun 1.2 or newer are supported.
 your PptxGenJS code
   -> @pdflapas/pptxgenjs   PptxGenJS-compatible API and option normalization
   -> @pdflapas/model       normalized slide model (plain, serializable data)
-  -> renderer             HTML + @pdflapas/puppeteer (Chromium), or @pdflapas/wasm (Rust, no browser)
+  -> renderer             HTML + @pdflapas/wasm (Rust, no browser), or @pdflapas/puppeteer (Chromium)
   -> PDF bytes
 ```
 
@@ -70,8 +72,11 @@ slide
         { x: 5, y: 2, w: 4.5, border: { type: "solid", pt: 1, color: "999999" } },
     );
 
-await pres.writeFile({ fileName: "hello.pdf" }); // a PDF, not a .pptx
+await pres.writeFile({ fileName: "hello.pdf" }); // a PDF, not a .pptx, drawn by the WASM renderer
 ```
+
+The Node entry draws with one WASM renderer per process, created on the first `toPdf()` with the fonts
+`loadSystemFonts()` finds; `closeDefaultRenderer()` frees it. Pass `{ renderer }` to draw with your own.
 
 Moving existing PptxGenJS code over: [docs/MIGRATION.md](./docs/MIGRATION.md).
 
@@ -85,24 +90,25 @@ cd pdflapas
 bun install
 bun run build:wasm   # only for @pdflapas/wasm: pinned Rust toolchain, or Docker when it is missing
 bun run build
-for p in model puppeteer pptxgenjs wasm; do (cd packages/$p && bun pm pack --destination ../../tarballs); done
+for p in model wasm pptxgenjs puppeteer; do (cd packages/$p && bun pm pack --destination ../../tarballs); done
 
 cd /path/to/your-app
-npm install /path/to/pdflapas/tarballs/pdflapas-{model,puppeteer,pptxgenjs}-0.2.0.tgz
-npm install /path/to/pdflapas/tarballs/pdflapas-wasm-0.2.0.tgz   # optional
+npm install /path/to/pdflapas/tarballs/pdflapas-{model,wasm,pptxgenjs}-0.2.0.tgz
+npm install /path/to/pdflapas/tarballs/pdflapas-puppeteer-0.2.0.tgz puppeteer   # optional: renderer "puppeteer"
 ```
 
 Inside this repository the workspace already resolves `@pdflapas/*`: after `bun install` and
 `bun run build`, `bun run examples/test.ts` uses the built packages as your application would. Once the packages are published, this becomes
-`npm install @pdflapas/pptxgenjs` (plus `@pdflapas/wasm` or `@pdflapas/react` when you need them).
+`npm install @pdflapas/pptxgenjs` (plus `@pdflapas/puppeteer puppeteer` or `@pdflapas/react` when you need them).
 
 ## Choosing a backend
 
-Puppeteer is the default and the complete backend. Use WASM when you cannot run Chromium (a web
-page, a serverless function without a browser) and your slides are text, shapes, raster images and
-tables.
+WASM is the default: no browser to install, start or keep alive, and the same bytes for the same deck
+and fonts. Opt into Puppeteer when a deck needs what only Chromium prints (component CSS the WASM
+renderer names as unsupported, PDF comments, fonts from `@font-face` in a component) or when you print
+HTML that is not a deck.
 
-| Family                | Puppeteer (default)                                                                       | WASM (opt-in)                                                                                      |
+| Family                | Puppeteer (opt-in)                                                                        | WASM (default)                                                                                     |
 | --------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | Text and rich text    | 69 tracked options: 59 done, 4 partial, 6 ignored as in PptxGenJS                         | Drawn: runs, paragraphs, bullets, tab stops, insets, rotation, fit, hyperlinks, shadows, glow      |
 | Shapes                | All 179 presets and custom geometry; 38 of 39 options done                                | All presets and custom geometry, hyperlinks, outer shadows                                         |
@@ -123,15 +129,17 @@ layout is tracked in
 [#69](https://github.com/tomast1337/Puppeter-PptxGenJS/issues/69) (phase 8).
 
 The WASM backend never drops content silently: by default `toPdf()` throws and lists what it could
-not draw; with `onUnsupported: "warn"` it returns the PDF and `renderer.warnings()` lists the
-skipped objects. It needs font files (it cannot see system fonts); `loadSystemFonts()` reads the
-metric-compatible Office substitutes (Carlito, Liberation, DejaVu) under Node and Bun.
+not draw; with your own renderer and `onUnsupported: "warn"` it returns the PDF and
+`renderer.warnings()` lists the skipped objects. It needs font files (it cannot see system fonts); the
+default renderer reads them with `loadSystemFonts()`, the metric-compatible Office substitutes
+(Carlito, Liberation, DejaVu) under Node and Bun. Create your own renderer to choose the fonts or the
+policy, or opt into Puppeteer:
 
 ```typescript
 import pptxgen from "@pdflapas/pptxgenjs";
 import { createWasmRenderer, loadSystemFonts } from "@pdflapas/wasm";
 
-const renderer = await createWasmRenderer({ fonts: await loadSystemFonts() });
+const renderer = await createWasmRenderer({ fonts: await loadSystemFonts({ dirs: ["/app/fonts"] }), onUnsupported: "warn" });
 const pres = new pptxgen(undefined, { renderer });
 
 pres.addSlide()
@@ -139,6 +147,12 @@ pres.addSlide()
     .addShape("rightArrow", { x: 0.5, y: 2, w: 4, h: 1.5, fill: { color: "0088CC" } });
 
 await pres.writeFile({ fileName: "hello-wasm.pdf" });
+
+// Chromium instead (npm install @pdflapas/puppeteer puppeteer):
+const printed = new pptxgen(undefined, { renderer: "puppeteer" });
+
+printed.addSlide().addText("Printed by Chromium", { x: 1, y: 1, w: 4, h: 1 });
+await printed.writeFile({ fileName: "hello-chromium.pdf" });
 ```
 
 In a web page, import the browser-safe entry, which loads no Puppeteer, jsdom or `node:*` module,
@@ -172,15 +186,17 @@ work with either backend. See [docs/MIGRATION.md](./docs/MIGRATION.md).
 so you can store it, edit it or write one by hand, and render it later. `pptxHtmlDocument(html)` checks
 the document, fills the values PptxGenJS would default (text insets, line box, font, colors) and reads
 its page size. `htmlDocument(html)` from `@pdflapas/model` does the same without filling anything, for a
-document that already states every value. Either result goes to either renderer. Puppeteer also prints
-any other HTML through `render({ html, pageSize })`. WASM, native and PDFKit split such a document into pages
+document that already states every value. Either result goes to either renderer. To edit the HTML and
+print it with Chromium, install `@pdflapas/puppeteer` and `puppeteer` and render with
+`PuppeteerPdfRenderer`, which also prints any other HTML through `render({ html, pageSize })`. WASM, native and PDFKit split such a document into pages
 too, for a subset of HTML and CSS
 ([docs/BACKENDS.md](./docs/BACKENDS.md#paginated-html-documents)), and names the element and the
 property it rejects. It fetches nothing: pass `render(document, { baseUrl, loadResource })` to hand it the
 images, stylesheets and fonts the document links to.
 
 ```typescript
-import { pptxHtmlDocument, PuppeteerPdfRenderer } from "@pdflapas/pptxgenjs";
+import { pptxHtmlDocument } from "@pdflapas/pptxgenjs";
+import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
 
 const edited = (await pres.toHtml()).html.replace(">Draft</span>", ">Final</span>");
 const pdf = await new PuppeteerPdfRenderer().render(pptxHtmlDocument(edited)); // or a WasmRenderer
@@ -206,6 +222,9 @@ Scores on `main` (CI run [43343617209](https://github.com/tomast1337/Puppeter-Pp
 | Shapes deck, Puppeteer / WASM   | 0.050 / 0.031               | 0.023 / 0.011                   |
 | Text deck, Puppeteer / WASM     | 0.076 / 0.056               | 0.123 / 0.082                   |
 | Emoji and CJK, Puppeteer / WASM | 0.144 / 0.107               | 0.137 / 0.120                   |
+
+`bun run test:visual` also draws the full fixture with the default WASM renderer and reports its page and
+crop scores beside Puppeteer's; they are reported, not gated, and no CI run on `main` has recorded them yet.
 
 Text crops are the weakest area on both backends: in the Puppeteer renderer glyphs sit 1 to 4 px
 higher than in LibreOffice ([#49](https://github.com/tomast1337/Puppeter-PptxGenJS/issues/49)). Charts are drawn with ECharts and SVG, not Office's chart engine:

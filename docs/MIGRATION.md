@@ -31,7 +31,7 @@ returns a `.pptx`:
 
 **What differs.**
 
-- **Rendering:** the PDF is drawn by Chromium or the WASM renderer, not PowerPoint, and charts by
+- **Rendering:** the PDF is drawn by the WASM renderer (the default) or Chromium, not PowerPoint, and charts by
   ECharts. Layout is close, not pixel-identical; [Fidelity](../README.md#fidelity) has the measured scores.
 - **Page size:** `pres.layout = "LAYOUT_WIDE"` (or `LAYOUT_4x3`, `LAYOUT_16x10`, a
   `defineLayout()` name) works as in PptxGenJS. `pres.defineLayout({ name, width, height })` also
@@ -39,8 +39,8 @@ returns a `.pptx`:
   the sizes in `PAGE_SIZES` are listed in [docs/USAGE.md](./USAGE.md#page-sizes-and-layouts).
 - **Theme:** `pres.theme.bodyFontFace` is the font of text, table cells and chart legends that set
   none, as in PowerPoint. Set it before adding objects; changing it afterwards throws.
-- **Fonts:** the PDF uses the fonts installed on the machine that renders it (Puppeteer) or the
-  fonts you pass (WASM). A `fontFace` neither available nor stood in for by a metric-compatible
+- **Fonts:** the PDF uses the fonts the WASM renderer is given (the default renderer reads the installed
+  ones with `loadSystemFonts()`) or, with Puppeteer, those installed on the machine that renders it. A `fontFace` neither available nor stood in for by a metric-compatible
   face is drawn in a fallback and wraps differently; `toPdf()` warns with the face and the objects
   using it, and `onMissingFont: "throw"` makes it an error
   ([docs/BACKENDS.md](./BACKENDS.md#missing-fonts-onmissingfont)).
@@ -163,16 +163,61 @@ Both targets leave a text box's last paragraph's space after out of the height t
 bottom anchoring centre, as PowerPoint and LibreOffice do. The target is written into the HTML
 (`font-kerning: none` on each unkerned run), so both backends follow it.
 
-**Using the WASM backend.** Pass its renderer to the constructor; nothing else changes:
+**The WASM backend is the default.** `toPdf()`, `writeFile()` and `modelToPdf()` draw with one WASM renderer
+per process, created on the first render with the fonts `loadSystemFonts()` finds. It draws text, shapes,
+images, tables, charts and components without a browser and throws, naming the slide and object, on what it
+cannot draw; [Choosing a backend](../README.md#choosing-a-backend) says when Chromium is the better pick. Pass
+your own renderer to choose the fonts or to warn instead of throwing:
 
 ```typescript
 import { createWasmRenderer, loadSystemFonts } from "@pdflapas/wasm";
 
-const pres = new pptxgen(undefined, { renderer: await createWasmRenderer({ fonts: await loadSystemFonts() }) });
+const pres = new pptxgen(undefined, { renderer: await createWasmRenderer({ fonts: await loadSystemFonts(), onUnsupported: "warn" }) });
 ```
 
-It draws text, shapes, images, tables and charts without a browser and throws on what it cannot
-draw; [Choosing a backend](../README.md#choosing-a-backend) says when to pick it.
+## Upgrading from 0.x: keeping Puppeteer
+
+Before 1.0, the Node entry printed with Puppeteer by default and installed it. From 1.0 the default is the WASM
+renderer, and `@pdflapas/puppeteer` and `puppeteer` are optional peer dependencies. To keep printing with Chromium:
+
+1. Install them beside `@pdflapas/pptxgenjs`: `npm install @pdflapas/puppeteer puppeteer`.
+2. Pass `renderer: "puppeteer"` where the default was used, or a `PuppeteerPdfRenderer` when you set options:
+
+    ```diff
+    -const pres = new pptxgen();
+    +const pres = new pptxgen(undefined, { renderer: "puppeteer" });
+    -const pdf = await modelToPdf(model);
+    +const pdf = await modelToPdf(model, { renderer: "puppeteer" });
+    ```
+
+3. Import `PuppeteerPdfRenderer` and `printHtml` from `@pdflapas/puppeteer`: `@pdflapas/pptxgenjs` no longer
+   re-exports them.
+
+    ```diff
+    -import { pptxHtmlDocument, PuppeteerPdfRenderer } from "@pdflapas/pptxgenjs";
+    +import { pptxHtmlDocument } from "@pdflapas/pptxgenjs";
+    +import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
+    ```
+
+`closeBrowser()` is still exported by `@pdflapas/pptxgenjs` and does nothing when `@pdflapas/puppeteer` is not
+installed. Without the packages, `renderer: "puppeteer"` throws on the first render:
+`renderer "puppeteer" needs the optional packages @pdflapas/puppeteer and puppeteer: install them (npm install
+@pdflapas/puppeteer puppeteer), or leave renderer out for the default WASM renderer`.
+
+If you move to the default instead, check:
+
+- **What it refuses.** The default renderer throws for what it does not draw (for example a component's CSS
+  `filter`, an `@font-face` in a component, or `data-pdf-comment` from an inline blackline) instead of returning a
+  PDF without it. Render those decks with `renderer: "puppeteer"`, or pass your own `createWasmRenderer({ fonts,
+onUnsupported: "warn" })` to get the PDF and `renderer.warnings()`.
+- **Fonts.** It reads fonts from the system font directories once, on the first render. In a container, install
+  the faces your decks use (or their metric-compatible substitutes: Carlito, Caladea, Liberation) before it starts,
+  or pass `createWasmRenderer({ fonts })` with your own font files.
+- **Memory.** It stays loaded for the process's life; `closeDefaultRenderer()` frees it, and the next render
+  creates it again.
+- **Output.** The PDF is drawn by another engine: positions, kerning and font subsets differ from Chromium's, so
+  stored reference PDFs change. [Fidelity](../README.md#fidelity) has both backends' scores; `compare:pdfs` below
+  reports what moved.
 
 **Checking the switch.** Run both pipelines side by side for a while and compare each deck's two PDFs
 with the repository's migration check, instead of looking at pages:

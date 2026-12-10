@@ -2,7 +2,7 @@
 // reference) and the WASM renderer, and compares where the pages break and what they show: the page count, each page's
 // size, each page's words in order (so a break at another line or row fails), the largest distance between the
 // bottom-left corners of matching words, and each page's ImageMagick RMSE at 96 dpi. Run in the pinned visual image:
-//   bun run test:visual:paged:docker [fixture or group ...]
+//   sh scripts/test-visual-docker.sh tests/visual/paged/compare.ts [fixture or group ...]
 //
 // Each result is pass, fail or unsupported (the renderer threw; its message). The gate: every result equals
 // baseline.json's, so a pass cannot regress and an improvement has to be recorded. WASM_BASELINE_UPDATE=1 writes the

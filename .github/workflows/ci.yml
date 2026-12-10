@@ -361,6 +361,12 @@ jobs:
           VISUAL_IMAGE: ${{ steps.image.outputs.ref }}
         run: sh scripts/test-visual-docker.sh test:visual:css
 
+      - name: Run paged HTML fidelity suite in pinned image
+        if: ${{ !cancelled() }}
+        env:
+          VISUAL_IMAGE: ${{ steps.image.outputs.ref }}
+        run: sh scripts/test-visual-docker.sh test:visual:paged
+
   # The library of each @pdflapas/native platform package (#612 phase 2), built on a runner of its CPU:
   # glibc with the pinned toolchain on the runner, musl in the pinned Alpine Rust image (build-native.sh).
   # Release downloads these artifacts. Not a required check yet: that is the maintainer's choice.

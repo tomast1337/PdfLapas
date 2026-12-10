@@ -24,10 +24,20 @@ export class Renderer {
     [Symbol.dispose](): void;
     addFont(data: Uint8Array | number[]): number;
     /**
+     * Adds the bytes loaded for the resource `kind` (`image`, `stylesheet` or `font`) at `url`, an absolute URL
+     * `documentResources` listed.
+     */
+    addResource(kind: string, url: string, bytes: Uint8Array | number[]): void;
+    /**
      * The display list of every component of a PdfLapas HTML profile document, as JSON (docs/COMPONENTS.md
      * "Display list"): what `@pdflapas/pdfkit` draws components from.
      */
     componentDisplayList(html: string): string;
+    /**
+     * The resources an HTML document names that `addResource` has not added, each `"<kind> <url>"` with its absolute
+     * URL, in the order to load them; empty without a loader.
+     */
+    documentResources(html: string, width: number, height: number): string[];
     /**
      * The run faces of the last render no registered font provides.
      */
@@ -42,6 +52,12 @@ export class Renderer {
      * Renders a PdfLapas HTML profile document (`toHtml().html`).
      */
     renderHtml(html: string): Uint8Array;
+    /**
+     * Starts the resources of the next `renderDocument`s over: relative URLs resolve against `base_url`, an absolute
+     * URL; with `loader` the URLs a document names are drawn from the bytes `addResource` adds, without it a document
+     * loads no file or URL.
+     */
+    setResources(base_url: string | null | undefined, loader: boolean): void;
     warnings(): string[];
 }
 
@@ -55,11 +71,14 @@ export interface InitOutput {
     readonly __wbg_missingfont_free: (a: number, b: number) => void;
     readonly __wbg_renderer_free: (a: number, b: number) => void;
     readonly renderer_addFont: (a: number, b: number, c: number) => number;
+    readonly renderer_addResource: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly renderer_componentDisplayList: (a: number, b: number, c: number, d: number) => void;
+    readonly renderer_documentResources: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly renderer_missingFonts: (a: number, b: number) => void;
     readonly renderer_new: () => number;
     readonly renderer_renderDocument: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly renderer_renderHtml: (a: number, b: number, c: number, d: number) => void;
+    readonly renderer_setResources: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly renderer_warnings: (a: number, b: number) => void;
     readonly Servo_NumericType_MatchesAngle: (a: number) => number;
     readonly Servo_NumericType_MatchesLength: (a: number) => number;

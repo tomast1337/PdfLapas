@@ -28,8 +28,18 @@ use url::Url;
 
 use crate::{document::DocumentEvent, util::ImageType};
 
-pub(crate) fn stamped_request(url: Url, signal: Option<&AbortSignal>) -> Request {
+/// A GET request for `url` carrying `signal` and, as a `Sec-Fetch-Dest` header, the Fetch destination it is for
+/// (`style`, `font`, `image`, `iframe`), so that a net provider can tell what it is asked for.
+pub(crate) fn stamped_request(
+    url: Url,
+    signal: Option<&AbortSignal>,
+    destination: &'static str,
+) -> Request {
     let mut req = Request::get(url);
+    req.headers.insert(
+        "sec-fetch-dest",
+        blitz_traits::net::http::HeaderValue::from_static(destination),
+    );
     if let Some(sig) = signal {
         req = req.signal(sig.clone());
     }
@@ -236,7 +246,7 @@ impl ServoStylesheetLoader for StylesheetLoader {
         let import = ServoArc::new(lock.wrap(import));
         self.net_provider.fetch(
             self.doc_id,
-            stamped_request(url.as_ref().clone(), self.abort_signal.as_ref()),
+            stamped_request(url.as_ref().clone(), self.abort_signal.as_ref(), "style"),
             ResourceHandler::boxed(
                 self.tx.clone(),
                 self.doc_id,
@@ -451,7 +461,7 @@ pub(crate) fn fetch_font_face_rules<'a>(
             if let Some((url, format)) = preferred_font_source(source_list) {
                 network_provider.fetch(
                     doc_id,
-                    stamped_request(url, abort_signal),
+                    stamped_request(url, abort_signal, "font"),
                     ResourceHandler::boxed(
                         tx.clone(),
                         doc_id,

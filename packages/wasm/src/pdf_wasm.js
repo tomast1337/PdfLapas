@@ -101,6 +101,40 @@ export class Renderer {
         return ret >>> 0;
     }
     /**
+     * Adds the bytes loaded for the resource `kind` (`image`, `stylesheet` or `font`) at `url`, an absolute URL
+     * `documentResources` listed.
+     * @param {string} kind
+     * @param {string} url
+     * @param {Uint8Array | number[]} bytes
+     */
+    addResource(kind, url, bytes) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            let ptr0, len0, ptr1, len1, ptr2, len2;
+            try {
+                ptr0 = passStringToWasm0(kind, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(url, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = passArray8ToWasm0(bytes, wasm.__wbindgen_export4);
+                len2 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr2) { wasm.__wbindgen_export2(ptr2, len2 * 1, 1); }
+                if (ptr1) { wasm.__wbindgen_export2(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_export2(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            wasm.renderer_addResource(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeFromExternrefTable0(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * The display list of every component of a PdfLapas HTML profile document, as JSON (docs/COMPONENTS.md
      * "Display list"): what `@pdflapas/pdfkit` draws components from.
      * @param {string} html
@@ -130,6 +164,36 @@ export class Renderer {
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export2(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * The resources an HTML document names that `addResource` has not added, each `"<kind> <url>"` with its absolute
+     * URL, in the order to load them; empty without a loader.
+     * @param {string} html
+     * @param {number} width
+     * @param {number} height
+     * @returns {string[]}
+     */
+    documentResources(html, width, height) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val2 = +width;
+            const val3 = +height;
+            const ptr0 = passStringToWasm0(html, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.renderer_documentResources(retptr, this.__wbg_ptr, ptr0, len0, val2, val3);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            var v4 = getArrayJsValueFromWasm0(r0, r1);
+            wasm.__wbindgen_export2(r0, r1 * 4, 4);
+            return v4;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
         }
     }
     /**
@@ -206,6 +270,29 @@ export class Renderer {
             var v2 = getArrayU8FromWasm0(r0, r1).slice();
             wasm.__wbindgen_export2(r0, r1 * 1, 1);
             return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Starts the resources of the next `renderDocument`s over: relative URLs resolve against `base_url`, an absolute
+     * URL; with `loader` the URLs a document names are drawn from the bytes `addResource` adds, without it a document
+     * loads no file or URL.
+     * @param {string | null | undefined} base_url
+     * @param {boolean} loader
+     */
+    setResources(base_url, loader) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val2 = +loader;
+            var ptr0 = isLikeNone(base_url) ? 0 : passStringToWasm0(base_url, wasm.__wbindgen_export4, wasm.__wbindgen_export5);
+            var len0 = WASM_VECTOR_LEN;
+            wasm.renderer_setResources(retptr, this.__wbg_ptr, ptr0, len0, val2);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeFromExternrefTable0(r0);
+            }
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }

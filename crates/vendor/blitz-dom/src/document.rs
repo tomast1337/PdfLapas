@@ -681,6 +681,11 @@ impl BaseDocument {
         &self.url
     }
 
+    /// The font context the document lays text out with, the fonts of its `@font-face` rules included.
+    pub fn font_ctx(&self) -> &Arc<Mutex<parley::FontContext>> {
+        &self.font_ctx
+    }
+
     pub fn guard(&self) -> &SharedRwLock {
         &self.guard
     }
@@ -695,8 +700,8 @@ impl BaseDocument {
 
     /// Wrapper around [`crate::net::stamped_request`]. Use the free function
     /// when `&self` would conflict with a held `&mut` borrow on a field.
-    pub(crate) fn build_request(&self, url: url::Url) -> Request {
-        crate::net::stamped_request(url, self.abort_signal.as_ref())
+    pub(crate) fn build_request(&self, url: url::Url, destination: &'static str) -> Request {
+        crate::net::stamped_request(url, self.abort_signal.as_ref(), destination)
     }
 
     /// Fetch the image at `url` for `node_id`, unless it is already being fetched,
@@ -718,7 +723,7 @@ impl BaseDocument {
             .insert(url.as_str().to_string(), vec![waiting]);
         self.net_provider.fetch(
             self.id(),
-            self.build_request(url),
+            self.build_request(url, "image"),
             ResourceHandler::boxed(
                 self.tx.clone(),
                 self.id(),
@@ -1386,7 +1391,7 @@ impl BaseDocument {
                     {
                         self.net_provider.fetch(
                             self.id(),
-                            self.build_request(resolved_href.clone()),
+                            self.build_request(resolved_href.clone(), "style"),
                             ResourceHandler::boxed(
                                 self.tx.clone(),
                                 self.id,

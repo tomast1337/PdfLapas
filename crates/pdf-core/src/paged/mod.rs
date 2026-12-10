@@ -6,11 +6,17 @@
 mod css;
 mod fragment;
 mod margin;
+mod resources;
 
-use std::collections::HashMap;
+pub use resources::ResourceKind;
+
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+use std::sync::Arc;
 
 use blitz_dom::{DocumentConfig, MediaType, NodeData, NodeId, QualName, UserAgentStylesheet, local_name, ns};
 use blitz_html::HtmlDocument;
+use blitz_traits::net::{Bytes, NetProvider, Url};
 use blitz_traits::shell::{ColorScheme, Viewport};
 use krilla::Document;
 use krilla::annotation::{Annotation, LinkAnnotation, Target};
@@ -18,12 +24,12 @@ use krilla::destination::XyzDestination;
 use krilla::geom::{Point, Size, Transform};
 use krilla::page::PageSettings;
 use kurbo::{Affine, BezPath, PathEl, Rect, Shape as _};
-use parley::fontique::SourceCache;
+use parley::fontique::{SourceCache, SourceKind};
 use parley::{FontContext, PositionedLayoutItem};
 use style::properties::ComputedValues;
 use style::values::specified::box_::DisplayInside;
 
-use crate::component::{Faces, Walk, rgba};
+use crate::component::{Backgrounds, Faces, UNRESOLVED_URL, Walk, natural_size, rgba};
 use crate::display_list::{Gradient, Op};
 use crate::link::page_quad;
 use crate::model::{Link, Metadata};
@@ -33,6 +39,10 @@ use crate::{PT_PER_PX, PX_PER_IN, Renderer, document_info};
 use blitz_dom::CopyStyleGetters;
 use blitz_dom::node::SpecialElementData;
 use fragment::{Break, Column, MAX_PAGES, Page, Row, Shift};
+pub(crate) use resources::Resources;
+use resources::{Outcome, Preloaded, background_urls, img_url, is_data_url, stylesheet_url};
+use style::font_face::Source;
+use style::stylesheets::{CssRule, StylesheetInDocument};
 use style::values::computed::BoxDecorationBreak;
 
 /// `orphans` and `widows` when the document sets neither (CSS Fragmentation 3).
@@ -44,13 +54,32 @@ const CANVAS_REACH: f64 = 1e9;
 /// How far two pages' content widths may differ (px) and still lay out as one canvas: float noise in their margins.
 const WIDTH_EPSILON: f64 = 1e-3;
 
+/// A paginated document parsed with its stylesheets, not yet laid out (`Renderer::parse_document`).
+pub(crate) struct Parsed {
+    document: HtmlDocument,
+    /// The family of each font Blitz may pick (`Renderer::blitz_fonts`), the loaded `@font-face` fonts not yet in it.
+    families: HashMap<(u64, u32), String>,
+    /// Each kind of page's box: the first page, a left page, a right page after the first (the first page is a right
+    /// page); an error is the document's only if a page of its kind is printed.
+    kinds: Vec<Result<css::PageSetup, String>>,
+    /// The first page's box, and the size of its content area, which the canvas is laid out at (px).
+    setup: css::PageSetup,
+    content: (f64, f64),
+    /// With the caller's loader: what serves Blitz the loaded stylesheets and fonts, and records what it asked for.
+    provider: Option<Arc<Preloaded>>,
+}
+
 impl Renderer {
     /// Renders an HTML document that is not a PdfLapas profile document, split into pages: the page size and margins
-    /// from its `@page` rule, `fallback` (inches) when it sets no size. Images must be data URIs. What the renderer
-    /// does not draw is an error naming the element and the property.
+    /// from its `@page` rule, `fallback` (inches) when it sets no size. Images are data URIs, or, with a loader
+    /// (`set_resources`), URLs whose bytes `add_resource` added, as are stylesheets and fonts. What the renderer does
+    /// not draw or load is an error naming the element and the property or URL.
     pub fn render_document(&mut self, html: &str, fallback: (f32, f32)) -> Result<Vec<u8>, String> {
         self.reset();
         let paged = self.paginate(html, fallback).and_then(|paged| self.draw_document(&paged));
+        // A loaded font's PDF font is this render's only: its blob is the document's.
+        let files = &self.font_files;
+        self.pdf_fonts.retain(|(id, _), _| files.contains(id));
         paged.map_err(|e| {
             let e = e
                 .replace("render this component with Puppeteer", "render this document with Puppeteer")
@@ -59,8 +88,59 @@ impl Renderer {
         })
     }
 
-    /// Lays out an HTML document and splits it into pages (`render_document`).
-    pub(crate) fn paginate(&mut self, html: &str, fallback: (f32, f32)) -> Result<Paged, String> {
+    /// Starts the resources of the next paginated documents over: their relative URLs resolve against `base_url`, an
+    /// absolute URL; with `loader` the URLs they name are drawn from the bytes `add_resource` adds, without it they load
+    /// no file or URL (what names one is an error). An error names a base URL that is not absolute.
+    pub fn set_resources(&mut self, base_url: Option<&str>, loader: bool) -> Result<(), String> {
+        let base = match base_url {
+            Some(url) => Some(Url::parse(url).map_err(|e| format!("the base URL '{url}' is not an absolute URL: {e}"))?),
+            None => None,
+        };
+        self.resources = Resources {
+            base,
+            loader,
+            loaded: BTreeMap::new(),
+        };
+        Ok(())
+    }
+
+    /// Adds the bytes loaded for the `kind` resource at `url`, an absolute URL `document_resources` listed.
+    pub fn add_resource(&mut self, kind: ResourceKind, url: &str, bytes: Vec<u8>) {
+        self.resources.loaded.insert((kind, url.to_owned()), Bytes::from(bytes));
+    }
+
+    /// The resources an HTML document names that `add_resource` has not added, each once: the stylesheets and fonts in
+    /// the order Blitz requests them (a loaded stylesheet's imports and fonts included), then the images of its
+    /// `<img>` elements and `background-image`s in document order. Neither data: URLs nor URLs that do not resolve are
+    /// listed. Empty without a loader.
+    pub fn document_resources(&mut self, html: &str, fallback: (f32, f32)) -> Result<Vec<(ResourceKind, String)>, String> {
+        self.reset();
+        if !self.resources.loader {
+            return Ok(Vec::new());
+        }
+        let Parsed { mut document, provider, .. } = self.parse_document(html, fallback).map_err(|e| format!("HTML document: {e}"))?;
+        document.resolve(0.0);
+        let mut wanted: Vec<(ResourceKind, String)> = Vec::new();
+        for (kind, url, outcome) in provider.map(|p| p.requests()).unwrap_or_default() {
+            if outcome == Outcome::Missing && !is_data_url(&url) {
+                wanted.push((kind, url));
+            }
+        }
+        let images = document.query_selector_all("img").map_err(|_| "internal: the image selector does not parse")?;
+        let mut urls: Vec<String> = images.into_iter().filter_map(|id| img_url(&document, id)).collect();
+        urls.extend(background_urls(&document));
+        for url in urls {
+            let key = (ResourceKind::Image, url);
+            if !is_data_url(&key.1) && !self.resources.loaded.contains_key(&key) && !wanted.contains(&key) {
+                wanted.push(key);
+            }
+        }
+        Ok(wanted)
+    }
+
+    /// Parses an HTML document with its stylesheets (the loaded ones served to Blitz) and reads its page boxes, for
+    /// `paginate` and `document_resources`.
+    fn parse_document(&mut self, html: &str, fallback: (f32, f32)) -> Result<Parsed, String> {
         let (fallback_w, fallback_h) = (f64::from(fallback.0 * PX_PER_IN), f64::from(fallback.1 * PX_PER_IN));
         if !(fallback_w > 0.0 && fallback_h > 0.0 && fallback_w.is_finite() && fallback_h.is_finite()) {
             return Err(format!("the page size {}x{} in is not a size", fallback.0, fallback.1));
@@ -69,6 +149,27 @@ impl Renderer {
         if let Err(DomError::TooDeep) = dom::parse(html) {
             return Err(format!("elements nest deeper than {MAX_ELEMENT_DEPTH} levels"));
         }
+        // With a loader, relative URLs resolve against the document's first `<base href>`, itself resolved against the
+        // caller's base URL, else against the caller's (HTML §2.4.1, "document base URL"); Blitz reads no `<base>`.
+        let mut base = self.resources.base.clone();
+        if self.resources.loader && html.to_ascii_lowercase().contains("<base") {
+            let probe = HtmlDocument::from_html(html, DocumentConfig::default());
+            let href = probe
+                .query_selector("base[href]")
+                .ok()
+                .flatten()
+                .and_then(|id| probe.get_node(id))
+                .and_then(|node| node.attr(local_name!("href")))
+                .map(|href| href.trim().to_owned());
+            if let Some(href) = href {
+                let resolved = match &base {
+                    Some(base) => base.join(&href),
+                    None => Url::parse(&href),
+                };
+                base = resolved.ok().or(base);
+            }
+        }
+        let provider = self.resources.loader.then(|| Arc::new(Preloaded::new(&self.resources)));
         let (collection, families) = self.blitz_fonts();
         let config = DocumentConfig {
             viewport: Some(Viewport::new(fallback_w as u32, fallback_h as u32, 1.0, ColorScheme::Light)),
@@ -77,40 +178,58 @@ impl Renderer {
                 source_cache: SourceCache::default(),
             }),
             media_type: Some(MediaType::print()),
+            base_url: base.map(String::from),
+            net_provider: provider.clone().map(|p| p as Arc<dyn NetProvider>),
             ..DocumentConfig::default()
         };
         let mut document = HtmlDocument::from_html(html, config);
 
-        // The page box from the `<style>` elements' `@page` rules, and the canvas the width of its content area.
-        let styles = document
-            .query_selector_all("style")
+        // The page box from the `@page` rules of the `<style>` elements and linked stylesheets, in document order, and
+        // the canvas the width of its content area.
+        let sheets = document
+            .query_selector_all("style, link")
             .map_err(|_| "internal: the style selector does not parse")?;
         let mut stylesheets = String::new();
-        for &id in &styles {
-            if let Some(node) = document.get_node(id) {
+        let mut linked: Vec<String> = Vec::new();
+        for &id in &sheets {
+            let Some(node) = document.get_node(id) else { continue };
+            if node.data.is_element_with_tag_name(&local_name!("style")) {
                 stylesheets += &node.text_content();
                 stylesheets.push('\n');
+            } else if let Some(provider) = &provider
+                && let Some(url) = stylesheet_url(&document, id)
+                && let Some(css) = provider.stylesheet(&url)
+            {
+                stylesheets += &String::from_utf8_lossy(css);
+                stylesheets.push('\n');
+                linked.push(url);
             }
         }
-        // Each kind of page's box: the first page, a left page, a right page after the first (the first page is a
-        // right page); an error is the document's only if a page of its kind is printed.
+        // shortcut: an imported stylesheet's `@page` rules are not read (its place in the cascade is its importer's);
+        // read them if a document needs it.
+        if let Some(provider) = &provider {
+            for (url, css) in provider.stylesheets() {
+                if !linked.iter().any(|l| l == url) && String::from_utf8_lossy(css).contains("@page") {
+                    return Err(format!(
+                        "the @page rule of the stylesheet {url}, which another one imports, is not read by the WASM renderer: move it to a <link>ed stylesheet or a <style>"
+                    ));
+                }
+            }
+        }
         let rules = css::page_rules(&stylesheets)?;
         let kinds: Vec<Result<css::PageSetup, String>> = (0..3).map(|i| css::page_setup(&rules, (fallback_w, fallback_h), i)).collect();
-        let kind = |index: usize| -> usize {
-            match index {
-                0 => 0,
-                i if i % 2 == 1 => 1,
-                _ => 2,
-            }
-        };
         let setup = kinds.first().cloned().unwrap_or_else(|| Err("internal: no first page".into()))?;
-        let [margin_top, _, margin_bottom, margin_left] = setup.margins;
-        let content = (setup.width - setup.margins[1] - margin_left, setup.height - margin_top - margin_bottom);
+        let [margin_top, margin_right, margin_bottom, margin_left] = setup.margins;
+        let content = (setup.width - margin_right - margin_left, setup.height - margin_top - margin_bottom);
         // shortcut: Blitz's viewport is whole px, so a fractional content area (A4's 793.7 px) is rounded; pass the
         // fraction if a document's lines wrap differently from Chromium's because of it.
         document.set_viewport(Viewport::new(content.0.round() as u32, content.1.round() as u32, 1.0, ColorScheme::Light));
 
-        // The fragmentation properties as custom properties (`css.rs`), in `<style>` elements and style attributes.
+        // The fragmentation properties as custom properties (`css.rs`), in `<style>` elements and style attributes (a
+        // loaded stylesheet's are renamed as it is served).
+        let styles = document
+            .query_selector_all("style")
+            .map_err(|_| "internal: the style selector does not parse")?;
         let mut texts: Vec<(NodeId, String)> = Vec::new();
         for &id in &styles {
             let Some(node) = document.get_node(id) else { continue };
@@ -142,7 +261,157 @@ impl Renderer {
             }
         }
         document.add_user_agent_stylesheet(UserAgentStylesheet::parse(css::BREAK_RESET));
+        Ok(Parsed {
+            document,
+            families,
+            kinds,
+            setup,
+            content,
+            provider,
+        })
+    }
+
+    /// Lays out an HTML document and splits it into pages (`render_document`).
+    pub(crate) fn paginate(&mut self, html: &str, fallback: (f32, f32)) -> Result<Paged, String> {
+        let Parsed {
+            mut document,
+            mut families,
+            kinds,
+            setup,
+            content,
+            provider,
+        } = self.parse_document(html, fallback)?;
+        let kind = |index: usize| -> usize {
+            match index {
+                0 => 0,
+                i if i % 2 == 1 => 1,
+                _ => 2,
+            }
+        };
+        let margin_left = setup.margins[3];
+        // With a loader, each `<img>` whose image is loaded takes its bytes as a data URI, which `resolve_with_pictures`
+        // decodes within the pixel limits as any other; one that is not stays, for `Walk::check` to refuse.
+        let loaded = self.resources.loaded.clone();
+        if provider.is_some() {
+            let images = document.query_selector_all("img").map_err(|_| "internal: the image selector does not parse")?;
+            let mut sources: Vec<(NodeId, String)> = Vec::new();
+            for id in images {
+                if let Some(url) = img_url(&document, id)
+                    && let Some(bytes) = loaded.get(&(ResourceKind::Image, url))
+                {
+                    sources.push((id, resources::data_uri(bytes)));
+                }
+            }
+            let mut mutator = document.mutate();
+            for (id, src) in &sources {
+                mutator.set_attribute(*id, QualName::new(None, ns!(), local_name!("src")), src);
+            }
+        }
         let pictures = self.resolve_with_pictures(&mut document)?;
+
+        // With a loader: each background url()'s picture, decoded once within the pixel limits (a data: URL as given);
+        // what the document names that is not loaded is refused, as a data: URI that does not decode is; and the
+        // `@font-face` fonts Blitz registered, each under its rule's family, are drawn as the document's own fonts.
+        let mut backgrounds: Backgrounds = HashMap::new();
+        let mut loaded_fonts: Vec<u64> = Vec::new();
+        if let Some(provider) = &provider {
+            for url in background_urls(&document) {
+                let src: Rc<str> = if is_data_url(&url) {
+                    Rc::from(url.as_str())
+                } else if let Some(bytes) = loaded.get(&(ResourceKind::Image, url.clone())) {
+                    Rc::from(resources::data_uri(bytes))
+                } else {
+                    backgrounds.insert(url, Err(UNRESOLVED_URL.to_owned()));
+                    continue;
+                };
+                let picked = natural_size(self.picture(&src)).map(|size| (src, size));
+                backgrounds.insert(url, picked);
+            }
+
+            let requests = provider.requests();
+            for (kind, url, outcome) in &requests {
+                let kind = kind.name();
+                match outcome {
+                    Outcome::Served => {}
+                    Outcome::Invalid => {
+                        return Err(format!(
+                            "the font {url} is not a TrueType or OpenType font the WASM renderer can read (it reads no WOFF, WOFF2 or collection)"
+                        ));
+                    }
+                    Outcome::Missing if is_data_url(url) => {
+                        return Err(format!(
+                            "a {kind} in a data: URL is not loaded by the WASM renderer: name it by a URL loadResource loads"
+                        ));
+                    }
+                    Outcome::Missing => return Err(format!("the {kind} {url} is not loaded")),
+                }
+            }
+            let served = |kind: ResourceKind, url: &str| requests.iter().any(|(k, u, o)| *k == kind && u == url && *o == Outcome::Served);
+            let links = document.query_selector_all("link").map_err(|_| "internal: the link selector does not parse")?;
+            for id in links {
+                let Some(node) = document.get_node(id) else { continue };
+                let attr = |name| node.attr(name).unwrap_or_default();
+                if !attr(local_name!("rel")).split_ascii_whitespace().any(|r| r.eq_ignore_ascii_case("stylesheet")) {
+                    return Err(format!(
+                        "<link rel=\"{}\"> is not drawn by the WASM renderer: render this document with Puppeteer",
+                        attr(local_name!("rel"))
+                    ));
+                }
+                if !stylesheet_url(&document, id).is_some_and(|url| served(ResourceKind::Stylesheet, &url)) {
+                    return Err(format!("<link href=\"{}\"> is not loaded: {UNRESOLVED_URL}", attr(local_name!("href"))));
+                }
+            }
+            // Each `@import` loaded, and each `@font-face` with a loaded source (Blitz skips a local(), WOFF or WOFF2
+            // one, so its text would fall back silently).
+            let guard = document.guard().read();
+            let mut rules: Vec<&CssRule> = Vec::new();
+            for sheet in document.author_stylesheets() {
+                rules.extend(sheet.0.contents(&guard).rules(&guard));
+            }
+            while let Some(rule) = rules.pop() {
+                match rule {
+                    CssRule::Import(import) => {
+                        let import = import.read_with(&guard);
+                        let skipped = import.supports.as_ref().is_some_and(|s| !s.enabled);
+                        if import.stylesheet.as_sheet().is_none() && !skipped {
+                            return Err(format!("an @import is not loaded: {UNRESOLVED_URL}"));
+                        }
+                        rules.extend(import.stylesheet.rules(&guard));
+                    }
+                    CssRule::FontFace(face) => {
+                        let descriptors = &face.read_with(&guard).descriptors;
+                        let sources = descriptors.src.iter().flat_map(|list| list.0.iter());
+                        let mut urls = sources.filter_map(|source| match source {
+                            Source::Url(source) => source.url.url(),
+                            Source::Local(_) => None,
+                        });
+                        if !urls.any(|url| served(ResourceKind::Font, url.as_str())) {
+                            let family = descriptors.font_family.as_ref().map(|f| f.name.to_string()).unwrap_or_default();
+                            return Err(format!(
+                                "@font-face \"{family}\" is not loaded: the WASM renderer loads a TrueType or OpenType url() source, not local(), WOFF or WOFF2"
+                            ));
+                        }
+                    }
+                    _ => rules.extend(rule.children(&guard)),
+                }
+            }
+            drop(guard);
+            let mut context = document.font_ctx().lock().map_err(|_| "internal: the font context is poisoned")?;
+            let names: Vec<String> = context.collection.family_names().map(String::from).collect();
+            for name in &names {
+                let Some(family) = context.collection.family_by_name(name) else { continue };
+                for font in family.fonts() {
+                    if let SourceKind::Memory(blob) = &font.source().kind
+                        && !families.contains_key(&(blob.id(), font.index()))
+                    {
+                        families.insert((blob.id(), font.index()), family.name().to_owned());
+                        loaded_fonts.push(blob.id());
+                    }
+                }
+            }
+            loaded_fonts.sort_unstable();
+            loaded_fonts.dedup();
+        }
 
         let root = document.root_element().id;
         let body = document
@@ -170,7 +439,7 @@ impl Renderer {
             }
         }
 
-        let mut faces = Faces::new(families, &self.font_files, &[]);
+        let mut faces = Faces::new(families, &self.font_files, &loaded_fonts);
         let mut walk = Walk {
             document: &document,
             faces: &mut faces,
@@ -182,6 +451,7 @@ impl Renderer {
             clip: Rect::new(-margin_left, -CANVAS_REACH, setup.width - margin_left, CANVAS_REACH),
             canvas: canvas.map(|(id, _)| id),
             clones: Some(Vec::new()),
+            backgrounds: provider.is_some().then_some(&backgrounds),
         };
         walk.check(root)?;
         // Each element by its id, the links, and what paginating refuses: a fixed box, which Chromium repeats on

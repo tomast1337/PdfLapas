@@ -22,6 +22,9 @@ export type PagedFixture = { name: string; html: string; files?: Readonly<Record
 
 const image = (name: string): PagedFile => ({ path: new URL(`../wasm/images/${name}`, import.meta.url) });
 
+/** The PNG `name` of tests/visual/wasm/images as a data: URL, which no loader resolves. */
+const dataUrl = async (name: string) => `data:image/png;base64,${Buffer.from(await Bun.file(new URL(`../wasm/images/${name}`, import.meta.url)).bytes()).toString("base64")}`;
+
 const words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima"];
 
 /** `count` words of filler, the same on every call. */
@@ -39,6 +42,13 @@ function filler(count: number, offset = 0): string {
 function small(css: string, body: string): string {
     return `<!DOCTYPE html><html><head><title>Paged fixture</title><style>@page { size: 4in 3in; margin: 0 } body { margin: 16px; font: 14px/18px Arial, sans-serif } a { text-decoration: none } ${css}</style></head><body>${body}</body></html>`;
 }
+
+/** An inline and a block <img> of `src`, each pushed whole to the top of the next page by the page's end. */
+const imageTops = (src: string) =>
+    small(
+        "p { margin: 0 0 8px } img { width: 80px; height: 40px } .spacer { height: 230px } .block { display: block; width: 160px; height: 80px; margin-bottom: 8px }",
+        `<div class="spacer"></div><p>Lorem <img src="${src}" alt=""> ipsum</p><p>${filler(10)}</p><div class="spacer"></div><img class="block" src="${src}" alt=""><p>${filler(10, 2)}</p>`,
+    );
 
 const rows = (count: number) => {
     let out = "";
@@ -160,6 +170,11 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
         ),
     },
     {
+        name: "links/break-overhang",
+        // A link's glyphs overhang its 14px lines, so its last line on a page reaches past the break (#903).
+        html: small("p { margin: 0; font: 14px/14px Arial }", `<p><a href="https://example.com/a">${filler(300, 1)}</a></p>`),
+    },
+    {
         name: "inline/decorated-links",
         html: small(
             "a { text-decoration: underline } .over { text-decoration: overline line-through #c00 }",
@@ -222,6 +237,8 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
             `<p>${filler(25)}</p><div class="b">${filler(130, 1)}</div><div class="b c">${filler(130, 3)}</div>`,
         ),
     },
+    // An image pushed to the top of a page (#902), from a data: URL.
+    { name: "break/img-top", html: imageTops(await dataUrl("sample.png")) },
     // URLs the WASM renderer loads through `loadResource` (compare.ts serves `files`); Chromium gets the same bytes as
     // data: URLs.
     {
@@ -232,6 +249,8 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
         ),
         files: { "img/sample.png": image("sample.png"), "img/badge.png": image("badge.png") },
     },
+    // An image pushed to the top of a page (#902), through the loader.
+    { name: "resources/img-top", html: imageTops("img/sample.png"), files: { "img/sample.png": image("sample.png") } },
     {
         name: "resources/background",
         html: small(
@@ -266,6 +285,14 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
             `<div class="head">Fixed header</div><div class="foot">Fixed footer <a href="https://example.com/a">link</a></div><p>${filler(40)}</p><p>${filler(50, 3)}</p><p>${filler(30, 5)}</p>`,
         ),
     },
+    // Fixed boxes in stacking order (#904): under the flow at a negative z-index, under a box of a higher one.
+    {
+        name: "fixed/z-index",
+        html: small(
+            `body { margin: 24px 16px } p { margin: 0 0 8px; background: #fff8dc } .under { position: fixed; top: 40px; left: 40px; width: 200px; height: 160px; background: #4472c4; z-index: -1 } .mid { position: fixed; top: 60px; right: 16px; width: 100px; height: 80px; background: #3c763d; z-index: 1 } .top { position: relative; z-index: 2; background: #ed7d31; height: 40px; margin: 0 0 8px 200px }`,
+            `<div class="under"></div><div class="mid"></div><p>${filler(30)}</p><div class="top"></div><p>${filler(60, 2)}</p><p>${filler(80, 4)}</p>`,
+        ),
+    },
     // Named pages: each name's @page rule sets its size, one of them turned to landscape by keyword.
     {
         name: "named/sizes",
@@ -285,6 +312,29 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
         html: small(
             `p { margin: 0 0 8px } .a { page: chapter-a } .b { page: chapter-b; break-before: avoid } .flex { display: flex; gap: 8px } .flex p { flex: 1 }`,
             `<p class="a">${filler(8)}</p><p class="a">${filler(6, 1)}</p><p class="b">${filler(8, 2)}</p><div class="flex a"><p>${filler(4, 3)}</p><p>${filler(4, 4)}</p></div><p>${filler(5, 5)}</p>`,
+        ),
+    },
+    // A page-name change between table rows, between the items of a flex line and between those of a grid row (#905).
+    {
+        name: "named/table-rows",
+        html: small(
+            `table { border-collapse: collapse } td { border: 1px solid #555; padding: 2px 4px } .b { page: chapter-b }`,
+            `<p>${filler(8)}</p><table><tr><td>Row 1</td><td>${filler(3)}</td></tr><tr class="b"><td>Row 2</td><td>${filler(3, 1)}</td></tr><tr class="b"><td>Row 3</td><td>${filler(3, 2)}</td></tr></table><p class="b">${filler(5, 3)}</p>`,
+        ),
+    },
+    {
+        name: "named/flex-grid-items",
+        html: small(
+            `p { margin: 0 0 8px } .flex { display: flex; gap: 8px } .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px } .flex > p, .grid > p { flex: 1; background: #eef3fb } .b { page: chapter-b } .c { page: chapter-c }`,
+            `<p>${filler(8)}</p><div class="flex"><p>${filler(4, 1)}</p><p class="b">${filler(4, 2)}</p></div><div class="grid"><p class="b">${filler(4, 3)}</p><p class="c">${filler(4, 4)}</p><p class="c">${filler(4, 5)}</p></div>`,
+        ),
+    },
+    // vh in a later run of a named page of another height (#906).
+    {
+        name: "named/vh",
+        html: small(
+            `@page tall { size: 4in 5in } .tall { page: tall } .box { height: 50vh; background: #e3f0e3; border: 2px solid #3c763d; box-sizing: border-box; margin: 0 0 8px }`,
+            `<div class="box">${filler(4)}</div><section class="tall"><div class="box">${filler(4, 1)}</div><p>${filler(6, 2)}</p></section>`,
         ),
     },
 ];

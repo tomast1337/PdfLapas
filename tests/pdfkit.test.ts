@@ -459,7 +459,7 @@ describe("PDFKit renderer", () => {
         }
     });
 
-    test.skipIf(!cjkSans.length)("writes a component font's ascent and descent as Chromium does, in a font of its own where PDFKit's differ (#880)", async () => {
+    test.skipIf(!cjkSans.length)("writes a font's ascent and descent as Chromium does, for slide and component text alike (#880, #922)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: [...liberationSans, ...cjkSans] });
         const deck = new NodePuppeteerGen(PAGE);
         const slide = deck.addSlide();
@@ -469,11 +469,11 @@ describe("PDFKit renderer", () => {
         slide.addComponent({ type: "test/cjk", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 0.5 });
         const pdf = new TextDecoder("latin1").decode(await renderer.render(await deck.toHtml()));
 
-        // The slide's text keeps PDFKit's hhea ascent and descent (1160 and -288 of 1000 units). Chromium writes a CFF
-        // face without them, and readers take its subset's bounds, the typo ones (880 and -120) for CJK glyphs: the
-        // component draws in a second font of the face with those.
-        expect(pdf).toContain("/Ascent 1160\n/Descent -288");
-        expect(pdf).toContain("/Ascent 880\n/Descent -120");
+        // Chromium writes a CFF face without an ascent or descent, and readers take its subset's bounds, the typo ones
+        // (880 and -120 of 1000 units) for CJK glyphs, not PDFKit's hhea ones (1160 and -288): the slide and the
+        // component share the face's one font, with the typo ones.
+        expect(pdf).not.toContain("/Ascent 1160\n/Descent -288");
+        expect(pdf.split("/Ascent 880\n/Descent -120").length).toBe(2);
         await renderer.close();
     });
 

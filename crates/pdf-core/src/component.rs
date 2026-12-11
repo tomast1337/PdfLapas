@@ -2758,7 +2758,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_component_fonts_ascent_and_descent_as_chromium() {
+    fn writes_fonts_ascent_and_descent_as_chromium() {
         let (Some(sans), Some(cjk)) = (liberation_sans(), crate::tests::noto_sans_cjk()) else {
             return eprintln!("Liberation Sans or Noto Sans CJK not installed: font descriptors not checked");
         };
@@ -2771,14 +2771,13 @@ mod tests {
             b"/Ascent 728.02734/Descent -210.44922".as_slice(),
             b"/Ascent 905.27344/Descent -211.91406".as_slice(),
         );
-        // A slide's text keeps krilla's descriptor, the typo metrics.
+        // Slide and component text in the same face share one font with FreeType's, the hhea ones (Liberation Sans
+        // does not set USE_TYPO_METRICS), as Chromium writes them.
         let slide = r.render_html(&document(crate::profile::tests::TEXT)).unwrap();
-        assert_eq!((count(&slide, typo), count(&slide, hhea)), (1, 0));
-        // Component text in the same face gets FreeType's, the hhea ones (Liberation Sans does not set
-        // USE_TYPO_METRICS), as Chromium writes them, in a font of its own; the slide's text keeps its font.
+        assert_eq!((count(&slide, typo), count(&slide, hhea)), (0, 1));
         let markup = component(r#"<p style="margin:0;font-family:Arial">Lorem <span lang="ja">日本</span></p>"#);
         let both = r.render_html(&document(&format!("{}{markup}", crate::profile::tests::TEXT))).unwrap();
-        assert_eq!((count(&both, typo), count(&both, hhea)), (1, 1));
+        assert_eq!((count(&both, typo), count(&both, hhea)), (0, 1));
         // A CFF face keeps krilla's typo metrics: Chromium writes no ascent or descent, and readers take its subset's
         // bounds, which for CJK glyphs are the typo ascent and descent (880 and -120).
         assert_eq!(count(&both, b"/Ascent 880/Descent -120"), 1);

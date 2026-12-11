@@ -109,6 +109,25 @@ export function useFace(paint: Paint, face: Face, size: number): void {
         // renderer, not once per document; @types/pdfkit 0.17 lists only paths and bytes.
         paint.doc.registerFont(face.key, face.font as unknown as Uint8Array);
         paint.registered.add(face.key);
+        paint.doc.font(face.key);
+
+        // PDFKit's PDF font descriptor holds a face's hhea ascent and descent, and text extraction boxes each word by
+        // them. Chromium's (Skia over FreeType) holds the OS/2 typo ones for a TrueType face that sets
+        // USE_TYPO_METRICS; a CFF face it writes as Type1C without them, so readers take the subset's FontBBox, which
+        // for a CJK face (glyphs on the ideographic em box) is its typo ascent and descent, as pdf-core's `pdf_font`
+        // writes. The face's font takes those, so its words extract where Chromium's do; nothing draws by them.
+        // shortcut: other CFF faces' subset bounds differ from their typo metrics; write the subset's glyph bounds if a
+        // fixture shows it.
+        const os2 = face.font["OS/2"] as { fsSelection?: { useTypoMetrics?: boolean }; typoAscender?: number; typoDescender?: number } | undefined; // `as`: the declared Os2Table omits these fields
+        // `as`: as in fonts.ts, the table directory @types/fontkit does not declare.
+        const cff = !("glyf" in ((face.font as unknown as { directory?: { tables?: Record<string, unknown> } }).directory?.tables ?? {}));
+
+        if ((cff || os2?.fsSelection?.useTypoMetrics) && os2?.typoAscender !== undefined && os2.typoDescender !== undefined) {
+            const font = internals(paint.doc)._font;
+
+            font.ascender = os2.typoAscender * font.scale;
+            font.descender = os2.typoDescender * font.scale;
+        }
     }
 
     paint.doc.font(face.key).fontSize(size);

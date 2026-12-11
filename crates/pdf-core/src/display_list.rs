@@ -452,7 +452,7 @@ impl Renderer {
         if !self.placed_box(surface, bbox.inflate(reach, reach), "text") {
             return;
         }
-        let Some(font) = self.component_pdf_font(data) else {
+        let Some(font) = self.pdf_font(data) else {
             self.warn("font could not be embedded");
             return;
         };

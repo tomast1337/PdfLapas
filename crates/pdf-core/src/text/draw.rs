@@ -526,30 +526,17 @@ impl Renderer {
         }
     }
 
-    pub(crate) fn pdf_font(&mut self, font: &parley::FontData) -> Option<Font> {
-        let key = (font.data.id(), font.index);
-        if let Some((f, _)) = self.pdf_fonts.get(&key) {
-            return Some(f.clone());
-        }
-        let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data.clone());
-        let f = Font::new(Data::from(bytes), font.index)?;
-        self.pdf_fonts.insert(key, (f.clone(), None));
-        Some(f)
-    }
-
-    /// The PDF font component text is drawn in. krilla writes a font's OS/2 typo ascent and descent into its PDF font
-    /// descriptor; for a TrueType font Chromium (Skia over FreeType) writes the ones FreeType reads, the hhea ones
-    /// unless the font sets USE_TYPO_METRICS, and text extraction boxes each word by them. Where the two differ,
-    /// components draw in a copy of the file whose typo ascent and descent are FreeType's, so their words extract where
-    /// Chromium's do; slide text keeps `pdf_font`'s, so a deck's PDF does not change. A CFF font keeps krilla's: Chromium
-    /// writes it as Type1C without an ascent or descent, so readers take its subset's FontBBox, which for a CJK face
-    /// (glyphs on the ideographic em box) is its typo ascent and descent.
+    /// The PDF font text is drawn in. krilla writes a font's OS/2 typo ascent and descent into its PDF font descriptor;
+    /// for a TrueType font Chromium (Skia over FreeType) writes the ones FreeType reads, the hhea ones unless the font
+    /// sets USE_TYPO_METRICS, and text extraction boxes each word by them. Where the two differ, text is drawn in a copy
+    /// of the file whose typo ascent and descent are FreeType's, so its words extract where Chromium's do. A CFF font
+    /// keeps krilla's: Chromium writes it as Type1C without an ascent or descent, so readers take its subset's FontBBox,
+    /// which for a CJK face (glyphs on the ideographic em box) is its typo ascent and descent.
     /// shortcut: other CFF faces' subset bounds differ from their typo metrics; write the subset's glyph bounds if a
     /// fixture shows it.
-    pub(crate) fn component_pdf_font(&mut self, font: &parley::FontData) -> Option<Font> {
-        let base = self.pdf_font(font)?;
+    pub(crate) fn pdf_font(&mut self, font: &parley::FontData) -> Option<Font> {
         let key = (font.data.id(), font.index);
-        if let Some((_, Some(f))) = self.pdf_fonts.get(&key) {
+        if let Some(f) = self.pdf_fonts.get(&key) {
             return Some(f.clone());
         }
         let data = font.data.as_ref();
@@ -561,7 +548,7 @@ impl Renderer {
         let os2 = records.iter().find(|record| record.tag() == Tag::new(b"OS/2"));
         let truetype = records.iter().any(|record| record.tag() == Tag::new(b"glyf"));
         let typo = face.os2().ok().map(|os2| (os2.s_typo_ascender(), os2.s_typo_descender()));
-        let f = match (os2, typo) {
+        let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = match (os2, typo) {
             (Some(record), Some(typo)) if truetype && typo != freetype => {
                 // sTypoAscender and sTypoDescender, at bytes 68 and 70 of every OS/2 table version.
                 let at = record.offset() as usize + 68;
@@ -570,14 +557,12 @@ impl Renderer {
                     let ([a0, a1], [d0, d1]) = (freetype.0.to_be_bytes(), freetype.1.to_be_bytes());
                     field.copy_from_slice(&[a0, a1, d0, d1]);
                 }
-                let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(bytes);
-                Font::new(Data::from(bytes), font.index).unwrap_or(base)
+                Arc::new(bytes)
             }
-            _ => base,
+            _ => Arc::new(font.data.clone()),
         };
-        if let Some(entry) = self.pdf_fonts.get_mut(&key) {
-            entry.1 = Some(f.clone());
-        }
+        let f = Font::new(Data::from(bytes), font.index)?;
+        self.pdf_fonts.insert(key, f.clone());
         Some(f)
     }
 

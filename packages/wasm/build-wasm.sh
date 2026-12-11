@@ -193,7 +193,9 @@ root=$PWD
 # budget = that size.
 # +175 B: a border on only some sides drawn as those sides' bands in one path, not as an even-odd ring whose missing
 # sides leave a hairline, 2,578,044 -> 2,578,219 B measured; budget = that size.
-GZIP_BUDGET=2578219
+# -609 B: component fonts written with Chromium's ascent and descent (#880): the adjusted font copy for component
+# text, 2,578,219 -> 2,577,610 B measured; budget = that size.
+GZIP_BUDGET=2577610
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

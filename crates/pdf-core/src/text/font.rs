@@ -7,6 +7,7 @@ use skrifa::raw::TableProvider;
 
 use crate::Renderer;
 use crate::model::{ObjectStyle, Presentation, SlideObject, TextBox};
+use crate::svg::Item;
 
 /// The faces tried after the requested one and its metric alias: DejaVu Sans, the docker image's
 /// default sans-serif, which also covers Arabic/Greek/Cyrillic, then Liberation Sans, so Latin text
@@ -102,10 +103,8 @@ pub struct MissingFont {
 }
 
 impl Renderer {
-    /// Records the faces of `model`'s text runs (text boxes, shapes, table cells) that no
-    /// registered font provides: a lookup or two per run, once per document before drawing.
-    /// shortcut: chart SVG `<text>` faces are not checked; check them when charts leave the
-    /// unimplemented list (AGENTS.md priorities).
+    /// Records the faces of `model`'s text runs (text boxes, shapes, table cells) and chart SVG
+    /// `<text>` that no registered font provides: a lookup or two per run, once per document before drawing.
     pub(crate) fn find_missing_fonts(&mut self, model: &Presentation) {
         for (slide, position) in model.slides.iter().zip(1..) {
             let number = slide.number.unwrap_or(position);
@@ -121,7 +120,15 @@ impl Renderer {
                             self.find_missing_in(&cell.text, number, index, &o.style);
                         }
                     }
-                    SlideObject::Shape(_) | SlideObject::Image(_) | SlideObject::Svg(_) => {}
+                    // A component's SVG is empty: its text is laid out by Blitz, not here.
+                    SlideObject::Svg(o) => {
+                        for item in &o.svg.items {
+                            if let Item::Text(text) = item {
+                                self.find_missing_face(&text.font_family, number, index, &o.style);
+                            }
+                        }
+                    }
+                    SlideObject::Shape(_) | SlideObject::Image(_) => {}
                 }
             }
         }
@@ -130,25 +137,29 @@ impl Renderer {
     /// `find_missing_fonts` for one text box of object `index` on slide `slide`.
     fn find_missing_in(&mut self, text: &TextBox, slide: u32, index: usize, style: &ObjectStyle) {
         for run in text.paragraphs.iter().flat_map(|paragraph| &paragraph.runs) {
-            let face = &run.font_face;
-            if self.has_family(face) || self.has_family(metric_alias(face)) {
-                continue;
-            }
-            let object = match &style.object_name {
-                Some(name) => format!("slide {slide} '{name}'"),
-                None => format!("slide {slide} #{index}"),
-            };
-            if let Some(missing) = self.missing_fonts.iter_mut().find(|missing| missing.face == run.font_face) {
-                missing.objects.insert(object);
-                continue;
-            }
-            let used = FALLBACK_FAMILIES.into_iter().find(|family| self.has_family(family)).map(String::from);
-            self.missing_fonts.push(MissingFont {
-                face: run.font_face.clone(),
-                used,
-                objects: BTreeSet::from([object]),
-            });
+            self.find_missing_face(&run.font_face, slide, index, style);
         }
+    }
+
+    /// Records `face` against object `index` on slide `slide` when no registered font, nor its metric alias, provides it.
+    fn find_missing_face(&mut self, face: &str, slide: u32, index: usize, style: &ObjectStyle) {
+        if self.has_family(face) || self.has_family(metric_alias(face)) {
+            return;
+        }
+        let object = match &style.object_name {
+            Some(name) => format!("slide {slide} '{name}'"),
+            None => format!("slide {slide} #{index}"),
+        };
+        if let Some(missing) = self.missing_fonts.iter_mut().find(|missing| missing.face == face) {
+            missing.objects.insert(object);
+            return;
+        }
+        let used = FALLBACK_FAMILIES.into_iter().find(|family| self.has_family(family)).map(String::from);
+        self.missing_fonts.push(MissingFont {
+            face: face.to_owned(),
+            used,
+            objects: BTreeSet::from([object]),
+        });
     }
 
     /// `family_stack` with the faces registered here.
@@ -333,5 +344,55 @@ mod tests {
                 }
             ]
         );
+    }
+
+    #[test]
+    fn reports_chart_text_faces_without_a_font_or_alias() {
+        use crate::profile::svg::tests::chart;
+        use crate::profile::tests::document;
+        let Some(font) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: missing chart fonts not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(font);
+        // Arial resolves to its metric alias; NoSuchFont, inherited by two <text>s, is reported once.
+        let svg = r#"<text font-family="Arial" font-size="12" x="0" y="10">a</text>
+<g font-family="NoSuchFont" font-size="12"><text x="0" y="20">b</text><text x="0" y="30">c</text></g>"#;
+        r.render_html(&document(&chart(svg))).unwrap();
+        assert_eq!(
+            r.missing_fonts,
+            vec![MissingFont {
+                face: "NoSuchFont".into(),
+                used: Some("Liberation Sans".into()),
+                objects: BTreeSet::from(["slide 1 'Chart 0'".into()]),
+            }]
+        );
+        r.render_html(&document(&chart(&svg.replace("NoSuchFont", "Liberation Sans")))).unwrap();
+        assert!(r.missing_fonts.is_empty());
+    }
+
+    #[test]
+    fn draws_chart_text_in_an_embedded_face_without_reporting_it() {
+        use crate::profile::svg::tests::chart;
+        use crate::profile::tests::document;
+        use base64::Engine;
+        let (Some(liberation), Some(cjk)) = (liberation_sans(), noto_sans_cjk()) else {
+            return eprintln!("Liberation Sans or Noto Sans CJK not installed: embedded chart fonts not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(cjk);
+        let plain = document(&chart(r#"<text font-family="Embedded Sans" font-size="12" x="0" y="10">a</text>"#));
+        let uri = base64::engine::general_purpose::STANDARD.encode(&liberation);
+        let rule = format!(
+            r#"<style id="pdflapas-fonts">@font-face {{ font-family: "Embedded Sans"; font-style: normal; font-weight: 400; src: url(data:font/ttf;base64,{uri}); }}</style></head>"#
+        );
+        let embedded = plain.replacen("</head>", &rule, 1);
+        let has_liberation = |pdf: &[u8]| pdf.windows(14).any(|w| w == b"LiberationSans");
+        // A render without the rule first: the next one still finds the embedded face, and the one after misses it again.
+        for (html, drawn_embedded) in [(&plain, false), (&embedded, true), (&plain, false)] {
+            let pdf = r.render_html(html).unwrap();
+            assert_eq!(has_liberation(&pdf), drawn_embedded);
+            assert_eq!(r.missing_fonts.is_empty(), drawn_embedded);
+        }
     }
 }

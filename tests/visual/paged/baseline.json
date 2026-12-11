@@ -4,7 +4,7 @@
     "pages": 1,
     "chromiumPages": 1,
     "rmse": 0.0136,
-    "textDelta": 0.06,
+    "textDelta": 0.07,
     "unmatched": 0
   },
   "entry/empty-page": {
@@ -20,7 +20,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0125,
-    "textDelta": 0.09,
+    "textDelta": 0.12,
     "unmatched": 0
   },
   "flow/fallback-page": {
@@ -28,7 +28,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0101,
-    "textDelta": 0.02,
+    "textDelta": 0.05,
     "unmatched": 0
   },
   "flow/orphans-widows": {
@@ -36,7 +36,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0087,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "break/properties": {
@@ -44,7 +44,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0105,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "break/tall-box": {
@@ -52,7 +52,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0086,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "break/background-stretch": {
@@ -60,7 +60,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0138,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "break/left-right": {
@@ -68,7 +68,7 @@
     "pages": 4,
     "chromiumPages": 4,
     "rmse": 0.039,
-    "textDelta": 0.5,
+    "textDelta": 0.53,
     "unmatched": 0
   },
   "table/thead-repeat": {
@@ -76,7 +76,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0135,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "page/size-keyword": {
@@ -84,7 +84,7 @@
     "pages": 1,
     "chromiumPages": 1,
     "rmse": 0.0078,
-    "textDelta": 0.07,
+    "textDelta": 0.05,
     "unmatched": 0
   },
   "links/across-pages": {
@@ -92,7 +92,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0069,
-    "textDelta": 0.11,
+    "textDelta": 0.13,
     "unmatched": 0
   },
   "page/margins": {
@@ -100,7 +100,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0131,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "page/first-left-right": {
@@ -108,7 +108,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0128,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "page/first-size": {
@@ -116,7 +116,7 @@
     "pages": 1,
     "chromiumPages": 1,
     "rmse": 0.0056,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "margin/header-footer": {
@@ -124,7 +124,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0126,
-    "textDelta": 0.2,
+    "textDelta": 0.19,
     "unmatched": 0
   },
   "margin/all-boxes": {
@@ -132,7 +132,7 @@
     "pages": 1,
     "chromiumPages": 1,
     "rmse": 0.0178,
-    "textDelta": 0.55,
+    "textDelta": 0.53,
     "unmatched": 0
   },
   "margin/sizing": {
@@ -140,7 +140,7 @@
     "pages": 1,
     "chromiumPages": 1,
     "rmse": 0.0727,
-    "textDelta": 0.14,
+    "textDelta": 0.16,
     "unmatched": 0
   },
   "margin/styles": {
@@ -148,7 +148,7 @@
     "pages": 1,
     "chromiumPages": 1,
     "rmse": 0.0226,
-    "textDelta": 0.55,
+    "textDelta": 0.53,
     "unmatched": 0
   },
   "margin/counters": {
@@ -156,7 +156,7 @@
     "pages": 4,
     "chromiumPages": 4,
     "rmse": 0.006,
-    "textDelta": 0.4,
+    "textDelta": 0.39,
     "unmatched": 0
   },
   "inline/decorated-links": {
@@ -164,7 +164,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0776,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "inline/long-lists": {
@@ -172,7 +172,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0182,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "inline/floats": {
@@ -180,7 +180,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0121,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "flex/row-tall": {
@@ -188,7 +188,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0176,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "flex/column": {
@@ -196,7 +196,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.015,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "grid/tall-row": {
@@ -204,7 +204,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0168,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "table/tall-cell": {
@@ -212,7 +212,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.084,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "break/clone-slice": {
@@ -220,7 +220,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0169,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "break/gradient": {
@@ -228,7 +228,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0311,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "resources/img": {
@@ -236,7 +236,7 @@
     "pages": 1,
     "chromiumPages": 1,
     "rmse": 0.043,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "resources/background": {
@@ -244,7 +244,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0339,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "resources/stylesheet-import": {
@@ -252,15 +252,15 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0093,
-    "textDelta": 0.09,
+    "textDelta": 0.12,
     "unmatched": 0
   },
   "resources/font-face": {
-    "result": "fail",
+    "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
     "rmse": 0.0123,
-    "textDelta": 1.46,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "entry/any-html@pdfkit": {
@@ -532,7 +532,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0119,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "fixed/header-footer@pdfkit": {
@@ -548,7 +548,7 @@
     "pages": 4,
     "chromiumPages": 4,
     "rmse": 0.0061,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "named/sizes@pdfkit": {
@@ -564,7 +564,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0086,
-    "textDelta": 0.17,
+    "textDelta": 0.15,
     "unmatched": 0
   },
   "named/margins@pdfkit": {
@@ -580,7 +580,7 @@
     "pages": 4,
     "chromiumPages": 4,
     "rmse": 0.005,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "named/forced-break@pdfkit": {
@@ -596,7 +596,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0128,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "links/break-overhang@pdfkit": {
@@ -612,7 +612,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0669,
-    "textDelta": 0.02,
+    "textDelta": 0,
     "unmatched": 0
   },
   "break/img-top@pdfkit": {
@@ -628,7 +628,7 @@
     "pages": 3,
     "chromiumPages": 3,
     "rmse": 0.0669,
-    "textDelta": 0.02,
+    "textDelta": 0,
     "unmatched": 0
   },
   "resources/img-top@pdfkit": {
@@ -644,7 +644,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0116,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "fixed/z-index@pdfkit": {
@@ -660,7 +660,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0534,
-    "textDelta": 0.58,
+    "textDelta": 0.6,
     "unmatched": 0
   },
   "named/table-rows@pdfkit": {
@@ -676,7 +676,7 @@
     "pages": 2,
     "chromiumPages": 2,
     "rmse": 0.0083,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "named/flex-grid-items@pdfkit": {
@@ -692,7 +692,7 @@
     "pages": 2,
     "chromiumPages": 8,
     "rmse": 0,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 20
   },
   "named/vh@pdfkit": {
@@ -708,7 +708,7 @@
     "pages": 1,
     "chromiumPages": 1,
     "rmse": 0.0165,
-    "textDelta": 0.08,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "math/mathjax-svg@pdfkit": {

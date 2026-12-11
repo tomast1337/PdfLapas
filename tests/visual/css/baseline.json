@@ -3,7 +3,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0259,
-      "textDelta": 0.02,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -17,7 +17,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.026,
-      "textDelta": 0.05,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -31,7 +31,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.053,
-      "textDelta": 0.13,
+      "textDelta": 0.15,
       "unmatched": 0
     },
     "pdfkit": {
@@ -45,7 +45,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0079,
-      "textDelta": 0.14,
+      "textDelta": 0.15,
       "unmatched": 0
     },
     "pdfkit": {
@@ -59,7 +59,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0271,
-      "textDelta": 0.15,
+      "textDelta": 0.13,
       "unmatched": 0
     },
     "pdfkit": {
@@ -73,7 +73,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0286,
-      "textDelta": 0.05,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -87,7 +87,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0479,
-      "textDelta": 0.1,
+      "textDelta": 0.08,
       "unmatched": 0
     },
     "pdfkit": {
@@ -101,7 +101,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0317,
-      "textDelta": 0.05,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -115,7 +115,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0386,
-      "textDelta": 0.02,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -129,7 +129,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0294,
-      "textDelta": 0.07,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
@@ -143,7 +143,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0263,
-      "textDelta": 0.05,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -157,7 +157,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0271,
-      "textDelta": 0.02,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -171,7 +171,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0029,
-      "textDelta": 0.09,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
@@ -185,7 +185,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0226,
-      "textDelta": 0.05,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -199,7 +199,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0027,
-      "textDelta": 0.01,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -213,7 +213,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0257,
-      "textDelta": 0.02,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -227,7 +227,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0068,
-      "textDelta": 0.01,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -241,7 +241,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0066,
-      "textDelta": 0.01,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -255,7 +255,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0223,
-      "textDelta": 0.05,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -269,7 +269,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0259,
-      "textDelta": 0.02,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -283,7 +283,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0383,
-      "textDelta": 0.02,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -297,7 +297,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0266,
-      "textDelta": 0.07,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
@@ -311,7 +311,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0246,
-      "textDelta": 0.07,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
@@ -325,7 +325,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0316,
-      "textDelta": 0.02,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -339,7 +339,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0188,
-      "textDelta": 0.02,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -353,7 +353,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0046,
-      "textDelta": 0.05,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -367,7 +367,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0025,
-      "textDelta": 0.03,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
@@ -395,7 +395,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0315,
-      "textDelta": 0.07,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
@@ -422,13 +422,13 @@
   "border-widths": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.008,
+      "rmse": 0.007,
       "textDelta": 0,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.008,
+      "rmse": 0.007,
       "textDelta": 0,
       "unmatched": 0
     }
@@ -507,7 +507,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0029,
-      "textDelta": 0.03,
+      "textDelta": 0.06,
       "unmatched": 0
     },
     "pdfkit": {
@@ -563,7 +563,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0076,
-      "textDelta": 0.05,
+      "textDelta": 0.02,
       "unmatched": 0
     },
     "pdfkit": {
@@ -575,9 +575,9 @@
   },
   "font-generic-families": {
     "wasm": {
-      "result": "fail",
+      "result": "pass",
       "rmse": 0.0059,
-      "textDelta": 1.8,
+      "textDelta": 0.1,
       "unmatched": 0
     },
     "pdfkit": {
@@ -589,9 +589,9 @@
   },
   "font-named-families": {
     "wasm": {
-      "result": "fail",
+      "result": "pass",
       "rmse": 0.0048,
-      "textDelta": 1.82,
+      "textDelta": 0.1,
       "unmatched": 0
     },
     "pdfkit": {
@@ -605,7 +605,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0049,
-      "textDelta": 0.09,
+      "textDelta": 0.1,
       "unmatched": 0
     },
     "pdfkit": {
@@ -633,9 +633,9 @@
       "unmatched": 0
     },
     "pdfkit": {
-      "result": "fail",
+      "result": "pass",
       "rmse": 0.0171,
-      "textDelta": 3.09,
+      "textDelta": 0.07,
       "unmatched": 0
     }
   },
@@ -657,7 +657,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.018,
-      "textDelta": 0.05,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -670,13 +670,13 @@
   "combinator-selectors": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0235,
-      "textDelta": 0.07,
+      "rmse": 0.019,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0235,
+      "rmse": 0.019,
       "textDelta": 0.05,
       "unmatched": 0
     }
@@ -685,7 +685,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.027,
-      "textDelta": 0.1,
+      "textDelta": 0.08,
       "unmatched": 0
     },
     "pdfkit": {
@@ -699,7 +699,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0154,
-      "textDelta": 0.06,
+      "textDelta": 0.09,
       "unmatched": 0
     },
     "pdfkit": {
@@ -713,7 +713,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0018,
-      "textDelta": 0.01,
+      "textDelta": 0.03,
       "unmatched": 0
     },
     "pdfkit": {
@@ -727,7 +727,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0395,
-      "textDelta": 0.1,
+      "textDelta": 0.08,
       "unmatched": 0
     },
     "pdfkit": {
@@ -741,7 +741,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0025,
-      "textDelta": 0.07,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
@@ -769,7 +769,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.014,
-      "textDelta": 0.21,
+      "textDelta": 0.23,
       "unmatched": 0
     },
     "pdfkit": {
@@ -797,7 +797,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0476,
-      "textDelta": 0.1,
+      "textDelta": 0.08,
       "unmatched": 0
     },
     "pdfkit": {
@@ -811,7 +811,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0093,
-      "textDelta": 0.08,
+      "textDelta": 0.1,
       "unmatched": 0
     },
     "pdfkit": {
@@ -825,7 +825,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0339,
-      "textDelta": 0.16,
+      "textDelta": 0.19,
       "unmatched": 0
     },
     "pdfkit": {
@@ -839,7 +839,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0368,
-      "textDelta": 0.07,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
@@ -853,7 +853,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0427,
-      "textDelta": 0.1,
+      "textDelta": 0.08,
       "unmatched": 0
     },
     "pdfkit": {
@@ -867,7 +867,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0308,
-      "textDelta": 0.11,
+      "textDelta": 0.13,
       "unmatched": 0
     },
     "pdfkit": {
@@ -881,7 +881,7 @@
     "wasm": {
       "result": "pass",
       "rmse": 0.0049,
-      "textDelta": 0.16,
+      "textDelta": 0.18,
       "unmatched": 0
     },
     "pdfkit": {
@@ -895,7 +895,7 @@
     "wasm": {
       "result": "fail",
       "rmse": 0.0628,
-      "textDelta": 0.31,
+      "textDelta": 0.33,
       "unmatched": 0
     },
     "pdfkit": {

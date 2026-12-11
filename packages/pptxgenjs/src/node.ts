@@ -340,7 +340,18 @@ const DEFAULT_RENDERER: PresentationRenderer = {
             throw new Error(`The default WASM renderer could not start: ${error instanceof Error ? error.message : String(error)}. Pass { renderer }: createWasmRenderer({ fonts }) from @pdflapas/wasm with your fonts, or "puppeteer"`, { cause: error });
         }
 
-        return renderer.render(document);
+        try {
+            return await renderer.render(document);
+        } catch (error) {
+            // The WASM renderer's hint names its own option, which this renderer does not take.
+            const hint = '(pass { onUnsupported: "warn" } to render anyway)';
+
+            if (error instanceof Error && error.message.includes(hint)) {
+                throw new Error(error.message.replace(hint, '(pass { renderer }: createWasmRenderer({ fonts, onUnsupported: "warn" }) from @pdflapas/wasm to render anyway, or "puppeteer")'), { cause: error });
+            }
+
+            throw error;
+        }
     },
 };
 

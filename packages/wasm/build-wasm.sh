@@ -201,7 +201,9 @@ root=$PWD
 # 2,578,542 -> 2,578,276 B; budget = that size.
 # +74 B: slide text drawn in the font copy with Chromium's ascent and descent that only components took (#922), one
 # font path instead of two, 2,578,276 -> 2,578,350 B measured; budget = that size.
-GZIP_BUDGET=2578350
+# -345 B: chart SVG text faces in the missing-font check (#926), through the per-face lookup runs already used,
+# 2,578,350 -> 2,578,005 B measured; budget = that size.
+GZIP_BUDGET=2578005
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

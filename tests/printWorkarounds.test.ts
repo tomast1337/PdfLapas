@@ -8,7 +8,7 @@ import { JSDOM } from "jsdom";
 import type PptxGenJS from "pptxgenjs";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
-import { PRINT_ZOOM, printHtml } from "../packages/puppeteer/src/printWorkarounds";
+import { PRINT_ZOOM, printHtml, printZoom } from "../packages/puppeteer/src/printWorkarounds";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { inchesToPixels, inchesToPoints, MAX_ELEMENT_DEPTH, pixelsToInches, pointsToInches, pointsToPixels, inches, pt, px } from "@pdflapas/model";
 
@@ -301,6 +301,19 @@ describe("Puppeteer print workarounds", () => {
         expect(printHtml(html)).toBe(html.replace(`<body class="x">`, `<body style="zoom: ${PRINT_ZOOM};" class="x">`));
         // No <body> written out: the zoom stays on <html>.
         expect(printHtml(`<html><p>Lorem</p></html>`)).toBe(`<html style="zoom: ${PRINT_ZOOM};"><p>Lorem</p></html>`);
+    });
+
+    // Chromium resolves viewport units against the zoomed viewport: under the zoom 50vh came out PRINT_ZOOM times too tall (#913).
+    test("leaves a document outside the profile that names a viewport unit unzoomed, and printZoom says so", () => {
+        for (const unit of ["vh", "vw", "VMIN", "vmax", "dvh", "svw", "lvb", "vi"]) {
+            const html = `<!DOCTYPE html><html><head><style>div { height: 5${unit} }</style></head><body><div>Lorem</div></body></html>`;
+
+            expect({ unit, printed: printHtml(html), zoom: printZoom(html) }).toEqual({ unit, printed: html, zoom: 1 });
+        }
+
+        // A profile document keeps its zoom; an identifier or unit merely ending in v... does not count.
+        expect(printZoom(`<meta name="pdflapas-profile" content="2"><style>div { height: 5vh }</style>`)).toBe(PRINT_ZOOM);
+        expect(printZoom(`<html><body style="width: 5vwx; height: 2em"></body></html>`)).toBe(PRINT_ZOOM);
     });
 
     test("stops parsing at the element depth limit, so deep nesting is refused in milliseconds", () => {

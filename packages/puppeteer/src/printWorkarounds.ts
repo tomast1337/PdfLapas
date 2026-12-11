@@ -99,6 +99,21 @@ export function metricSubstitute(face: string): { kind: "substitute"; face: "Car
  */
 export const PRINT_ZOOM = 8;
 
+// A viewport-percentage length (vw, vh, vi, vb, vmin, vmax, each also with an s, l or d prefix), as CSS writes it.
+const VIEWPORT_UNIT = /\d[sld]?v(?:[whib]|min|max)\b/i;
+
+/**
+ * The zoom `printHtml(html)` lays `html` out at, which `page.pdf()` scales back by its inverse: PRINT_ZOOM, or 1 for a
+ * document outside the profile that names a viewport unit, which Chromium resolves against the zoomed viewport, so a
+ * zoom would make it PRINT_ZOOM times too large (#913). The document's other boxes then snap to whole px, as Chromium
+ * prints them unzoomed.
+ */
+// shortcut: a text search, so a viewport unit only inside a base64 data: stylesheet is missed and a lookalike in text or
+// a payload turns the zoom off; parse the stylesheets if either shows up.
+export function printZoom(html: string): number {
+    return isProfileDocument(html) || !VIEWPORT_UNIT.test(html) ? PRINT_ZOOM : 1;
+}
+
 const isElement = (node: DefaultTreeAdapterTypes.ChildNode | Parent): node is Element => "tagName" in node;
 const attribute = (element: Element, name: string) => element.attrs.find(attr => attr.name === name)?.value;
 const classes = (element: Element) => (attribute(element, "class") ?? "").split(/\s+/).filter(Boolean);
@@ -180,7 +195,8 @@ function addStyle(element: Element, declarations: string): SourceEdit {
  * profile, so the WASM renderer, which needs none of them, rejects it, and it is laid out at PRINT_ZOOM times the
  * deck size, which `page.pdf()` scales back (a browser shows it at 1 / PRINT_ZOOM page zoom). The same input always
  * gives the same output. The document must write out its `<html>` start tag, which carries the zoom; a document
- * outside the profile carries it on its `<body>` when it writes that out, which leaves its @page box unzoomed.
+ * outside the profile carries it on its `<body>` when it writes that out, which leaves its @page box unzoomed, and is
+ * not zoomed at all when it names a viewport unit (`printZoom`).
  * @deprecated Still supported, but prefer `toHtml()` for the document to read and `WasmRenderer.render` from
  * `@pdflapas/wasm` for the PDF: neither needs print workarounds. Use it only to see what `PuppeteerPdfRenderer` prints.
  * See docs/MIGRATION.md.
@@ -259,10 +275,11 @@ export function printHtml(html: string): string {
 
     // The element the print zoom goes on: <html> in a profile document; in any other <body>, when written out, so the
     // page context, which inherits from the root, is not zoomed: Chromium would multiply its @page margins and margin
-    // boxes by PRINT_ZOOM, and drop an @page rule (its size too) whose margins then leave no room on the page.
-    let zoomed = "html";
+    // boxes by PRINT_ZOOM, and drop an @page rule (its size too) whose margins then leave no room on the page. None in
+    // a document that printZoom leaves unzoomed.
+    let zoomed = printZoom(html) === PRINT_ZOOM ? "html" : undefined;
 
-    if (!isProfileDocument(masked)) {
+    if (zoomed && !isProfileDocument(masked)) {
         for (const element of descendants(parsed.root)) {
             if (element.tagName === "body") {
                 zoomed = element.sourceCodeLocation?.startTag ? "body" : "html";

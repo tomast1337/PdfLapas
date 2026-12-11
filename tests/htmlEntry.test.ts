@@ -118,6 +118,19 @@ describe("Puppeteer renderer", () => {
         expect(ascii(pdf)).toContain("/MediaBox [0 0 288 216]");
     }, 60_000);
 
+    // Under the print zoom on <body> viewport units resolved PRINT_ZOOM times too large: each box ran over several pages (#913).
+    test("resolves viewport units in a document outside the profile against the page, as Chromium does unzoomed", async () => {
+        const renderer = new PuppeteerPdfRenderer();
+
+        // On the 4in x 3in (384 x 288px) page: 90vh is 259.2px, 70vw 268.8px; each box fits on one page.
+        for (const height of ["90vh", "70vw", "90vmin", "70vmax"]) {
+            const html = `<!DOCTYPE html><html><head><style>@page { size: 4in 3in; margin: 0 } body { margin: 0 } div { height: ${height}; background: #ccc }</style></head><body><div>Lorem ipsum</div></body></html>`;
+            const pdf = ascii(await renderer.render({ html, pageSize: pageSize(4, 3, "Custom") }));
+
+            expect({ height, pages: pdf.match(/\/Type\s*\/Page\b(?!s)/g)?.length }).toEqual({ height, pages: 1 });
+        }
+    }, 60_000);
+
     // Without preferCSSPageSize Chromium printed this page on 595.92 x 842.88pt paper with the @page box centred
     // at a whole CSS px, so everything moved 0.75pt right and down.
     test("prints on the document's @page size, not a paper centred around it", async () => {

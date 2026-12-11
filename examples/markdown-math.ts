@@ -54,7 +54,6 @@ const area = (r: number) => Math.PI * r * r;
 `;
 
 const FONT_PX = 15;
-const EX_PX = FONT_PX / 2;
 const INK = "#222";
 
 // MathJax without a browser: TeX in, SVG out, every glyph a path, so no font is embedded or needed.
@@ -63,7 +62,7 @@ const adaptor = liteAdaptor();
 RegisterHTMLHandler(adaptor);
 const tex = mathjax.document("", {
     InputJax: new TeX({ packages: ["base", "ams"] }),
-    OutputJax: new SVG({ fontData: MathJaxNewcmFont, fontCache: "none", linebreaks: { inline: false } }),
+    OutputJax: new SVG({ fontData: MathJaxNewcmFont, fontCache: "none" }),
 });
 
 // `$$...$$` is display math, `$...$` inline. The extension runs inside marked's inline lexer, so a `$` in a code span or
@@ -92,16 +91,8 @@ const marked = new Marked({
             return;
         }
 
-        const svg = adaptor.outerHTML(await tex.convertPromise(String(token.tex), { display: Boolean(token.display) }));
-
-        // shortcut: the WASM renderer reads an inline <svg> as an SVG image, which takes px sizes, plain colours and no
-        // CSS or metadata attributes; drop this rewrite once it reads MathJax's markup as it is. MathJax sizes in ex at
-        // half an em, so 1ex is half the body's font size; its alignment moves to the container, an inline box.
-        token.svg = svg
-            .replace(/<mjx-container([^>]*)><svg style="vertical-align: ([-\d.]+)ex;"/, (_, attrs: string, ex: string) => `<mjx-container${attrs} style="vertical-align: ${+(Number(ex) * EX_PX).toFixed(3)}px"><svg`)
-            .replace(/(width|height)="([\d.]+)ex"/g, (_, name: string, ex: string) => `${name}="${+(Number(ex) * EX_PX).toFixed(3)}px"`)
-            .replaceAll("currentColor", INK)
-            .replace(/ (?:role|focusable|data-[\w-]+)="[^"]*"/g, "");
+        // As MathJax writes it: sizes in ex, `currentColor` and its metadata attributes, read alike by every renderer.
+        token.svg = adaptor.outerHTML(await tex.convertPromise(String(token.tex), { display: Boolean(token.display) }));
     },
 });
 const body = await marked.parse(markdown);

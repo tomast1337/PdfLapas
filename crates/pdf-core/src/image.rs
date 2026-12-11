@@ -69,18 +69,19 @@ pub(crate) fn decode_data_uri(source: &str, deck_pixels_left: u64) -> Result<Pic
             Ok(())
         }
     };
+    // No /Interpolate, as Chromium writes none: the viewer resamples the picture as it does Chromium's (#923).
     let decoded = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         within_limits(png_size(&bytes))?;
-        Image::from_png(bytes.into(), true)
+        Image::from_png(bytes.into(), false)
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         within_limits(jpeg_size(&bytes))?;
-        Image::from_jpeg(bytes.into(), true)
+        Image::from_jpeg(bytes.into(), false)
     } else if bytes.starts_with(b"GIF8") {
         within_limits(gif_first_frame_fills_screen(&bytes)?)?;
-        Image::from_gif(bytes.into(), true)
+        Image::from_gif(bytes.into(), false)
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         within_limits(webp_size(&bytes))?;
-        Image::from_webp(bytes.into(), true)
+        Image::from_webp(bytes.into(), false)
     } else if mime.eq_ignore_ascii_case("image/svg+xml") {
         // Outside the SVG subset is an error, as for a chart: nothing is skipped silently.
         // shortcut: no editor namespaces (inkscape:*, sodipodi:*), <use>, <style> sheets or radial

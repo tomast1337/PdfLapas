@@ -1086,7 +1086,14 @@ impl<'d> Walk<'d> {
         if let Some(Ok((src, natural))) = self.pictures.get(&id) {
             let padding = [layout.padding.top, layout.padding.right, layout.padding.bottom, layout.padding.left].map(f64::from);
             let [top, right, bottom, left] = padding;
-            let content = Rect::new(padding_box.x0 + left, padding_box.y0 + top, padding_box.x1 - right, padding_box.y1 - bottom);
+            // From its fractional layout position, as the text around it, with its edges snapped to device px
+            // (`PRINT_ZOOM`) as Chromium snaps replaced content: Blitz's whole px box put an image after "Lorem " up to
+            // half a px off Chromium's (#923).
+            let (dx, dy) = self.subpixel(id)?;
+            let snap = |v: f64| (v * PRINT_ZOOM).round() / PRINT_ZOOM;
+            let (x0, y0) = (padding_box.x0 + left + f64::from(dx), padding_box.y0 + top + f64::from(dy));
+            let (x1, y1) = (padding_box.x1 - right + f64::from(dx), padding_box.y1 - bottom + f64::from(dy));
+            let content = Rect::new(snap(x0), snap(y0), snap(x1), snap(y1));
             let [tl, tr, br, bl] = inner_radii;
             let content_radii = [inner(tl, left, top), inner(tr, right, top), inner(br, right, bottom), inner(bl, left, bottom)];
             let (cw, ch) = (content.width(), content.height());

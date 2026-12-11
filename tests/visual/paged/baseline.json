@@ -718,5 +718,21 @@
     "rmse": 0.049,
     "textDelta": 0.22,
     "unmatched": 0
+  },
+  "named/vw-wider": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0073,
+    "textDelta": 0.15,
+    "unmatched": 0
+  },
+  "named/vw-wider@pdfkit": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0073,
+    "textDelta": 0.15,
+    "unmatched": 0
   }
 }

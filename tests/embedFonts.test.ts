@@ -274,9 +274,9 @@ describe('embedFonts: "subset"', () => {
 
         expect(pdf.includes("LiberationSans")).toBe(true);
         await expect(deck({ embed: false, renderer }).toPdf()).rejects.toThrow(`"${FACE}"`);
-        // Chart SVG text is not in the renderer's missing-font check: without the rule it is drawn in a fallback face.
         expect(Buffer.from(await chartDeck(true, renderer).toPdf()).includes("LiberationSans")).toBe(true);
-        expect(Buffer.from(await chartDeck(false, renderer).toPdf()).includes("LiberationSans")).toBe(false);
+        // Without the rule, chart SVG text in the face is reported like slide text (#926).
+        await expect(chartDeck(false, renderer).toPdf()).rejects.toThrow(`"${FACE}"`);
     });
 
     test("the PDFKit renderer draws the embedded subset of a face it was not given", async () => {

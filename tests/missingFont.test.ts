@@ -8,6 +8,7 @@ import type { PresentationRenderer } from "../packages/model/src/renderer";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { type MissingFontBinding, type TextPdfBinding, WasmRenderer } from "../packages/wasm/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
+import { createPdfkitRenderer, loadSystemFonts as loadPdfkitSystemFonts } from "../packages/pdfkit/src/node";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 const NO_SUCH_FONT: MissingFont = { face: "NoSuchFont", objects: ["slide 1 'Text 0'"], usedFace: "Liberation Sans" };
@@ -157,3 +158,67 @@ describe.skipIf(!systemFonts.length)("WASM backend", () => {
         await expect(deck(renderer).toPdf()).rejects.toThrow('"NoSuchFont"');
     });
 });
+
+/** One bar chart whose title, axis labels, legend and data labels are all in `face`. */
+function chartDeck(renderer: PresentationRenderer, face: string): PuppeteerGen {
+    const pres = new PuppeteerGen(PAGE, { renderer });
+
+    pres.addSlide().addChart("bar", [{ name: "Lorem", labels: ["A", "B"], values: [1, 2] }], {
+        x: 1,
+        y: 1,
+        w: 6,
+        h: 4,
+        showTitle: true,
+        title: "Ipsum",
+        titleFontFace: face,
+        catAxisLabelFontFace: face,
+        valAxisLabelFontFace: face,
+        showLegend: true,
+        legendFontFace: face,
+        showValue: true,
+        dataLabelFontFace: face,
+    });
+
+    return pres;
+}
+
+const pdfkitFonts = await loadPdfkitSystemFonts().catch(() => []);
+const chartBackends: { readonly name: string; readonly fonts: readonly Uint8Array[]; readonly create: (onMissingFont?: "warn" | "throw") => Promise<PresentationRenderer & { missingFonts(): MissingFont[] }> }[] = [
+    { name: "WASM", fonts: systemFonts, create: onMissingFont => createWasmRenderer({ fonts: systemFonts, ...(onMissingFont ? { onMissingFont } : {}) }) },
+    { name: "PDFKit", fonts: pdfkitFonts, create: onMissingFont => createPdfkitRenderer({ fonts: pdfkitFonts, ...(onMissingFont ? { onMissingFont } : {}) }) },
+];
+
+for (const backend of chartBackends) {
+    describe.skipIf(!backend.fonts.length)(`${backend.name} chart SVG text (#926)`, () => {
+        for (const policy of [undefined, "warn"] as const) {
+            test(`onMissingFont: ${policy ?? "default"} warns about a chart face no loaded font provides`, async () => {
+                const renderer = await backend.create(policy);
+
+                await chartDeck(renderer, "NoSuchFont").toPdf();
+                expect(renderer.missingFonts()).toEqual([{ face: "NoSuchFont", objects: ["slide 1 'Chart 0'"], usedFace: expect.any(String) }]);
+                expect(warn).toHaveBeenCalledTimes(1);
+                expect(warn.mock.calls[0]?.[0]).toContain(`"NoSuchFont"`);
+            });
+        }
+
+        test('onMissingFont: "throw" rejects with a MissingFontError naming the chart', async () => {
+            const error = await chartDeck(await backend.create("throw"), "NoSuchFont")
+                .toPdf()
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(MissingFontError);
+            expect(error).toMatchObject({ missing: [{ face: "NoSuchFont", objects: ["slide 1 'Chart 0'"] }] });
+        });
+
+        test("a chart in a loaded face, or its metric alias, reports nothing", async () => {
+            for (const face of ["Arial", "Liberation Sans"]) {
+                const renderer = await backend.create("throw");
+
+                await chartDeck(renderer, face).toPdf();
+                expect(renderer.missingFonts()).toEqual([]);
+            }
+
+            expect(warn).not.toHaveBeenCalled();
+        });
+    });
+}

@@ -30,7 +30,7 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 | Positioning | 7 | 7/7 | 7/7 |
 | Boxes | 11 | 10/11 | 10/11 |
 | Replaced content | 3 | 3/3 | 3/3 |
-| Fonts | 7 | 3/7 | 4/7 |
+| Fonts | 7 | 5/7 | 5/7 |
 | Selectors and cascade | 5 | 5/5 | 5/5 |
 
 ## Block and inline formatting
@@ -39,20 +39,20 @@ Block and inline formatting: WASM 14/14, PDFKit 14/14.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `block-margin-padding` | margins and padding on nested blocks | pass (RMSE 0.0259, text 0.02 px) | pass (RMSE 0.0259, text 0.03 px) |
-| `block-collapsing-margins` | sibling and parent-child margin collapsing | pass (RMSE 0.0260, text 0.05 px) | pass (RMSE 0.0260, text 0.03 px) |
-| `block-line-height` | line-height as a number, a length and normal | pass (RMSE 0.0530, text 0.13 px) | pass (RMSE 0.0530, text 0.15 px) |
-| `inline-mixed-spans` | bold, italic, sized and coloured spans wrapping in one paragraph | pass (RMSE 0.0079, text 0.14 px) | pass (RMSE 0.0079, text 0.15 px) |
-| `white-space` | white-space: normal, nowrap, pre and pre-wrap | pass (RMSE 0.0271, text 0.15 px) | pass (RMSE 0.0271, text 0.13 px) |
-| `text-align` | text-align: left, center and right | pass (RMSE 0.0286, text 0.05 px) | pass (RMSE 0.0286, text 0.03 px) |
-| `text-align-justify` | text-align: justify over several lines | pass (RMSE 0.0479, text 0.10 px) | pass (RMSE 0.0481, text 0.08 px) |
-| `text-align-justify-spans` | text-align: justify across styled spans, a forced break and text-align-last | pass (RMSE 0.0476, text 0.10 px) | pass (RMSE 0.0476, text 0.08 px) |
-| `letter-spacing` | letter-spacing, positive and negative | pass (RMSE 0.0317, text 0.05 px) | pass (RMSE 0.0317, text 0.03 px) |
-| `word-spacing` | word-spacing | pass (RMSE 0.0386, text 0.02 px) | pass (RMSE 0.0386, text 0.03 px) |
-| `text-decoration-lines` | underline, overline and line-through, a link, and a decoration across a line break | pass (RMSE 0.0093, text 0.08 px) | pass (RMSE 0.0093, text 0.10 px) |
-| `text-decoration-styles` | text-decoration-color, -style, -thickness and text-underline-offset, and ink skipped by descenders | pass (RMSE 0.0339, text 0.16 px) | pass (RMSE 0.0339, text 0.19 px) |
-| `list-markers` | &lt;ul> disc, circle and square, &lt;ol> decimal, alpha and roman, outside and inside | pass (RMSE 0.0368, text 0.07 px) | pass (RMSE 0.0368, text 0.05 px) |
-| `list-numbering` | &lt;ol start>, &lt;li value>, reversed and nested lists, and an item that wraps | pass (RMSE 0.0427, text 0.10 px) | pass (RMSE 0.0427, text 0.08 px) |
+| `block-margin-padding` | margins and padding on nested blocks | pass (RMSE 0.0259, text 0.03 px) | pass (RMSE 0.0259, text 0.03 px) |
+| `block-collapsing-margins` | sibling and parent-child margin collapsing | pass (RMSE 0.0260, text 0.03 px) | pass (RMSE 0.0260, text 0.03 px) |
+| `block-line-height` | line-height as a number, a length and normal | pass (RMSE 0.0530, text 0.15 px) | pass (RMSE 0.0530, text 0.15 px) |
+| `inline-mixed-spans` | bold, italic, sized and coloured spans wrapping in one paragraph | pass (RMSE 0.0079, text 0.15 px) | pass (RMSE 0.0079, text 0.15 px) |
+| `white-space` | white-space: normal, nowrap, pre and pre-wrap | pass (RMSE 0.0271, text 0.13 px) | pass (RMSE 0.0271, text 0.13 px) |
+| `text-align` | text-align: left, center and right | pass (RMSE 0.0286, text 0.03 px) | pass (RMSE 0.0286, text 0.03 px) |
+| `text-align-justify` | text-align: justify over several lines | pass (RMSE 0.0479, text 0.08 px) | pass (RMSE 0.0481, text 0.08 px) |
+| `text-align-justify-spans` | text-align: justify across styled spans, a forced break and text-align-last | pass (RMSE 0.0476, text 0.08 px) | pass (RMSE 0.0476, text 0.08 px) |
+| `letter-spacing` | letter-spacing, positive and negative | pass (RMSE 0.0317, text 0.03 px) | pass (RMSE 0.0317, text 0.03 px) |
+| `word-spacing` | word-spacing | pass (RMSE 0.0386, text 0.03 px) | pass (RMSE 0.0386, text 0.03 px) |
+| `text-decoration-lines` | underline, overline and line-through, a link, and a decoration across a line break | pass (RMSE 0.0093, text 0.10 px) | pass (RMSE 0.0093, text 0.10 px) |
+| `text-decoration-styles` | text-decoration-color, -style, -thickness and text-underline-offset, and ink skipped by descenders | pass (RMSE 0.0339, text 0.19 px) | pass (RMSE 0.0339, text 0.19 px) |
+| `list-markers` | &lt;ul> disc, circle and square, &lt;ol> decimal, alpha and roman, outside and inside | pass (RMSE 0.0368, text 0.05 px) | pass (RMSE 0.0368, text 0.05 px) |
+| `list-numbering` | &lt;ol start>, &lt;li value>, reversed and nested lists, and an item that wraps | pass (RMSE 0.0427, text 0.08 px) | pass (RMSE 0.0427, text 0.08 px) |
 
 ## Flexbox
 
@@ -60,12 +60,12 @@ Flexbox: WASM 6/6, PDFKit 6/6.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `flex-direction` | flex-direction: row, row-reverse and column | pass (RMSE 0.0294, text 0.07 px) | pass (RMSE 0.0294, text 0.05 px) |
-| `flex-wrap` | flex-wrap with fixed-width items | pass (RMSE 0.0263, text 0.05 px) | pass (RMSE 0.0263, text 0.03 px) |
-| `flex-grow-shrink` | flex-grow, flex-shrink and flex-basis | pass (RMSE 0.0271, text 0.02 px) | pass (RMSE 0.0271, text 0.03 px) |
-| `flex-alignment` | justify-content and align-items | pass (RMSE 0.0029, text 0.09 px) | pass (RMSE 0.0029, text 0.05 px) |
-| `flex-gap` | row-gap and column-gap | pass (RMSE 0.0226, text 0.05 px) | pass (RMSE 0.0226, text 0.03 px) |
-| `flex-order` | order | pass (RMSE 0.0027, text 0.01 px) | pass (RMSE 0.0027, text 0.03 px) |
+| `flex-direction` | flex-direction: row, row-reverse and column | pass (RMSE 0.0294, text 0.05 px) | pass (RMSE 0.0294, text 0.05 px) |
+| `flex-wrap` | flex-wrap with fixed-width items | pass (RMSE 0.0263, text 0.03 px) | pass (RMSE 0.0263, text 0.03 px) |
+| `flex-grow-shrink` | flex-grow, flex-shrink and flex-basis | pass (RMSE 0.0271, text 0.03 px) | pass (RMSE 0.0271, text 0.03 px) |
+| `flex-alignment` | justify-content and align-items | pass (RMSE 0.0029, text 0.05 px) | pass (RMSE 0.0029, text 0.05 px) |
+| `flex-gap` | row-gap and column-gap | pass (RMSE 0.0226, text 0.03 px) | pass (RMSE 0.0226, text 0.03 px) |
+| `flex-order` | order | pass (RMSE 0.0027, text 0.03 px) | pass (RMSE 0.0027, text 0.03 px) |
 
 ## Grid
 
@@ -73,11 +73,11 @@ Grid: WASM 5/5, PDFKit 5/5.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `grid-tracks` | fixed, fr and auto tracks | pass (RMSE 0.0257, text 0.02 px) | pass (RMSE 0.0257, text 0.03 px) |
-| `grid-areas` | grid-template-areas | pass (RMSE 0.0068, text 0.01 px) | pass (RMSE 0.0068, text 0.03 px) |
-| `grid-spans` | column and row spans | pass (RMSE 0.0066, text 0.01 px) | pass (RMSE 0.0066, text 0.03 px) |
-| `grid-auto-placement` | auto placement by row, by column and dense | pass (RMSE 0.0223, text 0.05 px) | pass (RMSE 0.0223, text 0.03 px) |
-| `grid-gap` | different row and column gaps | pass (RMSE 0.0259, text 0.02 px) | pass (RMSE 0.0259, text 0.03 px) |
+| `grid-tracks` | fixed, fr and auto tracks | pass (RMSE 0.0257, text 0.03 px) | pass (RMSE 0.0257, text 0.03 px) |
+| `grid-areas` | grid-template-areas | pass (RMSE 0.0068, text 0.03 px) | pass (RMSE 0.0068, text 0.03 px) |
+| `grid-spans` | column and row spans | pass (RMSE 0.0066, text 0.03 px) | pass (RMSE 0.0066, text 0.03 px) |
+| `grid-auto-placement` | auto placement by row, by column and dense | pass (RMSE 0.0223, text 0.03 px) | pass (RMSE 0.0223, text 0.03 px) |
+| `grid-gap` | different row and column gaps | pass (RMSE 0.0259, text 0.03 px) | pass (RMSE 0.0259, text 0.03 px) |
 
 ## Tables
 
@@ -85,13 +85,13 @@ Tables: WASM 7/7, PDFKit 7/7.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `table-auto-layout` | table-layout: auto sizing columns by content | pass (RMSE 0.0383, text 0.02 px) | pass (RMSE 0.0383, text 0.03 px) |
-| `table-fixed-layout` | table-layout: fixed with column widths | pass (RMSE 0.0266, text 0.07 px) | pass (RMSE 0.0266, text 0.05 px) |
-| `table-spans` | colspan and rowspan | pass (RMSE 0.0246, text 0.07 px) | pass (RMSE 0.0246, text 0.05 px) |
-| `table-border-separate` | border-collapse: separate with border-spacing | pass (RMSE 0.0316, text 0.02 px) | pass (RMSE 0.0316, text 0.03 px) |
-| `table-border-collapse` | border-collapse: collapse with mixed widths | pass (RMSE 0.0188, text 0.02 px) | pass (RMSE 0.0188, text 0.03 px) |
-| `table-row-groups` | thead and tbody with zebra row backgrounds and row borders, collapsed | pass (RMSE 0.0395, text 0.10 px) | pass (RMSE 0.0395, text 0.08 px) |
-| `table-vertical-align` | vertical-align top, middle and bottom in cells of a tall row | pass (RMSE 0.0025, text 0.07 px) | pass (RMSE 0.0025, text 0.05 px) |
+| `table-auto-layout` | table-layout: auto sizing columns by content | pass (RMSE 0.0383, text 0.03 px) | pass (RMSE 0.0383, text 0.03 px) |
+| `table-fixed-layout` | table-layout: fixed with column widths | pass (RMSE 0.0266, text 0.05 px) | pass (RMSE 0.0266, text 0.05 px) |
+| `table-spans` | colspan and rowspan | pass (RMSE 0.0246, text 0.05 px) | pass (RMSE 0.0246, text 0.05 px) |
+| `table-border-separate` | border-collapse: separate with border-spacing | pass (RMSE 0.0316, text 0.03 px) | pass (RMSE 0.0316, text 0.03 px) |
+| `table-border-collapse` | border-collapse: collapse with mixed widths | pass (RMSE 0.0188, text 0.03 px) | pass (RMSE 0.0188, text 0.03 px) |
+| `table-row-groups` | thead and tbody with zebra row backgrounds and row borders, collapsed | pass (RMSE 0.0395, text 0.08 px) | pass (RMSE 0.0395, text 0.08 px) |
+| `table-vertical-align` | vertical-align top, middle and bottom in cells of a tall row | pass (RMSE 0.0025, text 0.05 px) | pass (RMSE 0.0025, text 0.05 px) |
 
 ## Positioning
 
@@ -99,13 +99,13 @@ Positioning: WASM 7/7, PDFKit 7/7.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `position-relative` | position: relative offsets | pass (RMSE 0.0046, text 0.05 px) | pass (RMSE 0.0046, text 0.03 px) |
-| `position-absolute` | position: absolute inside a positioned box | pass (RMSE 0.0025, text 0.03 px) | pass (RMSE 0.0025, text 0.05 px) |
+| `position-relative` | position: relative offsets | pass (RMSE 0.0046, text 0.03 px) | pass (RMSE 0.0046, text 0.03 px) |
+| `position-absolute` | position: absolute inside a positioned box | pass (RMSE 0.0025, text 0.05 px) | pass (RMSE 0.0025, text 0.05 px) |
 | `z-index` | z-index stacking against source order | pass (RMSE 0.0000, text 0.00 px) | pass (RMSE 0.0000, text 0.00 px) |
-| `overflow-clip` | overflow: hidden clipping text and boxes | pass (RMSE 0.0315, text 0.07 px) | pass (RMSE 0.0315, text 0.05 px) |
+| `overflow-clip` | overflow: hidden clipping text and boxes | pass (RMSE 0.0315, text 0.05 px) | pass (RMSE 0.0315, text 0.05 px) |
 | `overflow-radius-clip` | overflow: hidden with border-radius | pass (RMSE 0.0029, text 0.00 px) | pass (RMSE 0.0029, text 0.00 px) |
-| `float-wrap` | float left and right boxes and an image with text wrapping around them | pass (RMSE 0.0308, text 0.11 px) | pass (RMSE 0.0308, text 0.13 px) |
-| `float-clear` | floats side by side and clear: both | pass (RMSE 0.0049, text 0.16 px) | pass (RMSE 0.0049, text 0.18 px) |
+| `float-wrap` | float left and right boxes and an image with text wrapping around them | pass (RMSE 0.0308, text 0.13 px) | pass (RMSE 0.0308, text 0.13 px) |
+| `float-clear` | floats side by side and clear: both | pass (RMSE 0.0049, text 0.18 px) | pass (RMSE 0.0049, text 0.18 px) |
 
 ## Boxes
 
@@ -113,17 +113,17 @@ Boxes: WASM 10/11, PDFKit 10/11.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `border-widths` | a different solid border width and colour per side | pass (RMSE 0.0080, text 0.00 px) | pass (RMSE 0.0080, text 0.00 px) |
+| `border-widths` | a different solid border width and colour per side | pass (RMSE 0.0070, text 0.00 px) | pass (RMSE 0.0070, text 0.00 px) |
 | `border-styles` | dashed, dotted and double borders | pass (RMSE 0.0130, text 0.00 px) | pass (RMSE 0.0130, text 0.00 px) |
 | `border-radius` | uniform, per-corner and elliptical radii | pass (RMSE 0.0086, text 0.00 px) | pass (RMSE 0.0086, text 0.00 px) |
 | `box-shadow` | outer and inset box-shadow | pass (RMSE 0.0096, text 0.00 px) | pass (RMSE 0.0096, text 0.00 px) |
 | `linear-gradient` | linear-gradient backgrounds | pass (RMSE 0.0234, text 0.00 px) | pass (RMSE 0.0234, text 0.00 px) |
 | `radial-gradient` | radial-gradient backgrounds | pass (RMSE 0.0220, text 0.00 px) | pass (RMSE 0.0220, text 0.00 px) |
-| `opacity` | opacity on overlapping boxes and text | pass (RMSE 0.0029, text 0.03 px) | pass (RMSE 0.0020, text 0.06 px) |
+| `opacity` | opacity on overlapping boxes and text | pass (RMSE 0.0029, text 0.06 px) | pass (RMSE 0.0020, text 0.06 px) |
 | `transform` | rotate, scale and translate | pass (RMSE 0.0000, text 0.00 px) | pass (RMSE 0.0000, text 0.00 px) |
-| `transform-text` | text in rotated, scaled and nested transformed boxes | pass (RMSE 0.0140, text 0.21 px) | pass (RMSE 0.0141, text 0.23 px) |
+| `transform-text` | text in rotated, scaled and nested transformed boxes | pass (RMSE 0.0140, text 0.23 px) | pass (RMSE 0.0141, text 0.23 px) |
 | `box-shadow-multiple` | several box-shadows with spread, offsets and rounded corners | pass (RMSE 0.0184, text 0.00 px) | pass (RMSE 0.0185, text 0.00 px) |
-| `hr-inset-outset` | &lt;hr> as the browser draws it, a coloured and a thick &lt;hr>, and inset and outset borders | fail (RMSE 0.0628, text 0.31 px) | fail (RMSE 0.0628, text 0.33 px) |
+| `hr-inset-outset` | &lt;hr> as the browser draws it, a coloured and a thick &lt;hr>, and inset and outset borders | fail (RMSE 0.0628, text 0.33 px) | fail (RMSE 0.0628, text 0.33 px) |
 
 ## Replaced content
 
@@ -137,16 +137,16 @@ Replaced content: WASM 3/3, PDFKit 3/3.
 
 ## Fonts
 
-Fonts: WASM 3/7, PDFKit 4/7.
+Fonts: WASM 5/7, PDFKit 5/7.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `font-weight-style` | weights 400 to 900, italic and oblique | pass (RMSE 0.0076, text 0.05 px) | pass (RMSE 0.0090, text 0.02 px) |
-| `font-generic-families` | serif, sans-serif and monospace generic families | fail (RMSE 0.0059, text 1.80 px) | pass (RMSE 0.0075, text 0.10 px) |
-| `font-named-families` | named faces: Times New Roman and Courier New | fail (RMSE 0.0048, text 1.82 px) | pass (RMSE 0.0048, text 0.10 px) |
-| `font-fallback` | a missing face falling back along the font-family list | pass (RMSE 0.0049, text 0.09 px) | pass (RMSE 0.0068, text 0.10 px) |
+| `font-weight-style` | weights 400 to 900, italic and oblique | pass (RMSE 0.0076, text 0.02 px) | pass (RMSE 0.0090, text 0.02 px) |
+| `font-generic-families` | serif, sans-serif and monospace generic families | pass (RMSE 0.0059, text 0.10 px) | pass (RMSE 0.0075, text 0.10 px) |
+| `font-named-families` | named faces: Times New Roman and Courier New | pass (RMSE 0.0048, text 0.10 px) | pass (RMSE 0.0048, text 0.10 px) |
+| `font-fallback` | a missing face falling back along the font-family list | pass (RMSE 0.0049, text 0.10 px) | pass (RMSE 0.0068, text 0.10 px) |
 | `font-face` | @font-face naming a local face | unsupported: CSS '@font-face' in a &lt;style> is not loaded by the WASM renderer: render this component with Puppeteer | unsupported: CSS '@font-face' in a &lt;style> is not loaded by the WASM renderer: render this component with Puppeteer |
-| `font-cjk` | CJK text in Noto Sans CJK and by fallback | pass (RMSE 0.0171, text 0.07 px) | fail (RMSE 0.0171, text 3.09 px) |
+| `font-cjk` | CJK text in Noto Sans CJK and by fallback | pass (RMSE 0.0171, text 0.07 px) | pass (RMSE 0.0171, text 0.07 px) |
 | `font-emoji` | colour emoji by fallback | fail (RMSE 0.0131, text 7.89 px) | fail (RMSE 0.0831, text 0.07 px, 8 unmatched) |
 
 ## Selectors and cascade
@@ -155,8 +155,8 @@ Selectors and cascade: WASM 5/5, PDFKit 5/5.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `class-selectors` | classes and compound class selectors | pass (RMSE 0.0180, text 0.05 px) | pass (RMSE 0.0180, text 0.03 px) |
-| `combinator-selectors` | descendant, child, sibling and pseudo-class selectors in &lt;style> | pass (RMSE 0.0235, text 0.07 px) | pass (RMSE 0.0235, text 0.05 px) |
-| `specificity` | id over class over element, !important and source order | pass (RMSE 0.0270, text 0.10 px) | pass (RMSE 0.0271, text 0.08 px) |
-| `inheritance` | inherited and non-inherited properties, inherit and initial | pass (RMSE 0.0154, text 0.06 px) | pass (RMSE 0.0154, text 0.09 px) |
-| `custom-properties` | CSS custom properties with var() and fallbacks | pass (RMSE 0.0018, text 0.01 px) | pass (RMSE 0.0018, text 0.03 px) |
+| `class-selectors` | classes and compound class selectors | pass (RMSE 0.0180, text 0.03 px) | pass (RMSE 0.0180, text 0.03 px) |
+| `combinator-selectors` | descendant, child, sibling and pseudo-class selectors in &lt;style> | pass (RMSE 0.0190, text 0.05 px) | pass (RMSE 0.0190, text 0.05 px) |
+| `specificity` | id over class over element, !important and source order | pass (RMSE 0.0270, text 0.08 px) | pass (RMSE 0.0271, text 0.08 px) |
+| `inheritance` | inherited and non-inherited properties, inherit and initial | pass (RMSE 0.0154, text 0.09 px) | pass (RMSE 0.0154, text 0.09 px) |
+| `custom-properties` | CSS custom properties with var() and fallbacks | pass (RMSE 0.0018, text 0.03 px) | pass (RMSE 0.0018, text 0.03 px) |

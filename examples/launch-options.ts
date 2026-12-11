@@ -1,6 +1,7 @@
 // Puppeteer launch options: configure the Chromium the opt-in Puppeteer backend starts (install the optional
 // @pdflapas/puppeteer and puppeteer packages). Run: bun run examples/launch-options.ts (writes launch-options.pdf).
 import pptxgen from "@pdflapas/pptxgenjs";
+// Chromium is optional and discouraged (its exports are @deprecated, still supported): WASM is the default renderer.
 import { closeBrowser, PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
 
 // The options are merged over the defaults, `{ headless: "shell", args: ["--no-sandbox", "--disable-setuid-sandbox"] }`;

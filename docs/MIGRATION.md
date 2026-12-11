@@ -175,6 +175,16 @@ import { createWasmRenderer, loadSystemFonts } from "@pdflapas/wasm";
 const pres = new pptxgen(undefined, { renderer: await createWasmRenderer({ fonts: await loadSystemFonts(), onUnsupported: "warn" }) });
 ```
 
+## Puppeteer is supported but discouraged
+
+The Chromium path (`renderer: "puppeteer"`, `closeBrowser()`, and `PuppeteerPdfRenderer`, `printHtml` and
+`PuppeteerLaunchOptions` from `@pdflapas/puppeteer`) is marked `@deprecated` in its JSDoc: prefer the default WASM
+renderer, or your own `createWasmRenderer({ fonts })`. The tag is soft. Nothing warns at runtime, nothing behaves
+differently, Puppeteer stays a tested optional peer, and no removal is planned. Keep Chromium for what the WASM
+renderer refuses: HTML outside its profile and pagination subset, component CSS it names as unsupported (such as
+`filter`), `@font-face` fonts in a component or in WOFF/WOFF2, PDF comments (`data-pdf-comment`), and tagged PDFs
+(`PuppeteerPdfRenderer({ tagged: true })`).
+
 ## Upgrading from 0.x: keeping Puppeteer
 
 Before 1.0, the Node entry printed with Puppeteer by default and installed it. From 1.0 the default is the WASM

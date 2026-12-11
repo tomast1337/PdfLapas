@@ -181,6 +181,9 @@ function addStyle(element: Element, declarations: string): SourceEdit {
  * deck size, which `page.pdf()` scales back (a browser shows it at 1 / PRINT_ZOOM page zoom). The same input always
  * gives the same output. The document must write out its `<html>` start tag, which carries the zoom; a document
  * outside the profile carries it on its `<body>` when it writes that out, which leaves its @page box unzoomed.
+ * @deprecated Still supported, but prefer `toHtml()` for the document to read and `WasmRenderer.render` from
+ * `@pdflapas/wasm` for the PDF: neither needs print workarounds. Use it only to see what `PuppeteerPdfRenderer` prints.
+ * See docs/MIGRATION.md.
  */
 export function printHtml(html: string): string {
     // parse5 tokenizes every character, so parse the document with data: URI payloads emptied (about 30 ms per MB

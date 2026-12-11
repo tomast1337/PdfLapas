@@ -271,6 +271,10 @@ The `/html` entry has no default renderer: a browser has no system fonts to load
 
 ## Puppeteer backend (opt-in)
 
+Supported but discouraged: its exports are marked `@deprecated` (no runtime warning, no removal planned) in favour
+of the WASM backend. Use it for what WASM refuses; [MIGRATION.md](./MIGRATION.md#puppeteer-is-supported-but-discouraged)
+lists those cases.
+
 `@pdflapas/puppeteer` and `puppeteer` are optional peer dependencies of `@pdflapas/pptxgenjs`: install them to
 print with Chromium, then pass `renderer: "puppeteer"` (the Node entry loads `@pdflapas/puppeteer` on the first
 render) or a `PuppeteerPdfRenderer` instance:

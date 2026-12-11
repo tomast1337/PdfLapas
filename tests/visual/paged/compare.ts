@@ -23,6 +23,7 @@ import { closeBrowser } from "../../../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../../../packages/puppeteer/src/index";
 import { createWasmRenderer, loadSystemFonts } from "../../../packages/wasm/src/node";
 import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA } from "../thresholds";
+import { readWords } from "../words";
 import baseline from "./baseline.json";
 import { PAGED_BASE_URL, PAGED_FALLBACK, PAGED_FIXTURES, type PagedFixture } from "./fixtures";
 
@@ -67,13 +68,8 @@ async function pages(pdf: string): Promise<Page[]> {
 
     for (const page of xhtml.split("<page ").slice(1)) {
         const size = page.match(/^width="([\d.]+)" height="([\d.]+)"/);
-        const found: Page = { width: Number(size?.[1]), height: Number(size?.[2]), words: [] };
 
-        for (const match of page.matchAll(/<word xMin="(-?[\d.]+)" yMin="-?[\d.]+" xMax="-?[\d.]+" yMax="(-?[\d.]+)">([^<]*)<\/word>/g)) {
-            found.words.push({ text: match[3] ?? "", x: (Number(match[1]) * 96) / 72, y: (Number(match[2]) * 96) / 72 });
-        }
-
-        out.push(found);
+        out.push({ width: Number(size?.[1]), height: Number(size?.[2]), words: readWords(page) });
     }
 
     return out;

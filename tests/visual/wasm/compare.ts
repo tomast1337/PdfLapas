@@ -24,6 +24,7 @@ import baseline from "./baseline.json";
 import pdfSha256 from "./pdf-sha256.json";
 import { DECKS } from "./decks";
 import { BASELINE_EPSILON, CROP_TARGET, PAGE_THRESHOLD } from "../thresholds";
+import { readWords } from "../words";
 const deckNames = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(DECKS);
 const root = join(tmpdir(), "wasm-parity");
 
@@ -49,19 +50,9 @@ async function rmse(a: string, b: string): Promise<number> {
     return Number(value);
 }
 
-/**
- * The words pdftotext reads on a page of `pdf`, at their boxes' bottom-left corners in 96dpi px. The bottom, not the top:
- * pdftotext sizes a box by its font's ascent, which Chromium and krilla write differently for the same face.
- */
+/** The words pdftotext reads on a page of `pdf` (see readWords). */
 async function words(pdf: string, page: number): Promise<{ text: string; x: number; y: number }[]> {
-    const xhtml = await run(["pdftotext", "-bbox", "-f", String(page), "-l", String(page), pdf, "-"]);
-    const out: { text: string; x: number; y: number }[] = [];
-
-    for (const match of xhtml.matchAll(/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="[\d.]+" yMax="([\d.]+)">([^<]*)<\/word>/g)) {
-        out.push({ text: match[3]!, x: (Number(match[1]) * 96) / 72, y: (Number(match[2]) * 96) / 72 });
-    }
-
-    return out;
+    return readWords(await run(["pdftotext", "-bbox", "-f", String(page), "-l", String(page), pdf, "-"]));
 }
 
 const f = (n: unknown) => (n as number).toFixed(4);

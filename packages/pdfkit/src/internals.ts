@@ -20,20 +20,30 @@ type GlyphPosition = {
     readonly advanceWidth: number;
 };
 
+/** One PDFKit font of the document (an EmbeddedFont). */
+export type PdfkitFont = {
+    readonly id: string;
+    ref(): unknown;
+    encode(text: string, features: Record<string, boolean>): [string[], GlyphPosition[]];
+    /** What `encode` does per glyph, for glyphs shaped elsewhere (a component display list): the subset's glyph id, its width in thousandths of an em, and its text for ToUnicode. */
+    readonly subset: { includeGlyph(id: number): number };
+    readonly widths: (number | undefined)[];
+    readonly unicode: (readonly number[] | undefined)[];
+    /** Thousandths of an em per font unit. */
+    readonly scale: number;
+    /** The ascent and descent its PDF font descriptor holds, in thousandths of an em (fontkit's hhea ones). */
+    ascender: number;
+    descender: number;
+};
+
 type PdfkitInternals = {
     readonly _ctm: number[];
     /** The current font (PDFKit's EmbeddedFont): `encode` adds the glyphs to its subset and ToUnicode map, and returns their hex codes. */
-    readonly _font: {
-        readonly id: string;
-        ref(): unknown;
-        encode(text: string, features: Record<string, boolean>): [string[], GlyphPosition[]];
-        /** What `encode` does per glyph, for glyphs shaped elsewhere (a component display list): the subset's glyph id, its width in thousandths of an em, and its text for ToUnicode. */
-        readonly subset: { includeGlyph(id: number): number };
-        readonly widths: (number | undefined)[];
-        readonly unicode: (readonly number[] | undefined)[];
-        /** Thousandths of an em per font unit. */
-        readonly scale: number;
-    };
+    readonly _font: PdfkitFont;
+    /** The document's fonts by the name `font()` was given and by PostScript name; `font()` returns the one cached under its name. */
+    readonly _fontFamilies: Record<string, PdfkitFont | undefined>;
+    /** Fonts opened so far: the next one is `F${count + 1}`. */
+    _fontCount: number;
     readonly _fontSize: number;
     readonly page: {
         readonly width: number;

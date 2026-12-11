@@ -19,6 +19,7 @@ import { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../../../packages/pptxgenjs/src/pageLayouts";
 import { createWasmRenderer, loadSystemFonts } from "../../../packages/wasm/src/node";
 import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA } from "../thresholds";
+import { readWords } from "../words";
 import baseline from "./baseline.json";
 import { CSS_RENDERERS, cssSupportDoc, type CssBaseline, type CssRenderer, type CssResult } from "./doc";
 import { CSS_FIXTURE_BOX, CSS_FIXTURES, wrapFixture } from "./fixtures";
@@ -59,20 +60,13 @@ const y0 = Math.floor(inchesToPixels(inches(CSS_FIXTURE_BOX.y))) - 3;
 const width = Math.ceil(inchesToPixels(inches(CSS_FIXTURE_BOX.w))) + 7;
 const height = Math.ceil(inchesToPixels(inches(CSS_FIXTURE_BOX.h))) + 7;
 
-/**
- * The words pdftotext reads inside the crop of `pdf`, at their boxes' bottom-left corners in 96 dpi px. A box may start
- * above the page (krilla writes colour emoji with a tall ascent), so coordinates can be negative.
- */
+/** The words pdftotext reads inside the crop of `pdf` (see readWords). */
 async function words(pdf: string): Promise<{ text: string; x: number; y: number }[]> {
-    const xhtml = await run(["pdftotext", "-bbox", "-f", "1", "-l", "1", pdf, "-"]);
     const out: { text: string; x: number; y: number }[] = [];
 
-    for (const match of xhtml.matchAll(/<word xMin="(-?[\d.]+)" yMin="-?[\d.]+" xMax="-?[\d.]+" yMax="(-?[\d.]+)">([^<]*)<\/word>/g)) {
-        const x = (Number(match[1]) * 96) / 72;
-        const y = (Number(match[2]) * 96) / 72;
-
-        if (x >= x0 && y >= y0 && x < x0 + width && y < y0 + height) {
-            out.push({ text: match[3] ?? "", x, y });
+    for (const word of readWords(await run(["pdftotext", "-bbox", "-f", "1", "-l", "1", pdf, "-"]))) {
+        if (word.x >= x0 && word.y >= y0 && word.x < x0 + width && word.y < y0 + height) {
+            out.push(word);
         }
     }
 

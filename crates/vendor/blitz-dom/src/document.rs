@@ -273,6 +273,8 @@ pub struct BaseDocument {
     /// every node is treated as damaged on every `resolve`, so the same damage
     /// pipeline reconstructs and relays out the whole tree.
     pub(crate) incremental_layout: bool,
+    /// The initial containing block's size when it differs from the viewport's (see [`Self::set_layout_size`]).
+    pub(crate) layout_size: Option<taffy::Size<f32>>,
     /// How deeply this document is nested within other documents
     /// (0 for a root document). Used to limit `<iframe>` nesting depth.
     pub(crate) subdocument_depth: usize,
@@ -542,6 +544,7 @@ impl BaseDocument {
             flags: DocumentFlags::empty(),
             style_threading: config.style_threading,
             incremental_layout: config.incremental.unwrap_or(true),
+            layout_size: None,
             subdocument_depth: config.subdocument_depth,
             devtool_settings: DevtoolSettings::default(),
             url: base_url,
@@ -2473,6 +2476,24 @@ impl BaseDocument {
     /// simply treated as damaged on every `resolve` (see [`Self::incremental_layout`]).
     pub fn set_incremental_layout(&mut self, enabled: bool) {
         self.incremental_layout = enabled;
+    }
+
+    /// Lays the document out in an initial containing block of `size` (CSS px) instead of the viewport, which
+    /// still resolves viewport units and media queries; `None` goes back to the viewport. A paginated document's
+    /// page of another width than the first lays out at its own width with the first page's `vw`.
+    pub fn set_layout_size(&mut self, size: Option<(f32, f32)>) {
+        self.layout_size = size.map(|(width, height)| taffy::Size { width, height });
+    }
+
+    /// The initial containing block's size: the layout size if set, else the viewport's.
+    pub(crate) fn initial_containing_block(&self) -> taffy::Size<f32> {
+        self.layout_size.unwrap_or_else(|| {
+            let size = self.stylist.device().au_viewport_size();
+            taffy::Size {
+                width: size.width.to_f32_px(),
+                height: size.height.to_f32_px(),
+            }
+        })
     }
 
     pub fn devtools(&self) -> &DevtoolSettings {

@@ -64,6 +64,14 @@ where Chromium does. `git diff` of `crates/vendor/blitz-dom` against the commit 
   serve the caller's loaded stylesheets and fonts by it, refuse every image request (it decodes loaded images itself,
   within its pixel limits), and read the `@font-face` fonts Blitz registered (`pdf-core/src/paged/resources.rs`).
 
+## Layout size apart from the viewport (#914)
+
+Upstream lays the root out in the stylist device's viewport, the size that also resolves `vw`, `vh` and media queries.
+`BaseDocument::set_layout_size` (`src/document.rs`) sets the initial containing block apart from it, and
+`initial_containing_block` gives that size (else the viewport's) to `resolve_layout` (`src/resolve.rs`) and to the three
+places of `src/layout/writing_mode.rs` that read the viewport as the initial containing block. pdf-core lays a run of
+wider or narrower named pages out at its own width while `vw` keeps the first page's, as Chromium prints it.
+
 The pdf-core crate also turns on this crate's `floats` feature (Taffy's float layout and Blitz's inline float
 placement): upstream code, no patch.
 
@@ -79,4 +87,5 @@ the CSS fidelity suite (`bun run test:visual:css:docker`): the line positions of
 changes stay until upstream resolves collapsed borders and distributes auto widths itself: then check the `tables`
 group of the same suite. The list changes stay until upstream numbers lists and places markers as above: then check
 the `list-markers` and `list-numbering` fixtures. The request destination stays until upstream's requests say what they
-fetch: then check the `resources/` fixtures of the paged suite. To update instead, unpack the new `.crate` here, reapply these changes and update this file.
+fetch: then check the `resources/` fixtures of the paged suite. The layout size stays until upstream lets the initial containing block
+differ from the viewport: then check the `named/` fixtures of the paged suite. To update instead, unpack the new `.crate` here, reapply these changes and update this file.

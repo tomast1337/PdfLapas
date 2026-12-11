@@ -197,7 +197,9 @@ root=$PWD
 # text, 2,578,219 -> 2,577,610 B measured; budget = that size.
 # +932 B: inline SVG as MathJax writes it (#918): metadata attributes, the root's vertical-align, currentColor and
 # ex sizes, 2,577,610 -> 2,578,542 B measured; budget = that size.
-GZIP_BUDGET=2578542
+# -266 B: right-to-left marks around tab placeholders in right-to-left paragraphs (#205), measured on top of #918,
+# 2,578,542 -> 2,578,276 B; budget = that size.
+GZIP_BUDGET=2578276
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

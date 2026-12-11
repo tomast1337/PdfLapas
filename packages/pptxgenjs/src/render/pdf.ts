@@ -2,6 +2,7 @@ import type { NormalizedPresentation, PresentationRenderer } from "@pdflapas/mod
 import { parseModel } from "#src/modelSchema";
 import { imageResolver, resolveRemoteImageSource } from "#src/normalize/image";
 import { type ModelToHtmlOptions, resolveModelImages, type TrustedModelToHtmlOptions, trustedModelToHtml } from "./document";
+import { modelFontFaces } from "./fontFace";
 import { createBrowserDocument } from "./slide";
 
 /** What modelToPdf() needs besides the model: modelToHtml()'s options and the renderer that draws the HTML. */
@@ -65,10 +66,13 @@ export async function trustedModelToPdf(model: NormalizedPresentation, options: 
 export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}): Promise<Uint8Array> {
     const renderer = checkedRenderer("modelToPdf()", options.renderer, 'pass { renderer } in its options, or import modelToPdf from the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
 
-    return trustedModelToPdf(parseModel(model), {
+    const parsed = parseModel(model);
+
+    return trustedModelToPdf(parsed, {
         renderer,
         components: options.components,
         resolveImage: imageResolver(options, resolveRemoteImageSource),
         createDocument: options.createDocument ?? createBrowserDocument,
+        fontFaces: modelFontFaces(parsed, options),
     });
 }

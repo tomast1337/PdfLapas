@@ -2,6 +2,7 @@ import type { DataUri, HtmlPresentationDocument, NormalizedPresentation, Normali
 import { parseModel } from "#src/modelSchema";
 import { IMAGE_SOURCE_LIMITS, type ImageSourceOptions, imageResolver, resolvedImageDataUri, resolveRemoteImageSource } from "#src/normalize/image";
 import { componentImageSources, type RenderedComponent } from "./component";
+import { type FontFileLookup, modelFontFaces } from "./fontFace";
 import { type ComponentLookup, createBrowserDocument, presentationHtml, renderComponents } from "./slide";
 
 // The renderer interfaces are the model package's contract; re-exported for existing imports.
@@ -26,13 +27,20 @@ export type ModelToHtmlOptions = {
      * Default: the global `document`'s implementation; from the Node entry, jsdom.
      */
     createDocument?: () => Document;
+    /**
+     * `"subset"`: the HTML embeds the fonts its text is drawn in, subset to the characters drawn, as
+     * PuppeteerGenOptions.embedFonts does; a face left out (its licence forbids it, or it cannot be read) is a console warning.
+     */
+    embedFonts?: "subset";
+    /** Finds the font files `embedFonts` reads, as PuppeteerGenOptions.resolveFontFile. Default: none; from the Node entry, fontconfig. */
+    resolveFontFile?: FontFileLookup | null;
 };
 
 /**
  * trustedModelToHtml()'s options: the resolver is the one to use, `imageSources` already applied to it, and the
  * `embedFonts` @font-face rules (render/fontFace.ts), if any.
  */
-export type TrustedModelToHtmlOptions = Omit<ModelToHtmlOptions, "imageSources"> & { fontFaces?: string };
+export type TrustedModelToHtmlOptions = Omit<ModelToHtmlOptions, "imageSources" | "embedFonts" | "resolveFontFile"> & { fontFaces?: string };
 
 /** One document per call, created on first use. */
 export function lazyDocument(createDocument: () => Document): () => Document {
@@ -53,7 +61,9 @@ export function unresolvedModelHtml(model: NormalizedPresentation, components?: 
  * not modified.
  */
 export async function modelToHtml(model: unknown, options: ModelToHtmlOptions = {}): Promise<HtmlPresentationDocument> {
-    return trustedModelToHtml(parseModel(model), { components: options.components, resolveImage: imageResolver(options, resolveRemoteImageSource), createDocument: options.createDocument });
+    const parsed = parseModel(model);
+
+    return trustedModelToHtml(parsed, { components: options.components, resolveImage: imageResolver(options, resolveRemoteImageSource), createDocument: options.createDocument, fontFaces: modelFontFaces(parsed, options) });
 }
 
 /** modelToHtml() without the check, for a model our own normalizer built (toHtml()): its values are already branded. */

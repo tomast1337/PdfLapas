@@ -141,7 +141,7 @@ From the maintainer's decisions on #69:
 
 ### Embedded fonts
 
-Version 2, added in place (#688), written only when `PuppeteerGenOptions.embedFonts` is `"subset"`. The HTML names
+Version 2, added in place (#688), written only when `PuppeteerGenOptions.embedFonts` (or `modelToHtml()`'s) is `"subset"`. The HTML names
 faces by `font-family` alone, and each renderer draws them with the fonts of the machine it runs on; a face missing
 there falls back to another whose advances differ, so the lines `toHtml()` laid out no longer hold. With the option,
 the head carries the deck's own faces:
@@ -163,8 +163,9 @@ the head carries the deck's own faces:
 </style>
 ```
 
-- **One rule per line, per font.** For each face, weight and style the deck's text runs, bullets and line starts ask
-  for (a run's fallback faces included), the font `resolveFontFile` finds (by default the one fontconfig resolves, as
+- **One rule per line, per font.** For each face, weight and style the deck's text runs, bullets, line starts and
+  chart SVG text (`<text>` and `<tspan>`, in the `font-family`, `font-weight` and `font-style` their attributes, style
+  or `font` shorthand give, generic families left out) ask for (a run's fallback faces included), the font `resolveFontFile` finds (by default the one fontconfig resolves, as
   for the advances), once per face name and the font's own OS/2 `usWeightClass` and italic bit, which are the rule's
   `font-weight` (1 to 1000) and `font-style` (`normal` or `italic`). A bold request that resolves to the regular file
   shares its rule, so a renderer emboldens it as it would the installed face. Rules are in order of face name, then
@@ -176,8 +177,9 @@ the head carries the deck's own faces:
   `data:font/otf` (CFF), as `toHtml()` wrote before. Anything else in the element is an error for the WASM reader.
 - **A subset, glyph ids unchanged.** The font holds the face's tables with the outlines of every glyph the deck's
   characters reach (through the cmap, GSUB substitutions and composite glyphs) and every other glyph's outline empty;
-  its cmap maps only those characters, and its `post` has no glyph names. GSUB, GPOS, `kern`, `hmtx` and `vmtx` are the
-  face's own, so text shapes and advances exactly as with the installed face. A face whose OS/2 `fsType` sets bit 8
+  its cmap maps only those characters, and its `post` has no glyph names. GSUB, GPOS and `kern` are the face's own,
+  and so are the `hmtx`, `vmtx`, `hdmx` and `LTSH` entries of the glyphs kept (the others are zeroed, `LTSH` set to 1),
+  so text shapes and advances exactly as with the installed face. A face whose OS/2 `fsType` sets bit 8
   (no subsetting) is embedded whole. Characters the subset lacks fall through to the run's next family, as they would
   in the installed face. A run's fallback face gets only the characters (grapheme clusters) that the faces before it
   in the run's `font-family` do not map, since a browser never draws the others in it; the run's own face always gets

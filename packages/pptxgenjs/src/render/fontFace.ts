@@ -1,12 +1,15 @@
 // toHtml()'s `embedFonts: "subset"` (#688): an @font-face rule per installed face, weight and style the deck's text is
 // drawn in, its `src` a data: URI of the face subset to the characters it draws, so the HTML renders in the same faces on
 // a machine that does not have them (docs/HTML_PROFILE.md, "Embedded fonts").
-import type { NormalizedPresentation, NormalizedTextBox } from "@pdflapas/model";
+import { MAX_ELEMENT_DEPTH, type NormalizedPresentation, type NormalizedTextBox } from "@pdflapas/model";
+import type { DefaultTreeAdapterTypes } from "parse5";
 import type { FontFileResult, UnreadableFont } from "#src/defaults";
 import { sfntTables, unicodeGlyphs } from "#src/fontMetrics";
 import { subsetFont } from "#src/fontSubset";
 import { woffFont } from "#src/fontWoff";
 import { dataUri } from "#src/normalize/image";
+import { renderChart } from "./chart";
+import { parseMarkup } from "./fragment";
 import { fontFamilyCSS } from "./text";
 
 /** Looks up the font file a face is drawn with in a weight and style (PuppeteerGenOptions.resolveFontFile). */
@@ -32,13 +35,16 @@ const MAX_WEIGHT = 1000;
 const NON_BREAKING_HYPHEN = 0x2011;
 const HYPHEN_SUBSTITUTES: readonly number[] = [0x002d, 0x2010];
 const NO_BREAK_SPACE = 0x00a0;
+// The weight CSS draws bold from (font-weight 600 and up picks a bold face), and the generic families no font file is named.
+const BOLD_WEIGHT = 600;
+const GENERIC_FAMILIES: ReadonlySet<string> = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "math", "emoji", "fangsong", "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded"]);
 /** A run's text in the clusters a browser picks one face for. */
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /**
- * The @font-face rules that embed the deck's faces: for each face, weight and style its text runs, bullets and line
- * starts ask for (their fallback faces included), the font `resolve` finds, subset to the characters drawn in it, in
- * order of face name, weight and style, so the same deck gives the same bytes. A face `resolve` does not find is left to
+ * The @font-face rules that embed the deck's faces: for each face, weight and style its text runs, bullets, line starts
+ * and chart text ask for (their fallback faces included), the font `resolve` finds, subset to the characters drawn in
+ * it, in order of face name, weight and style, so the same deck gives the same bytes. A face `resolve` does not find is left to
  * the renderer's fonts; one whose licence forbids embedding (OS/2 fsType bit 1 or 9), or that cannot be read, is left
  * out and reported through `warn`; one whose licence forbids subsetting (bit 8) is embedded whole.
  */
@@ -66,11 +72,16 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
     // The code points each face, weight and style's font maps, by the same key; none for a face left to the renderer.
     const coverage = new Map<string, ReadonlyMap<number, number>>();
     const boxes: NormalizedTextBox[] = [];
+    const chartSvgs: string[] = [];
 
     for (const slide of model.slides) {
         for (const object of slide.hidden ? [] : slide.objects) {
             if (object.kind === "text") {
                 boxes.push(object.text);
+            } else if (object.kind === "chart") {
+                chartSvgs.push(renderChart(object.chart, object.style, "font"));
+            } else if (object.kind === "chartExtension") {
+                chartSvgs.push(object.svg);
             } else if (object.kind === "table") {
                 for (const row of object.table.rows) {
                     for (const cell of row.cells) {
@@ -81,7 +92,51 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
         }
     }
 
-    // shortcut: chart text (SVG <text>) is not embedded; add it when charts leave the unimplemented list (AGENTS.md).
+    // A run's characters, each grapheme cluster to its faces in order up to the first whose font maps all of it: a
+    // browser draws it there, so the faces after it never do (a CJK face's fallback CJK face would otherwise carry the
+    // same ideographs again). A non-breaking hyphen is drawn as another character: all faces. The run's own face is
+    // embedded even without characters, as its metrics set the line's height; line-start faces get the whole text.
+    const requestRun = (run: { fontFace: string; fallbackFaces?: readonly string[]; bold: boolean; italic: boolean; text: string }, lineStartFaces: readonly string[]) => {
+        for (const face of [run.fontFace, ...lineStartFaces]) {
+            request(face, run.bold, run.italic, face === run.fontFace ? "" : run.text);
+        }
+
+        for (const { segment } of GRAPHEMES.segment(run.text)) {
+            for (const face of [run.fontFace, ...(run.fallbackFaces ?? [])]) {
+                request(face, run.bold, run.italic, segment);
+                const key = `${face.toLowerCase()}\u0000${run.bold}\u0000${run.italic}`;
+                let cmap = coverage.get(key);
+
+                if (cmap === undefined) {
+                    const found = resolve(face, run.bold, run.italic);
+
+                    cmap = new Map();
+                    try {
+                        if (typeof found === "object" && found !== null && found.kind === "font") {
+                            const { field, field32 } = sfntTables(found.bytes, found.index, "subsetFont");
+
+                            cmap = unicodeGlyphs(field, field32, "subsetFont");
+                        }
+                    } catch {
+                        // An unreadable font maps nothing here; the loop below reports it.
+                    }
+
+                    coverage.set(key, cmap);
+                }
+
+                let covered = !segment.includes(String.fromCodePoint(NON_BREAKING_HYPHEN));
+
+                for (const character of segment) {
+                    covered &&= cmap.has(character.codePointAt(0) ?? 0);
+                }
+
+                if (covered) {
+                    break;
+                }
+            }
+        }
+    };
+
     for (const box of boxes) {
         for (const paragraph of box.paragraphs) {
             const lineStartFaces: string[] = [];
@@ -93,48 +148,7 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
             }
 
             for (const run of paragraph.runs) {
-                // The run's face is embedded even without characters: its metrics set the line's height.
-                for (const face of [run.fontFace, ...lineStartFaces]) {
-                    request(face, run.bold, run.italic, face === run.fontFace ? "" : run.text);
-                }
-
-                // A cluster goes to the run's faces in order up to the first whose font maps all of it: a browser
-                // draws it there, so the faces after it never do (a CJK face's fallback CJK face would otherwise
-                // carry the same ideographs again). A non-breaking hyphen is drawn as another character: all faces.
-                for (const { segment } of GRAPHEMES.segment(run.text)) {
-                    for (const face of [run.fontFace, ...(run.fallbackFaces ?? [])]) {
-                        request(face, run.bold, run.italic, segment);
-                        const key = `${face.toLowerCase()}\u0000${run.bold}\u0000${run.italic}`;
-                        let cmap = coverage.get(key);
-
-                        if (cmap === undefined) {
-                            const found = resolve(face, run.bold, run.italic);
-
-                            cmap = new Map();
-                            try {
-                                if (typeof found === "object" && found !== null && found.kind === "font") {
-                                    const { field, field32 } = sfntTables(found.bytes, found.index, "subsetFont");
-
-                                    cmap = unicodeGlyphs(field, field32, "subsetFont");
-                                }
-                            } catch {
-                                // An unreadable font maps nothing here; the loop below reports it.
-                            }
-
-                            coverage.set(key, cmap);
-                        }
-
-                        let covered = !segment.includes(String.fromCodePoint(NON_BREAKING_HYPHEN));
-
-                        for (const character of segment) {
-                            covered &&= cmap.has(character.codePointAt(0) ?? 0);
-                        }
-
-                        if (covered) {
-                            break;
-                        }
-                    }
-                }
+                requestRun(run, lineStartFaces);
             }
 
             const [first] = paragraph.runs;
@@ -146,6 +160,87 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
                 }
             }
         }
+    }
+
+    // Chart text: the characters of each SVG <text> and <tspan>, in the font its own or an ancestor's attributes and
+    // style declare (ECharts writes `font-family:…;font-weight:bold`, or the `font` shorthand; the 3D chart attributes).
+    for (const svg of chartSvgs) {
+        const parsed = parseMarkup(svg, "div", MAX_ELEMENT_DEPTH);
+
+        // Too deep for the HTML too: renderChart() and chartContainer() throw for it.
+        if (parsed.kind === "too-deep") {
+            continue;
+        }
+
+        const walk = (node: DefaultTreeAdapterTypes.ParentNode, inherited: { families: readonly string[]; bold: boolean; italic: boolean }) => {
+            for (const child of node.childNodes) {
+                if (child.nodeName === "#text" && "value" in child && inherited.families.length > 0 && child.value.trim() !== "") {
+                    const [fontFace = "", ...fallbackFaces] = inherited.families;
+
+                    requestRun({ fontFace, fallbackFaces, bold: inherited.bold, italic: inherited.italic, text: child.value }, []);
+                }
+
+                if (!("tagName" in child)) {
+                    continue;
+                }
+
+                const font = { ...inherited };
+                const declarations: [string, string][] = [];
+
+                for (const attribute of child.attrs) {
+                    if (attribute.name === "style") {
+                        for (const declaration of attribute.value.split(";")) {
+                            const colon = declaration.indexOf(":");
+
+                            if (colon > 0) {
+                                declarations.push([declaration.slice(0, colon).trim().toLowerCase(), declaration.slice(colon + 1).trim()]);
+                            }
+                        }
+                    } else {
+                        declarations.unshift([attribute.name.toLowerCase(), attribute.value.trim()]);
+                    }
+                }
+
+                for (let [name, value] of declarations) {
+                    if (name === "font") {
+                        // The shorthand: style and weight keywords, the size with its unit (and line height), then the families.
+                        const shorthand = /^((?:\S+\s+)*?)[\d.]+(?:[a-z]+|%)(?:\/\S+)?\s+(.+)$/i.exec(value);
+
+                        if (shorthand === null) {
+                            continue;
+                        }
+
+                        const keywords = (shorthand[1] ?? "").trim().split(/\s+/);
+
+                        font.italic = keywords.includes("italic") || keywords.includes("oblique");
+                        font.bold = keywords.some(keyword => keyword === "bold" || keyword === "bolder" || Number(keyword) >= BOLD_WEIGHT);
+                        [name, value] = ["font-family", shorthand[2] ?? ""];
+                    }
+
+                    if (name === "font-family") {
+                        const families: string[] = [];
+
+                        for (const family of value.split(",")) {
+                            const face = family.trim().replace(/^(["'])(.*)\1$/, "$2");
+
+                            if (face !== "" && !GENERIC_FAMILIES.has(face.toLowerCase())) {
+                                families.push(face);
+                            }
+                        }
+
+                        font.families = families;
+                    } else if (name === "font-weight") {
+                        font.bold = value === "bold" || value === "bolder" || Number(value) >= BOLD_WEIGHT;
+                    } else if (name === "font-style") {
+                        font.italic = value === "italic" || value.startsWith("oblique");
+                    }
+                }
+
+                walk(child, font);
+            }
+        };
+
+        walk(parsed.root, { families: [], bold: false, italic: false });
     }
 
     // Each embedded face by face name and its own weight and style: a bold request that resolves to the regular file
@@ -160,7 +255,7 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
         if (typeof found !== "object" || found === null || !["font", "unknown", "unreadable"].includes(found.kind)) {
             return {
                 kind: "invalid",
-                message: `PuppeteerGen option \`resolveFontFile\` returned ${JSON.stringify(found)} for ${JSON.stringify(face)}; return { kind: "font", bytes, index }, { kind: "unknown" } or { kind: "unreadable", face, path, reason }.`,
+                message: `Option \`resolveFontFile\` returned ${JSON.stringify(found)} for ${JSON.stringify(face)}; return { kind: "font", bytes, index }, { kind: "unknown" } or { kind: "unreadable", face, path, reason }.`,
             };
         }
 
@@ -174,7 +269,7 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
         }
 
         if (!(found.bytes instanceof Uint8Array) || !Number.isInteger(found.index) || found.index < 0) {
-            return { kind: "invalid", message: `PuppeteerGen option \`resolveFontFile\` returned a font for ${JSON.stringify(face)} whose bytes are not a Uint8Array or whose index is not a non-negative integer.` };
+            return { kind: "invalid", message: `Option \`resolveFontFile\` returned a font for ${JSON.stringify(face)} whose bytes are not a Uint8Array or whose index is not a non-negative integer.` };
         }
 
         // The face's weight, style and licence; a font without them cannot be embedded.
@@ -224,4 +319,30 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
     }
 
     return { kind: "css", css: rules.join("\n") };
+}
+
+/**
+ * modelToHtml()'s and modelToPdf()'s `embedFonts` @font-face rules for `model`, each face left out a console warning;
+ * none without the option. Throws a TypeError for an option or a `resolveFontFile` result that is not one.
+ */
+export function modelFontFaces(model: NormalizedPresentation, options: { embedFonts?: "subset"; resolveFontFile?: FontFileLookup | null }): string {
+    if (options.embedFonts === undefined) {
+        return "";
+    }
+
+    if (options.embedFonts !== "subset") {
+        throw new TypeError(`Option \`embedFonts\` must be "subset" or left out, got ${JSON.stringify(options.embedFonts)}`);
+    }
+
+    if (typeof options.resolveFontFile !== "function") {
+        throw new TypeError('Option `embedFonts: "subset"` needs `resolveFontFile` to read the fonts: pass one, or use the Node entry ("@pdflapas/pptxgenjs"), which asks fontconfig');
+    }
+
+    const faces = embeddedFontFaces(model, options.resolveFontFile, message => console.warn(message));
+
+    if (faces.kind === "invalid") {
+        throw new TypeError(faces.message);
+    }
+
+    return faces.css;
 }

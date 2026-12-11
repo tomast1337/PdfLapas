@@ -13,6 +13,7 @@ import { dataUri, IMAGE_SOURCE_LIMITS, type ImageSourceOptions, imageResolver, i
 import { resolveFileName } from "./output";
 import { parseModel } from "./modelSchema";
 import { type HtmlPresentationDocument, type ModelToHtmlOptions, trustedModelToHtml } from "./render/document";
+import { modelFontFaces } from "./render/fontFace";
 import { checkedRenderer, type ModelToPdfOptions as CoreModelToPdfOptions, trustedModelToPdf } from "./render/pdf";
 import type { PageSizeInput } from "./pageLayouts";
 import type { PptxWriteFileProps } from "./pptx";
@@ -313,7 +314,10 @@ const MODEL_HTML_MODULE = new URL(`./modelHtml${extname(fileURLToPath(import.met
  * checked first (InvalidModelError) and not modified.
  */
 export async function modelToHtml(model: unknown, options: ModelToHtmlOptions = {}): Promise<HtmlPresentationDocument> {
-    return trustedModelToHtml(parseModel(model), { components: options.components, resolveImage: imageResolver(options, resolveImageSource), createDocument: options.createDocument ?? createNodeDocument });
+    const parsed = parseModel(model);
+    const fontFaces = modelFontFaces(parsed, { embedFonts: options.embedFonts, resolveFontFile: options.resolveFontFile === undefined ? resolveInstalledFontFile : options.resolveFontFile });
+
+    return trustedModelToHtml(parsed, { components: options.components, resolveImage: imageResolver(options, resolveImageSource), createDocument: options.createDocument ?? createNodeDocument, fontFaces });
 }
 
 /**
@@ -416,12 +420,15 @@ export type ModelToPdfOptions = Omit<CoreModelToPdfOptions, "renderer"> & {
 export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}): Promise<Uint8Array> {
     const renderer = checkedRenderer("modelToPdf()", nodeRenderer(options.renderer), "pass { renderer } in its options");
 
-    return trustedModelToPdf(parseModel(model), {
+    const parsed = parseModel(model);
+
+    return trustedModelToPdf(parsed, {
         renderer,
         components: options.components,
         resolveImage: imageResolver(options, resolveImageSource),
         createDocument: options.createDocument ?? createNodeDocument,
         htmlModule: MODEL_HTML_MODULE,
+        fontFaces: modelFontFaces(parsed, { embedFonts: options.embedFonts, resolveFontFile: options.resolveFontFile === undefined ? resolveInstalledFontFile : options.resolveFontFile }),
     });
 }
 

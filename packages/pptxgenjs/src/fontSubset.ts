@@ -18,6 +18,14 @@ const HEAD_CHECKSUM_ADJUSTMENT = 8;
 const HEAD_INDEX_TO_LOC_FORMAT = 50;
 const CHECKSUM_MAGIC = 0xb1b0afba;
 const MAXP_NUM_GLYPHS = 4;
+// hhea and vhea: uint16 numberOfHMetrics / numOfLongVerMetrics at 34; hmtx and vmtx hold that many 4-byte (advance,
+// side bearing) pairs, then a 2-byte side bearing for each glyph after them.
+const METRICS_HEADER_LONG_COUNT = 34;
+// hdmx: version, int16 numRecords, int32 sizeDeviceRecord, then records of uint8 pixelSize, maxWidth and a width per
+// glyph; LTSH: version, numGlyphs, then a uint8 yPel per glyph.
+const HDMX_HEADER_SIZE = 8;
+const HDMX_RECORD_HEADER_SIZE = 2;
+const LTSH_HEADER_SIZE = 4;
 // post: a 32-byte header whose version 3.0 says the font has no glyph names.
 const POST_HEADER_SIZE = 32;
 const POST_VERSION_3 = 0x00030000;
@@ -961,6 +969,69 @@ export function subsetFont(bytes: Uint8Array, faceIndex: number, codePoints: Ite
             out.set("head", headOut);
         } else if (cff !== undefined) {
             out.set("CFF ", subsetCff(cff, glyphs));
+        }
+
+        // The per-glyph metrics of the glyphs not kept, zeroed: no text reaches them, and runs of zeros deflate to
+        // almost nothing in the WOFF (a CJK face's hmtx and vmtx were a fifth of its subset). Glyph ids stay. The last
+        // long metric stays too, as the glyphs after it take its advance.
+        for (const [tag, metricsHeader] of [
+            ["hmtx", "hhea"],
+            ["vmtx", "vhea"],
+        ] as const) {
+            const metrics = readers.get(tag);
+            const header = readers.get(metricsHeader);
+
+            if (metrics === undefined || header === undefined) {
+                continue;
+            }
+
+            const longMetrics = header.u16(METRICS_HEADER_LONG_COUNT);
+            const trimmed = Uint8Array.from(metrics.slice(0, metrics.length));
+
+            for (let glyph = 0; glyph < glyphCount; glyph++) {
+                const [at, size] = glyph < longMetrics ? [4 * glyph, 4] : [4 * longMetrics + 2 * (glyph - longMetrics), 2];
+
+                if (!glyphs.has(glyph) && glyph !== longMetrics - 1 && at + size <= trimmed.length) {
+                    trimmed.fill(0, at, at + size);
+                }
+            }
+
+            out.set(tag, trimmed);
+        }
+
+        // hdmx's device widths (a byte per glyph in each record after its pixel size and maximum width) zeroed the
+        // same way, and LTSH's linear thresholds set to 1, "linear at every size".
+        const hdmx = readers.get("hdmx");
+
+        if (hdmx !== undefined) {
+            const trimmed = Uint8Array.from(hdmx.slice(0, hdmx.length));
+            const [records, recordSize] = [hdmx.i16(2), hdmx.i32(4)];
+
+            for (let record = 0; record < records; record++) {
+                const widths = HDMX_HEADER_SIZE + record * recordSize + HDMX_RECORD_HEADER_SIZE;
+
+                for (let glyph = 0; glyph < glyphCount && glyph < recordSize - HDMX_RECORD_HEADER_SIZE && widths + glyph < trimmed.length; glyph++) {
+                    if (!glyphs.has(glyph)) {
+                        trimmed[widths + glyph] = 0;
+                    }
+                }
+            }
+
+            out.set("hdmx", trimmed);
+        }
+
+        const ltsh = readers.get("LTSH");
+
+        if (ltsh !== undefined) {
+            const trimmed = Uint8Array.from(ltsh.slice(0, ltsh.length));
+
+            for (let glyph = 0; glyph < glyphCount && LTSH_HEADER_SIZE + glyph < trimmed.length; glyph++) {
+                if (!glyphs.has(glyph)) {
+                    trimmed[LTSH_HEADER_SIZE + glyph] = 1;
+                }
+            }
+
+            out.set("LTSH", trimmed);
         }
 
         return { kind: "font", bytes: writeSfnt(glyf !== undefined ? SFNT_TRUETYPE : SFNT_CFF, out) };

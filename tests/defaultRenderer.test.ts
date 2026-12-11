@@ -49,6 +49,19 @@ describe("the Node entry's default renderer", () => {
         await expect(refused.toPdf()).rejects.toThrow("CSS property 'filter' on <div> is not drawn by the WASM renderer: render this component with Puppeteer");
     });
 
+    test("names the options it takes when the WASM renderer skips something, not the WASM renderer's own", async () => {
+        // The WASM renderer does not write PDF comments: one it reports, refusing unless onUnsupported is "warn".
+        const model = deck().getModel();
+        const slide = model.slides[0]!;
+        const object = slide.objects[0]!;
+        const commented = { ...model, slides: [{ ...slide, objects: [{ ...object, style: { ...object.style, comments: ["Lorem ipsum"] } }] }] };
+        const error = await modelToPdf(commented).catch((thrown: unknown) => thrown);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toContain('The WASM renderer cannot draw everything in this presentation (pass { renderer }: createWasmRenderer({ fonts, onUnsupported: "warn" }) from @pdflapas/wasm to render anyway, or "puppeteer"):\n- ');
+        expect((error as Error).message).toContain("PDF comments (data-pdf-comment) not written");
+    });
+
     test('renderer: "puppeteer" prints with Chromium, as PuppeteerPdfRenderer does', async () => {
         const pres = deck({ renderer: "puppeteer" });
         const expected = await new PuppeteerPdfRenderer().render(await pres.toHtml());

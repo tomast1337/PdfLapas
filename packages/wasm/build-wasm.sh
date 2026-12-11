@@ -191,7 +191,9 @@ root=$PWD
 # document's length, line link boxes moved with their baselines, each fixed box painted at its place in the stacking
 # order, and page names taken per table row and once per flex row or grid, 2,577,551 -> 2,578,044 B measured;
 # budget = that size.
-GZIP_BUDGET=2578044
+# +175 B: a border on only some sides drawn as those sides' bands in one path, not as an even-odd ring whose missing
+# sides leave a hairline, 2,578,044 -> 2,578,219 B measured; budget = that size.
+GZIP_BUDGET=2578219
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

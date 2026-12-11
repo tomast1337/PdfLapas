@@ -7,7 +7,7 @@ import { type Color, color, type Parsed, px, readStyle, take } from "./css";
 import { children, type Element, hasAttribute, textContent } from "./dom";
 import type { Face } from "./fonts";
 import { DATA_URI, dataUriBytes, rasterOf } from "./imageData";
-import { internals, opacityGroup } from "./internals";
+import { internals, opacityGroup, type PdfkitFont } from "./internals";
 import { captureFill, fill, type Paint, pdfNumber, stroke, useFace } from "./paint";
 import { drawSvgImage } from "./svgImage";
 import { reportUnread } from "./text/read";
@@ -188,7 +188,41 @@ export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: read
             const runColor = { rgb: [op.color[0], op.color[1], op.color[2]] as const, alpha: op.color[3] };
             const pdf = internals(doc);
 
+            // PDFKit's PDF font descriptor holds a face's hhea ascent and descent, and text extraction boxes each word by
+            // them. Chromium's (Skia over FreeType) holds the OS/2 typo ones for a TrueType face that sets
+            // USE_TYPO_METRICS; a CFF face it writes as Type1C without them, so readers take the subset's FontBBox, which
+            // for a CJK face (glyphs on the ideographic em box) is its typo ascent and descent, as pdf-core's
+            // `component_pdf_font` writes. Where they differ, component text draws in a font of its own with those, so
+            // its words extract where Chromium's do; slide text keeps the face's font, so a deck's PDF does not change.
+            // shortcut: other CFF faces' subset bounds differ from their typo metrics; write the subset's glyph bounds if
+            // a fixture shows it.
+            const os2 = face.font["OS/2"] as { fsSelection?: { useTypoMetrics?: boolean }; typoAscender?: number; typoDescender?: number } | undefined; // `as`: the declared Os2Table omits these fields
+            // `as`: as in fonts.ts, the table directory @types/fontkit does not declare.
+            const cff = !("glyf" in ((face.font as unknown as { directory?: { tables?: Record<string, unknown> } }).directory?.tables ?? {}));
+            const typo =
+                (cff || os2?.fsSelection?.useTypoMetrics) && os2?.typoAscender !== undefined && os2.typoDescender !== undefined && (os2.typoAscender !== face.font.ascent || os2.typoDescender !== face.font.descent)
+                    ? { ascent: os2.typoAscender, descent: os2.typoDescender }
+                    : undefined;
+
             useFace(paint, face, op.size);
+            if (typo) {
+                const key = `${face.key}T`;
+
+                // A font of its own, built as PDFKit builds the face's (an EmbeddedFont): PDFKit's `font()` hands back
+                // the face's font for any other name of the same face, since it keeps one font per PostScript name.
+                if (!pdf._fontFamilies[key]) {
+                    // `as`: `_font` is the face's EmbeddedFont, just opened by useFace, whose constructor takes these.
+                    const Embedded = pdf._font.constructor as new (document: PDFKit.PDFDocument, font: unknown, id: string) => PdfkitFont;
+                    const own = new Embedded(doc, face.font, `F${++pdf._fontCount}`);
+
+                    own.ascender = typo.ascent * own.scale;
+                    own.descender = typo.descent * own.scale;
+                    pdf._fontFamilies[key] = own;
+                }
+
+                doc.font(key);
+            }
+
             const font = pdf._font;
 
             doc.save();

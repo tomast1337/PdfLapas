@@ -40,6 +40,7 @@ const WEBP = "data:image/webp;base64,UklGRhwAAABXRUJQVlA4TA8AAAAvAQAAAAcQ/Y/+ByK
 const createDocument = () => new JSDOM("<!DOCTYPE html><html><head></head><body></body></html>").window.document;
 const systemFonts = await loadSystemFonts();
 const liberationSans = await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ });
+const cjkSans = await loadSystemFonts({ match: /^NotoSansCJK-Regular\.ttc$/ }).catch(() => []);
 const pdftotext = Bun.which("pdftotext");
 
 /** The inflated content streams of every page, in page order (PDFKit starts each with its y flip). */
@@ -456,6 +457,24 @@ describe("PDFKit renderer", () => {
             await rm(directory, { recursive: true, force: true });
             await renderer.close();
         }
+    });
+
+    test.skipIf(!cjkSans.length)("writes a component font's ascent and descent as Chromium does, in a font of its own where PDFKit's differ (#880)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: [...liberationSans, ...cjkSans] });
+        const deck = new NodePuppeteerGen(PAGE);
+        const slide = deck.addSlide();
+
+        slide.addText("Lorem 日本", { x: 1, y: 3, w: 4, h: 0.5, fontFace: "Noto Sans CJK JP" });
+        deck.registerComponent("test/cjk", 1, { render: () => `<p style="margin:0;font-family:'Noto Sans CJK JP'">Lorem 日本</p>` });
+        slide.addComponent({ type: "test/cjk", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 0.5 });
+        const pdf = new TextDecoder("latin1").decode(await renderer.render(await deck.toHtml()));
+
+        // The slide's text keeps PDFKit's hhea ascent and descent (1160 and -288 of 1000 units). Chromium writes a CFF
+        // face without them, and readers take its subset's bounds, the typo ones (880 and -120) for CJK glyphs: the
+        // component draws in a second font of the face with those.
+        expect(pdf).toContain("/Ascent 1160\n/Descent -288");
+        expect(pdf).toContain("/Ascent 880\n/Descent -120");
+        await renderer.close();
     });
 
     test.skipIf(!pdftotext)("reads each span of a component line once, where its spans share one face and size (#878)", async () => {

@@ -16,7 +16,11 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # snapshot.ubuntu.com intermittently fails TLS/fetches or stalls mid-download: retry, and drop a
 # stalled connection after 30s (apt's default is 120s per attempt) so the retry starts sooner.
-RUN printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' > /etc/apt/apt.conf.d/80-retries \
+# Every package below comes from main or universe; without restricted and multiverse, a missing
+# index of those (the snapshot has served 404/503 for -updates/multiverse, -security/restricted)
+# cannot fail `apt-get update`. The -updates/-security pockets stay: they hold the pinned versions.
+RUN sed -i 's/^Components: .*/Components: main universe/' /etc/apt/sources.list.d/ubuntu.sources \
+    && printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' > /etc/apt/apt.conf.d/80-retries \
     && apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates \
     && apt-get update --snapshot "$APT_SNAPSHOT" \

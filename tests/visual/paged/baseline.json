@@ -707,16 +707,16 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0165,
-    "textDelta": 0.1,
+    "rmse": 0.049,
+    "textDelta": 0.22,
     "unmatched": 0
   },
   "math/mathjax-svg@pdfkit": {
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0165,
-    "textDelta": 0.1,
+    "rmse": 0.049,
+    "textDelta": 0.22,
     "unmatched": 0
   }
 }

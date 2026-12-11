@@ -2743,6 +2743,33 @@ mod tests {
     }
 
     #[test]
+    fn writes_component_fonts_ascent_and_descent_as_chromium() {
+        let (Some(sans), Some(cjk)) = (liberation_sans(), crate::tests::noto_sans_cjk()) else {
+            return eprintln!("Liberation Sans or Noto Sans CJK not installed: font descriptors not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(sans);
+        r.add_font(cjk);
+        let count = |pdf: &[u8], needle: &[u8]| pdf.windows(needle.len()).filter(|w| w == &needle).count();
+        // Liberation Sans's OS/2 typo ascent and descent are 1491 and -431 of 2048 units, its hhea ones 1854 and -434.
+        let (typo, hhea) = (
+            b"/Ascent 728.02734/Descent -210.44922".as_slice(),
+            b"/Ascent 905.27344/Descent -211.91406".as_slice(),
+        );
+        // A slide's text keeps krilla's descriptor, the typo metrics.
+        let slide = r.render_html(&document(crate::profile::tests::TEXT)).unwrap();
+        assert_eq!((count(&slide, typo), count(&slide, hhea)), (1, 0));
+        // Component text in the same face gets FreeType's, the hhea ones (Liberation Sans does not set
+        // USE_TYPO_METRICS), as Chromium writes them, in a font of its own; the slide's text keeps its font.
+        let markup = component(r#"<p style="margin:0;font-family:Arial">Lorem <span lang="ja">日本</span></p>"#);
+        let both = r.render_html(&document(&format!("{}{markup}", crate::profile::tests::TEXT))).unwrap();
+        assert_eq!((count(&both, typo), count(&both, hhea)), (1, 1));
+        // A CFF face keeps krilla's typo metrics: Chromium writes no ascent or descent, and readers take its subset's
+        // bounds, which for CJK glyphs are the typo ascent and descent (880 and -120).
+        assert_eq!(count(&both, b"/Ascent 880/Descent -120"), 1);
+    }
+
+    #[test]
     fn falls_back_along_the_family_list_then_per_character() {
         let Some(runs) = faces_of(
             r#"<p style="font-family:'No Such Face', 'Times New Roman', serif">a</p><p style="font-family:'No Such Face', Arial">b 中</p><p lang="ko" style="font-family:Arial">中</p><p lang="zh-TW" style="font-family:Arial">中</p>"#,

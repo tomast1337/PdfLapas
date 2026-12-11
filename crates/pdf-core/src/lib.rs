@@ -59,7 +59,8 @@ const PT_PER_PX: f32 = PT_PER_IN / PX_PER_IN;
 pub struct Renderer {
     fonts: FontContext,
     layout_cx: LayoutContext<Brush>,
-    pdf_fonts: HashMap<(u64, u32), Font>,
+    /// Each font face's PDF font, and once a component draws in it, the one component text takes (`component_pdf_font`).
+    pdf_fonts: HashMap<(u64, u32), (Font, Option<Font>)>,
     warnings: BTreeSet<String>,
     /// Run faces of the current render that no registered font provides (`text::font`).
     missing_fonts: Vec<MissingFont>,

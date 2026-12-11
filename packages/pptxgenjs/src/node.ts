@@ -380,6 +380,8 @@ const PUPPETEER_RENDERER: PresentationRenderer = {
 /**
  * Closes the Chromium that Puppeteer renders share, now instead of after a second idle. Does nothing when the optional
  * @pdflapas/puppeteer is not installed: no Chromium was started.
+ * @deprecated Still supported, but prefer the default WASM renderer, which starts no browser; `closeDefaultRenderer()`
+ * frees its memory. Needed only with `renderer: "puppeteer"`. See docs/MIGRATION.md.
  */
 export async function closeBrowser(): Promise<void> {
     const puppeteer = await import("@pdflapas/puppeteer").catch(() => undefined);
@@ -398,7 +400,12 @@ function nodeRenderer(renderer: PresentationRenderer | "puppeteer" | undefined):
 
 /** modelToPdf()'s options in the Node entry: `renderer` may also be "puppeteer", and defaults to the shared WASM renderer. */
 export type ModelToPdfOptions = Omit<CoreModelToPdfOptions, "renderer"> & {
-    /** Draws the HTML: a PresentationRenderer, or "puppeteer" (needs @pdflapas/puppeteer and puppeteer installed). Default: the shared WASM renderer. */
+    /**
+     * Draws the HTML: a PresentationRenderer, or "puppeteer" (needs @pdflapas/puppeteer and puppeteer installed). Default: the shared WASM renderer.
+     * The "puppeteer" value is deprecated but still supported: prefer the default, or `createWasmRenderer({ fonts })`
+     * from `@pdflapas/wasm`. Chromium is kept for what WASM refuses (component CSS it names as unsupported, `@font-face`
+     * fonts in a component, PDF comments, tagged PDFs). See docs/MIGRATION.md.
+     */
     renderer?: PresentationRenderer | "puppeteer";
 };
 
@@ -420,7 +427,12 @@ export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}
 
 /** PuppeteerGen's options in the Node entry: `renderer` may also be "puppeteer", and defaults to the shared WASM renderer. */
 export type PuppeteerGenOptions = Omit<CorePuppeteerGenOptions, "renderer"> & {
-    /** Draws the HTML: a PresentationRenderer, or "puppeteer" (needs @pdflapas/puppeteer and puppeteer installed). Default: the shared WASM renderer. */
+    /**
+     * Draws the HTML: a PresentationRenderer, or "puppeteer" (needs @pdflapas/puppeteer and puppeteer installed). Default: the shared WASM renderer.
+     * The "puppeteer" value is deprecated but still supported: prefer the default, or `createWasmRenderer({ fonts })`
+     * from `@pdflapas/wasm`. Chromium is kept for what WASM refuses (component CSS it names as unsupported, `@font-face`
+     * fonts in a component, PDF comments, tagged PDFs). See docs/MIGRATION.md.
+     */
     renderer?: PresentationRenderer | "puppeteer";
 };
 

@@ -1,6 +1,8 @@
 /**
  * The Puppeteer launch options a `PuppeteerPdfRenderer` accepts, with Puppeteer's meaning
  * (https://pptr.dev/api/puppeteer.launchoptions).
+ * @deprecated Still supported, but prefer the default WASM renderer (`@pdflapas/wasm`), which launches no browser and
+ * takes `createWasmRenderer({ fonts })` instead. Needed only while you print with `PuppeteerPdfRenderer`. See docs/MIGRATION.md.
  */
 // shortcut: a subset of puppeteer's LaunchOptions, declared here because importing that type puts puppeteer's
 // Node typings into the public declarations; add a field when a caller needs it.

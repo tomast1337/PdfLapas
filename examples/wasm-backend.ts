@@ -30,6 +30,7 @@ const renderer = await createWasmRenderer({ fonts: await loadSystemFonts(), onUn
 // By default anything the renderer cannot draw throws; pass `onUnsupported: "warn"` to get the PDF and
 // read the skipped items from renderer.warnings() instead.
 
+// Chromium is optional and discouraged (still supported): printed here only to compare the two backends.
 await buildDeck(new pptxgen(undefined, { renderer: "puppeteer" })).writeFile({ fileName: "wasm-backend-puppeteer.pdf" });
 await buildDeck(new pptxgen(undefined, { renderer })).writeFile({ fileName: "wasm-backend-wasm.pdf" });
 console.log("Wrote wasm-backend-puppeteer.pdf and wasm-backend-wasm.pdf");

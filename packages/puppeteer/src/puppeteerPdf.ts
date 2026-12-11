@@ -25,7 +25,11 @@ import { restrictedFonts } from "./fontEmbedding";
 import { withUnifiedIdeographs } from "./toUnicode";
 import { type3FontNames, withType1CFonts } from "./type3Fonts";
 
-/** Options for `PuppeteerPdfRenderer`. */
+/**
+ * Options for `PuppeteerPdfRenderer`.
+ * @deprecated Still supported, but prefer `WasmRendererOptions` with `createWasmRenderer` from `@pdflapas/wasm`. The
+ * `tagged` option has no WASM equivalent yet: keep Chromium if you need a tagged PDF. See docs/MIGRATION.md.
+ */
 export type PuppeteerPdfRendererOptions = {
     /** Merged over `DEFAULT_LAUNCH_OPTIONS` (shallowly: `args` given here replaces the default args). */
     readonly launchOptions?: PuppeteerLaunchOptions;
@@ -43,6 +47,13 @@ export type PuppeteerPdfRendererOptions = {
     readonly tagged?: boolean;
 };
 
+/**
+ * Prints the HTML presentation document to PDF in a shared headless Chromium.
+ * @deprecated Still supported, but prefer the default WASM renderer: leave `renderer` out, or pass
+ * `createWasmRenderer({ fonts })` from `@pdflapas/wasm`. Chromium is kept for what WASM refuses: HTML outside its
+ * profile and pagination subset, component CSS it names as unsupported (such as `filter`), `@font-face` fonts in a
+ * component or in WOFF/WOFF2, PDF comments, and tagged PDFs. See docs/MIGRATION.md.
+ */
 export class PuppeteerPdfRenderer implements PresentationRenderer {
     private readonly launchOptions: PuppeteerLaunchOptions;
     private readonly onMissingFont: MissingFontPolicy;

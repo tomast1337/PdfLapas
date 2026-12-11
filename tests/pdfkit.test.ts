@@ -1270,6 +1270,15 @@ describe("PDFKit renderer", () => {
             ]);
         });
 
+        test("reads generated SVG as MathJax writes it: metadata, the root's vertical-align and currentColor (#918)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+            const svg = `<svg style="vertical-align: -0.798ex;" xmlns="http://www.w3.org/2000/svg" color="#0000FF" role="img" focusable="false" aria-hidden="true" viewBox="0 0 10 10"><g stroke="currentColor" fill="currentColor" stroke-width="0" data-mml-node="math"><rect data-c="78" width="10" height="10"/></g></svg>`;
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 1, h: 1 }));
+
+            expect(pageContents(pdf)[0]).toContain("0 0 1 scn");
+            expect(renderer.warnings()).toEqual([]);
+        });
+
         test("fades a translucent SVG picture as one group, as Chromium composites an img", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts });
             const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="red"/><circle cx="5" cy="5" r="3" fill="white"/></svg>`;

@@ -20,7 +20,7 @@ import { DEFAULT_LAUNCH_OPTIONS, type PuppeteerLaunchOptions } from "./launchOpt
 import { type DocumentInfo, withDocumentInfo } from "./pdfInfo";
 import { type PdfComment, withPdfComments } from "./pdfComments";
 import { LINK_PLACEHOLDER, withLinkUris } from "./pdfLinks";
-import { metricSubstitute, PRINT_ZOOM, printHtml } from "./printWorkarounds";
+import { metricSubstitute, printHtml, printZoom } from "./printWorkarounds";
 import { restrictedFonts } from "./fontEmbedding";
 import { withUnifiedIdeographs } from "./toUnicode";
 import { type3FontNames, withType1CFonts } from "./type3Fonts";
@@ -138,8 +138,8 @@ export class PuppeteerPdfRenderer implements PresentationRenderer {
                     // width/height paper up and centres the @page box on it at a whole CSS px, shifting everything by up to
                     // 1px (0.75pt) on sizes such as 8.2646 x 11.695in; LibreOffice and PowerPoint place it at the origin.
                     preferCSSPageSize: true,
-                    // printHtml lays the document out at PRINT_ZOOM; this scales it back to the deck size.
-                    scale: 1 / PRINT_ZOOM,
+                    // printHtml lays the document out at printZoom(html); this scales it back to the deck size.
+                    scale: 1 / printZoom(html),
                     printBackground: true,
                     margin: { top: 0, right: 0, bottom: 0, left: 0 },
                     tagged: this.tagged,

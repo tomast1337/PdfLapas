@@ -199,7 +199,9 @@ root=$PWD
 # ex sizes, 2,577,610 -> 2,578,542 B measured; budget = that size.
 # -266 B: right-to-left marks around tab placeholders in right-to-left paragraphs (#205), measured on top of #918,
 # 2,578,542 -> 2,578,276 B; budget = that size.
-GZIP_BUDGET=2578276
+# +74 B: slide text drawn in the font copy with Chromium's ascent and descent that only components took (#922), one
+# font path instead of two, 2,578,276 -> 2,578,350 B measured; budget = that size.
+GZIP_BUDGET=2578350
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

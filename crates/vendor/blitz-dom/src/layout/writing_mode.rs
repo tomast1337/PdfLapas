@@ -181,11 +181,11 @@ impl LayoutPassState<'_> {
                     (AvailableSpace::Definite(size), _) => size,
                     (_, Some(size)) => size,
                     _ => {
-                        let viewport = self.stylist.device().au_viewport_size();
+                        let viewport = self.initial_containing_block();
                         if parent_wm.is_vertical() {
-                            viewport.width.to_f32_px()
+                            viewport.width
                         } else {
-                            viewport.height.to_f32_px()
+                            viewport.height
                         }
                     }
                 };
@@ -225,11 +225,7 @@ impl LayoutPassState<'_> {
     /// which it replaces: rounding is applied to cumulative physical positions so that adjacent
     /// boxes never gain gaps or overlaps.
     pub(crate) fn physicalise_and_round_layout(&mut self, root: NodeId) {
-        let viewport = self.stylist.device().au_viewport_size();
-        let viewport = Size {
-            width: viewport.width.to_f32_px(),
-            height: viewport.height.to_f32_px(),
-        };
+        let viewport = self.initial_containing_block();
         let root_wm = self.layout_wm_of(dom_node_id(root));
         self.physicalise_and_round_inner(root, root_wm, viewport, Point::ZERO, Point::ZERO);
     }
@@ -577,11 +573,7 @@ impl BaseDocument {
         root_id: Option<crate::NodeId>,
     ) -> (crate::util::Point<f32>, WritingMode, Size<f32>) {
         let Some(placer_id) = node.containing_block().filter(|_| Some(node_id) != root_id) else {
-            let viewport = self.stylist.device().au_viewport_size();
-            let viewport = Size {
-                width: viewport.width.to_f32_px(),
-                height: viewport.height.to_f32_px(),
-            };
+            let viewport = self.initial_containing_block();
             let wm = root_id.map_or(WritingMode::empty(), |root| {
                 self.nodes[root].layout_data().writing_mode
             });

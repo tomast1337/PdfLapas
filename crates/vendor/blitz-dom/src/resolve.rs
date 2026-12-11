@@ -437,11 +437,11 @@ impl BaseDocument {
     /// TODO: update taffy to use an associated type instead of slab key
     /// TODO: update taffy to support traited styles so we don't even need to rely on taffy for storage
     pub fn resolve_layout(&mut self) {
-        let size = self.stylist.device().au_viewport_size();
+        let size = self.initial_containing_block();
 
         let available_space = taffy::Size {
-            width: AvailableSpace::Definite(size.width.to_f32_px()),
-            height: AvailableSpace::Definite(size.height.to_f32_px()),
+            width: AvailableSpace::Definite(size.width),
+            height: AvailableSpace::Definite(size.height),
         };
 
         let root_element_id = crate::taffy_node_id(self.root_element().id);

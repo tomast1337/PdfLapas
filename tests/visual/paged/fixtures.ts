@@ -341,6 +341,14 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
             `<div class="box">${filler(4)}</div><section class="tall"><div class="box">${filler(4, 1)}</div><p>${filler(6, 2)}</p></section>`,
         ),
     },
+    // vw in a later run of a wider named page: the first page's width, the run's lines at their own (#914).
+    {
+        name: "named/vw-wider",
+        html: small(
+            `@page wide { size: 6in 3in } .wide { page: wide } p { margin: 0 0 8px } .box { width: 50vw; background: #e3f0e3; border: 2px solid #3c763d; box-sizing: border-box; margin: 0 0 8px }`,
+            `<div class="box">${filler(4)}</div><section class="wide"><div class="box">${filler(6, 1)}</div><p>${filler(20, 2)}</p></section>`,
+        ),
+    },
     // MathJax's SVG output for Markdown math, unchanged, as examples/markdown-math.ts prints it: an inline fraction on
     // the baseline, a display sum centred, and a table after them, in the body's colour.
     {

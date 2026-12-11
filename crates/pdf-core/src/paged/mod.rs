@@ -584,8 +584,14 @@ impl Renderer {
                 .is_none_or(|l| (l.area.0 - area.0).abs() > WIDTH_EPSILON || (l.area.1 - area.1).abs() > WIDTH_EPSILON)
             {
                 if laid.is_some() {
-                    // shortcut: Blitz's viewport is whole px (see `parse_document`).
-                    document.set_viewport(Viewport::new(area.0.round() as u32, area.1.round() as u32, 1.0, ColorScheme::Light));
+                    // The first page is the viewport, which resolves vw and vh in every run, as Chromium's (#906, #914);
+                    // a later run lays out at its own width. shortcut: Blitz's viewport is whole px (see
+                    // `parse_document`), so the run's width is too.
+                    if segment == 0 {
+                        document.set_viewport(Viewport::new(area.0.round() as u32, area.1.round() as u32, 1.0, ColorScheme::Light));
+                    } else {
+                        document.set_layout_size(Some((area.0.round() as f32, area.1.round() as f32)));
+                    }
                     document.resolve(0.0);
                     if segment == 0 {
                         stick(&mut document, area)?;
@@ -2523,6 +2529,23 @@ mod tests {
         assert_eq!(with.pages[1].height, 480.0);
         let moved = run(&with, 1, "after").3 - run(&without, 1, "after").3;
         assert!((moved - 28.8).abs() < 0.01, "{moved}");
+    }
+
+    #[test]
+    fn resolves_vw_against_the_first_page_in_every_run() {
+        // As Chromium 157 prints it (#914): 50vw is 192 px on a wider named page too, the first page being 384 px wide,
+        // while the run's lines still fill its own 576 px.
+        let css = "@page wide { size: 6in 3in } .wide { page: wide } .half { margin-left: 50vw }";
+        let line = "a b c d e f g h i j k l m n o p q r s t u v w x y z a b c d e";
+        let paged = paginate(
+            css,
+            &format!("<div>x</div><div class=\"wide\"><div class=\"half\">B</div><div>{line}</div></div>"),
+        )
+        .unwrap();
+        assert_eq!(paged.pages[1].width, 576.0);
+        assert_eq!(run(&paged, 1, "B").1, 192.0);
+        let text = run(&paged, 1, line);
+        assert!(text.2 > 384.0 && text.2 <= 576.0, "{text:?}");
     }
 
     #[test]

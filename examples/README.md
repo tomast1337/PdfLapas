@@ -95,9 +95,8 @@ document, not only a deck, paginates on every renderer ([docs/BACKENDS.md](../do
 - [MathJax](https://www.mathjax.org) (`@mathjax/src`, version 4) typesets each formula as SVG with every glyph a path,
   so there is no math font to load. KaTeX's HTML output needs its own fonts and positioned table-like boxes that the
   WASM renderer does not lay out, so it renders only on Chromium.
-- The WASM renderer reads an inline `<svg>` as an SVG image: sizes in px, plain colours, no CSS or metadata
-  attributes. The example rewrites MathJax's `ex` sizes, `currentColor`, `vertical-align` and its `role`,
-  `focusable` and `data-*` attributes before printing, the same for every renderer; Chromium needs none of it.
+- MathJax's SVG goes into the HTML unchanged: its `ex` sizes (the surrounding font's x-height), `vertical-align`,
+  `currentColor` (the text colour) and its `role`, `focusable` and `data-*` attributes are read by every renderer.
 - The math is paths, so it is not searchable or selectable in the PDF on any renderer; the prose, the table and
   the code are text. MathML (`<math>`) is text in Chromium's PDF, but the WASM renderer refuses it.
 

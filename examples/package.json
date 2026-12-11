@@ -5,11 +5,15 @@
   "description": "Runnable examples that use the @pdflapas packages the way an application does",
   "type": "module",
   "dependencies": {
+    "@mathjax/mathjax-newcm-font": "^4.1.3",
+    "@mathjax/src": "^4.1.3",
     "@pdflapas/diff": "workspace:*",
+    "@pdflapas/pdfkit": "workspace:*",
     "@pdflapas/pptxgenjs": "workspace:*",
     "@pdflapas/puppeteer": "workspace:*",
     "@pdflapas/react": "workspace:*",
     "@pdflapas/wasm": "workspace:*",
+    "marked": "^18.4.1",
     "pptxgenjs": "4.0.1",
     "react": "^19"
   }

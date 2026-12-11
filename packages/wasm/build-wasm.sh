@@ -195,7 +195,9 @@ root=$PWD
 # sides leave a hairline, 2,578,044 -> 2,578,219 B measured; budget = that size.
 # -609 B: component fonts written with Chromium's ascent and descent (#880): the adjusted font copy for component
 # text, 2,578,219 -> 2,577,610 B measured; budget = that size.
-GZIP_BUDGET=2577610
+# +932 B: inline SVG as MathJax writes it (#918): metadata attributes, the root's vertical-align, currentColor and
+# ex sizes, 2,577,610 -> 2,578,542 B measured; budget = that size.
+GZIP_BUDGET=2578542
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

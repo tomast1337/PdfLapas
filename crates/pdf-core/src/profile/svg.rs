@@ -50,7 +50,8 @@ const IMAGE_SVG_ATTRS: &[&str] = &[
     "y",
 ];
 /// Metadata that does not change the drawing: ids nothing references, zrender's hit testing and
-/// series markers, the 3D renderer's data attributes.
+/// series markers, accessibility (`role`, `focusable`, `aria-*`, as MathJax writes) and data
+/// attributes (`*` ends a prefix).
 const INERT_ATTRS: &[&str] = &[
     "id",
     "pointer-events",
@@ -58,10 +59,13 @@ const INERT_ATTRS: &[&str] = &[
     "ecmeta_data_index",
     "ecmeta_ssr_type",
     "ecmeta_silent",
-    "data-series",
-    "data-category",
+    "role",
+    "focusable",
+    "aria-*",
+    "data-*",
 ];
-const FILL_ATTRS: &[&str] = &["fill", "fill-opacity", "fill-rule"];
+/// `color` is the paint `currentColor` names in `fill` and `stroke`.
+const FILL_ATTRS: &[&str] = &["fill", "fill-opacity", "fill-rule", "color"];
 const STROKE_ATTRS: &[&str] = &["stroke", "stroke-width", "stroke-opacity", "stroke-miterlimit"];
 /// Stroke properties a glyph outline does not take.
 const LINE_ATTRS: &[&str] = &["stroke-linecap", "stroke-linejoin", "stroke-dasharray"];
@@ -123,8 +127,9 @@ pub(crate) fn image(text: &str) -> Result<SvgImage, String> {
     allow(
         svg,
         &css,
-        &[IMAGE_SVG_ATTRS, FILL_ATTRS, STROKE_ATTRS, LINE_ATTRS, FONT_PROPERTIES],
-        &[FILL_ATTRS, STROKE_ATTRS, LINE_ATTRS, FONT_PROPERTIES],
+        &[IMAGE_SVG_ATTRS, FILL_ATTRS, STROKE_ATTRS, LINE_ATTRS, FONT_PROPERTIES, INERT_ATTRS],
+        // `vertical-align` places an inline `<svg>`'s box in its line, which the HTML layout does; it draws nothing inside.
+        &[FILL_ATTRS, STROKE_ATTRS, LINE_ATTRS, FONT_PROPERTIES, &["vertical-align"]],
     )?;
     // Browsers draw nothing for an <svg> outside the SVG namespace.
     if svg.attr("xmlns")?.as_deref() != Some(SVG_NAMESPACE) {
@@ -264,6 +269,8 @@ struct Inherited {
     miter_limit: f32,
     dash: Option<Vec<f32>>,
     even_odd: bool,
+    /// `color`, the paint `currentColor` names.
+    color: Rgba,
     font_family: Option<String>,
     font_size: Option<f32>,
     bold: bool,
@@ -291,6 +298,7 @@ impl Default for Inherited {
             miter_limit: SVG_MITER_LIMIT,
             dash: None,
             even_odd: false,
+            color: Rgba(0, 0, 0, 1.0),
             font_family: None,
             font_size: None,
             bold: false,
@@ -306,7 +314,7 @@ impl Reader<'_, '_> {
             match child.name {
                 "defs" => {
                     let css = Style::of(child)?;
-                    allow(child, &css, &[], &[])?;
+                    allow(child, &css, &[INERT_ATTRS], &[])?;
                     for definition in self.dom.elements_of(&child.children)? {
                         self.definition(definition)?;
                     }
@@ -326,12 +334,12 @@ impl Reader<'_, '_> {
         }
         match element.name {
             "clipPath" => {
-                allow(element, &css, &[&["id"]], &[])?;
+                allow(element, &css, &[INERT_ATTRS], &[])?;
                 let mut clip = BezPath::new();
                 for shape in self.dom.elements_of(&element.children)? {
                     let css = Style::of(shape)?;
                     // A clip path's paint does not matter, only its geometry.
-                    allow(shape, &css, &[&["d", "x", "y", "width", "height"], FILL_ATTRS], &[])?;
+                    allow(shape, &css, &[&["d", "x", "y", "width", "height"], FILL_ATTRS, INERT_ATTRS], &[])?;
                     let path = match shape.name {
                         "path" | "rect" => self.geometry(shape)?,
                         name => return Err(format!("<{name}> in a <clipPath> is not in the SVG subset (path, rect)")),
@@ -343,14 +351,14 @@ impl Reader<'_, '_> {
                 self.clip_ids.push(id);
             }
             "linearGradient" => {
-                allow(element, &css, &[&["id", "x1", "y1", "x2", "y2"]], &[])?;
+                allow(element, &css, &[&["x1", "y1", "x2", "y2"], INERT_ATTRS], &[])?;
                 // SVG's initial gradient vector runs left to right over the bounding box.
                 let coordinate = |name: &str, initial: f32| -> Result<f32, String> { Ok(optional_number(element, name)?.unwrap_or(initial)) };
                 let mut stops = Vec::new();
                 let mut last = 0.0f32;
                 for s in self.dom.elements_of(&element.children)? {
                     let css = Style::of(s)?;
-                    allow(s, &css, &[&["offset", "stop-color"]], &[])?;
+                    allow(s, &css, &[&["offset", "stop-color"], INERT_ATTRS], &[])?;
                     if s.name != "stop" {
                         return Err(format!("<{}> in a <linearGradient> is not a <stop>", s.name));
                     }
@@ -638,17 +646,30 @@ impl Reader<'_, '_> {
     fn inherit(&self, element: &Element<'_>, css: &Style<'_>, parent: &Inherited) -> Result<Inherited, String> {
         let mut out = parent.clone();
         let get = |name: &str| property(element, css, name);
+        // A color, or `currentColor`: the element's own `color`, read first.
+        // shortcut: `currentColor` is resolved where it is declared, so a descendant's own `color` does not change an
+        // inherited `fill="currentColor"`, as it does in a browser; keep the keyword if an SVG ever relies on that.
+        let paint_color = |value: &str, current: Rgba| {
+            if value.eq_ignore_ascii_case("currentColor") {
+                Ok(current)
+            } else {
+                parse_color(value)
+            }
+        };
+        if let Some((color, place)) = get("color")? {
+            out.color = paint_color(&color, out.color).map_err(|e| format!("{place} 'color': {e}"))?;
+        }
         if let Some((fill, place)) = get("fill")? {
             out.fill = match fill.as_str() {
                 "none" => Fill::None,
                 value if value.starts_with("url(") => Fill::Gradient(self.reference(value, "fill", &self.gradient_ids)?),
-                value => Fill::Color(parse_color(value).map_err(|e| format!("{place} 'fill': {e}"))?),
+                value => Fill::Color(paint_color(value, out.color).map_err(|e| format!("{place} 'fill': {e}"))?),
             };
         }
         if let Some((stroke, place)) = get("stroke")? {
             out.stroke = match stroke.as_str() {
                 "none" => None,
-                value => Some(parse_color(value).map_err(|e| format!("{place} 'stroke': {e}"))?),
+                value => Some(paint_color(value, out.color).map_err(|e| format!("{place} 'stroke': {e}"))?),
             };
         }
         for (name, target) in [("fill-opacity", &mut out.fill_opacity), ("stroke-opacity", &mut out.stroke_opacity)] {
@@ -892,7 +913,7 @@ pub(crate) mod tests {
     use crate::profile::tests::document;
     use krilla::paint::FillRule;
 
-    use crate::svg::{Anchor, Fit, Item, Paint, Svg};
+    use crate::svg::{Anchor, Fit, Item, Paint, Shape, Svg};
 
     /// A chart object around `svg_body`, as `toHtml()` writes it.
     pub(crate) fn chart(svg_body: &str) -> String {
@@ -1212,6 +1233,63 @@ pub(crate) mod tests {
         // The root's paint is inherited.
         let svg = image_svg(&format!(r#"{NS} fill="red""#), r#"<rect width="1" height="1"/>"#).unwrap();
         assert!(matches!(svg.items.first(), Some(Item::Shape(s)) if matches!(s.fill, Some(Paint::Color(Rgba(255, 0, 0, 1.0))))));
+    }
+
+    #[test]
+    fn ignores_metadata_attributes_generated_svg_carries() {
+        let svg = image_svg(
+            &format!(r#"{NS} viewBox="0 0 1 1" role="img" focusable="false" aria-label="x" data-x="1""#),
+            r#"<defs data-d="1"><clipPath id="c" data-c="1"><rect width="1" height="1" aria-hidden="true"></rect></clipPath></defs><g data-mml-node="math" aria-hidden="true" clip-path="url(#c)"><path data-c="1D44E" role="presentation" d="M0 0h1v1z"></path><text data-t="1" font-family="Arial" font-size="10">a</text></g>"#,
+        )
+        .unwrap();
+        assert_eq!(kinds(&svg), ["group", "shape", "text", "end"]);
+        // Only those: other attributes are still refused.
+        let error = image_svg(NS, r#"<path datac="1" d="M0 0h1"></path>"#).err().unwrap_or_default();
+        assert!(error.contains("attribute 'datac' on <path>"), "{error}");
+    }
+
+    #[test]
+    fn ignores_the_vertical_align_an_inline_svg_root_carries() {
+        let svg = image_svg(
+            &format!(r#"{NS} viewBox="0 0 1 1" style="vertical-align: -0.798ex; fill: red""#),
+            r#"<rect width="1" height="1"></rect>"#,
+        )
+        .unwrap();
+        assert!(matches!(svg.items.first(), Some(Item::Shape(s)) if matches!(s.fill, Some(Paint::Color(Rgba(255, 0, 0, 1.0))))));
+        // Other layout CSS on the root is still refused, as is `vertical-align` inside.
+        for (attrs, body) in [
+            (format!(r#"{NS} style="margin: 1px""#), ""),
+            (NS.to_owned(), r#"<g style="vertical-align: 1px"></g>"#),
+        ] {
+            let error = image_svg(&attrs, body).err().unwrap_or_default();
+            assert!(error.contains("is not in profile"), "{attrs} {body}: {error}");
+        }
+    }
+
+    #[test]
+    fn paints_current_color_with_the_inherited_color() {
+        let svg = image_svg(
+            &format!(r#"{NS} color="blue""#),
+            r##"<g fill="currentColor" stroke="CurrentColor" stroke-width="1"><rect width="1" height="1"></rect></g><g style="color: #00FF00"><rect width="1" height="1" fill="currentcolor"></rect></g><rect width="1" height="1" color="currentColor" fill="currentColor"></rect>"##,
+        )
+        .unwrap();
+        let fills: Vec<_> = svg
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Shape(Shape {
+                    fill: Some(Paint::Color(c)),
+                    stroke,
+                    ..
+                }) => Some((*c, stroke.is_some())),
+                _ => None,
+            })
+            .collect();
+        let blue = Rgba(0, 0, 255, 1.0);
+        assert_eq!(fills, [(blue, true), (Rgba(0, 255, 0, 1.0), false), (blue, false)]);
+        // Without a `color`, SVG's initial black, as in an `<img>`.
+        let svg = image_svg(NS, r#"<rect width="1" height="1" fill="currentColor"></rect>"#).unwrap();
+        assert!(matches!(svg.items.first(), Some(Item::Shape(s)) if matches!(s.fill, Some(Paint::Color(Rgba(0, 0, 0, 1.0))))));
     }
 
     #[test]

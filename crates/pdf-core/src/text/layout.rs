@@ -15,7 +15,7 @@ use crate::color::Rgba;
 use crate::effect::Effect;
 use crate::model::{Decoration, EmBand, Keycap, LineBox, ParagraphAlign, Synthesis, TextBox, TextDirection, TextFit};
 use crate::text::draw::is_east_asian;
-use crate::text::tabs::{MAX_TAB_REBREAK_BYTES, TAB_PLACEHOLDER, TabRuler, place_tabs, tab_box};
+use crate::text::tabs::{MAX_TAB_REBREAK_BYTES, RTL_TAB_MARK, TAB_PLACEHOLDER, TabRuler, place_tabs, tab_box};
 
 /// What an empty paragraph holds so it still lays out one line; its glyph is never drawn, so PDF text extraction does
 /// not read it as a word.
@@ -237,6 +237,8 @@ impl Renderer {
             spans.clear();
             let mut tabs = std::mem::take(&mut self.tab_indices);
             tabs.clear();
+            // The bytes a tab takes in `s`: its placeholder, between two marks in a right-to-left paragraph.
+            let tab_bytes = TAB_PLACEHOLDER.len_utf8() + if paragraph.rtl { 2 * RTL_TAB_MARK.len_utf8() } else { 0 };
             for (i, run) in paragraph.runs.iter().enumerate() {
                 // The break belongs to the run's span: parley dropped the text after a newline outside every span.
                 let start = s.len();
@@ -253,8 +255,14 @@ impl Renderer {
                 for (i, part) in run.text.split('\t').enumerate() {
                     if i > 0 {
                         stack_break(&mut s, stacked);
+                        if paragraph.rtl {
+                            s.push(RTL_TAB_MARK);
+                        }
                         tabs.push(s.len());
                         s.push(TAB_PLACEHOLDER);
+                        if paragraph.rtl {
+                            s.push(RTL_TAB_MARK);
+                        }
                     }
                     if stacked {
                         for c in part.chars() {
@@ -329,8 +337,8 @@ impl Renderer {
             // Stacked text has none: normalization draws each stacked character in its own face (#756).
             let mut line_starts: Vec<(usize, Vec<FacedRange>)> = Vec::new();
             if !stacked {
-                // A run's text starts after its soft break, and each tab became TAB_PLACEHOLDER (as `word_spacing` below).
-                let widened = |text: &str| text.len() + text.matches('\t').count() * (TAB_PLACEHOLDER.len_utf8() - 1);
+                // A run's text starts after its soft break, and each tab became `tab_bytes` (as `word_spacing` below).
+                let widened = |text: &str| text.len() + text.matches('\t').count() * (tab_bytes - 1);
                 let at = |run: usize, byte: usize| -> Option<usize> {
                     let text = &paragraph.runs.get(run)?.text;
                     Some(spans.get(run)?.end.checked_sub(widened(text))? + widened(text.get(..byte)?))
@@ -486,8 +494,8 @@ impl Renderer {
                     }
                     // Stacked text puts a line break between characters, and a word's spacing only moves line ends.
                     if !stacked {
-                        // The run's text starts after its soft break, and each tab before a word became TAB_PLACEHOLDER.
-                        let widened = |text: &str| text.len() + text.matches('\t').count() * (TAB_PLACEHOLDER.len_utf8() - 1);
+                        // The run's text starts after its soft break, and each tab before a word became `tab_bytes`.
+                        let widened = |text: &str| text.len() + text.matches('\t').count() * (tab_bytes - 1);
                         let start = r.end.saturating_sub(widened(&run.text));
                         for (word, spacing) in &run.word_spacing {
                             let at = start + run.text.get(..word.start).map_or(0, widened);

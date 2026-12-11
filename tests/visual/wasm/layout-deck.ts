@@ -30,6 +30,9 @@ export function populateLayoutDeck<T extends PptxGenJS | PuppeteerGen>(presentat
             { position: 7, alignment: "dec" },
         ],
     });
+    // A right-to-left paragraph counts its default stops from the right edge, and a tab splits the left-to-right words
+    // around it, so "Lorem" is rightmost.
+    tabs.addText("Lorem\tipsum\tdolor", { ...body, x: 0.5, y: 3.3, w: 9, h: 0.6, rtlMode: true, align: "right" });
 
     // The visual image has no DejaVu Sans Oblique (fonts-dejavu-core) and no Noto Sans CJK italic, so
     // LibreOffice and WASM both shear the regular face.

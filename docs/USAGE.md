@@ -614,10 +614,11 @@ bytes, index }`, `{ kind: "unknown" }` (left to the renderer's fonts) or `{ kind
 (a `warnings()` line). A face whose OS/2 `fsType` forbids embedding (bit 1, restricted licence, or bit 9, bitmap
 only) is left out with a `warnings()` line naming the face and the bit; one that forbids subsetting (bit 8) is
 embedded whole. The same deck and fonts give the same bytes. Fonts are written as WOFF (zlib-compressed tables), and a
-fallback face carries only the characters the faces before it lack. Subsets are still big for CJK text, since they keep
-the face's glyph ids and with them its whole-font tables: a 20-slide synthetic deck of about 1,650 distinct ideographs
-in Noto Sans CJK JP is 26 KB of HTML without the option and 1.66 MB with it (1.22 MB gzipped). Chart text is not
-embedded yet. The `@pdflapas/pptxgenjs/html` entry has no default resolver, so the
+fallback face carries only the characters the faces before it lack. Chart text is embedded too, in the faces its SVG
+names. Subsets are still big for CJK text, since they keep the face's glyph ids and with them its whole-font GSUB,
+GPOS and CFF index (the advances of the glyphs left out are zeroed, which compresses to almost nothing): a synthetic
+deck of about 1,650 distinct ideographs in Noto Sans CJK JP is 1.54 MB of HTML with the option (1.13 MB gzipped).
+The `@pdflapas/pptxgenjs/html` entry has no default resolver, so the
 option needs one there:
 
 ```typescript
@@ -703,7 +704,8 @@ const { html } = await modelToHtml(model); // the document toHtml() gives, byte 
 
 The options are the constructor's that apply to a built model, with the same defaults: `renderer` (`modelToPdf`
 only: the shared WASM renderer from `@pdflapas/pptxgenjs`, where `"puppeteer"` picks Chromium, required from
-`@pdflapas/pptxgenjs/html`; pass a `WasmRenderer` or a `PdfkitRenderer` as to the constructor), `resolveImage` or `imageSources`, `createDocument`, and `components`, the
+`@pdflapas/pptxgenjs/html`; pass a `WasmRenderer` or a `PdfkitRenderer` as to the constructor), `resolveImage` or `imageSources`, `createDocument`,
+`embedFonts` and `resolveFontFile` (a face left out is a `console.warn` line, as there is no `warnings()`), and `components`, the
 definitions of the model's `component` objects (`{ get(type, version) }`, such as `sideBySideComponents()`). The
 document properties are the model's `metadata`, which `getModel()` fills from the presentation's `title`, `author`
 and the other fields and from `pdfMetadata`.

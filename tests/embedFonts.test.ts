@@ -6,7 +6,8 @@ import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { unzlibSync } from "fflate";
 import { subsetFont } from "../packages/pptxgenjs/src/fontSubset";
 import { woffFont } from "../packages/pptxgenjs/src/fontWoff";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { modelToHtml as coreModelToHtml } from "../packages/pptxgenjs/src/html";
+import { modelToHtml, PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import type { FontFileResult } from "../packages/pptxgenjs/src/defaults";
 import type { PresentationRenderer } from "../packages/model/src/renderer";
 import { createPdfkitRenderer } from "../packages/pdfkit/src/node";
@@ -49,6 +50,17 @@ function deck(options: { embed?: boolean; font?: Uint8Array; renderer?: Presenta
     return pres;
 }
 
+/** A deck of one chart whose text is all in FACE. */
+function chartDeck(embed: boolean, renderer?: PresentationRenderer) {
+    const resolveFontFile = (face: string): FontFileResult => (face === FACE ? { kind: "font", bytes: liberation, index: 0 } : { kind: "unknown" });
+    const pres = new PuppeteerGen(undefined, { ...(embed ? { embedFonts: "subset" as const } : {}), resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile, ...(renderer ? { renderer } : {}) });
+    const faces = { fontFace: FACE, titleFontFace: FACE, legendFontFace: FACE, catAxisLabelFontFace: FACE, valAxisLabelFontFace: FACE };
+
+    pres.addSlide().addChart("bar", [{ name: "Qx", labels: ["Jw"], values: [7] }], { x: 1, y: 1, w: 6, h: 4, showTitle: true, title: "Vz", titleBold: false, showLegend: true, ...faces });
+
+    return pres;
+}
+
 describe("subsetFont", () => {
     test("keeps the glyph ids, advances and outlines of the characters it keeps, byte for byte the same each time", () => {
         for (const [bytes, text] of [
@@ -74,6 +86,29 @@ describe("subsetFont", () => {
             expect(got.glyphs.map(glyph => glyph.id)).toEqual(want?.glyphs.map(glyph => glyph.id) ?? []);
             expect(got.positions.map(position => position.xAdvance)).toEqual(want?.positions.map(position => position.xAdvance) ?? []);
             expect(got.glyphs.map(glyph => glyph.path.toSVG())).toEqual(want?.glyphs.map(glyph => glyph.path.toSVG()) ?? []);
+        }
+    });
+
+    test("zeroes the advances of the glyphs it drops, so the WOFF holds runs of zeros (#845)", () => {
+        for (const bytes of [liberation, cjk]) {
+            const original = create(Buffer.from(bytes)) as Font | FontCollection;
+            const face = "fonts" in original ? original.fonts[0] : original;
+            const subset = subsetFont(
+                bytes,
+                0,
+                Array.from("Lorem", character => character.codePointAt(0) ?? 0),
+            );
+
+            if (face === undefined || subset.kind !== "font") {
+                throw new Error("the subset of the face is not a font");
+            }
+
+            const font = create(Buffer.from(subset.bytes)) as Font;
+            const [kept, dropped] = [face.glyphForCodePoint(0x4c).id, face.glyphForCodePoint(0x5a).id];
+
+            expect(font.getGlyph(kept).advanceWidth).toBe(face.getGlyph(kept).advanceWidth);
+            expect(face.getGlyph(dropped).advanceWidth).toBeGreaterThan(0);
+            expect(font.getGlyph(dropped).advanceWidth).toBe(0);
         }
     });
 
@@ -150,6 +185,52 @@ describe('embedFonts: "subset"', () => {
         expect(rules.map(rule => rule.match(/font-family: "([^"]*)"/)?.[1])).toEqual([FACE]);
     });
 
+    test("embeds the faces of chart text with the characters it draws (#845)", async () => {
+        const html = (await chartDeck(true).toHtml()).html;
+        const rules = html.match(/<style id="pdflapas-fonts">([^<]*)<\/style>/)?.[1]?.split("\n") ?? [];
+        const font = create(Buffer.from(html.match(/base64,([^)]*)\)/)?.[1] ?? "", "base64")) as Font;
+
+        expect(rules).toHaveLength(1);
+        expect(html).toBe((await chartDeck(true).toHtml()).html);
+        // The chart's title, legend, category and value axis.
+        for (const character of "VzQxJw7") {
+            expect(font.hasGlyphForCodePoint(character.codePointAt(0) ?? 0)).toBe(true);
+        }
+    });
+
+    test("reads chart SVG fonts from attributes, style declarations and the font shorthand, inherited by tspans", async () => {
+        const asked = new Set<string>();
+        const pres = new PuppeteerGen(undefined, {
+            embedFonts: "subset",
+            resolveFontMetrics: null,
+            resolveGlyphAdvances: null,
+            resolveFontFile: (face, bold, italic) => {
+                asked.add(`${face}/${bold}/${italic}`);
+
+                return { kind: "unknown" };
+            },
+        });
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g font-family="'Face A', sans-serif" font-weight="700"><text>one<tspan font-style="italic">two</tspan></text></g><text style="font: italic bold 12px/1.2 &quot;Face B&quot;, Face C">x</text><text style="font: normal 400 16px Face D">y</text><text style="font-size:3px;font-family:Face E;font-weight:300">z</text></svg>`;
+
+        pres.addSlide().addChartEx({ renderer: "svg", svg }, { x: 1, y: 1, w: 2, h: 2 });
+        await pres.toHtml();
+        // Face C after Face B, which maps nothing here; no generic family.
+        expect([...asked]).toEqual(["Face A/true/false", "Face A/true/true", "Face B/true/true", "Face C/true/true", "Face D/false/false", "Face E/false/false"]);
+    });
+
+    test("modelToHtml() and modelToPdf() take the option, and write what toHtml() writes (#845)", async () => {
+        const pres = deck({});
+        const resolveFontFile = (face: string): FontFileResult => (face === FACE ? { kind: "font", bytes: liberation, index: 0 } : { kind: "unknown" });
+        const html = (await pres.toHtml()).html;
+
+        expect(html).toContain("@font-face");
+        expect((await modelToHtml(pres.getModel(), { embedFonts: "subset", resolveFontFile })).html).toBe(html);
+        expect((await coreModelToHtml(pres.getModel(), { embedFonts: "subset", resolveFontFile })).html).toBe(html);
+        expect((await modelToHtml(pres.getModel())).html).not.toContain("@font-face");
+        await expect(coreModelToHtml(pres.getModel(), { embedFonts: "subset" })).rejects.toThrow("resolveFontFile");
+        await expect(modelToHtml(pres.getModel(), { embedFonts: "all" as "subset", resolveFontFile })).rejects.toThrow("embedFonts");
+    });
+
     test("leaves out a face whose licence forbids embedding, naming it and the bit", async () => {
         for (const [fsType, bit] of [
             [0x0002, "1 (restricted licence embedding)"],
@@ -193,6 +274,9 @@ describe('embedFonts: "subset"', () => {
 
         expect(pdf.includes("LiberationSans")).toBe(true);
         await expect(deck({ embed: false, renderer }).toPdf()).rejects.toThrow(`"${FACE}"`);
+        // Chart SVG text is not in the renderer's missing-font check: without the rule it is drawn in a fallback face.
+        expect(Buffer.from(await chartDeck(true, renderer).toPdf()).includes("LiberationSans")).toBe(true);
+        expect(Buffer.from(await chartDeck(false, renderer).toPdf()).includes("LiberationSans")).toBe(false);
     });
 
     test("the PDFKit renderer draws the embedded subset of a face it was not given", async () => {
@@ -201,6 +285,8 @@ describe('embedFonts: "subset"', () => {
 
         expect(pdf.includes("LiberationSans")).toBe(true);
         await expect(deck({ embed: false, renderer }).toPdf()).rejects.toThrow(`"${FACE}"`);
+        expect(Buffer.from(await chartDeck(true, renderer).toPdf()).includes("LiberationSans")).toBe(true);
+        await expect(chartDeck(false, renderer).toPdf()).rejects.toThrow(`"${FACE}"`);
         const document = await deck({}).toHtml();
 
         await expect(renderer.render({ ...document, html: document.html.replace("font-weight: 400", "font-weight: 0") })).rejects.toThrow("pdflapas-fonts");

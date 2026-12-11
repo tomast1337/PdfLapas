@@ -1263,7 +1263,9 @@ impl<'d> Walk<'d> {
             path
         };
         if visible.iter().all(|&(side, _)| kind(side) == BorderStyle::Solid) {
-            if visible.iter().all(|(_, c)| *c == first) {
+            // A ring only when every side shows or the corners are round: a missing side would leave its outer and inner
+            // edges on one line, which viewers antialias into a hairline (a left-only `<blockquote>` border).
+            if visible.iter().all(|(_, c)| *c == first) && (visible.len() == 4 || !square) {
                 let mut ring = box_path(border_box, radii);
                 ring.extend(box_path(padding_box, inner_radii));
                 self.fill(ring, first, FillRule::EvenOdd);
@@ -1273,6 +1275,15 @@ impl<'d> Walk<'d> {
                 return Err(format!(
                     "CSS property 'border-radius' on {name} with border colors that differ per side is not drawn by the WASM renderer"
                 ));
+            }
+            if visible.iter().all(|(_, c)| *c == first) {
+                // One path, so sides that meet leave no seam along their mitre.
+                let mut sides = BezPath::new();
+                for &(side, _) in &visible {
+                    sides.extend(trapezoid(side));
+                }
+                self.fill(sides, first, FillRule::NonZero);
+                return Ok(());
             }
             for (side, color) in visible {
                 self.fill(trapezoid(side), color, FillRule::NonZero);
@@ -3340,6 +3351,23 @@ mod tests {
         assert_eq!(colors[4..8], [light, dark, dark, light], "{colors:?}");
         let (dark, light) = (Rgba(154, 154, 154, 1.0), Rgba(238, 238, 238, 1.0));
         assert_eq!(colors[8..], [dark, light, light, dark], "{colors:?}");
+    }
+
+    #[test]
+    fn draws_a_border_on_some_sides_without_the_missing_sides_edges() {
+        // A left-only border is its band alone: no even-odd ring whose outer and inner edges meet on the other sides.
+        let ops = ops_of(r#"<div style="width:40px;height:20px;border-left:3px solid red"></div>"#);
+        let [Op::Fill { path, even_odd: false, .. }] = &ops[..] else {
+            panic!("{ops:?}")
+        };
+        let bounds = kurbo::Shape::bounding_box(path);
+        assert_eq!((bounds.x0, bounds.y0, bounds.x1, bounds.y1), (0.0, 0.0, 3.0, 20.0));
+        // Two sides of one colour are one path.
+        let ops = ops_of(r#"<div style="width:40px;height:20px;border-left:3px solid red;border-bottom:2px solid red"></div>"#);
+        let [Op::Fill { path, even_odd: false, .. }] = &ops[..] else {
+            panic!("{ops:?}")
+        };
+        assert_eq!(path.elements().iter().filter(|e| matches!(e, kurbo::PathEl::MoveTo(..))).count(), 2);
     }
 
     #[test]

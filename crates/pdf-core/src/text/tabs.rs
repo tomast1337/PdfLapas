@@ -5,11 +5,14 @@ use parley::{Alignment, BreakReason, Cluster, InlineBox, InlineBoxKind, Layout, 
 use crate::model::{TabAlign, TabStop};
 use crate::text::layout::{Brush, break_lines};
 
-/// Stands in for a tab in the laid-out text: parley sizes an in-flow inline box at each one.
-/// shortcut: U+FFFC is a bidi neutral where a tab is a segment separator (UAX #9 L1), so in a right-to-left
-/// paragraph left-to-right words on both sides of a tab stay in one run, drawn in left-to-right order; use a
-/// segment separator here once its line breaking is checked against Chromium's.
+/// Stands in for a tab in the laid-out text: parley sizes an in-flow inline box at each one (and needs this character
+/// there).
 pub(crate) const TAB_PLACEHOLDER: char = '\u{FFFC}';
+
+/// Brackets each TAB_PLACEHOLDER of a right-to-left paragraph. U+FFFC is a bidi neutral where a tab is a segment
+/// separator, which UAX #9 L1 puts at the paragraph's level: between two right-to-left marks the placeholder takes that
+/// level too, so left-to-right words on both sides of a tab are two runs, ordered right to left as Chromium draws them.
+pub(crate) const RTL_TAB_MARK: char = '\u{200F}';
 
 /// The zero-width box for the tab at byte `index`; `place_tabs` widens it.
 pub(crate) fn tab_box(id: usize, index: usize) -> InlineBox {
@@ -214,7 +217,12 @@ mod tests {
             ..FontContext::default()
         };
         fonts.collection.register_fonts(Blob::from(crate::tests::liberation_sans()?), None);
-        let s = text.replace('\t', &TAB_PLACEHOLDER.to_string());
+        let tab = if direction == BaseDirection::Rtl {
+            format!("{RTL_TAB_MARK}{TAB_PLACEHOLDER}{RTL_TAB_MARK}")
+        } else {
+            TAB_PLACEHOLDER.to_string()
+        };
+        let s = text.replace('\t', &tab);
         let tabs: Vec<usize> = s.match_indices(TAB_PLACEHOLDER).map(|(i, _)| i).collect();
         let mut layout_cx = LayoutContext::new();
         let mut builder = layout_cx.ranged_builder(&mut fonts, &s, 1.0, false);
@@ -445,6 +453,34 @@ mod tests {
                 "{text}: right stop segment ends at {after_right:?}"
             );
         }
+    }
+
+    #[test]
+    fn separates_left_to_right_words_at_a_tab_in_a_right_to_left_paragraph() {
+        let ruler = TabRuler {
+            stops: &[],
+            default_stop: 96.0,
+            indent: 0.0,
+            rtl: true,
+            max_w: Some(600.0),
+        };
+        let Some((mut layout, s, tabs)) = unplaced_in("abc\tdef", Alignment::Start, ruler.max_w, BaseDirection::Rtl) else {
+            return eprintln!("Liberation Sans not installed: right-to-left tab segments not checked");
+        };
+        place_tabs(&mut layout, &s, &tabs, &ruler, &mut Vec::new());
+        let Some(line) = layout.lines().next() else { panic!("no line") };
+        let mut clusters = Vec::new();
+        measure_line(&line, &mut clusters);
+        let width = line.metrics().advance;
+        // A tab is a segment separator (UAX #9 L1): "abc" ends the line at its right edge, the tab ends at the 96 px
+        // default stop from there, and "def" ends at that stop, left of it, as Chromium orders them.
+        let from_right = |i: usize| x_at(&clusters, 0.0, i, Some(width)).map(|(x, _)| x);
+        let close = |a: Option<f32>, b: f32| a.is_some_and(|a| (a - b).abs() < 0.01);
+        let Some(&tab) = tabs.first() else { panic!("{s}: no tab") };
+        let tab_end = x_at(&clusters, 0.0, tab, Some(width)).map(|(x, advance)| x + advance);
+        assert!(close(from_right(2), 0.0), "{s}: c at {:?}", from_right(2));
+        assert!(close(tab_end, 96.0), "{s}: tab ends at {tab_end:?}");
+        assert!(close(from_right(s.len() - 1), 96.0), "{s}: f at {:?}", from_right(s.len() - 1));
     }
 
     #[test]

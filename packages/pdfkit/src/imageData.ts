@@ -1,7 +1,7 @@
 // The bytes of a picture's data: URI and the raster PDFKit embeds for them: PNG and JPEG as they are (checked first),
 // the first frame of a GIF or WebP as a PNG. A slide picture (image.ts) and an SVG `<image>` (svgImage.ts) share it.
 import { webpSize } from "@pdflapas/model";
-import { decodeGif, decodePng, decodeWebP, encodePng, Format } from "image-in-browser";
+import { decodeGif, decodeJpg, decodePng, decodeWebP, encodePng, Format } from "image-in-browser";
 import type { Alpha } from "./effect";
 
 /** `data:<mime>[;<parameter>]...,<payload>`. */
@@ -181,4 +181,31 @@ export function alphaOf(raster: Uint8Array, mime: string): { readonly kind: "alp
     }
 
     return { kind: "alpha", alpha: { width: image.width, height: image.height, data } };
+}
+
+/** The colours (three sRGB bytes a pixel) and alpha of a `rasterOf` raster, for an SVG filter that reads them. */
+export function colorsOf(raster: Uint8Array, mime: string): { readonly alpha: Alpha; readonly rgb: Uint8Array } {
+    let image: ReturnType<typeof decodePng>;
+
+    try {
+        image = startsWith(raster, PNG_SIGNATURE) ? decodePng({ data: raster }) : decodeJpg({ data: raster });
+    } catch (error) {
+        throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+
+    if (!image) {
+        throw new Error(`cannot decode ${mime} data`);
+    }
+
+    const rgba = image.convert({ format: Format.uint8, numChannels: 4 }).getBytes();
+    const [data, rgb] = [new Uint8Array(image.width * image.height), new Uint8Array(image.width * image.height * 3)];
+
+    for (let index = 0; index < data.length; index++) {
+        data[index] = rgba[index * 4 + 3] ?? 0;
+        rgb[index * 3] = rgba[index * 4] ?? 0;
+        rgb[index * 3 + 1] = rgba[index * 4 + 1] ?? 0;
+        rgb[index * 3 + 2] = rgba[index * 4 + 2] ?? 0;
+    }
+
+    return { alpha: { width: image.width, height: image.height, data }, rgb };
 }

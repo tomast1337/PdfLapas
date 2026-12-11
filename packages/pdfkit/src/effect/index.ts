@@ -32,6 +32,8 @@ const SIGMAS_KEPT = 3;
 const SAMPLES_PER_PX = 1;
 /** An SVG filter's samples per px: its result may keep sharp edges (an offset or flooded copy of the element). */
 const FILTER_SAMPLES_PER_PX = 2;
+/** The resolution Chromium rasterizes filters at when it prints. */
+const CHROMIUM_PRINT_DPI = 300;
 /** The red, green, blue and alpha planes a filter works on. */
 const FILTER_PLANES = 4;
 /** Longest mask side; a larger silhouette is sampled more coarsely. */
@@ -58,6 +60,9 @@ const MAX_CAPTURE_EDGES = 500_000;
 /** Curve flattening tolerance (px). */
 const FLATTEN_TOLERANCE = 0.1;
 const CHANNEL_MAX = 255;
+const CHANNEL_INDICES = [0, 1, 2, 3] as const;
+/** Luminance weights of a `<mask>`'s colours (SVG's luminance-to-alpha, sRGB). */
+const LUMINANCE = [0.2125, 0.7154, 0.0721] as const;
 const SHADOW = /^(\S+)\s+(\S+)\s+(\S+)\s+(.+)$/;
 
 /** A blurred silhouette: its colour, how far it grows and blurs, its offset (px), and whether it is an inner shadow. */
@@ -124,8 +129,22 @@ export function sameEffect(a: Effect, b: Effect): boolean {
 /** A picture's alpha channel, row by row, which weighs its silhouette where a shadow samples it. */
 export type Alpha = { readonly width: number; readonly height: number; readonly data: Uint8Array };
 
-/** An `Alpha` and the map onto its pixels: from user space when passed to `fill`, from the capture's when captured. */
-export type Texture = { readonly alpha: Alpha; readonly toPixels: Matrix };
+/**
+ * An `Alpha` and the map onto its pixels: from user space when passed to `fill`, from the capture's when captured. With
+ * `rgb` (three sRGB bytes a pixel), it colours what it weighs, for a filter that reads colours: a picture's or a
+ * gradient's.
+ */
+export type Texture = { readonly alpha: Alpha; readonly toPixels: Matrix; readonly rgb?: Uint8Array };
+
+/**
+ * A group of an SVG element's content under a filter, which the filter sees as SVG composites it: clipped by the clip
+ * outlines given in it (ranges of the capture's `clipLines`), masked by the mask group opened in it, and faded by its
+ * opacity. A mask group (`role: "mask"`) holds a `<mask>`'s content.
+ */
+type Group = { readonly role: "content" | "mask"; readonly clips: { readonly start: number; readonly end: number }[]; opacity: number; mask: "luminance" | "alpha" | "none" };
+
+/** What a capture saw, in drawing order: a shape (by index), or a group opening or closing. */
+type CaptureEvent = { readonly kind: "shape"; readonly shape: number } | { readonly kind: "open"; readonly group: Group } | { readonly kind: "close"; readonly group: Group };
 
 /** The silhouette of what is drawn while a capture is active, in the user space it began in (px). */
 type Capture = {
@@ -138,6 +157,13 @@ type Capture = {
     readonly shapes: { start: number; end: number; color: Color; texture: Texture | undefined }[];
     /** Why capturing stopped, if it did: the silhouette passed MAX_CAPTURE_EDGES, or the render's MAX_RENDER_EDGE_ROWS. */
     over: "edges" | "budget" | undefined;
+    /** The box [x0, y0, x1, y1] of the geometry drawn, strokes left out (SVG's bounding box), which a filter region may span. */
+    readonly box: [number, number, number, number];
+    /** Clip outlines' edges, apart from the silhouette's: only a filter's groups read them. */
+    readonly clipLines: Line[];
+    readonly events: CaptureEvent[];
+    /** The groups open now, innermost last. */
+    readonly open: Group[];
 };
 
 /** An effect ready to draw: its colour and mask (three bytes and one alpha byte per sample), size in samples, and box in user space (px). */
@@ -184,8 +210,63 @@ export class Effects {
     }
 
     /** Adds the area `segments` stroked with `style` paints, as `fill` does. */
-    stroke(doc: PDFKit.PDFDocument, segments: readonly Segment[], style: StrokeStyle, color: Color): void {
-        this.#add(doc, segments, color, undefined, (lines, scale) => strokeOutline(lines, { ...style, width: style.width * scale, ...(style.dashes ? { dashes: style.dashes.map(length => length * scale) } : {}) }));
+    stroke(doc: PDFKit.PDFDocument, segments: readonly Segment[], style: StrokeStyle, color: Color, texture?: Texture): void {
+        this.#add(doc, segments, color, undefined, (lines, scale) => strokeOutline(lines, { ...style, width: style.width * scale, ...(style.dashes ? { dashes: style.dashes.map(length => length * scale) } : {}) }), texture);
+    }
+
+    /** Opens a group of content (or of a `<mask>`'s content) in each capture, for a filter to composite as SVG does. */
+    openGroup(role: "content" | "mask"): void {
+        for (const capture of this.#active) {
+            const group: Group = { role, clips: [], opacity: 1, mask: "none" };
+
+            capture.open.push(group);
+            capture.events.push({ kind: "open", group });
+        }
+    }
+
+    /** Clips the innermost open group by the area `segments` enclose (nonzero, user space of `doc` now). */
+    clip(doc: PDFKit.PDFDocument, segments: readonly Segment[]): void {
+        const ctm = currentTransform(doc);
+
+        for (const capture of this.#active) {
+            const group = capture.open.at(-1);
+
+            if (!group || capture.over) {
+                continue;
+            }
+
+            const flat = flatten(segments, multiply(ctm, capture.inverse), FLATTEN_TOLERANCE, MAX_CAPTURE_EDGES - capture.clipLines.length);
+
+            if (flat.kind === "too-many") {
+                capture.over = "edges";
+                continue;
+            }
+
+            const start = capture.clipLines.length;
+
+            for (const { points } of flat.lines) {
+                for (const [index, [ax, ay]] of points.entries()) {
+                    const [bx, by] = points[(index + 1) % points.length] ?? [ax, ay];
+
+                    capture.clipLines.push([ax, ay, bx, by]);
+                }
+            }
+
+            group.clips.push({ start, end: capture.clipLines.length });
+        }
+    }
+
+    /** Closes the innermost open group: faded by `opacity`, masked by its mask group's luminance or alpha. */
+    closeGroup(opacity: number, mask: "luminance" | "alpha" | "none"): void {
+        for (const capture of this.#active) {
+            const group = capture.open.pop();
+
+            if (group) {
+                group.opacity = opacity;
+                group.mask = mask;
+                capture.events.push({ kind: "close", group });
+            }
+        }
     }
 
     /** Flattens `segments` into each capture that takes `glow`, as the closed outlines `outline` makes of them. */
@@ -229,6 +310,14 @@ export class Effects {
                 continue;
             }
 
+            for (const { points } of flat.lines) {
+                for (const [x, y] of points) {
+                    const box = capture.box;
+
+                    [box[0], box[1], box[2], box[3]] = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)];
+                }
+            }
+
             for (const polygon of outline(flat.lines, scaleOf(affine))) {
                 for (const [index, [ax, ay]] of polygon.entries()) {
                     const [bx, by] = polygon[(index + 1) % polygon.length] ?? [ax, ay];
@@ -253,7 +342,8 @@ export class Effects {
                 const back = texture && invert(affine);
                 const weight = texture && back?.kind === "inverse" ? { alpha: texture.alpha, toPixels: multiply(back.matrix, texture.toPixels) } : undefined;
 
-                capture.shapes.push({ start, end: capture.lines.length, color: { ...color, alpha: Math.min(Math.max(color.alpha, 0), 1) }, texture: weight });
+                capture.events.push({ kind: "shape", shape: capture.shapes.length });
+                capture.shapes.push({ start, end: capture.lines.length, color: { ...color, alpha: Math.min(Math.max(color.alpha, 0), 1) }, texture: weight && texture?.rgb ? { ...weight, rgb: texture.rgb } : weight });
             }
         }
     }
@@ -274,7 +364,17 @@ export class Effects {
             return;
         }
 
-        this.#active.push({ glow: glowing ? effect : undefined, inverse: inverse.matrix, lines: [], shapes: [], over: undefined });
+        this.#active.push({
+            glow: glowing ? effect : undefined,
+            inverse: inverse.matrix,
+            lines: [],
+            shapes: [],
+            over: undefined,
+            box: [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY],
+            clipLines: [],
+            events: [],
+            open: [],
+        });
         draw();
         // Ends the innermost capture and rasterizes its silhouette into the effect's mask (pdf-core's
         // `Effects::render`); nothing is drawn when nothing was captured.
@@ -393,9 +493,11 @@ export class Effects {
      * Runs `draw` (an SVG element, in its user space now) while capturing what it draws in colour, then draws `filter`'s
      * result in its place, as Chromium filters it: rasterized into the filter region at FILTER_SAMPLES_PER_PX and drawn
      * as a soft-masked image faded by `opacity`. The element's own drawing, when the filter paints it unchanged on top
-     * (a drop shadow's element), stays vector, clipped to the region. Outer captures take nothing of it.
+     * (a drop shadow's element), stays vector, clipped to the region. The content's groups (openGroup) are composited
+     * as SVG composites them. Outer captures take nothing of the drawing; a filter inside another (`nested`) gives the
+     * outer capture its result, as a picture in its colours.
      */
-    filter(doc: PDFKit.PDFDocument, filter: SvgFilter, opacity: number, report: (what: string) => void, draw: () => void): void {
+    filter(doc: PDFKit.PDFDocument, filter: SvgFilter, opacity: number, nested: boolean, report: (what: string) => void, draw: () => void): void {
         const content = internals(doc).page.content.buffer;
         const contentStart = content.length;
         const ctm = currentTransform(doc);
@@ -410,7 +512,17 @@ export class Effects {
 
         const outer = this.#active.splice(0);
 
-        this.#active.push({ glow: undefined, inverse: inverse.matrix, lines: [], shapes: [], over: undefined });
+        this.#active.push({
+            glow: undefined,
+            inverse: inverse.matrix,
+            lines: [],
+            shapes: [],
+            over: undefined,
+            box: [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY],
+            clipLines: [],
+            events: [],
+            open: [],
+        });
         draw();
         const capture = this.#active.pop();
 
@@ -421,14 +533,8 @@ export class Effects {
             return;
         }
 
-        // shortcut: the bounding box is that of what is painted, strokes included, where SVG's leaves strokes out; keep
-        // the geometry's box apart if a deck's filter region in objectBoundingBox units clips a wide stroke.
-        let [bx0, by0, bx1, by1] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
-
-        for (const [ax, ay, bx, by] of capture.lines) {
-            [bx0, by0, bx1, by1] = [Math.min(bx0, ax, bx), Math.min(by0, ay, by), Math.max(bx1, ax, bx), Math.max(by1, ay, by)];
-        }
-
+        // SVG's bounding box: the geometry's, strokes left out.
+        const [bx0, by0, bx1, by1] = capture.box;
         const { region } = filter;
         const [x0, y0, width, height] = region.boundingBox ? [bx0 + region.x * (bx1 - bx0), by0 + region.y * (by1 - by0), region.width * (bx1 - bx0), region.height * (by1 - by0)] : [region.x, region.y, region.width, region.height];
 
@@ -441,64 +547,173 @@ export class Effects {
 
         const scale = Math.min((FILTER_SAMPLES_PER_PX * scaleOf(ctm) * CSS_PX_PER_INCH) / POINTS_PER_INCH, MAX_SIDE / Math.max(width, height));
         const [w, h] = [Math.ceil(width * scale), Math.ceil(height * scale)];
-        let rows = 0;
+        const toSamples = (line: Line): Line => [(line[0] - x0) * scale, (line[1] - y0) * scale, (line[2] - x0) * scale, (line[3] - y0) * scale];
+        let [rows, groups] = [0, 0];
 
-        for (const [, ay, , by] of capture.lines) {
+        for (const [, ay, , by] of [...capture.lines, ...capture.clipLines]) {
             rows += Math.min(Math.ceil(Math.abs(by - ay) * scale) + 1, h);
         }
 
-        // Four planes, each worth a shadow's mask.
-        if (this.#samples + FILTER_PLANES * w * h > MAX_RENDER_SAMPLES || !(this.#edgeRows + rows <= MAX_RENDER_EDGE_ROWS)) {
+        for (const event of capture.events) {
+            groups += event.kind === "open" ? 1 : 0;
+        }
+
+        // Four planes, each worth a shadow's mask, for the element and for each group of its content.
+        if (this.#samples + FILTER_PLANES * w * h * (1 + groups) > MAX_RENDER_SAMPLES || !(this.#edgeRows + rows <= MAX_RENDER_EDGE_ROWS)) {
             report(`SVG filters, shadows and glows past ${MAX_RENDER_SAMPLES} mask samples or ${MAX_RENDER_EDGE_ROWS} mask rows of outline edges per render are not drawn; the element is drawn without its filter`);
 
             return;
         }
 
-        this.#samples += FILTER_PLANES * w * h;
+        this.#samples += FILTER_PLANES * w * h * (1 + groups);
         this.#edgeRows += rows;
-        // SourceGraphic: each shape's coverage in its colour, over what is below it.
-        const source: Planes = [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)];
+        const planes = (): Planes => [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)];
+        // SourceGraphic: each shape's coverage in its colour (or its texture's) over what is below it, each group
+        // composited over what was below it once closed.
+        const source = planes();
         const cells = new Float32Array(w * h + 2);
         const coverage = new Float32Array(w * h);
-        const lines = capture.lines.map((line): Line => [(line[0] - x0) * scale, (line[1] - y0) * scale, (line[2] - x0) * scale, (line[3] - y0) * scale]);
+        const lines = capture.lines.map(toSamples);
+        const channel = new Float32Array(CHANNEL_MAX + 1);
 
-        for (const shape of capture.shapes) {
+        // Chromium paints the element in sRGB, then filters it in the filter's colour space.
+        for (let value = 0; value <= CHANNEL_MAX; value++) {
+            channel[value] = value / CHANNEL_MAX;
+        }
+
+        const stack: { readonly planes: Planes; mask: Planes | undefined }[] = [{ planes: source, mask: undefined }];
+
+        for (const event of capture.events) {
+            const top = stack.at(-1) ?? { planes: source, mask: undefined };
+
+            if (event.kind === "open") {
+                stack.push({ planes: planes(), mask: undefined });
+                continue;
+            }
+
+            if (event.kind === "close") {
+                const closed = stack.length > 1 ? stack.pop() : undefined;
+                const below = stack.at(-1);
+
+                if (!closed || !below) {
+                    continue;
+                }
+
+                if (event.group.role === "mask") {
+                    below.mask = closed.planes;
+                    continue;
+                }
+
+                // Its weight at each sample: its clip outlines' coverage, its mask's luminance or alpha, its opacity.
+                const weight = new Float32Array(w * h).fill(event.group.opacity);
+
+                for (const { start, end } of event.group.clips) {
+                    composite(capture.clipLines.slice(start, end).map(toSamples), () => 1, w, h, cells, coverage);
+                    for (let index = 0; index < weight.length; index++) {
+                        weight[index] = (weight[index] ?? 0) * (coverage[index] ?? 0);
+                        coverage[index] = 0;
+                    }
+                }
+
+                if (event.group.mask !== "none") {
+                    const [mr, mg, mb, ma] = closed.mask ?? planes();
+
+                    for (let index = 0; index < weight.length; index++) {
+                        // A luminance mask's luminance (of its premultiplied sRGB colours) is its colours' times its alpha.
+                        const value = event.group.mask === "alpha" ? (ma[index] ?? 0) : LUMINANCE[0] * (mr[index] ?? 0) + LUMINANCE[1] * (mg[index] ?? 0) + LUMINANCE[2] * (mb[index] ?? 0);
+
+                        weight[index] = (weight[index] ?? 0) * value;
+                    }
+                }
+
+                const [r, g, b, a] = closed.planes;
+
+                for (let index = 0; index < weight.length; index++) {
+                    const k = weight[index] ?? 0;
+                    const keep = 1 - (a[index] ?? 0) * k;
+
+                    below.planes[0][index] = (r[index] ?? 0) * k + (below.planes[0][index] ?? 0) * keep;
+                    below.planes[1][index] = (g[index] ?? 0) * k + (below.planes[1][index] ?? 0) * keep;
+                    below.planes[2][index] = (b[index] ?? 0) * k + (below.planes[2][index] ?? 0) * keep;
+                    below.planes[3][index] = (a[index] ?? 0) * k + (below.planes[3][index] ?? 0) * keep;
+                }
+
+                continue;
+            }
+
+            const shape = capture.shapes[event.shape];
+
+            if (!shape) {
+                continue;
+            }
+
             const outline = lines.slice(shape.start, shape.end);
             const [r, g, b] = shape.color.rgb;
-            const color = [filterChannel(r, filter.linearRgb), filterChannel(g, filter.linearRgb), filterChannel(b, filter.linearRgb), 1] as const;
-            let [top, bottom] = [h, 0];
+            const color = [channel[r] ?? 0, channel[g] ?? 0, channel[b] ?? 0, 1];
+            const texture = shape.texture?.rgb ? shape.texture : undefined;
+            let [first, last] = [h, 0];
 
             for (const [, ay, , by] of outline) {
-                [top, bottom] = [Math.min(top, Math.floor(Math.min(ay, by))), Math.max(bottom, Math.ceil(Math.max(ay, by)))];
+                [first, last] = [Math.min(first, Math.floor(Math.min(ay, by))), Math.max(last, Math.ceil(Math.max(ay, by)))];
             }
 
             composite(outline, sampleWeight(shape, w, scale, x0, y0), w, h, cells, coverage);
             // The rows compositing wrote, then left for the next shape.
-            for (let index = Math.max(top, 0) * w; index < Math.min(bottom, h) * w; index++) {
+            for (let index = Math.max(first, 0) * w; index < Math.min(last, h) * w; index++) {
                 const c = coverage[index] ?? 0;
 
                 coverage[index] = 0;
-                for (const [channel, plane] of source.entries()) {
-                    plane[index] = (color[channel] ?? 0) * c + (plane[index] ?? 0) * (1 - c);
+                if (texture?.rgb && c > 0) {
+                    const pixel = texel(texture, w, scale, x0, y0, index);
+
+                    color[0] = channel[texture.rgb[pixel * 3] ?? 0] ?? 0;
+                    color[1] = channel[texture.rgb[pixel * 3 + 1] ?? 0] ?? 0;
+                    color[2] = channel[texture.rgb[pixel * 3 + 2] ?? 0] ?? 0;
+                }
+
+                for (const [index_, plane] of top.planes.entries()) {
+                    plane[index] = (color[index_] ?? 0) * c + (plane[index] ?? 0) * (1 - c);
+                }
+            }
+        }
+
+        if (filter.linearRgb) {
+            const [red, green, blue, alphaPlane] = source;
+
+            for (let index = 0; index < w * h; index++) {
+                const a = alphaPlane[index] ?? 0;
+
+                if (a > 0) {
+                    red[index] = filterChannel(((red[index] ?? 0) / a) * CHANNEL_MAX, true) * a;
+                    green[index] = filterChannel(((green[index] ?? 0) / a) * CHANNEL_MAX, true) * a;
+                    blue[index] = filterChannel(((blue[index] ?? 0) / a) * CHANNEL_MAX, true) * a;
                 }
             }
         }
 
         const { primitives, sourceOnTop } = underSource(filter.primitives);
-        const [red, green, blue, alphaPlane] = runFilter(primitives, filter.linearRgb, source, w, h, scale);
-        const alpha = Uint8Array.from(alphaPlane, value => Math.round(Math.min(Math.max(value, 0), 1) * CHANNEL_MAX));
-        const rgb = new Uint8Array(w * h * 3);
+        // Samples per device pixel of Chromium's print, which its convolution steps by.
+        const pixel = (scale * POINTS_PER_INCH) / (scaleOf(ctm) * CHROMIUM_PRINT_DPI);
+        const result = runFilter(primitives, filter.linearRgb, source, w, h, scale, { x: x0, y: y0, pixel, subregions: filter.subregions });
+        // The image of `image`: unpremultiplied sRGB bytes and its alpha.
+        const bytes = (image: Planes) => {
+            const [red, green, blue, alphaPlane] = image;
+            const alpha = Uint8Array.from(alphaPlane, value => Math.round(Math.min(Math.max(value, 0), 1) * CHANNEL_MAX));
+            const rgb = new Uint8Array(w * h * 3);
 
-        for (let index = 0; index < alphaPlane.length; index++) {
-            const a = alphaPlane[index] ?? 0;
+            for (let index = 0; index < alphaPlane.length; index++) {
+                const a = alphaPlane[index] ?? 0;
 
-            if (a > 0) {
-                rgb[index * 3] = outputChannel((red[index] ?? 0) / a, filter.linearRgb);
-                rgb[index * 3 + 1] = outputChannel((green[index] ?? 0) / a, filter.linearRgb);
-                rgb[index * 3 + 2] = outputChannel((blue[index] ?? 0) / a, filter.linearRgb);
+                if (a > 0) {
+                    rgb[index * 3] = outputChannel((red[index] ?? 0) / a, filter.linearRgb);
+                    rgb[index * 3 + 1] = outputChannel((green[index] ?? 0) / a, filter.linearRgb);
+                    rgb[index * 3 + 2] = outputChannel((blue[index] ?? 0) / a, filter.linearRgb);
+                }
             }
-        }
 
+            return { rgb, alpha };
+        };
+        const { rgb, alpha } = bytes(result);
         const drawn = content.splice(contentStart);
 
         if (alpha.some(value => value > 0)) {
@@ -510,6 +725,30 @@ export class Effects {
             doc.rect(x0, y0, width, height).clip();
             content.push(...drawn);
             doc.restore();
+        }
+
+        // What an outer filter reads of this one: its result, with the element on top when it is.
+        if (nested && this.#active.length) {
+            let seen = result;
+
+            if (sourceOnTop) {
+                seen = planes();
+                for (let index = 0; index < w * h; index++) {
+                    const keep = 1 - (source[3][index] ?? 0);
+
+                    for (const plane of CHANNEL_INDICES) {
+                        seen[plane][index] = (source[plane][index] ?? 0) + (result[plane][index] ?? 0) * keep;
+                    }
+                }
+            }
+
+            const image = sourceOnTop ? bytes(seen) : { rgb, alpha };
+
+            this.fill(doc, [["M", x0, y0], ["L", x0 + w / scale, y0], ["L", x0 + w / scale, y0 + h / scale], ["L", x0, y0 + h / scale], ["Z"]], { rgb: [0, 0, 0], alpha: 1 }, undefined, {
+                alpha: { width: w, height: h, data: image.alpha },
+                rgb: image.rgb,
+                toPixels: [scale, 0, 0, scale, -x0 * scale, -y0 * scale],
+            });
         }
     }
 
@@ -537,6 +776,14 @@ export class Effects {
     }
 }
 
+/** The texture pixel under mask sample `index`'s centre, or -1 outside the picture. */
+function texel(texture: Texture, w: number, scale: number, x0: number, y0: number, index: number): number {
+    const [px, py] = apply(texture.toPixels, ((index % w) + 0.5) / scale + x0, (Math.floor(index / w) + 0.5) / scale + y0);
+    const [x, y] = [Math.floor(px), Math.floor(py)];
+
+    return x >= 0 && y >= 0 && x < texture.alpha.width && y < texture.alpha.height ? y * texture.alpha.width + x : -1;
+}
+
 /** A captured shape's weight at each mask sample: its alpha, times its texture's pixel under the sample's centre (0 outside the picture). */
 function sampleWeight(shape: { readonly color: Color; readonly texture: Texture | undefined }, w: number, scale: number, x0: number, y0: number): (index: number) => number {
     const { color, texture } = shape;
@@ -546,9 +793,8 @@ function sampleWeight(shape: { readonly color: Color; readonly texture: Texture 
             return color.alpha;
         }
 
-        const [px, py] = apply(texture.toPixels, ((index % w) + 0.5) / scale + x0, (Math.floor(index / w) + 0.5) / scale + y0);
-        const [x, y] = [Math.floor(px), Math.floor(py)];
+        const pixel = texel(texture, w, scale, x0, y0, index);
 
-        return x >= 0 && y >= 0 && x < texture.alpha.width && y < texture.alpha.height ? (color.alpha * (texture.alpha.data[y * texture.alpha.width + x] ?? 0)) / CHANNEL_MAX : 0;
+        return pixel < 0 ? 0 : (color.alpha * (texture.alpha.data[pixel] ?? 0)) / CHANNEL_MAX;
     };
 }

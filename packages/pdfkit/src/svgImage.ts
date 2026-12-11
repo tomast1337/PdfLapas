@@ -9,14 +9,14 @@ import { MAX_ELEMENT_DEPTH } from "@pdflapas/model";
 import { type Color, color as cssColor, readStyle, type Style, take } from "./css";
 import { attribute, children, descendants, type Element, hasAttribute, isElement, parseTree } from "./dom";
 import type { Texture } from "./effect/index";
-import { type FilterInput, type FilterPrimitive, readsSourceColors, type SvgFilter, type TransferFunction, underSource } from "./effect/svgFilter";
-import { alphaOf, DATA_URI, dataUriBytes, rasterOf } from "./imageData";
+import { type FilterInput, type FilterPrimitive, type Light, readsSourceColors, type Subregion, type SvgFilter, type TransferFunction, underSource } from "./effect/svgFilter";
+import { alphaOf, colorsOf, DATA_URI, dataUriBytes, rasterOf } from "./imageData";
 import { opacityGroup, softMask } from "./internals";
 import { captureFill, captureStroke, dash, fill, glyphOutline, type Paint, stroke } from "./paint";
-import { apply, flatten, IDENTITY, invert, type Matrix, multiply, record, replay, type Segment } from "./path";
+import { apply, flatten, IDENTITY, invert, type Matrix, multiply, PDF_MITER_LIMIT, record, replay, type Segment, strokeOutline } from "./path";
 import { drawLayout, type Frame } from "./text/draw";
 import { type BoxLayout, layoutText } from "./text/layout";
-import type { Run } from "./text/read";
+import { BROWSER_SYNTHESIS, type Run } from "./text/read";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 /** Elements that describe the file and draw nothing. */
@@ -41,7 +41,8 @@ const CLIP_PATH_ATTRIBUTES: ReadonlySet<string> = new Set(["transform", "clipPat
 const FILTER_ATTRIBUTES: ReadonlySet<string> = new Set(["x", "y", "width", "height", "filterUnits", "primitiveUnits", "color-interpolation-filters"]);
 /** Each filter primitive's attributes (and presentation properties) the renderer reads, besides `result`. */
 const PRIMITIVE_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
-    feGaussianBlur: new Set(["in", "stdDeviation", "result"]),
+    // Chromium blurs every edgeMode as `none`, so it is read and left at that.
+    feGaussianBlur: new Set(["in", "stdDeviation", "edgeMode", "result"]),
     feOffset: new Set(["in", "dx", "dy", "result"]),
     feFlood: new Set(["flood-color", "flood-opacity", "result"]),
     feComposite: new Set(["in", "in2", "operator", "k1", "k2", "k3", "k4", "result"]),
@@ -50,7 +51,25 @@ const PRIMITIVE_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
     feColorMatrix: new Set(["in", "type", "values", "result"]),
     feComponentTransfer: new Set(["in", "result"]),
     feMorphology: new Set(["in", "operator", "radius", "result"]),
+    feBlend: new Set(["in", "in2", "mode", "result"]),
+    feTile: new Set(["in", "result"]),
+    feConvolveMatrix: new Set(["in", "order", "kernelMatrix", "divisor", "bias", "targetX", "targetY", "edgeMode", "preserveAlpha", "result"]),
+    feDisplacementMap: new Set(["in", "in2", "scale", "xChannelSelector", "yChannelSelector", "result"]),
+    feTurbulence: new Set(["baseFrequency", "numOctaves", "seed", "stitchTiles", "type", "result"]),
+    feDiffuseLighting: new Set(["in", "surfaceScale", "diffuseConstant", "lighting-color", "result"]),
+    feSpecularLighting: new Set(["in", "surfaceScale", "specularConstant", "specularExponent", "lighting-color", "result"]),
 };
+/** A primitive's subregion attributes, which every primitive reads. */
+const SUBREGION_ATTRIBUTES: ReadonlySet<string> = new Set(["x", "y", "width", "height"]);
+/** Each light source's attributes. */
+const LIGHT_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
+    feDistantLight: new Set(["azimuth", "elevation"]),
+    fePointLight: new Set(["x", "y", "z"]),
+    feSpotLight: new Set(["x", "y", "z", "pointsAtX", "pointsAtY", "pointsAtZ", "specularExponent", "limitingConeAngle"]),
+};
+const BLEND_MODES: ReadonlySet<string> = new Set(["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion"]);
+/** feDisplacementMap's channel selectors, as indices into red, green, blue and alpha. */
+const CHANNEL_SELECTORS = ["R", "G", "B", "A"] as const;
 /** An feComponentTransfer's functions, in channel order, and what each reads. */
 const TRANSFER_FUNCTIONS = ["feFuncR", "feFuncG", "feFuncB", "feFuncA"] as const;
 const TRANSFER_ATTRIBUTES: ReadonlySet<string> = new Set(["type", "tableValues", "slope", "intercept", "amplitude", "exponent", "offset"]);
@@ -111,6 +130,16 @@ const AREA_TOLERANCE = 1;
  */
 const MAX_RENDER_SVG_POINTS = 1_000_000;
 const RGB_CHANNELS = 3;
+/** Texels across a gradient's box (its longer side) for a filter reading its colours: finer than a filter's blur shows. */
+const GRADIENT_TEXELS = 256;
+/** The colour a texture paints in, which only weighs it. */
+const OPAQUE: Color = { rgb: [0, 0, 0], alpha: 1 };
+/** Flattened steps across a shape's extent its bounding box is read from. */
+const BOX_STEPS = 1000;
+/** CSS's default object size (px), which sizes a replaced element that gives no size of its own. */
+const DEFAULT_OBJECT_SIZE = [300, 150] as const;
+/** Flattening tolerance (user units) for the outline a synthetic bold strokes around text's glyphs. */
+const TEXT_TOLERANCE = 0.05;
 
 /** SVG's inherited properties, as an element's parent resolves them (SVG's initial values at the root). */
 type Inherited = {
@@ -221,7 +250,7 @@ type Reader = {
     readonly report: (what: string) => void;
     /** The `<defs>` gradients and clip paths by id (readDefinitions). */
     readonly gradients: Map<string, Gradient>;
-    readonly clips: Map<string, readonly Trace[]>;
+    readonly clips: Map<string, ClipPath>;
     /** Every element of the picture with an id, which a `<use>` may name (the first of an id wins, as in browsers). */
     readonly elements: Map<string, Element>;
     /** The elements the `<use>` elements being drawn name, outermost first: one named again is a cycle. */
@@ -231,6 +260,26 @@ type Reader = {
     /** Whether an element being drawn is filtered, and whether its filter reads colours, not only alpha. */
     filtering: "none" | "alpha" | "colors";
 };
+
+/** A `<clipPath>`'s outlines in the referencing element's user space, or in its bounding box (`clipPathUnits="objectBoundingBox"`). */
+type ClipPath = { readonly paths: readonly (readonly Segment[])[]; readonly boundingBox: boolean };
+
+/** `segments` mapped by `matrix`: an affine map takes a cubic's control points to the mapped cubic's. */
+function mapSegments(segments: readonly Segment[], matrix: Matrix): Segment[] {
+    const mapped: Segment[] = [];
+
+    for (const segment of segments) {
+        if (segment[0] === "Z") {
+            mapped.push(segment);
+        } else if (segment[0] === "C") {
+            mapped.push(["C", ...apply(matrix, segment[1], segment[2]), ...apply(matrix, segment[3], segment[4]), ...apply(matrix, segment[5], segment[6])]);
+        } else {
+            mapped.push([segment[0], ...apply(matrix, segment[1], segment[2])]);
+        }
+    }
+
+    return mapped;
+}
 
 /** A `filter` the renderer draws (and whether it reads the element's colours), or one it does not (reported). */
 type FilterValue = { readonly kind: "filter"; readonly filter: SvgFilter; readonly colors: boolean } | { readonly kind: "none" };
@@ -716,17 +765,18 @@ function readDefinitions(reader: Reader, root: Element, inherited: Inherited): v
 
 /**
  * A `<clipPath>`'s shapes and text, each in the referencing element's user space after its own and the clip path's
- * transforms: only their geometry matters, not their paint. Its text inherits its font from the picture's root.
+ * transforms (then mapped into its bounding box in objectBoundingBox units): only their geometry matters, not their
+ * paint. Its text inherits its font from the picture's root.
  */
-function readClipPath(reader: Reader, definition: Element, inherited: Inherited): Trace[] {
-    const traces: Trace[] = [];
+function readClipPath(reader: Reader, definition: Element, inherited: Inherited): ClipPath {
+    const paths: Segment[][] = [];
     const css = readStyle(definition);
     const style = inherit(reader, definition, css, inherited);
     const units = attribute(definition, "clipPathUnits", "userSpaceOnUse");
     const outer = transformMatrix(reader, attribute(definition, "transform", ""));
 
     reportOthers(reader, definition, css, [CLIP_PATH_ATTRIBUTES, PAINT_PROPERTIES, FONT_PROPERTIES]);
-    if (units !== "userSpaceOnUse") {
+    if (units !== "userSpaceOnUse" && units !== "objectBoundingBox") {
         reader.report(`clipPathUnits '${units}' in an SVG image is not drawn; userSpaceOnUse instead`);
     }
 
@@ -757,23 +807,10 @@ function readClipPath(reader: Reader, definition: Element, inherited: Inherited)
             continue;
         }
 
-        // Mapped by the transforms: an affine map takes a cubic's control points to the mapped cubic's.
-        const mapped: Segment[] = [];
-
-        for (const segment of segments) {
-            if (segment[0] === "Z") {
-                mapped.push(segment);
-            } else if (segment[0] === "C") {
-                mapped.push(["C", ...apply(matrix, segment[1], segment[2]), ...apply(matrix, segment[3], segment[4]), ...apply(matrix, segment[5], segment[6])]);
-            } else {
-                mapped.push([segment[0], ...apply(matrix, segment[1], segment[2])]);
-            }
-        }
-
-        traces.push(pen => replay(pen, mapped));
+        paths.push(mapSegments(segments, matrix));
     }
 
-    return traces;
+    return { paths, boundingBox: units === "objectBoundingBox" };
 }
 
 /**
@@ -794,6 +831,7 @@ function readFilter(reader: Reader, element: Element): FilterValue {
     const units = attribute(element, "filterUnits", "objectBoundingBox");
     const primitiveUnits = attribute(element, "primitiveUnits", "userSpaceOnUse");
     const primitives: FilterPrimitive[] = [];
+    const subregions: Subregion[] = [];
     const results = new Map<string, number>();
     let problem = "";
 
@@ -902,8 +940,12 @@ function readFilter(reader: Reader, element: Element): FilterValue {
             reader.report(`color-interpolation-filters '${nodeSpace}' on <${node.tagName}> in an SVG image is not drawn; the filter's '${space}' instead`);
         }
 
-        reportOthers(reader, node, nodeCss, [allowed, new Set(["color-interpolation-filters"])]);
+        reportOthers(reader, node, nodeCss, [allowed, SUBREGION_ATTRIBUTES, new Set(["color-interpolation-filters"])]);
         let primitive: FilterPrimitive;
+        // A side given as a number; one left out comes from the default subregion.
+        const side = (name: string) => (hasAttribute(node, name) ? number(name, 0) : undefined);
+
+        subregions.push({ x: side("x"), y: side("y"), width: side("width"), height: side("height") });
 
         if (node.tagName === "feGaussianBlur") {
             const [sx, sy] = deviation(0);
@@ -1031,6 +1073,126 @@ function readFilter(reader: Reader, element: Element): FilterValue {
             }
 
             primitive = { kind: "morphology", input: input(node, "in"), dilate: operator === "dilate", rx: rx ?? 0, ry: ry ?? 0 };
+        } else if (node.tagName === "feBlend") {
+            const mode = attribute(node, "mode", "normal");
+
+            if (!BLEND_MODES.has(mode)) {
+                problem = `mode '${mode}' on <feBlend>`;
+            }
+
+            // `as`: checked against BLEND_MODES above; a problem stops the filter.
+            primitive = { kind: "blend", input: input(node, "in"), input2: input(node, "in2"), mode: mode as "normal" };
+        } else if (node.tagName === "feTile") {
+            primitive = { kind: "tile", input: input(node, "in") };
+        } else if (node.tagName === "feConvolveMatrix") {
+            const order = numberList(attribute(node, "order", "3"));
+            const [orderX = 0, orderY = orderX] = order.kind === "numbers" ? order.numbers : [];
+            const kernel = numberList(attribute(node, "kernelMatrix", ""));
+            const values = kernel.kind === "numbers" ? kernel.numbers : [];
+            let sum = 0;
+
+            for (const value of values) {
+                sum += value;
+            }
+
+            const divisor = number("divisor", sum === 0 ? 1 : sum);
+            const [targetX, targetY] = [number("targetX", Math.floor(orderX / 2)), number("targetY", Math.floor(orderY / 2))];
+            const edgeMode = attribute(node, "edgeMode", "duplicate");
+            const preserveAlpha = attribute(node, "preserveAlpha", "false");
+
+            // Chromium draws nothing for a kernel that does not fit its order, or a zero divisor.
+            if (!Number.isInteger(orderX) || !Number.isInteger(orderY) || orderX < 1 || orderY < 1 || order.kind === "invalid" || values.length !== orderX * orderY || divisor === 0) {
+                problem = `order '${attribute(node, "order", "")}', kernelMatrix or divisor on <feConvolveMatrix>`;
+            } else if (!["duplicate", "wrap", "none"].includes(edgeMode) || !["true", "false"].includes(preserveAlpha) || !Number.isInteger(targetX) || !Number.isInteger(targetY) || targetX < 0 || targetY < 0 || targetX >= orderX || targetY >= orderY) {
+                problem = `edgeMode '${edgeMode}', preserveAlpha '${preserveAlpha}' or a target outside the kernel on <feConvolveMatrix>`;
+            }
+
+            primitive = {
+                kind: "convolve",
+                input: input(node, "in"),
+                orderX,
+                orderY,
+                kernel: values,
+                divisor,
+                bias: number("bias", 0),
+                targetX,
+                targetY,
+                // `as`: checked above; a problem stops the filter.
+                edgeMode: edgeMode as "duplicate",
+                preserveAlpha: preserveAlpha === "true",
+            };
+        } else if (node.tagName === "feDisplacementMap") {
+            const [x, y] = [attribute(node, "xChannelSelector", "A"), attribute(node, "yChannelSelector", "A")];
+            const [xChannel, yChannel] = [CHANNEL_SELECTORS.findIndex(name => name === x), CHANNEL_SELECTORS.findIndex(name => name === y)];
+
+            if (xChannel < 0 || yChannel < 0) {
+                problem = `xChannelSelector '${x}' or yChannelSelector '${y}' on <feDisplacementMap>`;
+            }
+
+            primitive = { kind: "displacement", input: input(node, "in"), input2: input(node, "in2"), scale: number("scale", 0), xChannel, yChannel };
+        } else if (node.tagName === "feTurbulence") {
+            const frequency = numberList(attribute(node, "baseFrequency", "0"));
+            const [fx = -1, fy = fx] = frequency.kind === "numbers" ? frequency.numbers : [];
+            const [type, stitch] = [attribute(node, "type", "turbulence"), attribute(node, "stitchTiles", "noStitch")];
+            const octaves = number("numOctaves", 1);
+
+            if (fx < 0 || fy < 0 || (frequency.kind === "numbers" && frequency.numbers.length > 2) || !["turbulence", "fractalNoise"].includes(type) || !["stitch", "noStitch"].includes(stitch) || !Number.isInteger(octaves)) {
+                problem = `baseFrequency, numOctaves, type '${type}' or stitchTiles '${stitch}' on <feTurbulence>`;
+            }
+
+            primitive = { kind: "turbulence", fractal: type === "fractalNoise", fx, fy, octaves: Math.max(octaves, 0), seed: number("seed", 0), stitch: stitch === "stitch" };
+        } else if (node.tagName === "feDiffuseLighting" || node.tagName === "feSpecularLighting") {
+            const specular = node.tagName === "feSpecularLighting";
+            const color = paintColor(reader, take(nodeCss, "lighting-color", attribute(node, "lighting-color", "white")), "lighting-color");
+            const sources = children(node).filter(source => !INERT_ELEMENTS.has(source.tagName));
+            const source = sources[0];
+            const lightAttributes = source ? LIGHT_ATTRIBUTES[source.tagName] : undefined;
+            // A light's number, as the primitive's.
+            const lightNumber = (name: string, fallback: number) => {
+                const parsed = svgNumber(source ? attribute(source, name, String(fallback)) : undefined, fallback);
+
+                if (parsed.kind === "invalid") {
+                    problem = `${name} on <${source?.tagName ?? "light"}>, not a number`;
+                }
+
+                return parsed.kind === "number" ? parsed.value : fallback;
+            };
+            let light: Light = { kind: "distant", azimuth: 0, elevation: 0 };
+
+            if (!source || !lightAttributes || sources.length > 1 || color.kind !== "color") {
+                problem = `<${node.tagName}> without one light source or with a lighting-color that is not a colour`;
+            } else {
+                reportOthers(reader, source, readStyle(source), [lightAttributes]);
+            }
+
+            if (source?.tagName === "feDistantLight") {
+                light = { kind: "distant", azimuth: lightNumber("azimuth", 0), elevation: lightNumber("elevation", 0) };
+            } else if (source?.tagName === "fePointLight") {
+                light = { kind: "point", x: lightNumber("x", 0), y: lightNumber("y", 0), z: lightNumber("z", 0) };
+            } else if (source?.tagName === "feSpotLight") {
+                const cone = hasAttribute(source, "limitingConeAngle") ? lightNumber("limitingConeAngle", 0) : undefined;
+
+                light = {
+                    kind: "spot",
+                    x: lightNumber("x", 0),
+                    y: lightNumber("y", 0),
+                    z: lightNumber("z", 0),
+                    at: [lightNumber("pointsAtX", 0), lightNumber("pointsAtY", 0), lightNumber("pointsAtZ", 0)],
+                    exponent: lightNumber("specularExponent", 1),
+                    cone,
+                };
+            }
+
+            primitive = {
+                kind: "lighting",
+                input: input(node, "in"),
+                specular,
+                surfaceScale: number("surfaceScale", 1),
+                constant: number(specular ? "specularConstant" : "diffuseConstant", 1),
+                exponent: specular ? number("specularExponent", 1) : 1,
+                color: color.kind === "color" ? color.color : { rgb: [255, 255, 255], alpha: 1 },
+                light,
+            };
         } else {
             const [sx, sy] = deviation(2);
 
@@ -1050,7 +1212,7 @@ function readFilter(reader: Reader, element: Element): FilterValue {
     if (problem) {
         reader.report(`<filter id="${id}"> in an SVG image is not drawn (${problem} is outside the subset); what it filters is drawn without it`);
     } else {
-        value = { kind: "filter", filter: { region, linearRgb: space !== "sRGB", primitives }, colors: readsSourceColors(underSource(primitives).primitives) };
+        value = { kind: "filter", filter: { region, linearRgb: space !== "sRGB", primitives, subregions }, colors: readsSourceColors(underSource(primitives).primitives) };
     }
 
     reader.filters.set(element, value);
@@ -1058,21 +1220,74 @@ function readFilter(reader: Reader, element: Element): FilterValue {
     return value;
 }
 
-/** A gradient's stops' average colour, faded by `opacity`: what a filter reading colours sees of it (reported). */
-function gradientColor(reader: Reader, gradient: Gradient, opacity: number): Color {
-    let [r, g, b, a] = [0, 0, 0, 0];
+/**
+ * `gradient` over `box` ([minX, minY, maxX, maxY] in user units, which an objectBoundingBox gradient spans) grown by
+ * `margin` a side, faded by `opacity`, as a texture of its colours: what a filter around it reads. Colours interpolate
+ * between stops in sRGB, unpremultiplied, as Chromium's.
+ */
+function gradientTexture(gradient: Gradient, box: readonly [number, number, number, number], margin: number, opacity: number): Texture {
+    const [minX, minY, maxX, maxY] = box;
+    const space = multiply(gradient.transform, gradient.boundingBox ? [maxX - minX, 0, 0, maxY - minY, minX, minY] : IDENTITY);
+    const inverse = invert(space);
+    const [x0, y0] = [minX - margin, minY - margin];
+    const k = GRADIENT_TEXELS / Math.max(maxX - minX + 2 * margin, maxY - minY + 2 * margin, Number.MIN_VALUE);
+    const [w, h] = [Math.max(Math.ceil((maxX - minX + 2 * margin) * k), 1), Math.max(Math.ceil((maxY - minY + 2 * margin) * k), 1)];
+    const [alpha, rgb] = [new Uint8Array(w * h), new Uint8Array(w * h * 3)];
+    const [v0 = 0, v1 = 0, v2 = 0, v3 = 0, v4 = 0, v5 = 0] = gradient.vector;
+    const stops = gradient.stops;
 
-    for (const stop of gradient.stops) {
-        [r, g, b, a] = [r + stop.color.rgb[0], g + stop.color.rgb[1], b + stop.color.rgb[2], a + stop.color.alpha];
+    for (let index = 0; inverse.kind === "inverse" && index < w * h; index++) {
+        const [gx, gy] = apply(inverse.matrix, x0 + ((index % w) + 0.5) / k, y0 + (Math.floor(index / w) + 0.5) / k);
+        let t = 0;
+
+        if (gradient.kind === "linear") {
+            const [dx, dy] = [v2 - v0, v3 - v1];
+
+            t = ((gx - v0) * dx + (gy - v1) * dy) / (dx * dx + dy * dy || 1);
+        } else {
+            // The circle through the point among those from the focus (t 0) to the end circle (t 1): |q - t e| = t r.
+            const [ex, ey, qx, qy] = [v3 - v0, v4 - v1, gx - v0, gy - v1];
+            const [a, b, c] = [ex * ex + ey * ey - v5 * v5, qx * ex + qy * ey, qx * qx + qy * qy];
+            const root = Math.sqrt(Math.max(b * b - a * c, 0));
+
+            t = Math.abs(a) < Number.EPSILON ? c / (2 * b || 1) : Math.max((b + root) / a, (b - root) / a);
+        }
+
+        if (gradient.spread === "repeat") {
+            t -= Math.floor(t);
+        } else if (gradient.spread === "reflect") {
+            t = Math.abs(t - 2 * Math.floor(t / 2));
+            t = t > 1 ? 2 - t : t;
+        }
+
+        t = Math.min(Math.max(t, 0), 1);
+        let [from, to] = [stops[0], stops.at(-1)];
+
+        for (const stop of stops) {
+            if (stop.offset <= t) {
+                from = stop;
+            } else {
+                to = stop;
+                break;
+            }
+        }
+
+        if (!from || !to) {
+            continue;
+        }
+
+        const span = to.offset - from.offset;
+        const f = span > 0 ? Math.min(Math.max((t - from.offset) / span, 0), 1) : 0;
+
+        alpha[index] = Math.round((from.color.alpha + (to.color.alpha - from.color.alpha) * f) * opacity * CHANNEL_MAX);
+        for (let channel = 0; channel < RGB_CHANNELS; channel++) {
+            const [p, q] = [from.color.rgb[channel] ?? 0, to.color.rgb[channel] ?? 0];
+
+            rgb[index * 3 + channel] = Math.round(p + (q - p) * f);
+        }
     }
 
-    if (reader.filtering === "colors") {
-        reader.report("a gradient under an SVG filter that reads SourceGraphic is filtered in its stops' average colour");
-    }
-
-    const count = gradient.stops.length || 1;
-
-    return { rgb: [Math.round(r / count), Math.round(g / count), Math.round(b / count)], alpha: (a / count) * opacity };
+    return { alpha: { width: w, height: h, data: alpha }, rgb, toPixels: [k, 0, 0, k, -x0 * k, -y0 * k] };
 }
 
 /**
@@ -1150,6 +1365,107 @@ function useGradient(reader: Reader, gradient: Gradient, box: readonly [number, 
     }
 }
 
+/**
+ * Widens `box` ([x0, y0, x1, y1]) by the bounding box of what `element` draws, mapped by `matrix`: SVG's getBBox, its
+ * shapes' geometry (strokes left out), its text's glyph cells and its images' viewports, through its children's
+ * transforms and `<use>`s but not its own transform.
+ */
+function boundingBox(reader: Reader, element: Element, inherited: Inherited, matrix: Matrix, box: [number, number, number, number]): void {
+    const css = readStyle(element);
+    const own = inherit(reader, element, css, inherited);
+    const add = (x: number, y: number) => {
+        const [px, py] = apply(matrix, x, y);
+
+        [box[0], box[1], box[2], box[3]] = [Math.min(box[0], px), Math.min(box[1], py), Math.max(box[2], px), Math.max(box[3], py)];
+    };
+    const inner = (child: Element, from: Inherited, outer: Matrix) => boundingBox(reader, child, from, multiply(transformMatrix(reader, attribute(child, "transform", "")), outer), box);
+
+    if (SHAPES.has(element.tagName)) {
+        const shape = shapeTrace(reader, element);
+
+        if (shape.kind === "none") {
+            return;
+        }
+
+        const segments = mapSegments(record(reader.paint.doc, shape.trace), matrix);
+        // Flattened finely for its size: the control points' box overstates a curve's.
+        let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+
+        for (const segment of segments) {
+            for (let index = 1; index + 1 < segment.length; index += 2) {
+                const [x, y] = [segment[index] as number, segment[index + 1] as number]; // `as`: odd indices of a segment are coordinates
+
+                [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+            }
+        }
+
+        const budget = reader.paint.budget;
+        const flat = flatten(segments, IDENTITY, Math.max(x1 - x0, y1 - y0) / BOX_STEPS || 1, MAX_RENDER_SVG_POINTS - budget.svgPoints);
+
+        if (flat.kind === "too-many") {
+            reader.report(`filled shapes in SVG images past ${MAX_RENDER_SVG_POINTS} flattened points per render are not drawn`);
+
+            return;
+        }
+
+        budget.svgPoints += flat.points;
+        for (const { points } of flat.lines) {
+            for (const [x, y] of points) {
+                [box[0], box[1], box[2], box[3]] = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)];
+            }
+        }
+    } else if (element.tagName === "text") {
+        const text = layoutSvgText(reader, element, own, css);
+
+        if (text.kind === "text") {
+            const [x0, y0, x1, y1] = text.box;
+
+            add(x0, y0);
+            add(x1, y0);
+            add(x0, y1);
+            add(x1, y1);
+        }
+    } else if (element.tagName === "image") {
+        const [x, y, width, height] = [svgNumber(attribute(element, "x", "0"), 0), svgNumber(attribute(element, "y", "0"), 0), svgNumber(attribute(element, "width", ""), Number.NaN), svgNumber(attribute(element, "height", ""), Number.NaN)];
+
+        // shortcut: an image sized by its picture adds nothing; size it here as drawElement does when a deck clips one in its own box.
+        if (x.kind === "number" && y.kind === "number" && width.kind === "number" && height.kind === "number" && width.value > 0 && height.value > 0) {
+            add(x.value, y.value);
+            add(x.value + width.value, y.value);
+            add(x.value, y.value + height.value);
+            add(x.value + width.value, y.value + height.value);
+        }
+    } else if (element.tagName === "g") {
+        for (const child of children(element)) {
+            if (SHAPES.has(child.tagName) || ["g", "text", "use", "image"].includes(child.tagName)) {
+                inner(child, own, matrix);
+            }
+        }
+    } else if (element.tagName === "use") {
+        const target = reader.elements.get(URL_FRAGMENT.exec(attribute(element, "href", attribute(element, "xlink:href", "")))?.[1] ?? "");
+        const [x, y] = [svgNumber(attribute(element, "x", "0"), 0), svgNumber(attribute(element, "y", "0"), 0)];
+
+        if (!target || x.kind === "invalid" || y.kind === "invalid" || reader.using.has(target) || reader.using.size >= MAX_USE_DEPTH) {
+            return;
+        }
+
+        const moved = multiply([1, 0, 0, 1, x.value, y.value], matrix);
+
+        reader.using.add(target);
+        if (target.tagName === "symbol") {
+            const symbolStyle = inherit(reader, target, readStyle(target), own);
+
+            for (const child of children(target)) {
+                inner(child, symbolStyle, moved);
+            }
+        } else {
+            inner(target, own, moved);
+        }
+
+        reader.using.delete(target);
+    }
+}
+
 function drawChildren(reader: Reader, parent: Element, inherited: Inherited): void {
     for (const child of children(parent)) {
         drawElement(reader, child, inherited);
@@ -1190,6 +1506,8 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
     const maskId = URL_REFERENCE.exec(maskValue)?.[1];
     const mask = maskId === undefined ? undefined : reader.elements.get(maskId);
     let region: readonly [number, number, number, number] | undefined;
+    // The mask content's mapping from the bounding box (maskContentUnits="objectBoundingBox"), if any.
+    let contentMatrix: Matrix | undefined;
 
     if (maskValue !== "none" && mask?.tagName !== "mask") {
         reader.report(`mask '${maskValue}' in an SVG image names no <mask>; the <${child.tagName}> is not drawn`);
@@ -1197,23 +1515,37 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
         return;
     }
 
-    if (mask) {
-        const units = attribute(mask, "maskUnits", "objectBoundingBox");
-        const contentUnits = attribute(mask, "maskContentUnits", "userSpaceOnUse");
-        const sides = [svgNumber(attribute(mask, "x", "0"), 0), svgNumber(attribute(mask, "y", "0"), 0), svgNumber(attribute(mask, "width", "0"), 0), svgNumber(attribute(mask, "height", "0"), 0)];
-        const bounded = ["x", "y", "width", "height"].some(name => hasAttribute(mask, name));
-        const type = take(readStyle(mask), "mask-type", attribute(mask, "mask-type", "luminance"));
+    const maskUnits = mask ? attribute(mask, "maskUnits", "objectBoundingBox") : "userSpaceOnUse";
+    const contentUnits = mask ? attribute(mask, "maskContentUnits", "userSpaceOnUse") : "userSpaceOnUse";
+    // The element's bounding box (SVG's getBBox, in its user space), for a clip path or mask in objectBoundingBox
+    // units; an element without one is not drawn under them, as in SVG.
+    let boxMatrix: Matrix = IDENTITY;
 
-        // shortcut: in objectBoundingBox units (SVG's default) the mask region is not clipped, which matches the
-        // default region (the element's box grown by 10% a side) unless mask content reaches past it; clip it to the
-        // element's box when a deck sets a region in those units.
-        if (contentUnits !== "userSpaceOnUse" || (units === "objectBoundingBox" && bounded) || (type !== "luminance" && type !== "alpha") || reader.using.has(mask)) {
-            reader.report(`a <mask> in an SVG image with maskContentUnits '${contentUnits}', a region in maskUnits '${units}', mask-type '${type}' or that masks itself is not drawn; the <${child.tagName}> is not drawn`);
+    if (clip?.boundingBox || maskUnits === "objectBoundingBox" || contentUnits === "objectBoundingBox") {
+        const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+
+        boundingBox(reader, child, inherited, IDENTITY, box);
+        const [x0, y0, x1, y1] = box;
+
+        if (!(x1 - x0 > 0 && y1 - y0 > 0)) {
+            return;
+        }
+
+        boxMatrix = [x1 - x0, 0, 0, y1 - y0, x0, y0];
+    }
+
+    if (mask) {
+        const sides = [svgNumber(attribute(mask, "x", "0"), 0), svgNumber(attribute(mask, "y", "0"), 0), svgNumber(attribute(mask, "width", "0"), 0), svgNumber(attribute(mask, "height", "0"), 0)];
+        const type = take(readStyle(mask), "mask-type", attribute(mask, "mask-type", "luminance"));
+        const units: ReadonlySet<string> = new Set(["userSpaceOnUse", "objectBoundingBox"]);
+
+        if (!units.has(contentUnits) || !units.has(maskUnits) || (type !== "luminance" && type !== "alpha") || reader.using.has(mask)) {
+            reader.report(`a <mask> in an SVG image with maskContentUnits '${contentUnits}', maskUnits '${maskUnits}', mask-type '${type}' or that masks itself is not drawn; the <${child.tagName}> is not drawn`);
 
             return;
         }
 
-        if (units === "userSpaceOnUse") {
+        if (maskUnits === "userSpaceOnUse") {
             const [x, y, width, height] = sides;
 
             if (x?.kind !== "number" || y?.kind !== "number" || width?.kind !== "number" || height?.kind !== "number") {
@@ -1223,8 +1555,17 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
             }
 
             region = [x.value, y.value, width.value, height.value];
+        } else {
+            // Fractions of the bounding box, SVG's default region growing it by 10% a side.
+            const [w, , , h, x0, y0] = boxMatrix;
+
+            region = [x0 + fraction(reader, mask, "x", -0.1) * w, y0 + fraction(reader, mask, "y", -0.1) * h, fraction(reader, mask, "width", 1.2) * w, fraction(reader, mask, "height", 1.2) * h];
         }
+
+        contentMatrix = contentUnits === "objectBoundingBox" ? boxMatrix : undefined;
     }
+
+    const clipPaths = clip?.boundingBox ? clip.paths.map(path => mapSegments(path, boxMatrix)) : clip?.paths;
 
     // A filter that names no <filter>, or one outside the subset, is ignored, as browsers ignore it.
     const filterValue = take(css, "filter", attribute(child, "filter", "none"));
@@ -1234,38 +1575,55 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
 
     if (filterValue !== "none" && filterElement?.tagName !== "filter") {
         reader.report(`filter '${filterValue}' in an SVG image is not a url() naming a <filter>; the <${child.tagName}> is drawn without it`);
-    } else if (filterElement && reader.filtering !== "none") {
-        // shortcut: a filter's capture does not see what a filter inside it draws; capture the inner result when a deck nests them.
-        reader.report(`a filter inside a filtered element of an SVG image is not drawn; the <${child.tagName}> is drawn without it`);
     } else if (filterElement) {
         filter = readFilter(reader, filterElement);
     }
 
-    // shortcut: a filter reads what its content draws, unclipped, unmasked and at full opacity; capture those too when
-    // a deck filters a group whose content sets them.
-    if (reader.filtering !== "none" && (opacity < 1 || clip || mask)) {
-        reader.report(`opacity, clip-path or mask on a <${child.tagName}> inside a filtered element of an SVG image is not seen by the filter`);
-    }
+    // Inside a filtered element, the filter sees the element clipped, masked and faded as SVG composites it.
+    const grouped = reader.filtering !== "none" && (opacity < 1 || clipPaths !== undefined || mask !== undefined);
+    const effects = reader.paint.effects;
 
     // The element in its user space after its transform: masked there, then faded as one group and clipped there,
     // as pdf-core pushes a clip, and filtered inside that (SVG filters first). A masked element is a group, so its
     // mask applies to it as a whole.
     const frame = (draw: () => void) => {
+        let maskKind: "luminance" | "alpha" | "none" = "none";
+
         doc.save();
         applyTransform(reader, attribute(child, "transform", ""));
+        if (grouped) {
+            effects.openGroup("content");
+        }
+
         if (mask) {
             const maskCss = readStyle(mask);
             const maskStyle = inherit(reader, mask, maskCss, INITIAL);
-            const type = take(maskCss, "mask-type", attribute(mask, "mask-type", "luminance"));
 
+            maskKind = take(maskCss, "mask-type", attribute(mask, "mask-type", "luminance")) === "alpha" ? "alpha" : "luminance";
             reportOthers(reader, mask, maskCss, [MASK_ATTRIBUTES, PAINT_PROPERTIES, FONT_PROPERTIES]);
             reader.using.add(mask);
-            softMask(doc, type === "alpha" ? "alpha" : "luminance", () => {
+            softMask(doc, maskKind, () => {
+                if (grouped) {
+                    effects.openGroup("mask");
+                }
+
                 if (region) {
                     doc.rect(...region).clip();
+                    if (grouped) {
+                        const [x, y, width, height] = region;
+
+                        effects.clip(doc, [["M", x, y], ["L", x + width, y], ["L", x + width, y + height], ["L", x, y + height], ["Z"]]);
+                    }
+                }
+
+                if (contentMatrix) {
+                    doc.transform(...contentMatrix);
                 }
 
                 drawChildren(reader, mask, maskStyle);
+                if (grouped) {
+                    effects.closeGroup(1, "none");
+                }
             });
             reader.using.delete(mask);
         }
@@ -1274,17 +1632,20 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
             doc,
             opacity,
             () => {
-                if (clip) {
-                    for (const trace of clip) {
-                        trace(doc);
+                if (clipPaths) {
+                    for (const path of clipPaths) {
+                        replay(doc, path);
                     }
 
                     // An empty clip path clips everything away.
-                    if (!clip.length) {
+                    if (!clipPaths.length) {
                         doc.rect(0, 0, 0, 0);
                     }
 
                     doc.clip();
+                    if (grouped) {
+                        effects.clip(doc, clipPaths.flat());
+                    }
                 }
 
                 if (filter.kind === "none") {
@@ -1295,12 +1656,17 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
 
                 const outer = reader.filtering;
 
-                reader.filtering = filter.colors ? "colors" : "alpha";
-                reader.paint.effects.filter(doc, filter.filter, reader.paint.opacity, reader.report, draw);
+                // A filter inside another gives it its result, which the outer reads in colour when it reads colours.
+                reader.filtering = filter.colors || outer === "colors" ? "colors" : "alpha";
+                effects.filter(doc, filter.filter, reader.paint.opacity, outer !== "none", reader.report, draw);
                 reader.filtering = outer;
             },
             mask ? "always" : "when-faded",
         );
+        if (grouped) {
+            effects.closeGroup(opacity, maskKind);
+        }
+
         doc.restore();
     };
 
@@ -1401,11 +1767,14 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
 
             // What a filter around the shape reads of it.
             if (reader.filtering !== "none" && filled) {
-                captureFill(reader.paint, gradient ? gradientColor(reader, gradient, own.fillOpacity) : (fillColor ?? { rgb: [0, 0, 0], alpha: 0 }), trace);
+                captureFill(reader.paint, gradient ? OPAQUE : (fillColor ?? { rgb: [0, 0, 0], alpha: 0 }), trace, gradient && gradientTexture(gradient, [minX, minY, maxX, maxY], 0, own.fillOpacity));
             }
 
             if (reader.filtering !== "none" && visible && strokeColor) {
-                captureStroke(reader.paint, strokeGradient ? gradientColor(reader, strokeGradient, own.strokeOpacity) : strokeColor, { width: own.strokeWidth, cap: own.cap, join: own.join, miterLimit: own.miterLimit, dashes: own.dashes }, trace);
+                // The texture reaches past the geometry by the stroke's miters.
+                const texture = strokeGradient && gradientTexture(strokeGradient, [minX, minY, maxX, maxY], (own.strokeWidth / 2) * Math.max(own.miterLimit, 1), own.strokeOpacity);
+
+                captureStroke(reader.paint, strokeGradient ? OPAQUE : strokeColor, { width: own.strokeWidth, cap: own.cap, join: own.join, miterLimit: own.miterLimit, dashes: own.dashes }, trace, texture);
             }
         });
     } else if (child.tagName === "g") {
@@ -1507,10 +1876,34 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
                 throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
             }
         } else if (width.kind === "auto" || height.kind === "auto") {
-            // shortcut: a nested SVG's own size is not read; read its width, height and viewBox when a deck needs one.
-            reader.report("an SVG <image> of an SVG picture without a width and height is not drawn");
+            // A nested SVG's own size, as Chromium sizes an <img> of it (CSS's replaced elements): its root's width and
+            // height (user units, px), its aspect ratio from them or its viewBox, and CSS's 300 x 150 default object
+            // size for what neither gives.
+            const tree = parseTree(new TextDecoder().decode(decoded.bytes), "fragment");
+            const root = tree.kind === "tree" ? tree.elements[0] : undefined;
+            const own = (name: string) => {
+                const parsed = root ? svgNumber(attribute(root, name, "") || undefined, Number.NaN) : ({ kind: "invalid" } as const);
 
-            return;
+                return parsed.kind === "number" && parsed.value > 0 ? parsed.value : Number.NaN;
+            };
+            const [iw, ih] = [own("width"), own("height")];
+            const view = numberList(root ? attribute(root, "viewBox", "") : "");
+            const [, , vw = Number.NaN, vh = Number.NaN] = view.kind === "numbers" && view.numbers.length === 4 ? view.numbers : [];
+            const ratio = iw > 0 && ih > 0 ? iw / ih : vw > 0 && vh > 0 ? vw / vh : Number.NaN;
+            const [defaultWidth, defaultHeight] = DEFAULT_OBJECT_SIZE;
+
+            if (width.kind === "number") {
+                picture = { width: width.value, height: ratio > 0 ? width.value / ratio : ih > 0 ? ih : defaultHeight };
+            } else if (height.kind === "number") {
+                picture = { width: ratio > 0 ? height.value * ratio : iw > 0 ? iw : defaultWidth, height: height.value };
+            } else if (iw > 0 || ih > 0) {
+                picture = { width: iw > 0 ? iw : ratio > 0 ? ih * ratio : defaultWidth, height: ih > 0 ? ih : ratio > 0 ? iw / ratio : defaultHeight };
+            } else if (ratio > 0) {
+                // The ratio fitted into the default size.
+                picture = ratio >= defaultWidth / defaultHeight ? { width: defaultWidth, height: defaultWidth / ratio } : { width: defaultHeight * ratio, height: defaultHeight };
+            } else {
+                picture = { width: defaultWidth, height: defaultHeight };
+            }
         }
 
         // One side auto keeps the picture's aspect ratio.
@@ -1520,13 +1913,19 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
         frame(() => {
             doc.rect(viewport.x, viewport.y, viewport.width, viewport.height).clip();
             if (raster.kind === "other") {
+                // Chromium fits a nested SVG by its own preserveAspectRatio unless the <image>'s is `none`, which
+                // stretches it; a filter around it reads what it draws.
+                const segments: Segment[] = [["M", viewport.x, viewport.y], ["L", viewport.x + viewport.width, viewport.y], ["L", viewport.x + viewport.width, viewport.y + viewport.height], ["L", viewport.x, viewport.y + viewport.height], ["Z"]];
+
                 if (reader.filtering !== "none") {
-                    reader.report("an SVG <image> inside a filtered element of an SVG image is not seen by the filter");
+                    effects.openGroup("content");
+                    effects.clip(doc, segments);
                 }
 
-                // shortcut: a nested SVG is sized by its own preserveAspectRatio, not the <image>'s; apply the
-                // <image>'s when a deck sets one that differs.
-                drawSvgImage(new TextDecoder().decode(decoded.bytes), reader.paint, viewport);
+                drawSvgImage(new TextDecoder().decode(decoded.bytes), reader.paint, viewport, { kind: "image", stretch: mode === "none", filtering: reader.filtering });
+                if (reader.filtering !== "none") {
+                    effects.closeGroup(1, "none");
+                }
 
                 return;
             }
@@ -1540,18 +1939,16 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
             doc.fillOpacity(reader.paint.opacity);
             // `as`: the parsed image PDFKit's image() takes as its source.
             doc.image(picture as unknown as ArrayBuffer, left, top, { width, height });
-            // What a filter around the image reads of it: its alpha, within the viewport; not its colours (reported).
+            // What a filter around the image reads of it: its pixels within the viewport, or their alpha alone.
             if (reader.filtering !== "none") {
-                const cast = alphaOf(raster.bytes, mime);
-                const texture: Texture | undefined = cast.kind === "alpha" ? { alpha: cast.alpha, toPixels: [cast.alpha.width / width, 0, 0, cast.alpha.height / height, (-left * cast.alpha.width) / width, (-top * cast.alpha.height) / height] } : undefined;
+                const colors = reader.filtering === "colors" ? colorsOf(raster.bytes, mime) : undefined;
+                const cast = colors ? { kind: "alpha" as const, alpha: colors.alpha } : alphaOf(raster.bytes, mime);
+                const toPixels: Matrix = cast.kind === "alpha" ? [cast.alpha.width / width, 0, 0, cast.alpha.height / height, (-left * cast.alpha.width) / width, (-top * cast.alpha.height) / height] : IDENTITY;
+                const texture: Texture | undefined = cast.kind === "alpha" ? { alpha: cast.alpha, toPixels, ...(colors ? { rgb: colors.rgb } : {}) } : undefined;
                 const [l, t] = [Math.max(left, viewport.x), Math.max(top, viewport.y)];
                 const [r, b] = [Math.min(left + width, viewport.x + viewport.width), Math.min(top + height, viewport.y + viewport.height)];
 
-                if (reader.filtering === "colors") {
-                    reader.report("an <image> under an SVG filter that reads SourceGraphic is filtered as black, in its alpha");
-                }
-
-                captureFill(reader.paint, { rgb: [0, 0, 0], alpha: 1 }, pen => pen.rect(l, t, r - l, b - t), texture);
+                captureFill(reader.paint, OPAQUE, pen => pen.rect(l, t, r - l, b - t), texture);
             }
         });
     } else {
@@ -1600,7 +1997,7 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
                             doc.fill("non-zero");
                             // What a filter around the text reads of it: the fill, as drawLayout captures plain text.
                             if (reader.filtering !== "none") {
-                                captureFill(reader.paint, gradient ? gradientColor(reader, gradient, style.fillOpacity) : run.color, pen => replay(pen, segments));
+                                captureFill(reader.paint, gradient ? OPAQUE : run.color, pen => replay(pen, segments), gradient && gradientTexture(gradient, text.box, 0, style.fillOpacity));
                             }
                         } else {
                             doc.stroke();
@@ -1741,7 +2138,8 @@ function layoutSvgText(reader: Reader, element: Element, own: Inherited, css: St
                 kerning: true,
                 shift: 0,
                 softBreakBefore: false,
-                synthesis: { boldStroke: 0, italicShear: 0 },
+                // Chromium synthesizes a style the face lacks, as pdf-core draws SVG text.
+                synthesis: BROWSER_SYNTHESIS,
             };
             const layout = layoutRun(reader, run);
             const primary = reader.paint.shaper.chain(run.face).faces[0];
@@ -1819,20 +2217,61 @@ function layoutSvgText(reader: Reader, element: Element, own: Inherited, css: St
     return pieces.length ? { kind: "text", pieces, box: [minX, minY, maxX, maxY] } : { kind: "none" };
 }
 
-/** The glyph outlines of laid-out text, in its user space. */
+/**
+ * The glyph outlines of laid-out text, in its user space, as drawLayout draws them: a bold or italic the face lacks is
+ * synthesized, leaned about the baseline and grown by its stroke (the stroke's outline, turned the way the glyphs'
+ * outer contours run, so the nonzero rule fills their union).
+ */
 function textOutline(text: { readonly pieces: readonly TextPiece[] }): Segment[] {
     const segments: Segment[] = [];
 
-    // shortcut: a synthetic bold or italic is outlined upright and unstroked; outline it as drawLayout draws it when
-    // an SVG names a style its font lacks under a gradient or in a clip path.
     for (const { layout, x, y } of text.pieces) {
         for (const line of layout.lines) {
             for (const fragment of line.fragments) {
-                for (const segment of glyphOutline(fragment.face, fragment.size, fragment.text, x + fragment.x + fragment.glyphsAt.along, y + line.baseline + fragment.glyphsAt.down, {
-                    features: fragment.features,
-                    letterSpacing: fragment.run.letterSpacing,
-                })) {
-                    segments.push(segment);
+                const { run, face, size } = fragment;
+                const baseline = y + line.baseline + fragment.glyphsAt.down;
+                const shear = run.face.italic && !face.italic ? run.synthesis.italicShear : 0;
+                const glyphs = glyphOutline(face, size, fragment.text, x + fragment.x + fragment.glyphsAt.along, baseline, { features: fragment.features, letterSpacing: run.letterSpacing });
+                const start = segments.length;
+
+                for (const segment of glyphs) {
+                    if (segment[0] === "Z" || !shear) {
+                        segments.push(segment);
+                    } else if (segment[0] === "C") {
+                        const [, x1, y1, x2, y2, x3, y3] = segment;
+
+                        segments.push(["C", x1 - shear * (y1 - baseline), y1, x2 - shear * (y2 - baseline), y2, x3 - shear * (y3 - baseline), y3]);
+                    } else {
+                        segments.push([segment[0], segment[1] - shear * (segment[2] - baseline), segment[2]]);
+                    }
+                }
+
+                const width = run.face.bold && !face.bold ? size * run.synthesis.boldStroke : 0;
+                const flat = width > 0 ? flatten(segments.slice(start), IDENTITY, TEXT_TOLERANCE, MAX_RENDER_SVG_POINTS) : undefined;
+
+                if (flat?.kind !== "lines") {
+                    continue;
+                }
+
+                // The glyphs' signed area: their outer contours set its sign.
+                let area = 0;
+
+                for (const { points } of flat.lines) {
+                    for (const [index, [px, py]] of points.entries()) {
+                        const [nx, ny] = points[(index + 1) % points.length] ?? [px, py];
+
+                        area += px * ny - nx * py;
+                    }
+                }
+
+                for (const polygon of strokeOutline(flat.lines, { width, cap: "butt", join: "miter", miterLimit: PDF_MITER_LIMIT })) {
+                    const turned = area < 0 ? polygon.toReversed() : polygon;
+
+                    for (const [index, [px, py]] of turned.entries()) {
+                        segments.push([index ? "L" : "M", px, py]);
+                    }
+
+                    segments.push(["Z"]);
                 }
             }
         }
@@ -1841,8 +2280,12 @@ function textOutline(text: { readonly pieces: readonly TextPiece[] }): Segment[]
     return segments;
 }
 
-/** Draws the SVG file `text` into `box` (px) with `paint`; problems name the picture through `paint.report`. */
-export function drawSvgImage(text: string, paint: Paint, box: Frame): void {
+/**
+ * Draws the SVG file `text` into `box` (px) with `paint`; problems name the picture through `paint.report`. An SVG
+ * `<image>` (`nested`) draws its picture `stretch`ed when its preserveAspectRatio is `none`, and captured for the filter
+ * around it.
+ */
+export function drawSvgImage(text: string, paint: Paint, box: Frame, nested: { readonly kind: "picture" } | { readonly kind: "image"; readonly stretch: boolean; readonly filtering: Reader["filtering"] } = { kind: "picture" }): void {
     const report = (what: string) => paint.report(what);
     const tree = parseTree(text, "fragment");
 
@@ -1872,7 +2315,7 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame): void {
         return;
     }
 
-    const reader: Reader = { paint, report, gradients: new Map(), clips: new Map(), elements: new Map(), using: new Set(), filters: new Map(), filtering: "none" };
+    const reader: Reader = { paint, report, gradients: new Map(), clips: new Map(), elements: new Map(), using: new Set(), filters: new Map(), filtering: nested.kind === "image" ? nested.filtering : "none" };
     const css = readStyle(svg);
     const inherited = inherit(reader, svg, css, INITIAL);
 
@@ -1884,12 +2327,13 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame): void {
     let map: [number, number, number, number];
 
     if (!hasAttribute(svg, "viewBox")) {
-        // Chromium scales an SVG without a viewBox from its width and height, like a raster picture; without them its user units are px.
-        if (!hasAttribute(svg, "width") && !hasAttribute(svg, "height")) {
+        // Chromium scales an SVG without a viewBox from its width and height, like a raster picture; without them, or
+        // in an SVG <image>, which lays it out at its viewport's size, its user units are px.
+        if (nested.kind === "image" || (!hasAttribute(svg, "width") && !hasAttribute(svg, "height"))) {
             map = [1, 1, box.x, box.y];
         } else {
-            // A missing side is not a number either: the picture is then not drawn.
-            const [width, height] = [svgNumber(attribute(svg, "width", ""), Number.NaN), svgNumber(attribute(svg, "height", ""), Number.NaN)];
+            // A missing side is CSS's default object size's; one that is not a number is not drawn.
+            const [width, height] = [svgNumber(attribute(svg, "width", String(DEFAULT_OBJECT_SIZE[0])), Number.NaN), svgNumber(attribute(svg, "height", String(DEFAULT_OBJECT_SIZE[1])), Number.NaN)];
             const view = [0, 0, width.kind === "number" ? width.value : Number.NaN, height.kind === "number" ? height.value : Number.NaN];
 
             if (hasAttribute(svg, "preserveAspectRatio")) {
@@ -1917,7 +2361,7 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame): void {
 
         const [mode, slice] = fitValue.trim().split(/\s+/);
 
-        if (mode === "none") {
+        if (mode === "none" || (nested.kind === "image" && nested.stretch)) {
             const stretched = stretch(view, box, report);
 
             if (stretched.kind === "empty") {

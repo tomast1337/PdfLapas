@@ -18,7 +18,7 @@ const EXPECTED_SHA256: Record<string, string> = {
     "cross-runtime": "26ad39437a11ace6a7921a28909aa388a489023b97472501d424a9c0b583cb49",
     "wasm-text": "8c8864f7fa9ef73126b37b90f642bd32cea216bf79e9c8e26b79dda513a4d5ea",
     "wasm-emoji": "5bf811cc1df11df761adc4a141badd8a8ac5af271b30af4141834160fc71eac1",
-    "wasm-layout": "5fed0cde680e2902121480cb94b3427fe7cb4e5a3ce836df4a708da288e343b5",
+    "wasm-layout": "472d7f6fa53a99795e48ed716acc4c4f980e21d3b62610398388ea6838306a0a",
     "wasm-shapes": "072352f989a8d088b0db27db4cf129dd7fb336a4552063c8106f71bd16c06d7a",
     "wasm-tables": "df9de65bc0f82cb4c773b616064d58861f5ed9f8d5d0c034b519de2c2a57f398",
     "wasm-images": "cb9dbad603852d0b37548db00ba8ed520a22a4550c07b7aae433bd028fe3745d",

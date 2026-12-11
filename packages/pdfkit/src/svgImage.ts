@@ -23,11 +23,15 @@ const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const INERT_ELEMENTS: ReadonlySet<string> = new Set(["title", "desc", "metadata"]);
 const SHAPES: ReadonlySet<string> = new Set(["path", "rect", "circle", "ellipse", "line", "polyline", "polygon"]);
 /** Attributes that never change what is drawn. */
-// zrender's hit testing and series markers in a chart's SVG (ECharts), as pdf-core's INERT_ATTRS.
-const INERT_ATTRIBUTES: ReadonlySet<string> = new Set(["id", "class", "version", "xmlns", "xmlns:xlink", "baseProfile", "pointer-events", "ecmeta_series_index", "ecmeta_data_index", "ecmeta_ssr_type", "ecmeta_silent", "data-series", "data-category"]);
+// zrender's hit testing and series markers in a chart's SVG (ECharts) and accessibility (MathJax's `role` and
+// `focusable`), as pdf-core's INERT_ATTRS; `aria-*` and `data-*` too (INERT_PREFIX).
+const INERT_ATTRIBUTES: ReadonlySet<string> = new Set(["id", "class", "version", "xmlns", "xmlns:xlink", "baseProfile", "pointer-events", "ecmeta_series_index", "ecmeta_data_index", "ecmeta_ssr_type", "ecmeta_silent", "role", "focusable"]);
+const INERT_PREFIX = /^(?:aria|data)-/;
 const ROOT_ATTRIBUTES: ReadonlySet<string> = new Set(["width", "height", "viewBox", "preserveAspectRatio", "x", "y"]);
-/** SVG's inherited paint properties, as attributes or `style` declarations. */
-const PAINT_PROPERTIES: ReadonlySet<string> = new Set(["fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray"]);
+/** An inline `<svg>`'s place in its line, which the HTML layout gives its box; it draws nothing inside. */
+const ROOT_CSS: ReadonlySet<string> = new Set(["vertical-align"]);
+/** SVG's inherited paint properties, as attributes or `style` declarations; `color` is what `currentColor` names. */
+const PAINT_PROPERTIES: ReadonlySet<string> = new Set(["fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "color"]);
 /** SVG's inherited font properties, as attributes or `style` declarations; a `<text>` reads them. */
 const FONT_PROPERTIES: ReadonlySet<string> = new Set(["font-family", "font-size", "font-weight", "font-style"]);
 const TEXT_ATTRIBUTES: ReadonlySet<string> = new Set(["x", "y", "dx", "dy", "transform", "opacity", "clip-path", "mask", "filter", "text-anchor", "dominant-baseline", "paint-order", "xml:space"]);
@@ -162,6 +166,8 @@ type Inherited = {
     readonly join: "miter" | "round" | "bevel";
     readonly miterLimit: number;
     readonly dashes: readonly number[];
+    /** `color`, the paint `currentColor` names. */
+    readonly color: Color;
 };
 
 const INITIAL: Inherited = {
@@ -181,6 +187,7 @@ const INITIAL: Inherited = {
     join: "miter",
     miterLimit: SVG_MITER_LIMIT,
     dashes: [],
+    color: { rgb: [0, 0, 0], alpha: 1 },
 };
 
 /** PDFKit's colour-name table (the CSS names), which its documents expose; pdfkit is pinned to an exact version. */
@@ -356,10 +363,22 @@ function inherit(reader: Reader, element: Element, css: Style, parent: Inherited
 
         return Math.min(Math.max(parsed.kind === "number" ? parsed.value : value, 0), 1);
     };
+    // `currentColor` is the element's own `color`, read first.
+    // shortcut: it is resolved where it is declared, so a descendant's own `color` does not change an inherited
+    // `fill="currentColor"` as it does in a browser; keep the keyword if an SVG ever relies on that.
+    const colorValue = read("color");
+    const colorPaint = colorValue === undefined || colorValue.toLowerCase() === "currentcolor" ? undefined : paintColor(reader, colorValue, "color");
+
+    if (colorPaint?.kind === "none") {
+        reader.report("color 'none' in an SVG image is not a colour; inherited instead");
+    }
+
+    const current = colorPaint?.kind === "color" ? colorPaint.color : parent.color;
+    const paintOf = (value: string, name: string): PaintColor => (value.toLowerCase() === "currentcolor" ? { kind: "color", color: current } : paintColor(reader, value, name));
     const fillValue = read("fill");
     const strokeValue = read("stroke");
-    const fillPaint = fillValue === undefined ? undefined : paintColor(reader, fillValue, "fill");
-    const strokePaint = strokeValue === undefined ? undefined : paintColor(reader, strokeValue, "stroke");
+    const fillPaint = fillValue === undefined ? undefined : paintOf(fillValue, "fill");
+    const strokePaint = strokeValue === undefined ? undefined : paintOf(strokeValue, "stroke");
     const keyword = <T extends string>(name: string, allowed: ReadonlySet<string>, inherited: T): T => {
         const value = read(name);
 
@@ -432,6 +451,7 @@ function inherit(reader: Reader, element: Element, css: Style, parent: Inherited
         join: keyword("stroke-linejoin", JOINS, parent.join),
         miterLimit: miter.kind === "number" ? miter.value : parent.miterLimit,
         dashes: dashes ?? parent.dashes,
+        color: current,
     };
 }
 
@@ -443,7 +463,7 @@ function reportOthers(reader: Reader, element: Element, css: Style, allowed: rea
         // parse5 splits a foreign element's `xmlns:xlink` and `xml:space` into a prefix and a name.
         const name = prefix ? `${prefix}:${local}` : local;
 
-        if (name !== "style" && !INERT_ATTRIBUTES.has(name) && !name.startsWith("xmlns:") && !known(name)) {
+        if (name !== "style" && !INERT_ATTRIBUTES.has(name) && !INERT_PREFIX.test(name) && !name.startsWith("xmlns:") && !known(name)) {
             reader.report(`attribute '${name}' on <${element.tagName}> in an SVG image is not drawn`);
         }
     }
@@ -2319,7 +2339,7 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame, nested: { r
     const css = readStyle(svg);
     const inherited = inherit(reader, svg, css, INITIAL);
 
-    reportOthers(reader, svg, css, [ROOT_ATTRIBUTES, PAINT_PROPERTIES, FONT_PROPERTIES]);
+    reportOthers(reader, svg, css, [ROOT_ATTRIBUTES, PAINT_PROPERTIES, FONT_PROPERTIES, ROOT_CSS]);
     readDefinitions(reader, svg, inherited);
     // The SVG image's mapping from its user units to the picture box (`x`, `y`, `width`, `height` px).
     const viewBox = attribute(svg, "viewBox", "");

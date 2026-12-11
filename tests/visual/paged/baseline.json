@@ -531,7 +531,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0131,
+    "rmse": 0.0119,
     "textDelta": 0.08,
     "unmatched": 0
   },
@@ -539,7 +539,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0131,
+    "rmse": 0.0119,
     "textDelta": 0.1,
     "unmatched": 0
   },
@@ -702,5 +702,21 @@
     "rmse": 0,
     "textDelta": 0.1,
     "unmatched": 20
+  },
+  "math/mathjax-svg": {
+    "result": "pass",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0165,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "math/mathjax-svg@pdfkit": {
+    "result": "pass",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0165,
+    "textDelta": 0.1,
+    "unmatched": 0
   }
 }

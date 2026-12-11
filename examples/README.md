@@ -33,6 +33,7 @@ network access and no files outside this folder.
 | [`wasm-backend.ts`](./wasm-backend.ts)                   | The same deck rendered with your own `@pdflapas/wasm` renderer and with Puppeteer                   | `wasm-backend-puppeteer.pdf`, `wasm-backend-wasm.pdf`                   |
 | [`html-output.ts`](./html-output.ts)                     | `toHtml()` to read and diff a deck (deterministic output), `getModel()` as JSON                     | `html-output.html`, `html-output.model.json`                            |
 | [`html-input.ts`](./html-input.ts)                       | Rendering stored, edited or hand-written HTML on both backends                                      | `html-*.pdf`, `html-edited-preview.html`                                |
+| [`markdown-math.ts`](./markdown-math.ts)                 | Markdown with LaTeX math to HTML (marked, MathJax SVG), then paginated PDFs on every renderer       | `markdown-math.html`, `markdown-math-*.pdf`                             |
 | [`diff-blackline.ts`](./diff-blackline.ts)               | `diffDecks`, `diffHtml`, blacklines marked, side by side and inline with PDF comments; the CLI      | `diff-*.json`, `diff-*.html`, `blackline.html`, `blackline-*.pdf`       |
 | [`rendering-targets.ts`](./rendering-targets.ts)         | Matching PowerPoint rendering or LibreOffice rendering (`target`, `PuppeteerGenPowerPoint`)         | `rendering-targets-libreoffice.pdf`, `rendering-targets-powerpoint.pdf` |
 | [`launch-options.ts`](./launch-options.ts)               | Puppeteer `launchOptions` on the renderer (sandbox, timeouts, executable)                           | `launch-options.pdf`                                                    |
@@ -83,6 +84,24 @@ fi
 `bun run blackline` (`pdflapas-blackline`) exits 0 when it wrote the file and 2 on a usage error, an invalid model or an image it cannot read
 (image paths resolve relative to the model file). See
 [docs/USAGE.md](../docs/USAGE.md#diffing-two-versions-of-a-deck) for the change kinds, the options and the known limits.
+
+## Markdown and LaTeX math
+
+[`markdown-math.ts`](./markdown-math.ts) turns a Markdown document with LaTeX math into HTML and prints it: any HTML
+document, not only a deck, paginates on every renderer ([docs/BACKENDS.md](../docs/BACKENDS.md#paginated-html-documents)).
+
+- [marked](https://marked.js.org) converts the Markdown (headings, lists, a table, code, a blockquote). A small marked
+  extension takes `$...$` (inline) and `$$...$$` (display) out of the text, so a `$` in code stays text.
+- [MathJax](https://www.mathjax.org) (`@mathjax/src`, version 4) typesets each formula as SVG with every glyph a path,
+  so there is no math font to load. KaTeX's HTML output needs its own fonts and positioned table-like boxes that the
+  WASM renderer does not lay out, so it renders only on Chromium.
+- The WASM renderer reads an inline `<svg>` as an SVG image: sizes in px, plain colours, no CSS or metadata
+  attributes. The example rewrites MathJax's `ex` sizes, `currentColor`, `vertical-align` and its `role`,
+  `focusable` and `data-*` attributes before printing, the same for every renderer; Chromium needs none of it.
+- The math is paths, so it is not searchable or selectable in the PDF on any renderer; the prose, the table and
+  the code are text. MathML (`<math>`) is text in Chromium's PDF, but the WASM renderer refuses it.
+
+These libraries are dependencies of the examples only, not of any `@pdflapas` package.
 
 ## Backends
 

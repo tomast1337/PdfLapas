@@ -171,11 +171,13 @@ const PIECE = /^(line|wave|zigzag)\(([^()]*)\)$/;
 const PX_ARGUMENT = /^(.*)px$/;
 /** The smallest decoration length the profile accepts (docs/HTML_PROFILE.md): below it a segment would take more pieces than are worth drawing. */
 const MIN_DECORATION_LENGTH = 0.01;
+
 /**
  * Chromium's synthetic styles, the default for HTML that does not state them: pdf-core's
  * CHROMIUM_SYNTHETIC_BOLD_STROKE_EM and CHROMIUM_SYNTHETIC_ITALIC_SHEAR, measured in Chromium's PDF output.
  */
-const BROWSER_SYNTHESIS: Synthesis = Object.freeze({ boldStroke: 1 / 32, italicShear: 0.25 });
+export const BROWSER_SYNTHESIS: Synthesis = Object.freeze({ boldStroke: 1 / 32, italicShear: 0.25 });
+
 /**
  * What a U+2011 in a run with each `data-non-breaking-hyphen` value is drawn as: U+002D or U+2010, then U+2060 WORD
  * JOINER, which keeps it unbreakable.

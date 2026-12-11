@@ -41,9 +41,9 @@ export function captureFill(paint: Paint, color: Color, trace: (pen: PDFKit.PDFD
 }
 
 /** Adds the area the path `trace` builds paints when stroked with `style` to the silhouettes being captured. */
-export function captureStroke(paint: Paint, color: Color, style: StrokeStyle, trace: (pen: PDFKit.PDFDocument) => void): void {
+export function captureStroke(paint: Paint, color: Color, style: StrokeStyle, trace: (pen: PDFKit.PDFDocument) => void, texture?: Texture): void {
     if (paint.effects.capturing()) {
-        paint.effects.stroke(paint.doc, record(paint.doc, trace), style, color);
+        paint.effects.stroke(paint.doc, record(paint.doc, trace), style, color, texture);
     }
 }
 

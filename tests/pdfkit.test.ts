@@ -1099,7 +1099,7 @@ describe("PDFKit renderer", () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
             const svg = [
                 `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><defs><filter id="b"><feGaussianBlur stdDeviation="2 0"/></filter>`,
-                `<filter id="c"><feTurbulence baseFrequency="0.1"/></filter></defs>`,
+                `<filter id="c"><feImage href="#x"/></filter></defs>`,
                 `<rect x="10" y="10" width="30" height="20" fill="red" filter="url(#b)"/><rect x="60" y="10" width="30" height="20" fill="blue" filter="url(#c)"/>`,
                 `<rect x="60" y="35" width="10" height="10" fill="lime" filter="url(#none)"/></svg>`,
             ].join("");
@@ -1112,7 +1112,7 @@ describe("PDFKit renderer", () => {
             expect(content).toContain("60 10 30 20 re\nf");
             expect(content).toContain("60 35 10 10 re\nf");
             expect(renderer.warnings()).toEqual([
-                `slide 1: object 'Image 0': <filter id="c"> in an SVG image is not drawn (<feTurbulence> is outside the subset); what it filters is drawn without it`,
+                `slide 1: object 'Image 0': <filter id="c"> in an SVG image is not drawn (<feImage> is outside the subset); what it filters is drawn without it`,
                 "slide 1: object 'Image 0': filter 'url(#none)' in an SVG image is not a url() naming a <filter>; the <rect> is drawn without it",
             ]);
         });
@@ -1149,8 +1149,9 @@ describe("PDFKit renderer", () => {
 
         test("sizes an SVG image element without a width or height from its picture (#854)", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-            // The 2x1 WebP: auto on both sides is 2 x 1 user units; a height of 10 alone makes it 20 wide.
-            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><image href="${WEBP}" x="10" y="5"/><image href="${WEBP}" x="30" y="5" height="10" width="auto"/><image href="data:image/svg+xml,%3Csvg/%3E" x="60"/></svg>`;
+            // The 2x1 WebP: auto on both sides is 2 x 1 user units; a height of 10 alone makes it 20 wide. An SVG
+            // without a size or ratio takes CSS's default object size, 300 x 150.
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><image href="${WEBP}" x="10" y="5"/><image href="${WEBP}" x="30" y="5" height="10" width="auto"/><image href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" x="60"/></svg>`;
             const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
             const [content = ""] = pageContents(pdf);
 
@@ -1158,7 +1159,43 @@ describe("PDFKit renderer", () => {
             expect(content).toMatch(/2 0 0 -1 10 6 cm\n\/I\d+ Do/);
             expect(content).toContain("30 5 20 10 re\nW n");
             expect(content).toMatch(/20 0 0 -10 30 15 cm\n\/I\d+ Do/);
-            expect(renderer.warnings()).toEqual(["slide 1: object 'Image 0': an SVG <image> of an SVG picture without a width and height is not drawn"]);
+            expect(content).toContain("60 0 300 150 re\nW n");
+            expect(renderer.warnings()).toEqual([]);
+        });
+
+        test("composites what a filtered element's content clips, masks, fades and filters as SVG does, in its colours (#854)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+            const svg = [
+                `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><defs><filter id="b"><feGaussianBlur stdDeviation="1"/></filter><filter id="s"><feDropShadow dx="1" dy="1" stdDeviation="0.5"/></filter>`,
+                `<clipPath id="c"><rect x="10" y="10" width="5" height="5"/></clipPath><mask id="m"><rect x="20" y="10" width="10" height="10" fill="#808080"/></mask>`,
+                `<linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs>`,
+                `<g filter="url(#b)"><rect x="5" y="5" width="20" height="20" fill="red" opacity="0.5" clip-path="url(#c)"/><rect x="20" y="10" width="10" height="10" fill="url(#g)" mask="url(#m)"/>`,
+                `<g filter="url(#s)"><rect x="40" y="10" width="10" height="10" fill="teal"/></g><image href="${PNG}" x="60" y="10" width="10" height="10"/></g></svg>`,
+            ].join("");
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
+
+            const [content = ""] = pageContents(pdf);
+
+            // The inner shadow is drawn into what the outer filter reads, which the page paints alone: its image
+            // (besides the 1x1 picture's) is written, but only the outer one is painted. No reports.
+            expect(imageObjects(pdf).filter(object => object.includes("/SMask") && !object.includes("/Width 1\n"))).toHaveLength(2);
+            expect(content.match(/\/FX\d+ Do/g)).toHaveLength(1);
+            expect(renderer.warnings()).toEqual([]);
+        });
+
+        test("clips and masks in objectBoundingBox units over the element's geometry (#854)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+            const svg = [
+                `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><defs><clipPath id="c" clipPathUnits="objectBoundingBox"><rect x="0" y="0" width="0.5" height="1"/></clipPath>`,
+                `<mask id="m" maskContentUnits="objectBoundingBox"><rect x="0.5" y="0" width="0.5" height="1" fill="white"/></mask></defs>`,
+                `<rect x="10" y="10" width="20" height="10" fill="red" stroke="black" stroke-width="4" clip-path="url(#c)"/><rect x="40" y="10" width="20" height="10" fill="blue" mask="url(#m)"/></svg>`,
+            ].join("");
+            const pdf = await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 }));
+            const [content = ""] = pageContents(pdf);
+
+            // The clip's half of the box, strokes left out; the mask region is the box grown 10% a side.
+            expect(content).toContain("10 10 m\n20 10 l\n20 20 l\n10 20 l\nh\nW n");
+            expect(renderer.warnings()).toEqual([]);
         });
 
         test("keeps a gradient in place inside a translucent group, whose form is painted in default space", async () => {
@@ -1549,6 +1586,73 @@ describe("PDFKit renderer", () => {
 
             expect([...dilated[3]]).toEqual([0.5, 0.5, 0.5, 0]);
             expect([...eroded[3]]).toEqual([0, 0, 0, 0]);
+            // A subregion clips a flood to it; feTile repeats it across the filter region.
+            const tiled = runFilter(
+                [
+                    { kind: "flood", color: { rgb: [0, 0, 255], alpha: 1 } },
+                    { kind: "tile", input: { kind: "result", index: 0 } },
+                ],
+                false,
+                source,
+                w,
+                h,
+                1,
+                {
+                    x: 0,
+                    y: 0,
+                    pixel: 1,
+                    subregions: [
+                        { x: 1, y: 0, width: 1, height: undefined },
+                        { x: undefined, y: undefined, width: undefined, height: undefined },
+                    ],
+                },
+            );
+
+            expect([...tiled[3]]).toEqual([1, 1, 1, 1]);
+            const clipped = runFilter([{ kind: "flood", color: { rgb: [0, 0, 255], alpha: 1 } }], false, source, w, h, 1, { x: 0, y: 0, pixel: 1, subregions: [{ x: 1, y: undefined, width: 2, height: undefined }] });
+
+            expect([...clipped[3]]).toEqual([0, 1, 1, 0]);
+            // feBlend multiply: blue over the red sample's half makes black there.
+            const blended = runFilter([flood, { kind: "blend", input: { kind: "result", index: 0 }, input2: { kind: "source-graphic" }, mode: "multiply" }], false, source, w, h, 1);
+
+            expect([...blended[3]]).toEqual([1, 1, 1, 1]);
+            expect(blended[0][1]).toBeCloseTo(0, 6);
+            expect(blended[2][1]).toBeCloseTo(0.5, 6);
+            // feConvolveMatrix: a kernel picking the sample to the left moves the red sample right.
+            const convolved = runFilter([{ kind: "convolve", input: { kind: "source-graphic" }, orderX: 3, orderY: 1, kernel: [0, 0, 1], divisor: 1, bias: 0, targetX: 1, targetY: 0, edgeMode: "none", preserveAlpha: false }], false, source, w, h, 1);
+
+            expect([...convolved[3]]).toEqual([0, 0, 0.5, 0]);
+            // feDisplacementMap: a map whose red is 1 reads the sample `scale / 2` to the right, its green about 0.5 none down.
+            const displaced = runFilter(
+                [
+                    { kind: "flood", color: { rgb: [255, 128, 0], alpha: 1 } },
+                    { kind: "displacement", input: { kind: "source-graphic" }, input2: { kind: "result", index: 0 }, scale: 2, xChannel: 0, yChannel: 1 },
+                ],
+                false,
+                source,
+                w,
+                h,
+                1,
+            );
+
+            expect([...displaced[3]]).toEqual([0.5, 0, 0, 0]);
+            // feTurbulence is the reference code's noise, the same for the same seed; flat diffuse light from straight above is the light's colour.
+            const turbulence = { kind: "turbulence", fractal: true, fx: 0.3, fy: 0.3, octaves: 2, seed: 4, stitch: false } as const;
+            const noise = runFilter([turbulence], false, source, w, h, 1);
+
+            expect([...runFilter([turbulence], false, source, w, h, 1)[0]]).toEqual([...noise[0]]);
+            expect(new Set(noise[3]).size).toBeGreaterThan(1);
+            const lit = runFilter(
+                [{ kind: "lighting", input: { kind: "source-alpha" }, specular: false, surfaceScale: 0, constant: 1, exponent: 1, color: { rgb: [255, 0, 0], alpha: 1 }, light: { kind: "distant", azimuth: 0, elevation: 90 } }],
+                false,
+                source,
+                w,
+                h,
+                1,
+            );
+
+            expect([...lit[0]]).toEqual([1, 1, 1, 1]);
+            expect([...lit[1]]).toEqual([0, 0, 0, 0]);
             // linearRGB round-trips each byte.
             for (let value = 0; value <= 255; value++) {
                 expect(outputChannel(filterChannel(value, true), true)).toBe(value);

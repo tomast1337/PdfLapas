@@ -4,6 +4,7 @@ import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { completeProfileHtml } from "../packages/pptxgenjs/src/render/completion";
 import { buildCrossRuntimeDeck } from "./crossRuntimeDeck";
 import { populateParityFixture } from "./visual/fixture";
+import { DECKS } from "./visual/wasm/decks";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
@@ -75,20 +76,8 @@ describe("toHtml() bytes", () => {
         populateParityFixture(fixture);
         html.fixture = (await fixture.toHtml()).html;
         html["cross-runtime"] = (await buildCrossRuntimeDeck(PuppeteerGen, PNG).toHtml()).html;
-        // Imported here: tests/visual/wasm/deck.ts installs a global jsdom `document` when loaded, which
-        // tests/html.test.ts must not see; it is removed again below.
-        const hadDocument = "document" in globalThis;
-
-        try {
-            const { DECKS } = await import("./visual/wasm/decks");
-
-            for (const [name, deck] of Object.entries(DECKS)) {
-                html[`wasm-${name}`] = (await deck.populate(new PuppeteerGen()).toHtml()).html;
-            }
-        } finally {
-            if (!hadDocument) {
-                Reflect.deleteProperty(globalThis, "document");
-            }
+        for (const [name, deck] of Object.entries(DECKS)) {
+            html[`wasm-${name}`] = (await deck.populate(new PuppeteerGen()).toHtml()).html;
         }
 
         expect(Object.fromEntries(Object.entries(html).map(([name, document]) => [name, createHash("sha256").update(document).digest("hex")]))).toEqual(EXPECTED_SHA256);

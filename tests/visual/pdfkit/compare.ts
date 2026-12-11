@@ -1,7 +1,7 @@
 // Scores the PDFKit backend's PDFs against the same LibreOffice reference as the WASM decks, next to the Puppeteer
 // default's and the WASM backend's, with the tests/visual/wasm/compare.ts machinery (pdftoppm 96dpi, ImageMagick RMSE,
 // crops padded by 3 px). Run in the pinned visual image:
-//   bun run test:visual:pdfkit:docker [text|images|shapes|options|tables|tableOptions|svg|gif|webp|effects|htmlComponents ...]
+//   bun run test:visual:pdfkit:docker [text|images|shapes|options|tables|tableOptions|svg|svgFilters|gif|webp|effects|htmlComponents ...]
 //
 // No gate and no baseline: the backend is a spike (#310), so this prints the score tables and writes
 // <out>/<deck>/fidelity.json plus a reference | puppeteer | wasm | pdfkit montage per crop for eyeballing. Each crop is
@@ -23,10 +23,13 @@ import { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../../../packages/pptxgenjs/src/pageLayouts";
 import { CROP_TARGET, PAGE_THRESHOLD } from "../thresholds";
 import { createRenderer as createWasmRenderer } from "../wasm/backend";
-import { DECKS } from "../wasm/decks";
+import { DECKS as WASM_DECKS } from "../wasm/decks";
 import { readWords } from "../words";
+import { populateSvgFilterDeck, SVG_FILTER_PAGES } from "./svgFilterDeck";
 
-const DEFAULT_DECKS = ["text", "images", "shapes", "options", "tables", "tableOptions", "svg", "gif", "webp", "effects", "htmlComponents"];
+const DEFAULT_DECKS = ["text", "images", "shapes", "options", "tables", "tableOptions", "svg", "svgFilters", "gif", "webp", "effects", "htmlComponents"];
+// The WASM suite's decks, and svgFilters (svgFilterDeck.ts), which only PDFKit draws.
+const DECKS: typeof WASM_DECKS = { ...WASM_DECKS, svgFilters: { populate: populateSvgFilterDeck, pages: SVG_FILTER_PAGES, crop: object => object.kind === "image" } };
 const deckNames = process.argv.length > 2 ? process.argv.slice(2) : DEFAULT_DECKS;
 const root = join(tmpdir(), "pdfkit-parity");
 const ENGINES = ["puppeteer", "wasm", "pdfkit"] as const;
@@ -92,7 +95,17 @@ for (const deckName of deckNames) {
     writeFileSync(join(out, "puppeteer.pdf"), await deck.toPdf());
     const model = { slides: deck.getModel().slides.filter(slide => !slide.hidden) };
 
-    writeFileSync(join(out, "wasm.pdf"), await populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: wasm })).toPdf());
+    // A deck the WASM renderer rejects (svgFilters: it reports every SVG filter) gets no WASM scores; its column shows
+    // Chromium's pages, to keep the montages whole.
+    let wasmRejects: string | undefined;
+
+    try {
+        writeFileSync(join(out, "wasm.pdf"), await populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: wasm })).toPdf());
+    } catch (error) {
+        wasmRejects = error instanceof Error ? error.message : String(error);
+        writeFileSync(join(out, "wasm.pdf"), await deck.toPdf());
+    }
+
     const started = performance.now();
 
     writeFileSync(join(out, "pdfkit.pdf"), await populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: pdfkit })).toPdf());
@@ -119,7 +132,7 @@ for (const deckName of deckNames) {
     for (let page = 1; page <= PAGES; page++) {
         const scores = await Promise.all(ENGINES.map(engine => rmse(png("reference", page), png(engine, page))));
 
-        pages.push({ page, puppeteer: scores[0] ?? Number.NaN, wasm: scores[1] ?? Number.NaN, pdfkit: scores[2] ?? Number.NaN });
+        pages.push({ page, puppeteer: scores[0] ?? Number.NaN, wasm: wasmRejects ? Number.NaN : (scores[1] ?? Number.NaN), pdfkit: scores[2] ?? Number.NaN });
     }
 
     type VsChromium = { readonly rmse: number; readonly textDelta: number; readonly unmatched: number };
@@ -171,7 +184,7 @@ for (const deckName of deckNames) {
                     textDelta = Math.max(textDelta, Math.hypot(other.x - word.x, other.y - word.y));
                 }
 
-                vsChromium[engine] = { rmse: await rmse(files.puppeteer ?? "", files[engine] ?? ""), textDelta, unmatched };
+                vsChromium[engine] = engine === "wasm" && wasmRejects ? { rmse: Number.NaN, textDelta: Number.NaN, unmatched: 0 } : { rmse: await rmse(files.puppeteer ?? "", files[engine] ?? ""), textDelta, unmatched };
             }
 
             crops.push({
@@ -179,7 +192,7 @@ for (const deckName of deckNames) {
                 name,
                 label,
                 puppeteer: scores[0] ?? Number.NaN,
-                wasm: scores[1] ?? Number.NaN,
+                wasm: wasmRejects ? Number.NaN : (scores[1] ?? Number.NaN),
                 pdfkit: scores[2] ?? Number.NaN,
                 vsChromium: { wasm: vsChromium.wasm ?? { rmse: Number.NaN, textDelta: 0, unmatched: 0 }, pdfkit: vsChromium.pdfkit ?? { rmse: Number.NaN, textDelta: 0, unmatched: 0 } },
             });
@@ -205,6 +218,10 @@ for (const deckName of deckNames) {
         const { wasm: w, pdfkit: p } = c.vsChromium;
 
         console.log(`| ${c.name} | ${c.label.replaceAll("|", "\\|")} | ${f(c.puppeteer)} | ${f(c.wasm)} | ${f(c.pdfkit)} | ${f(w.rmse)} | ${f(p.rmse)} | ${w.textDelta.toFixed(2)} (${w.unmatched}) | ${p.textDelta.toFixed(2)} (${p.unmatched}) |`);
+    }
+
+    if (wasmRejects) {
+        console.log(`\nWASM rejects this deck, so it has no WASM scores: ${wasmRejects}`);
     }
 
     console.log(`\nPDFKit warnings (${warnings.length}):\n${warnings.map(warning => `- ${warning}`).join("\n")}`);

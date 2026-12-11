@@ -590,5 +590,117 @@
     "rmse": 0.005,
     "textDelta": 0.1,
     "unmatched": 0
+  },
+  "links/break-overhang": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0128,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "links/break-overhang@pdfkit": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0128,
+    "textDelta": 0.1,
+    "unmatched": 0
+  },
+  "break/img-top": {
+    "result": "fail",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0669,
+    "textDelta": 0.02,
+    "unmatched": 0
+  },
+  "break/img-top@pdfkit": {
+    "result": "fail",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0669,
+    "textDelta": 0,
+    "unmatched": 0
+  },
+  "resources/img-top": {
+    "result": "fail",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0669,
+    "textDelta": 0.02,
+    "unmatched": 0
+  },
+  "resources/img-top@pdfkit": {
+    "result": "fail",
+    "pages": 3,
+    "chromiumPages": 3,
+    "rmse": 0.0669,
+    "textDelta": 0,
+    "unmatched": 0
+  },
+  "fixed/z-index": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0116,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "fixed/z-index@pdfkit": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0116,
+    "textDelta": 0.1,
+    "unmatched": 0
+  },
+  "named/table-rows": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0534,
+    "textDelta": 0.58,
+    "unmatched": 0
+  },
+  "named/table-rows@pdfkit": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0534,
+    "textDelta": 0.6,
+    "unmatched": 0
+  },
+  "named/flex-grid-items": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0083,
+    "textDelta": 0.08,
+    "unmatched": 0
+  },
+  "named/flex-grid-items@pdfkit": {
+    "result": "pass",
+    "pages": 2,
+    "chromiumPages": 2,
+    "rmse": 0.0083,
+    "textDelta": 0.1,
+    "unmatched": 0
+  },
+  "named/vh": {
+    "result": "fail",
+    "pages": 2,
+    "chromiumPages": 8,
+    "rmse": 0,
+    "textDelta": 0.08,
+    "unmatched": 20
+  },
+  "named/vh@pdfkit": {
+    "result": "fail",
+    "pages": 2,
+    "chromiumPages": 8,
+    "rmse": 0,
+    "textDelta": 0.1,
+    "unmatched": 20
   }
 }

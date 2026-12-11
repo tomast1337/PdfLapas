@@ -688,20 +688,20 @@
     "unmatched": 0
   },
   "named/vh": {
-    "result": "fail",
+    "result": "pass",
     "pages": 2,
-    "chromiumPages": 8,
-    "rmse": 0,
-    "textDelta": 0.1,
-    "unmatched": 20
+    "chromiumPages": 2,
+    "rmse": 0.0075,
+    "textDelta": 0.15,
+    "unmatched": 0
   },
   "named/vh@pdfkit": {
-    "result": "fail",
+    "result": "pass",
     "pages": 2,
-    "chromiumPages": 8,
-    "rmse": 0,
-    "textDelta": 0.1,
-    "unmatched": 20
+    "chromiumPages": 2,
+    "rmse": 0.0075,
+    "textDelta": 0.15,
+    "unmatched": 0
   },
   "math/mathjax-svg": {
     "result": "pass",

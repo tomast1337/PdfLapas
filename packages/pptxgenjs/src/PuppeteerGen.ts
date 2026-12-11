@@ -32,7 +32,7 @@ function pptxEnum<Enum>(table: object): Enum {
     return table as Enum;
 }
 
-/** Runtime adapters. The Node entry supplies jsdom, filesystem image paths and Puppeteer by default. */
+/** Runtime adapters. The Node entry supplies jsdom, filesystem image paths and the shared WASM renderer by default. */
 export type PuppeteerGenOptions = {
     /** Turns the toHtml() document into PDF bytes for toPdf() and writeFile(); every renderer reads the HTML (#69). */
     renderer?: PresentationRenderer;

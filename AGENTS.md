@@ -8,8 +8,9 @@ issue tracks it; do not copy a violation because it already exists.
 
 PuppeteerGen (published as `@pdflapas/*`) exposes the PptxGenJS API and produces PDF instead of PPTX.
 The compatibility baseline is the exact `pptxgenjs` version pinned in `package.json`. Two backends turn
-the HTML document, derived from the model, into PDF: Chromium through Puppeteer (`@pdflapas/puppeteer`,
-the default) and a Rust renderer compiled to WebAssembly (`@pdflapas/wasm`, from `crates/`).
+the HTML document, derived from the model, into PDF: a Rust renderer compiled to WebAssembly
+(`@pdflapas/wasm`, from `crates/`, the default) and Chromium through Puppeteer (`@pdflapas/puppeteer`, an
+optional peer, supported but discouraged).
 
 **Who it is for.** Codebases that use PptxGenJS only to produce PDFs and want to keep their calls:
 migrating must be a change of import with a small diff, not a rewrite. That makes API compatibility the
@@ -66,7 +67,7 @@ PptxGenJS-compatible API        @pdflapas/pptxgenjs  (PuppeteerGen)
   -> pure option normalization  @pdflapas/pptxgenjs  src/normalize/
   -> normalized slide model     @pdflapas/model      (plain, serializable data: the public JSON IR)
   -> modelToHtml                @pdflapas/pptxgenjs  (HTML profile, docs/HTML_PROFILE.md)
-  -> renderer                   @pdflapas/puppeteer, or @pdflapas/wasm (crates/), reading only the HTML
+  -> renderer                   @pdflapas/wasm (crates/, default), or @pdflapas/puppeteer, reading only the HTML
   -> PDF bytes
 ```
 

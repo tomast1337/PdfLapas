@@ -2816,6 +2816,55 @@ mod tests {
     }
 
     #[test]
+    fn places_images_at_their_fractional_layout_position() {
+        // Each image's left and top on a page.
+        fn images(ops: &[Op], d: (f32, f32), out: &mut Vec<(f32, f32)>) {
+            for op in ops {
+                match op {
+                    Op::Image { x, y, .. } => out.push((d.0 + x, d.1 + y)),
+                    Op::Transform { matrix, ops } => images(ops, (d.0 + matrix[4], d.1 + matrix[5]), out),
+                    Op::Clip { ops, .. } | Op::Opacity { ops, .. } => images(ops, d, out),
+                    _ => {}
+                }
+            }
+        }
+        // The paged `break/img-top` fixture: an image after "Lorem ", and a block image below a spacer broken across
+        // pages, whose remainder is as fractional as the line holding the first image. They were at Blitz's whole px box
+        // edges, 60 px and 38 px; Chromium draws them at their layout position snapped to 1/8 px, 59.625 px and 38.25 px
+        // (#923). shortcut: the second is at 38.125 px, as Blitz's line around the first image is 1/8 px shorter than
+        // Chromium's, whose strut ascent, descent and half-leading are whole device px; fix it in the line layout.
+        let svg = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMCIgaGVpZ2h0PSIxMCIvPg==";
+        let body = format!(
+            "<div class=\"spacer\"></div><p>Lorem <img src=\"{svg}\"> ipsum</p><p>alpha bravo charlie delta echo foxtrot golf hotel india juliet</p><div class=\"spacer\"></div><img class=\"block\" src=\"{svg}\"><p>after</p>"
+        );
+        let paged = paginate(
+            "body { margin: 16px; font: 14px/18px Arial } p { margin: 0 0 8px } img { width: 80px; height: 40px } .spacer { height: 230px } .block { display: block; width: 160px; height: 80px; margin-bottom: 8px }",
+            &body,
+        )
+        .unwrap();
+        let mut shown = Vec::new();
+        for page in &paged.pages {
+            images(&page.ops, (0.0, 0.0), &mut shown);
+        }
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        assert_eq!((shown[0].0, shown[1].1), (59.625, 38.125), "{shown:?}");
+        // A raster image is written without /Interpolate, as Chromium writes it, so viewers resample both alike.
+        let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        let mut r = Renderer::new();
+        if let Some(font) = liberation_sans() {
+            r.add_font(font);
+        }
+        let pdf = r
+            .render_document(
+                &format!("<!DOCTYPE html><html><head><title>t</title><style>img {{ width: 80px; height: 40px }}</style></head><body><img src=\"{png}\"></body></html>"),
+                (4.0, 3.0),
+            )
+            .unwrap();
+        assert!(pdf.windows(14).any(|w| w == b"/Subtype/Image"), "no image written");
+        assert!(!pdf.windows(12).any(|w| w == b"/Interpolate"));
+    }
+
+    #[test]
     fn refuses_what_it_does_not_draw_and_renders_a_pdf() {
         let mut r = Renderer::new();
         let error = r

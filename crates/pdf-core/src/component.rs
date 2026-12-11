@@ -691,10 +691,13 @@ pub(crate) struct Walk<'d> {
     /// loader, which load no file or URL.
     pub(crate) backgrounds: Option<&'d Backgrounds>,
     /// A paginated document's walk: each box fixed to the viewport, with its parent's border box (as `element` takes
-    /// it), left out of `ops` to be walked on its own and repeated on every page, as Chromium prints it. None for a
-    /// component, which draws them where they are.
-    pub(crate) fixed: Option<Vec<(NodeId, (f64, f64))>>,
+    /// it) and the index in `ops` it paints at (none inside an ancestor's group), left out of `ops` to be walked on its
+    /// own and repeated on every page, as Chromium prints it. None for a component, which draws them where they are.
+    pub(crate) fixed: Option<Vec<FixedBox>>,
 }
+
+/// A box fixed to the viewport (`Walk::fixed`): its id, its parent's border box, and the index in `ops` it paints at.
+pub(crate) type FixedBox = (NodeId, (f64, f64), Option<usize>);
 
 /// The picture of each background `url()` by its absolute URL (`Walk::backgrounds`).
 pub(crate) type Backgrounds = HashMap<String, Result<Picked, String>>;
@@ -937,11 +940,29 @@ impl<'d> Walk<'d> {
             return Ok(());
         }
         // A box fixed to the viewport (its containing block the root's, not a transformed ancestor's), as Blitz places it.
-        if let Some(fixed) = &mut self.fixed
+        if self.fixed.is_some()
             && styles.get_box().position == style::computed_values::position::T::Fixed
             && node.containing_block() == Some(self.document.root_element().id)
         {
-            fixed.push((id, parent));
+            // An ancestor's opacity, transform or clip gathers what it holds in a group of its own, so `ops` is that
+            // group's, not the canvas's.
+            let mut grouped = false;
+            let mut up = node.parent;
+            while let Some(at) = up {
+                let ancestor = self.node(at)?;
+                if let Some(s) = ancestor.primary_styles() {
+                    let b = s.get_box();
+                    grouped |= s.get_effects().opacity < 1.0
+                        || !b.transform.0.is_empty()
+                        || b.overflow_x != style::computed_values::overflow_x::T::Visible
+                        || b.overflow_y != style::computed_values::overflow_x::T::Visible;
+                }
+                up = ancestor.parent;
+            }
+            let at = (!grouped).then_some(self.ops.len());
+            if let Some(fixed) = &mut self.fixed {
+                fixed.push((id, parent, at));
+            }
             return Ok(());
         }
         let name = match &node.data {

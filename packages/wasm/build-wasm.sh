@@ -187,7 +187,11 @@ root=$PWD
 # +8,950 B: fixed and sticky boxes, named pages and the paginated document's display list for PDFKit (#873): the
 # repeated fixed layer, the sticky offsets, the per-name runs and @page name cascade, and the pages JSON writer in
 # pdf-core, 2,568,601 -> 2,577,551 B measured; budget = that size.
-GZIP_BUDGET=2577551
+# +493 B: paginated HTML follow-ups (#902-#905): replaced elements kept whole and trailing margins left out of the
+# document's length, line link boxes moved with their baselines, each fixed box painted at its place in the stacking
+# order, and page names taken per table row and once per flex row or grid, 2,577,551 -> 2,578,044 B measured;
+# budget = that size.
+GZIP_BUDGET=2578044
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

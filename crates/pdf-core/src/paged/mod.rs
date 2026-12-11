@@ -553,11 +553,9 @@ impl Renderer {
         // again only when a run's width differs from the last one's.
         let mut names: Vec<(String, Option<NodeId>)> = Vec::new();
         let mut laid: Option<Laid> = None;
-        // The boxes fixed to the viewport, laid out against the first page's content area and drawn on every page over
-        // the rest, with their links, as Chromium prints them.
-        // shortcut: a fixed box paints over every other box, where Chromium paints it in its stacking order; follow
-        // `z-index` if a document puts content over a fixed box.
-        let mut fixed: (Vec<Op>, Vec<LinkBoxes>) = (Vec::new(), Vec::new());
+        // The boxes fixed to the viewport, laid out against the first page's content area and drawn on every page in
+        // their stacking order (`Laid::fixed`), with their links, as Chromium prints them.
+        let mut fixed: (Vec<Vec<Op>>, Vec<LinkBoxes>) = (Vec::new(), Vec::new());
         let mut setups: Vec<css::PageSetup> = Vec::new();
         let mut drawn: Vec<DrawnPage> = Vec::new();
         // Each internal link drawn: its page, its index among the page's links, the id it goes to.
@@ -636,9 +634,36 @@ impl Renderer {
                         .count();
                     brk.avoid += u32::try_from(inside).unwrap_or(u32::MAX);
                 }
+                // Where the content ends: the root's box less the bottom margins at its end (the last box's, through
+                // each parent that ends with it), which Chromium truncates at the end of a page instead of adding one.
                 let length = {
-                    let layout = walk.node(root)?.final_layout();
-                    f64::from(layout.location.y + layout.size.height)
+                    let mut at = root;
+                    loop {
+                        let node = walk.node(at)?;
+                        let layout = node.final_layout();
+                        let bottom = f64::from(node.absolute_position(0.0, 0.0).y + layout.size.height);
+                        let flow = node.primary_styles().is_some_and(|s| breakable_block(&s));
+                        let last = if flow { in_flow(&walk, at)?.last().copied() } else { None };
+                        let Some(kid) = last.filter(|_| layout.padding.bottom + layout.border.bottom <= 0.0) else {
+                            break bottom;
+                        };
+                        // The margin below the last box: the largest of its own and those collapsing through it.
+                        let mut margin = 0.0_f32;
+                        let mut below = Some(kid);
+                        while let Some(id) = below {
+                            let node = walk.node(id)?;
+                            let layout = node.final_layout();
+                            margin = margin.max(layout.margin.bottom);
+                            let through = layout.padding.bottom + layout.border.bottom <= 0.0 && node.primary_styles().is_some_and(|s| breakable_block(&s));
+                            below = if through { in_flow(&walk, id)?.last().copied() } else { None };
+                        }
+                        let kid_node = walk.node(kid)?;
+                        let kid_end = kid_node.absolute_position(0.0, 0.0).y + kid_node.final_layout().size.height + margin;
+                        if bottom > f64::from(kid_end) + 0.5 {
+                            break bottom;
+                        }
+                        at = kid;
+                    }
                 };
                 if names.is_empty() {
                     names.push((edge_page(&walk, root, false)?, None));
@@ -671,7 +696,7 @@ impl Renderer {
                                 let p = holder.absolute_position(0.0, 0.0);
                                 if let Some((text, (x, y))) = walk.inline_layout(parent, (f64::from(p.x), f64::from(p.y)))? {
                                     for line in text.layout.lines() {
-                                        let mut line_rect: Option<Rect> = None;
+                                        let mut line_rect: Option<(Rect, Option<f64>)> = None;
                                         for item in line.items() {
                                             let PositionedLayoutItem::GlyphRun(run) = item else { continue };
                                             let mut brush = Some(run.style().brush.id);
@@ -692,7 +717,7 @@ impl Renderer {
                                                 left + f64::from(run.advance()),
                                                 baseline + f64::from(metrics.descent),
                                             );
-                                            line_rect = Some(line_rect.map_or(rect, |r| r.union(rect)));
+                                            line_rect = Some(line_rect.map_or((rect, Some(baseline)), |(r, b)| (r.union(rect), b)));
                                         }
                                         rects.extend(line_rect);
                                     }
@@ -704,16 +729,14 @@ impl Renderer {
                     } else {
                         let p = node.absolute_position(0.0, 0.0);
                         let size = node.final_layout().size;
-                        rects.push(Rect::new(
-                            f64::from(p.x),
-                            f64::from(p.y),
-                            f64::from(p.x + size.width),
-                            f64::from(p.y + size.height),
+                        rects.push((
+                            Rect::new(f64::from(p.x), f64::from(p.y), f64::from(p.x + size.width), f64::from(p.y + size.height)),
+                            None,
                         ));
                     }
                     let mut up = Some(id);
                     while let Some(at) = up
-                        && !fixed_boxes.iter().any(|(f, _)| *f == at)
+                        && !fixed_boxes.iter().any(|(f, ..)| *f == at)
                     {
                         up = walk.node(at)?.parent;
                     }
@@ -731,13 +754,22 @@ impl Renderer {
 
                 let ops = std::mem::take(&mut walk.ops);
                 let boxes = walk.clones.take().unwrap_or_default();
+                // Where each fixed box paints: where the walk met it, or over everything when a group around it (an
+                // ancestor's opacity or clip) leaves no place among the canvas's ops.
+                // shortcut: such a box is drawn without its ancestors' opacity; paint it inside their group if documents
+                // need it.
+                let mut fixed_at = Vec::new();
+                for (.., at) in &fixed_boxes {
+                    fixed_at.push(at.unwrap_or(ops.len()));
+                }
                 // The fixed boxes, walked on their own in the first run's layout.
                 if segment == 0 {
                     walk.fixed = None;
-                    for (id, parent) in fixed_boxes {
+                    for (id, parent, _) in fixed_boxes {
                         walk.element(id, parent, true)?;
+                        fixed.0.push(std::mem::take(&mut walk.ops));
                     }
-                    fixed = (std::mem::take(&mut walk.ops), fixed_links);
+                    fixed.1 = fixed_links;
                 }
                 let scrollport = laid.as_ref().filter(|_| segment > 0).map_or(area, |l| l.scrollport);
                 laid = Some(Laid {
@@ -749,6 +781,7 @@ impl Renderer {
                     rows,
                     length,
                     links,
+                    fixed: fixed_at,
                     targets,
                 });
                 if segment == 0 && run_kinds.is_none() {
@@ -824,13 +857,28 @@ impl Renderer {
                 pages: &pages,
                 shifts: &shifts,
             };
-            let ops = reshape(&l.ops, &|x, y, top| stitched(&shifts, x, y, top), Some(&mut clones));
+            // In parts cut where each fixed box paints, in order.
+            let mut parts: Vec<Vec<Op>> = Vec::new();
+            let mut cut = 0;
+            for &at in &l.fixed {
+                let at = at.clamp(cut, l.ops.len());
+                let part = l.ops.get(cut..at).unwrap_or_default();
+                parts.push(reshape(part, &|x, y, top| stitched(&shifts, x, y, top), Some(&mut clones)));
+                cut = at;
+            }
+            let rest = l.ops.get(cut..).unwrap_or_default();
+            parts.push(reshape(rest, &|x, y, top| stitched(&shifts, x, y, top), Some(&mut clones)));
             // Each link's boxes on the stitched canvas the pages cut.
             let mut links = l.links.clone();
             for (rects, ..) in &mut links {
-                for rect in rects {
-                    let x = rect.center().x;
-                    *rect = Rect::new(rect.x0, stitched(&shifts, x, rect.y0, rect.y0), rect.x1, stitched(&shifts, x, rect.y1, rect.y0));
+                for (rect, baseline) in rects {
+                    *rect = match *baseline {
+                        Some(y) => *rect + kurbo::Vec2::new(0.0, stitched(&shifts, rect.x0, y, y) - y),
+                        None => {
+                            let x = rect.center().x;
+                            Rect::new(rect.x0, stitched(&shifts, x, rect.y0, rect.y0), rect.x1, stitched(&shifts, x, rect.y1, rect.y0))
+                        }
+                    };
                 }
             }
             let last_run = segment + 1 >= names.len();
@@ -862,25 +910,25 @@ impl Renderer {
                         color,
                     });
                 }
-                for s in strips.iter().copied() {
-                    place(&mut page_ops, &ops, s, margin_left, setup.width);
-                }
                 if let Some(f) = page.footer {
-                    let strip = (f.y0, f.y1, Some((f.x0, f.x1)), below);
-                    place(&mut page_ops, &ops, strip, margin_left, setup.width);
-                    strips.push(strip);
+                    strips.push((f.y0, f.y1, Some((f.x0, f.x1)), below));
                 }
-                if !fixed.0.is_empty() {
-                    page_ops.push(Op::Transform {
-                        matrix: [1.0, 0.0, 0.0, 1.0, margin_left as f32, margin_top as f32],
-                        ops: fixed.0.clone(),
-                    });
+                for (index, part) in parts.iter().enumerate() {
+                    for s in strips.iter().copied() {
+                        place(&mut page_ops, part, s, margin_left, setup.width);
+                    }
+                    if let Some(ops) = fixed.0.get(index).filter(|ops| !ops.is_empty()) {
+                        page_ops.push(Op::Transform {
+                            matrix: [1.0, 0.0, 0.0, 1.0, margin_left as f32, margin_top as f32],
+                            ops: ops.clone(),
+                        });
+                    }
                 }
                 // Each link on every strip it shows on, in page px; a fixed box's where the box is.
                 let mut page_links = Vec::new();
                 let mut shown_links: Vec<(Rect, &String, &Option<String>)> = Vec::new();
                 for (rects, href, title) in &links {
-                    for rect in rects {
+                    for (rect, _) in rects {
                         for &(y0, y1, x, at) in &strips {
                             let (x0, x1) = x.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
                             let shown = Rect::new(rect.x0.max(x0), rect.y0.max(y0), rect.x1.min(x1), rect.y1.min(y1));
@@ -892,7 +940,7 @@ impl Renderer {
                     }
                 }
                 for (rects, href, title) in &fixed.1 {
-                    for rect in rects {
+                    for (rect, _) in rects {
                         shown_links.push((*rect + kurbo::Vec2::new(margin_left, margin_top), href, title));
                     }
                 }
@@ -1032,10 +1080,12 @@ impl Renderer {
 /// at the px from the top of the page given.
 type Strip = (f64, f64, Option<(f64, f64)>, f64);
 
-/// The canvas laid out at one width (`Renderer::paginate`), in canvas px.
-/// A link's boxes, its URL and its title.
-type LinkBoxes = (Vec<Rect>, String, Option<String>);
+/// A link's boxes, its URL and its title. A box with a baseline is a line's glyph runs, which move with their line as
+/// its text does (overhanging the break into the page above as in Chromium, never into the page below); one without, a
+/// link box, which breaks with the page.
+type LinkBoxes = (Vec<(Rect, Option<f64>)>, String, Option<String>);
 
+/// The canvas laid out at one width (`Renderer::paginate`), in canvas px.
 struct Laid {
     /// The content area it is laid out at, and the first page's, which sticky boxes stick in.
     area: (f64, f64),
@@ -1048,6 +1098,8 @@ struct Laid {
     length: f64,
     /// Each link's boxes, its URL and its title, but a fixed box's.
     links: Vec<LinkBoxes>,
+    /// Where each fixed box paints, in paint order: before the op of `ops` at that index.
+    fixed: Vec<usize>,
     /// Where each element with an id has its top left corner.
     targets: HashMap<String, (f64, f64)>,
 }
@@ -1452,10 +1504,25 @@ fn page_name(walk: &Walk, id: NodeId) -> Result<String, String> {
 }
 
 /// The page name at the start (`after` false) or end of the box `id`: its first (last) in-flow descendant's, down to
-/// an inline formatting context, as Chromium propagates it (CSS Paged Media 3 §6.1, start and end page values).
+/// an inline formatting context, as Chromium propagates it (CSS Paged Media 3 §6.1, start and end page values). A table
+/// takes its first (last) row's; a box whose items sit side by side, one name at both ends (`side_page`).
 fn edge_page(walk: &Walk, id: NodeId, after: bool) -> Result<String, String> {
     let mut at = id;
-    while !walk.node(at)?.flags.is_inline_root() {
+    loop {
+        let node = walk.node(at)?;
+        if node.flags.is_inline_root() {
+            break;
+        }
+        if let Some(SpecialElementData::TableRoot(table)) = node.element_data().map(|e| &e.special_data) {
+            let row = if after { table.rows.len().checked_sub(1) } else { Some(0) };
+            return match row {
+                Some(row) => row_page(walk, at, row),
+                None => page_name(walk, at),
+            };
+        }
+        if node.primary_styles().is_some_and(|s| side_by_side(&s)) {
+            return side_page(walk, at, &in_flow(walk, at)?);
+        }
         let kids = in_flow(walk, at)?;
         let Some(&kid) = (if after { kids.last() } else { kids.first() }) else {
             break;
@@ -1463,6 +1530,48 @@ fn edge_page(walk: &Walk, id: NodeId, after: bool) -> Result<String, String> {
         at = kid;
     }
     page_name(walk, at)
+}
+
+/// Whether a box with `styles` lays its items out side by side, in rows: a grid container or a row flex container.
+fn side_by_side(styles: &ComputedValues) -> bool {
+    use style::computed_values::flex_direction::T as Direction;
+    match styles.get_box().display.inside() {
+        DisplayInside::Grid => true,
+        DisplayInside::Flex => matches!(styles.get_position().flex_direction, Direction::Row | Direction::RowReverse),
+        _ => false,
+    }
+}
+
+/// The page name of the box `id` whose `items` sit side by side (a row flex container, a grid container, a table row),
+/// at its start and its end: the first item's start page name other than the box's own, else the box's own. Chromium
+/// gives such a box one name and breaks between none of its items or rows for a change of name.
+fn side_page(walk: &Walk, id: NodeId, items: &[NodeId]) -> Result<String, String> {
+    let own = page_name(walk, id)?;
+    for &item in items {
+        let name = edge_page(walk, item, false)?;
+        if name != own {
+            return Ok(name);
+        }
+    }
+    Ok(own)
+}
+
+/// The page name of the row at `index` of the table `id` (`side_page` over its cells); a change of it between rows
+/// breaks.
+fn row_page(walk: &Walk, id: NodeId, index: usize) -> Result<String, String> {
+    let Some(SpecialElementData::TableRoot(table)) = walk.node(id)?.element_data().map(|e| &e.special_data) else {
+        return Err("internal: not a table".into());
+    };
+    let Some(row) = table.rows.get(index) else {
+        return Err("internal: no table row".into());
+    };
+    let mut cells = Vec::new();
+    for cell in &table.cells {
+        if usize::from(cell.row) == index {
+            cells.push(cell.node_id);
+        }
+    }
+    side_page(walk, row.node_id, &cells)
 }
 
 /// Moves each `position: sticky` box of `document` where Chromium prints it: as scrolled to the top, its scrollport
@@ -1608,8 +1717,9 @@ fn collect(walk: &Walk, id: NodeId, avoid: u32, inset: (f64, f64), page: f64, br
     let Some(styles) = node.primary_styles() else { return Ok(bottom) };
     let b = styles.get_box();
     // A block container, flex or grid container in normal flow, or a table cell, breaks inside; a transformed box and
-    // a replaced element do not.
+    // a replaced element (an `<img>` or `<svg>`, whatever its `display`) do not.
     let breakable = b.transform.0.is_empty()
+        && !walk.pictures.contains_key(&id)
         && (b.display == style::values::specified::box_::Display::TableCell
             || (b.display.outside() == style::values::specified::box_::DisplayOutside::Block
                 && matches!(
@@ -1688,6 +1798,8 @@ fn collect(walk: &Walk, id: NodeId, avoid: u32, inset: (f64, f64), page: f64, br
             }
             groups.push((top, bottom, vec![kid]));
         }
+        // Items side by side carry one page name (`side_page`): no change of it breaks between their rows.
+        let named = !(banded && side_by_side(&styles));
         let mut previous: Option<(NodeId, f64)> = None;
         for (top, bottom, items) in groups {
             let (Some(&first), Some(&final_item)) = (items.first(), items.last()) else {
@@ -1697,8 +1809,12 @@ fn collect(walk: &Walk, id: NodeId, avoid: u32, inset: (f64, f64), page: f64, br
                 let (after_forced, after_avoid) = edge_break(walk, before, true)?;
                 let (before_forced, before_avoid) = edge_break(walk, first, false)?;
                 // A change of page name forces a break, whatever avoids one (as Chromium prints it).
-                let name = edge_page(walk, first, false)?;
-                let page = (edge_page(walk, before, true)? != name).then_some((name, first));
+                let page = if named {
+                    let name = edge_page(walk, first, false)?;
+                    (edge_page(walk, before, true)? != name).then_some((name, first))
+                } else {
+                    None
+                };
                 let forced = before_forced || after_forced || page.is_some();
                 // A forced break keeps the next box's top margin, an unforced one truncates it.
                 let margin = f64::from(walk.node(first)?.final_layout().margin.top);
@@ -1842,7 +1958,10 @@ fn table(walk: &Walk, id: NodeId, avoid: u32, inset: (f64, f64), page: f64, brea
             let row_styles = |i: usize| table.rows.get(i).and_then(|r| walk.node(r.node_id).ok()).and_then(|n| n.primary_styles());
             let (after_forced, after_avoid) = row_styles(before).map_or((false, false), |s| side_break(&s, "pdflapas-break-after"));
             let (before_forced, before_avoid) = row_styles(index).map_or((false, false), |s| side_break(&s, "pdflapas-break-before"));
-            let forced = before_forced || after_forced;
+            // A change of page name forces a break, whatever avoids one (as Chromium prints it).
+            let name = row_page(walk, id, index)?;
+            let page = (row_page(walk, id, before)? != name).then_some((name, row.node_id));
+            let forced = before_forced || after_forced || page.is_some();
             let against = u32::from(after_avoid) + u32::from(before_avoid) + u32::from(spanned.get(index).copied().unwrap_or(false));
             breaks.push(Break {
                 forced,
@@ -1850,6 +1969,7 @@ fn table(walk: &Walk, id: NodeId, avoid: u32, inset: (f64, f64), page: f64, brea
                 header,
                 footer,
                 inset,
+                page,
                 // A collapsed border shared by the two rows shows on both pages, as in Chromium.
                 ..Break::at(end, top)
             });
@@ -2264,6 +2384,42 @@ mod tests {
     }
 
     #[test]
+    fn paints_fixed_boxes_in_stacking_order() {
+        // Each fill's colour on page `page`, in paint order.
+        fn colors(ops: &[Op], out: &mut Vec<Rgba>) {
+            for op in ops {
+                match op {
+                    Op::Fill { color, .. } => out.push(*color),
+                    Op::Clip { ops, .. } | Op::Opacity { ops, .. } | Op::Transform { ops, .. } => colors(ops, out),
+                    _ => {}
+                }
+            }
+        }
+        // Under the flow at a negative z-index, over it at none, under a positioned box of a higher z-index: on every
+        // page, as Chromium paints them (#904).
+        let css = ".f { position: fixed; top: 0; left: 0; width: 50px; height: 50px } .under { background: #00f; z-index: -1 } .mid { background: #0f0; z-index: 1 } .top { position: relative; z-index: 2; background: #ff0 } .A, .B, .C, .D { background: #f00 }";
+        let body = format!(
+            "<div class=\"f under\"></div><div class=\"f mid\"></div><div class=\"top\">T</div>{}",
+            blocks(&["A", "B", "C", "D"], 100)
+        );
+        let paged = paginate(css, &body).unwrap();
+        assert_eq!(paged.pages.len(), 2);
+        let (blue, red, green, yellow) = (Rgba(0, 0, 255, 1.0), Rgba(255, 0, 0, 1.0), Rgba(0, 255, 0, 1.0), Rgba(255, 255, 0, 1.0));
+        for page in &paged.pages {
+            let mut order = Vec::new();
+            colors(&page.ops, &mut order);
+            order.dedup();
+            order.retain(|c| [blue, red, green, yellow].contains(c));
+            let expected: &[Rgba] = if order.contains(&yellow) {
+                &[blue, red, green, yellow]
+            } else {
+                &[blue, red, green]
+            };
+            assert_eq!(order, expected);
+        }
+    }
+
+    #[test]
     fn moves_sticky_boxes_as_scrolled_to_the_top() {
         // A sticky box at the document's start moves down to its `top`, within its containing block; one further
         // down stays.
@@ -2304,6 +2460,50 @@ mod tests {
         .unwrap();
         assert_eq!(texts(&nested), ["W V", "O"]);
         assert_eq!(nested.pages[1].width, 384.0);
+    }
+
+    #[test]
+    fn breaks_for_page_names_between_table_rows_and_names_items_side_by_side_once() {
+        // As Chromium 157 prints them (#905): a change of name between table rows breaks, a row taking its first named
+        // cell's; a row flex container or a grid container takes its first named item's at both ends and breaks
+        // between none of its items or rows; a column flex container breaks between its items as a block does.
+        let css = ".b { page: b }";
+        let cases = [
+            (
+                "<div>x</div><table><tr><td>A</td></tr><tr class=\"b\"><td>B</td></tr><tr><td>C</td></tr></table><div>E</div>",
+                vec!["x A", "B", "C E"],
+            ),
+            (
+                "<div>x</div><table><tr><td>A</td><td class=\"b\">A2</td></tr><tr><td>B</td></tr></table><div>E</div>",
+                vec!["x", "A A2", "B E"],
+            ),
+            (
+                "<div>x</div><div style=\"display: flex\"><div>A</div><div class=\"b\">B</div></div><div>C</div>",
+                vec!["x", "A B", "C"],
+            ),
+            (
+                "<div>x</div><div style=\"display: grid; grid-template-columns: 1fr 1fr\"><div>A</div><div>B</div><div class=\"b\">C</div><div>D</div></div><div>E</div>",
+                vec!["x", "A B C D", "E"],
+            ),
+            (
+                "<div>x</div><div style=\"display: flex; flex-direction: column\"><div>A</div><div class=\"b\">B</div></div><div>C</div>",
+                vec!["x A", "B", "C"],
+            ),
+        ];
+        for (body, pages) in cases {
+            assert_eq!(texts(&paginate(css, body).unwrap()), pages, "{body}");
+        }
+    }
+
+    #[test]
+    fn resolves_vh_against_the_first_page_in_every_run() {
+        // As Chromium 157 prints it (#906): 10vh is 28.8 px on a taller named page too, the first page being 288 px tall.
+        let css = "@page tall { size: 4in 5in } .tall { page: tall } .box { height: 10vh }";
+        let with = paginate(css, "<div>x</div><div class=\"tall\"><div class=\"box\"></div><div>after</div></div>").unwrap();
+        let without = paginate(css, "<div>x</div><div class=\"tall\"><div>after</div></div>").unwrap();
+        assert_eq!(with.pages[1].height, 480.0);
+        let moved = run(&with, 1, "after").3 - run(&without, 1, "after").3;
+        assert!((moved - 28.8).abs() < 0.01, "{moved}");
     }
 
     #[test]
@@ -2497,6 +2697,65 @@ mod tests {
         let internal: Vec<_> = links.iter().flatten().filter(|l| matches!(l.target, LinkTarget::Page(..))).collect();
         assert_eq!(internal.len(), 1, "{links:?}");
         assert_eq!(internal[0].target, LinkTarget::Page(2, 44.0));
+    }
+
+    #[test]
+    fn moves_a_link_line_with_its_text() {
+        // Liberation Sans's 22.3 px glyph boxes overhang each 20 px line by 1.15 px: a line pushed to the next page links
+        // from that page's top, its overhang left on the page above, and the line above the break links on its own page
+        // only, as Chromium's (#903). It left a 1 px link at the top of the next page.
+        let body = format!("<p style=\"margin: 0\"><a href=\"https://example.com/\">{}</a></p>", "link ".repeat(200));
+        let paged = paginate("", &body).unwrap();
+        let rects = |page: usize| {
+            let mut rects: Vec<(f64, f64)> = paged.pages[page].links.iter().map(|l| (l.rect.y0, l.rect.y1)).collect();
+            rects.sort_by(|a, b| a.0.total_cmp(&b.0));
+            rects
+        };
+        let (first, second) = (rects(0), rects(1));
+        // 14 lines on the first page, the 15th's overhang at its end.
+        assert_eq!(first.len(), 15, "{first:?}");
+        let (last, overhang) = (first[13], first[14]);
+        assert!(
+            (last.1 - 281.15).abs() < 0.05 && (overhang.0 - 286.85).abs() < 0.05 && overhang.1 == 288.0,
+            "{first:?}"
+        );
+        assert!(second.iter().all(|(y0, y1)| y1 - y0 > 20.0), "{second:?}");
+        assert!(second[0].0 == 0.0 && (second[0].1 - 21.15).abs() < 0.05, "{second:?}");
+    }
+
+    #[test]
+    fn keeps_an_image_whole_and_truncates_the_margins_at_the_end() {
+        // Each image's top and height on a page.
+        fn images(ops: &[Op], dy: f32, out: &mut Vec<(f32, f32)>) {
+            for op in ops {
+                match op {
+                    Op::Image { y, height, .. } => out.push((dy + y, *height)),
+                    Op::Transform { matrix, ops } => images(ops, dy + matrix[5], out),
+                    Op::Clip { ops, .. } | Op::Opacity { ops, .. } => images(ops, dy, out),
+                    _ => {}
+                }
+            }
+        }
+        // A block image that does not fit goes whole to the next page, as Chromium's (#902): it was cut at the page's
+        // end, as an empty box is.
+        // <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>
+        let svg = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMCIgaGVpZ2h0PSIxMCIvPg==";
+        let body = format!("<div style=\"height: 250px\"></div><img src=\"{svg}\" style=\"display: block; width: 80px; height: 80px\"><div>after</div>");
+        let paged = paginate("", &body).unwrap();
+        let mut shown = Vec::new();
+        for page in &paged.pages {
+            let mut out = Vec::new();
+            images(&page.ops, 0.0, &mut out);
+            shown.push(out);
+        }
+        assert_eq!(shown, [vec![], vec![(0.0, 80.0)]]);
+        // Bottom margins past the page's end, the last box's and its parents', add no page.
+        let end = paginate(
+            "body { margin-bottom: 30px }",
+            "<div style=\"height: 248px\"></div><p style=\"margin: 0 0 40px\">end</p>",
+        )
+        .unwrap();
+        assert_eq!(texts(&end), ["end"]);
     }
 
     #[test]

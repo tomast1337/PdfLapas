@@ -228,8 +228,8 @@ These are errors naming the element, as above:
   [HTML_PROFILE.md](./HTML_PROFILE.md#parsing-wasm)).
 
 Where the result still differs from Chromium: an inline `<svg>` that gets no size from its attributes or CSS is
-300 x 150 px (Chromium stretches one with a `viewBox` across its container); `currentColor`, and a `fill` or
-`stroke` inherited from the HTML around it, are not resolved into the SVG; inherited text in a generic family
+300 x 150 px (Chromium stretches one with a `viewBox` across its container); a `fill` or `stroke` inherited from
+the HTML around it is not resolved into the SVG (`currentColor` is: it takes the inherited `color`); inherited text in a generic family
 (`sans-serif`) draws in the SVG's default face; `object-fit` does not apply to an inline `<svg>` (its
 `preserveAspectRatio` does).
 

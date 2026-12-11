@@ -957,7 +957,8 @@ backend.
   `font-style` normal/italic). Paints are `none`, `#rgb`, `#rrggbb`, `rgb()`/`rgba()`, the CSS named
   colors and `transparent`, or `url(#id)` (fill only), with `fill-opacity`, `fill-rule`,
   `stroke-opacity`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`,
-  `stroke-dasharray` and `opacity`, as attributes or in `style`; transforms are lists of `matrix()`,
+  `stroke-dasharray` and `opacity`, as attributes or in `style`; `currentColor` in `fill` or `stroke` is the
+  element's `color` (black unless set; an inline `<svg>` inherits it from the HTML around it); transforms are lists of `matrix()`,
   `translate()`, `scale()`, `rotate()` (with an optional centre), `skewX()` and `skewY()`. `title`,
   `desc`, `metadata` and `id` draw nothing. A chart's `viewBox` maps `xMidYMid meet` into the box. An SVG
   image's document may start with a byte order mark, an XML declaration, comments and a
@@ -966,8 +967,10 @@ backend.
   `preserveAspectRatio` (any alignment, `meet` or `slice`, or `none`) and ignores `width`/`height`;
   without one, px `width` and `height` stretch to the rectangle like a raster image, and without those
   its user units are px from the top-left. The drawing is clipped to the rectangle. zrender's
-  `pointer-events`, `ecmeta_*` and the 3D renderer's `data-series`/`data-category` are accepted and have
-  no effect. Any other element, attribute or value is an error naming the slide, the object and the
+  `pointer-events` and `ecmeta_*`, `role`, `focusable`, `aria-*` and `data-*` (the 3D renderer's and
+  MathJax's among them), and `vertical-align` in the root's `style` are accepted and have no effect. An inline
+  `<svg>`'s `width` and `height` size its box, in any CSS unit (`ex` is the inherited font's x-height), and
+  its `vertical-align` places it in the line. Any other element, attribute or value is an error naming the slide, the object and the
   element, never skipped: `<tspan>`, `<use>`, `<image>`, `<style>`, `href`, `url()` to anything but a
   local `#id`, filters, masks, patterns, radial gradients, units other than px and editor namespaces
   (`inkscape:*`, `sodipodi:*`) among them. An SVG image is never fetched from: an external reference is

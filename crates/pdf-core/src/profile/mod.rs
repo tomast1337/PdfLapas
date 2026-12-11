@@ -72,11 +72,15 @@ fn expect_name(element: &Element<'_>, name: &str) -> Result<(), String> {
 }
 
 /// Fails on an attribute or CSS property of `element` that `attrs` and `css` do not list
-/// (`class` and `style` are always allowed).
+/// (`class` and `style` are always allowed; an attribute name ending in `*` allows that prefix).
 pub(crate) fn allow(element: &Element<'_>, style: &Style<'_>, attrs: &[&[&str]], css: &[&[&str]]) -> Result<(), String> {
+    let listed = |attr: &str, name: &&str| match name.strip_suffix('*') {
+        Some(prefix) => attr.starts_with(prefix),
+        None => *name == attr,
+    };
     if let Some(attr) = element
         .attrs()
-        .find(|a| *a != "class" && *a != "style" && !attrs.iter().any(|list| list.contains(a)))
+        .find(|a| *a != "class" && *a != "style" && !attrs.iter().any(|list| list.iter().any(|name| listed(a, name))))
     {
         return Err(format!("attribute '{attr}' on <{}> is not in profile v{PROFILE_VERSION}", element.name));
     }

@@ -365,9 +365,9 @@ impl Renderer {
         }
         document.resolve(0.0);
         // Each inline `<svg>` as an SVG image: its markup, in the SVG namespace, with the font its text inherits from
-        // the component set on its root, where Chromium's CSS cascade gives it.
-        // shortcut: `currentColor` and a `fill` or `stroke` inherited from HTML are not resolved; resolve them from
-        // the computed styles if a component's SVG uses them.
+        // the component and the `color` its `currentColor` names set on its root, where Chromium's CSS cascade gives them.
+        // shortcut: a `fill` or `stroke` inherited from HTML is not resolved; resolve it from the computed styles if a
+        // component's SVG uses one.
         for id in inline_svgs {
             let Some(node) = document.get_node(id) else { continue };
             let Some(element) = node.element_data() else { continue };
@@ -394,8 +394,23 @@ impl Renderer {
                 if !has("font-style") && font.font_style != style::values::computed::FontStyle::NORMAL {
                     root += r#" font-style="italic""#;
                 }
+                if !has("color") {
+                    let Rgba(r, g, b, a) = rgba(&styles.clone_color());
+                    root += &format!(r#" color="rgba({r}, {g}, {b}, {a})""#);
+                }
             }
-            let markup = node.outer_html();
+            // `width` and `height` sized the box, in any unit Stylo resolves (`ex` against the inherited font's x-height,
+            // as Chromium does), and the picture fills that box through its viewBox, or in px without one: the markup
+            // leaves them out, as the SVG reader takes only px. Taken off for the markup and put back.
+            let Some(element) = document.get_node_mut(id).and_then(|node| node.element_data_mut()) else {
+                continue;
+            };
+            let attrs = element.attrs.clone();
+            element.attrs.retain(|a| a.name.ns != ns!() || !matches!(&*a.name.local, "width" | "height"));
+            let markup = document.get_node(id).map(Node::outer_html).unwrap_or_default();
+            if let Some(element) = document.get_node_mut(id).and_then(|node| node.element_data_mut()) {
+                element.attrs = attrs;
+            }
             let markup = format!("<svg{root}{}", markup.strip_prefix("<svg").unwrap_or(&markup));
             let src = format!("data:image/svg+xml;base64,{}", BASE64.encode(markup));
             let picture = match self.picture(&src) {
@@ -3666,9 +3681,10 @@ mod tests {
         assert_eq!((*clip, *rect), ([0.0, 0.0, 240.0, 120.0], [0.0, 0.0, 240.0, 120.0]));
         let svg = src.strip_prefix("data:image/svg+xml;base64,").unwrap();
         let svg = String::from_utf8(crate::image::BASE64.decode(svg).unwrap()).unwrap();
-        // In the SVG namespace, with the font its text inherits from the component.
+        // In the SVG namespace, with the font and colour its content inherits from the component; its box is laid
+        // out, so its width and height are left out.
         assert!(
-            svg.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg" font-family="Arial" font-size="14" width="240""#),
+            svg.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg" font-family="Arial" font-size="14" color="rgba(0, 0, 0, 1)" viewBox="0 0 240 120">"#),
             "{svg}"
         );
         assert!(svg.contains(r#"<text x="20" y="40">Lorem &amp; ipsum</text></svg>"#), "{svg}");
@@ -3678,6 +3694,44 @@ mod tests {
             r.add_font(font);
         }
         assert!(r.render_html(&document(&component(markup))).unwrap().starts_with(b"%PDF"));
+    }
+
+    #[test]
+    fn reads_an_inline_svg_as_mathjax_writes_it() {
+        use base64::Engine as _;
+        // MathJax's SVG output: `vertical-align` on the root, a size in `ex`, metadata attributes and `currentColor`;
+        // then a 10 px square on the baseline.
+        let markup = r##"<div style="font-family:Arial;font-size:20px;line-height:60px;color:#FF0000">x<svg style="vertical-align: -0.5ex;" xmlns="http://www.w3.org/2000/svg" width="4ex" height="2ex" role="img" focusable="false" aria-hidden="true" viewBox="0 0 200 100"><g stroke="currentColor" fill="currentColor" stroke-width="0" data-mml-node="math"><rect data-c="78" width="200" height="100"></rect></g></svg><svg width="10" height="10" viewBox="0 0 1 1"><rect width="1" height="1"></rect></svg></div>"##;
+        let [ops] = &lay_out(&component(markup)).unwrap()[..] else {
+            panic!("one component")
+        };
+        let [(_, math, src), (_, square, _)] = &images(ops)[..] else {
+            panic!("{ops:?}")
+        };
+        // `ex` is the font's x-height, OS/2 sxHeight as Chromium reads it, or half an em without the font.
+        let ex = liberation_sans().map_or(10.0, |font| {
+            use skrifa::MetadataProvider as _;
+            let font = skrifa::FontRef::new(&font).unwrap();
+            font.metrics(skrifa::instance::Size::new(20.0), skrifa::instance::LocationRef::default())
+                .x_height
+                .unwrap()
+        });
+        // Blitz rounds boxes to whole px.
+        let close = |a: f32, b: f32| (a - b).abs() <= 0.5;
+        assert!(close(math[2], 4.0 * ex) && close(math[3], 2.0 * ex), "{math:?} at ex {ex}");
+        // `vertical-align` moves the inline box: its bottom sits half an ex below the square's, on the baseline.
+        assert!((math[1] + math[3] - (square[1] + square[3]) - 0.5 * ex).abs() <= 1.0, "{math:?} {square:?}");
+        // The picture: the inherited colour on its root for `currentColor`, read as a red rectangle.
+        let svg = src.strip_prefix("data:image/svg+xml;base64,").unwrap();
+        let svg = String::from_utf8(crate::image::BASE64.decode(svg).unwrap()).unwrap();
+        assert!(svg.contains(r#" color="rgba(255, 0, 0, 1)""#) && !svg.contains(r#"ex""#), "{svg}");
+        let crate::profile::svg::SvgImage::Read(picture) = crate::profile::svg::image(&svg).unwrap() else {
+            panic!("{svg}")
+        };
+        let [crate::svg::Item::Shape(rect)] = &picture.items[..] else {
+            panic!("{svg}")
+        };
+        assert!(matches!(rect.fill, Some(crate::svg::Paint::Color(Rgba(255, 0, 0, 1.0)))), "{svg}");
     }
 
     #[test]

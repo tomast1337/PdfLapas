@@ -7,6 +7,7 @@ import { modelToHtml } from "../packages/pptxgenjs/src/render/document";
 import type { ComponentLookup } from "../packages/pptxgenjs/src/render/slide";
 import { buildCrossRuntimeDeck } from "./crossRuntimeDeck";
 import { populateParityFixture } from "./visual/fixture";
+import { DECKS } from "./visual/wasm/decks";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
@@ -56,30 +57,19 @@ describe("parseModel()", () => {
         const decks: Record<string, PuppeteerGen> = { fixture: new PuppeteerGen(), "cross-runtime": buildCrossRuntimeDeck(PuppeteerGen, PNG) };
 
         populateParityFixture(decks.fixture!);
-        // Imported here: tests/visual/wasm/deck.ts installs a global jsdom `document` when loaded (see htmlBytes.test.ts).
-        const hadDocument = "document" in globalThis;
+        for (const [name, deck] of Object.entries(DECKS)) {
+            decks[`wasm-${name}`] = deck.populate(new PuppeteerGen());
+        }
 
-        try {
-            const { DECKS } = await import("./visual/wasm/decks");
+        for (const [name, pres] of Object.entries(decks)) {
+            const json = JSON.parse(JSON.stringify(pres.getModel()));
 
-            for (const [name, deck] of Object.entries(DECKS)) {
-                decks[`wasm-${name}`] = deck.populate(new PuppeteerGen());
-            }
+            expect({ name, model: parseModel(json) }).toEqual({ name, model: json });
+            // `as`: the registry and resolver are private; toHtml() hands the same objects to modelToHtml().
+            const { components, resolveImage } = pres as unknown as { components: ComponentLookup; resolveImage: (source: string) => Promise<string> };
+            const html = (await modelToHtml(json, { components, resolveImage, createDocument: createNodeDocument })).html;
 
-            for (const [name, pres] of Object.entries(decks)) {
-                const json = JSON.parse(JSON.stringify(pres.getModel()));
-
-                expect({ name, model: parseModel(json) }).toEqual({ name, model: json });
-                // `as`: the registry and resolver are private; toHtml() hands the same objects to modelToHtml().
-                const { components, resolveImage } = pres as unknown as { components: ComponentLookup; resolveImage: (source: string) => Promise<string> };
-                const html = (await modelToHtml(json, { components, resolveImage, createDocument: createNodeDocument })).html;
-
-                expect({ name, same: html === (await pres.toHtml()).html }).toEqual({ name, same: true });
-            }
-        } finally {
-            if (!hadDocument) {
-                Reflect.deleteProperty(globalThis, "document");
-            }
+            expect({ name, same: html === (await pres.toHtml()).html }).toEqual({ name, same: true });
         }
     }, 120_000);
 

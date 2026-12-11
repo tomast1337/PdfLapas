@@ -9,7 +9,7 @@
 // Other slides are swallowed.
 import { JSDOM } from "jsdom";
 import type PptxGenJS from "pptxgenjs";
-import type { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
+import { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
 import { populateParityFixture } from "../fixture";
 
 export const TEXT_PAGES = 9;
@@ -24,11 +24,6 @@ const TABLE_SLIDE_CALLS = new Set([2, 46, 47, 48]);
 
 /** The pagination slide's table continues on two slides that autoPage adds itself. */
 export const TABLE_PAGES = TABLE_SLIDE_CALLS.size + 2;
-
-// installTableToSlidesFixture reads a global document for the PptxGenJS reference.
-if (!globalThis.document) {
-    Object.assign(globalThis, { document: new JSDOM("<!DOCTYPE html><body></body>").window.document });
-}
 
 /** Populates the fixture keeping only the slides whose 1-based `addSlide` call number passes `keep`. */
 function populateFixtureSlides<T extends PptxGenJS | PuppeteerGen>(presentation: T, keep: (call: number) => boolean): T {
@@ -50,7 +45,21 @@ function populateFixtureSlides<T extends PptxGenJS | PuppeteerGen>(presentation:
         },
     });
 
-    populateParityFixture(proxy);
+    // The fixture puts the PptxGenJS reference's tableToSlides() source table in the global document, so a reference
+    // without one gets a jsdom document for the call only: a global left behind leaks into other test files (#900).
+    const ownsDocument = !(presentation instanceof PuppeteerGen) && !("document" in globalThis);
+
+    if (ownsDocument) {
+        Object.assign(globalThis, { document: new JSDOM("<!DOCTYPE html><body></body>").window.document });
+    }
+
+    try {
+        populateParityFixture(proxy);
+    } finally {
+        if (ownsDocument) {
+            Reflect.deleteProperty(globalThis, "document");
+        }
+    }
 
     return presentation;
 }

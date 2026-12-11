@@ -696,6 +696,21 @@ impl Renderer {
                                 let p = holder.absolute_position(0.0, 0.0);
                                 if let Some((text, (x, y))) = walk.inline_layout(parent, (f64::from(p.x), f64::from(p.y)))? {
                                     for line in text.layout.lines() {
+                                        // Chromium's link boxes stop at the line's glyphs: the whitespace hanging at
+                                        // its end (the space a soft wrap leaves) is in no box (#915).
+                                        let (mut start, mut end) = (f64::INFINITY, f64::NEG_INFINITY);
+                                        for item in line.items() {
+                                            if let PositionedLayoutItem::GlyphRun(run) = item {
+                                                start = start.min(x + f64::from(run.offset()));
+                                                end = end.max(x + f64::from(run.offset() + run.advance()));
+                                            }
+                                        }
+                                        let hanging = f64::from(line.metrics().hanging_advance);
+                                        if text.layout.is_rtl() {
+                                            start += hanging;
+                                        } else {
+                                            end -= hanging;
+                                        }
                                         let mut line_rect: Option<(Rect, Option<f64>)> = None;
                                         for item in line.items() {
                                             let PositionedLayoutItem::GlyphRun(run) = item else { continue };
@@ -712,11 +727,15 @@ impl Renderer {
                                             let metrics = run.run().font_metrics();
                                             let (left, baseline) = (x + f64::from(run.offset()), y + f64::from(run.baseline()));
                                             let rect = Rect::new(
-                                                left,
+                                                left.max(start),
                                                 baseline - f64::from(metrics.ascent),
-                                                left + f64::from(run.advance()),
+                                                (left + f64::from(run.advance())).min(end),
                                                 baseline + f64::from(metrics.descent),
                                             );
+                                            // A run of nothing but hanging whitespace.
+                                            if rect.width() <= 0.0 {
+                                                continue;
+                                            }
                                             line_rect = Some(line_rect.map_or((rect, Some(baseline)), |(r, b)| (r.union(rect), b)));
                                         }
                                         rects.extend(line_rect);
@@ -2721,6 +2740,21 @@ mod tests {
         );
         assert!(second.iter().all(|(y0, y1)| y1 - y0 > 20.0), "{second:?}");
         assert!(second[0].0 == 0.0 && (second[0].1 - 21.15).abs() < 0.05, "{second:?}");
+    }
+
+    #[test]
+    fn leaves_the_space_at_a_wrap_out_of_a_link_line() {
+        // As Chromium's (#915): "link link" wrapped into two lines links each "link" alone; the first line's box took in
+        // the 5.56 px space the wrap leaves at its end.
+        let widths = |body: &str| {
+            let paged = paginate("", body).unwrap();
+            paged.pages[0].links.iter().map(|l| l.rect.width()).collect::<Vec<_>>()
+        };
+        let one = widths("<a href=\"https://example.com/\">link</a>");
+        let wrapped = widths("<p style=\"margin: 0; width: 60px\"><a href=\"https://example.com/\">link link</a></p>");
+        assert_eq!(one.len(), 1);
+        assert_eq!(wrapped.len(), 2, "{wrapped:?}");
+        assert!(wrapped.iter().all(|w| (w - one[0]).abs() < 0.01), "{wrapped:?} vs {one:?}");
     }
 
     #[test]

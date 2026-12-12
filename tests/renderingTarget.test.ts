@@ -307,15 +307,15 @@ describe("rendering targets", () => {
         expect(cell(new PuppeteerGenLibreOffice())).toEqual([0, 0]);
 
         // Shape text: 13pt = 17.333px lines; 2pt = 2.667px on the second paragraph with PowerPoint, 1.5pt = 2px after the
-        // first with LibreOffice. PowerPoint ends the text 0.08pt (0.149px) above the last line's bottom, at its baseline
-        // (9.75pt) plus Calibri's single-spaced descent (3.17pt).
+        // first with LibreOffice. PowerPoint ends the text at the last line's bottom: closer than single, the line keeps
+        // Calibri's single-spaced descent (3.17pt) below its baseline (#870).
         const margins = async (presentation: PuppeteerGen) => {
             presentation.addSlide().addText("One\nTwo", { shape: "rect", x: 1, y: 1, w: 3, h: 2, fontSize: 12, paraSpaceAfter: 1.5, lineSpacing: 12.5 });
 
             return [...(await presentation.toHtml()).html.matchAll(/class="text-paragraph"[^>]*?margin-top: ([^;]*); margin-bottom: ([^;]*); line-height: ([^;]*);/g)].map(match => match.slice(1).join(" "));
         };
 
-        expect(await margins(new PuppeteerGenPowerPoint())).toEqual([expect.stringMatching(/^0px 0px 17\.333\d*px$/), expect.stringMatching(/^2\.666\d*px -0\.149\d*px 17\.333\d*px$/)]);
+        expect(await margins(new PuppeteerGenPowerPoint())).toEqual([expect.stringMatching(/^0px 0px 17\.333\d*px$/), expect.stringMatching(/^2\.666\d*px 0px 17\.333\d*px$/)]);
         expect(await margins(new PuppeteerGenLibreOffice())).toEqual([expect.stringMatching(/^0px 2px 16\.666\d*px$/), expect.stringMatching(/^0px 0px 16\.666\d*px$/)]);
     });
 
@@ -343,6 +343,39 @@ describe("rendering targets", () => {
             expect(end(options, "powerpoint")).toEqual(powerPoint);
             expect(end(options, "libreoffice")).toEqual(libreOffice);
         }
+    });
+
+    // Measured against PowerPoint's PDF export of synthetic decks (#870; first baseline, then the paragraph's last line,
+    // which holds the Calibri paragraph mark, below its line top, pt): Arial 12pt in 13pt lines 10.32 and 9.90, 20pt in
+    // 20pt lines 15.48 and 14.98, at x0.95 18.24 and 17.66, in 18pt lines 13.56, in 25pt lines 18.72; Times New Roman
+    // 20pt in 23pt lines 18.36 and 17.86; Courier New 20pt in 18pt lines 13.20 and 13.46.
+    test("the PowerPoint target keeps the fonts' single-spaced descent under lines spaced closer than single", () => {
+        const box = (options: Parameters<typeof normalizeText>[1]) => {
+            const { baseline, markBaseline } = normalizeText("Hxg", options, "powerpoint").paragraphs[0]!.lineBox;
+
+            return [baseline, markBaseline ?? baseline].map(value => Math.round(pixelsToPoints(px(value)) * 100) / 100);
+        };
+        const cases: [Parameters<typeof normalizeText>[1], number[]][] = [
+            // options, [baseline, last line's baseline] (pt)
+            // H - D: 13 - 2.73 = 10.27 on the grid; with Calibri's mark 13 - 3.07.
+            [{ fontFace: "Arial", fontSize: 12, lineSpacing: 13 }, [10.32, 9.96]],
+            [{ fontFace: "Arial", fontSize: 20, lineSpacing: 20 }, [15.48, 15]],
+            [{ fontFace: "Arial", fontSize: 20, lineSpacingMultiple: 0.95 }, [18.24, 17.64]],
+            [{ fontFace: "Times New Roman", fontSize: 20, lineSpacing: 23 }, [18.36, 17.88]],
+            // At least 0.75 H: 18 - 4.55 = 13.45 is above 13.5.
+            [{ fontFace: "Arial", fontSize: 20, lineSpacing: 18 }, [13.56, 13.56]],
+            // Courier New's winAscent share, 0.735 H, under 0.75 H.
+            [{ fontFace: "Courier New", fontSize: 20, lineSpacing: 18 }, [13.2, 13.44]],
+            // From the single line up, 0.75 H.
+            [{ fontFace: "Arial", fontSize: 20, lineSpacing: 25 }, [18.72, 18.72]],
+        ];
+
+        for (const [options, powerPoint] of cases) {
+            expect(box(options)).toEqual(powerPoint);
+        }
+
+        // LibreOffice keeps 0.2em above the line's bottom.
+        expect(pixelsToPoints(px(normalizeText("Hxg", { fontFace: "Arial", fontSize: 20, lineSpacing: 20 }, "libreoffice").paragraphs[0]!.lineBox.baseline))).toBeCloseTo(16, 6);
     });
 
     test("with single spacing the PowerPoint target puts the baseline at the fonts' winAscent share of the line; LibreOffice at 1em", async () => {

@@ -756,14 +756,20 @@ const HIGHLIGHT_BAND = Object.freeze({
  * Calibri, regular and bold, at 12, 24 and 40pt, exact 12 to 72pt and 80 to 200%, wrapped and single, top, middle and
  * bottom anchors, Microsoft JhengHei and MS Gothic), puts the single line's 1.2em box three quarters of the room the
  * spacing adds past the over edge (a negative room when the line is shorter than single), but against the under edge
- * while the line is taller than single and under 3em: 24pt at exact 48pt draws its glyphs 9.5pt left of the line's
+ * while the line is taller than single and at most twice it (below): 24pt at exact 48pt draws its glyphs 9.5pt left of the line's
  * middle (Arial baseline 41.86pt from the box's right, 41.94 modelled; 12pt at exact 72 54.58, 54.53 modelled; 40pt at
  * 200% 85.70, 85.88 modelled). `mongolianVert` moves the same distance the other way.
- * shortcut: the switch lies between 2.4em (under edge) and 3em (three quarters) and is taken at 3em; measure that range
- * when a deck spaces a line there. A spaced `eaVert` line of Latin alone (#867), whose glyphs otherwise lie on the line
- * box's baseline, puts it where such a line puts its Latin runs' (24pt at exact 48pt: 41.76pt from the box's right, 41.92
- * modelled, 36.00 before). shortcut: that one spacing is measured; measure other sizes, spacings and a `mongolianVert`
- * box when a deck needs them.
+ * A second deck (Arial and Times New Roman at 12, 24 and 40pt, single, exact 0.8 to 4em and 80 to 200%, a line of
+ * Latin alone, one with Han, underlined) puts the switch at twice the single line: 2em and 200% (2.4em) lines lie
+ * against the under edge, 2.42em lines three quarters of the room past the over edge (24pt at exact 58pt: 44.55pt
+ * from the box's right, 44.62 modelled, 51.92 before). A `mongolianVert` box steps each line on by the single
+ * line plus the over room instead of its height (24pt at exact 96pt: the second line's baseline 79.20pt past the
+ * first's, 79.20 modelled, 96.00 before; 19pt: 21.48, 21.45 modelled). A line of Latin alone, in either direction and
+ * single-spaced too, puts its baseline where a line with East Asian text puts its Latin runs' (#867; 24pt Arial single
+ * in eaVert: 22.66pt from the box's right, 22.72 modelled, 23.28 before). Over the deck's 328 lines, 98% start within
+ * 0.2pt of PowerPoint's (43% before), all within 0.23pt (19.70pt before).
+ * shortcut: the lines of one wrapped paragraph share its run's shift, so a wrapped `mongolianVert` paragraph steps its
+ * own lines by its height; measure one when a deck wraps such a paragraph.
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,
@@ -773,7 +779,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     turnsDefaultInsets: false,
     stackedText: { kind: "columns" as const, fontHeightScale: 1.166, faceCellEm: STACKED_FACE_CELL_EM, autofits: false, ink: STACKED_INK, spaceAfterLeft: true, exactOverflow: 0.25, centresMark: true },
     winVerticalGlyphs: true,
-    spacedVerticalLine: { share: 0.75, underBelowEm: 3 },
+    spacedVerticalLine: { share: 0.75, underUpToEm: 2.4 },
     spacedLineBaseline: 0.75,
     fontLineBaseline: true,
     emptyNumberedParagraph: "skipped",

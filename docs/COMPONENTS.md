@@ -347,9 +347,10 @@ chrome-headless-shell in the pinned visual image):
   is its family's regular upright face whatever the text's weight and style, emboldened from weight 600 and slanted
   for italic; a bold run's Han under `lang` `ko`, `zh-TW` or `zh-HK` still takes that face's bold font when
   it comes from a font collection file (`.ttc`) such as Noto Sans CJK's.
-- **Line positions** keep their fractions, as Chromium's print layout does: Blitz is built without parley's pixel
-  quantization (`crates/vendor/blitz-dom/PATCHES.md`), and text starts from its box's unrounded position, while box
-  backgrounds and borders keep Blitz's whole-pixel edges.
+- **Line positions** are where Chromium's print layout puts them: a line's font ascent, descent and line gap are
+  rounded to whole device px at Puppeteer's print zoom (1/8 px) and its half-leading floored to one, while line tops
+  and baseline shifts keep their fractions (`crates/vendor/parley/PATCHES.md`). Text starts from its box's unrounded
+  position, while box backgrounds and borders keep Blitz's whole-pixel edges.
 
 Where the result still differs from Chromium (see the fonts group of [CSS_SUPPORT.md](./CSS_SUPPORT.md)):
 

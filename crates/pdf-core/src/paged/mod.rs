@@ -2743,9 +2743,10 @@ mod tests {
 
     #[test]
     fn moves_a_link_line_with_its_text() {
-        // Liberation Sans's 22.3 px glyph boxes overhang each 20 px line by 1.15 px: a line pushed to the next page links
-        // from that page's top, its overhang left on the page above, and the line above the break links on its own page
-        // only, as Chromium's (#903). It left a 1 px link at the top of the next page.
+        // Liberation Sans's 22.4 px glyph boxes overhang each 20 px line, by 1.25 px above (Chromium floors the
+        // half-leading to a device px, #932) and 1.125 px below: a line pushed to the next page links from that page's
+        // top, its overhang left on the page above, and the line above the break links on its own page only, as
+        // Chromium's (#903). It left a 1 px link at the top of the next page.
         let body = format!("<p style=\"margin: 0\"><a href=\"https://example.com/\">{}</a></p>", "link ".repeat(200));
         let paged = paginate("", &body).unwrap();
         let rects = |page: usize| {
@@ -2758,11 +2759,11 @@ mod tests {
         assert_eq!(first.len(), 15, "{first:?}");
         let (last, overhang) = (first[13], first[14]);
         assert!(
-            (last.1 - 281.15).abs() < 0.05 && (overhang.0 - 286.85).abs() < 0.05 && overhang.1 == 288.0,
+            (last.1 - 281.125).abs() < 0.05 && (overhang.0 - 286.75).abs() < 0.05 && overhang.1 == 288.0,
             "{first:?}"
         );
         assert!(second.iter().all(|(y0, y1)| y1 - y0 > 20.0), "{second:?}");
-        assert!(second[0].0 == 0.0 && (second[0].1 - 21.15).abs() < 0.05, "{second:?}");
+        assert!(second[0].0 == 0.0 && (second[0].1 - 21.125).abs() < 0.05, "{second:?}");
     }
 
     #[test]
@@ -2831,8 +2832,8 @@ mod tests {
         // The paged `break/img-top` fixture: an image after "Lorem ", and a block image below a spacer broken across
         // pages, whose remainder is as fractional as the line holding the first image. They were at Blitz's whole px box
         // edges, 60 px and 38 px; Chromium draws them at their layout position snapped to 1/8 px, 59.625 px and 38.25 px
-        // (#923). shortcut: the second is at 38.125 px, as Blitz's line around the first image is 1/8 px shorter than
-        // Chromium's, whose strut ascent, descent and half-leading are whole device px; fix it in the line layout.
+        // (#923). The second needs the line around the first image 44.25 px tall, as Chromium's strut ascent and descent
+        // are whole device px and its half-leading floored to one (#932).
         let svg = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMCIgaGVpZ2h0PSIxMCIvPg==";
         let body = format!(
             "<div class=\"spacer\"></div><p>Lorem <img src=\"{svg}\"> ipsum</p><p>alpha bravo charlie delta echo foxtrot golf hotel india juliet</p><div class=\"spacer\"></div><img class=\"block\" src=\"{svg}\"><p>after</p>"
@@ -2847,7 +2848,7 @@ mod tests {
             images(&page.ops, (0.0, 0.0), &mut shown);
         }
         assert_eq!(shown.len(), 2, "{shown:?}");
-        assert_eq!((shown[0].0, shown[1].1), (59.625, 38.125), "{shown:?}");
+        assert_eq!((shown[0].0, shown[1].1), (59.625, 38.25), "{shown:?}");
         // A raster image is written without /Interpolate, as Chromium writes it, so viewers resample both alike.
         let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
         let mut r = Renderer::new();

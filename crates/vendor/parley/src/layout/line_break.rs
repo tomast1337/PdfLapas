@@ -539,8 +539,8 @@ impl LineBoxMetrics {
 
     /// Add an inline box with `vertical-align: top | bottom`, which only constrains the line
     /// box's height.
-    fn add_line_relative_inline_box(&mut self, align: VerticalAlign, height: f32, quantize: bool) {
-        let height = if quantize { height.round() } else { height };
+    fn add_line_relative_inline_box(&mut self, align: VerticalAlign, height: f32, _quantize: bool) {
+        // pdflapas: an inline box's height is a LayoutUnit in Chromium, not rounded.
         if height > 0. {
             self.has_content = true;
         }
@@ -1477,8 +1477,8 @@ impl<'a, B: Brush> BreakLines<'a, B> {
             line.text_range = self.layout.data.text_len..self.layout.data.text_len;
         }
 
-        // Whether metrics should be quantized to pixel boundaries
-        let quantize = self.layout.data.quantize;
+        // pdflapas: `quantize` puts font metrics on Chromium's print grid (see `BoxMetrics`); line
+        // tops and subtree offsets stay fractional, as LayoutUnits are.
 
         if line.item_range.is_empty() && line_idx > 0 {
             // If we have no items on this line, it must be the last (empty)
@@ -1572,7 +1572,6 @@ impl<'a, B: Brush> BreakLines<'a, B> {
                 BaselineShift::Bottom => extents.under - line_box_extents.under,
                 _ => line_box_extents.over - extents.over,
             };
-            let offset = if quantize { offset.round() } else { offset };
             offsets.push(AlignedSubtreeOffset {
                 root: subtree.root,
                 baseline_offset: offset,
@@ -1596,24 +1595,10 @@ impl<'a, B: Brush> BreakLines<'a, B> {
             );
         }
 
-        let top = if quantize {
-            self.state.line_y.round() as f32
-        } else {
-            self.state.line_y as f32
-        };
+        let top = self.state.line_y as f32;
         line.metrics.baseline = top + line_box_extents.over;
         line.metrics.block_min_coord = top;
-        line.metrics.block_max_coord = if quantize {
-            // TODO: perhaps this should be something like the following, to ensure quantized line
-            // boxes tile exactly without gaps or overlap. However, that would cause some
-            // line height asserts to fail in the tests.
-            // ```
-            // (self.state.line_y as f32 + self.state.line.box_metrics.line_height()).round()
-            // ```
-            (line.metrics.baseline + line_box_extents.under).round()
-        } else {
-            line.metrics.baseline + line_box_extents.under
-        };
+        line.metrics.block_max_coord = line.metrics.baseline + line_box_extents.under;
         line.metrics.content_block_min_coord = line.metrics.baseline - content_box_extents.over;
         line.metrics.content_block_max_coord = line.metrics.baseline + content_box_extents.under;
 

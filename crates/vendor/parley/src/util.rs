@@ -4,6 +4,9 @@
 //! Misc helpers.
 
 use core::ops::{Bound, Range, RangeBounds};
+#[cfg(feature = "libm")]
+#[allow(unused_imports)]
+use core_maths::CoreFloat;
 
 pub(crate) fn nearly_eq(x: f32, y: f32) -> bool {
     (x - y).abs() < f32::EPSILON
@@ -76,4 +79,13 @@ impl BoundingBox {
             self.y1.max(other.y1),
         )
     }
+}
+
+/// pdflapas: device px per layout unit in Chromium's print, which lays a page out at Puppeteer's
+/// print zoom of 8 and rounds font metrics to whole device px. Layouts are built at scale 1.
+pub(crate) const PRINT_ZOOM: f32 = 8.0;
+
+/// pdflapas: `value` rounded to a whole device px of Chromium's print zoom.
+pub(crate) fn round_device(value: f32) -> f32 {
+    (value * PRINT_ZOOM).round() / PRINT_ZOOM
 }

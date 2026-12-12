@@ -324,13 +324,13 @@
   "table-border-separate": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0381,
+      "rmse": 0.03,
       "textDelta": 0,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0381,
+      "rmse": 0.03,
       "textDelta": 0,
       "unmatched": 0
     }
@@ -422,13 +422,13 @@
   "border-widths": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.007,
+      "rmse": 0.0046,
       "textDelta": 0,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.007,
+      "rmse": 0.0046,
       "textDelta": 0,
       "unmatched": 0
     }
@@ -436,13 +436,13 @@
   "border-styles": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.013,
+      "rmse": 0.0116,
       "textDelta": 0,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.013,
+      "rmse": 0.0116,
       "textDelta": 0,
       "unmatched": 0
     }

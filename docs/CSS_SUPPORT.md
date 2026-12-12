@@ -88,7 +88,7 @@ Tables: WASM 7/7, PDFKit 7/7.
 | `table-auto-layout` | table-layout: auto sizing columns by content | pass (RMSE 0.0383, text 0.00 px) | pass (RMSE 0.0383, text 0.00 px) |
 | `table-fixed-layout` | table-layout: fixed with column widths | pass (RMSE 0.0266, text 0.06 px) | pass (RMSE 0.0266, text 0.06 px) |
 | `table-spans` | colspan and rowspan | pass (RMSE 0.0246, text 0.06 px) | pass (RMSE 0.0246, text 0.06 px) |
-| `table-border-separate` | border-collapse: separate with border-spacing | pass (RMSE 0.0381, text 0.00 px) | pass (RMSE 0.0381, text 0.00 px) |
+| `table-border-separate` | border-collapse: separate with border-spacing | pass (RMSE 0.0300, text 0.00 px) | pass (RMSE 0.0300, text 0.00 px) |
 | `table-border-collapse` | border-collapse: collapse with mixed widths | pass (RMSE 0.0188, text 0.00 px) | pass (RMSE 0.0188, text 0.00 px) |
 | `table-row-groups` | thead and tbody with zebra row backgrounds and row borders, collapsed | pass (RMSE 0.0395, text 0.00 px) | pass (RMSE 0.0395, text 0.00 px) |
 | `table-vertical-align` | vertical-align top, middle and bottom in cells of a tall row | pass (RMSE 0.0025, text 0.06 px) | pass (RMSE 0.0025, text 0.06 px) |
@@ -113,8 +113,8 @@ Boxes: WASM 11/11, PDFKit 11/11.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
-| `border-widths` | a different solid border width and colour per side | pass (RMSE 0.0070, text 0.00 px) | pass (RMSE 0.0070, text 0.00 px) |
-| `border-styles` | dashed, dotted and double borders | pass (RMSE 0.0130, text 0.00 px) | pass (RMSE 0.0130, text 0.00 px) |
+| `border-widths` | a different solid border width and colour per side | pass (RMSE 0.0046, text 0.00 px) | pass (RMSE 0.0046, text 0.00 px) |
+| `border-styles` | dashed, dotted and double borders | pass (RMSE 0.0116, text 0.00 px) | pass (RMSE 0.0116, text 0.00 px) |
 | `border-radius` | uniform, per-corner and elliptical radii | pass (RMSE 0.0086, text 0.00 px) | pass (RMSE 0.0086, text 0.00 px) |
 | `box-shadow` | outer and inset box-shadow | pass (RMSE 0.0096, text 0.00 px) | pass (RMSE 0.0096, text 0.00 px) |
 | `linear-gradient` | linear-gradient backgrounds | pass (RMSE 0.0234, text 0.00 px) | pass (RMSE 0.0234, text 0.00 px) |

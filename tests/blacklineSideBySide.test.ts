@@ -748,6 +748,6 @@ describe("each move, merged-table edit and copy listed once: change list, summar
         const before = deck([first, second]);
         const after = deck([first, second, [box("Sit amet consectetur", "Title"), box("Ullamco laboris nisi aliquip ex ea consequat", "Body", 1.5)]]);
 
-        expect(listed(before, after)).toEqual({ lines: ["slide 3: added (a copy of slide 2 of the first deck)", 'slide 3 (was 2): text "Body" text -"commodo" +"consequat"'], total: 2, counts: ["slideAdded 1", "textChanged 1"], rows: 2 });
+        expect(listed(before, after)).toEqual({ lines: ["slide 3: added (a copy of slide 2 of the first deck)", 'slide 3 (copy of 2): text "Body" text -"commodo" +"consequat"'], total: 2, counts: ["slideAdded 1", "textChanged 1"], rows: 2 });
     });
 });

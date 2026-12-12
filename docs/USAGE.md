@@ -1102,16 +1102,20 @@ counts. The `blackline` script has no flag for it yet.
 Each change is a tagged union entry that names its slide (`{ a, b }`: 0-based indices in each deck) and object:
 slides added (with `copyOf`, the first deck's slide it copies, when it equals one but for its place or style, or shares
 at least `COPY_SIMILARITY` (0.6) of its words and objects with it: `slide 3: added (a copy of slide 2 of the first
-deck)`; an edited copy's edits against that slide follow, naming both, `slide 3 (was 2): text "Body" text -"commodo"
-+"consequat"`, and are drawn on the copy, its deleted text struck, beside an empty side in the side-by-side view; a
-slide under that share stays plainly added), removed or moved; objects added, removed, moved or resized; `objectMovedToSlide` when an object removed from one slide was added to
+deck)`; an edited copy's edits against that slide follow, their slide `{ a, b, copy: true }` and their line `slide 3
+(copy of 2): text "Body" text -"commodo" +"consequat"`, and are drawn on the copy beside an empty side in the
+side-by-side view, its deleted text struck and its removed objects, rows and columns put back faded or struck; a slide
+under that share stays plainly added), removed or moved; objects added, removed, moved or resized; `objectMovedToSlide` when an object removed from one slide was added to
 another unchanged, or sharing at least `CROSS_SLIDE_SIMILARITY` (0.8) of its words (its own changes follow, naming
 both slides: `slide 2 (was 1)`); `objectReordered` when an object's paint
 order flipped against an object it overlaps (`shape "Back" brought in front of shape "Front"`; an order change
 between objects apart is invisible and not reported); `textChanged` with word-level `insert`,
 `delete` and `equal` operations, each text piece keeping its run's formatting; `textMoved` when a deleted piece of
 text and an inserted one, in any text box or table cell of the deck (`cell` names a cell end's row and column), share
-`MOVED_TEXT_WORDS` (3) words or more, in order and whitespace aside, and those make up at least `SIMILARITY_THRESHOLD`
+`MOVED_TEXT_WORDS` (3) words or more, in order and whitespace aside (the text of a whole removed or added text object
+counts too: that end has `whole: "removed"` or `"added"` and names the object as `objectRemoved` or `objectAdded` does,
+which then carries its text as `ops`, and the line says `moved from removed text "Old"` or `slide 1: added text "New"
+text moved from …`), and those make up at least `SIMILARITY_THRESHOLD`
 (half) of their words, and they are not one replaced in place by the other (a restyled sentence is no move): it comes
 just before the change that inserts it, the operations of the shared words at both places carry its id as `move`, the
 words edited inside the moved text carry it as `within`, and the words outside it stay plain `delete` or `insert`
@@ -1247,7 +1251,7 @@ const pdf = await modelToPdf(blacklineModel(lastQuarter.getModel(), thisQuarter.
 
 Moved text is drawn as Word draws it: double struck at its old place and double underlined at its new one, in the
 `moved` colour (green; purple in the `inline` style, whose inserted text is green), each end listed or commented with
-the other's place, in a text box or a table cell; words edited with the move are struck or underlined as any deletion
+the other's place, in a text box or a table cell, or in a removed box's faded ghost or an added box; words edited with the move are struck or underlined as any deletion
 or insertion, inside the moved text. Moved table rows and columns take the `moved` colour as well.
 
 The colours are `BLACKLINE_DEFAULTS.colors` (inserted blue, deleted red, changed orange, moved green); `{ colors: { inserted:
@@ -1255,8 +1259,8 @@ The colours are `BLACKLINE_DEFAULTS.colors` (inserted blue, deleted red, changed
 
 Known limits: deleted words put back widen their lines, so a blackline can wrap differently from both versions; an
 object without a frame size gets no outline (its change is still listed); a removed object or slide goes back at its
-old index, which approximates its old place among the second deck's; text of a whole added or removed object is not
-searched for moves, so a box deleted whose text reappears elsewhere stays a removal and an insertion.
+old index, which approximates its old place among the second deck's; text moved out of a removed slide or a removed
+table, or into an added one, is not searched for moves and stays a removal and an insertion.
 
 ```bash
 npx pdflapas-blackline before.json after.json --out blackline.pdf   # or .html; --no-change-list, or --summary
@@ -1287,7 +1291,7 @@ const pdf = await modelToPdf(view, { components: sideBySideComponents() });
 - a table's removed rows and columns are struck through on the left, its added ones underlined on the right, and
   its moved ones drawn in the moved colour on both sides;
 - moved text is double struck on the left and double underlined on the right, in the moved colour, in a box or a
-  table cell, with the words edited with it struck or underlined inside it;
+  table cell, a removed box or an added one, with the words edited with it struck or underlined inside it;
 - each side is labelled with its slide number in its own version, coloured when the slide was added, removed,
   moved or restyled;
 - the summary counts each kind of change, then lists every change as `pdflapas-diff` prints it

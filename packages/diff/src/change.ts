@@ -2,8 +2,11 @@
 import type { NormalizedSlideObject, NormalizedTextRun } from "@pdflapas/model";
 import type { PropertyChange } from "./value";
 
-/** A slide both decks have: its 0-based index in the first deck (`a`) and in the second (`b`). */
-export type SlideRef = { a: number; b: number };
+/**
+ * A slide both decks have: its 0-based index in the first deck (`a`) and in the second (`b`). `copy`: slide `b` is an
+ * added slide that copies slide `a` (slideAdded's `copyOf`), which stays paired with its own partner.
+ */
+export type SlideRef = { a: number; b: number; copy?: true };
 
 /** An object both slides have: its 0-based index in each slide's `objects`, its kind, and its name in the second deck. */
 export type ObjectRef = { a: number; b: number; kind: NormalizedSlideObject["kind"]; name: string };
@@ -53,9 +56,10 @@ export type DiffOptions = { ignoreWhitespace?: boolean };
 
 /**
  * One end of a moved text: the slide and object of the textChanged change, or of the tableCellChanged with `cell`, its
- * row and column, and the index in its ops of the first op that carries the move.
+ * row and column, or (`whole`) of the objectAdded or objectRemoved whose text it is in, named as that change names it;
+ * and the index in its ops of the first op that carries the move.
  */
-export type TextMoveEnd = { slide: SlideRef; object: ObjectRef; op: number; cell?: { row: number; column: number } };
+export type TextMoveEnd = { slide: SlideRef; op: number; cell?: { row: number; column: number } } & ({ object: ObjectRef; whole?: undefined } | { whole: "added" | "removed"; object: number; objectKind: NormalizedSlideObject["kind"]; name: string });
 
 /** A change inside a table cell. Paths are relative to the cell (`fill.color`, `text.paragraphs[0].align`). */
 export type CellChange<Format = TextRunFormat> = { kind: "textChanged"; ops: TextOp<Format>[] } | ({ kind: "styleChanged" } & PropertyChange) | ({ kind: "attributeChanged" } & AttributeChange);
@@ -76,8 +80,12 @@ export type DeckChange<Format = TextRunFormat> =
     | { kind: "slideRemoved"; slide: number }
     /** The slide is in another place relative to the slides around it. */
     | { kind: "slideMoved"; slide: SlideRef }
-    | { kind: "objectAdded"; slide: SlideRef; object: number; objectKind: NormalizedSlideObject["kind"]; name: string }
-    | { kind: "objectRemoved"; slide: SlideRef; object: number; objectKind: NormalizedSlideObject["kind"]; name: string }
+    /**
+     * `ops`: a text object some of whose text moved (textMoved, `whole`), its text as inserted (added) or deleted
+     * (removed) operations, the moved words carrying the move as a textChanged's do.
+     */
+    | { kind: "objectAdded"; slide: SlideRef; object: number; objectKind: NormalizedSlideObject["kind"]; name: string; ops?: TextOp<Format>[] }
+    | { kind: "objectRemoved"; slide: SlideRef; object: number; objectKind: NormalizedSlideObject["kind"]; name: string; ops?: TextOp<Format>[] }
     /**
      * The object left slide `from` (a slide pair) for slide `to`, as one object: removed from one and added to the
      * other, and alike (pairAcross). `slide` is `{ a: from.a, b: to.b }`, as in the object's own changes that follow.
@@ -102,7 +110,8 @@ export type DeckChange<Format = TextRunFormat> =
     /** An image's source, or a chart extension's SVG, changed: its content hash (`contentHash`) before and after. */
     | { kind: "imageChanged"; slide: SlideRef; object: ObjectRef; before: string; after: string }
     /**
-     * Text deleted at `from` and inserted at its new place (`slide`, `object`, `cell`, the first insert op `op`), as one
+     * Text deleted at `from` and inserted at its new place (`slide`, `object`, `cell`, the first insert op `op`), either
+     * end possibly in a whole removed or added object (TextMoveEnd's `whole`), as one
      * move: the ops of the words both places have carry `move`, this change's id, and words only one place has (an edit
      * made with the move) stay plain deletions or insertions inside it. `text`: the moved text at its new place, from
      * its first shared word to its last, whitespace collapsed; `before`: the same at its old place, when it differs.

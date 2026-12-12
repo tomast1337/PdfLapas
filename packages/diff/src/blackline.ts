@@ -2,14 +2,14 @@
 // (run colour, underline and strike, object opacity, rectangle shapes, text boxes), so every renderer draws it (#731).
 import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTable, NormalizedTableCell, NormalizedTableRow, NormalizedTextParagraph, NormalizedTextRun } from "@pdflapas/model";
 import { inches, inchesToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
-import type { DeckChange, DiffOptions, ObjectRef, SlideRef, TextOp } from "./change";
+import type { DeckChange, DiffOptions, ObjectRef, SlideRef, TextMoveEnd, TextOp } from "./change";
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 import { changeLine, listedPixels, listedSize, listedValue } from "./changeLine";
 import { drawnChanges } from "./deck";
 import { movedOnly } from "./textMoves";
 import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
 import { checkSummaryTemplate, sideBySideSummaryTemplate, type SummaryTemplate } from "./summary";
-import { outlinedTable, withGhostLines, type TableLines } from "./tableGhosts";
+import { outlinedTable, recordTableLine, withGhostLines, type TableLines } from "./tableGhosts";
 import { startingCell, tableGrid } from "./tableGrid";
 import { summarySlides, versionLabels, type SummaryKind } from "./summarySlides";
 
@@ -176,6 +176,25 @@ export function markText(ops: readonly TextOp[], paragraphs: readonly Normalized
     }
 
     return marked;
+}
+
+/**
+ * `object`, a text object only one deck has, with the text that moved out of it or into it (`ops`, objectRemoved's or
+ * objectAdded's) marked as moved text and any edit inside a move as an edit; its other text stays as it is, since the
+ * object's outline already says it was removed or added. Any other object as it is.
+ */
+export function withMovedText(object: NormalizedSlideObject, ops: readonly TextOp[], colors: { inserted: CssColor; deleted: CssColor; moved: CssColor }): NormalizedSlideObject {
+    if (object.kind !== "text") {
+        return object;
+    }
+
+    const kept: TextOp[] = [];
+
+    for (const op of ops) {
+        kept.push(op.kind === "text" && (op.move !== undefined || op.within !== undefined) ? op : { ...op, op: "equal" });
+    }
+
+    return { ...object, text: { ...object.text, paragraphs: markText(kept, object.text.paragraphs, colors, "both") } };
 }
 
 /** `change`'s line without the slide it starts with, for a list that names the slide itself. */
@@ -360,16 +379,8 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
         }
 
         const entry = tables.get(change.object.b) ?? { tableA: tableA.table, rows: { removed: [], added: [], moved: [] }, columns: { removed: [], added: [], moved: [] }, lines: [] };
-        const lines = change.kind.startsWith("row") ? entry.rows : entry.columns;
 
-        if (typeof change.index !== "number") {
-            lines.moved.push([change.index.a, change.index.b]);
-        } else if (change.kind === "rowAdded" || change.kind === "columnAdded") {
-            lines.added.push(change.index);
-        } else {
-            lines.removed.push(change.index);
-        }
-
+        recordTableLine(entry, change);
         tables.set(change.object.b, entry);
 
         return entry;
@@ -403,9 +414,12 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                 comment(`o${change.to.b}:${change.object.b}`, change);
                 comment(`r${change.from.b}:${change.object.a}`, change);
             } else if (change.kind === "textMoved") {
-                comment(`o${change.slide.b}:${change.object.b}`, change);
-                if (change.from.slide.b !== change.slide.b || change.from.object.b !== change.object.b) {
-                    comment(`o${change.from.slide.b}:${change.from.object.b}`, change);
+                // Each end's object, the removed one of a whole removed object (#832).
+                const key = (end: TextMoveEnd): string => (end.whole === undefined ? `o${end.slide.b}:${end.object.b}` : `${end.whole === "removed" ? "r" : "o"}${end.slide.b}:${end.object}`);
+
+                comment(key(change), change);
+                if (key(change.from) !== key(change)) {
+                    comment(key(change.from), change);
                 }
             } else if (change.slide === undefined) {
                 // The deck's own changes go on the first slide's marker, which says so.
@@ -439,6 +453,11 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
 
             case "objectAdded": {
                 const slideMarks = marks[change.slide.b];
+                const object = slideMarks?.objects[change.object];
+
+                if (slideMarks !== undefined && object !== undefined && change.ops !== undefined) {
+                    slideMarks.objects[change.object] = withMovedText(object, change.ops, colors);
+                }
 
                 slideMarks?.outlines.set(change.object, colors.inserted);
                 listed.push({ slide: change.slide, text: `${change.objectKind} "${change.name}" added` });
@@ -449,7 +468,7 @@ export function blacklineModel(a: NormalizedPresentation, b: NormalizedPresentat
                 const object = a.slides[change.slide.a]?.objects[change.object];
 
                 if (object !== undefined) {
-                    marks[change.slide.b]?.removed.push({ index: change.object, object, color: colors.deleted });
+                    marks[change.slide.b]?.removed.push({ index: change.object, object: change.ops === undefined ? object : withMovedText(object, change.ops, colors), color: colors.deleted });
                 }
 
                 listed.push({ slide: change.slide, text: `${change.objectKind} "${change.name}" removed` });

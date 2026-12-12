@@ -205,7 +205,9 @@ root=$PWD
 # 2,578,350 -> 2,578,005 B measured; budget = that size.
 # +423 B: link line boxes without the space at a soft wrap (#915) and a layout size apart from the viewport for later
 # named runs (#914), 2,578,005 -> 2,578,428 B measured; budget = that size.
-GZIP_BUDGET=2578428
+# +937 B: component fallback faces registered regular upright for synthesis, system-ui as the first fallback face,
+# and Simplified Chinese keyed for fontique (#880), 2,578,428 -> 2,579,365 B measured; budget = that size.
+GZIP_BUDGET=2579365
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

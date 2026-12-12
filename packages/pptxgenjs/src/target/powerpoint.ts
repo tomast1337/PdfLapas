@@ -254,6 +254,10 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * the first line that starts with the other: 2T on the Latin-led lines, 1.5T on the Japanese-led ones.
  * shortcut: the first run carrying the line's band, not its first character, picks it: a line whose first run is not
  * underlined, or one run mixing Latin and East Asian characters in one face, was not measured.
+ * A strike stops at the last glyph of a line the text wraps after, leaving out the spaces there (`strikeTrim`, #948):
+ * measured against its PDF export of synthetic decks, a struck 24pt Arial run wrapping at a space draws no bar over it,
+ * where one across the space was 3.4pt too long. shortcut: only the strike was measured there; the underline keeps
+ * going across the space until a deck shows PowerPoint leaves it out too.
  */
 const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
     bands: Object.freeze({ kind: "font" as const }),
@@ -298,6 +302,7 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
             { kind: "line", top: 1, height: 0.5 },
         ],
     },
+    strikeTrim: true,
 });
 
 /**

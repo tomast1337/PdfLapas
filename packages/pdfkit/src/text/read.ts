@@ -29,6 +29,8 @@ export type Decoration = {
      * `eastAsianStart` (`data-underline-east-asian-start`).
      */
     readonly lineBand?: { readonly look: string; readonly grid: number; readonly down: boolean; readonly eastAsian?: readonly DecorationPiece[]; readonly eastAsianStart: boolean };
+    /** `data-strike-trim`: the strike stops where the spaces hanging past the end of a line the text wraps after start. */
+    readonly trim?: true;
 };
 
 export type Run = {
@@ -674,7 +676,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                       }
                     : {}),
             };
-            const strike: Decoration = { color: runColor, pieces: decorationPieces(child, "data-strike", report), ...(strikeBand ? { band: strikeBand } : {}) };
+            const strike: Decoration = { color: runColor, pieces: decorationPieces(child, "data-strike", report), ...(strikeBand ? { band: strikeBand } : {}), ...(hasAttribute(child, "data-strike-trim") ? { trim: true as const } : {}) };
             const decorations: Pick<Run, "underline" | "strike"> = {
                 ...(underlined ? { underline } : {}),
                 ...(decorationLines.includes("line-through") || doubleStrike ? { strike } : {}),
@@ -747,6 +749,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 "data-underline-east-asian-start",
                 "data-strike",
                 "data-strike-band",
+                "data-strike-trim",
                 "data-highlight-band",
                 "data-vertical-align",
                 "data-empty",

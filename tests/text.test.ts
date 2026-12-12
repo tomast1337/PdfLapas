@@ -828,7 +828,7 @@ describe("text DOM rendering", () => {
         expect(run(2)?.verticalAlign).toBeUndefined();
     });
 
-    test("states each underline's band and pieces, drawn over descenders, on both targets (#378, #396, #489)", () => {
+    test("states each underline's band and pieces, drawn over descenders, on both targets, and which strike stops at a wrap (#378, #396, #489, #948)", () => {
         const decorations = (target: "powerpoint" | "libreoffice") => {
             const presentation = new PuppeteerGen(undefined, { target });
 
@@ -847,21 +847,23 @@ describe("text DOM rendering", () => {
                 underline: run.dataset.underline,
                 lineBand: run.dataset.underlineLineBand,
                 strike: run.dataset.strike,
+                strikeTrim: run.dataset.strikeTrim,
             }));
         };
 
         // The PowerPoint target's measured shapes around the post band, one band per line, rounded to its 1/600 in grid
         // (#794); the LibreOffice target's around the band from the descent, one per run.
         expect(decorations("powerpoint")).toEqual([
-            { skipInk: "none", underline: "line(0 1)", lineBand: "0.16px", strike: undefined },
-            { skipInk: "", underline: undefined, lineBand: undefined, strike: "line(0 1)" },
+            { skipInk: "none", underline: "line(0 1)", lineBand: "0.16px", strike: undefined, strikeTrim: undefined },
+            // Its strike leaves out the spaces hanging at a wrap (#948).
+            { skipInk: "", underline: undefined, lineBand: undefined, strike: "line(0 1)", strikeTrim: "" },
             // 1.5T, which the renderers round up to the 1/600 in grid at the line's band (#794).
-            { skipInk: "none", underline: "line(-1 1.5)", lineBand: "0.16px", strike: undefined },
+            { skipInk: "none", underline: "line(-1 1.5)", lineBand: "0.16px", strike: undefined, strikeTrim: undefined },
         ]);
         expect(decorations("libreoffice")).toEqual([
-            { skipInk: "none", underline: "line(0 1)", lineBand: undefined, strike: undefined },
-            { skipInk: "", underline: undefined, lineBand: undefined, strike: "line(0 1)" },
-            { skipInk: "none", underline: "line(-0.5 2)", lineBand: undefined, strike: undefined },
+            { skipInk: "none", underline: "line(0 1)", lineBand: undefined, strike: undefined, strikeTrim: undefined },
+            { skipInk: "", underline: undefined, lineBand: undefined, strike: "line(0 1)", strikeTrim: undefined },
+            { skipInk: "none", underline: "line(-0.5 2)", lineBand: undefined, strike: undefined, strikeTrim: undefined },
         ]);
     });
 

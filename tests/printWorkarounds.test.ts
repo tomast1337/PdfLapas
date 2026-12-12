@@ -464,6 +464,39 @@ describe("Puppeteer print workarounds", () => {
         expect([underlineHeight, strikeHeight].map(value => Number(value).toFixed(3))).toEqual([thickness, strikeThickness].map(value => (Number(value) * size).toFixed(3)));
     }, 60_000);
 
+    test("ends the PowerPoint target's strike before the spaces hanging at a wrap, as PowerPoint draws it (#948)", async () => {
+        const presentation = new PuppeteerGenPowerPoint();
+
+        // "Lorem  " and "ipsum " wrap; "dolor" ends the paragraph.
+        presentation.addSlide().addText([{ text: "Lorem  ipsum dolor", options: { strike: "sngStrike" } }], { x: 1, y: 1, w: 0.9, h: 1.5, fontFace: "Arial", fontSize: 18, margin: 0, valign: "top" });
+        const document = await presentation.toHtml();
+
+        expect(document.html.match(/ data-strike-trim=""/g)).toHaveLength(1);
+        // Each strike's width (a filled path, `x y m` then `x' y l` along it), with the attribute and without it.
+        const widths = async (html: string) => {
+            const content = pdfContentStreams(await new PuppeteerPdfRenderer().render({ ...document, html })).join("\n");
+            const found: number[] = [];
+
+            for (const match of content.matchAll(/\n([\d.-]+) ([\d.-]+) m\n([\d.-]+) \2 l\n/g)) {
+                found.push(Number(match[3]) - Number(match[1]));
+            }
+
+            return found;
+        };
+        const [trimmed, full] = [await widths(document.html), await widths(document.html.replace(' data-strike-trim=""', ""))];
+        const cut: number[] = [];
+
+        for (const [index, width] of full.entries()) {
+            cut.push(width - (trimmed[index] ?? 0));
+        }
+
+        // Two spaces off the first line's strike, one off the second's, none off the last.
+        expect(trimmed).toHaveLength(3);
+        expect(cut[0]).toBeGreaterThan(1);
+        expect(cut[0]).toBeCloseTo(2 * (cut[1] ?? 0), 1);
+        expect(cut[2]).toBe(0);
+    }, 60_000);
+
     test("draws the PowerPoint target's highlight as the band the run states, under the glyphs and in place of the run's background (#819)", async () => {
         const presentation = new PuppeteerGenPowerPoint();
 

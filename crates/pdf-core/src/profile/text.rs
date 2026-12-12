@@ -93,6 +93,7 @@ const RUN_ATTRS: &[&str] = &[
     "data-underline-east-asian-start",
     "data-strike",
     "data-strike-band",
+    "data-strike-trim",
     "data-highlight-band",
     "data-decoration-left",
     "data-italic-pivot",
@@ -676,6 +677,7 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
         ("data-underline-east-asian-start", underlined),
         ("data-strike", struck),
         ("data-strike-band", struck),
+        ("data-strike-trim", struck),
     ] {
         if !needs && element.has_attr(attr) {
             return Err(format!(
@@ -751,6 +753,7 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
                 .transpose()?,
             underline_east_asian_start: element.has_attr("data-underline-east-asian-start"),
             strike: struck.then(|| shape("data-strike", strike_band)).transpose()?,
+            strike_trim: element.has_attr("data-strike-trim"),
         },
         // `top` is the negated offset, omitted at 0.
         baseline_offset: style.px("top")?.map_or(0.0, |top| -top),
@@ -1627,6 +1630,7 @@ mod tests {
                 run(" data-strike-band=\"0em 0.1em\"", "", "x"),
                 "attribute 'data-strike-band' decorates nothing",
             ),
+            (run(" data-strike-trim=\"\"", "", "x"), "attribute 'data-strike-trim' decorates nothing"),
             (
                 run(" data-underline=\"line(0 1 4)\"", " text-decoration-line: underline;", "x"),
                 "attribute 'data-underline': 'line(0 1 4)' is not pieces",

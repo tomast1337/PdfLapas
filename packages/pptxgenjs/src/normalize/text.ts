@@ -313,6 +313,7 @@ export function normalizeTextRun(
         strike,
         doubleStrike,
         ...(strike ? { strikeShape: strikeBand ? gridDecoration(strikeBand, doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE, bandSizePt, decorationRules.gridPerInch) : { pieces: doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE } } : {}),
+        ...(strike && decorationRules.strikeTrim ? { strikeTrim: true as const } : {}),
     };
     let runVerticalAlign: "sub" | "super" | "baseline" = "baseline";
 

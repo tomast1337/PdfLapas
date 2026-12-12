@@ -173,6 +173,8 @@ type Stretch = {
     readonly y: number;
     readonly start: number;
     readonly end: number;
+    /** Where its strike ends: `end`, or before the line's hanging spaces with `data-strike-trim`. */
+    readonly strikeEnd: number;
 };
 
 /**
@@ -514,11 +516,13 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
 
                 const [x, y] = [left + fragment.x + fragment.decorationAt.along, baseline + fragment.decorationAt.down];
                 const last = runs.at(-1);
+                // A trimmed strike stops where the hanging spaces of a line the text wraps after start, as pdf-core's `line_segments`.
+                const strikeEnd = x + (run.strike?.trim && line.wrapInkEnd !== undefined ? Math.min(fragment.width, line.wrapInkEnd - fragment.x) : fragment.width);
 
                 if (last?.run === run) {
-                    runs.splice(-1, 1, { ...last, start: Math.min(last.start, x), end: Math.max(last.end, x + fragment.width) });
+                    runs.splice(-1, 1, { ...last, start: Math.min(last.start, x), end: Math.max(last.end, x + fragment.width), strikeEnd: Math.max(last.strikeEnd, strikeEnd) });
                 } else {
-                    runs.push({ run, face, size, y, start: x, end: x + fragment.width });
+                    runs.push({ run, face, size, y, start: x, end: x + fragment.width, strikeEnd });
                 }
             }
 
@@ -607,8 +611,8 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
                     decorate(paint, run.underline, underline.band, { ...under, end: underline.end });
                 }
 
-                if (run.strike) {
-                    decorate(paint, run.strike, decorationBand(run.strike, metrics(face, size).strike, size), stretch);
+                if (run.strike && stretch.strikeEnd > stretch.start) {
+                    decorate(paint, run.strike, decorationBand(run.strike, metrics(face, size).strike, size), { ...stretch, end: stretch.strikeEnd });
                 }
             }
         }
@@ -630,7 +634,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
                 }
 
                 const band = (underline.lineBand && shared) || decorationBand(underline, metrics(face, size).underline, size);
-                const stretch = { run, face, size, y: 0, start, end };
+                const stretch = { run, face, size, y: 0, start, end, strikeEnd: end };
                 // shortcut: a column takes the shape of its run's own East Asian start, as no deck has measured one.
                 const eastAsian = underline.lineBand?.eastAsianStart && underline.lineBand.eastAsian;
 

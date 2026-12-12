@@ -11,7 +11,7 @@ use krilla::paint::Stroke;
 use krilla::surface::Surface;
 use krilla::text::{Font, Glyph as _, GlyphId, KrillaGlyph};
 use kurbo::{BezPath, Rect};
-use parley::{FontStyle, FontWeight, GlyphRun, Layout, Line, PositionedLayoutItem};
+use parley::{BreakReason, FontStyle, FontWeight, GlyphRun, Layout, Line, PositionedLayoutItem};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::TableProvider;
 use skrifa::raw::types::Tag;
@@ -84,9 +84,24 @@ impl Segment {
 }
 
 /// Fills `out` with the decoration segments of `line`, drawn with its top at `oy` and its start at `ox`: each run's
-/// glyph runs on the line joined into one.
-pub(crate) fn line_segments(line: &Line<'_, Brush>, paints: &[RunPaint], (ox, oy): (f32, f32), out: &mut Vec<Segment>) {
+/// glyph runs on the line joined into one. With `trim`, a `data-strike-trim` strike stops where the spaces hanging past
+/// the end of a line the text wraps after start.
+pub(crate) fn line_segments(line: &Line<'_, Brush>, paints: &[RunPaint], (ox, oy): (f32, f32), trim: bool, out: &mut Vec<Segment>) {
     out.clear();
+    // Where the line's hanging spaces start, along the line; parley hangs them at its right end, after its last glyph run.
+    // shortcut: a line whose last glyph run is right to left keeps its strike there; trim it when a deck needs it.
+    let mut hang_start = f32::INFINITY;
+    if trim && matches!(line.break_reason(), BreakReason::Regular | BreakReason::Emergency) {
+        let last = line.items().filter_map(|item| match item {
+            PositionedLayoutItem::GlyphRun(glyph_run) => Some(glyph_run),
+            PositionedLayoutItem::InlineBox(_) => None,
+        });
+        if let Some(last) = last.last()
+            && !last.run().is_rtl()
+        {
+            hang_start = last.offset() + last.advance() - line.metrics().hanging_advance;
+        }
+    }
     for item in line.items() {
         let PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
         let index = glyph_run.style().brush.0 as usize;
@@ -120,7 +135,14 @@ pub(crate) fn line_segments(line: &Line<'_, Brush>, paints: &[RunPaint], (ox, oy
             east_asian: false,
         };
         if decoration.strike.is_some() {
-            join_segment(out, segment(true, start, start + glyph_run.advance()));
+            let end = if decoration.strike_trim {
+                glyph_run.advance().min(hang_start - glyph_run.offset())
+            } else {
+                glyph_run.advance()
+            };
+            if end > 0.0 {
+                join_segment(out, segment(true, start, start + end));
+            }
         }
         if decoration.underline.is_some() {
             join_segment(out, segment(false, start, start + glyph_run.advance()));
@@ -649,7 +671,7 @@ impl Renderer {
             }
             // Decorations go along each run's whole part of the line, so a dash pattern or a wave does not restart where
             // parley splits the run.
-            line_segments(&line, paints, (ox, oy), &mut segments);
+            line_segments(&line, paints, (ox, oy), across.is_empty(), &mut segments);
             // Stacked in columns, a character's strike goes across it and its underline down its column (draw_column_underlines).
             if !across.is_empty() {
                 segments.retain(|segment| segment.strike);

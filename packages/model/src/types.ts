@@ -169,6 +169,8 @@ export type NormalizedTextDecoration = {
     doubleStrike: boolean;
     /** The strike's geometry; omitted: a solid line on the face's OS/2 strikeout band. */
     strikeShape?: NormalizedDecorationShape;
+    /** The strike leaves out the spaces that hang past the end of a line the text wraps after; omitted: it crosses them. */
+    strikeTrim?: true;
 };
 
 export type NormalizedTextLink = {

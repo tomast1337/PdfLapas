@@ -1982,6 +1982,26 @@ describe("PDFKit renderer", () => {
             ]);
             expect(malformed.rects.map(rect => rect[1])[0]).toBeCloseTo(malformed.top, 3);
         });
+
+        test("ends a data-strike-trim strike before the spaces hanging at a wrap, as pdf-core (#948)", async () => {
+            // "Lorem  " and "ipsum " wrap; "dolor" ends the paragraph. Each line's strike, with and without the attribute.
+            const struck = (edit: (html: string) => string) => underlined(edit, { underline: undefined, strike: "sngStrike", w: 0.9 });
+            const full = await struck(html => html.replace(">Ab cd<", ">Lorem  ipsum dolor<"));
+            const trimmed = await struck(html => html.replace(">Ab cd<", ">Lorem  ipsum dolor<").replace('<span class="text-run"', '<span class="text-run" data-strike-trim'));
+            const cut: number[] = [];
+
+            for (const [index, rect] of full.rects.entries()) {
+                cut.push((rect[2] ?? 0) - (trimmed.rects[index]?.[2] ?? 0));
+            }
+
+            // Two spaces off the first line, one off the second, none off the last; the strikes start where they did.
+            expect(cut).toHaveLength(3);
+            expect(cut[0]).toBeGreaterThan(1);
+            expect(cut[0]).toBeCloseTo(2 * (cut[1] ?? 0), 3);
+            expect(cut[2]).toBe(0);
+            expect(trimmed.rects.map(rect => rect[0])).toEqual(full.rects.map(rect => rect[0]));
+            expect(trimmed.warnings).toEqual([]);
+        });
     });
 
     test("draws the PowerPoint target's double and heavy underlines and one averaged band per line, as PowerPoint does (#379)", async () => {

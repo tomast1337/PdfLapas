@@ -24,6 +24,8 @@ export type DisplayListGlyph = readonly [id: number, advance: number, dx: number
 export type DisplayListOp =
     /** `path` (SVG path data: M, L, C, Q and Z, absolute) filled. */
     | { readonly kind: "fill"; readonly path: string; readonly evenOdd: boolean; readonly color: DisplayListColor }
+    /** `path` stroked `width` wide, with butt caps and mitred joins: a box's square border of one width all round. */
+    | { readonly kind: "stroke"; readonly path: string; readonly width: number; readonly color: DisplayListColor }
     /** `ops` drawn as one group at `opacity`. */
     | { readonly kind: "opacity"; readonly opacity: number; readonly ops: readonly DisplayListOp[] }
     /** `ops` clipped to `path` (nonzero). */
@@ -301,7 +303,7 @@ function readOps(value: unknown, where: string, depth: number, faces: number): {
             return { kind: "invalid", reason: `${at} is not an object` };
         }
 
-        if (op.kind === "fill" || op.kind === "clip" || op.kind === "linearGradient" || op.kind === "radialGradient") {
+        if (op.kind === "fill" || op.kind === "stroke" || op.kind === "clip" || op.kind === "linearGradient" || op.kind === "radialGradient") {
             if (typeof op.path !== "string" || !PATH.test(op.path)) {
                 return { kind: "invalid", reason: `${at}: path is not absolute SVG path data` };
             }
@@ -315,6 +317,14 @@ function readOps(value: unknown, where: string, depth: number, faces: number): {
             }
 
             out.push({ kind: "fill", path: op.path as string, evenOdd: op.evenOdd, color: [fill[0], fill[1], fill[2], fill[3]] });
+        } else if (op.kind === "stroke") {
+            const { width, color } = op;
+
+            if (!isColor(color) || !isFinite(width) || width < 0) {
+                return { kind: "invalid", reason: `${at}: a stroke needs a colour and a width of 0 or more` };
+            }
+
+            out.push({ kind: "stroke", path: op.path as string, width, color: [color[0], color[1], color[2], color[3]] });
         } else if (op.kind === "linearGradient" || op.kind === "radialGradient") {
             const path = op.path as string;
             const stops: DisplayListStop[] = [];

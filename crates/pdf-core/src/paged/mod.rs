@@ -1184,6 +1184,12 @@ fn cull(ops: &[Op], (y0, y1): (f64, f64), affine: Affine) -> Vec<Op> {
                     kept.push(op.clone());
                 }
             }
+            Op::Stroke { path, width, .. } => {
+                let half = f64::from(*width) / 2.0;
+                if overlaps(path.bounding_box().inflate(half, half)) {
+                    kept.push(op.clone());
+                }
+            }
             Op::Image { x, y, width, height, .. } => {
                 if overlaps(Rect::new(f64::from(*x), f64::from(*y), f64::from(x + width), f64::from(y + height))) {
                     kept.push(op.clone());
@@ -1292,6 +1298,11 @@ fn reshape(ops: &[Op], to: &dyn Fn(f64, f64, f64) -> f64, mut clones: Option<&mu
                     color: *color,
                 }
             }
+            Op::Stroke { path, width, color } => Op::Stroke {
+                path: bend(path, to),
+                width: *width,
+                color: *color,
+            },
             Op::Gradient { path, gradient, stops } => {
                 let b = path.bounding_box();
                 let x = b.center().x;
@@ -1456,6 +1467,7 @@ fn extent(ops: &[Op], affine: Affine, bounds: &mut Option<Rect>) {
     for op in ops {
         let rect = match op {
             Op::Fill { path, .. } | Op::Gradient { path, .. } => path.bounding_box(),
+            Op::Stroke { path, width, .. } => path.bounding_box().inflate(f64::from(*width) / 2.0, f64::from(*width) / 2.0),
             Op::Image { x, y, width, height, .. } => Rect::new(f64::from(*x), f64::from(*y), f64::from(x + width), f64::from(y + height)),
             Op::Shadow { x, y, width, height, .. } => Rect::new(
                 f64::from(*x),
@@ -2148,6 +2160,10 @@ mod tests {
                         let b = path.bounding_box();
                         out.push((b.y0, b.height()));
                     }
+                    Op::Stroke { path, width, color: c } if *c == color => {
+                        let b = path.bounding_box().inflate(0.0, f64::from(*width) / 2.0);
+                        out.push((b.y0, b.height()));
+                    }
                     Op::Clip { ops, .. } | Op::Opacity { ops, .. } | Op::Transform { ops, .. } => walk(ops, color, out),
                     _ => {}
                 }
@@ -2676,6 +2692,7 @@ mod tests {
             .iter()
             .filter_map(|op| match op {
                 Op::Fill { path, color, .. } => Some((kurbo::Shape::bounding_box(path), *color)),
+                Op::Stroke { path, color, .. } => Some((kurbo::Shape::bounding_box(path), *color)),
                 _ => None,
             })
             .collect();

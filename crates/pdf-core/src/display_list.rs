@@ -23,6 +23,7 @@ use crate::color::{Rgba, fill_of, unit};
 use crate::image::{BASE64, Picture};
 use crate::path::{rect_path, to_path};
 use crate::svg::stop;
+use crate::text::draw::stroke_of;
 
 /// The format's version: a reader refuses any other.
 pub(crate) const VERSION: u32 = 1;
@@ -65,6 +66,13 @@ pub(crate) enum Op {
     Fill {
         path: BezPath,
         even_odd: bool,
+        color: Rgba,
+    },
+    /// `path` stroked `width` px wide, with butt caps and mitred joins: a box's square border of one width all round,
+    /// as Chromium strokes its centre line.
+    Stroke {
+        path: BezPath,
+        width: f32,
         color: Rgba,
     },
     /// `ops` drawn as one group at `opacity` (above 0, below 1).
@@ -209,6 +217,12 @@ pub(crate) fn ops_json(out: &mut String, ops: &[Op]) {
                 out.push_str(r#"{"kind":"fill","path":"#);
                 json_string(out, &path.to_svg());
                 let _ = write!(out, r#","evenOdd":{even_odd},"color":"#);
+                color_json(out, *color);
+            }
+            Op::Stroke { path, width, color } => {
+                out.push_str(r#"{"kind":"stroke","path":"#);
+                json_string(out, &path.to_svg());
+                let _ = write!(out, r#","width":{width},"color":"#);
                 color_json(out, *color);
             }
             Op::Opacity { opacity, ops } => {
@@ -369,6 +383,18 @@ impl Renderer {
                 Op::Fill { path, even_odd, color } => {
                     let rule = if *even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
                     self.fill_with_rule(surface, path, *color, rule);
+                }
+                Op::Stroke { path, width, color } => {
+                    if let Some(stroke) = stroke_of(*color, *width)
+                        && let Some(pdf) = to_path(path)
+                        && self.placed(surface, path, Some(&stroke))
+                    {
+                        self.effects.capture_stroke(surface.ctm(), path, &stroke);
+                        surface.set_fill(None);
+                        surface.set_stroke(Some(stroke));
+                        surface.draw_path(&pdf);
+                        surface.set_stroke(None);
+                    }
                 }
                 // krilla unwraps the box of an opacity layer when it pops it (a unit box when the layer is empty), and
                 // a clip path's when it pushes it (GHSA-fmx3-qwqc-h37c): a group it could not place is not drawn.
@@ -572,6 +598,11 @@ mod tests {
                         even_odd: op["evenOdd"].as_bool().unwrap(),
                         color: color(&op["color"]),
                     },
+                    "stroke" => Op::Stroke {
+                        path: path(&op["path"]),
+                        width: f32_of(&op["width"]),
+                        color: color(&op["color"]),
+                    },
                     "opacity" => Op::Opacity {
                         opacity: f32_of(&op["opacity"]),
                         ops: ops(&op["ops"], color, path),
@@ -731,6 +762,11 @@ mod tests {
                         path: curve.clone(),
                         even_odd: true,
                         color: Rgba(1, 2, 3, 0.25),
+                    },
+                    Op::Stroke {
+                        path: square.clone(),
+                        width: 1.5,
+                        color: Rgba(4, 5, 6, 0.5),
                     },
                     Op::Opacity {
                         opacity: 0.5,

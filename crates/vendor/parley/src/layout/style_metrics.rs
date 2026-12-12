@@ -160,13 +160,8 @@ pub(crate) fn resolve_style_metrics<B: Brush>(
             } else {
                 let shift = shift_from_parent(align, metrics.over, metrics.under, parent);
                 metrics.exact_baseline_offset = parent.exact_baseline_offset + shift;
-                // Rounded once from the accumulated offset (not per level) so the total error
-                // stays within half a pixel.
-                metrics.baseline_offset = if quantize {
-                    metrics.exact_baseline_offset.round()
-                } else {
-                    metrics.exact_baseline_offset
-                };
+                // pdflapas: Chromium keeps baseline shifts fractional (LayoutUnit), so no rounding.
+                metrics.baseline_offset = metrics.exact_baseline_offset;
                 metrics.aligned_subtree_root = parent.aligned_subtree_root;
             }
         }
@@ -223,17 +218,20 @@ impl BoxMetrics {
     /// The box of `font` expanded to `line_height`.
     ///
     /// The half-leading is distributed as in CSS 2 §10.8.1. With `quantize`, ascent and descent
-    /// are rounded to whole pixels and the leading above the baseline is floored, mirroring how
-    /// text runs are placed.
+    /// are rounded to whole device pixels of Chromium's print zoom and the leading above the
+    /// baseline is floored to one (pdflapas: blink's FontMetrics and CalculateLeadingSpace).
     pub(crate) fn from_font(font: &FontMetrics, line_height: f32, quantize: bool) -> Self {
         let (ascent, descent) = if quantize {
-            (font.ascent.round(), font.descent.round())
+            (
+                crate::util::round_device(font.ascent),
+                crate::util::round_device(font.descent),
+            )
         } else {
             (font.ascent, font.descent)
         };
         let half_leading = (line_height - (ascent + descent)) / 2.;
         let over = if quantize {
-            ascent + half_leading.floor()
+            ascent + (half_leading * crate::util::PRINT_ZOOM).floor() / crate::util::PRINT_ZOOM
         } else {
             ascent + half_leading
         };
@@ -260,6 +258,7 @@ impl StyleMetrics {
     /// fields describe the box's place in the style tree and are filled in by
     /// [`resolve_style_metrics`].
     fn from_font(font: &FontMetrics, line_height: f32, quantize: bool) -> Self {
+        // pdflapas: blink keeps the x-height fractional, so `quantize` leaves it.
         let box_metrics = BoxMetrics::from_font(font, line_height, quantize);
         // Fonts without an `OS/2.sxHeight` get the same estimate Gecko and Blink use
         // (`DEFAULT_XHEIGHT_FACTOR`); css-inline-3 §A.2 suggests measuring the `x` glyph or
@@ -268,7 +267,7 @@ impl StyleMetrics {
         Self {
             ascent: box_metrics.ascent,
             descent: box_metrics.descent,
-            x_height: if quantize { x_height.round() } else { x_height },
+            x_height,
             over: box_metrics.over,
             under: box_metrics.under,
             baseline_offset: 0.,
@@ -331,7 +330,7 @@ pub(crate) fn inline_box_placement(
     inline_box: &InlineBox,
     parent_style: u16,
     style_metrics: &[StyleMetrics],
-    quantize: bool,
+    _quantize: bool,
 ) -> InlineBoxPlacement {
     let ascent = inline_box.baseline.unwrap_or(inline_box.height);
     let descent = inline_box.height - ascent;
@@ -343,11 +342,8 @@ pub(crate) fn inline_box_placement(
     let baseline_offset = parent.exact_baseline_offset + shift;
     InlineBoxPlacement {
         aligned_subtree_root: parent.aligned_subtree_root,
-        baseline_offset: if quantize {
-            baseline_offset.round()
-        } else {
-            baseline_offset
-        },
+        // pdflapas: Chromium keeps baseline shifts fractional (LayoutUnit), so no rounding.
+        baseline_offset,
         ascent,
         descent,
     }

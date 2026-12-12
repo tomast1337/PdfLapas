@@ -112,15 +112,19 @@ impl LineHeight {
 
     /// The line height in layout units for text set in a font with `metrics` at `font_size`.
     ///
-    /// With `quantize`, the font's ascent, descent and leading are each rounded to whole pixels
-    /// before being summed for [`MetricsRelative`](Self::MetricsRelative), as browsers do for
-    /// `line-height: normal`, so that such lines are a whole number of pixels tall.
+    /// With `quantize`, the font's ascent, descent and leading are each rounded to whole device
+    /// pixels of Chromium's print zoom before being summed for
+    /// [`MetricsRelative`](Self::MetricsRelative), as blink's `FixedLineSpacing` does for
+    /// `line-height: normal` (pdflapas).
     pub(crate) fn resolve(self, font_size: f32, metrics: &FontMetrics, quantize: bool) -> f32 {
         match self {
             Self::Absolute(value) => value,
             Self::FontSizeRelative(value) => value * font_size,
             Self::MetricsRelative(value) if quantize => {
-                (metrics.ascent.round() + metrics.descent.round() + metrics.leading.round()) * value
+                (crate::util::round_device(metrics.ascent)
+                    + crate::util::round_device(metrics.descent)
+                    + crate::util::round_device(metrics.leading))
+                    * value
             }
             Self::MetricsRelative(value) => {
                 (metrics.ascent + metrics.descent + metrics.leading) * value

@@ -7,10 +7,12 @@ exclude = ["vendor"]
 [workspace.dependencies]
 pdf-core = { path = "pdf-core" }
 
-# blitz-dom with unquantized line layout, so component lines sit where Chromium puts them (#880).
-# vendor/blitz-dom/PATCHES.md has the diff and how to drop it.
+# blitz-dom with Chromium's tables, lists and request destinations, and parley quantizing line metrics on Chromium's
+# print grid, so component lines sit where Chromium puts them (#880, #932). vendor/*/PATCHES.md have the diffs and how
+# to drop them.
 [patch.crates-io]
 blitz-dom = { path = "vendor/blitz-dom" }
+parley = { path = "vendor/parley" }
 
 [profile.release]
 opt-level = "z"

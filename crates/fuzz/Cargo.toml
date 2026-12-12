@@ -15,9 +15,10 @@ pdf-core = { path = "../pdf-core" }
 [workspace]
 members = ["."]
 
-# Fuzz the blitz-dom the renderer ships (see ../Cargo.toml).
+# Fuzz the blitz-dom and parley the renderer ships (see ../Cargo.toml).
 [patch.crates-io]
 blitz-dom = { path = "../vendor/blitz-dom" }
+parley = { path = "../vendor/parley" }
 
 [[bin]]
 name = "render_html"

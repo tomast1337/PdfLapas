@@ -269,6 +269,52 @@ mod tests {
     }
 
     #[test]
+    fn finds_a_face_by_its_legacy_family_and_full_name() {
+        let Some(sans) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: sub-family names not checked");
+        };
+        // Liberation Sans renamed as a Light weight of a family, as Calibri Light is: typographic family (name ID 16)
+        // "Lorem Sans", legacy family (1) "Lorem Sans Light", full name (4) "Lorem Sans Light Book". The new name
+        // table goes at the end of the file and its table record points there.
+        let mut renamed = sans.clone();
+        let names = [(1u16, "Lorem Sans Light"), (4, "Lorem Sans Light Book"), (16, "Lorem Sans")];
+        let mut table = vec![0u8, 0];
+        table.extend((names.len() as u16).to_be_bytes());
+        table.extend((6 + 12 * names.len() as u16).to_be_bytes());
+        let mut strings = Vec::new();
+        for (id, name) in names {
+            let utf16: Vec<u8> = name.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            for field in [3, 1, 0x409, id, utf16.len() as u16, strings.len() as u16] {
+                table.extend(field.to_be_bytes());
+            }
+            strings.extend(utf16);
+        }
+        table.extend(strings);
+        renamed.resize(renamed.len().next_multiple_of(4), 0);
+        let tables = usize::from(u16::from_be_bytes([sans[4], sans[5]]));
+        let record = (0..tables).map(|i| 12 + 16 * i).find(|&at| &sans[at..at + 4] == b"name").expect("a name table");
+        let offset = renamed.len() as u32;
+        renamed[record + 8..record + 12].copy_from_slice(&offset.to_be_bytes());
+        renamed[record + 12..record + 16].copy_from_slice(&(table.len() as u32).to_be_bytes());
+        renamed.extend(table);
+
+        let mut r = Renderer::new();
+        r.add_font(sans);
+        assert_eq!(r.add_font(renamed), 1);
+        for face in ["Lorem Sans", "Lorem Sans Light", "lorem sans light book"] {
+            let run = build::run("x", face, 30.0);
+            assert_eq!(first_glyph_family(&mut r, run).as_deref(), Some("Lorem Sans Light"), "{face}");
+        }
+        let text = |face: &str| build::text_box(vec![build::paragraph(vec![build::run("x", face, 30.0)], 36.0, 30.0)]);
+        let style = || build::style(0.0, 0.0, 100.0, 50.0);
+        r.find_missing_fonts(&build::deck(vec![
+            build::text_object(style(), text("Lorem Sans Light")),
+            build::text_object(style(), text("Lorem Sans Light Book")),
+        ]));
+        assert_eq!(r.missing_fonts, vec![]);
+    }
+
+    #[test]
     fn puts_the_run_fallback_faces_after_its_face_with_their_aliases() {
         let chain = ["Arial", "Cambria Math"].map(String::from);
         assert_eq!(

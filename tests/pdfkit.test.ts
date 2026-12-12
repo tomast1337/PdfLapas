@@ -23,7 +23,7 @@ import { breakOpportunities } from "../packages/pdfkit/src/lineBreak";
 import { record, strokeOutline } from "../packages/pdfkit/src/path";
 import { layoutText } from "../packages/pdfkit/src/text/layout";
 import { createShaper } from "../packages/pdfkit/src/text/shaper";
-import { parseFonts } from "../packages/pdfkit/src/fonts";
+import { faceChain, parseFonts } from "../packages/pdfkit/src/fonts";
 import { wasmComponentLayout } from "../packages/pdfkit/src/component";
 import { renderHtml } from "../packages/pdfkit/src/document";
 import { populateWebpDeck } from "./visual/wasm/format-deck";
@@ -2169,6 +2169,58 @@ describe("PDFKit renderer", () => {
         // Stops are measured from the text area's left edge: the box's x, 96 px.
         expect((right?.x ?? 0) + width("bb")).toBeCloseTo(96 + 192, 2);
         expect((decimal?.x ?? 0) + width("12")).toBeCloseTo(96 + 288, 2);
+    });
+
+    test("finds a face by its legacy family and full name, as PowerPoint finds Calibri Light (#946)", () => {
+        // Liberation Sans renamed as a Light weight of a family: typographic family (name ID 16) "Lorem Sans", legacy
+        // family (1) "Lorem Sans Light", full name (4) "Lorem Sans Light Book". The new name table goes at the end.
+        const source = liberationSans[0] ?? new Uint8Array();
+        const names: readonly [number, string][] = [
+            [1, "Lorem Sans Light"],
+            [4, "Lorem Sans Light Book"],
+            [16, "Lorem Sans"],
+        ];
+        const strings: number[] = [];
+        const table: number[] = [0, 0, 0, names.length, 0, 6 + 12 * names.length];
+
+        for (const [id, name] of names) {
+            const utf16: number[] = [];
+
+            for (const unit of name.split("")) {
+                utf16.push(unit.charCodeAt(0) >> 8, unit.charCodeAt(0) & 0xff);
+            }
+
+            for (const field of [3, 1, 0x409, id, utf16.length, strings.length]) {
+                table.push(field >> 8, field & 0xff);
+            }
+
+            strings.push(...utf16);
+        }
+
+        table.push(...strings);
+
+        const offset = Math.ceil(source.length / 4) * 4;
+        const renamed = new Uint8Array(offset + table.length);
+
+        renamed.set(source);
+        renamed.set(table, offset);
+
+        const view = new DataView(renamed.buffer);
+
+        for (let record = 12; record < 12 + 16 * view.getUint16(4); record += 16) {
+            if (String.fromCharCode(...renamed.subarray(record, record + 4)) === "name") {
+                view.setUint32(record + 8, offset);
+                view.setUint32(record + 12, table.length);
+            }
+        }
+
+        const faces = parseFonts([source, renamed]);
+
+        for (const family of ["Lorem Sans", "Lorem Sans Light", "lorem sans light book"]) {
+            const chain = faceChain(faces, { family, fallbacks: [], bold: false, italic: false });
+
+            expect({ family, found: chain.found, face: chain.faces[0]?.key }).toEqual({ family, found: true, face: "F1" });
+        }
     });
 
     test("aligns wrapping text on a right, center or decimal stop by its part on the stop's line, as pdf-core (#649)", () => {

@@ -217,12 +217,15 @@ impl Renderer {
         // The files with a face that is not italic: an override would restyle all of a file's faces.
         let mut upright: HashSet<u64> = HashSet::new();
         let mut collection = self.fonts.collection.clone();
-        let names: Vec<String> = collection.family_names().map(String::from).collect();
+        // Sorted, first name kept: a face filed under several families (`register_font`'s other names) is named the same
+        // in every render.
+        let mut names: Vec<String> = collection.family_names().map(String::from).collect();
+        names.sort_unstable();
         for name in &names {
             if let Some(family) = collection.family_by_name(name) {
                 for font in family.fonts() {
                     if let SourceKind::Memory(blob) = &font.source().kind {
-                        families.insert((blob.id(), font.index()), family.name().to_owned());
+                        families.entry((blob.id(), font.index())).or_insert_with(|| family.name().to_owned());
                         if font.style() != FontStyle::Italic {
                             upright.insert(blob.id());
                         }

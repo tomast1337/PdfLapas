@@ -213,7 +213,9 @@ root=$PWD
 # 2,579,564 -> 2,594,340 B measured; budget = that size.
 # +97,587 B: WOFF2 embedded fonts decoded with wuff and brotli-decompressor, mostly Brotli's static dictionary (#845),
 # 2,594,340 -> 2,691,927 B measured; budget = that size.
-GZIP_BUDGET=2691927
+# +8,648 B: synthetic bold glyphs embedded as an emboldened TrueType font (#936) and a blank last-resort font so images lay out without fonts (#933),
+# 2,691,927 -> 2,700,575 B measured; budget = that size.
+GZIP_BUDGET=2700575
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

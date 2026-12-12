@@ -42,7 +42,7 @@ Block and inline formatting: WASM 14/14, PDFKit 14/14.
 | `block-margin-padding` | margins and padding on nested blocks | pass (RMSE 0.0259, text 0.00 px) | pass (RMSE 0.0259, text 0.00 px) |
 | `block-collapsing-margins` | sibling and parent-child margin collapsing | pass (RMSE 0.0260, text 0.00 px) | pass (RMSE 0.0260, text 0.00 px) |
 | `block-line-height` | line-height as a number, a length and normal | pass (RMSE 0.0530, text 0.05 px) | pass (RMSE 0.0530, text 0.05 px) |
-| `inline-mixed-spans` | bold, italic, sized and coloured spans wrapping in one paragraph | pass (RMSE 0.0073, text 0.02 px) | pass (RMSE 0.0073, text 0.02 px) |
+| `inline-mixed-spans` | bold, italic, sized and coloured spans wrapping in one paragraph | pass (RMSE 0.0079, text 0.02 px) | pass (RMSE 0.0079, text 0.02 px) |
 | `white-space` | white-space: normal, nowrap, pre and pre-wrap | pass (RMSE 0.0269, text 0.00 px) | pass (RMSE 0.0269, text 0.00 px) |
 | `text-align` | text-align: left, center and right | pass (RMSE 0.0286, text 0.00 px) | pass (RMSE 0.0286, text 0.00 px) |
 | `text-align-justify` | text-align: justify over several lines | pass (RMSE 0.0479, text 0.00 px) | pass (RMSE 0.0481, text 0.00 px) |
@@ -63,7 +63,7 @@ Flexbox: WASM 6/6, PDFKit 6/6.
 | `flex-direction` | flex-direction: row, row-reverse and column | pass (RMSE 0.0296, text 0.00 px) | pass (RMSE 0.0296, text 0.00 px) |
 | `flex-wrap` | flex-wrap with fixed-width items | pass (RMSE 0.0263, text 0.00 px) | pass (RMSE 0.0263, text 0.00 px) |
 | `flex-grow-shrink` | flex-grow, flex-shrink and flex-basis | pass (RMSE 0.0271, text 0.00 px) | pass (RMSE 0.0271, text 0.00 px) |
-| `flex-alignment` | justify-content and align-items | pass (RMSE 0.0029, text 0.06 px) | pass (RMSE 0.0029, text 0.06 px) |
+| `flex-alignment` | justify-content and align-items | pass (RMSE 0.0030, text 0.06 px) | pass (RMSE 0.0030, text 0.06 px) |
 | `flex-gap` | row-gap and column-gap | pass (RMSE 0.0226, text 0.00 px) | pass (RMSE 0.0226, text 0.00 px) |
 | `flex-order` | order | pass (RMSE 0.0027, text 0.00 px) | pass (RMSE 0.0027, text 0.00 px) |
 
@@ -88,7 +88,7 @@ Tables: WASM 7/7, PDFKit 7/7.
 | `table-auto-layout` | table-layout: auto sizing columns by content | pass (RMSE 0.0383, text 0.00 px) | pass (RMSE 0.0383, text 0.00 px) |
 | `table-fixed-layout` | table-layout: fixed with column widths | pass (RMSE 0.0266, text 0.06 px) | pass (RMSE 0.0266, text 0.06 px) |
 | `table-spans` | colspan and rowspan | pass (RMSE 0.0246, text 0.06 px) | pass (RMSE 0.0246, text 0.06 px) |
-| `table-border-separate` | border-collapse: separate with border-spacing | pass (RMSE 0.0316, text 0.00 px) | pass (RMSE 0.0316, text 0.00 px) |
+| `table-border-separate` | border-collapse: separate with border-spacing | pass (RMSE 0.0381, text 0.00 px) | pass (RMSE 0.0381, text 0.00 px) |
 | `table-border-collapse` | border-collapse: collapse with mixed widths | pass (RMSE 0.0188, text 0.00 px) | pass (RMSE 0.0188, text 0.00 px) |
 | `table-row-groups` | thead and tbody with zebra row backgrounds and row borders, collapsed | pass (RMSE 0.0395, text 0.00 px) | pass (RMSE 0.0395, text 0.00 px) |
 | `table-vertical-align` | vertical-align top, middle and bottom in cells of a tall row | pass (RMSE 0.0025, text 0.06 px) | pass (RMSE 0.0025, text 0.06 px) |

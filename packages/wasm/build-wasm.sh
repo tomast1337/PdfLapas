@@ -203,7 +203,9 @@ root=$PWD
 # font path instead of two, 2,578,276 -> 2,578,350 B measured; budget = that size.
 # -345 B: chart SVG text faces in the missing-font check (#926), through the per-face lookup runs already used,
 # 2,578,350 -> 2,578,005 B measured; budget = that size.
-GZIP_BUDGET=2578005
+# +423 B: link line boxes without the space at a soft wrap (#915) and a layout size apart from the viewport for later
+# named runs (#914), 2,578,005 -> 2,578,428 B measured; budget = that size.
+GZIP_BUDGET=2578428
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

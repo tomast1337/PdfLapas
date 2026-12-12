@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use base64::Engine as _;
 
@@ -74,6 +74,11 @@ const GENERIC_FAMILIES: [(GenericFamily, &[&str]); 12] = [
     (GenericFamily::Math, &["Times New Roman"]),
     (GenericFamily::FangSong, &["Times New Roman"]),
 ];
+/// The font Blitz lays out in when the renderer has none for the generic families: parley drops all of a paragraph
+/// after a character it finds no font for, an image's box included (#933). Its one glyph is blank and has no advance,
+/// and nothing is drawn in it: its text is missing, as with no font.
+static LAST_RESORT: LazyLock<parley::fontique::Blob<u8>> =
+    LazyLock::new(|| parley::fontique::Blob::from(crate::text::embolden::truetype(1000, 0.0, &[(0, Vec::new())]).unwrap_or_default()));
 /// The greys Chromium paints an `<hr>`'s default inset border in: its top and left sides, then its bottom and right.
 const HR_DARK: Rgba = Rgba(154, 154, 154, 1.0);
 const HR_LIGHT: Rgba = Rgba(238, 238, 238, 1.0);
@@ -286,6 +291,22 @@ impl Renderer {
                 names.iter().filter_map(|name| collection.family_id(name)).collect()
             };
             collection.set_generic_families(generic, ids.into_iter());
+        }
+        // parley falls back to the first font of sans-serif, serif or monospace: without one, the last resort.
+        let generic_font = [GenericFamily::SansSerif, GenericFamily::Serif, GenericFamily::Monospace]
+            .into_iter()
+            .any(|generic| collection.generic_families(generic).next().is_some());
+        if !generic_font {
+            let name = "PdfLapas last resort";
+            collection.register_fonts(
+                LAST_RESORT.clone(),
+                Some(FontInfoOverride {
+                    family_name: Some(name),
+                    ..FontInfoOverride::default()
+                }),
+            );
+            let ids: Vec<_> = collection.family_id(name).into_iter().collect();
+            collection.set_generic_families(GenericFamily::SansSerif, ids.into_iter());
         }
         // Blink takes a fallback face as fontconfig gives it for the character, regular and upright whatever the run's
         // weight and style, and emboldens it from weight 600 or slants it (`PlatformFallbackFontForCharacter`,
@@ -2246,6 +2267,9 @@ impl<'d> Walk<'d> {
         }
         let font = glyphs.font();
         let key = (font.data.id(), font.index);
+        if key.0 == LAST_RESORT.id() {
+            return Ok(clusters);
+        }
         let face = match self.faces.indices.get(&key) {
             Some(&face) => face,
             None => {

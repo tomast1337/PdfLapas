@@ -2865,6 +2865,29 @@ mod tests {
     }
 
     #[test]
+    fn sizes_images_without_fonts() {
+        // parley dropped a paragraph with no font for its characters, the image's object character included, so the
+        // image had no box (#933). With no fonts, and with only a fallback face, it keeps its CSS size.
+        let svg = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMCIgaGVpZ2h0PSIxMCIvPg==";
+        let html = format!(
+            "<!DOCTYPE html><html><head><title>t</title><style>img {{ width: 80px; height: 40px }}</style></head><body>x <img src=\"{svg}\"></body></html>"
+        );
+        let mut fonts: Vec<Option<Vec<u8>>> = vec![None];
+        if let Some(font) = crate::tests::noto_sans_cjk() {
+            fonts.push(Some(font));
+        }
+        for font in fonts {
+            let mut r = Renderer::new();
+            if let Some(font) = font {
+                r.add_font(font);
+            }
+            let paged = r.paginate(&html, (4.0, 3.0)).unwrap();
+            let ops = format!("{:?}", paged.pages[0].ops);
+            assert!(ops.contains("width: 80.0, height: 40.0"), "{ops}");
+        }
+    }
+
+    #[test]
     fn refuses_what_it_does_not_draw_and_renders_a_pdf() {
         let mut r = Renderer::new();
         let error = r

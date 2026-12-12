@@ -34,10 +34,7 @@ pub(crate) fn emboldened_font(font: &parley::FontData, width_em: f32, glyphs: &[
         .with_join(Join::Miter)
         .with_caps(Cap::Butt);
 
-    let mut glyf: Vec<u8> = Vec::new();
-    let mut loca: Vec<u32> = vec![0];
-    let mut hmtx: Vec<u8> = Vec::new();
-    let (mut bounds, mut max_points, mut max_contours, mut max_advance) = ([i16::MAX, i16::MAX, i16::MIN, i16::MIN], 0, 0, 0);
+    let mut bold_glyphs = Vec::with_capacity(glyphs.len() + 1);
     let mut path = BezPath::new();
     // .notdef too, as Chromium's subsets keep it, so the font's box spans it.
     for id in std::iter::once(0).chain(glyphs.iter().copied()) {
@@ -53,7 +50,6 @@ pub(crate) fn emboldened_font(font: &parley::FontData, width_em: f32, glyphs: &[
         }
         let advance = advances.advance_width(GlyphId::new(id)).unwrap_or(0.0).round();
         let advance = u16::try_from(advance as i64).ok()?;
-        max_advance = max_advance.max(advance);
 
         // The stroke's band winds one way round every contour, holes included; Skia adds the glyph reversed when its
         // outer contours wind the other way, so that nonzero filling keeps the band over a hole's edge.
@@ -69,7 +65,7 @@ pub(crate) fn emboldened_font(font: &parley::FontData, width_em: f32, glyphs: &[
         }
 
         // TrueType contours: on- and off-curve points, y up (the pen drew y down); cubics become quadratics.
-        let mut contours: Vec<Vec<(i16, i16, bool)>> = Vec::new();
+        let mut contours: Contours = Vec::new();
         let mut at = Point::ZERO;
         for el in bold.elements() {
             let mut points: Vec<(Point, bool)> = Vec::new();
@@ -106,7 +102,23 @@ pub(crate) fn emboldened_font(font: &parley::FontData, width_em: f32, glyphs: &[
             }
         }
         contours.retain(|contour| contour.len() > 1);
+        bold_glyphs.push((advance, contours));
+    }
+    truetype(units_per_em, metrics.italic_angle, &bold_glyphs)
+}
 
+/// A TrueType glyph's contours, each its points in font units: x, y up, and whether it is on the curve.
+type Contours = Vec<Vec<(i16, i16, bool)>>;
+
+/// A TrueType font of `glyphs`, each its advance and its contours, glyph 0 the first, with a character map that maps
+/// no character.
+pub(crate) fn truetype(units_per_em: u16, italic_angle: f32, glyphs: &[(u16, Contours)]) -> Option<Vec<u8>> {
+    let mut glyf: Vec<u8> = Vec::new();
+    let mut loca: Vec<u32> = vec![0];
+    let mut hmtx: Vec<u8> = Vec::new();
+    let (mut bounds, mut max_points, mut max_contours, mut max_advance) = ([i16::MAX, i16::MAX, i16::MIN, i16::MIN], 0, 0, 0);
+    for (advance, contours) in glyphs {
+        max_advance = max_advance.max(*advance);
         let mut lsb = 0;
         if !contours.is_empty() {
             let mut b = [i16::MAX, i16::MAX, i16::MIN, i16::MIN];
@@ -126,7 +138,7 @@ pub(crate) fn emboldened_font(font: &parley::FontData, width_em: f32, glyphs: &[
                 glyf.extend_from_slice(&v.to_be_bytes());
             }
             let mut end: u16 = 0;
-            for contour in &contours {
+            for contour in contours {
                 end += u16::try_from(contour.len()).ok()?;
                 glyf.extend_from_slice(&(end - 1).to_be_bytes());
             }
@@ -151,7 +163,7 @@ pub(crate) fn emboldened_font(font: &parley::FontData, width_em: f32, glyphs: &[
     if bounds[0] > bounds[2] {
         bounds = [0; 4];
     }
-    let count = u16::try_from(glyphs.len() + 1).ok()?;
+    let count = u16::try_from(glyphs.len()).ok()?;
     let be16 = |out: &mut Vec<u8>, values: &[i32]| {
         for &v in values {
             out.extend_from_slice(&(v as u16).to_be_bytes());
@@ -208,12 +220,18 @@ pub(crate) fn emboldened_font(font: &parley::FontData, width_em: f32, glyphs: &[
     // post version 3 (no glyph names) with the font's italic angle and nothing else; name with no records.
     let mut post = Vec::with_capacity(32);
     post.extend_from_slice(&0x0003_0000u32.to_be_bytes());
-    post.extend_from_slice(&((metrics.italic_angle * 65536.0).round() as i32).to_be_bytes());
+    post.extend_from_slice(&((italic_angle * 65536.0).round() as i32).to_be_bytes());
     post.extend_from_slice(&[0; 24]);
     let name = vec![0, 0, 0, 0, 0, 6];
+    // A Windows Unicode BMP character map (format 4) of only the closing 0xFFFF segment: fontique registers no font
+    // without one.
+    let mut cmap = Vec::with_capacity(36);
+    be16(&mut cmap, &[0, 1, 3, 1, 0, 12]); // version, one encoding record: platform, encoding, offset (32-bit)
+    be16(&mut cmap, &[4, 24, 0, 2, 2, 0, 0, 0xFFFF, 0, 0xFFFF, 1, 0]);
 
     // The table directory, its tables in tag order, each at a 4-byte boundary.
-    let tables: [(&[u8; 4], &[u8]); 8] = [
+    let tables: [(&[u8; 4], &[u8]); 9] = [
+        (b"cmap", &cmap),
         (b"glyf", &glyf),
         (b"head", &head),
         (b"hhea", &hhea),
@@ -236,7 +254,7 @@ pub(crate) fn emboldened_font(font: &parley::FontData, width_em: f32, glyphs: &[
     };
     let mut out = Vec::new();
     out.extend_from_slice(&0x0001_0000u32.to_be_bytes());
-    be16(&mut out, &[8, 128, 3, 0]); // numTables, searchRange, entrySelector, rangeShift
+    be16(&mut out, &[9, 128, 3, 16]); // numTables, searchRange, entrySelector, rangeShift
     let mut offset = 12 + 16 * tables.len();
     let mut head_at = 0;
     for (tag, data) in tables {

@@ -429,8 +429,8 @@ and wrapped like `PuppeteerGen`. See "Choosing a rendering target" in [MIGRATION
 
 **Fallback fonts for the PowerPoint target.** PowerPoint draws a character the run's font lacks in the
 first of Arial, Cambria Math and Segoe UI Symbol that has it, then of East Asian fonts that depend on the run's
-font: MS Gothic, Yu Gothic, Microsoft JhengHei, Microsoft YaHei and Malgun Gothic after Arial and Calibri, Yu
-Gothic, PMingLiU, SimSun and Malgun Gothic after any other font. An East Asian character keeps the font of the
+font: MS Gothic, Yu Gothic, Microsoft JhengHei, Microsoft YaHei and Malgun Gothic after Arial, Calibri, MS Gothic
+and Yu Gothic (less the run's own font), Yu Gothic, PMingLiU, SimSun and Malgun Gothic after any other font. An East Asian character keeps the font of the
 one before it while that font has it, and an emoji takes Segoe UI Emoji. The PowerPoint target writes that list
 after each run's face in the HTML, and cuts a run where a character keeps or changes its font so the renderer
 draws each stretch from the same font. These are Microsoft fonts that PdfLapas does not ship: install them

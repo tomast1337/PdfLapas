@@ -744,8 +744,10 @@ const HIGHLIGHT_BAND = Object.freeze({
  * middle (Arial baseline 41.86pt from the box's right, 41.94 modelled; 12pt at exact 72 54.58, 54.53 modelled; 40pt at
  * 200% 85.70, 85.88 modelled). `mongolianVert` moves the same distance the other way.
  * shortcut: the switch lies between 2.4em (under edge) and 3em (three quarters) and is taken at 3em; measure that range
- * when a deck spaces a line there. A spaced `eaVert` line of Latin alone takes another rule (24pt at exact 48pt: 41.76pt
- * from the box's right, 36.00 drawn); measure it when a deck needs it.
+ * when a deck spaces a line there. A spaced `eaVert` line of Latin alone (#867), whose glyphs otherwise lie on the line
+ * box's baseline, puts it where such a line puts its Latin runs' (24pt at exact 48pt: 41.76pt from the box's right, 41.92
+ * modelled, 36.00 before). shortcut: that one spacing is measured; measure other sizes, spacings and a `mongolianVert`
+ * box when a deck needs them.
  */
 export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,

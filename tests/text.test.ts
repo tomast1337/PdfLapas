@@ -13,7 +13,7 @@ import type { InlineStyle } from "../packages/pptxgenjs/src/render/css";
 import { renderText } from "../packages/pptxgenjs/src/render/text";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target/index";
-import { pointsToPixels, px, pt } from "@pdflapas/model";
+import { pixelsToPoints, pointsToPixels, px, pt } from "@pdflapas/model";
 import type { FontMetricsLookup, FontWinMetrics } from "../packages/pptxgenjs/src/defaults";
 
 describe("text normalization", () => {
@@ -1498,6 +1498,23 @@ describe("text DOM rendering", () => {
 
         expect(moved({ lineSpacingMultiple: 1 })).toEqual([0, 0]);
         expect(shift("libreoffice", { lineSpacing: 48 })).toEqual([0, 0]);
+    });
+
+    // #867: measured against PowerPoint's PDF export of synthetic decks, a spaced eaVert line of Latin alone puts its
+    // baseline where an East Asian line puts its Latin runs' (24pt Arial at exact 48pt: 41.76pt from the box's right,
+    // 41.92 modelled, where the line box's baseline is 36pt).
+    test("moves a spaced eaVert line of Latin alone off the line box's baseline as PowerPoint does", () => {
+        const box = (target: "libreoffice" | "powerpoint", vert: "eaVert" | "mongolianVert", spacing: { lineSpacing?: number }) =>
+            normalizeText([{ text: "Lorem ipsum" }], { fontFace: "Arial", fontSize: 24, vert, margin: 0, ...spacing }, target).paragraphs[0]!;
+        const spaced = box("powerpoint", "eaVert", { lineSpacing: 48 });
+        const x = spaced.runs[0]?.verticalShift?.x ?? 0;
+
+        expect(pixelsToPoints(spaced.lineBox.baseline)).toBeCloseTo(36, 6);
+        // Arial's win pair: (1854 - 434) / 2 / 2048 em below the line's middle, then 9.6pt toward its under side.
+        expect(pixelsToPoints(px(spaced.lineBox.baseline - x))).toBeCloseTo(24 + (24 * 710) / 2048 + 9.6, 6);
+        expect(box("powerpoint", "eaVert", {}).runs[0]?.verticalShift).toBeUndefined();
+        expect(box("powerpoint", "mongolianVert", { lineSpacing: 48 }).runs[0]?.verticalShift).toBeUndefined();
+        expect(box("libreoffice", "eaVert", { lineSpacing: 48 }).runs[0]?.verticalShift).toBeUndefined();
     });
 
     // #714: PowerPoint underlines an eaVert line once, on the lowest win baseline of its underlined runs, strikes each run

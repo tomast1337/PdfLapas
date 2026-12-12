@@ -208,8 +208,8 @@ impl Renderer {
         // Every character on a line of its own; in columns, each line is one character Columns::place puts in its column.
         let stacked = text.direction == TextDirection::Stacked || columns;
         // An `eaVert` or `mongolianVert` box with East Asian text lays its lines on Chromium's central baseline.
-        let central = matches!(text.direction, TextDirection::EastAsianVertical | TextDirection::MongolianVertical)
-            && text.paragraphs.iter().any(|p| p.runs.iter().any(|r| r.text.chars().any(is_east_asian)));
+        let vertical_lines = matches!(text.direction, TextDirection::EastAsianVertical | TextDirection::MongolianVertical);
+        let central = vertical_lines && text.paragraphs.iter().any(|p| p.runs.iter().any(|r| r.text.chars().any(is_east_asian)));
         for (p, paragraph) in (0u32..).zip(&text.paragraphs) {
             let (indent, marker_x) = match &paragraph.bullet {
                 Some(b) => (b.indent, b.indent / (b.level as f32 + 1.0) * b.level as f32),
@@ -447,6 +447,9 @@ impl Renderer {
                         decoration: run.decoration.clone(),
                         baseline_offset: match centrals.get(r as usize) {
                             Some(central) => run.left - central,
+                            // A line of such a box without East Asian text lies sideways on its alphabetic baseline,
+                            // which `left` moves across the line too (HTML profile, Text direction).
+                            None if vertical_lines => run.baseline_offset + run.left,
                             None => run.baseline_offset,
                         },
                         synthesis: run.synthesis,
@@ -1185,5 +1188,27 @@ mod tests {
         assert_eq!(offsets.len(), 2);
         assert!((offsets[0].0 - (2.0 - central)).abs() < 0.01, "{offsets:?}");
         assert!((offsets[1].0 + central).abs() < 0.01 && offsets[1].1 == 3.0, "{offsets:?}");
+    }
+
+    // #867: an eaVert line without East Asian text lies sideways on its line box's baseline, moved across by its `left`.
+    #[test]
+    fn moves_a_sideways_east_asian_vertical_line_by_its_left() {
+        let Some(sans) = crate::tests::liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: sideways eaVert line not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(sans);
+        let latin = crate::model::Run {
+            left: -5.0,
+            ..crate::model::build::run("Latin", "Arial", 30.0)
+        };
+        let text = TextBox {
+            direction: TextDirection::EastAsianVertical,
+            ..crate::model::build::text_box(vec![crate::model::build::paragraph(vec![latin], 60.0, 45.0)])
+        };
+        let mut layout = BoxLayout::default();
+        r.fit_text(&text, 400.0, 100.0, &mut layout);
+        let offsets: Vec<f32> = layout.paints.iter().map(|p| p.baseline_offset).collect();
+        assert_eq!(offsets, vec![-5.0]);
     }
 }

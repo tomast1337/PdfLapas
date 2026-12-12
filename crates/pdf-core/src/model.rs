@@ -462,7 +462,7 @@ pub(crate) struct Run {
     /// of an `eaVert` or `mongolianVert` box with East Asian text `top` moves the glyphs down the page, along the line.
     pub(crate) baseline_offset: f32,
     /// CSS `left` (`position: relative`), the glyphs' move to the page's right: across a line of an `eaVert` or
-    /// `mongolianVert` box with East Asian text (`NormalizedTextRun.verticalShift`), 0 elsewhere.
+    /// `mongolianVert` box (`NormalizedTextRun.verticalShift`), 0 elsewhere.
     pub(crate) left: f32,
     /// `data-decoration-left`: the `left` its underline and strike take in place of the glyphs' `left` and `top`, on a
     /// line of such a box placed by its faces' win metrics (its own win baseline; a line's underlines take the lowest of

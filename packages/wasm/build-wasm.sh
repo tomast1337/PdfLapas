@@ -215,7 +215,9 @@ root=$PWD
 # 2,594,340 -> 2,691,927 B measured; budget = that size.
 # +8,648 B: synthetic bold glyphs embedded as an emboldened TrueType font (#936) and a blank last-resort font so images lay out without fonts (#933),
 # 2,691,927 -> 2,700,575 B measured; budget = that size.
-GZIP_BUDGET=2700575
+# -4 B: a sideways eaVert line moved across by its run's `left` (#867),
+# 2,700,575 -> 2,700,571 B measured; budget = that size.
+GZIP_BUDGET=2700571
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

@@ -878,7 +878,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
                 widestWrapped = Math.max(widestWrapped, wrapped);
             }
 
-            const angle = automatic.along === "height" || spacing >= widestWrapped ? 0 : spacing * Math.SQRT1_2 >= labelHeight ? 45 : 90;
+            const angle = automatic.along === "height" || spacing >= widestWrapped ? 0 : spacing >= automatic.turn45Heights * labelHeight ? 45 : 90;
 
             return { spacing, widest, angle };
         };

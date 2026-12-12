@@ -572,7 +572,8 @@ export type RenderingTargetProfile = {
      * `dayUnits` and then whole weeks from two, each up to its days. A horizontal bar chart's daily axis takes those day
      * and week steps along the plot's height, its label `horizontalBarLabelHeightEm` font sizes tall. A second value
      * axis narrows the plot by its widest label and `secondaryAxisPt`. A bar3D chart's daily axis takes the day and
-     * month steps along the floor's front edge, its label `bar3DLabelHeightEm` font sizes tall. With
+     * month steps along the floor's front edge, its label `bar3DLabelHeightEm` font sizes tall. Turned labels stand at
+     * 45° from a spacing of `turn45Heights` label heights, a bar3D chart's from `bar3DTurn45Heights`, else at 90°. With
      * `catAxisMajorTimeUnit` "days" on a plot's width, each day or week step of n days takes up to n / `daysUnitRoom`.
      */
     readonly dateAxisAutomaticLabels:
@@ -582,6 +583,7 @@ export type RenderingTargetProfile = {
               readonly plotBand: { readonly pt: Pt; readonly em: number };
               readonly sideLegend: NormalizedChartSideLegendRoom;
               readonly labelHeightEm: number;
+              readonly turn45Heights: number;
               readonly turnedLength: NormalizedChartTurnedLabelLength;
               readonly levelLines: number;
               readonly dayUnits: readonly { readonly days: number; readonly upTo: number; readonly crowded?: { readonly spacingPt: Pt; readonly labelPt: Pt } }[];
@@ -591,6 +593,7 @@ export type RenderingTargetProfile = {
               readonly majorTimeUnits: readonly ("months" | "days")[];
               readonly horizontalBarLabelHeightEm: number;
               readonly bar3DLabelHeightEm: number;
+              readonly bar3DTurn45Heights: number;
               readonly daysUnitRoom: number;
               readonly secondaryAxisPt: Pt;
           };

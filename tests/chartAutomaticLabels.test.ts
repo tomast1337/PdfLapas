@@ -243,6 +243,10 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
         expect(bars(30, 5)).toBe("2d 90");
         expect(bars(60, 8)).toBe("7d 45");
         expect(bars(120, 4)).toBe("1M 0");
+        // 90° up to about 1.7 label heights apart (#726): 1.48 and 1.66 here, where a 2D plot turns them 45°.
+        expect(bars(14, 3.1)).toBe("2d 90");
+        expect(bars(45, 3.1)).toBe("7d 90");
+        expect(bars(180, 3.1)).toBe("1M 45");
         // LibreOffice keeps every slot's label, left out where it runs into the one before.
         expect(normalizeChart("bar3D", dailyData(30), dailyOptions("d-mmm", 10, 5), "libreoffice").categoryAxis.dateSlots?.automaticLabels).toBeUndefined();
     });

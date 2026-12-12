@@ -728,13 +728,13 @@ export type NormalizedChartSeriesAxis = {
  * chart, and a label `labelHeightEm` font sizes tall. With D = slots × label height / plot width, the axis takes the
  * first step whose `upTo` is at least D (the last past them all), labelling `slots` (indices into `dateSlots.labels`).
  * Its labels are level where the closest two are as far apart as the widest one wrapped at spaces into at most
- * `levelLines` lines, at 45° where that spacing × sin 45° holds a label's height, else at 90°. A step with `crowded`
+ * `levelLines` lines, at 45° where that spacing is at least `turn45Heights` label heights, else at 90°. A step with `crowded`
  * gives way to the next where its labels would turn, are closer than `spacingPt` and wider on one line than `labelPt`,
  * and the next step's labels are level. A turned label is cut as `turnedLength` says, and a side legend narrows the plot
  * as `sideLegend` says (`NormalizedChartCatAxis.automaticLabels`). A second value axis narrows it by its widest label
  * and `secondaryAxisPt` points. A horizontal bar chart's axis (`along` "height") divides the drawn plot's height by
  * the slots instead, its labels level. A bar3D chart's axis (`along` "floor") divides the floor's front edge by the
- * slots, its labels level where the closest two are as far apart as the widest one is wide, else at 45°.
+ * slots, its labels level where the closest two are as far apart as the widest one is wide, else turned as above.
  */
 export type NormalizedChartAutomaticDateLabels = {
     plotBand: { pt: Pt; em: number };
@@ -742,6 +742,7 @@ export type NormalizedChartAutomaticDateLabels = {
     secondaryAxisPt: Pt;
     along: "width" | "height" | "floor";
     labelHeightEm: number;
+    turn45Heights: number;
     turnedLength: NormalizedChartTurnedLabelLength;
     levelLines: number;
     steps: { upTo: number; slots: number[]; crowded?: { spacingPt: Pt; labelPt: Pt } }[];

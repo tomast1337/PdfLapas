@@ -154,7 +154,7 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
 }
 
 /** One `@font-face` rule as toHtml() writes it (docs/HTML_PROFILE.md, "Embedded fonts"): family, style, weight, base64 font. */
-const FONT_FACE_RULE = /^@font-face \{ font-family: "((?:[^"\\]|\\.)*)"; font-style: (normal|italic); font-weight: (\d{1,4}); src: url\(data:font\/(?:ttf|otf|woff);base64,([A-Za-z0-9+/]*={0,2})\); \}$/;
+const FONT_FACE_RULE = /^@font-face \{ font-family: "((?:[^"\\]|\\.)*)"; font-style: (normal|italic); font-weight: (\d{1,4}); src: url\(data:font\/(?:ttf|otf|woff2?);base64,([A-Za-z0-9+/]*={0,2})\); \}$/;
 const MAX_FONT_WEIGHT = 1000;
 
 /**

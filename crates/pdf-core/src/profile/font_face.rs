@@ -7,9 +7,11 @@ use crate::model::EmbeddedFont;
 
 /// The rule's `font-weight` range (CSS Fonts 4).
 const WEIGHTS: std::ops::RangeInclusive<u16> = 1..=1000;
-/// The media types a rule's `src` may have: TrueType or CFF outlines, or either as WOFF 1.0 (what `toHtml()` writes).
-const FONT_TYPES: [&str; 3] = ["font/ttf", "font/otf", "font/woff"];
+/// The media types a rule's `src` may have: TrueType or CFF outlines, or either as WOFF 1.0 or WOFF 2.0 (what
+/// `toHtml()` writes).
+const FONT_TYPES: [&str; 4] = ["font/ttf", "font/otf", "font/woff", "font/woff2"];
 const WOFF_TYPE: &str = "font/woff";
+const WOFF2_TYPE: &str = "font/woff2";
 /// WOFF 1.0: a 44-byte header (signature `wOFF`, flavor at 4, numTables at 12, totalSfntSize at 16), then 20-byte
 /// table records (tag, offset, compLength, origLength, origChecksum).
 const WOFF_SIGNATURE: &[u8; 4] = b"wOFF";
@@ -81,10 +83,13 @@ fn font_face(body: &str) -> Result<EmbeddedFont, String> {
         .ok_or_else(|| fail("src is not url(data:…)"))?;
     let (mime, bytes) = data_uri_bytes(uri).map_err(|e| fail(&e))?;
     if !FONT_TYPES.iter().any(|t| t.eq_ignore_ascii_case(mime)) {
-        return Err(fail(&format!("src type '{mime}' is not font/ttf, font/otf or font/woff")));
+        return Err(fail(&format!("src type '{mime}' is not font/ttf, font/otf, font/woff or font/woff2")));
     }
     let data = if mime.eq_ignore_ascii_case(WOFF_TYPE) {
         sfnt_from_woff(&bytes).map_err(|e| fail(&e))?
+    } else if mime.eq_ignore_ascii_case(WOFF2_TYPE) {
+        // wuff bounds the font it unpacks (128 MB, and 100 times the WOFF2's size) before it allocates.
+        wuff::decompress_woff2(&bytes).map_err(|e| fail(&format!("the font/woff2 data is not a WOFF2 font ({e})")))?
     } else {
         bytes
     };
@@ -249,6 +254,39 @@ mod tests {
     }
 
     #[test]
+    fn unpacks_a_woff2_font_into_its_sfnt() -> Result<(), String> {
+        // `abcd` x 4 then `xyz`, the two tables back to back, as one Brotli stream (font mode).
+        const BROTLI: [u8; 19] = [27, 18, 0, 248, 5, 118, 192, 198, 218, 225, 12, 84, 24, 154, 4, 0, 32, 103, 119];
+        // Header: signature, flavor, length, numTables, reserved, totalSfntSize, totalCompressedSize, version 1.0,
+        // empty metadata and private blocks; then per table flags 63 (the tag follows), the tag and its UIntBase128
+        // length; then the stream, padded to 4 bytes.
+        let mut woff2 = b"wOF2\0\x01\0\0\0\0\0\x50\0\x02\0\0\0\0\0\x40\0\0\0\x13\0\x01\0\0".to_vec();
+        woff2.resize(48, 0);
+        woff2.extend_from_slice(b"\x3fabcd\x10\x3fxyz \x03");
+        woff2.extend_from_slice(&BROTLI);
+        woff2.resize(woff2.len().next_multiple_of(4), 0);
+        let css = format!(
+            "@font-face {{ font-family: \"A\"; font-style: normal; font-weight: 400; src: url(data:font/woff2;base64,{}); }}",
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &woff2)
+        );
+        let sfnt = read_font_faces(&css)?.remove(0).data;
+        let mut want = b"\0\x01\0\0\0\x02\0\x20\0\x01\0\0".to_vec();
+        want.extend_from_slice(b"abcd\x85\x89\x8d\x90\0\0\0\x2c\0\0\0\x10xyz \x78\x79\x7a\0\0\0\0\x3c\0\0\0\x03");
+        want.extend_from_slice(&b"abcd".repeat(4));
+        want.extend_from_slice(b"xyz\0");
+        assert_eq!(sfnt, want);
+        // No prefix of it is read as a font, and none panics.
+        for end in 0..woff2.len() - 3 {
+            let truncated = css.replace(
+                &base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &woff2),
+                &base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &woff2[..end]),
+            );
+            assert!(read_font_faces(&truncated).is_err(), "{end} bytes");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rejects_anything_outside_the_profile() {
         let rule = |body: &str| read_font_faces(&format!("@font-face {{ {body} }}"));
         let base = format!("font-family: \"A\"; font-style: normal; font-weight: 400; src: url({TTF});");
@@ -257,8 +295,9 @@ mod tests {
             (base.replace("400", "0"), "not a whole number"),
             (base.replace("normal", "oblique"), "not normal or italic"),
             (base.replace(TTF, "https://example.test/a.ttf"), "not a data URI"),
-            (base.replace("font/ttf", "font/woff2"), "is not font/ttf, font/otf or font/woff"),
+            (base.replace("font/ttf", "font/woff3"), "is not font/ttf, font/otf, font/woff or font/woff2"),
             (base.replace("font/ttf", "font/woff"), "is not a WOFF font"),
+            (base.replace("font/ttf", "font/woff2"), "is not a WOFF2 font"),
             (base.replace("url(", "local("), "src is not url"),
             (format!("{base} font-display: swap;"), "not in the profile"),
             (format!("{base} font-weight: 700;"), "more than one font-weight"),

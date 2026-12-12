@@ -369,7 +369,8 @@ the line's middle, an upright glyph centred across (ascent - descent) / 2 of the
 its own baseline that face's `vhea` ascender below its pen. On a target that places such glyphs by their faces' win
 metrics (the PowerPoint target), a run carries `position: relative; left: <x>px; top: <y>px`
 (`NormalizedTextRun.verticalShift`): `left` moves its glyphs across the line to the page's right and `top` down the
-line, from that central placement. Such a run's underline and strike lie on its faces' win baselines, not where `left`
+line, from that central placement. A spaced line without East Asian text there carries `position: relative; left:
+<x>px` too, from the alphabetic baseline (#867). Such a run's underline and strike lie on its faces' win baselines, not where `left`
 and `top` take its glyphs: `data-decoration-left="<n>px"` (`verticalShift.decorationX`) moves its decorations across the
 line from the central placement in place of `left`, and not down it, to the run's face's own win baseline. The renderer
 moves the `data-underline-line-band` underlines of each laid-out line to the lowest of those runs' baselines, the one

@@ -1618,10 +1618,59 @@ export function normalizeText(
     const highlightBands = RENDERING_TARGETS[target].highlightBand;
     const highlightBand = highlightBands === undefined ? undefined : direction === "horizontal" ? highlightBands.horizontal : direction === "eastAsianVertical" || direction === "mongolianVertical" ? highlightBands.eastAsianVertical : undefined;
 
-    if ((direction === "eastAsianVertical" || direction === "mongolianVertical") && RENDERING_TARGETS[target].winVerticalGlyphs && stacked.some(paragraph => paragraph.runs.some(run => isEastAsian(run.text)))) {
+    const eastAsianText = stacked.some(paragraph => paragraph.runs.some(run => isEastAsian(run.text)));
+    const spacedLine = RENDERING_TARGETS[target].spacedVerticalLine;
+
+    // A spaced `eaVert` box of Latin alone, whose glyphs lie sideways on the line box's baseline, moves them too (#867).
+    if ((direction === "eastAsianVertical" || direction === "mongolianVertical") && RENDERING_TARGETS[target].winVerticalGlyphs && (eastAsianText || (direction === "eastAsianVertical" && spacedLine))) {
         shifted = [];
 
         for (const paragraph of stacked) {
+            // How far a spaced line's glyphs lie toward its under side from its middle (RENDERING_TARGETS.spacedVerticalLine,
+            // #822): where the single line's box lies across the line, as a share of the room the spacing adds past the
+            // over edge, or against the under edge.
+            // shortcut: a raised or lowered run and a keycap keep the line's middle; measure them when a deck spaces one.
+            let under = 0;
+
+            if (spacedLine) {
+                const fontSize = Math.max(...paragraph.runs.map(run => run.fontSize));
+                const single = PPTX_DEFAULTS.text.singleLineEm * fontSize;
+                const height = paragraph.lineBox.height;
+                const over = height > single && height < spacedLine.underBelowEm * fontSize ? height - single : spacedLine.share * (height - single);
+
+                under = over + single / 2 - height / 2;
+            }
+
+            // A line of Latin alone (#867), measured against PowerPoint's PDF export of synthetic decks, puts its baseline
+            // where a line with East Asian text puts its Latin runs' (24pt Arial at exact 48pt: 41.76pt from the box's
+            // right, 41.92 modelled, where the line box's baseline is 36.00); a single-spaced one stays on that baseline.
+            // shortcut: 24pt Arial at exact 48pt is the only spacing measured; measure other sizes, spacings and faces
+            // when a deck spaces such a line, and a `mongolianVert` one, which keeps the line box's baseline.
+            if (!eastAsianText) {
+                if (!under) {
+                    shifted.push(paragraph);
+                    continue;
+                }
+
+                const runs: NormalizedTextRun[] = [];
+
+                for (const run of paragraph.runs) {
+                    const own = fontMetrics(run.fontFace);
+
+                    if (own.kind === "unknown" || run.baselineOffset || run.keycap) {
+                        runs.push(run);
+                        continue;
+                    }
+
+                    const half = ((own.metrics.winAscent - own.metrics.winDescent) / 2 / own.metrics.unitsPerEm) * run.fontSize;
+
+                    runs.push({ ...run, verticalShift: { x: px(paragraph.lineBox.baseline - paragraph.lineBox.height / 2 - half - under), y: px(0) } });
+                }
+
+                shifted.push({ ...paragraph, runs });
+                continue;
+            }
+
             // Each run's own face and the face that draws it, with the drawing face's half win pair in px: where its
             // baseline lies before the line's middle. Undefined for a run that keeps its central placement.
             const placed: ({ upright: boolean; face: string; own: FontWinMetrics; drawn: FontWinMetrics; half: Px } | undefined)[] = [];
@@ -1640,22 +1689,6 @@ export function normalizeText(
                 const half = px(((drawn.metrics.winAscent - drawn.metrics.winDescent) / 2 / drawn.metrics.unitsPerEm) * run.fontSize);
 
                 placed.push({ upright, face, own: own.metrics, drawn: drawn.metrics, half });
-            }
-
-            // How far a spaced line's glyphs lie toward its under side from its middle (RENDERING_TARGETS.spacedVerticalLine,
-            // #822): where the single line's box lies across the line, as a share of the room the spacing adds past the
-            // over edge, or against the under edge.
-            // shortcut: a raised or lowered run and a keycap keep the line's middle; measure them when a deck spaces one.
-            let under = 0;
-            const spacedLine = RENDERING_TARGETS[target].spacedVerticalLine;
-
-            if (spacedLine) {
-                const fontSize = Math.max(...paragraph.runs.map(run => run.fontSize));
-                const single = PPTX_DEFAULTS.text.singleLineEm * fontSize;
-                const height = paragraph.lineBox.height;
-                const over = height > single && height < spacedLine.underBelowEm * fontSize ? height - single : spacedLine.share * (height - single);
-
-                under = over + single / 2 - height / 2;
             }
 
             const runs: NormalizedTextRun[] = [];

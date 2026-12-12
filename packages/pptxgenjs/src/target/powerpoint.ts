@@ -340,7 +340,14 @@ const HIGHLIGHT_BAND = Object.freeze({
  * first paragraph's space before: with `paraSpaceBefore: 12` the first baseline is 17.05pt below the top inset,
  * as without it. With explicit line spacing it puts each baseline at 0.75 of the line height H, whatever the font
  * and size: a least-squares fit of its PDF export (Arial and Calibri, 12 and 18pt, x0.8 to x2.0 and exact 12 to
- * 30pt) gives 0.7524 H, every baseline within 0.1pt. The text then ends at the last baseline plus the fonts'
+ * 30pt) gives 0.7524 H, every baseline within 0.1pt. A line spaced closer than the single line keeps its fonts'
+ * single-spaced descent below the baseline instead, where that puts the baseline lower (#870): the baseline is
+ * H - D, D the single line's height less its baseline (below), but at least 0.75 H, or the fonts' winAscent share of H
+ * where that share is smaller (Courier New, 0.735). Measured against its PDF export of synthetic decks (Arial, Times
+ * New Roman and Courier New at 12, 20 and 40pt, exact 11 to 52pt and x0.9 to x1.1, three-line paragraphs), it puts 51
+ * of 52 first baselines below the single line within 0.07pt (the miss one 0.12pt step), where 0.75 H was up to 2.7pt
+ * high; each line holding the paragraph mark (in the theme font, Calibri) takes the mark's descent too, within 0.16pt.
+ * From the single line up, Courier New sits 0.12 to 0.36pt above 0.75 H, which is kept. The text then ends at the last baseline plus the fonts'
  * single-spaced descent, not at the bottom of the last line, which sizes a table row to its text (normalize/text.ts
  * spacedLineEndOffset); a line spacing exactly as tall as the single line is single spacing. With single spacing the line is 1.2x its largest size and each
  * run reaches 1.2x its size split by its font's winAscent : winDescent (FONT_WIN_METRICS) above and below the

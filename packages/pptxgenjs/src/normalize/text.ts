@@ -1857,30 +1857,44 @@ export function paragraphLineBox(
     const { spacing } = paragraph;
     const single = lineBoxOf(fontSize, spacing === undefined ? undefined : "exact" in spacing ? spacing.exact : spacing.em * fontSize);
     const { spacedLineBaseline, fontLineBaseline } = RENDERING_TARGETS[target];
+    const { runs } = paragraph;
+    const last = runs.at(-1);
+    const singleHeight = PPTX_DEFAULTS.text.singleLineEm * fontSize;
+    const spaced = isSpaced(spacing, fontSize, target);
+    // Lines spaced closer than the single line, where the target reads the fonts: each keeps its fonts' single-spaced
+    // descent below the baseline, but the baseline stays at least this share of the line down (target/powerpoint.ts).
+    const closerShare = spaced && fontLineBaseline && single.height < singleHeight ? spacedLineBaseline : undefined;
     let box: NormalizedTextParagraph["lineBox"];
 
-    if (isSpaced(spacing, fontSize, target)) {
+    if (spaced && closerShare === undefined) {
         box = spacedLineBaseline !== undefined ? { ...single, baseline: px(spacedLineBaseline * single.height) } : single;
+    } else if (!fontLineBaseline || !last) {
+        box = single;
     } else {
-        const { runs } = paragraph;
-        const last = runs.at(-1);
+        // The baseline of a line holding `lineRuns`: their single-spaced one, or spaced closer as above, where a face whose
+        // ascent share is under `closerShare` (Courier New) keeps its own share.
+        const place = (lineRuns: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize">>): Px => {
+            if (closerShare === undefined) {
+                return fontBaseline(lineRuns, single.height, fontMetrics);
+            }
 
-        if (!fontLineBaseline || !last) {
-            box = single;
-        } else {
-            // PowerPoint counts the paragraph mark on the last line and a soft break on the line it ends, at the size of the
-            // last run and of the run before the break; in a paragraph with a run it ignores the size PptxGenJS writes on
-            // <a:endParaRPr> (a run-less one takes it, normalizeText) but reads its typeface,
-            // written only in table cells (markFontFace), else takes the theme font.
-            // shortcut: one line box per paragraph, so every line holds all the paragraph's runs and every break the largest
-            // size before one; split it per line when the model gets a line box per line.
-            const baseline = fontBaseline(runs, single.height, fontMetrics);
-            const markBaseline = fontBaseline([...runs, { fontFace: markFontFace, fontSize: markFontSize ?? last.fontSize }], single.height, fontMetrics);
-            const breakSize = px(Math.max(0, ...runs.map((run, index) => (index > 0 && run.softBreakBefore ? (runs[index - 1]?.fontSize ?? 0) : 0))));
-            const breakBaseline = breakSize ? fontBaseline([...runs, { fontFace: themeFontFace, fontSize: breakSize }], single.height, fontMetrics) : baseline;
+            const singleBaseline = fontBaseline(lineRuns, singleHeight, fontMetrics);
 
-            box = { ...single, baseline, ...(markBaseline !== baseline ? { markBaseline } : {}), ...(breakBaseline !== baseline ? { breakBaseline } : {}) };
-        }
+            return px(Math.max(Math.min(closerShare, singleBaseline / singleHeight) * single.height, single.height - singleHeight + singleBaseline));
+        };
+
+        // PowerPoint counts the paragraph mark on the last line and a soft break on the line it ends, at the size of the
+        // last run and of the run before the break; in a paragraph with a run it ignores the size PptxGenJS writes on
+        // <a:endParaRPr> (a run-less one takes it, normalizeText) but reads its typeface,
+        // written only in table cells (markFontFace), else takes the theme font.
+        // shortcut: one line box per paragraph, so every line holds all the paragraph's runs and every break the largest
+        // size before one; split it per line when the model gets a line box per line.
+        const baseline = place(runs);
+        const markBaseline = place([...runs, { fontFace: markFontFace, fontSize: markFontSize ?? last.fontSize }]);
+        const breakSize = px(Math.max(0, ...runs.map((run, index) => (index > 0 && run.softBreakBefore ? (runs[index - 1]?.fontSize ?? 0) : 0))));
+        const breakBaseline = breakSize ? place([...runs, { fontFace: themeFontFace, fontSize: breakSize }]) : baseline;
+
+        box = { ...single, baseline, ...(markBaseline !== baseline ? { markBaseline } : {}), ...(breakBaseline !== baseline ? { breakBaseline } : {}) };
     }
 
     // An exact line height (`<a:spcPts>`) is fixed whatever the line holds.

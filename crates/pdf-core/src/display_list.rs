@@ -3,17 +3,19 @@
 //! list to PDFKit as JSON (`to_json`; the TypeScript type and its validation are `ComponentDisplayList` in
 //! `@pdflapas/model`, docs/COMPONENTS.md "Display list").
 
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use base64::Engine as _;
+use krilla::Data;
 use krilla::geom::{Point, Size, Transform};
 use krilla::num::NormalizedF32;
 use krilla::paint::{Fill, FillRule, LinearGradient, RadialGradient, SpreadMethod};
 use krilla::surface::Surface;
-use krilla::text::{GlyphId, KrillaGlyph};
+use krilla::text::{Font, GlyphId, KrillaGlyph};
 use kurbo::{BezPath, Rect, Shape as _};
 
 use crate::Renderer;
@@ -302,6 +304,32 @@ pub(crate) fn json_string(out: &mut String, s: &str) {
     out.push('"');
 }
 
+/// The fonts a component's runs are drawn in: `list[i]` is the face `DisplayList::faces[i]` names, and `bold` the
+/// font of the emboldened glyphs (`text::embolden`) of each face's synthetic bold runs, keyed by the face and the
+/// stroke's millionths of an em, with each glyph's id in it.
+struct ListFonts<'a> {
+    list: &'a [parley::FontData],
+    bold: HashMap<(usize, u32), (Font, HashMap<u32, u16>)>,
+}
+
+/// The key of a synthetic bold run's font in `ListFonts::bold`.
+fn bold_key(run: &TextRun) -> (usize, u32) {
+    (run.face, (run.embolden / run.size * 1e6).round() as u32)
+}
+
+/// The glyphs of the synthetic bold runs of `ops`, nested ones included, by `bold_key`.
+fn bold_glyphs(ops: &[Op], out: &mut BTreeMap<(usize, u32), BTreeSet<u32>>) {
+    for op in ops {
+        match op {
+            Op::Text(run) if run.embolden > 0.0 && run.size > 0.0 => {
+                out.entry(bold_key(run)).or_default().extend(run.glyphs.iter().map(|g| g.id));
+            }
+            Op::Clip { ops, .. } | Op::Opacity { ops, .. } | Op::Transform { ops, .. } => bold_glyphs(ops, out),
+            _ => {}
+        }
+    }
+}
+
 impl Renderer {
     /// Draws a component's operations over its box `x, y, w, h` (px), clipped to it, with `fonts[i]` the face
     /// `DisplayList::faces[i]` names.
@@ -311,13 +339,31 @@ impl Renderer {
         if !self.push_clip(surface, &clip, frame.bounding_box(), FillRule::NonZero) {
             return;
         }
+        // Synthetic bold glyphs are drawn from a font of their emboldened outlines, as Chromium embeds them: one per
+        // face and stroke, holding the glyphs the component draws in it.
+        let mut wanted = BTreeMap::new();
+        bold_glyphs(ops, &mut wanted);
+        let mut bold = HashMap::new();
+        for ((face, millionths), glyphs) in wanted {
+            let glyphs: Vec<u32> = glyphs.into_iter().collect();
+            let made = fonts
+                .get(face)
+                .and_then(|data| crate::text::embolden::emboldened_font(data, millionths as f32 / 1e6, &glyphs))
+                .and_then(|bytes| Font::new(Data::from(bytes), 0));
+            // Without one (colour glyphs, an outline TrueType cannot hold), the runs stroke the regular glyphs.
+            if let Some(font) = made {
+                let ids = glyphs.iter().zip(1u16..).map(|(&id, new)| (id, new)).collect();
+                bold.insert((face, millionths), (font, ids));
+            }
+        }
+        let fonts = ListFonts { list: fonts, bold };
         surface.push_transform(&Transform::from_translate(x, y));
-        self.draw_ops(surface, ops, fonts);
+        self.draw_ops(surface, ops, &fonts);
         surface.pop();
         surface.pop();
     }
 
-    fn draw_ops(&mut self, surface: &mut Surface, ops: &[Op], fonts: &[parley::FontData]) {
+    fn draw_ops(&mut self, surface: &mut Surface, ops: &[Op], fonts: &ListFonts) {
         for op in ops {
             match op {
                 Op::Fill { path, even_odd, color } => {
@@ -431,11 +477,11 @@ impl Renderer {
 
     /// One text run as one text object, as `text::draw` writes a run: its glyphs and ranges as given, the fill in its
     /// colour, a stroke for synthetic bold, a shear about its baseline for synthetic italic.
-    fn draw_run(&mut self, surface: &mut Surface, run: &TextRun, fonts: &[parley::FontData]) {
+    fn draw_run(&mut self, surface: &mut Surface, run: &TextRun, fonts: &ListFonts) {
         if run.glyphs.is_empty() || run.size <= 0.0 {
             return;
         }
-        let Some(data) = fonts.get(run.face) else {
+        let Some(data) = fonts.list.get(run.face) else {
             self.warn("a component text run names no face");
             return;
         };
@@ -452,7 +498,8 @@ impl Renderer {
         if !self.placed_box(surface, bbox.inflate(reach, reach), "text") {
             return;
         }
-        let Some(font) = self.pdf_font(data) else {
+        let bold = if run.embolden > 0.0 { fonts.bold.get(&bold_key(run)) } else { None };
+        let Some(font) = bold.map(|(font, _)| font.clone()).or_else(|| self.pdf_font(data)) else {
             self.warn("font could not be embedded");
             return;
         };
@@ -460,12 +507,16 @@ impl Renderer {
         let glyphs: Vec<KrillaGlyph> = run
             .glyphs
             .iter()
-            .map(|g| KrillaGlyph::new(GlyphId::new(g.id), g.advance / size, g.dx / size, -g.dy / size, 0.0, g.text.clone(), None))
+            .map(|g| {
+                let id = bold.and_then(|(_, ids)| ids.get(&g.id)).map_or(g.id, |&id| u32::from(id));
+                KrillaGlyph::new(GlyphId::new(id), g.advance / size, g.dx / size, -g.dy / size, 0.0, g.text.clone(), None)
+            })
             .collect();
         if run.skew != 0.0 {
             surface.push_transform(&Transform::from_row(1.0, 0.0, -run.skew, 1.0, run.skew * run.y, 0.0));
         }
-        surface.set_stroke((run.embolden > 0.0).then(|| crate::text::draw::stroke_of(run.color, run.embolden)).flatten());
+        let stroked = run.embolden > 0.0 && bold.is_none();
+        surface.set_stroke(stroked.then(|| crate::text::draw::stroke_of(run.color, run.embolden)).flatten());
         surface.set_fill(Some(fill_of(run.color)));
         surface.draw_glyphs(Point::from_xy(run.x, run.y), &glyphs, font, &run.text, size, false);
         if self.effects.capturing() {

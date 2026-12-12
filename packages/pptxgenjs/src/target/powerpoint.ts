@@ -216,8 +216,14 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * The band's top is floored there: post's band, rounded, would start 210.19 steps down, PowerPoint's starts at 210;
  * eaVert bands (Latin and Japanese) land on the step toward the baseline in all 7 lines, one of them from
  * 0.53 steps past it, where rounding would go the other way.
- * shortcut: a strike's band, on the same grid in that deck (137.24 steps to 137), keeps its place: no shape names the
- * strike's grid yet; a stacked column's band lies 1.16 steps from PowerPoint's for a reason not yet measured.
+ * A strike's band lies on that grid too (#942): measured against its PDF export of synthetic decks (Arial 12, 24, 48
+ * and 60pt, single and double, boxes 0.0071 and 0.0137 in off the grid, top, middle and bottom anchors, 0 and 5.3pt
+ * insets), every strike edge in 80 boxes shares the underline's fraction of a step from the block's top, and its top
+ * lies the same whole steps from it whatever the box's offset (12pt 91, 24pt 182, 48pt 364, 60pt 456), where the
+ * glyphs' baseline moves by up to 0.5 steps: it is floored from the layout's baseline, not the drawn one.
+ * shortcut: the strike keeps its place off the grid, within 0.13pt of PowerPoint's in top-anchored boxes; no shape
+ * names the strike's grid yet. A stacked column's band lies where PowerPoint puts it from the column's glyphs (within
+ * 0.05pt at 12, 24 and 48pt); the 1.16 steps are the column's own place (0.17pt at 24pt, 0.24pt at 48pt).
  * A run mixing faces is struck in each face's own OS/2 band, the underline staying the run's face's (#798). Measured
  * against its PDF export of a synthetic deck (Arial and Calibri at 12, 20, 32 and 48pt over Chinese drawn in Microsoft
  * JhengHei and Japanese in MS Gothic, single and double strikes): at 32pt the Arial part 1.56pt from 8.30pt above the

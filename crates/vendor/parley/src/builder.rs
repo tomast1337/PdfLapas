@@ -23,7 +23,7 @@ use crate::util::resolve_range;
 #[derive(Clone, Copy)]
 pub(crate) struct BuilderOptions<'a> {
     scale: f32,
-    quantize: bool,
+    quantize: Option<f32>,
     base_direction: BaseDirection,
     line_break_override: Option<&'a LineBreakOverrideFn>,
     dictionary_provider: Option<&'a dyn DictionaryProvider>,
@@ -33,7 +33,7 @@ impl BuilderOptions<'_> {
     pub(crate) fn new(scale: f32, quantize: bool) -> Self {
         Self {
             scale,
-            quantize,
+            quantize: quantize.then_some(crate::util::PRINT_ZOOM),
             base_direction: BaseDirection::Auto,
             line_break_override: None,
             dictionary_provider: None,
@@ -357,6 +357,13 @@ impl<'b, B: Brush> TreeBuilder<'b, B> {
     /// The default is [`BaseDirection::Auto`], which infers the direction from the text.
     pub fn set_base_direction(&mut self, base_direction: BaseDirection) {
         self.options.base_direction = base_direction;
+    }
+
+    /// pdflapas: with `quantize`, rounds font metrics to whole device px, `zoom` of them a layout
+    /// unit, instead of the print zoom's 8 (`util::PRINT_ZOOM`): Chromium prints a context that
+    /// Puppeteer does not zoom on whole px.
+    pub fn set_quantize_zoom(&mut self, zoom: f32) {
+        self.options.quantize = self.options.quantize.map(|_| zoom);
     }
 
     /// Set the callback which will be called as a first provider of line breaking decisions.

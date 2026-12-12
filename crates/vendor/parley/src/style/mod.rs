@@ -113,22 +113,27 @@ impl LineHeight {
     /// The line height in layout units for text set in a font with `metrics` at `font_size`.
     ///
     /// With `quantize`, the font's ascent, descent and leading are each rounded to whole device
-    /// pixels of Chromium's print zoom before being summed for
+    /// pixels, `quantize` of them a layout unit, before being summed for
     /// [`MetricsRelative`](Self::MetricsRelative), as blink's `FixedLineSpacing` does for
     /// `line-height: normal` (pdflapas).
-    pub(crate) fn resolve(self, font_size: f32, metrics: &FontMetrics, quantize: bool) -> f32 {
+    pub(crate) fn resolve(
+        self,
+        font_size: f32,
+        metrics: &FontMetrics,
+        quantize: Option<f32>,
+    ) -> f32 {
         match self {
             Self::Absolute(value) => value,
             Self::FontSizeRelative(value) => value * font_size,
-            Self::MetricsRelative(value) if quantize => {
-                (crate::util::round_device(metrics.ascent)
-                    + crate::util::round_device(metrics.descent)
-                    + crate::util::round_device(metrics.leading))
-                    * value
-            }
-            Self::MetricsRelative(value) => {
-                (metrics.ascent + metrics.descent + metrics.leading) * value
-            }
+            Self::MetricsRelative(value) => match quantize {
+                Some(zoom) => {
+                    (crate::util::round_device(metrics.ascent, zoom)
+                        + crate::util::round_device(metrics.descent, zoom)
+                        + crate::util::round_device(metrics.leading, zoom))
+                        * value
+                }
+                None => (metrics.ascent + metrics.descent + metrics.leading) * value,
+            },
         }
     }
 }

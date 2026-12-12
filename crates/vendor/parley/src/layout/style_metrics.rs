@@ -108,7 +108,7 @@ pub(crate) fn resolve_style_metrics<B: Brush>(
     fcx: &mut FontContext,
     styles: &[ResolvedStyle<B>],
     shaped_text: &ShapedText,
-    quantize: bool,
+    quantize: Option<f32>,
     out: &mut Vec<StyleMetrics>,
 ) {
     out.clear();
@@ -220,20 +220,18 @@ impl BoxMetrics {
     /// The half-leading is distributed as in CSS 2 §10.8.1. With `quantize`, ascent and descent
     /// are rounded to whole device pixels of Chromium's print zoom and the leading above the
     /// baseline is floored to one (pdflapas: blink's FontMetrics and CalculateLeadingSpace).
-    pub(crate) fn from_font(font: &FontMetrics, line_height: f32, quantize: bool) -> Self {
-        let (ascent, descent) = if quantize {
-            (
-                crate::util::round_device(font.ascent),
-                crate::util::round_device(font.descent),
-            )
-        } else {
-            (font.ascent, font.descent)
+    pub(crate) fn from_font(font: &FontMetrics, line_height: f32, quantize: Option<f32>) -> Self {
+        let (ascent, descent) = match quantize {
+            Some(zoom) => (
+                crate::util::round_device(font.ascent, zoom),
+                crate::util::round_device(font.descent, zoom),
+            ),
+            None => (font.ascent, font.descent),
         };
         let half_leading = (line_height - (ascent + descent)) / 2.;
-        let over = if quantize {
-            ascent + (half_leading * crate::util::PRINT_ZOOM).floor() / crate::util::PRINT_ZOOM
-        } else {
-            ascent + half_leading
+        let over = match quantize {
+            Some(zoom) => ascent + (half_leading * zoom).floor() / zoom,
+            None => ascent + half_leading,
         };
         Self {
             ascent,
@@ -257,7 +255,7 @@ impl StyleMetrics {
     /// The font-derived metrics of a span box: its [`BoxMetrics`] and x-height. The remaining
     /// fields describe the box's place in the style tree and are filled in by
     /// [`resolve_style_metrics`].
-    fn from_font(font: &FontMetrics, line_height: f32, quantize: bool) -> Self {
+    fn from_font(font: &FontMetrics, line_height: f32, quantize: Option<f32>) -> Self {
         // pdflapas: blink keeps the x-height fractional, so `quantize` leaves it.
         let box_metrics = BoxMetrics::from_font(font, line_height, quantize);
         // Fonts without an `OS/2.sxHeight` get the same estimate Gecko and Blink use
@@ -330,7 +328,7 @@ pub(crate) fn inline_box_placement(
     inline_box: &InlineBox,
     parent_style: u16,
     style_metrics: &[StyleMetrics],
-    _quantize: bool,
+    _quantize: Option<f32>,
 ) -> InlineBoxPlacement {
     let ascent = inline_box.baseline.unwrap_or(inline_box.height);
     let descent = inline_box.height - ascent;

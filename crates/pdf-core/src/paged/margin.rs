@@ -185,7 +185,13 @@ impl Renderer {
             media_type: Some(MediaType::print()),
             ..DocumentConfig::default()
         };
-        Ok(HtmlDocument::from_html(html, config))
+        let mut document = HtmlDocument::from_html(html, config);
+        // Puppeteer zooms a document outside the profile on its `<body>`, which the page context does not inherit, so
+        // Chromium lays margin boxes out on whole px.
+        // shortcut: a document that does not write out its `<body>` start tag is zoomed on `<html>`, margin boxes too;
+        // zoom them if such a document's margin boxes need it.
+        document.set_print_zoom(1.0);
+        Ok(document)
     }
 }
 

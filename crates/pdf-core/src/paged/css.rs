@@ -29,6 +29,34 @@ pub(crate) const RENAMED: [(&str, &str); 9] = [
 /// inherit as custom properties do (`orphans` and `widows` inherit, as CSS says). An author declaration wins over it.
 pub(crate) const BREAK_RESET: &str = "*{--pdflapas-break-before:initial;--pdflapas-break-after:initial;--pdflapas-break-inside:initial}";
 
+/// Whether `text` names a viewport-percentage length (`vw`, `vh`, `vi`, `vb`, `vmin`, `vmax`, each also with an `s`, `l`
+/// or `d` prefix) after a digit, in any case: the search `printZoom` in @pdflapas/puppeteer's printWorkarounds.ts makes
+/// (`/\d[sld]?v(?:[whib]|min|max)\b/i`). Puppeteer prints such a document unzoomed (#913).
+pub(crate) fn names_viewport_unit(text: &[u8]) -> bool {
+    let lower = |at: usize| text.get(at).map(u8::to_ascii_lowercase);
+    for (index, byte) in text.iter().enumerate() {
+        if !byte.is_ascii_digit() {
+            continue;
+        }
+        let mut at = index + 1;
+        if matches!(lower(at), Some(b's' | b'l' | b'd')) {
+            at += 1;
+        }
+        if lower(at) != Some(b'v') {
+            continue;
+        }
+        at += 1;
+        for unit in [&b"w"[..], b"h", b"i", b"b", b"min", b"max"] {
+            let end = at + unit.len();
+            let named = text.get(at..end).is_some_and(|t| t.eq_ignore_ascii_case(unit));
+            if named && !text.get(end).is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_') {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Declarations or a stylesheet with each fragmentation property renamed to its custom property, or `None` when
 /// `css` sets none. A name counts where a declaration starts: at the start of `css`, or after `{` or `;` and any
 /// white space or comments.
@@ -666,7 +694,7 @@ fn paper(word: &str) -> Option<(f64, f64)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Content, MarginBox, PageSetup, page_rules, page_setup, rename_break_properties};
+    use super::{Content, MarginBox, PageSetup, names_viewport_unit, page_rules, page_setup, rename_break_properties};
 
     const LETTER: (f64, f64) = (816.0, 1056.0);
 
@@ -693,6 +721,16 @@ mod tests {
         // A selector, a value or a longer name is left as it is.
         assert_eq!(rename_break_properties(".break-before:hover { --x-break-after: 1; content: 'widows:' }"), None);
         assert_eq!(rename_break_properties("color: red"), None);
+    }
+
+    #[test]
+    fn finds_viewport_units_as_puppeteer_does() {
+        for named in ["height: 50vh", "width:10VW;", "1svmin", "2dvb)", "3lvmax"] {
+            assert!(names_viewport_unit(named.as_bytes()), "{named}");
+        }
+        for not in ["height: 50px", "vh", "1vwide", "2v", "3vmi", "x-vw: 1", "4vh_"] {
+            assert!(!names_viewport_unit(not.as_bytes()), "{not}");
+        }
     }
 
     #[test]

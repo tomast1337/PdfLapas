@@ -32,6 +32,14 @@ Not followed: blink's Linux rule that moves a device px from the ascent to the d
 applies only with subpixel positioning on in the font render style. The print suites' line positions match Chromium's
 without it, so it is not observed there.
 
+## Quantization zoom per layout (#952)
+
+Puppeteer leaves @page margin boxes and documents that name a viewport unit unzoomed, so Chromium rounds their font
+metrics to whole px. `TreeBuilder::set_quantize_zoom` (`builder.rs`) sets the device px per layout unit a quantized
+layout rounds to (8 by default, as above; 1 is upstream's whole units); the internal `quantize` flag is that zoom, or
+none when off (`BuilderOptions`, `LayoutData`, and the functions that took the flag). Blitz passes its document's print
+zoom (`crates/vendor/blitz-dom/PATCHES.md`).
+
 ## Dropping it
 
 Drop this directory and the two `[patch.crates-io]` entries once a parley release that the project's pins allow lets

@@ -248,6 +248,10 @@ pub(crate) struct ResizeObserverEntry {
     pub(crate) last_size: Option<BlitzResizeEvent>,
 }
 
+/// Device px per CSS px in Puppeteer's print (pdflapas' `PRINT_ZOOM`): Chromium lays a page out at this zoom and rounds
+/// font metrics, list markers and painted box edges to whole device px, so 1/8 CSS px.
+pub(crate) const PRINT_ZOOM: f32 = 8.0;
+
 pub struct BaseDocument {
     /// ID of the document
     id: usize,
@@ -275,6 +279,8 @@ pub struct BaseDocument {
     pub(crate) incremental_layout: bool,
     /// The initial containing block's size when it differs from the viewport's (see [`Self::set_layout_size`]).
     pub(crate) layout_size: Option<taffy::Size<f32>>,
+    /// Device px per CSS px in Chromium's print of this document (see [`Self::set_print_zoom`]).
+    pub(crate) print_zoom: f32,
     /// How deeply this document is nested within other documents
     /// (0 for a root document). Used to limit `<iframe>` nesting depth.
     pub(crate) subdocument_depth: usize,
@@ -545,6 +551,7 @@ impl BaseDocument {
             style_threading: config.style_threading,
             incremental_layout: config.incremental.unwrap_or(true),
             layout_size: None,
+            print_zoom: PRINT_ZOOM,
             subdocument_depth: config.subdocument_depth,
             devtool_settings: DevtoolSettings::default(),
             url: base_url,
@@ -2483,6 +2490,18 @@ impl BaseDocument {
     /// page of another width than the first lays out at its own width with the first page's `vw`.
     pub fn set_layout_size(&mut self, size: Option<(f32, f32)>) {
         self.layout_size = size.map(|(width, height)| taffy::Size { width, height });
+    }
+
+    /// Lays the document out as Chromium prints it at `zoom` device px a CSS px: font metrics and list markers in whole
+    /// device px, box edges snapped to them. Puppeteer prints at a zoom of 8 ([`PRINT_ZOOM`], the default), but leaves
+    /// `@page` margin boxes and a document that names a viewport unit unzoomed (1). Set it before the first `resolve`.
+    pub fn set_print_zoom(&mut self, zoom: f32) {
+        self.print_zoom = zoom;
+    }
+
+    /// The zoom [`Self::set_print_zoom`] set.
+    pub fn print_zoom(&self) -> f32 {
+        self.print_zoom
     }
 
     /// The initial containing block's size: the layout size if set, else the viewport's.

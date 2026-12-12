@@ -82,10 +82,11 @@ impl BoundingBox {
 }
 
 /// pdflapas: device px per layout unit in Chromium's print, which lays a page out at Puppeteer's
-/// print zoom of 8 and rounds font metrics to whole device px. Layouts are built at scale 1.
+/// print zoom of 8 and rounds font metrics to whole device px. Layouts are built at scale 1. The
+/// default of a quantized layout; `TreeBuilder::set_quantize_zoom` sets another.
 pub(crate) const PRINT_ZOOM: f32 = 8.0;
 
-/// pdflapas: `value` rounded to a whole device px of Chromium's print zoom.
-pub(crate) fn round_device(value: f32) -> f32 {
-    (value * PRINT_ZOOM).round() / PRINT_ZOOM
+/// pdflapas: `value` rounded to a whole device px, `zoom` of them a layout unit.
+pub(crate) fn round_device(value: f32, zoom: f32) -> f32 {
+    (value * zoom).round() / zoom
 }

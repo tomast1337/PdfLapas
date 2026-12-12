@@ -261,6 +261,11 @@ impl Renderer {
             ..DocumentConfig::default()
         };
         let mut document = HtmlDocument::from_html(html, config);
+        // Puppeteer prints a document that names a viewport unit, in its markup or a stylesheet, unzoomed, so Chromium
+        // lays it out on whole px (`printZoom` in @pdflapas/puppeteer's printWorkarounds.ts).
+        if css::names_viewport_unit(html.as_bytes()) || provider.as_ref().is_some_and(|p| p.stylesheets().any(|(_, css)| css::names_viewport_unit(css))) {
+            document.set_print_zoom(1.0);
+        }
 
         // The page box from the `@page` rules of the `<style>` elements and linked stylesheets, in document order, and
         // the canvas the width of its content area.
@@ -730,13 +735,16 @@ impl Renderer {
                                             if brush != Some(id) {
                                                 continue;
                                             }
+                                            // The run's content area, its font's ascent and descent in whole
+                                            // device px as blink's FontMetrics rounds them.
                                             let metrics = run.run().font_metrics();
+                                            let z = f64::from(walk.document.print_zoom());
                                             let (left, baseline) = (x + f64::from(run.offset()), y + f64::from(run.baseline()));
                                             let rect = Rect::new(
                                                 left.max(start),
-                                                baseline - f64::from(metrics.ascent),
+                                                baseline - (f64::from(metrics.ascent) * z).round() / z,
                                                 (left + f64::from(run.advance())).min(end),
-                                                baseline + f64::from(metrics.descent),
+                                                baseline + (f64::from(metrics.descent) * z).round() / z,
                                             );
                                             // A run of nothing but hanging whitespace.
                                             if rect.width() <= 0.0 {
@@ -1317,8 +1325,10 @@ fn reshape(ops: &[Op], to: &dyn Fn(f64, f64, f64) -> f64, mut clones: Option<&mu
                 height: *height,
                 src: src.clone(),
             },
+            // Half a px into the run's first glyph: its pen start is the unrounded content edge of its box, which may sit
+            // up to half a device px left of the box's snapped edge, in the column to its left.
             Op::Text(run) => Op::Text(crate::display_list::TextRun {
-                y: to(f64::from(run.x), f64::from(run.y), f64::from(run.y)) as f32,
+                y: to(f64::from(run.x) + 0.5, f64::from(run.y), f64::from(run.y)) as f32,
                 ..run.clone()
             }),
             Op::Shadow {
@@ -2376,6 +2386,31 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn rounds_metrics_and_box_edges_to_the_print_zoom_as_chromium() {
+        if liberation_sans().is_none() {
+            return eprintln!("Liberation Sans not installed: the print zoom not checked");
+        }
+        // Liberation Sans 14px (Arial's metrics) has a 12.67 px ascent, 2.97 px descent and 0.46 px line gap. Chromium
+        // prints at Puppeteer's zoom of 8 and rounds each to 1/8 px, a 16.125 px normal line; a document naming a viewport
+        // unit Puppeteer prints unzoomed, so they round to whole px there, a 16 px line (#952).
+        let gap = |css: &str| {
+            let paged = paginate(&format!("p {{ font: 14px Arial }} {css}"), "<p>alpha<br>bravo</p>").unwrap();
+            run(&paged, 0, "bravo").3 - run(&paged, 0, "alpha").3
+        };
+        assert_eq!(gap(""), 16.125);
+        assert_eq!(gap("div { height: 1vh }"), 16.0);
+        // Box edges snap to the same grid: bold 18px text's 20.75 px line in 4 px of padding and 2 px borders is a
+        // 32.75 px box, as Chromium paints it, not Blitz's whole 33 px (the CSS suite's `inheritance` fixture).
+        let red = Rgba(255, 0, 0, 1.0);
+        let paged = paginate("", "<div style=\"font: bold 18px Arial; border: 2px solid #ff0000; padding: 4px\">dolor</div>").unwrap();
+        let (mut top, mut bottom) = (f64::INFINITY, f64::NEG_INFINITY);
+        for (y, height) in &fills(&paged, red)[0] {
+            (top, bottom) = (top.min(*y), bottom.max(y + height));
+        }
+        assert_eq!(bottom - top, 32.75);
     }
 
     /// The run of page `page` whose text is `text`.

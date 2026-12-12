@@ -78,6 +78,20 @@ placement): upstream code, no patch.
 One comment in `src/document.rs` (lines 1619-1620) names two example font faces; they are made generic
 (`Example Book`, `Example 45 Book`). It changes no code.
 
+## Simplified Chinese fallback key (#880)
+
+```diff
+--- a/src/stylo_to_parley.rs
++++ b/src/stylo_to_parley.rs
+-        locale: parley::Language::parse(&font_styles._x_lang.0).ok(),
++        locale: parley::Language::parse(&font_styles._x_lang.0).ok().map(|lang| { /* zh, zh-CN, zh-Hans -> zh-SG */ }),
+```
+
+fontique gives Han in Simplified Chinese (`zh`, `zh-CN`, `zh-Hans`) the same fallback key as Han without a language, so
+both took Noto Sans CJK JP, where Chromium draws the first in Noto Sans CJK SC. A Simplified Chinese locale reaches parley
+as `zh-SG`, which fontique keys apart (pdf-core sets that key to Noto Sans CJK SC) and which shapes and breaks lines as
+`zh-CN` does.
+
 ## Dropping it
 
 No published blitz-dom exposes the flag: 0.3.0-beta.7 still passes `true` (to `style_run_builder`), and it needs parley
@@ -88,4 +102,5 @@ changes stay until upstream resolves collapsed borders and distributes auto widt
 group of the same suite. The list changes stay until upstream numbers lists and places markers as above: then check
 the `list-markers` and `list-numbering` fixtures. The request destination stays until upstream's requests say what they
 fetch: then check the `resources/` fixtures of the paged suite. The layout size stays until upstream lets the initial containing block
-differ from the viewport: then check the `named/` fixtures of the paged suite. To update instead, unpack the new `.crate` here, reapply these changes and update this file.
+differ from the viewport: then check the `named/` fixtures of the paged suite. The Simplified Chinese key stays until fontique keys `zh-CN`
+apart from no language. To update instead, unpack the new `.crate` here, reapply these changes and update this file.

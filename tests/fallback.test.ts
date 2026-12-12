@@ -71,6 +71,23 @@ describe("the PowerPoint target's fallback faces", () => {
         expect(fallbackChain("Cambria", "en-US", "powerpoint")).toEqual(fallbackChain("Times New Roman", "en-US", "powerpoint"));
     });
 
+    // #868: measured against PowerPoint's PDF export of synthetic decks, 这 in an MS Gothic or Yu Gothic run is drawn in
+    // Microsoft JhengHei, not SimSun.
+    test("links Arial's East Asian faces to MS Gothic and Yu Gothic, less the run's face", () => {
+        const symbols = ["Arial", "Cambria Math", "Segoe UI Symbol"];
+
+        expect(fallbackChain("MS Gothic", "en-US", "powerpoint")).toEqual([...symbols, "Yu Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Malgun Gothic"]);
+        expect(fallbackChain("Yu Gothic", "en-US", "powerpoint")).toEqual([...symbols, "MS Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Malgun Gothic"]);
+        expect(drawn("是这", "MS Gothic")).toEqual([
+            ["是", "MS Gothic"],
+            ["这", "Microsoft JhengHei"],
+        ]);
+        expect(drawn("是这", "Yu Gothic")).toEqual([
+            ["是", "Yu Gothic"],
+            ["这", "Microsoft JhengHei"],
+        ]);
+    });
+
     // Measured against PowerPoint's PDF export of a synthetic deck: each line's faces in Arial (Calibri and Arial bold
     // alike) and in Times New Roman, at 14pt.
     test("keeps an East Asian character in the face of the one before it while that face has it, as PowerPoint does", () => {

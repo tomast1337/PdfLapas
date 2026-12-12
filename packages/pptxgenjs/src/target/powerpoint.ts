@@ -26,7 +26,7 @@ const PAGE_GRID = Object.freeze({ layoutPerInch: ADVANCE_GRID_PER_INCH, devicePe
 const IN_WORD_DEVICE_ADVANCES = Object.freeze({ dotsPerInch: PAGE_GRID_PER_INCH, catchUpPx: 5.5, catchUpLimitPx: 4.5, holdBackPx: 4.5, leadLimitPx: 3.5, tiePx: 1024, gapLeadEm: 0.0035 });
 /** Its font fallback chain (`fallbackFaces`), first to last. */
 const FALLBACK_FACES = Object.freeze(["Arial", "Cambria Math", "Segoe UI Symbol"]);
-/** The East Asian faces it links to Arial, Calibri and the other sans-serif faces measured (`eastAsianFallback`). */
+/** The East Asian faces it links to Arial, Calibri, the other sans-serif faces measured and MS Gothic and Yu Gothic (`eastAsianFallback`). */
 const LINKED_EAST_ASIAN_FACES = Object.freeze(["MS Gothic", "Yu Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Malgun Gothic"]);
 /** The East Asian faces it links to Courier New and Consolas: kana from Yu Gothic, not MS Gothic (`eastAsianFallback`). */
 const MONOSPACE_EAST_ASIAN_FACES = Object.freeze(["Yu Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Malgun Gothic"]);
@@ -41,6 +41,8 @@ const EAST_ASIAN_FALLBACK = Object.freeze({
         tahoma: LINKED_EAST_ASIAN_FACES,
         "courier new": MONOSPACE_EAST_ASIAN_FACES,
         consolas: MONOSPACE_EAST_ASIAN_FACES,
+        "ms gothic": LINKED_EAST_ASIAN_FACES,
+        "yu gothic": LINKED_EAST_ASIAN_FACES,
     }),
     otherFaces: Object.freeze(["Yu Gothic", "PMingLiU", "SimSun", "Malgun Gothic"]),
 });
@@ -571,7 +573,10 @@ const HIGHLIGHT_BAND = Object.freeze({
  * advance, where ✓ ✗ ☆ Ⓐ stay in Segoe UI Symbol. In a second export (#403: "x这是x x够x xあアx x한글x" in ten faces, each embedded), Aptos, Segoe UI,
  * Verdana and Tahoma take Arial's East Asian faces (这是 Microsoft JhengHei, 够 Yu Gothic, あア MS Gothic, 한글 Malgun
  * Gothic), Courier New and Consolas the same but あア from Yu Gothic, Cambria and Georgia Times New Roman's (这是
- * PMingLiU). The held face goes on into a run of identical options ("这"|"是" both Microsoft JhengHei) and starts over
+ * PMingLiU). MS Gothic and Yu Gothic take Arial's, less the run's face (#868): measured against its PDF export of synthetic
+ * decks, 这, which both lack, is drawn in Microsoft JhengHei, not in SimSun as Times New Roman's would draw it.
+ * shortcut: 这 is the only character measured in those faces; measure other simplified Chinese, traditional Chinese
+ * and Hangul characters they lack when a deck needs them. The held face goes on into a run of identical options ("这"|"是" both Microsoft JhengHei) and starts over
  * at a change of colour or weight and at a line break. ☺ ™ ↔ ♥ ♠ ‼ are laid out at the advances of the run's
  * face where it has them (Arial, Times New Roman, Courier New) and of Segoe UI Symbol where it lacks them (☺ ♥ ♠ in
  * Calibri), and drawn in the text colour; "2⃣", without U+FE0F, keeps 2 in the face and draws U+20E3 in Segoe UI

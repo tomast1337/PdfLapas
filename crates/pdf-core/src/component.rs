@@ -20,7 +20,7 @@ use blitz_traits::shell::{ColorScheme, Viewport};
 use icu_collections::codepointtrie::TrieValue;
 use krilla::paint::FillRule;
 use kurbo::{Affine, BezPath, Rect, Shape as _};
-use parley::fontique::{FallbackKey, FontInfoOverride, FontStyle, GenericFamily, Script, SourceCache, SourceKind};
+use parley::fontique::{FallbackKey, FontInfoOverride, FontStyle, FontWeight, FontWidth, GenericFamily, Script, SourceCache, SourceKind};
 use parley::{FontContext, GlyphRun, PositionedLayoutItem};
 use skrifa::{FontRef, MetadataProvider};
 use style::computed_values::object_fit::T as ObjectFit;
@@ -56,7 +56,7 @@ const DEFAULT_OBJECT_SIZE: (f32, f32) = (300.0, 150.0);
 /// the standard and serif fonts, Arial for sans-serif, Courier New for monospace, Script for cursive and Impact for
 /// fantasy, each looked up by name (so through `METRIC_ALIASES` without the face); a generic whose face has no font,
 /// and the ones Blink has no setting for (`ui-*`, `math`, `fangsong`), draw in the standard font. `system-ui` is
-/// fontconfig's sans-serif, the slide text's `FALLBACK_FAMILIES` (empty list here). Measured with
+/// fontconfig's sans-serif, the first face of the slide text's `FALLBACK_FAMILIES` (empty list here). Measured with
 /// chrome-headless-shell in the visual image (`CSS.getPlatformFontsForNode`): Liberation Serif for serif, cursive,
 /// fantasy, `ui-*`, `math`, `fangsong` and no `font-family`, Liberation Sans for sans-serif, Liberation Mono for
 /// monospace, DejaVu Sans for system-ui.
@@ -277,22 +277,53 @@ impl Renderer {
                 );
             }
         }
-        // Each generic family takes the faces Chromium's default font settings name for it (`GENERIC_FAMILIES`).
-        let chain: Vec<_> = FALLBACK_FAMILIES.iter().filter_map(|name| collection.family_id(name)).collect();
+        // Each generic family takes the faces Chromium's default font settings name for it (`GENERIC_FAMILIES`), and
+        // system-ui fontconfig's sans-serif, one face: its other characters fall back as below.
         for (generic, names) in GENERIC_FAMILIES {
             let ids: Vec<_> = if names.is_empty() {
-                chain.clone()
+                FALLBACK_FAMILIES.iter().filter_map(|name| collection.family_id(name)).take(1).collect()
             } else {
                 names.iter().filter_map(|name| collection.family_id(name)).collect()
             };
             collection.set_generic_families(generic, ids.into_iter());
         }
+        // Blink takes a fallback face as fontconfig gives it for the character, regular and upright whatever the run's
+        // weight and style, and emboldens it from weight 600 or slants it (`PlatformFallbackFontForCharacter`,
+        // blink/renderer/platform/fonts/linux/font_cache_linux.cc). Measured in the visual image: bold `x☆` in Arial
+        // draws ☆ in DejaVu Sans, not DejaVu Sans Bold. So each fallback family is an alias holding only its regular
+        // face, its weight 399 where it is not bold, as fontique emboldens past a face's weight + 200.
+        let mut regular = |name: &str| {
+            let family = collection.family_by_name(name)?;
+            let font = family.match_font(FontWidth::NORMAL, FontStyle::Normal, FontWeight::NORMAL, false)?.clone();
+            // shortcut: fontique registers all the faces of a collection file (.ttc) at once, so a face after a file's
+            // first (Noto Sans CJK KR, SC, TC and HK) keeps its family, whose bold face a bold run takes; alias it if
+            // a fixture needs it.
+            let (SourceKind::Memory(blob), 0) = (&font.source().kind, font.index()) else {
+                return Some(family.id());
+            };
+            let alias = format!("{name} (fallback)");
+            if let Some(id) = collection.family_id(&alias) {
+                return Some(id);
+            }
+            collection.register_fonts(
+                blob.clone(),
+                Some(FontInfoOverride {
+                    family_name: Some(&alias),
+                    style: Some(FontStyle::Normal),
+                    weight: (font.weight().value() < 600.0).then_some(FontWeight::new(399.0)),
+                    ..FontInfoOverride::default()
+                }),
+            );
+            collection.family_id(&alias)
+        };
+        let chain: Vec<_> = FALLBACK_FAMILIES.iter().filter_map(|name| regular(name)).collect();
+        let by_lang: Vec<_> = CJK_FALLBACK_BY_LANG.iter().map(|(lang, face)| (*lang, regular(face))).collect();
         // A character no face of its `font-family` list has falls back by its script, as Blink asks fontconfig's
         // sans-serif per character: the slide text's chain, keyed for every script parley names a segment by (the ICU
         // short names it converts them with), with Han's `lang` keys starting with that `lang`'s CJK face.
-        // shortcut: zh-CN shares Han's default key and Kana and Hangul have no `lang` keys, so they take the chain's
-        // Noto Sans CJK JP; other scripts' `lang` keys (Arabic `fa`, Hebrew `yi`, ...) get no fallback; key them when
-        // a fixture needs them.
+        // zh-CN comes from Blitz as zh-SG (crates/vendor/blitz-dom/PATCHES.md): fontique gives zh-CN Han's default key.
+        // shortcut: Kana and Hangul have no `lang` keys, so they take the chain's Noto Sans CJK JP; other scripts'
+        // `lang` keys (Arabic `fa`, Hebrew `yi`, ...) get no fallback; key them when a fixture needs them.
         let names = icu_properties::PropertyNamesShort::<icu_properties::props::Script>::new();
         for value in 0..=u32::from(u8::MAX) {
             let Ok(icu) = icu_properties::props::Script::try_from_u32(value) else {
@@ -303,12 +334,11 @@ impl Renderer {
             }
         }
         let han = Script::from_bytes(*b"Hani");
-        for (lang, face) in CJK_FALLBACK_BY_LANG {
-            let key = FallbackKey::from((han, lang));
+        for (lang, first) in by_lang {
+            let key = FallbackKey::from((han, if lang == "zh-cn" { "zh-SG" } else { lang }));
             if key.is_default() {
                 continue;
             }
-            let first = collection.family_id(face);
             collection.set_fallbacks(key, first.into_iter().chain(chain.iter().copied().filter(|id| Some(*id) != first)));
         }
         (collection, families)
@@ -2681,6 +2711,10 @@ mod tests {
                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
                 "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
             )?,
+            system_font(
+                "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+                "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
+            )?,
         ];
         let mut r = Renderer::new();
         for font in fonts {
@@ -2758,6 +2792,33 @@ mod tests {
     }
 
     #[test]
+    fn falls_back_to_a_regular_upright_face_emboldened_or_slanted_as_chromium() {
+        let Some(runs) = faces_of(
+            r#"<p style="font-family:Arial;font-weight:700">b 中</p><p style="font-family:Arial;font-style:italic">i 中</p><p style="font-family:Arial;font-weight:600">c 中</p><p style="font-family:'Noto Sans CJK JP';font-weight:700">中</p><p style="font-family:system-ui;font-weight:700">s 中</p>"#,
+        ) else {
+            return eprintln!("Liberation or Noto Sans CJK not installed: fallback weights not checked");
+        };
+        let picked: Vec<_> = runs.iter().map(|(text, _, file, bold, slant)| (text.as_str(), *file, *bold, *slant)).collect();
+        // Files 1 and 2 are Liberation Sans Bold and Italic, 5 and 6 Noto Sans CJK Regular and Bold. Han in a face
+        // without it falls back to Noto Sans CJK JP's regular face, emboldened from weight 600 and slanted, also after
+        // system-ui's single face; named, it is weight-matched.
+        assert_eq!(
+            picked,
+            [
+                ("b", 1, false, false),
+                ("中", 5, true, false),
+                ("i", 2, false, false),
+                ("中", 5, false, true),
+                ("c", 1, false, false),
+                ("中", 5, true, false),
+                ("中", 6, false, false),
+                ("s", 1, false, false),
+                ("中", 5, true, false)
+            ]
+        );
+    }
+
+    #[test]
     fn writes_fonts_ascent_and_descent_as_chromium() {
         let (Some(sans), Some(cjk)) = (liberation_sans(), crate::tests::noto_sans_cjk()) else {
             return eprintln!("Liberation Sans or Noto Sans CJK not installed: font descriptors not checked");
@@ -2786,13 +2847,13 @@ mod tests {
     #[test]
     fn falls_back_along_the_family_list_then_per_character() {
         let Some(runs) = faces_of(
-            r#"<p style="font-family:'No Such Face', 'Times New Roman', serif">a</p><p style="font-family:'No Such Face', Arial">b 中</p><p lang="ko" style="font-family:Arial">中</p><p lang="zh-TW" style="font-family:Arial">中</p>"#,
+            r#"<p style="font-family:'No Such Face', 'Times New Roman', serif">a</p><p style="font-family:'No Such Face', Arial">b 中</p><p lang="ko" style="font-family:Arial">中</p><p lang="zh-TW" style="font-family:Arial">中</p><p lang="zh-CN" style="font-family:Arial">中</p><p lang="zh" style="font-family:Arial">中</p>"#,
         ) else {
             return eprintln!("Liberation or Noto Sans CJK not installed: fallback not checked");
         };
         let families: Vec<_> = runs.iter().map(|(text, family, ..)| format!("{text} {family}")).collect();
         // A missing face is skipped; Han no listed face has falls back to the chain's Noto Sans CJK JP, or to the CJK
-        // face of its `lang`.
+        // face of its `lang`, Simplified Chinese's for zh-CN and zh as in Chromium.
         assert_eq!(
             families,
             [
@@ -2800,7 +2861,9 @@ mod tests {
                 "b Liberation Sans",
                 "中 Noto Sans CJK JP",
                 "中 Noto Sans CJK KR",
-                "中 Noto Sans CJK TC"
+                "中 Noto Sans CJK TC",
+                "中 Noto Sans CJK SC",
+                "中 Noto Sans CJK SC"
             ]
         );
     }

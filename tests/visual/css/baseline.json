@@ -698,13 +698,13 @@
   "inheritance": {
     "wasm": {
       "result": "fail",
-      "rmse": 0.0797,
+      "rmse": 0.0629,
       "textDelta": 0,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "fail",
-      "rmse": 0.0797,
+      "rmse": 0.0629,
       "textDelta": 0,
       "unmatched": 0
     }
@@ -754,13 +754,13 @@
   "img-object-position-radius": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.044,
+      "rmse": 0.0332,
       "textDelta": 0,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.044,
+      "rmse": 0.0332,
       "textDelta": 0,
       "unmatched": 0
     }
@@ -768,15 +768,15 @@
   "transform-text": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.014,
-      "textDelta": 0.23,
+      "rmse": 0.0054,
+      "textDelta": 0.05,
       "unmatched": 0
     },
     "pdfkit": {
-      "result": "fail",
-      "rmse": 0.0141,
-      "textDelta": 0.04,
-      "unmatched": 4
+      "result": "pass",
+      "rmse": 0.0093,
+      "textDelta": 0.05,
+      "unmatched": 0
     }
   },
   "box-shadow-multiple": {
@@ -852,13 +852,13 @@
   "list-numbering": {
     "wasm": {
       "result": "pass",
-      "rmse": 0.0427,
+      "rmse": 0.0425,
       "textDelta": 0,
       "unmatched": 0
     },
     "pdfkit": {
       "result": "pass",
-      "rmse": 0.0427,
+      "rmse": 0.0425,
       "textDelta": 0,
       "unmatched": 0
     }
@@ -893,14 +893,14 @@
   },
   "hr-inset-outset": {
     "wasm": {
-      "result": "fail",
-      "rmse": 0.0628,
+      "result": "pass",
+      "rmse": 0.0428,
       "textDelta": 0,
       "unmatched": 0
     },
     "pdfkit": {
-      "result": "fail",
-      "rmse": 0.0628,
+      "result": "pass",
+      "rmse": 0.0428,
       "textDelta": 0,
       "unmatched": 0
     }

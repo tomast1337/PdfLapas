@@ -28,7 +28,7 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 | Grid | 5 | 5/5 | 5/5 |
 | Tables | 7 | 7/7 | 7/7 |
 | Positioning | 7 | 7/7 | 7/7 |
-| Boxes | 11 | 10/11 | 9/11 |
+| Boxes | 11 | 11/11 | 11/11 |
 | Replaced content | 3 | 3/3 | 3/3 |
 | Fonts | 7 | 5/7 | 5/7 |
 | Selectors and cascade | 5 | 4/5 | 4/5 |
@@ -52,7 +52,7 @@ Block and inline formatting: WASM 14/14, PDFKit 14/14.
 | `text-decoration-lines` | underline, overline and line-through, a link, and a decoration across a line break | pass (RMSE 0.0094, text 0.00 px) | pass (RMSE 0.0094, text 0.00 px) |
 | `text-decoration-styles` | text-decoration-color, -style, -thickness and text-underline-offset, and ink skipped by descenders | pass (RMSE 0.0339, text 0.05 px) | pass (RMSE 0.0339, text 0.05 px) |
 | `list-markers` | &lt;ul> disc, circle and square, &lt;ol> decimal, alpha and roman, outside and inside | pass (RMSE 0.0368, text 0.00 px) | pass (RMSE 0.0368, text 0.00 px) |
-| `list-numbering` | &lt;ol start>, &lt;li value>, reversed and nested lists, and an item that wraps | pass (RMSE 0.0427, text 0.00 px) | pass (RMSE 0.0427, text 0.00 px) |
+| `list-numbering` | &lt;ol start>, &lt;li value>, reversed and nested lists, and an item that wraps | pass (RMSE 0.0425, text 0.00 px) | pass (RMSE 0.0425, text 0.00 px) |
 
 ## Flexbox
 
@@ -109,7 +109,7 @@ Positioning: WASM 7/7, PDFKit 7/7.
 
 ## Boxes
 
-Boxes: WASM 10/11, PDFKit 9/11.
+Boxes: WASM 11/11, PDFKit 11/11.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
@@ -121,9 +121,9 @@ Boxes: WASM 10/11, PDFKit 9/11.
 | `radial-gradient` | radial-gradient backgrounds | pass (RMSE 0.0220, text 0.00 px) | pass (RMSE 0.0220, text 0.00 px) |
 | `opacity` | opacity on overlapping boxes and text | pass (RMSE 0.0029, text 0.00 px) | pass (RMSE 0.0020, text 0.00 px) |
 | `transform` | rotate, scale and translate | pass (RMSE 0.0000, text 0.00 px) | pass (RMSE 0.0000, text 0.00 px) |
-| `transform-text` | text in rotated, scaled and nested transformed boxes | pass (RMSE 0.0140, text 0.23 px) | fail (RMSE 0.0141, text 0.04 px, 4 unmatched) |
+| `transform-text` | text in rotated, scaled and nested transformed boxes | pass (RMSE 0.0054, text 0.05 px) | pass (RMSE 0.0093, text 0.05 px) |
 | `box-shadow-multiple` | several box-shadows with spread, offsets and rounded corners | pass (RMSE 0.0184, text 0.00 px) | pass (RMSE 0.0185, text 0.00 px) |
-| `hr-inset-outset` | &lt;hr> as the browser draws it, a coloured and a thick &lt;hr>, and inset and outset borders | fail (RMSE 0.0628, text 0.00 px) | fail (RMSE 0.0628, text 0.00 px) |
+| `hr-inset-outset` | &lt;hr> as the browser draws it, a coloured and a thick &lt;hr>, and inset and outset borders | pass (RMSE 0.0428, text 0.00 px) | pass (RMSE 0.0428, text 0.00 px) |
 
 ## Replaced content
 
@@ -132,7 +132,7 @@ Replaced content: WASM 3/3, PDFKit 3/3.
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
 | `img-object-fit` | &lt;img> (data URI) with object-fit fill, contain and cover | pass (RMSE 0.0476, text 0.00 px) | pass (RMSE 0.0476, text 0.00 px) |
-| `img-object-position-radius` | &lt;img> with object-position, object-fit none and scale-down, and a rounded, padded, bordered box | pass (RMSE 0.0440, text 0.00 px) | pass (RMSE 0.0440, text 0.00 px) |
+| `img-object-position-radius` | &lt;img> with object-position, object-fit none and scale-down, and a rounded, padded, bordered box | pass (RMSE 0.0332, text 0.00 px) | pass (RMSE 0.0332, text 0.00 px) |
 | `inline-svg` | inline &lt;svg> with shapes and text | pass (RMSE 0.0150, text 0.00 px) | pass (RMSE 0.0150, text 0.00 px) |
 
 ## Fonts
@@ -158,5 +158,5 @@ Selectors and cascade: WASM 4/5, PDFKit 4/5.
 | `class-selectors` | classes and compound class selectors | pass (RMSE 0.0180, text 0.00 px) | pass (RMSE 0.0180, text 0.00 px) |
 | `combinator-selectors` | descendant, child, sibling and pseudo-class selectors in &lt;style> | pass (RMSE 0.0190, text 0.00 px) | pass (RMSE 0.0190, text 0.00 px) |
 | `specificity` | id over class over element, !important and source order | pass (RMSE 0.0270, text 0.00 px) | pass (RMSE 0.0271, text 0.00 px) |
-| `inheritance` | inherited and non-inherited properties, inherit and initial | fail (RMSE 0.0797, text 0.00 px) | fail (RMSE 0.0797, text 0.00 px) |
+| `inheritance` | inherited and non-inherited properties, inherit and initial | fail (RMSE 0.0629, text 0.00 px) | fail (RMSE 0.0629, text 0.00 px) |
 | `custom-properties` | CSS custom properties with var() and fallbacks | pass (RMSE 0.0018, text 0.00 px) | pass (RMSE 0.0018, text 0.00 px) |

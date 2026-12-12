@@ -543,7 +543,14 @@ pub(crate) fn style(
         font_weight,
         font_variations: parley::FontVariations::List(Cow::Owned(font_variations)),
         font_features: parley::FontFeatures::List(Cow::Owned(font_features)),
-        locale: parley::Language::parse(&font_styles._x_lang.0).ok(),
+        // fontique keys Han fallback for Simplified Chinese and for no language alike; Chromium draws the first in its
+        // language's face. Simplified Chinese goes to parley as zh-SG, which fontique keys apart and shapes the same.
+        locale: parley::Language::parse(&font_styles._x_lang.0).ok().map(|lang| {
+            let simplified = lang.language() == "zh"
+                && lang.script() != Some("Hant")
+                && !matches!(lang.region(), Some("HK" | "TW" | "MO" | "SG"));
+            if simplified { parley::Language::parse("zh-SG").unwrap_or(lang) } else { lang }
+        }),
         line_height,
         vertical_align,
         word_spacing,

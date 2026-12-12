@@ -349,6 +349,15 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
             `<div class="box">${filler(4)}</div><section class="wide"><div class="box">${filler(6, 1)}</div><p>${filler(20, 2)}</p></section>`,
         ),
     },
+    // Per-character fallback as Chromium takes it (#880): the fallback face's regular font, emboldened or slanted, under
+    // bold and italic, and Han in the face of its language, Simplified Chinese for zh, zh-CN and zh-Hans.
+    {
+        name: "fonts/fallback",
+        html: small(
+            "p { margin: 0 0 4px } .sys { font-family: system-ui } [lang] { font: 22px/26px Arial }",
+            `<p><b>Lorem 漢字骨直</b> <i>ipsum 漢字骨直</i> <b>dolor ☆</b></p><p lang="zh-CN">骨直角次 简体</p><p lang="zh">骨直角次</p><p lang="zh-Hans">骨直角次</p><p lang="zh-Hant">骨直角次</p><p lang="ko-KR">骨直角次 한국어</p><p class="sys"><b>Sit 漢字</b></p>`,
+        ),
+    },
     // MathJax's SVG output for Markdown math, unchanged, as examples/markdown-math.ts prints it: an inline fraction on
     // the baseline, a display sum centred, and a table after them, in the body's colour.
     {

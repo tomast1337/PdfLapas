@@ -312,7 +312,7 @@ chrome-headless-shell in the pinned visual image):
 - **Generic families** take the faces Chromium's default font settings name: `serif` is Times New Roman, `sans-serif`
   Arial and `monospace` Courier New, each through its alias. `cursive` (Script) and `fantasy` (Impact) draw in Times
   New Roman unless the renderer has that face, as do `ui-serif`, `ui-sans-serif`, `ui-monospace`, `ui-rounded`,
-  `math` and `fangsong`. `system-ui` is the fallback chain below. A list that names no generic family ends with
+  `math` and `fangsong`. `system-ui` is the first face of the fallback chain below. A list that names no generic family ends with
   `serif`, Chromium's standard font. A component that sets no `font-family` inherits the deck's default font (the `body`
   rule of the deck stylesheet).
 - **Weight and style** pick the nearest face of the family by the CSS font matching algorithm: with regular and bold
@@ -320,8 +320,11 @@ chrome-headless-shell in the pinned visual image):
   when it has no oblique one, as Chromium does. Only a face the family lacks is synthesized: bold is emboldened and
   italic slanted, as in Chromium.
 - **Per character**, a character no face of the list has falls back to the slide text's chain: DejaVu Sans, Liberation
-  Sans, then Noto Sans CJK JP. Han text whose `lang` is `ja`, `ko`, `zh-TW` or `zh-HK` takes that language's Noto Sans
-  CJK face first. An emoji no listed face has takes the registered colour emoji font.
+  Sans, then Noto Sans CJK JP. Han text whose `lang` is Japanese, Korean or Chinese takes that language's Noto Sans CJK
+  face first, as Chromium does: `zh`, `zh-CN` and `zh-Hans` take SC, `zh-TW` and `zh-Hant` TC, `zh-HK` HK. An emoji no listed face has takes the registered colour emoji font. As in Chromium, a fallback face
+  is its family's regular upright face whatever the text's weight and style, emboldened from weight 600 and slanted
+  for italic; a bold run's Han under `lang` `ko`, `zh-TW` or `zh-HK` still takes that face's bold font when
+  it comes from a font collection file (`.ttc`) such as Noto Sans CJK's.
 - **Line positions** keep their fractions, as Chromium's print layout does: Blitz is built without parley's pixel
   quantization (`crates/vendor/blitz-dom/PATCHES.md`), and text starts from its box's unrounded position, while box
   backgrounds and borders keep Blitz's whole-pixel edges.

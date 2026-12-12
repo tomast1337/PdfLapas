@@ -193,11 +193,12 @@ pdf-core does not draw them yet:
   `<tbody>` or `<tr>`, or a `<td>` outside a row): Chromium wraps those in anonymous table boxes, Blitz builds none;
 - `vertical-align` other than `top`, `middle` and `bottom` on a cell (Blitz puts `baseline` text at the top);
 - in `border-collapse: collapse`, a border style other than `solid`, `dashed` and `dotted`, a translucent border
-  color, `background-image` or `box-shadow` on a cell, `transform` on any table part, and a row with fewer
-  cells than the table has columns (a grid slot no cell covers);
+  color, `background-image` or `box-shadow` on a cell, `transform` on any table part, and, in a table with
+  visible borders, a row with fewer cells than the table has columns (a grid slot no cell covers);
 - a `rowspan` reaching past its row group or the table, or `rowspan="0"`;
-- `opacity`, `position` other than `static`, or `visibility: collapse` on a table part, `empty-cells: hide`, and
-  `direction: rtl` on the table.
+- `opacity`, `position` other than `static` and `relative`, or `visibility: collapse` on a table part;
+  `position: relative` with an offset on a row, row group or column, or on a cell of a `border-collapse: collapse`
+  table; `empty-cells: hide`, and `direction: rtl` on the table.
 
 Column widths match Chromium's to a fraction of a pixel; a spanning cell wider than its columns grows them in
 proportion to their max-content widths, which can differ from Chromium's when some of those columns have

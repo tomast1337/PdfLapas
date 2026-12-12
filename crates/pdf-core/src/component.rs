@@ -563,7 +563,20 @@ impl Walk<'_> {
                     format!("CSS property '{property}' on the table part {name} is not drawn by the WASM renderer: render this component with Puppeteer")
                 };
                 if display.outside() == DisplayOutside::InternalTable || display.inside() == DisplayInside::Table {
-                    if styles.get_box().position != style::computed_values::position::T::Static {
+                    // `position: relative` without an offset moves nothing (KaTeX's vertical lists are such cells). Blitz
+                    // offsets a table's box and a cell's as Chromium does, but a row, row group or column has no box,
+                    // and a collapsed-border table paints its cells' backgrounds on their grid slots.
+                    let position = styles.get_box().position;
+                    let p = styles.get_position();
+                    let offset = !(p.top.is_auto() && p.right.is_auto() && p.bottom.is_auto() && p.left.is_auto());
+                    let own_box = display.inside() == DisplayInside::Table
+                        || (display.inside() == DisplayInside::TableCell
+                            && styles.get_inherited_table().border_collapse == style::computed_values::border_collapse::T::Separate);
+                    let relative = position == style::computed_values::position::T::Relative;
+                    if relative && offset && !own_box {
+                        return Err(unsupported_part("position: relative with an offset"));
+                    }
+                    if position != style::computed_values::position::T::Static && !relative {
                         return Err(unsupported_part("position"));
                     }
                     if styles.get_inherited_box().visibility == style::computed_values::visibility::T::Collapse {
@@ -812,7 +825,9 @@ impl<'d> Walk<'d> {
         let mut xs = Vec::new();
         let mut ys = Vec::new();
         if let Some(borders) = &table.collapsed_borders {
-            if covered.contains(&false) {
+            // An uncovered slot only matters to the edges around it: a table without visible borders draws as it lays out.
+            let visible = borders.horizontal.iter().chain(&borders.vertical).any(|e| e.width > 0.0);
+            if visible && covered.contains(&false) {
                 return Err(
                     "a collapsed-border table with a grid slot no cell covers (a row shorter than the others) is not drawn by the WASM renderer: render this component with Puppeteer"
                         .into(),
@@ -3048,6 +3063,27 @@ mod tests {
     }
 
     #[test]
+    fn sets_a_vertical_list_table_on_its_cells_bottom_as_katex_needs() {
+        // KaTeX's vertical lists: an inline table whose bottom-aligned, relatively positioned cell holds the stacked
+        // boxes, beside a strut column whose own `width` is its only content, inside a `min-content` box.
+        let [ops] = &lay_out(&component(
+            r#"<div style="font-size:10px;line-height:40px"><span style="display:inline-block;width:10px;height:10px;background:#0000FF"></span><span style="display:inline-block;width:min-content"><span style="display:inline-table;border-collapse:collapse"><span style="display:table-row"><span style="display:table-cell;vertical-align:bottom;position:relative"><span style="display:block;width:6px;height:30px;line-height:10px;background:#FF0000">x</span></span><span style="display:table-cell;vertical-align:bottom;width:2px;min-width:2px;font-size:1px;background:#00FF00">&#8203;</span></span></span></span></div>"#,
+        ))
+        .unwrap()[..] else {
+            panic!("one component")
+        };
+        let fills = boxes(ops);
+        let [(square, BLUE), (strut, GREEN), (list, RED)] = &fills[..] else {
+            panic!("{fills:?}")
+        };
+        // A row with no baseline-aligned cell has its baseline at its cells' bottom (CSS 2.1 §17.5.3): the list sits on
+        // the line's baseline as the square does, where the grid took the first cell's first line.
+        assert_eq!(list[1] + list[3], square[1] + square[3], "{fills:?}");
+        // The strut column keeps its 2 px at min-content.
+        assert_eq!((strut[0], strut[2]), (list[0] + 6.0, 2.0), "{fills:?}");
+    }
+
+    #[test]
     fn fails_on_deck_css_that_would_fetch() {
         let html = document(PROGRESS).replace(".slide-container {", "@import url(a.css); .slide-container {");
         let mut model = parse(&html).unwrap();
@@ -3152,8 +3188,20 @@ mod tests {
                 "rowspan=\"3\" on <td> reaches past its row group",
             ),
             (
-                r#"<table style="border-collapse:collapse"><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>"#,
+                r#"<table style="border-collapse:collapse"><tr><td style="border:1px solid">a</td><td>b</td></tr><tr><td>c</td></tr></table>"#,
                 "a collapsed-border table with a grid slot no cell covers",
+            ),
+            (
+                r#"<table><tr style="position:relative;top:2px"><td>x</td></tr></table>"#,
+                "CSS property 'position: relative with an offset' on the table part <tr>",
+            ),
+            (
+                r#"<table style="border-collapse:collapse"><tr><td style="position:relative;left:2px">x</td></tr></table>"#,
+                "CSS property 'position: relative with an offset' on the table part <td>",
+            ),
+            (
+                r#"<table><tr><td style="position:sticky">x</td></tr></table>"#,
+                "CSS property 'position' on the table part <td>",
             ),
             (
                 r#"<table style="border-collapse:collapse"><tr><td style="border:2px double red">x</td></tr></table>"#,

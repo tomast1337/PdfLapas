@@ -42,6 +42,14 @@ where Chromium does. `git diff` of `crates/vendor/blitz-dom` against the commit 
 - **Spans.** `TableCell` keeps its `colspan` and `rowspan`. `colspan` is clamped to 1..1000 as HTML does, so `0` is 1.
   The column cursor kept a rowspan's columns one row too few, so a cell in the row after a `rowspan="2"` cell landed
   under it; it now counts the cell's own row.
+- **Table baseline.** Taffy's grid gave a table the first line of its first cell as its baseline. `layout/mod.rs` now
+  follows CSS 2.1 §17.5.3: when no cell of the first row is aligned to its baseline, the row's (and so the table's)
+  baseline is the bottom content edge of its lowest cell. KaTeX's vertical lists are inline tables of
+  `vertical-align: bottom` cells and sat a line too low without it (#920).
+- **Cell min-content width.** The content-size probe left out a cell's own length `width` and `min-width`, which
+  CSS Tables 3 §3.9.2 counts in its min-content contribution, so a strut column (`width: 2px`, a zero-width space)
+  collapsed to nothing inside a `min-content` box. `auto_layout_style` now takes the larger, with padding and border
+  for `content-box` (#920).
 
 - **List numbering.** Upstream numbered an `<ol>` from `start - 1` (a `usize`, so `start="0"` underflowed), read
   `reversed` only as `reversed="true"`, ignored `<li value>` and had no roman numerals. `layout/construct.rs` and

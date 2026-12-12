@@ -1076,11 +1076,33 @@ pub(crate) fn auto_layout_style(
             .margin
             .resolve_or_zero(None, super::resolve_calc_value);
         let margin = margin.left + margin.right;
+        // A cell's min-content contribution is at least its own length `width` and `min-width`
+        // (CSS Tables 3 §3.9.2), which the content-size probe leaves out.
+        let own = [cell.style.size.width, cell.style.min_size.width.into()]
+            .into_iter()
+            .filter(|d| d.tag() == taffy::CompactLength::LENGTH_TAG)
+            .map(|d| d.value())
+            .fold(0.0f32, f32::max);
+        let own = if own > 0.0 && cell.style.box_sizing == taffy::BoxSizing::ContentBox {
+            let padding = cell
+                .style
+                .padding
+                .resolve_or_zero(None, super::resolve_calc_value);
+            let border = cell
+                .style
+                .border
+                .resolve_or_zero(None, super::resolve_calc_value);
+            own + padding.left + padding.right + border.left + border.right
+        } else {
+            own
+        };
         let cell_min = probe(
             wrapper,
             taffy::SizingMode::ContentSize,
             taffy::AvailableSpace::MinContent,
-        ) + margin;
+        )
+        .max(own)
+            + margin;
         let cell_max = probe(
             wrapper,
             taffy::SizingMode::InherentSize,

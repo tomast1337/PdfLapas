@@ -1625,9 +1625,11 @@ export function normalizeText(
     const eastAsianText = stacked.some(paragraph => paragraph.runs.some(run => isEastAsian(run.text)));
     const spacedLine = RENDERING_TARGETS[target].spacedVerticalLine;
 
-    // A spaced `eaVert` box of Latin alone, whose glyphs lie sideways on the line box's baseline, moves them too (#867).
-    if ((direction === "eastAsianVertical" || direction === "mongolianVertical") && RENDERING_TARGETS[target].winVerticalGlyphs && (eastAsianText || (direction === "eastAsianVertical" && spacedLine))) {
+    // A box of Latin alone, whose glyphs lie sideways on the line box's baseline, moves them too (#867).
+    if ((direction === "eastAsianVertical" || direction === "mongolianVertical") && RENDERING_TARGETS[target].winVerticalGlyphs && (eastAsianText || spacedLine)) {
         shifted = [];
+        // How far a `mongolianVert` box's spaced lines before this one have moved it back toward the box's start.
+        let carried = 0;
 
         for (const paragraph of stacked) {
             // How far a spaced line's glyphs lie toward its under side from its middle (RENDERING_TARGETS.spacedVerticalLine,
@@ -1640,22 +1642,20 @@ export function normalizeText(
                 const fontSize = Math.max(...paragraph.runs.map(run => run.fontSize));
                 const single = PPTX_DEFAULTS.text.singleLineEm * fontSize;
                 const height = paragraph.lineBox.height;
-                const over = height > single && height < spacedLine.underBelowEm * fontSize ? height - single : spacedLine.share * (height - single);
+                // 1e-6: a 200% line is 2.4em up to float rounding.
+                const over = height > single && height <= spacedLine.underUpToEm * fontSize + 1e-6 ? height - single : spacedLine.share * (height - single);
 
                 under = over + single / 2 - height / 2;
+
+                if (direction === "mongolianVertical") {
+                    under += carried;
+                    carried += height - single - over;
+                }
             }
 
-            // A line of Latin alone (#867), measured against PowerPoint's PDF export of synthetic decks, puts its baseline
-            // where a line with East Asian text puts its Latin runs' (24pt Arial at exact 48pt: 41.76pt from the box's
-            // right, 41.92 modelled, where the line box's baseline is 36.00); a single-spaced one stays on that baseline.
-            // shortcut: 24pt Arial at exact 48pt is the only spacing measured; measure other sizes, spacings and faces
-            // when a deck spaces such a line, and a `mongolianVert` one, which keeps the line box's baseline.
+            // A line of Latin alone (#867), single-spaced too, puts its baseline where a line with East Asian text puts its
+            // Latin runs' (RENDERING_TARGETS.spacedVerticalLine).
             if (!eastAsianText) {
-                if (!under) {
-                    shifted.push(paragraph);
-                    continue;
-                }
-
                 const runs: NormalizedTextRun[] = [];
 
                 for (const run of paragraph.runs) {

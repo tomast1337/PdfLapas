@@ -175,10 +175,11 @@ export type RenderingTargetProfile = {
     /**
      * With `winVerticalGlyphs`, where a turned line whose height is not the single line's (`lineSpacing`,
      * `lineSpacingMultiple`) puts the single line's box across it: `share` of the room the spacing adds (or takes)
-     * past the line's over edge, but against its under edge when the line is taller than the single line and under
-     * `underBelowEm` em. Undefined keeps it centred on the line.
+     * past the line's over edge, but against its under edge when the line is taller than the single line and at most
+     * `underUpToEm` em. In a `mongolianVert` box each line also moves by the room its lines before took past their
+     * single line's boxes and the over room. Undefined keeps it centred on the line.
      */
-    readonly spacedVerticalLine: { readonly share: number; readonly underBelowEm: number } | undefined;
+    readonly spacedVerticalLine: { readonly share: number; readonly underUpToEm: number } | undefined;
     /**
      * With explicit line spacing (`lineSpacing`, or a `lineSpacingMultiple` other than 1), each line's baseline below its
      * top as a fraction of the line height; undefined keeps `text.lineDescentEm` above its bottom.

@@ -1464,7 +1464,6 @@ describe("text DOM rendering", () => {
         expect(latin?.verticalShift?.y).toBe(px(0));
         expect(upright?.verticalShift?.y).toBeGreaterThan(0);
         expect(runs("libreoffice", mixed).map(run => run.verticalShift)).toEqual([undefined, undefined]);
-        expect(runs("powerpoint", "Latin").map(run => run.verticalShift)).toEqual([undefined]);
 
         const presentation = new PuppeteerGenPowerPoint();
 
@@ -1476,7 +1475,8 @@ describe("text DOM rendering", () => {
 
     // #822: measured against PowerPoint's PDF export of synthetic decks (Arial at 12, 24 and 40pt, exact 12 to 72pt and 80
     // to 200%), a spaced eaVert line puts its single line's box three quarters of the added room past the over edge, but
-    // against the under edge while the line is taller than single and under 3em (24pt at exact 48pt: 9.5pt left).
+    // against the under edge while the line is taller than single and at most twice it (24pt at exact 48pt: 9.5pt left;
+    // at exact 58pt three quarters: 44.55pt from the box's right, 44.62 modelled).
     test("places a spaced eaVert line's glyphs across it as PowerPoint does", () => {
         const shift = (target: "libreoffice" | "powerpoint", spacing: { lineSpacing?: number; lineSpacingMultiple?: number }) =>
             normalizeText([{ text: "Latin " }, { text: "中文" }], { fontFace: "Arial", fontSize: 24, vert: "eaVert", ...spacing }, target).paragraphs[0]!.runs.map(run => run.verticalShift?.x ?? 0);
@@ -1484,13 +1484,18 @@ describe("text DOM rendering", () => {
         const em = pointsToPixels(pt(24));
         const moved = (spacing: { lineSpacing?: number; lineSpacingMultiple?: number }) => shift("powerpoint", spacing).map((x, index) => x - (single[index] ?? 0));
 
-        // Under 3em: the single line's 1.2em box against the under edge, its middle 0.6em above it.
-        for (const x of moved({ lineSpacing: 48 })) {
-            expect(x).toBeCloseTo(-(pointsToPixels(pt(48)) - 0.6 * em - pointsToPixels(pt(24))), 6);
+        // Up to twice the single line (2.4em, 200% too): the single line's 1.2em box against the under edge, its middle
+        // 0.6em above it.
+        for (const spacing of [{ lineSpacing: 48 }, { lineSpacingMultiple: 2 }]) {
+            const height = spacing.lineSpacing === undefined ? 2.4 * em : pointsToPixels(pt(spacing.lineSpacing));
+
+            for (const x of moved(spacing)) {
+                expect(x).toBeCloseTo(-(height - 0.6 * em - height / 2), 6);
+            }
         }
 
-        // From 3em, and below the single line: three quarters of the room past the over edge.
-        for (const lead of [72, 12]) {
+        // Past twice the single line, and below it: three quarters of the room past the over edge.
+        for (const lead of [58, 72, 12]) {
             for (const x of moved({ lineSpacing: lead })) {
                 expect(x).toBeCloseTo(-(0.75 * (pointsToPixels(pt(lead)) - 1.2 * em) + 0.6 * em - pointsToPixels(pt(lead)) / 2), 6);
             }
@@ -1500,9 +1505,10 @@ describe("text DOM rendering", () => {
         expect(shift("libreoffice", { lineSpacing: 48 })).toEqual([0, 0]);
     });
 
-    // #867: measured against PowerPoint's PDF export of synthetic decks, a spaced eaVert line of Latin alone puts its
-    // baseline where an East Asian line puts its Latin runs' (24pt Arial at exact 48pt: 41.76pt from the box's right,
-    // 41.92 modelled, where the line box's baseline is 36pt).
+    // #867: measured against PowerPoint's PDF export of synthetic decks, an eaVert or mongolianVert line of Latin alone
+    // puts its baseline where an East Asian line puts its Latin runs' (24pt Arial at exact 48pt: 41.76pt from the box's
+    // right, 41.92 modelled, where the line box's baseline is 36pt; single: 22.66, 22.72 modelled), and a mongolianVert
+    // box steps its lines on by the single line plus the over room (exact 96pt: 79.20pt, 79.20 modelled).
     test("moves a spaced eaVert line of Latin alone off the line box's baseline as PowerPoint does", () => {
         const box = (target: "libreoffice" | "powerpoint", vert: "eaVert" | "mongolianVert", spacing: { lineSpacing?: number }) =>
             normalizeText([{ text: "Lorem ipsum" }], { fontFace: "Arial", fontSize: 24, vert, margin: 0, ...spacing }, target).paragraphs[0]!;
@@ -1512,8 +1518,16 @@ describe("text DOM rendering", () => {
         expect(pixelsToPoints(spaced.lineBox.baseline)).toBeCloseTo(36, 6);
         // Arial's win pair: (1854 - 434) / 2 / 2048 em below the line's middle, then 9.6pt toward its under side.
         expect(pixelsToPoints(px(spaced.lineBox.baseline - x))).toBeCloseTo(24 + (24 * 710) / 2048 + 9.6, 6);
-        expect(box("powerpoint", "eaVert", {}).runs[0]?.verticalShift).toBeUndefined();
-        expect(box("powerpoint", "mongolianVert", { lineSpacing: 48 }).runs[0]?.verticalShift).toBeUndefined();
+        const single = box("powerpoint", "eaVert", {});
+
+        expect(pixelsToPoints(px(single.lineBox.baseline - (single.runs[0]?.verticalShift?.x ?? 0)))).toBeCloseTo(pixelsToPoints(single.lineBox.height) / 2 + (24 * 710) / 2048, 6);
+
+        const mongolian = normalizeText([{ text: "Lorem", options: { breakLine: true } }, { text: "ipsum" }], { fontFace: "Arial", fontSize: 24, vert: "mongolianVert", margin: 0, lineSpacing: 96 }, "powerpoint").paragraphs;
+        const [first, second] = mongolian.map(paragraph => paragraph.runs[0]?.verticalShift?.x ?? 0);
+
+        expect(mongolian).toHaveLength(2);
+        // 96 - 28.8 - 0.75 * (96 - 28.8): the room past the over edge the first line leaves out.
+        expect(pixelsToPoints(px((first ?? 0) - (second ?? 0)))).toBeCloseTo(16.8, 6);
         expect(box("libreoffice", "eaVert", { lineSpacing: 48 }).runs[0]?.verticalShift).toBeUndefined();
     });
 

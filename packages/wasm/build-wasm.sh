@@ -223,7 +223,9 @@ root=$PWD
 # again (#932), 2,707,640 -> 2,707,790 B measured; budget = that size.
 # -144 B: Blitz's box edges snapped to the print zoom with its own copy of taffy's rounding, and parley's grid set per
 # layout (#952), 2,707,790 -> 2,707,646 B measured; budget = that size.
-GZIP_BUDGET=2707646
+# -457 B: a box's solid square border stroked or filled a rectangle per side as Chromium paints it, its sides no
+# longer one trapezoid path (#954), 2,707,646 -> 2,707,189 B measured; budget = that size.
+GZIP_BUDGET=2707189
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

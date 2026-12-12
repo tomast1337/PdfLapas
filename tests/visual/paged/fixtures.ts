@@ -5,6 +5,8 @@
 // Margin boxes inherit from the root, so the documents with them set their font on <html>. Chromium adds no blank page
 // for a left or right break, so no page matches @page :blank; the Rust tests cover it.
 
+import { KATEX_CSS, KATEX_DISPLAY, KATEX_INLINE } from "./katex";
+
 /** The `pageSize` both renderers get, in inches: US Letter, for a document whose @page rule sets no size. */
 export const PAGED_FALLBACK = { width: 8.5, height: 11 } as const;
 
@@ -357,5 +359,32 @@ export const PAGED_FIXTURES: readonly PagedFixture[] = [
             `body { color: #222 } mjx-container[display="true"] { display: block; text-align: center; margin: 8px 0 } p { margin: 0 0 8px } table { border-collapse: collapse } th, td { border: 1px solid #999; padding: 2px 8px } th { background: #eee }`,
             `<p>Lorem ipsum ${MATH_INLINE} dolor sit amet.</p>${MATH_DISPLAY}<table><tr><th>Symbol</th><th>Value</th></tr><tr><td>Alpha</td><td>3.14159</td></tr><tr><td>Bravo</td><td>2.71828</td></tr></table>`,
         ),
+    },
+    // MathML Core in a font without a MATH table (Liberation Serif, mathematical italic from DejaVu Serif): fractions,
+    // scripts, radicals and limits on the text's baseline.
+    {
+        name: "math/mathml-inline",
+        html: small(
+            "p { margin: 0 0 8px }",
+            `<p>Lorem <math><mfrac><mi>a</mi><mi>b</mi></mfrac></math> ipsum <math><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msub><mi>y</mi><mi>i</mi></msub></math> dolor <math><msqrt><mi>x</mi><mo>+</mo><mn>1</mn></msqrt></math> sit.</p><p>Amet <math><mroot><mi>x</mi><mn>3</mn></mroot></math> and <math><mover><mi>x</mi><mo>&#x2192;</mo></mover><mo>&#x2264;</mo><munder><mi>lim</mi><mi>n</mi></munder></math> or <math><mtext>if</mtext><mspace width="1em"></mspace><msubsup><mi>z</mi><mi>j</mi><mn>2</mn></msubsup></math> end.</p>`,
+        ),
+    },
+    // Display MathML centred: limits over and under a sum, a fraction in display style with parentheses, a matrix.
+    {
+        name: "math/mathml-display",
+        html: small(
+            "p { margin: 0 0 8px }",
+            `<p>Lorem ipsum dolor sit amet.</p><math display="block"><munderover><mo>&#x2211;</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mi>k</mi><mo>=</mo><mfrac><mrow><mi>n</mi><mo stretchy="false">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><mn>2</mn></mfrac></math><p>Consectetur adipiscing.</p><math display="block"><mrow><mo>(</mo><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable><mo>)</mo></mrow></math>`,
+        ),
+    },
+    // KaTeX's HTML output with its stylesheet and fonts (katex.ts): inline tables of positioned cells for its vertical lists.
+    {
+        name: "math/katex-html",
+        html: small(`p { margin: 0 0 8px } ${KATEX_CSS}`, `<p>Lorem ${KATEX_INLINE} sit.</p>${KATEX_DISPLAY}<p>Amet consectetur.</p>`),
+        files: {
+            "katex/KaTeX_Main-Regular.ttf": { path: new URL("katex/KaTeX_Main-Regular.ttf", import.meta.url) },
+            "katex/KaTeX_Math-Italic.ttf": { path: new URL("katex/KaTeX_Math-Italic.ttf", import.meta.url) },
+            "katex/KaTeX_Size2-Regular.ttf": { path: new URL("katex/KaTeX_Size2-Regular.ttf", import.meta.url) },
+        },
     },
 ];

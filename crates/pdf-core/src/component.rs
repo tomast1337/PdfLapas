@@ -46,8 +46,8 @@ use crate::text::font::{CJK_FALLBACK_BY_LANG, FALLBACK_FAMILIES, METRIC_ALIASES}
 use crate::text::outline::{Ink, glyph_ink, glyph_intercepts};
 
 /// Elements Blitz draws as replaced content, form controls or scripts, which the walk does not draw.
-const UNDRAWN_ELEMENTS: [&str; 16] = [
-    "canvas", "video", "audio", "iframe", "object", "embed", "picture", "input", "button", "select", "textarea", "meter", "progress", "script", "link", "math",
+const UNDRAWN_ELEMENTS: [&str; 15] = [
+    "canvas", "video", "audio", "iframe", "object", "embed", "picture", "input", "button", "select", "textarea", "meter", "progress", "script", "link",
 ];
 /// Chromium's size for a replaced element without one of its own (CSS Images 3 default object size).
 const DEFAULT_OBJECT_SIZE: (f32, f32) = (300.0, 150.0);
@@ -287,6 +287,9 @@ impl Renderer {
             };
             collection.set_generic_families(generic, ids.into_iter());
         }
+        // Then DejaVu Serif, where fontconfig finds the mathematical italic letters MathML's `<mi>` draws (U+1D400 on),
+        // which no face of the chain has.
+        let chain: Vec<_> = chain.into_iter().chain(collection.family_id("DejaVu Serif")).collect();
         // A character no face of its `font-family` list has falls back by its script, as Blink asks fontconfig's
         // sans-serif per character: the slide text's chain, keyed for every script parley names a segment by (the ICU
         // short names it converts them with), with Han's `lang` keys starting with that `lang`'s CJK face.
@@ -364,6 +367,10 @@ impl Renderer {
             }
         }
         document.resolve(0.0);
+        // Each `<math>` it does not draw is refused where it is, as a picture that is not drawn is.
+        for (id, why) in crate::mathml::lay_out(document)? {
+            pictures.insert(id, Err(why));
+        }
         // Each inline `<svg>` as an SVG image: its markup, in the SVG namespace, with the font its text inherits from
         // the component and the `color` its `currentColor` names set on its root, where Chromium's CSS cascade gives them.
         // shortcut: a `fill` or `stroke` inherited from HTML is not resolved; resolve it from the computed styles if a
@@ -3084,6 +3091,41 @@ mod tests {
     }
 
     #[test]
+    fn lays_out_mathml_fractions_scripts_and_radicals_as_chromium_does_without_a_math_table() {
+        let [ops] = &lay_out(&component(
+            r#"<div style="font-size:20px;color:#FF0000"><math display="block"><mfrac><mn>1</mn><mn>22</mn></mfrac><msup><mi>x</mi><mn>2</mn></msup><msqrt><mn>3</mn></msqrt></math></div>"#,
+        ))
+        .unwrap()[..] else {
+            panic!("one component")
+        };
+        let fills = boxes(ops);
+        let [(bar, RED), (overbar, RED)] = &fills[..] else { panic!("{fills:?}") };
+        let texts = texts(ops);
+        let at = |text: &str| {
+            let t = texts.iter().find(|t| t.0 == text).unwrap_or_else(|| panic!("{text} in {texts:?}"));
+            (f64::from(t.1), f64::from(t.2), t.4)
+        };
+        // The fraction: its children in display style keep their size, the wider one 1 px inside the bar's ends, the
+        // other centred; the numerator over the bar, the denominator under it.
+        let (one, twenty_two) = (at("1"), at("22"));
+        // Blitz rounds boxes, the bar's too, to whole px.
+        assert!(
+            (twenty_two.0 - bar[0]).abs() < 0.5 && one.0 > bar[0] + 1.0 && one.2 == 20.0,
+            "{texts:?} {fills:?}"
+        );
+        assert!(one.1 < bar[1] && twenty_two.1 > bar[1] + bar[3] + 10.0, "{texts:?} {fills:?}");
+        // The script a level down (71 %), raised; the base's `mi` in mathematical italic (`text-transform: math-auto`).
+        let (x, two) = (at("\u{1D465}"), at("2"));
+        assert!((two.2 - 14.2).abs() < 0.01 && two.1 < x.1 && two.0 > x.0, "{texts:?}");
+        // The radical: its sign before the base and the overbar over the base, above its ink.
+        let (sign, three) = (at("\u{221A}"), at("3"));
+        assert!(
+            sign.0 < three.0 && (overbar[0] - three.0).abs() < 0.5 && overbar[1] < three.1 - 10.0,
+            "{texts:?} {fills:?}"
+        );
+    }
+
+    #[test]
     fn fails_on_deck_css_that_would_fetch() {
         let html = document(PROGRESS).replace(".slide-container {", "@import url(a.css); .slide-container {");
         let mut model = parse(&html).unwrap();
@@ -3198,6 +3240,14 @@ mod tests {
             (
                 r#"<table style="border-collapse:collapse"><tr><td style="position:relative;left:2px">x</td></tr></table>"#,
                 "CSS property 'position: relative with an offset' on the table part <td>",
+            ),
+            (
+                r#"<math><mmultiscripts><mi>x</mi></mmultiscripts></math>"#,
+                "<math> is not drawn by the WASM renderer: its <mmultiscripts> is a MathML element outside MathML Core's common layouts",
+            ),
+            (
+                r#"<math><mfrac><mi>x</mi></mfrac></math>"#,
+                "<math> is not drawn by the WASM renderer: its <mfrac> has the wrong number of children",
             ),
             (
                 r#"<table><tr><td style="position:sticky">x</td></tr></table>"#,

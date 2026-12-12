@@ -7,10 +7,10 @@ use skrifa::outline::{DrawSettings, OutlineGlyphCollection, OutlinePen};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 
 /// Writes font-unit outlines (y up, origin on the pen) into a y-down path at the pen position.
-struct Pen<'a> {
-    path: &'a mut BezPath,
-    x: f64,
-    y: f64,
+pub(crate) struct Pen<'a> {
+    pub(crate) path: &'a mut BezPath,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
 }
 
 impl Pen<'_> {

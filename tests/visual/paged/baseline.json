@@ -734,5 +734,21 @@
     "rmse": 0.0073,
     "textDelta": 0.15,
     "unmatched": 0
+  },
+  "fonts/fallback": {
+    "result": "fail",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0682,
+    "textDelta": 0.71,
+    "unmatched": 0
+  },
+  "fonts/fallback@pdfkit": {
+    "result": "fail",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0682,
+    "textDelta": 0.71,
+    "unmatched": 0
   }
 }

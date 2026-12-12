@@ -6,7 +6,7 @@ import type { DefaultTreeAdapterTypes } from "parse5";
 import type { FontFileResult, UnreadableFont } from "#src/defaults";
 import { sfntTables, unicodeGlyphs } from "#src/fontMetrics";
 import { subsetFont } from "#src/fontSubset";
-import { woffFont } from "#src/fontWoff";
+import { woff2Font } from "#src/fontWoff2";
 import { dataUri } from "#src/normalize/image";
 import { renderChart } from "./chart";
 import { parseMarkup } from "./fragment";
@@ -315,7 +315,7 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
         }
 
         // `<` escaped as CSS reads it, so a face name cannot close the <style> element it is written in.
-        rules.push(`@font-face { font-family: ${fontFamilyCSS(face.face).replaceAll("<", "\\3c ")}; font-style: ${face.italic ? "italic" : "normal"}; font-weight: ${face.weight}; src: url(${dataUri(woffFont(subset.bytes), "font/woff")}); }`);
+        rules.push(`@font-face { font-family: ${fontFamilyCSS(face.face).replaceAll("<", "\\3c ")}; font-style: ${face.italic ? "italic" : "normal"}; font-weight: ${face.weight}; src: url(${dataUri(woff2Font(subset.bytes), "font/woff2")}); }`);
     }
 
     return { kind: "css", css: rules.join("\n") };

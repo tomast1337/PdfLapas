@@ -152,13 +152,13 @@ the head carries the deck's own faces:
         font-family: "Liberation Sans";
         font-style: normal;
         font-weight: 400;
-        src: url(data:font/woff;base64,…);
+        src: url(data:font/woff2;base64,…);
     }
     @font-face {
         font-family: "Liberation Sans";
         font-style: normal;
         font-weight: 700;
-        src: url(data:font/woff;base64,…);
+        src: url(data:font/woff2;base64,…);
     }
 </style>
 ```
@@ -171,10 +171,11 @@ the head carries the deck's own faces:
   shares its rule, so a renderer emboldens it as it would the installed face. Rules are in order of face name, then
   weight and style; the same deck gives the same bytes.
 - **The properties, in this order:** `font-family` (one quoted family, escaped as in a run's `font-family`, with `<`
-  written `\3c ` so it cannot end the element), `font-style`, `font-weight`, `src`. `src` is `url(data:font/woff;base64,…)`,
-  the font as WOFF 1.0 (each table zlib-compressed, #845), with no quotes or `format()`: only `data:`, so the document
-  never depends on a base URL or the network. Readers also take an uncompressed `data:font/ttf` (TrueType outlines) or
-  `data:font/otf` (CFF), as `toHtml()` wrote before. Anything else in the element is an error for the WASM reader.
+  written `\3c ` so it cannot end the element), `font-style`, `font-weight`, `src`. `src` is `url(data:font/woff2;base64,…)`,
+  the font as WOFF 2.0 (all tables in one Brotli stream, glyf and loca untransformed, #845), with no quotes or
+  `format()`: only `data:`, so the document never depends on a base URL or the network. Readers also take
+  `data:font/woff` (WOFF 1.0), an uncompressed `data:font/ttf` (TrueType outlines) or `data:font/otf` (CFF), as
+  `toHtml()` wrote before, and a WOFF2 with transformed glyf, loca or hmtx tables. Anything else in the element is an error for the WASM reader.
 - **A subset, glyph ids unchanged.** The font holds the face's tables with the outlines of every glyph the deck's
   characters reach (through the cmap, GSUB substitutions and composite glyphs) and every other glyph's outline empty;
   its cmap maps only those characters, and its `post` has no glyph names. GSUB, GPOS and `kern` are the face's own,
@@ -941,8 +942,8 @@ backend.
   writes it: a bare name such as `Arial` or `sans-serif` is an error, since those are the print step's. A run's `font-kerning` is `none`, `normal` or `auto`; `none` turns the font's `kern` feature off
   in the layout.
 - **Embedded fonts are `data:` URIs.** `<style id="pdflapas-fonts">` holds only [`@font-face` rules](#embedded-fonts)
-  in the form `toHtml()` writes; another property, a `src` that is not a base64 `data:font/woff`, `data:font/ttf` or
-  `data:font/otf` URI, or a font the renderer cannot read is an error naming the family.
+  in the form `toHtml()` writes; another property, a `src` that is not a base64 `data:font/woff2`, `data:font/woff`,
+  `data:font/ttf` or `data:font/otf` URI, or a font the renderer cannot read is an error naming the family.
 - **Images are `data:` URIs.** The parser fetches nothing; a path or URL in `src` is an error (`toHtml()`
   always inlines images). PNG, JPEG, GIF and WebP are recognized by their bytes, whatever the media type
   says, as browsers sniff them; an animated GIF or WebP draws its first frame, and a GIF whose first frame

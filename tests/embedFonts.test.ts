@@ -1,11 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { brotliDecompressSync } from "node:zlib";
 import { create, type Font, type FontCollection } from "fontkit";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
-import { unzlibSync } from "fflate";
+import { brotliCompress } from "../packages/pptxgenjs/src/brotli";
 import { subsetFont } from "../packages/pptxgenjs/src/fontSubset";
-import { woffFont } from "../packages/pptxgenjs/src/fontWoff";
+import { woff2Font } from "../packages/pptxgenjs/src/fontWoff2";
 import { modelToHtml as coreModelToHtml } from "../packages/pptxgenjs/src/html";
 import { modelToHtml, PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import type { FontFileResult } from "../packages/pptxgenjs/src/defaults";
@@ -118,40 +119,74 @@ describe("subsetFont", () => {
     });
 });
 
-describe("woffFont", () => {
-    test("compresses each table of a subset, which fontkit reads as the sfnt it came from (#845)", () => {
-        const codePoints = Array.from(`${CJK_TEXT}Lorem`, character => character.codePointAt(0) ?? 0);
-        const subset = subsetFont(cjk, 0, codePoints);
+describe("woff2Font", () => {
+    test("packs a subset's tables into one Brotli stream, which fontkit reads as the sfnt it came from (#845)", async () => {
+        for (const [font, text] of [
+            [cjk, CJK_TEXT],
+            [liberation, LATIN],
+        ] as const) {
+            const subset = subsetFont(
+                font,
+                0,
+                Array.from(`${text}Lorem`, character => character.codePointAt(0) ?? 0),
+            );
 
-        if (subset.kind !== "font") {
-            throw new Error("the subset of the CJK face is not a font");
+            if (subset.kind !== "font") {
+                throw new Error("the subset is not a font");
+            }
+
+            const woff2 = woff2Font(subset.bytes);
+            const [sfnt, view] = [new DataView(subset.bytes.buffer, subset.bytes.byteOffset), new DataView(woff2.buffer)];
+
+            // Signature, flavor, length, numTables, totalSfntSize; the file ends on a 4-byte boundary.
+            expect([view.getUint32(0), view.getUint32(4), view.getUint32(8), view.getUint16(12), view.getUint32(16)]).toEqual([0x774f4632, sfnt.getUint32(0), woff2.length, sfnt.getUint16(4), subset.bytes.length]);
+            expect(woff2.length % 4).toBe(0);
+            expect(woff2Font(subset.bytes)).toEqual(woff2);
+            const [decoded, original] = [create(Buffer.from(woff2)) as Font, create(Buffer.from(subset.bytes)) as Font];
+
+            expect(decoded.type).toBe("WOFF2");
+            expect([decoded.unitsPerEm, decoded.ascent, decoded.descent, decoded.numGlyphs]).toEqual([original.unitsPerEm, original.ascent, original.descent, original.numGlyphs]);
+            expect(decoded.layout(text).positions.map(position => position.xAdvance)).toEqual(original.layout(text).positions.map(position => position.xAdvance));
+            expect(decoded.layout(text).glyphs.map(glyph => glyph.path.toSVG())).toEqual(original.layout(text).glyphs.map(glyph => glyph.path.toSVG()));
+        }
+    });
+
+    test("is smaller than WOFF 1.0 was for the same subsets (#845)", () => {
+        const subset = subsetFont(
+            cjk,
+            0,
+            Array.from(CJK_TEXT, character => character.codePointAt(0) ?? 0),
+        );
+        const woff2 = subset.kind === "font" ? woff2Font(subset.bytes) : undefined;
+
+        // WOFF 1.0 (per-table zlib) of this subset was 408,684 bytes.
+        expect(woff2?.length ?? Infinity).toBeLessThan(300_000);
+    });
+});
+
+describe("brotliCompress", () => {
+    test("writes streams zlib's Brotli decoder reads back to the input, the same bytes each time (#845)", () => {
+        let seed = 1;
+        const random = () => {
+            seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+
+            return seed / 2 ** 32;
+        };
+        // Empty, one byte, long runs, noise, and short inputs over small alphabets, which give one-symbol codes.
+        const inputs = [new Uint8Array(0), new Uint8Array([7]), new Uint8Array(100_000), new Uint8Array(70_000).map((_, index) => index & 1), new Uint8Array(300_000).map(() => Math.floor(random() * 256)), liberation];
+
+        for (let index = 0; index < 200; index++) {
+            const alphabet = 1 + Math.floor(random() * 20);
+
+            inputs.push(new Uint8Array(Math.floor(random() * 5000)).map(() => Math.floor(random() * alphabet)));
         }
 
-        const woff = woffFont(subset.bytes);
-        const [sfnt, view] = [new DataView(subset.bytes.buffer, subset.bytes.byteOffset), new DataView(woff.buffer)];
-        const count = sfnt.getUint16(4);
+        for (const input of inputs) {
+            const compressed = brotliCompress(input);
 
-        // A third of the sfnt or less: the subset's whole-font hmtx, vmtx and CFF index are runs deflate shrinks.
-        expect(woff.length).toBeLessThan(subset.bytes.length / 2);
-        expect([view.getUint32(0), view.getUint32(4), view.getUint32(8), view.getUint16(12), view.getUint32(16)]).toEqual([0x774f4646, sfnt.getUint32(0), woff.length, count, subset.bytes.length]);
-        for (let index = 0; index < count; index++) {
-            const [record, sfntRecord] = [44 + index * 20, 12 + index * 16];
-            const [offset, compLength, origLength] = [view.getUint32(record + 4), view.getUint32(record + 8), view.getUint32(record + 12)];
-            const stored = woff.subarray(offset, offset + compLength);
-            const original = subset.bytes.subarray(sfnt.getUint32(sfntRecord + 8), sfnt.getUint32(sfntRecord + 8) + sfnt.getUint32(sfntRecord + 12));
-
-            expect(view.getUint32(record)).toBe(sfnt.getUint32(sfntRecord));
-            expect(view.getUint32(record + 16)).toBe(sfnt.getUint32(sfntRecord + 4));
-            expect(origLength).toBe(original.length);
-            expect(compLength < origLength ? unzlibSync(stored) : stored).toEqual(original);
+            expect(new Uint8Array(brotliDecompressSync(compressed))).toEqual(input);
+            expect(brotliCompress(input)).toEqual(compressed);
         }
-
-        expect(woffFont(subset.bytes)).toEqual(woff);
-        const font = create(Buffer.from(woff)) as Font;
-        const sfntFont = create(Buffer.from(subset.bytes)) as Font;
-
-        expect(font.layout(CJK_TEXT).positions.map(position => position.xAdvance)).toEqual(sfntFont.layout(CJK_TEXT).positions.map(position => position.xAdvance));
-        expect(font.layout(CJK_TEXT).glyphs.map(glyph => glyph.path.toSVG())).toEqual(sfntFont.layout(CJK_TEXT).glyphs.map(glyph => glyph.path.toSVG()));
     });
 });
 
@@ -168,7 +203,7 @@ describe('embedFonts: "subset"', () => {
         const rules = html.match(/<style id="pdflapas-fonts">([^<]*)<\/style>/)?.[1]?.split("\n") ?? [];
 
         expect(rules).toHaveLength(1);
-        expect(rules[0]).toStartWith(`@font-face { font-family: "${FACE}"; font-style: normal; font-weight: 400; src: url(data:font/woff;base64,`);
+        expect(rules[0]).toStartWith(`@font-face { font-family: "${FACE}"; font-style: normal; font-weight: 400; src: url(data:font/woff2;base64,`);
         expect(html).toBe((await deck({}).toHtml()).html);
     });
 
@@ -248,7 +283,7 @@ describe('embedFonts: "subset"', () => {
         const html = (await deck({ font: withFsType(liberation, 0x0100) }).toHtml()).html;
         const data = Buffer.from(html.match(/base64,([^)]*)\)/)?.[1] ?? "", "base64");
 
-        // WOFF's totalSfntSize: the font it holds.
+        // WOFF2's totalSfntSize: the font it holds.
         expect(data.readUInt32BE(16)).toBe(liberation.length);
     });
 
@@ -277,6 +312,16 @@ describe('embedFonts: "subset"', () => {
         expect(Buffer.from(await chartDeck(true, renderer).toPdf()).includes("LiberationSans")).toBe(true);
         // Without the rule, chart SVG text in the face is reported like slide text (#926).
         await expect(chartDeck(false, renderer).toPdf()).rejects.toThrow(`"${FACE}"`);
+        // pdf-core unpacks the WOFF2 into the sfnt it was made from: the same PDF as from the subset itself (#845).
+        const document = await deck({ renderer }).toHtml();
+        const subset = subsetFont(
+            liberation,
+            0,
+            Array.from(LATIN, character => character.codePointAt(0) ?? 0),
+        );
+        const ttf = `data:font/ttf;base64,${Buffer.from(subset.kind === "font" ? subset.bytes : []).toString("base64")}`;
+
+        expect(await renderer.render({ ...document, html: document.html.replace(/data:font\/woff2;base64,[^)]*/, ttf) })).toEqual(await renderer.render(document));
     });
 
     test("the PDFKit renderer draws the embedded subset of a face it was not given", async () => {

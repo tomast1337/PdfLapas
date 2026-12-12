@@ -110,9 +110,6 @@ const WAVE_TOLERANCE: f64 = 0.05;
 /// How far before an outside bullet's box Chromium ends its marker (blink's kCMarkerPaddingPx), less what its bullet
 /// starts inside that box: device px, not zoomed.
 const MARKER_PADDING: f64 = 7.0;
-/// Device px per CSS px in the reference: Puppeteer prints at this zoom (`PRINT_ZOOM` in @pdflapas/puppeteer's
-/// printWorkarounds.ts), so Chromium rounds decorations and markers to 1/8 CSS px.
-const PRINT_ZOOM: f64 = 8.0;
 /// Dashes or dots one border side may have; a longer side is solid.
 const MAX_DASHES: f64 = 10_000.0;
 /// Tiles one `background-image` layer may repeat into; more is an error, as an image that large would be.
@@ -796,7 +793,8 @@ impl<'d> Walk<'d> {
         self.document.get_node(id).ok_or_else(|| format!("internal: no Blitz node #{id:?}"))
     }
 
-    /// How far Blitz's rounding moved the border box of `id`: its unrounded position less that rounded, as Blitz rounds it.
+    /// How far Blitz's rounding moved the border box of `id`: its unrounded position less that rounded, as Blitz rounds it
+    /// (to the document's print zoom, half up).
     fn subpixel(&self, id: NodeId) -> Result<(f32, f32), String> {
         let mut unrounded = (0.0_f32, 0.0_f32);
         let mut walk = Some(id);
@@ -806,7 +804,9 @@ impl<'d> Walk<'d> {
             unrounded.1 += node.unrounded_layout().location.y;
             walk = node.containing_block();
         }
-        Ok((unrounded.0 - unrounded.0.round(), unrounded.1 - unrounded.1.round()))
+        let z = self.document.print_zoom();
+        let round = |v: f32| (v * z + 0.5).floor() / z;
+        Ok((unrounded.0 - round(unrounded.0), unrounded.1 - round(unrounded.1)))
     }
 
     /// An element's name for an error, `<td>`.
@@ -1163,10 +1163,11 @@ impl<'d> Walk<'d> {
             let padding = [layout.padding.top, layout.padding.right, layout.padding.bottom, layout.padding.left].map(f64::from);
             let [top, right, bottom, left] = padding;
             // From its fractional layout position, as the text around it, with its edges snapped to device px
-            // (`PRINT_ZOOM`) as Chromium snaps replaced content: Blitz's whole px box put an image after "Lorem " up to
+            // (the document's print zoom) as Chromium snaps replaced content: Blitz's whole px box put an image after "Lorem " up to
             // half a px off Chromium's (#923).
             let (dx, dy) = self.subpixel(id)?;
-            let snap = |v: f64| (v * PRINT_ZOOM).round() / PRINT_ZOOM;
+            let z = f64::from(self.document.print_zoom());
+            let snap = |v: f64| (v * z).round() / z;
             let (x0, y0) = (padding_box.x0 + left + f64::from(dx), padding_box.y0 + top + f64::from(dy));
             let (x1, y1) = (padding_box.x1 - right + f64::from(dx), padding_box.y1 - bottom + f64::from(dy));
             let content = Rect::new(snap(x0), snap(y0), snap(x1), snap(y1));
@@ -1868,13 +1869,16 @@ impl<'d> Walk<'d> {
                 let Some(styles) = self.node(brush)?.primary_styles() else { continue };
                 let background = rgba(&styles.get_background().background_color.resolve_to_absolute(&styles.clone_color()));
                 if background.3 > 0.0 {
+                    // The run's content area: its font's ascent and descent in whole device px, as blink's FontMetrics
+                    // rounds them (AscentDescentWithHacks).
                     let metrics = run.run().font_metrics();
+                    let z = f64::from(self.document.print_zoom());
                     let (left, baseline) = (x + f64::from(run.offset()), y + f64::from(run.baseline()));
                     let rect = Rect::new(
                         left,
-                        baseline - f64::from(metrics.ascent),
+                        baseline - (f64::from(metrics.ascent) * z).round() / z,
                         left + f64::from(run.advance()),
-                        baseline + f64::from(metrics.descent),
+                        baseline + (f64::from(metrics.descent) * z).round() / z,
                     );
                     self.fill(
                         rect_path(rect.x0 as f32, rect.y0 as f32, rect.width() as f32, rect.height() as f32, 0.0),
@@ -1930,9 +1934,10 @@ impl<'d> Walk<'d> {
                 // Chromium leaves a line's trailing spaces, which hang past its end, undecorated.
                 let m = line.metrics();
                 let hanging = if Some(item_index) == last { m.hanging_advance } else { 0.0 };
-                // Chromium's baseline in device px (PRINT_ZOOM a px): the line's top, half its leading floored and
-                // its ascent (its runs' largest), each whole device px; a raised or lowered run keeps its offset.
-                let z = PRINT_ZOOM;
+                // Chromium's baseline in device px (the document's print zoom a px): the line's top, half its leading
+                // floored and its ascent (its runs' largest), each whole device px; a raised or lowered run keeps its
+                // offset.
+                let z = f64::from(self.document.print_zoom());
                 let (mut ascent, mut descent) = (0.0_f64, 0.0_f64);
                 for line_run in line.runs() {
                     let metrics = line_run.font_metrics();
@@ -1955,7 +1960,7 @@ impl<'d> Walk<'d> {
     /// of each decorating box from the run's own box up, a decoration reaching the in-flow text inside its box but not
     /// into a float, an absolutely positioned box or an atomic inline (CSS Text Decoration 3 §2.1). Each is placed and
     /// sized from the decorating box's font as Chromium draws it (blink's TextDecorationInfo, measured with its PDF
-    /// output), in device px (`PRINT_ZOOM`): `auto` thickness a tenth of the font size, at least 1, drawn cut to whole
+    /// output), in device px (the document's print zoom): `auto` thickness a tenth of the font size, at least 1, drawn cut to whole
     /// device px; an underline below the baseline by half the thickness rounded up (at least 1), or by
     /// `text-underline-offset`; an overline on the font's whole ascent; a line-through centred a third of that ascent
     /// above the baseline; each line's top at a whole device px. A double line's second stripe is the thickness plus 1
@@ -1981,8 +1986,8 @@ impl<'d> Walk<'d> {
             let (b, text) = (styles.get_box(), styles.get_text());
             let lines = text.text_decoration_line;
             if lines.intersects(drawn) && !b.display.is_contents() && text.text_decoration_style != DecorationStyle::None {
-                // In device px: Chromium rounds decorations to whole device px, PRINT_ZOOM of them a CSS px.
-                let z = PRINT_ZOOM;
+                // In device px: Chromium rounds decorations to whole device px, the print zoom of them a CSS px.
+                let z = f64::from(self.document.print_zoom());
                 let font_size = f64::from(styles.get_font().font_size.computed_size().px());
                 let ratio = font_size / f64::from(size);
                 let length = |l: &style::values::computed::LengthPercentage| f64::from(l.resolve(CSSPixelLength::new(font_size as f32)).px()) * z;
@@ -2100,7 +2105,7 @@ impl<'d> Walk<'d> {
     /// The outside marker of the list item `id`, its border box at `origin`, as Chromium places it (blink's
     /// ListMarker, measured with its PDF output): a number or string ending where the item's content box starts, on
     /// the baseline of the item's first line, in the item's font and colour; a bullet (`bullet`) two thirds of the
-    /// font's ascent plus 7, in device px (`PRINT_ZOOM`), before it. An inside marker is part of the item's first line (`text`).
+    /// font's ascent plus 7, in device px (the document's print zoom), before it. An inside marker is part of the item's first line (`text`).
     fn marker(&mut self, id: NodeId, origin: (f64, f64)) -> Result<(), String> {
         let node = self.node(id)?;
         let Some(item) = node.element_data().and_then(|e| e.list_item_data.as_deref()) else {
@@ -2151,8 +2156,9 @@ impl<'d> Walk<'d> {
         match &item.marker {
             Marker::Char(kind) => {
                 let ascent = marker_line.runs().next().map_or(0.0, |run| run.font_metrics().ascent);
-                let third = ((f64::from(ascent) * PRINT_ZOOM).round() as i64 * 2 / 3) as f64;
-                let left = content.0 - (third + MARKER_PADDING) / PRINT_ZOOM;
+                let z = f64::from(self.document.print_zoom());
+                let third = ((f64::from(ascent) * z).round() as i64 * 2 / 3) as f64;
+                let left = content.0 - (third + MARKER_PADDING) / z;
                 self.bullet(*kind, left, baseline, ascent, rgba(&styles.clone_color()));
             }
             Marker::String(text) => {
@@ -2174,11 +2180,11 @@ impl<'d> Walk<'d> {
 
     /// A list item's bullet, `kind` being Blitz's character for it (• disc, ◦ circle, ▪ square), from `left` on the line
     /// whose baseline is at `baseline` in a font `ascent` px high, as blink's ListMarker::RelativeSymbolMarkerRect sizes
-    /// it in device px (`PRINT_ZOOM`): half of two thirds of the whole ascent across, its top half as far again below
+    /// it in device px (the document's print zoom): half of two thirds of the whole ascent across, its top half as far again below
     /// the line's ascent as the ascent's last third. A circle is a 1 device px ring centred on that circle's edge.
     fn bullet(&mut self, kind: char, left: f64, baseline: f64, ascent: f32, color: Rgba) {
-        // In device px, PRINT_ZOOM a CSS px, as Chromium rounds them.
-        let z = PRINT_ZOOM;
+        // In device px, the print zoom of them a CSS px, as Chromium rounds them.
+        let z = f64::from(self.document.print_zoom());
         let a = (f64::from(ascent) * z).round() as i64;
         let third = a * 2 / 3;
         let size = ((third + 1) / 2) as f64 / z;

@@ -39,10 +39,6 @@ pub(super) fn collect_list_item_children(
 }
 
 // Return a child node which is of display: list-item
-/// Device px per CSS px in Puppeteer's print (pdflapas' `PRINT_ZOOM`): Chromium rounds marker geometry to whole
-/// device px, so 1/8 CSS px.
-pub(crate) const PRINT_ZOOM: f32 = 8.0;
-
 fn node_list_item_child(
     doc: &mut BaseDocument,
     child_id: NodeId,
@@ -120,6 +116,7 @@ fn node_list_item_child(
     let mut builder =
         doc.layout_ctx
             .tree_builder(&mut font_ctx, doc.viewport.scale(), true, &parley_style);
+    builder.set_quantize_zoom(doc.print_zoom);
     builder.push_text(&text);
     let mut layout = builder.build().0;
     let width = layout.calculate_content_widths().max;
@@ -128,7 +125,7 @@ fn node_list_item_child(
     if inside {
         // Chromium starts an inside bullet's item text the bullet's width (half of two thirds of the font's ascent,
         // in whole device px, as blink's ListMarker sizes it) plus the font size plus 1 device px after the line
-        // start, at the print zoom Puppeteer prints with (`PRINT_ZOOM` device px a CSS px): the no-break space
+        // start, at the print zoom Puppeteer prints with (`print_zoom` device px a CSS px): the no-break space
         // takes its own advance plus this letter spacing.
         let scale = doc.viewport.scale();
         let ascent = layout
@@ -136,9 +133,9 @@ fn node_list_item_child(
             .next()
             .and_then(|line| line.runs().next())
             .map_or(0.0_f32, |run| run.font_metrics().ascent / scale);
-        let ascent = (ascent * PRINT_ZOOM).round() as i64;
+        let ascent = (ascent * doc.print_zoom).round() as i64;
         let bullet = (ascent * 2 / 3 + 1) / 2;
-        let spacing = (bullet + 1) as f32 / PRINT_ZOOM + parley_style.font_size - width / scale;
+        let spacing = (bullet + 1) as f32 / doc.print_zoom + parley_style.font_size - width / scale;
         return Some(ListItemLayout {
             marker,
             position: ListItemLayoutPosition::Inside,

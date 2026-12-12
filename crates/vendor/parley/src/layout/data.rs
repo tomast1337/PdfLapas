@@ -56,7 +56,7 @@ pub(crate) struct RunData {
 pub(crate) fn run_box_metrics<B: Brush>(
     style: &Style<B>,
     shaped_run: &ShapedRun,
-    quantize: bool,
+    quantize: Option<f32>,
 ) -> Option<BoxMetrics> {
     match style.line_height {
         LineHeight::MetricsRelative(_) => {
@@ -191,8 +191,9 @@ pub(crate) struct LayoutData<B: Brush> {
     // General settings (directly from the "builder")
     /// The display scale factor
     pub(crate) scale: f32,
-    /// Whether metrics should be quantized to pixel boundaries
-    pub(crate) quantize: bool,
+    /// pdflapas: the device px per layout unit font metrics are rounded to (`util::round_device`), or
+    /// none to leave them exact.
+    pub(crate) quantize: Option<f32>,
     /// The `BiDi` base level
     pub(crate) base_level: BidiLevel,
     /// The length of the text in the layout
@@ -244,7 +245,7 @@ impl<B: Brush> Default for LayoutData<B> {
     fn default() -> Self {
         Self {
             scale: 1.,
-            quantize: true,
+            quantize: Some(crate::util::PRINT_ZOOM),
             base_level: BidiLevel::new(0),
             text_len: 0,
             width: 0.,
@@ -272,7 +273,7 @@ impl<B: Brush> Default for LayoutData<B> {
 impl<B: Brush> LayoutData<B> {
     pub(crate) fn clear(&mut self) {
         self.scale = 1.;
-        self.quantize = true;
+        self.quantize = Some(crate::util::PRINT_ZOOM);
         self.base_level = BidiLevel::new(0);
         self.text_len = 0;
         self.width = 0.;

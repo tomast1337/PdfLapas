@@ -395,6 +395,7 @@ impl BaseDocument {
                         font_ctx_mut,
                         &mut layout,
                         self.viewport.scale(),
+                        self.print_zoom,
                         task.node_id,
                     );
 
@@ -448,6 +449,8 @@ impl BaseDocument {
 
         // println!("\n\nRESOLVE LAYOUT\n===========\n");
 
+        #[cfg(not(feature = "writing-mode"))]
+        let zoom = self.print_zoom;
         let mut state = LayoutPassState::new(self);
         #[cfg(feature = "writing-mode")]
         let available_space = {
@@ -462,9 +465,79 @@ impl BaseDocument {
         #[cfg(feature = "writing-mode")]
         state.physicalise_and_round_layout(root_element_id);
         #[cfg(not(feature = "writing-mode"))]
-        taffy::round_layout(&mut state, root_element_id);
+        round_layout(&mut state, root_element_id, zoom);
 
         // println!("\n\n");
         // taffy::print_tree(self, root_node_id)
+    }
+}
+
+/// pdflapas: `taffy::round_layout` on a grid of `zoom` device px a CSS px instead of whole CSS px. Blink lays boxes out
+/// in fractional LayoutUnits and paints them snapped to device px (`ToPixelSnappedRect`, `SnapSizeToPixel` in
+/// `platform/geometry/layout_unit.h`): each edge rounded in absolute coordinates, as here. Puppeteer prints at a zoom
+/// of 8, so box edges land on 1/8 px.
+#[cfg(not(feature = "writing-mode"))]
+fn round_layout(tree: &mut LayoutPassState<'_>, root: taffy::NodeId, zoom: f32) {
+    use taffy::{RoundTree, TraversePartialTree};
+    let round = |v: f32| (v * zoom + 0.5).floor() / zoom;
+    let mut stack = vec![(root, 0.0_f32, 0.0_f32)];
+    while let Some((node_id, parent_x, parent_y)) = stack.pop() {
+        let unrounded = tree.get_unrounded_layout(node_id);
+        let mut layout = unrounded;
+        let (x, y) = (
+            parent_x + unrounded.location.x,
+            parent_y + unrounded.location.y,
+        );
+        let (width, height) = (unrounded.size.width, unrounded.size.height);
+        layout.location.x = round(x) - round(parent_x);
+        layout.location.y = round(y) - round(parent_y);
+        layout.size.width = round(x + width) - round(x);
+        layout.size.height = round(y + height) - round(y);
+        layout.scrollbar_size.width = round(unrounded.scrollbar_size.width);
+        layout.scrollbar_size.height = round(unrounded.scrollbar_size.height);
+        layout.border.left = round(x + unrounded.border.left) - round(x);
+        layout.border.right = round(x + width) - round(x + width - unrounded.border.right);
+        layout.border.top = round(y + unrounded.border.top) - round(y);
+        layout.border.bottom = round(y + height) - round(y + height - unrounded.border.bottom);
+        layout.padding.left = round(x + unrounded.padding.left) - round(x);
+        layout.padding.right = round(x + width) - round(x + width - unrounded.padding.right);
+        layout.padding.top = round(y + unrounded.padding.top) - round(y);
+        layout.padding.bottom = round(y + height) - round(y + height - unrounded.padding.bottom);
+        let overflow = unrounded.scrollable_overflow_rect.rect();
+        // Keeps a left or top -0.0, as taffy does: `ScrollableOverflow::new` re-packs only right and bottom signs.
+        let edge = |offset: f32, edge: f32| {
+            let rounded = round(offset + edge) - round(offset);
+            if rounded == 0.0 {
+                rounded.copysign(edge)
+            } else {
+                rounded
+            }
+        };
+        layout.scrollable_overflow_rect = taffy::ScrollableOverflow::new(
+            taffy::Rect {
+                left: edge(x, overflow.left),
+                right: edge(x, overflow.right),
+                top: edge(y, overflow.top),
+                bottom: edge(y, overflow.bottom),
+            },
+            unrounded.scrollable_overflow_rect.is_reversed(),
+        );
+        tree.set_final_layout(node_id, &layout);
+
+        // In-flow children, then the out-of-flow boxes this one is the containing block of (their `location` is
+        // relative to it), in taffy's order.
+        let mut children = Vec::new();
+        for index in 0..tree.child_count(node_id) {
+            let child = tree.get_child_id(node_id, index);
+            if !tree.is_out_of_flow(child) {
+                children.push(child);
+            }
+        }
+        for index in 0..tree.hoisted_child_count(node_id) {
+            children.push(tree.get_hoisted_child_id(node_id, index));
+        }
+        for child in children.into_iter().rev() {
+            stack.push((child, x, y));
+        }
     }
 }

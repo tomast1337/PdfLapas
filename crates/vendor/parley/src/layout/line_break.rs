@@ -539,7 +539,12 @@ impl LineBoxMetrics {
 
     /// Add an inline box with `vertical-align: top | bottom`, which only constrains the line
     /// box's height.
-    fn add_line_relative_inline_box(&mut self, align: VerticalAlign, height: f32, _quantize: bool) {
+    fn add_line_relative_inline_box(
+        &mut self,
+        align: VerticalAlign,
+        height: f32,
+        _quantize: Option<f32>,
+    ) {
         // pdflapas: an inline box's height is a LayoutUnit in Chromium, not rounded.
         if height > 0. {
             self.has_content = true;

@@ -71,6 +71,20 @@ placement): upstream code, no patch.
 One comment in `src/document.rs` (lines 1619-1620) names two example font faces; they are made generic
 (`Example Book`, `Example 45 Book`). It changes no code.
 
+## Print zoom (#952)
+
+Chromium prints at Puppeteer's zoom of 8 device px a CSS px, except @page margin boxes and documents that name a viewport
+unit, which Puppeteer leaves unzoomed. `BaseDocument::set_print_zoom` (`src/document.rs`, default `PRINT_ZOOM`, 8) sets
+that zoom for a document, and `print_zoom` reads it:
+
+- inline layout (`src/layout/inline/build.rs`, called from `src/resolve.rs`) and list markers (`src/layout/list.rs`)
+  pass it to parley's `TreeBuilder::set_quantize_zoom` (`../parley/PATCHES.md`), and markers size their bullets in it;
+- `resolve_layout` (`src/resolve.rs`) rounds the laid out boxes with its own copy of `taffy::round_layout` on a grid of
+  that many steps a px instead of whole px, as blink paints box edges snapped to device px (`ToPixelSnappedRect`). The
+  `writing-mode` feature's `physicalise_and_round_layout` still rounds to whole px; pdf-core does not turn it on.
+
+pdf-core sets 1 for margin boxes and documents naming a viewport unit, and reads it for its own device px rounding.
+
 ## Simplified Chinese fallback key (#880)
 
 ```diff
@@ -90,7 +104,8 @@ as `zh-SG`, which fontique keys apart (pdf-core sets that key to Noto Sans CJK S
 Drop this directory and the two `[patch.crates-io]` entries once a release that the project's parley and stylo pins
 allow carries the changes above. Inline layout passes parley's `quantize` on, as upstream does: the vendored parley
 (`../parley/PATCHES.md`) puts it on Chromium's print grid (#932). The table changes stay until upstream resolves collapsed borders and distributes auto widths itself: then check the `tables`
-group of the same suite. The list changes stay until upstream numbers lists and places markers as above: then check
+group of the same suite. The print zoom stays until upstream lets the caller set parley's quantization grid and round box edges to it: then check
+the paged and CSS fidelity suites. The list changes stay until upstream numbers lists and places markers as above: then check
 the `list-markers` and `list-numbering` fixtures. The request destination stays until upstream's requests say what they
 fetch: then check the `resources/` fixtures of the paged suite. The layout size stays until upstream lets the initial containing block
 differ from the viewport: then check the `named/` fixtures of the paged suite. The Simplified Chinese key stays until fontique keys `zh-CN`

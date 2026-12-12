@@ -26,6 +26,7 @@ pub(crate) fn build_inline_layout_into(
     font_ctx: &mut FontContext,
     text_layout: &mut TextLayout,
     scale: f32,
+    print_zoom: f32,
     inline_context_root_node_id: NodeId,
 ) {
     // Get the inline context's root node's text styles
@@ -46,6 +47,7 @@ pub(crate) fn build_inline_layout_into(
 
     // Create a parley tree builder
     let mut builder = layout_ctx.tree_builder(font_ctx, scale, true, &parley_style);
+    builder.set_quantize_zoom(print_zoom);
     if let Some(style) = root_node_style.as_deref() {
         builder.set_base_direction(stylo_to_parley::base_direction(
             style.clone_direction(),

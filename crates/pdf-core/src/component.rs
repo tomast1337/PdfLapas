@@ -46,8 +46,8 @@ use crate::text::font::{CJK_FALLBACK_BY_LANG, FALLBACK_FAMILIES, METRIC_ALIASES}
 use crate::text::outline::{Ink, glyph_ink, glyph_intercepts};
 
 /// Elements Blitz draws as replaced content, form controls or scripts, which the walk does not draw.
-const UNDRAWN_ELEMENTS: [&str; 16] = [
-    "canvas", "video", "audio", "iframe", "object", "embed", "picture", "input", "button", "select", "textarea", "meter", "progress", "script", "link", "math",
+const UNDRAWN_ELEMENTS: [&str; 15] = [
+    "canvas", "video", "audio", "iframe", "object", "embed", "picture", "input", "button", "select", "textarea", "meter", "progress", "script", "link",
 ];
 /// Chromium's size for a replaced element without one of its own (CSS Images 3 default object size).
 const DEFAULT_OBJECT_SIZE: (f32, f32) = (300.0, 150.0);
@@ -287,6 +287,9 @@ impl Renderer {
             };
             collection.set_generic_families(generic, ids.into_iter());
         }
+        // Then DejaVu Serif, where fontconfig finds the mathematical italic letters MathML's `<mi>` draws (U+1D400 on),
+        // which no face of the chain has.
+        let chain: Vec<_> = chain.into_iter().chain(collection.family_id("DejaVu Serif")).collect();
         // A character no face of its `font-family` list has falls back by its script, as Blink asks fontconfig's
         // sans-serif per character: the slide text's chain, keyed for every script parley names a segment by (the ICU
         // short names it converts them with), with Han's `lang` keys starting with that `lang`'s CJK face.
@@ -364,6 +367,10 @@ impl Renderer {
             }
         }
         document.resolve(0.0);
+        // Each `<math>` it does not draw is refused where it is, as a picture that is not drawn is.
+        for (id, why) in crate::mathml::lay_out(document)? {
+            pictures.insert(id, Err(why));
+        }
         // Each inline `<svg>` as an SVG image: its markup, in the SVG namespace, with the font its text inherits from
         // the component and the `color` its `currentColor` names set on its root, where Chromium's CSS cascade gives them.
         // shortcut: a `fill` or `stroke` inherited from HTML is not resolved; resolve it from the computed styles if a
@@ -563,7 +570,20 @@ impl Walk<'_> {
                     format!("CSS property '{property}' on the table part {name} is not drawn by the WASM renderer: render this component with Puppeteer")
                 };
                 if display.outside() == DisplayOutside::InternalTable || display.inside() == DisplayInside::Table {
-                    if styles.get_box().position != style::computed_values::position::T::Static {
+                    // `position: relative` without an offset moves nothing (KaTeX's vertical lists are such cells). Blitz
+                    // offsets a table's box and a cell's as Chromium does, but a row, row group or column has no box,
+                    // and a collapsed-border table paints its cells' backgrounds on their grid slots.
+                    let position = styles.get_box().position;
+                    let p = styles.get_position();
+                    let offset = !(p.top.is_auto() && p.right.is_auto() && p.bottom.is_auto() && p.left.is_auto());
+                    let own_box = display.inside() == DisplayInside::Table
+                        || (display.inside() == DisplayInside::TableCell
+                            && styles.get_inherited_table().border_collapse == style::computed_values::border_collapse::T::Separate);
+                    let relative = position == style::computed_values::position::T::Relative;
+                    if relative && offset && !own_box {
+                        return Err(unsupported_part("position: relative with an offset"));
+                    }
+                    if position != style::computed_values::position::T::Static && !relative {
                         return Err(unsupported_part("position"));
                     }
                     if styles.get_inherited_box().visibility == style::computed_values::visibility::T::Collapse {
@@ -812,7 +832,9 @@ impl<'d> Walk<'d> {
         let mut xs = Vec::new();
         let mut ys = Vec::new();
         if let Some(borders) = &table.collapsed_borders {
-            if covered.contains(&false) {
+            // An uncovered slot only matters to the edges around it: a table without visible borders draws as it lays out.
+            let visible = borders.horizontal.iter().chain(&borders.vertical).any(|e| e.width > 0.0);
+            if visible && covered.contains(&false) {
                 return Err(
                     "a collapsed-border table with a grid slot no cell covers (a row shorter than the others) is not drawn by the WASM renderer: render this component with Puppeteer"
                         .into(),
@@ -3048,6 +3070,62 @@ mod tests {
     }
 
     #[test]
+    fn sets_a_vertical_list_table_on_its_cells_bottom_as_katex_needs() {
+        // KaTeX's vertical lists: an inline table whose bottom-aligned, relatively positioned cell holds the stacked
+        // boxes, beside a strut column whose own `width` is its only content, inside a `min-content` box.
+        let [ops] = &lay_out(&component(
+            r#"<div style="font-size:10px;line-height:40px"><span style="display:inline-block;width:10px;height:10px;background:#0000FF"></span><span style="display:inline-block;width:min-content"><span style="display:inline-table;border-collapse:collapse"><span style="display:table-row"><span style="display:table-cell;vertical-align:bottom;position:relative"><span style="display:block;width:6px;height:30px;line-height:10px;background:#FF0000">x</span></span><span style="display:table-cell;vertical-align:bottom;width:2px;min-width:2px;font-size:1px;background:#00FF00">&#8203;</span></span></span></span></div>"#,
+        ))
+        .unwrap()[..] else {
+            panic!("one component")
+        };
+        let fills = boxes(ops);
+        let [(square, BLUE), (strut, GREEN), (list, RED)] = &fills[..] else {
+            panic!("{fills:?}")
+        };
+        // A row with no baseline-aligned cell has its baseline at its cells' bottom (CSS 2.1 §17.5.3): the list sits on
+        // the line's baseline as the square does, where the grid took the first cell's first line.
+        assert_eq!(list[1] + list[3], square[1] + square[3], "{fills:?}");
+        // The strut column keeps its 2 px at min-content.
+        assert_eq!((strut[0], strut[2]), (list[0] + 6.0, 2.0), "{fills:?}");
+    }
+
+    #[test]
+    fn lays_out_mathml_fractions_scripts_and_radicals_as_chromium_does_without_a_math_table() {
+        let [ops] = &lay_out(&component(
+            r#"<div style="font-size:20px;color:#FF0000"><math display="block"><mfrac><mn>1</mn><mn>22</mn></mfrac><msup><mi>x</mi><mn>2</mn></msup><msqrt><mn>3</mn></msqrt></math></div>"#,
+        ))
+        .unwrap()[..] else {
+            panic!("one component")
+        };
+        let fills = boxes(ops);
+        let [(bar, RED), (overbar, RED)] = &fills[..] else { panic!("{fills:?}") };
+        let texts = texts(ops);
+        let at = |text: &str| {
+            let t = texts.iter().find(|t| t.0 == text).unwrap_or_else(|| panic!("{text} in {texts:?}"));
+            (f64::from(t.1), f64::from(t.2), t.4)
+        };
+        // The fraction: its children in display style keep their size, the wider one 1 px inside the bar's ends, the
+        // other centred; the numerator over the bar, the denominator under it.
+        let (one, twenty_two) = (at("1"), at("22"));
+        // Blitz rounds boxes, the bar's too, to whole px.
+        assert!(
+            (twenty_two.0 - bar[0]).abs() < 0.5 && one.0 > bar[0] + 1.0 && one.2 == 20.0,
+            "{texts:?} {fills:?}"
+        );
+        assert!(one.1 < bar[1] && twenty_two.1 > bar[1] + bar[3] + 10.0, "{texts:?} {fills:?}");
+        // The script a level down (71 %), raised; the base's `mi` in mathematical italic (`text-transform: math-auto`).
+        let (x, two) = (at("\u{1D465}"), at("2"));
+        assert!((two.2 - 14.2).abs() < 0.01 && two.1 < x.1 && two.0 > x.0, "{texts:?}");
+        // The radical: its sign before the base and the overbar over the base, above its ink.
+        let (sign, three) = (at("\u{221A}"), at("3"));
+        assert!(
+            sign.0 < three.0 && (overbar[0] - three.0).abs() < 0.5 && overbar[1] < three.1 - 10.0,
+            "{texts:?} {fills:?}"
+        );
+    }
+
+    #[test]
     fn fails_on_deck_css_that_would_fetch() {
         let html = document(PROGRESS).replace(".slide-container {", "@import url(a.css); .slide-container {");
         let mut model = parse(&html).unwrap();
@@ -3152,8 +3230,28 @@ mod tests {
                 "rowspan=\"3\" on <td> reaches past its row group",
             ),
             (
-                r#"<table style="border-collapse:collapse"><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>"#,
+                r#"<table style="border-collapse:collapse"><tr><td style="border:1px solid">a</td><td>b</td></tr><tr><td>c</td></tr></table>"#,
                 "a collapsed-border table with a grid slot no cell covers",
+            ),
+            (
+                r#"<table><tr style="position:relative;top:2px"><td>x</td></tr></table>"#,
+                "CSS property 'position: relative with an offset' on the table part <tr>",
+            ),
+            (
+                r#"<table style="border-collapse:collapse"><tr><td style="position:relative;left:2px">x</td></tr></table>"#,
+                "CSS property 'position: relative with an offset' on the table part <td>",
+            ),
+            (
+                r#"<math><mmultiscripts><mi>x</mi></mmultiscripts></math>"#,
+                "<math> is not drawn by the WASM renderer: its <mmultiscripts> is a MathML element outside MathML Core's common layouts",
+            ),
+            (
+                r#"<math><mfrac><mi>x</mi></mfrac></math>"#,
+                "<math> is not drawn by the WASM renderer: its <mfrac> has the wrong number of children",
+            ),
+            (
+                r#"<table><tr><td style="position:sticky">x</td></tr></table>"#,
+                "CSS property 'position' on the table part <td>",
             ),
             (
                 r#"<table style="border-collapse:collapse"><tr><td style="border:2px double red">x</td></tr></table>"#,

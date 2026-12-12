@@ -587,6 +587,42 @@ impl LayoutPassState<'_> {
                     // Absolutely positioned children take no part in the table grid. Their
                     // static position is the top-left of the table's content box.
                     let context = table_wrapper.ctx;
+
+                    // CSS 2.1 §17.5.3: a row with no cell aligned to its baseline has its baseline
+                    // at the bottom content edge of its lowest cell, and a table's is its first
+                    // row's. Taffy's grid takes the first cell's own first line instead.
+                    if inputs.run_mode == RunMode::PerformLayout {
+                        let first = context.cells.iter().map(|cell| cell.row).min();
+                        let mut bottom: Option<f32> = None;
+                        let mut aligned = false;
+                        for cell in context.cells.iter().filter(|cell| Some(cell.row) == first) {
+                            aligned |= self.nodes[cell.node_id].primary_styles().is_some_and(|s| {
+                                let b = s.get_box();
+                                b.slow_clone_alignment_baseline()
+                                    == style::values::computed::AlignmentBaseline::Baseline
+                                    && !matches!(
+                                        b.get_baseline_shift(),
+                                        style::values::computed::BaselineShift::Keyword(
+                                            style::values::generics::box_::BaselineShiftKeyword::Top
+                                                | style::values::generics::box_::BaselineShiftKeyword::Bottom
+                                        )
+                                    )
+                            });
+                            let layout = self.get_unrounded_layout(taffy_node_id(cell.node_id));
+                            let edge = layout.location.y + layout.size.height
+                                - layout.padding.bottom
+                                - layout.border.bottom;
+                            bottom = Some(bottom.map_or(edge, |b| b.max(edge)));
+                        }
+                        // An inline table sits on its first row's baseline, the last too (css-tables-3).
+                        if !aligned && bottom.is_some() {
+                            output.baselines = taffy::Baselines {
+                                first: bottom,
+                                last: bottom,
+                            };
+                        }
+                    }
+
                     if inputs.run_mode == RunMode::PerformLayout && !context.oof_children.is_empty()
                     {
                         let style = &context.style;

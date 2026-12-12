@@ -193,11 +193,12 @@ pdf-core does not draw them yet:
   `<tbody>` or `<tr>`, or a `<td>` outside a row): Chromium wraps those in anonymous table boxes, Blitz builds none;
 - `vertical-align` other than `top`, `middle` and `bottom` on a cell (Blitz puts `baseline` text at the top);
 - in `border-collapse: collapse`, a border style other than `solid`, `dashed` and `dotted`, a translucent border
-  color, `background-image` or `box-shadow` on a cell, `transform` on any table part, and a row with fewer
-  cells than the table has columns (a grid slot no cell covers);
+  color, `background-image` or `box-shadow` on a cell, `transform` on any table part, and, in a table with
+  visible borders, a row with fewer cells than the table has columns (a grid slot no cell covers);
 - a `rowspan` reaching past its row group or the table, or `rowspan="0"`;
-- `opacity`, `position` other than `static`, or `visibility: collapse` on a table part, `empty-cells: hide`, and
-  `direction: rtl` on the table.
+- `opacity`, `position` other than `static` and `relative`, or `visibility: collapse` on a table part;
+  `position: relative` with an offset on a row, row group or column, or on a cell of a `border-collapse: collapse`
+  table; `empty-cells: hide`, and `direction: rtl` on the table.
 
 Column widths match Chromium's to a fraction of a pixel; a spanning cell wider than its columns grows them in
 proportion to their max-content widths, which can differ from Chromium's when some of those columns have
@@ -298,6 +299,27 @@ These are errors naming the element and property, as above:
 Where the result still differs from Chromium: a gradient pads past the padding box into the border area where
 Chromium repeats it as a tile, which only a dashed, dotted, double or translucent border shows; a default-method
 gradient with a modern color (`oklch()`) interpolates in sRGB.
+
+### MathML
+
+`<math>` draws in the WASM renderer as Chromium's MathML Core layout draws it in a font without an OpenType MATH
+table (pdf-core's `mathml.rs` places each element on Blitz's measure of its tokens): `<mi>`, `<mn>`, `<mo>`,
+`<mtext>`, `<ms>`, `<mspace>`, `<mrow>`, `<mstyle>`, `<mphantom>`, `<semantics>` (its first child), `<mfrac>` (with
+`linethickness`), `<msup>`, `<msub>`, `<msubsup>`, `<msqrt>`, `<mroot>`, `<munder>`, `<mover>`, `<munderover>`
+(`accent`, `accentunder`, `movablelimits`), `<mtable>`, `<mtr>` and `<mtd>`; `display="block"`, `displaystyle` and
+`scriptlevel`; operator spacing, stretchy and large operators from a subset of MathML Core's operator dictionary
+(`form`, `lspace`, `rspace`, `stretchy`, `largeop` override it); `mathvariant="normal"`. Text stays text. The `math`
+generic family draws in Times New Roman (Liberation Serif) unless the component names a math font, and `<mi>`'s
+mathematical italic letters fall back to DejaVu Serif, as fontconfig gives them to Chromium.
+
+A `<math>` holding anything else is an error naming the element: `<mmultiscripts>`, `<menclose>`, `<merror>`,
+`<mpadded>`, `<maction>`, an HTML element outside a token, or an element with the wrong number of children. A font's
+MATH table is not read, so stretchy operators keep their glyph's size (centred on the axis) and radical signs do not
+grow; Chromium stretches them only with such a font.
+
+KaTeX's HTML output (`output: "html"`) draws as plain HTML and CSS: in a
+[paginated HTML document](./BACKENDS.md#paginated-html-documents) its stylesheet's `@font-face` rules load its fonts
+through the loader; in a component, give the renderer KaTeX's fonts instead.
 
 ### Fonts
 

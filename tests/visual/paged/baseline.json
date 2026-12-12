@@ -734,5 +734,53 @@
     "rmse": 0.0073,
     "textDelta": 0.15,
     "unmatched": 0
+  },
+  "math/mathml-inline": {
+    "result": "pass",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0415,
+    "textDelta": 0.75,
+    "unmatched": 0
+  },
+  "math/mathml-inline@pdfkit": {
+    "result": "pass",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0415,
+    "textDelta": 0.75,
+    "unmatched": 0
+  },
+  "math/mathml-display": {
+    "result": "fail",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0278,
+    "textDelta": 2.2,
+    "unmatched": 6
+  },
+  "math/mathml-display@pdfkit": {
+    "result": "fail",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0278,
+    "textDelta": 2.2,
+    "unmatched": 6
+  },
+  "math/katex-html": {
+    "result": "fail",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0342,
+    "textDelta": 96.57,
+    "unmatched": 0
+  },
+  "math/katex-html@pdfkit": {
+    "result": "fail",
+    "pages": 1,
+    "chromiumPages": 1,
+    "rmse": 0.0342,
+    "textDelta": 96.57,
+    "unmatched": 0
   }
 }

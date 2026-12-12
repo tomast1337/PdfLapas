@@ -13,6 +13,7 @@ mod document_info;
 mod effect;
 mod image;
 mod link;
+mod mathml;
 mod model;
 mod paged;
 mod path;

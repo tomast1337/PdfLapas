@@ -1002,7 +1002,8 @@ backend.
   `onUnsupported: "warn"`: an `<img>` whose `src` is not a base64 `data:` URI, an SVG (inline `<svg>` or an
   `<img>`'s) outside the SVG subset above ([COMPONENTS.md](./COMPONENTS.md#images-and-svg)); the elements `<canvas>`, `<video>`, `<audio>`, `<iframe>`,
   `<object>`, `<embed>`, `<picture>`, `<input>`, `<button>`, `<select>`, `<textarea>`, `<meter>`,
-  `<progress>`, `<script>`, `<link>` and `<math>` (hidden or not); the table features listed in
+  `<progress>`, `<script>` and `<link>` (hidden or not); a `<math>` outside the MathML subset
+  [COMPONENTS.md](./COMPONENTS.md#mathml) lists; the table features listed in
   [COMPONENTS.md](./COMPONENTS.md#tables); the box effects [COMPONENTS.md](./COMPONENTS.md#box-effects) lists as
   not drawn (`background-image` other than those gradients, 3D transforms, `box-shadow` and `transform` on an
   inline box); the properties `filter`, `backdrop-filter`, `mix-blend-mode`, `clip-path`, `mask-image`, `outline` and `text-shadow`;

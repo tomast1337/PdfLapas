@@ -300,6 +300,27 @@ Where the result still differs from Chromium: a gradient pads past the padding b
 Chromium repeats it as a tile, which only a dashed, dotted, double or translucent border shows; a default-method
 gradient with a modern color (`oklch()`) interpolates in sRGB.
 
+### MathML
+
+`<math>` draws in the WASM renderer as Chromium's MathML Core layout draws it in a font without an OpenType MATH
+table (pdf-core's `mathml.rs` places each element on Blitz's measure of its tokens): `<mi>`, `<mn>`, `<mo>`,
+`<mtext>`, `<ms>`, `<mspace>`, `<mrow>`, `<mstyle>`, `<mphantom>`, `<semantics>` (its first child), `<mfrac>` (with
+`linethickness`), `<msup>`, `<msub>`, `<msubsup>`, `<msqrt>`, `<mroot>`, `<munder>`, `<mover>`, `<munderover>`
+(`accent`, `accentunder`, `movablelimits`), `<mtable>`, `<mtr>` and `<mtd>`; `display="block"`, `displaystyle` and
+`scriptlevel`; operator spacing, stretchy and large operators from a subset of MathML Core's operator dictionary
+(`form`, `lspace`, `rspace`, `stretchy`, `largeop` override it); `mathvariant="normal"`. Text stays text. The `math`
+generic family draws in Times New Roman (Liberation Serif) unless the component names a math font, and `<mi>`'s
+mathematical italic letters fall back to DejaVu Serif, as fontconfig gives them to Chromium.
+
+A `<math>` holding anything else is an error naming the element: `<mmultiscripts>`, `<menclose>`, `<merror>`,
+`<mpadded>`, `<maction>`, an HTML element outside a token, or an element with the wrong number of children. A font's
+MATH table is not read, so stretchy operators keep their glyph's size (centred on the axis) and radical signs do not
+grow; Chromium stretches them only with such a font.
+
+KaTeX's HTML output (`output: "html"`) draws as plain HTML and CSS: in a
+[paginated HTML document](./BACKENDS.md#paginated-html-documents) its stylesheet's `@font-face` rules load its fonts
+through the loader; in a component, give the renderer KaTeX's fonts instead.
+
 ### Fonts
 
 A component's text is drawn only in the fonts the renderer was given (`fonts`, for example

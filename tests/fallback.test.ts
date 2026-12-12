@@ -14,11 +14,11 @@ const COVERAGE: Readonly<Record<string, string>> = {
     "Segoe UI Emoji": "✓⭐😀❤⇒🇯🇵☺1\uFE0F\u20E3",
     "MS Gothic": "是あア働込ｱ〜，☆①⇒❤",
     "Yu Gothic": "够是あア働込ｱ〜，↉☆①⇒",
-    "Microsoft JhengHei": "够这是ㄅ，あ☆①",
-    "Microsoft YaHei": "够这是ㄅ䶶，",
-    "Malgun Gothic": "한국어是，☆①⇒",
-    PMingLiU: "够这是ㄅ，",
-    SimSun: "够这是ㄅ䶶，",
+    "Microsoft JhengHei": "够这是ㄅ，あ☆①亏〸",
+    "Microsoft YaHei": "够这是ㄅ䶶，亏〸",
+    "Malgun Gothic": "한국어是，☆①⇒亏",
+    PMingLiU: "够这是ㄅ，亏",
+    SimSun: "够这是ㄅ䶶，亏",
 };
 const advances = (characters: string): GlyphAdvances => ({ unitsPerEm: 1000, advances: new Map([...characters].map(character => [character.codePointAt(0) ?? 0, 1000])) });
 const UNKNOWN = { kind: "unknown" } as const;
@@ -46,17 +46,17 @@ function drawn(text: string, fontFace = "Arial"): [string, string][] {
 
 describe("the PowerPoint target's fallback faces", () => {
     test("writes Arial's and Calibri's linked East Asian faces after its symbol faces, and Times New Roman's for other faces", () => {
-        const linked = ["MS Gothic", "Yu Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Malgun Gothic"];
+        const linked = ["MS Gothic", "Yu Gothic", "Malgun Gothic", "Microsoft JhengHei", "Microsoft YaHei"];
 
         expect(fallbackChain("Arial", "en-US", "powerpoint")).toEqual(["Cambria Math", "Segoe UI Symbol", ...linked]);
         expect(fallbackChain("CALIBRI", "en-US", "powerpoint")).toEqual(["Arial", "Cambria Math", "Segoe UI Symbol", ...linked]);
-        expect(fallbackChain("Times New Roman", "en-US", "powerpoint")).toEqual(["Arial", "Cambria Math", "Segoe UI Symbol", "Yu Gothic", "PMingLiU", "SimSun", "Malgun Gothic"]);
+        expect(fallbackChain("Times New Roman", "en-US", "powerpoint")).toEqual(["Arial", "Cambria Math", "Segoe UI Symbol", "Yu Gothic", "PMingLiU", "SimSun", "Malgun Gothic", "Microsoft YaHei"]);
         expect(fallbackChain("constructor", "en-US", "powerpoint")).toEqual(fallbackChain("Times New Roman", "en-US", "powerpoint"));
     });
 
     // Measured against PowerPoint's PDF export of a synthetic deck (#403): "x这是x x够x xあアx x한글x" in ten faces.
     test("links Arial's East Asian faces to the other sans-serif faces, Yu Gothic first to the monospace ones", () => {
-        const linked = ["MS Gothic", "Yu Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Malgun Gothic"];
+        const linked = ["MS Gothic", "Yu Gothic", "Malgun Gothic", "Microsoft JhengHei", "Microsoft YaHei"];
         const symbols = ["Arial", "Cambria Math", "Segoe UI Symbol"];
 
         for (const face of ["Aptos", "Segoe UI", "Verdana", "Tahoma"]) {
@@ -76,8 +76,8 @@ describe("the PowerPoint target's fallback faces", () => {
     test("links Arial's East Asian faces to MS Gothic and Yu Gothic, less the run's face", () => {
         const symbols = ["Arial", "Cambria Math", "Segoe UI Symbol"];
 
-        expect(fallbackChain("MS Gothic", "en-US", "powerpoint")).toEqual([...symbols, "Yu Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Malgun Gothic"]);
-        expect(fallbackChain("Yu Gothic", "en-US", "powerpoint")).toEqual([...symbols, "MS Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Malgun Gothic"]);
+        expect(fallbackChain("MS Gothic", "en-US", "powerpoint")).toEqual([...symbols, "Yu Gothic", "Malgun Gothic", "Microsoft JhengHei", "Microsoft YaHei"]);
+        expect(fallbackChain("Yu Gothic", "en-US", "powerpoint")).toEqual([...symbols, "MS Gothic", "Malgun Gothic", "Microsoft JhengHei", "Microsoft YaHei"]);
         expect(drawn("是这", "MS Gothic")).toEqual([
             ["是", "MS Gothic"],
             ["这", "Microsoft JhengHei"],
@@ -86,6 +86,23 @@ describe("the PowerPoint target's fallback faces", () => {
             ["是", "Yu Gothic"],
             ["这", "Microsoft JhengHei"],
         ]);
+    });
+
+    // Measured against PowerPoint's PDF export of synthetic decks: 亏, which MS Gothic and Yu Gothic lack and Malgun
+    // Gothic, Microsoft JhengHei and YaHei hold, is Malgun Gothic in MS Gothic, Yu Gothic, Arial and Calibri runs; 这,
+    // which Malgun Gothic lacks, stays Microsoft JhengHei; 〸, which only Microsoft JhengHei and YaHei hold, is Microsoft
+    // YaHei in Times New Roman.
+    test("puts Malgun Gothic before Microsoft JhengHei, and Microsoft YaHei at the end of Times New Roman's faces", () => {
+        for (const face of ["MS Gothic", "Yu Gothic", "Arial"]) {
+            expect(drawn("亏 这", face)).toEqual([
+                ["亏", "Malgun Gothic"],
+                [" ", "Arial"],
+                ["这", "Microsoft JhengHei"],
+            ]);
+        }
+
+        expect(drawn("〸")).toEqual([["〸", "Microsoft JhengHei"]]);
+        expect(drawn("〸", "Times New Roman")).toEqual([["〸", "Microsoft YaHei"]]);
     });
 
     // Measured against PowerPoint's PDF export of a synthetic deck: each line's faces in Arial (Calibri and Arial bold

@@ -27,7 +27,7 @@ const IN_WORD_DEVICE_ADVANCES = Object.freeze({ dotsPerInch: PAGE_GRID_PER_INCH,
 /** Its font fallback chain (`fallbackFaces`), first to last. */
 const FALLBACK_FACES = Object.freeze(["Arial", "Cambria Math", "Segoe UI Symbol"]);
 /** The East Asian faces it links to Arial, Calibri, the other sans-serif faces measured and MS Gothic and Yu Gothic (`eastAsianFallback`). */
-const LINKED_EAST_ASIAN_FACES = Object.freeze(["MS Gothic", "Yu Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Malgun Gothic"]);
+const LINKED_EAST_ASIAN_FACES = Object.freeze(["MS Gothic", "Yu Gothic", "Malgun Gothic", "Microsoft JhengHei", "Microsoft YaHei"]);
 /** The East Asian faces it links to Courier New and Consolas: kana from Yu Gothic, not MS Gothic (`eastAsianFallback`). */
 const MONOSPACE_EAST_ASIAN_FACES = Object.freeze(["Yu Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Malgun Gothic"]);
 /** Its East Asian faces by run face, and for any other face, as measured in Times New Roman (`eastAsianFallback`). */
@@ -44,7 +44,7 @@ const EAST_ASIAN_FALLBACK = Object.freeze({
         "ms gothic": LINKED_EAST_ASIAN_FACES,
         "yu gothic": LINKED_EAST_ASIAN_FACES,
     }),
-    otherFaces: Object.freeze(["Yu Gothic", "PMingLiU", "SimSun", "Malgun Gothic"]),
+    otherFaces: Object.freeze(["Yu Gothic", "PMingLiU", "SimSun", "Malgun Gothic", "Microsoft YaHei"]),
 });
 /** The stacked cell of a face that misses `fontHeightScale`, in em (`stackedText.faceCellEm`, #756). */
 const STACKED_FACE_CELL_EM = Object.freeze({ "yu gothic": 1.758 });
@@ -563,8 +563,8 @@ const HIGHLIGHT_BAND = Object.freeze({
  * run's face is left out of the chain where it is in it. Measured against its PDF export of a synthetic deck (Arial,
  * Arial bold, Calibri and Times New Roman at 14pt, with and without ja-JP, zh-CN, zh-TW and ko-KR `lang`, which changes
  * nothing; every face embedded): in Arial and Calibri a Han, kana, bopomofo, Hangul or full-width character comes from
- * MS Gothic, Yu Gothic, Microsoft JhengHei, Microsoft YaHei or Malgun Gothic, the first that has it, in Times New Roman
- * from Yu Gothic, PMingLiU, SimSun or Malgun Gothic; bold takes each face's bold where it has one. Such a character
+ * MS Gothic, Yu Gothic, Malgun Gothic, Microsoft JhengHei or Microsoft YaHei, the first that has it, in Times New Roman
+ * from Yu Gothic, PMingLiU, SimSun, Malgun Gothic or Microsoft YaHei; bold takes each face's bold where it has one. Such a character
  * keeps the face of the one before it while that face has it: "够是够是" is all Yu Gothic (MS Gothic lacks 够),
  * "这是这是" all Microsoft JhengHei, "够这" Yu Gothic then Microsoft JhengHei, "䶶是" Microsoft YaHei; a space, a Latin
  * letter, a run in another colour or another character ("这 是", "这a是", "↉是") starts over, so 是 is MS Gothic there;
@@ -575,8 +575,17 @@ const HIGHLIGHT_BAND = Object.freeze({
  * Gothic), Courier New and Consolas the same but あア from Yu Gothic, Cambria and Georgia Times New Roman's (这是
  * PMingLiU). MS Gothic and Yu Gothic take Arial's, less the run's face (#868): measured against its PDF export of synthetic
  * decks, 这, which both lack, is drawn in Microsoft JhengHei, not in SimSun as Times New Roman's would draw it.
- * shortcut: 这 is the only character measured in those faces; measure other simplified Chinese, traditional Chinese
- * and Hangul characters they lack when a deck needs them. The held face goes on into a run of identical options ("这"|"是" both Microsoft JhengHei) and starts over
+ * Malgun Gothic comes before Microsoft JhengHei in that chain: measured against its PDF export of synthetic decks (20
+ * characters chosen by which of the linked faces hold them, in MS Gothic, Yu Gothic, Arial, Calibri and Times New Roman
+ * runs, 12 and 18pt, regular and bold), 亏, 毁 and 㐀, which MS Gothic and Yu Gothic lack and Malgun Gothic,
+ * Microsoft JhengHei and Microsoft YaHei hold, are drawn in Malgun Gothic in all four sans-serif faces, where 这, 们,
+ * 说 and ㄅ, which Malgun Gothic lacks, stay in Microsoft JhengHei, 门 and 尔 in Yu Gothic, ⿰ in Microsoft YaHei and
+ * ㄱ 한 in Malgun Gothic. Times New Roman's chain ends in Microsoft YaHei: 〸, which only Microsoft JhengHei and YaHei
+ * hold, is drawn in Microsoft YaHei there (in Microsoft JhengHei in Arial).
+ * shortcut: Courier New's chain keeps Malgun Gothic last (not measured with such characters). ㉄ (U+3244), which
+ * only Yu Gothic holds, is drawn in Segoe UI Symbol unless the run is Yu Gothic, and ≮ in Cambria Math, where the
+ * renderers draw ㉄ in Yu Gothic and ≮ as < with U+0338 in the run's face; one character each, no rule yet.
+ * The held face goes on into a run of identical options ("这"|"是" both Microsoft JhengHei) and starts over
  * at a change of colour or weight and at a line break. ☺ ™ ↔ ♥ ♠ ‼ are laid out at the advances of the run's
  * face where it has them (Arial, Times New Roman, Courier New) and of Segoe UI Symbol where it lacks them (☺ ♥ ♠ in
  * Calibri), and drawn in the text colour; "2⃣", without U+FE0F, keeps 2 in the face and draws U+20E3 in Segoe UI

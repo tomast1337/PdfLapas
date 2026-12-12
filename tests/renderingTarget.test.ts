@@ -804,7 +804,7 @@ describe("rendering targets", () => {
 
             return [...(await presentation.toHtml()).html.matchAll(/class="text-(?:run|bullet)"[^>]*?style="[^"]*?font-family: (.*?); font-size/g)].map(match => match[1]?.replaceAll("&quot;", '"'));
         };
-        const chain = '"Cambria Math", "Segoe UI Symbol", "MS Gothic", "Yu Gothic", "Microsoft JhengHei", "Microsoft YaHei", "Malgun Gothic"';
+        const chain = '"Cambria Math", "Segoe UI Symbol", "MS Gothic", "Yu Gothic", "Malgun Gothic", "Microsoft JhengHei", "Microsoft YaHei"';
 
         expect(await html(new PuppeteerGenPowerPoint())).toEqual([`"Calibri", "Arial", ${chain}`, `"Calibri", "Arial", ${chain}`, `"arial", ${chain}`]);
         expect(await html(new PuppeteerGenLibreOffice())).toEqual(['"Calibri", "DejaVu Sans", "Noto Sans CJK SC"', '"Calibri", "DejaVu Sans", "Noto Sans CJK SC"', '"arial", "DejaVu Sans", "Noto Sans CJK SC"']);

@@ -277,7 +277,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
             continue;
         }
 
-        const slide: SlideRef = { a: i, b: j };
+        const slide: SlideRef = { a: i, b: j, ...(copyOf === undefined ? {} : { copy: true as const }) };
 
         if (copyOf === undefined && !kept.has(i)) {
             changes.push({ kind: "slideMoved", slide });
@@ -298,8 +298,9 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
             const object = objectsOfA[index];
 
             // An object moved away from the original slide is still one removed from its copy.
+            // A text object's text goes with it, all deleted, for withTextMoves to find moved out of it (#832).
             if (object !== undefined && (copyOf !== undefined || !movedAway.has(`${i}:${index}`))) {
-                changes.push({ kind: "objectRemoved", slide, object: index, objectKind: object.kind, name: object.style.objectName });
+                changes.push({ kind: "objectRemoved", slide, object: index, objectKind: object.kind, name: object.style.objectName, ...(object.kind === "text" ? { ops: diffParagraphs(object.text.paragraphs, [], "text", options).ops } : {}) });
             }
         }
 
@@ -345,7 +346,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
             const pairSlide: SlideRef = movedHere === undefined ? slide : { a: movedHere.slide.a, b: j };
 
             if (partner === undefined || objectA === undefined) {
-                changes.push({ kind: "objectAdded", slide, object: objectIndex, objectKind: objectB.kind, name: objectB.style.objectName });
+                changes.push({ kind: "objectAdded", slide, object: objectIndex, objectKind: objectB.kind, name: objectB.style.objectName, ...(objectB.kind === "text" ? { ops: diffParagraphs([], objectB.text.paragraphs, "text", options).ops } : {}) });
                 continue;
             }
 

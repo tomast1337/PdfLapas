@@ -23,6 +23,10 @@ export function listedSize(value: number | undefined): string {
 }
 
 function slideName(slide: SlideRef): string {
+    if (slide.copy === true) {
+        return `slide ${slide.b + 1} (copy of ${slide.a + 1})`;
+    }
+
     return slide.a === slide.b ? `slide ${slide.b + 1}` : `slide ${slide.b + 1} (was ${slide.a + 1})`;
 }
 
@@ -49,14 +53,19 @@ function textEdits(ops: readonly TextOp<unknown>[]): string {
 /**
  * A textMoved change as one line, at its new place: `slide 3: text "Body" text moved from slide 2, text "Body": "…"`
  * (the old slide numbered in the first deck), `from text "Left"` on the same slide, or `within it` in the same object
- * and cell; a cell named as `table "Figures" cell (row 2, column 1)`. Moved and edited: `text moved within it and
- * edited: "old" -> "new"`.
+ * and cell; a cell named as `table "Figures" cell (row 2, column 1)`, a whole removed or added object as `removed text
+ * "Left"` or `added text "Right"`. Moved and edited: `text moved within it and edited: "old" -> "new"`.
  */
 function textMovedLine(change: Extract<DeckChange<unknown>, { kind: "textMoved" }>): string {
     const { from } = change;
-    const place = (end: TextMoveEnd): string => `${end.object.kind} "${end.object.name}"${end.cell === undefined ? "" : ` cell (row ${end.cell.row + 1}, column ${end.cell.column + 1})`}`;
+    const place = (end: TextMoveEnd): string => {
+        const cell = end.cell === undefined ? "" : ` cell (row ${end.cell.row + 1}, column ${end.cell.column + 1})`;
+
+        return end.whole === undefined ? `${end.object.kind} "${end.object.name}"${cell}` : `${end.whole} ${end.objectKind} "${end.name}"${cell}`;
+    };
     const sameSlide = from.slide.b === change.slide.b;
-    const where = sameSlide && place(from) === place(change) && from.object.b === change.object.b ? "within it" : `from ${sameSlide ? "" : `slide ${from.slide.a + 1}, `}${place(from)}`;
+    const sameObject = from.whole === undefined && change.whole === undefined && from.object.b === change.object.b;
+    const where = sameSlide && sameObject && place(from) === place(change) ? "within it" : `from ${sameSlide ? "" : `slide ${from.slide.a + 1}, `}${place(from)}`;
     const text = change.before === undefined ? `: ${listedValue(change.text)}` : ` and edited: ${listedValue(change.before)} -> ${listedValue(change.text)}`;
 
     return `slide ${change.slide.b + 1}: ${place(change)} text moved ${where}${text}`;

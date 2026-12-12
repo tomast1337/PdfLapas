@@ -5,8 +5,8 @@ import { join, resolve } from "node:path";
 import { canonicalJson } from "../packages/diff/src/value";
 import { drawnChanges } from "../packages/diff/src/deck";
 import { COPY_SIMILARITY, MOVED_TEXT_WORDS } from "../packages/diff/src/pairing";
-import { changeLine, diffDecks, myersDiff, pairInOrder, type DeckChange, type TextOp } from "../packages/diff/src/index";
-import type { NormalizedPresentation } from "../packages/model/src/types";
+import { BLACKLINE_DEFAULTS, blacklineModel, blacklineSideBySide, changeLine, diffDecks, myersDiff, pairInOrder, type DeckChange, type TextOp } from "../packages/diff/src/index";
+import type { NormalizedPresentation, NormalizedSlide } from "../packages/model/src/types";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 
@@ -665,8 +665,8 @@ describe("an added slide that copies one (#810)", () => {
 
         expect(duplicated).toEqual([{ kind: "slideAdded", slide: 2, copyOf: 1 }]);
         expect(duplicated.map(changeLine)).toEqual(["slide 3: added (a copy of slide 2 of the first deck)"]);
-        expect(edited.map(changeLine)).toEqual(["slide 3: added (a copy of slide 2 of the first deck)", 'slide 3 (was 2): text "Body" text -"commodo" +"consequat"']);
-        expect(edited[1]).toMatchObject({ slide: { a: 1, b: 2 } });
+        expect(edited.map(changeLine)).toEqual(["slide 3: added (a copy of slide 2 of the first deck)", 'slide 3 (copy of 2): text "Body" text -"commodo" +"consequat"']);
+        expect(edited[1]).toMatchObject({ slide: { a: 1, b: 2, copy: true } });
     });
 
     test(`a slide sharing less than COPY_SIMILARITY (${COPY_SIMILARITY}) of its words with every slide is plainly added`, () => {
@@ -674,6 +674,123 @@ describe("an added slide that copies one (#810)", () => {
         const other = diffDecks(slides(base), slides([first!, second!, [title("Sit amet consectetur"), box("Excepteur sint occaecat cupidatat proident", "Body")]]));
 
         expect(other).toEqual([{ kind: "slideAdded", slide: 2 }]);
+    });
+});
+
+describe("moves from whole objects, edited-copy lines and the side-by-side view of an edited copy (#832)", () => {
+    // Each object named `name` on `slide` as `<name>@<opacity>` and its runs as `text|marks` (s struck, ss double struck,
+    // u underlined, uu double underlined, m in the moved colour), plus its review comments.
+    const drawn = (slide: NormalizedSlide | undefined, name: string): string[] => {
+        const found: string[] = [];
+
+        for (const object of slide?.objects ?? []) {
+            if (object.style.objectName !== name) {
+                continue;
+            }
+
+            found.push(`${name}@${object.style.transform.opacity}`);
+            for (const paragraph of object.kind === "text" ? object.text.paragraphs : []) {
+                for (const run of paragraph.runs) {
+                    const { strike, doubleStrike, underline, underlineStyle } = run.decoration;
+                    const marks = `${strike ? (doubleStrike ? "ss" : "s") : ""}${underline ? (underlineStyle === "double" ? "uu" : "u") : ""}${run.color === BLACKLINE_DEFAULTS.colors.moved ? "m" : ""}`;
+
+                    found.push(`${run.text.trim()}|${marks}`);
+                }
+            }
+
+            found.push(...(object.style.comments ?? []));
+        }
+
+        return found;
+    };
+    const sentence = "Echo foxtrot golf hotel.";
+    const faded = BLACKLINE_DEFAULTS.fadedOpacity;
+
+    test("text moved out of a removed box, or into an added one, is one move naming that box, double struck in its ghost or double underlined in it", () => {
+        const [fromA, fromB] = [slides([[box("India juliet.", "Right"), box(sentence, "Old", 5, 4)]]), slides([[box(`India juliet. ${sentence}`, "Right")]])];
+        const [intoA, intoB] = [slides([[box(`India juliet. ${sentence}`, "Left")]]), slides([[box("India juliet.", "Left"), box(sentence, "New", 5, 4)]])];
+        const outOf = diffDecks(fromA, fromB);
+        const into = diffDecks(intoA, intoB);
+
+        expect(outOf.map(changeLine)).toEqual(['slide 1: text "Old" removed', `slide 1: text "Right" text moved from removed text "Old": "${sentence}"`]);
+        expect(outOf[1]).toMatchObject({ kind: "textMoved", object: { name: "Right" }, from: { whole: "removed", object: 1, objectKind: "text", name: "Old" } });
+        expect(into.map(changeLine)).toEqual(['slide 1: text "New" added', `slide 1: added text "New" text moved from text "Left": "${sentence}"`]);
+        expect(into[1]).toMatchObject({ kind: "textMoved", whole: "added", object: 1, name: "New", from: { object: { name: "Left" } } });
+        // An added or removed object with no moved text carries no ops.
+        expect(diffDecks(slides([[box("India juliet.", "Right")]]), slides([[box("India juliet.", "Right"), box(sentence, "New", 5, 4)]]))).toEqual([{ kind: "objectAdded", slide: { a: 0, b: 0 }, object: 1, objectKind: "text", name: "New" }]);
+
+        const marked = blacklineModel(fromA, fromB, { changeList: false });
+        const inline = blacklineModel(intoA, intoB, { style: "inline", changeList: false });
+        const sideBySide = blacklineSideBySide(fromA, fromB);
+        const line = `slide 1: text "Right" text moved from removed text "Old": "${sentence}"`;
+
+        expect(drawn(marked.slides[0], "Old")).toEqual([`Old@${faded}`, `${sentence}|ssm`]);
+        expect(drawn(marked.slides[0], "Right")).toEqual(["Right@1", "India juliet.|", `${sentence}|uum`]);
+        expect(drawn(inline.slides[0], "New")).toEqual(["New@1", `${sentence}|uu`, 'slide 1: text "New" added', `slide 1: added text "New" text moved from text "Left": "${sentence}"`]);
+        expect(drawn(inline.slides[0], "Left")).toContain(`slide 1: added text "New" text moved from text "Left": "${sentence}"`);
+        expect(drawn(sideBySide.slides[0], "Old")).toEqual(["Old@1", `${sentence}|ssm`]);
+        expect(drawn(sideBySide.slides[0], "Right")).toEqual(["Right@1", "India juliet.|", "Right@1", "India juliet.|", `${sentence}|uum`]);
+        expect(JSON.stringify(sideBySide.slides[1])).toContain(JSON.stringify(line).slice(1, -1));
+    });
+
+    test("an edited copy's lines say it is a copy, in the CLI line, the inline comments and the side-by-side summary", () => {
+        const base = [[title("Sit amet consectetur"), box("Ullamco laboris nisi aliquip commodo", "Body")]];
+        const edited = slides([...base, [title("Sit amet consectetur"), box("Ullamco laboris nisi aliquip consequat", "Body")]]);
+        const line = 'slide 2 (copy of 1): text "Body" text -"commodo" +"consequat"';
+
+        expect(diffDecks(slides(base), edited).map(changeLine)).toEqual(["slide 2: added (a copy of slide 1 of the first deck)", line]);
+        expect(drawn(blacklineModel(slides(base), edited, { style: "inline" }).slides[1], "Body")).toContain(line);
+        expect(JSON.stringify(blacklineSideBySide(slides(base), edited, { summary: "text" }).slides[2])).toContain(JSON.stringify(line).slice(1, -1));
+    });
+
+    test("the side-by-side view puts an edited copy's removed object and table row back on the copy, faded or struck", () => {
+        const figures =
+            (rows: readonly (readonly string[])[]): SlideBuilder =>
+            slide => {
+                slide.addTable(
+                    rows.map(row => row.map(cell => ({ text: cell }))),
+                    { x: 0.5, y: 3, w: 6, fontFace: "Arial", fontSize: 14, objectName: "Figures" },
+                );
+            };
+        const original = [
+            title("Sit amet consectetur adipiscing"),
+            box("Ullamco laboris nisi", "Note", 0.5, 1.5),
+            figures([
+                ["Item", "Value"],
+                ["Alpha", "One"],
+                ["Bravo", "Two"],
+                ["Charlie", "Three"],
+            ]),
+        ];
+        const before = slides([original]);
+        const after = slides([
+            original,
+            [
+                title("Sit amet consectetur adipiscing"),
+                figures([
+                    ["Item", "Value"],
+                    ["Alpha", "One"],
+                    ["Charlie", "Three"],
+                ]),
+            ],
+        ]);
+        const view = blacklineSideBySide(before, after);
+        const cells: string[] = [];
+
+        for (const object of view.slides[1]?.objects ?? []) {
+            for (const row of object.kind === "table" ? object.table.rows : []) {
+                for (const cell of row.cells) {
+                    for (const run of cell.text.paragraphs[0]?.runs ?? []) {
+                        cells.push(`${run.text}${run.decoration.strike ? "~" : ""}`);
+                    }
+                }
+            }
+        }
+
+        expect(diffDecks(before, after).map(changeLine)).toEqual(["slide 2: added (a copy of slide 1 of the first deck)", 'slide 2 (copy of 1): text "Note" removed', 'slide 2 (copy of 1): table "Figures" row 3 of the first table removed']);
+        expect(drawn(view.slides[1], "Note")).toEqual([`Note@${faded}`, "Ullamco laboris nisi|"]);
+        expect(drawn(view.slides[1], "Side by side After removed outline 1")).toEqual(["Side by side After removed outline 1@1"]);
+        expect(cells).toEqual(["Item", "Value", "Alpha", "One", "Bravo~", "Two~", "Charlie", "Three"]);
     });
 });
 

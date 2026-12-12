@@ -1,10 +1,24 @@
 // A blackline table with its removed rows and columns put back where they were, their text struck through (#815).
 import type { CssColor, NormalizedTable, NormalizedTableCell, NormalizedTableRow, NormalizedTextRun, Px } from "@pdflapas/model";
 import { px } from "@pdflapas/model";
+import type { DeckChange } from "./change";
 import { startingCell, tableGrid } from "./tableGrid";
 
 /** A table's rows or columns as its rowX or columnX changes name them: removed and added indices, moved [a, b] pairs. */
 export type TableLines = { removed: number[]; added: number[]; moved: [number, number][] };
+
+/** Adds `change`'s row or column to `table`'s `rows` or `columns`, the line changes withGhostLines places ghosts by. */
+export function recordTableLine(table: { rows: TableLines; columns: TableLines }, change: Extract<DeckChange, { kind: "rowAdded" | "rowRemoved" | "rowMoved" | "columnAdded" | "columnRemoved" | "columnMoved" }>): void {
+    const lines = change.kind.startsWith("row") ? table.rows : table.columns;
+
+    if (typeof change.index !== "number") {
+        lines.moved.push([change.index.a, change.index.b]);
+    } else if (change.kind === "rowAdded" || change.kind === "columnAdded") {
+        lines.added.push(change.index);
+    } else {
+        lines.removed.push(change.index);
+    }
+}
 
 /**
  * The partner in the second table of each paired line of the first (`countA` lines): the moved ones as named; the others

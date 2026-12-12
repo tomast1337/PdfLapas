@@ -1,5 +1,6 @@
 // Moved text (#804, #816): a deleted text op and an inserted one, in any text box or table cell of the deck, that share
-// enough words are one move, reported as a textMoved change; the words only one of them has stay an edit inside it.
+// enough words are one move, reported as a textMoved change; the words only one of them has stay an edit inside it. The
+// text of a whole removed or added text object is searched too (#832).
 import type { DeckChange, TextMoveEnd, TextOp } from "./change";
 import { myersDiff } from "./myers";
 import { MOVED_TEXT_WORDS, SIMILARITY_THRESHOLD } from "./pairing";
@@ -8,9 +9,9 @@ const WORD_OR_SPACE = /\s+|\S+/gu;
 /** The key of every whitespace token: a move's spacing may differ at its two places. */
 const SPACE_KEY = "\u0000space";
 
-/** One end of a possible move: a deleted or inserted text op of a textChanged change or of a table cell's. */
+/** One end of a possible move: a deleted or inserted text op of a textChanged change, a table cell's, or a whole object's. */
 type End<Format> = {
-    change: Extract<DeckChange<Format>, { kind: "textChanged" | "tableCellChanged" }>;
+    change: Extract<DeckChange<Format>, { kind: "textChanged" | "tableCellChanged" | "objectAdded" | "objectRemoved" }>;
     /** The ops the op is in: the change's, or its cell's textChanged. */
     ops: readonly TextOp<Format>[];
     op: number;
@@ -42,19 +43,21 @@ function inPlace<Format>(x: End<Format>, y: End<Format>): boolean {
 
 /**
  * `changes` with their moved text marked: each move a textMoved change just before the textChanged or tableCellChanged
- * that inserts it, and its deleted and inserted ops split so that the words both ends have carry its id (`move`) and the
- * words one end alone has (an edit made with the move) stay plain deletions or insertions inside it. A deleted and an
+ * that inserts it, or just after the objectAdded whose text it is, and its deleted and inserted ops split so that the
+ * words both ends have carry its id (`move`) and the words one end alone has (an edit made with the move) stay plain
+ * deletions or insertions inside it. A deleted and an
  * inserted op are one move when they are not a replacement in place and their words have MOVED_TEXT_WORDS or more in
  * common, in order: first those with the same words, deletes and inserts in change order; then those whose shared words
  * reach SIMILARITY_THRESHOLD of all their words (moved and edited, or part of one moved), best first, then in change
- * order. Each op is in one move at most. The ops are copies; `changes` is not modified.
+ * order. Each op is in one move at most. An objectAdded or objectRemoved keeps its `ops` only when some of its text
+ * moved. The ops are copies; `changes` is not modified.
  */
 export function withTextMoves<Format>(changes: readonly DeckChange<Format>[]): DeckChange<Format>[] {
     const deletes: End<Format>[] = [];
     const inserts: End<Format>[] = [];
 
     for (const change of changes) {
-        if (change.kind !== "textChanged" && change.kind !== "tableCellChanged") {
+        if (change.kind !== "textChanged" && change.kind !== "tableCellChanged" && change.kind !== "objectAdded" && change.kind !== "objectRemoved") {
             continue;
         }
 
@@ -62,7 +65,11 @@ export function withTextMoves<Format>(changes: readonly DeckChange<Format>[]): D
 
         if (change.kind === "textChanged") {
             lists.push({ ops: change.ops });
-        } else if (change.kind === "tableCellChanged") {
+        } else if (change.kind === "objectAdded" || change.kind === "objectRemoved") {
+            if (change.ops !== undefined) {
+                lists.push({ ops: change.ops });
+            }
+        } else {
             for (const cellChange of change.changes) {
                 if (cellChange.kind === "textChanged") {
                     lists.push({ ops: cellChange.ops, cell: { row: change.row, column: change.column } });
@@ -166,10 +173,6 @@ export function withTextMoves<Format>(changes: readonly DeckChange<Format>[]): D
             taken.add(from);
             taken.add(to);
         }
-    }
-
-    if (matches.length === 0) {
-        return [...changes];
     }
 
     // Move ids in the order of their inserts, as the changes list them.
@@ -280,12 +283,13 @@ export function withTextMoves<Format>(changes: readonly DeckChange<Format>[]): D
 
     for (const [move, { from, to }] of matches.entries()) {
         const span = spans[move];
-        const end = (side: End<Format>, op: "delete" | "insert"): TextMoveEnd => ({
-            slide: side.change.slide,
-            object: side.change.object,
-            op: firstOp.get(`${move}:${op}`) ?? side.op,
-            ...(side.cell === undefined ? {} : { cell: side.cell }),
-        });
+        const end = (side: End<Format>, op: "delete" | "insert"): TextMoveEnd => {
+            const at = { slide: side.change.slide, op: firstOp.get(`${move}:${op}`) ?? side.op, ...(side.cell === undefined ? {} : { cell: side.cell }) };
+
+            return side.change.kind === "objectAdded" || side.change.kind === "objectRemoved"
+                ? { ...at, whole: side.change.kind === "objectAdded" ? "added" : "removed", object: side.change.object, objectKind: side.change.objectKind, name: side.change.name }
+                : { ...at, object: side.change.object };
+        };
         const text = span?.to ?? "";
         const before = span?.from ?? text;
         const textMoved: DeckChange<Format> = { kind: "textMoved", move, text, ...(before === text ? {} : { before }), ...end(to, "insert"), from: end(from, "delete") };
@@ -296,7 +300,18 @@ export function withTextMoves<Format>(changes: readonly DeckChange<Format>[]): D
     const result: DeckChange<Format>[] = [];
 
     for (const change of changes) {
-        result.push(...(movesBefore.get(change) ?? []));
+        const moves = movesBefore.get(change) ?? [];
+
+        if (change.kind === "objectAdded" || change.kind === "objectRemoved") {
+            // A whole object's text stays on it only when it holds a move's end: what the blacklines draw the move with.
+            const { ops, ...object } = change;
+            const marked = ops === undefined ? undefined : rebuilt.get(ops);
+
+            result.push(marked === undefined ? object : { ...object, ops: marked }, ...moves);
+            continue;
+        }
+
+        result.push(...moves);
         if (change.kind === "textChanged") {
             result.push({ ...change, ops: rebuilt.get(change.ops) ?? change.ops });
         } else if (change.kind === "tableCellChanged") {

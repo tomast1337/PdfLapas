@@ -1,15 +1,16 @@
 // blacklineSideBySide(): two versions of a deck as one model, each slide pair old | new on one page with the changes
 // marked on each side, then summary slides listing every change (#775). Text stays text: each side is its slide's own
 // objects, so every renderer draws it with no renderer code.
-import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject } from "@pdflapas/model";
+import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTable } from "@pdflapas/model";
 import { inchesToPixels, pixelsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
-import type { DiffOptions, SlideRef } from "./change";
-import { blacklineColors, deletedRun, editTableRuns, insertedRun, markText, outlineShape, type BlacklineColors } from "./blackline";
+import type { DeckChange, DiffOptions, SlideRef } from "./change";
+import { blacklineColors, deletedRun, editTableRuns, faded, insertedRun, markText, outlineShape, withMovedText, type BlacklineColors } from "./blackline";
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
 import { BLACK, ownRun, ownTextBox, WHITE } from "./ownText";
 import { drawnChanges } from "./deck";
 import { movedOnly } from "./textMoves";
 import { checkSummaryTemplate, sideBySideSummaryTemplate, type SummaryTemplate } from "./summary";
+import { outlinedTable, recordTableLine, withGhostLines, type TableLines } from "./tableGhosts";
 import { startingCell, tableGrid } from "./tableGrid";
 import { summarySlides, versionLabels, type SummaryKind } from "./summarySlides";
 
@@ -175,8 +176,17 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
     }
 
     // What each slide of each deck gets: its objects (copied when marked), outlines by object, and its label's colour.
-    type SideMarks = { objects: NormalizedSlideObject[]; outlines: Map<number, CssColor>; status: string; labelColor: CssColor };
-    const sideMarks = (deck: NormalizedPresentation): SideMarks[] => deck.slides.map(slide => ({ objects: [...slide.objects], outlines: new Map(), status: "", labelColor: BLACK }));
+    // An edited copy (#817) has no first-deck side, so what its edits removed goes back on it, as the marked blackline
+    // draws it (#832): objects of `a` faded at their old index, and by table its table in `a` and its line changes.
+    type SideMarks = {
+        objects: NormalizedSlideObject[];
+        outlines: Map<number, CssColor>;
+        status: string;
+        labelColor: CssColor;
+        removed: { index: number; object: NormalizedSlideObject }[];
+        tables: Map<number, { tableA: NormalizedTable; rows: TableLines; columns: TableLines }>;
+    };
+    const sideMarks = (deck: NormalizedPresentation): SideMarks[] => deck.slides.map(slide => ({ objects: [...slide.objects], outlines: new Map(), status: "", labelColor: BLACK, removed: [], tables: new Map() }));
     const marksA = sideMarks(a);
     const marksB = sideMarks(b);
     const mark = (marks: SideMarks | undefined, object: number, edit: (object: NormalizedSlideObject) => NormalizedSlideObject): void => {
@@ -191,6 +201,20 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
     // that slide is shown with its own pair.
     const marksOfA = (slide: SlideRef) => marksA[added.has(slide.b) ? -1 : slide.a];
     const sideOfB = (slide: SlideRef): "b" | "both" => (added.has(slide.b) ? "both" : "b");
+    // A row or column change of an edited copy's table, recorded on the copy for withGhostLines.
+    const copyTableLine = (change: Extract<DeckChange, { kind: "rowAdded" | "rowRemoved" | "rowMoved" | "columnAdded" | "columnRemoved" | "columnMoved" }>): void => {
+        const tableA = a.slides[change.slide.a]?.objects[change.object.a];
+        const tables = marksB[change.slide.b]?.tables;
+
+        if (change.slide.copy !== true || tableA?.kind !== "table" || tables === undefined) {
+            return;
+        }
+
+        const entry = tables.get(change.object.b) ?? { tableA: tableA.table, rows: { removed: [], added: [], moved: [] }, columns: { removed: [], added: [], moved: [] } };
+
+        recordTableLine(entry, change);
+        tables.set(change.object.b, entry);
+    };
 
     for (const change of changes) {
         switch (change.kind) {
@@ -233,12 +257,29 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             }
 
             case "objectAdded": {
+                const ops = change.ops;
+
                 marksB[change.slide.b]?.outlines.set(change.object, colors.inserted);
+                if (ops !== undefined) {
+                    mark(marksB[change.slide.b], change.object, object => withMovedText(object, ops, colors));
+                }
+
                 break;
             }
 
             case "objectRemoved": {
+                const ops = change.ops;
+                const object = a.slides[change.slide.a]?.objects[change.object];
+
                 marksOfA(change.slide)?.outlines.set(change.object, colors.deleted);
+                if (ops !== undefined) {
+                    mark(marksOfA(change.slide), change.object, found => withMovedText(found, ops, colors));
+                }
+
+                if (change.slide.copy === true && object !== undefined) {
+                    marksB[change.slide.b]?.removed.push({ index: change.object, object: ops === undefined ? object : withMovedText(object, ops, colors) });
+                }
+
                 break;
             }
 
@@ -283,6 +324,8 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             case "columnAdded": {
                 const byRow = change.kind === "rowAdded";
 
+                copyTableLine(change);
+
                 mark(marksB[change.slide.b], change.object.b, object =>
                     editTableRuns(
                         object,
@@ -297,6 +340,8 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             case "columnRemoved": {
                 const byRow = change.kind === "rowRemoved";
 
+                copyTableLine(change);
+
                 mark(marksOfA(change.slide), change.object.a, object =>
                     editTableRuns(
                         object,
@@ -310,6 +355,8 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             case "rowMoved":
             case "columnMoved": {
                 const byRow = change.kind === "rowMoved";
+
+                copyTableLine(change);
 
                 for (const [marks, index, line] of [
                     [marksOfA(change.slide), change.object.a, change.index.a],
@@ -423,18 +470,44 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
             // shortcut: the page has one text colour, the second slide's (the first's alone); runs state their own colour, so only text that inherits it can differ. Give each side its own when the model can scope it.
             color = slide.color;
             objects.push(rectangle(`Side by side ${side.name} slide`, origin.x, origin.y, side.size.width, side.size.height, slide.background));
+            // An edited copy's removed rows and columns back where they were, struck through; a table where one does not
+            // fit is outlined (the summary lists the line).
+            const drawn = [...marks.objects];
+
+            for (const [objectIndex, table] of marks.tables) {
+                const object = drawn[objectIndex];
+
+                if (object?.kind !== "table" || (table.rows.removed.length === 0 && table.columns.removed.length === 0)) {
+                    continue;
+                }
+
+                const ghosts = withGhostLines(table.tableA, object.table, table.rows, table.columns, run => deletedRun(run, colors.deleted));
+
+                drawn[objectIndex] = { ...object, table: ghosts.complete ? ghosts.table : outlinedTable(ghosts.table, colors.deleted, pointsToPixels(pt(BLACKLINE_DEFAULTS.outlinePt))) };
+            }
+
+            const outlines: NormalizedSlideObject[] = [];
+
+            for (const [objectIndex, outlineColor] of [...marks.outlines].sort((x, y) => x[0] - y[0])) {
+                const object = drawn[objectIndex];
+
+                if (object !== undefined) {
+                    outlines.push(...outlineShape(translated(object, origin.x, origin.y), outlineColor, `Side by side ${side.name} outline ${objectIndex}`));
+                }
+            }
+
+            // An edited copy's removed objects in their first-deck order, each faded at its old index (its paint order, about).
+            for (const removed of marks.removed.toSorted((x, y) => x.index - y.index)) {
+                drawn.splice(Math.min(removed.index, drawn.length), 0, faded(removed.object, BLACKLINE_DEFAULTS.fadedOpacity));
+                outlines.push(...outlineShape(translated(removed.object, origin.x, origin.y), colors.deleted, `Side by side ${side.name} removed outline ${removed.index}`));
+            }
+
             // shortcut: objects past their slide's edge are not clipped and can reach into the other side; clip each side when the model has a clipping group.
-            for (const object of marks.objects) {
+            for (const object of drawn) {
                 objects.push(translated(object, origin.x, origin.y));
             }
 
-            for (const [objectIndex, outlineColor] of [...marks.outlines].sort((x, y) => x[0] - y[0])) {
-                const object = marks.objects[objectIndex];
-
-                if (object !== undefined) {
-                    objects.push(...outlineShape(translated(object, origin.x, origin.y), outlineColor, `Side by side ${side.name} outline ${objectIndex}`));
-                }
-            }
+            objects.push(...outlines);
         }
 
         // shortcut: a link to a slide inside a deck keeps that deck's slide number, which names another page here; map it to its pair's page when a side-by-side needs working slide links.

@@ -1622,11 +1622,14 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
             /**
              * The segments of `run`'s text in client px, each with `band`: its text's rects merged where they share a line
-             * (they overlap by more than half the smaller one's height).
+             * (they overlap by more than half the smaller one's height). With `trim` (`data-strike-trim`), the spaces that
+             * end a line the text wraps after, which hang past it, are left out, as pdf-core's `line_segments` does.
              */
-            const segments = (run: HTMLElement, band: Band, turn: Turn): Segment[] => {
+            const segments = (run: HTMLElement, band: Band, turn: Turn, trim = false): Segment[] => {
                 const found: Segment[] = [];
                 const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+                const across = (rect: DOMRect) => (turn === "clockwise" ? { top: -rect.right, height: rect.width } : turn === "counterclockwise" ? { top: rect.left, height: rect.width } : { top: rect.top, height: rect.height });
+                const sameLine = (a: { top: number; height: number }, b: { top: number; height: number }) => Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) > Math.min(a.height, b.height) / 2;
 
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
                     // shortcut: a keycap's <svg> is not underlined or struck, in pdf-core either; draw its advance when a
@@ -1635,25 +1638,82 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                         continue;
                     }
 
-                    range.selectNodeContents(node);
+                    const text = node.textContent ?? "";
+                    // The node's stretches drawn: all of it, or with `trim` the parts between the spaces a wrap leaves.
+                    const parts: [number, number][] = [];
+                    let from = 0;
 
-                    for (const rect of Array.from(range.getClientRects())) {
-                        const start = turn === "clockwise" ? rect.top : turn === "counterclockwise" ? -rect.bottom : rect.left;
-                        const end = turn === "clockwise" ? rect.bottom : turn === "counterclockwise" ? -rect.top : rect.right;
-                        const top = turn === "clockwise" ? -rect.right : turn === "counterclockwise" ? rect.left : rect.top;
-                        const height = turn === "none" ? rect.height : rect.width;
+                    for (const spaces of trim ? text.matchAll(/ +/g) : []) {
+                        const [start, end] = [spaces.index, spaces.index + spaces[0].length];
+                        // The next character in the paragraph, unless a line feed (<br>) or its end comes first.
+                        let next: { node: Node; offset: number } | undefined = end < text.length ? { node, offset: end } : undefined;
 
-                        if (!(end > start)) {
+                        if (!next) {
+                            const paragraph = run.closest(".text-paragraph");
+                            const after = paragraph ? document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT) : undefined;
+
+                            if (after) {
+                                after.currentNode = node;
+                            }
+
+                            for (let item = after?.nextNode(); item; item = after?.nextNode()) {
+                                if (item.nodeName === "BR") {
+                                    break;
+                                }
+
+                                if (item.nodeType === Node.TEXT_NODE && item.textContent && !item.parentElement?.closest("svg")) {
+                                    next = { node: item, offset: 0 };
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (!next) {
                             continue;
                         }
 
-                        const last = found.at(-1);
+                        range.setStart(node, start);
+                        range.setEnd(node, start + 1);
+                        const space = range.getClientRects()[0];
 
-                        if (last && Math.min(last.top + last.height, top + height) - Math.max(last.top, top) > Math.min(last.height, height) / 2) {
-                            last.start = Math.min(last.start, start);
-                            last.end = Math.max(last.end, end);
-                        } else {
-                            found.push({ start, end, top, height, band, joined: false });
+                        range.setStart(next.node, next.offset);
+                        range.setEnd(next.node, next.offset + 1);
+                        const following = range.getClientRects()[0];
+
+                        if (space && following && !sameLine(across(space), across(following))) {
+                            parts.push([from, start]);
+                            from = end;
+                        }
+                    }
+
+                    parts.push([from, text.length]);
+
+                    for (const [partStart, partEnd] of parts) {
+                        if (partEnd <= partStart) {
+                            continue;
+                        }
+
+                        range.setStart(node, partStart);
+                        range.setEnd(node, partEnd);
+
+                        for (const rect of Array.from(range.getClientRects())) {
+                            const start = turn === "clockwise" ? rect.top : turn === "counterclockwise" ? -rect.bottom : rect.left;
+                            const end = turn === "clockwise" ? rect.bottom : turn === "counterclockwise" ? -rect.top : rect.right;
+                            const top = turn === "clockwise" ? -rect.right : turn === "counterclockwise" ? rect.left : rect.top;
+                            const height = turn === "none" ? rect.height : rect.width;
+
+                            if (!(end > start)) {
+                                continue;
+                            }
+
+                            const last = found.at(-1);
+
+                            if (last && sameLine(last, { top, height })) {
+                                last.start = Math.min(last.start, start);
+                                last.end = Math.max(last.end, end);
+                            } else {
+                                found.push({ start, end, top, height, band, joined: false });
+                            }
                         }
                     }
                 }
@@ -1875,7 +1935,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     const [, offset = "", thickness = ""] = written.match(STRIKE_BAND) ?? fail(run, `data-strike-band="${written}", which is not '<offset>em <thickness>em'`);
 
                     const strikeBand = band(Number(offset), Number(thickness));
-                    const strike = { pieces: pieces(run, "data-strike"), color: style.color, segments: columns ? characterSegments(run, strikeBand) : placedAt(segments(run, strikeBand, turn)) };
+                    const strike = { pieces: pieces(run, "data-strike"), color: style.color, segments: columns ? characterSegments(run, strikeBand) : placedAt(segments(run, strikeBand, turn, run.hasAttribute("data-strike-trim"))) };
 
                     // Across each upright character, unturned.
                     if (columns) {

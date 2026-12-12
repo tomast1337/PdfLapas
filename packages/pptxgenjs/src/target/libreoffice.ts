@@ -65,6 +65,7 @@ const LIBREOFFICE_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
     doubleStrike: DOUBLE_LINES,
     gridPerInch: undefined,
     eastAsianDoubleUnderline: undefined,
+    strikeTrim: false,
 });
 
 /**

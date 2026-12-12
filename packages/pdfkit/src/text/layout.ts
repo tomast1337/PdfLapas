@@ -34,6 +34,8 @@ export type Line = {
     readonly top: number;
     readonly height: number;
     readonly baseline: number;
+    /** On a left-to-right line the text wraps after, where its last glyph but the spaces hanging past it ends, as `x`. */
+    readonly wrapInkEnd?: number;
 };
 
 export type PlacedBullet = {
@@ -662,7 +664,18 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                         fragments.push({ run, face: piece.face, text, size: piece.size, features: piece.features, x: at, width: piece.width, glyphsAt, decorationAt, upright });
                     }
 
-                    lines.push({ fragments, top: y, height: lineHeight, baseline: y + baseline });
+                    // Where the hanging spaces of a line the text wraps after start, from the pieces before the reversal.
+                    let wrapInkEnd: number | undefined;
+
+                    if (!lastOfChunk && highest === 0) {
+                        wrapInkEnd = 0;
+
+                        for (const item of placed) {
+                            wrapInkEnd = Math.max(wrapInkEnd, item.x + item.width - item.hang);
+                        }
+                    }
+
+                    lines.push({ fragments, top: y, height: lineHeight, baseline: y + baseline, ...(wrapInkEnd === undefined ? {} : { wrapInkEnd }) });
                     width = Math.max(width, left + draft.inkWidth);
                     y += lineHeight;
                 }

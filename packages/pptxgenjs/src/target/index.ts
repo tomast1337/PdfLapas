@@ -36,6 +36,8 @@ export type DecorationRules = {
      * heights is rounded down to it (at least one step), keeping its top. Undefined: `underlines.dbl` for every run.
      */
     readonly eastAsianDoubleUnderline: UnderlineShape | undefined;
+    /** A strike leaves out the spaces that hang past the end of a line the text wraps after (`strikeTrim`). */
+    readonly strikeTrim: boolean;
 };
 
 /** A generic font family, as fontconfig sorts faces. */

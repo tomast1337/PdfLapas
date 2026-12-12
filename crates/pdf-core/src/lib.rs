@@ -1387,7 +1387,7 @@ mod tests {
         let para = &layout.paras[0];
         let line = para.layout.lines().next().expect("one line");
         let mut segments = Vec::new();
-        crate::text::draw::line_segments(&line, &layout.paints, (0.0, 0.0), &mut segments);
+        crate::text::draw::line_segments(&line, &layout.paints, (0.0, 0.0), true, &mut segments);
         let band = crate::text::draw::line_band(&segments, &layout.paints);
         (segments, band)
     }
@@ -1545,6 +1545,43 @@ mod tests {
         };
         let spans: Vec<_> = first_line_segments(&layout).0.iter().map(|s| (s.paint, s.strike)).collect();
         assert_eq!(spans, [(0, false), (1, true), (1, false)]);
+    }
+
+    #[test]
+    fn a_trimmed_strike_leaves_out_the_spaces_hanging_at_a_wrap() {
+        let Some(font) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: trimmed strikes not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(font);
+        // The strike's end on each line of "Lorem  ipsum dolor", wrapped after "Lorem  " and "ipsum ", and the advance of
+        // each line's text without its trailing spaces.
+        let mut ends = |trim: bool| {
+            let mut run = build::run("Lorem  ipsum dolor", "Liberation Sans", 20.0);
+            run.decoration.strike = Some(model::DecorationShape::solid());
+            run.decoration.strike_trim = trim;
+            let mut layout = BoxLayout::default();
+            r.fit_text(&build::text_box(vec![build::paragraph(vec![run], 24.0, 18.0)]), 70.0, 400.0, &mut layout);
+            let mut ends = Vec::new();
+            let mut segments = Vec::new();
+            for line in layout.paras[0].layout.lines() {
+                crate::text::draw::line_segments(&line, &layout.paints, (0.0, 0.0), true, &mut segments);
+                let ink = line.metrics().advance - line.metrics().hanging_advance;
+                ends.push((segments.iter().map(|s| s.end).fold(0.0_f32, f32::max), ink));
+            }
+            ends
+        };
+        let trimmed = ends(true);
+        assert_eq!(trimmed.len(), 3, "three lines");
+        // Each wrapped line's strike ends at its last glyph; the last line, which does not wrap, keeps its own end.
+        for (end, ink) in &trimmed {
+            assert!((end - ink).abs() < 1e-3, "{trimmed:?}");
+        }
+        // Untrimmed, the strike goes on across the spaces: two at 20px Liberation Sans are 11.1px.
+        let full = ends(false);
+        assert!((full[0].0 - trimmed[0].0 - 11.12).abs() < 0.01, "{full:?}");
+        assert!((full[1].0 - trimmed[1].0 - 5.56).abs() < 0.01, "{full:?}");
+        assert_eq!(full[2], trimmed[2]);
     }
 
     #[test]

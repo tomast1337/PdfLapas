@@ -570,6 +570,8 @@ pub(crate) struct Decoration {
     pub(crate) underline_east_asian_start: bool,
     /// `line-through` in `text-decoration-line`, or `data-double-strike`: `data-strike` around `data-strike-band`.
     pub(crate) strike: Option<DecorationShape>,
+    /// `data-strike-trim`: the strike leaves out the spaces that hang past the end of a line the text wraps after.
+    pub(crate) strike_trim: bool,
 }
 
 /// A decoration's pieces around its band.

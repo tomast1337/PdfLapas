@@ -34,7 +34,8 @@ zigzag's line may be in thicknesses (`zigzag(<top> <height> <w>)`, without `px`)
 underlines of one line that look alike join into one segment (#397). A run may also hold, in place, a
 [keycap](#text) (`<svg class="keycap">`), which the PowerPoint target writes for each keycap emoji (#606). A
 highlighted run may also carry, in place, the band its highlight fills ([Text](#text), `data-highlight-band`), which the
-PowerPoint target writes (#819). [Embedded fonts](#embedded-fonts) were added in place (#688): an optional
+PowerPoint target writes (#819). A struck run may also carry, in place, `data-strike-trim` ([Text](#text)), which
+the PowerPoint target writes (#948); a reader that predates it strikes the spaces at a wrap, as before. [Embedded fonts](#embedded-fonts) were added in place (#688): an optional
 `<style id="pdflapas-fonts">` of `@font-face` rules, written only with `embedFonts: "subset"`, so a document without
 them is unchanged; a reader that predates them draws the text in its own fonts, as every reader did before.
 
@@ -477,7 +478,10 @@ height, dash, half-wave, stroke or zigzag line is at least 0.01 and an amplitude
 more pieces than are worth drawing. The underline is drawn in `text-decoration-color` (the run's `color` without one), the strike
 in the run's `color`.
 
-A segment is a run's part on one line: from its first glyph's start to its last glyph's end there. A dash pattern starts again with each segment. With `data-underline-line-band` the
+A segment is a run's part on one line: from its first glyph's start to its last glyph's end there. With `data-strike-trim` (no value) on a struck run, its strike's segment on a
+line the text wraps after (a soft wrap, not a line feed or the paragraph's end) ends before the spaces that hang past the line's end, at the line's last
+other glyph; stacked in columns, each character keeps its strike. The PowerPoint target writes it on every struck run
+(`RenderingTargetProfile.decoration.strikeTrim`, measured in target/powerpoint.ts). A dash pattern starts again with each segment. With `data-underline-line-band` the
 underline's band is its line's: the bands of the line's runs that carry it, averaged by their segments' widths, so a
 line mixing sizes or weights gets one band, its thickness rounded to the nearest multiple of the grid the attribute
 states (`data-underline-line-band="0.16px"`, at least one step; empty, unrounded), and then each `line` piece's height
@@ -1287,6 +1291,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextDecoration.underlineEastAsianPieces` | profile | `data-underline-east-asian` on an underlined run, written as `data-underline`.                                                             |
 | `NormalizedTextDecoration.underlineEastAsianStart`  | profile | `data-underline-east-asian-start` on an underlined run.                                                                                    |
 | `NormalizedTextDecoration.strikeShape`              | profile | The strike's `data-strike-band` and `data-strike`, on a struck run.                                                                        |
+| `NormalizedTextDecoration.strikeTrim`               | profile | `data-strike-trim` on a struck run.                                                                                                        |
 | `NormalizedTextDecoration.strike`                   | profile | `line-through` in `text-decoration-line`.                                                                                                  |
 | `NormalizedTextDecoration.doubleStrike`             | profile | `data-double-strike` on the run (`text-decoration-style: double` draws it).                                                                |
 | `NormalizedTextRun.verticalAlign`                   | profile | `data-vertical-align="sub                                                                                                                  | super"`, omitted at `baseline`. |

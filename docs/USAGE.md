@@ -429,8 +429,8 @@ and wrapped like `PuppeteerGen`. See "Choosing a rendering target" in [MIGRATION
 
 **Fallback fonts for the PowerPoint target.** PowerPoint draws a character the run's font lacks in the
 first of Arial, Cambria Math and Segoe UI Symbol that has it, then of East Asian fonts that depend on the run's
-font: MS Gothic, Yu Gothic, Microsoft JhengHei, Microsoft YaHei and Malgun Gothic after Arial, Calibri, MS Gothic
-and Yu Gothic (less the run's own font), Yu Gothic, PMingLiU, SimSun and Malgun Gothic after any other font. An East Asian character keeps the font of the
+font: MS Gothic, Yu Gothic, Malgun Gothic, Microsoft JhengHei and Microsoft YaHei after Arial, Calibri, MS Gothic
+and Yu Gothic (less the run's own font), Yu Gothic, PMingLiU, SimSun, Malgun Gothic and Microsoft YaHei after any other font. An East Asian character keeps the font of the
 one before it while that font has it, and an emoji takes Segoe UI Emoji. The PowerPoint target writes that list
 after each run's face in the HTML, and cuts a run where a character keeps or changes its font so the renderer
 draws each stretch from the same font. These are Microsoft fonts that PdfLapas does not ship: install them
@@ -1041,9 +1041,9 @@ differently. The list is exported as `POWERPOINT_FACES`; this table is the same 
 | Segoe UI Symbol    | symbol fallback     | arrows, check marks, enclosed numbers and math symbols the run's face lacks come from another face, with other widths                  |
 | MS Gothic          | East Asian fallback | Han, kana and Hangul in a Latin run come from another East Asian face, with other widths, so lines break differently                   |
 | Yu Gothic          | East Asian fallback | Han, kana and Hangul in a Latin run come from another East Asian face, with other widths, so lines break differently                   |
+| Malgun Gothic      | East Asian fallback | Han, kana and Hangul in a Latin run come from another East Asian face, with other widths, so lines break differently                   |
 | Microsoft JhengHei | East Asian fallback | Han, kana and Hangul in a Latin run come from another East Asian face, with other widths, so lines break differently                   |
 | Microsoft YaHei    | East Asian fallback | Han, kana and Hangul in a Latin run come from another East Asian face, with other widths, so lines break differently                   |
-| Malgun Gothic      | East Asian fallback | Han, kana and Hangul in a Latin run come from another East Asian face, with other widths, so lines break differently                   |
 | PMingLiU           | East Asian fallback | Han, kana and Hangul in a Latin run come from another East Asian face, with other widths, so lines break differently                   |
 | SimSun             | East Asian fallback | Han, kana and Hangul in a Latin run come from another East Asian face, with other widths, so lines break differently                   |
 | Segoe UI Emoji     | emoji               | emoji the run's face lacks come from another face, at another advance                                                                  |

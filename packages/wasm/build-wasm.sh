@@ -217,7 +217,9 @@ root=$PWD
 # 2,691,927 -> 2,700,575 B measured; budget = that size.
 # -4 B: a sideways eaVert line moved across by its run's `left` (#867),
 # 2,700,575 -> 2,700,571 B measured; budget = that size.
-GZIP_BUDGET=2700571
+# +7,069 B: run faces matched to a face's legacy family and full name from its name table (#946), and a strike cut
+# before the spaces hanging at a soft wrap (#948), 2,700,571 -> 2,707,640 B measured; budget = that size.
+GZIP_BUDGET=2707640
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

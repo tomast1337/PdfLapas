@@ -611,7 +611,7 @@
     "result": "fail",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0669,
+    "rmse": 0.0656,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -619,7 +619,7 @@
     "result": "fail",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0669,
+    "rmse": 0.0656,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -627,7 +627,7 @@
     "result": "fail",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0669,
+    "rmse": 0.0656,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -635,7 +635,7 @@
     "result": "fail",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0669,
+    "rmse": 0.0656,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -736,11 +736,11 @@
     "unmatched": 0
   },
   "fonts/fallback": {
-    "result": "fail",
+    "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0682,
-    "textDelta": 0.71,
+    "rmse": 0.0534,
+    "textDelta": 0.1,
     "unmatched": 0
   },
   "fonts/fallback@pdfkit": {

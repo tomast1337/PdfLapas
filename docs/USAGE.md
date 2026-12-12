@@ -613,11 +613,11 @@ finds the font files: by default on Node the one fontconfig matches, as for the 
 bytes, index }`, `{ kind: "unknown" }` (left to the renderer's fonts) or `{ kind: "unreadable", face, path, reason }`
 (a `warnings()` line). A face whose OS/2 `fsType` forbids embedding (bit 1, restricted licence, or bit 9, bitmap
 only) is left out with a `warnings()` line naming the face and the bit; one that forbids subsetting (bit 8) is
-embedded whole. The same deck and fonts give the same bytes. Fonts are written as WOFF (zlib-compressed tables), and a
+embedded whole. The same deck and fonts give the same bytes. Fonts are written as WOFF2 (the tables in one Brotli stream), and a
 fallback face carries only the characters the faces before it lack. Chart text is embedded too, in the faces its SVG
 names. Subsets are still big for CJK text, since they keep the face's glyph ids and with them its whole-font GSUB,
 GPOS and CFF index (the advances of the glyphs left out are zeroed, which compresses to almost nothing): a synthetic
-deck of about 1,650 distinct ideographs in Noto Sans CJK JP is 1.54 MB of HTML with the option (1.13 MB gzipped).
+deck of about 1,650 distinct ideographs in Noto Sans CJK JP is 1.35 MB of HTML with the option (0.98 MB gzipped).
 The `@pdflapas/pptxgenjs/html` entry has no default resolver, so the
 option needs one there:
 

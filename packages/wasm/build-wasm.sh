@@ -205,7 +205,9 @@ root=$PWD
 # 2,578,350 -> 2,578,005 B measured; budget = that size.
 # +423 B: link line boxes without the space at a soft wrap (#915) and a layout size apart from the viewport for later
 # named runs (#914), 2,578,005 -> 2,578,428 B measured; budget = that size.
-GZIP_BUDGET=2578428
+# +96,996 B: WOFF2 embedded fonts decoded with wuff and brotli-decompressor, mostly Brotli's static dictionary (#845),
+# 2,578,428 -> 2,675,424 B measured; budget = that size.
+GZIP_BUDGET=2675424
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

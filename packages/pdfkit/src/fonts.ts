@@ -77,8 +77,11 @@ const REQUIRED_TABLES: readonly string[] = Object.freeze(["head", "hhea", "maxp"
 /** The character whose outline is read when a face is loaded ('A', or .notdef where the face has none). */
 const SAMPLE_CODE_POINT = 0x41;
 const BOLD_WEIGHT = 600;
-/** Name table ids: the family (1) and the typographic family (16), which groups weights beyond regular and bold. */
-const FAMILY_NAMES: readonly string[] = Object.freeze(["fontFamily", "preferredFamily"]);
+/**
+ * Name table ids a run's face matches, as PowerPoint finds a face: the legacy family (1), which names a weight beyond
+ * regular and bold on its own ("Calibri Light", "Arial Black"), the full name (4) and the typographic family (16).
+ */
+const FAMILY_NAMES: readonly string[] = Object.freeze(["fontFamily", "fullName", "preferredFamily"]);
 
 /** Parses the caller's font files (TTF, OTF or TTC). Throws naming the file that holds no usable face. */
 export function parseFonts(files: readonly Uint8Array[]): Face[] {

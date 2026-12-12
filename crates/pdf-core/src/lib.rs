@@ -35,6 +35,7 @@ use krilla::surface::Surface;
 use krilla::text::{Font, KrillaGlyph};
 use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, FontStyle, FontWeight, GenericFamily, SourceCache};
 use parley::{FontContext, LayoutContext};
+use skrifa::{FontRef, MetadataProvider, string::StringId};
 
 use crate::color::unit;
 use crate::effect::{Alpha, Effect, EffectSource, Effects};
@@ -176,7 +177,36 @@ impl Renderer {
     /// Registers a font file `text::font::usable_font_file` accepted.
     fn register_font(&mut self, data: SharedFont) -> u32 {
         self.font_files.push(data.id());
-        let families = self.fonts.collection.register_fonts(data, None);
+        let families = self.fonts.collection.register_fonts(data.clone(), None);
+        // PowerPoint and Chromium match a run's face against a face's legacy family (name ID 1) as well, and PowerPoint
+        // against its full name (4); fontique files a face under its typographic family (16) only, so "Calibri Light"
+        // and "Arial Black", weights of Calibri and Arial there, found no font. Each other name is a family of its own.
+        // shortcut: an override renames every face of a file, so only a one-face file gets them; a collection file
+        // (.ttc) whose faces have a typographic family keeps that one only, until a deck needs another.
+        if let [(id, faces)] = families.as_slice()
+            && let [_] = faces.as_slice()
+            && let Some(family) = self.fonts.collection.family_name(*id).map(str::to_owned)
+            && let Ok(font) = FontRef::new(data.data())
+        {
+            let mut names: Vec<String> = Vec::new();
+            for id in [StringId::FAMILY_NAME, StringId::FULL_NAME] {
+                if let Some(name) = font.localized_strings(id).english_or_first().map(|name| name.to_string())
+                    && !name.eq_ignore_ascii_case(&family)
+                    && !names.iter().any(|seen| seen.eq_ignore_ascii_case(&name))
+                {
+                    names.push(name);
+                }
+            }
+            for name in &names {
+                self.fonts.collection.register_fonts(
+                    data.clone(),
+                    Some(FontInfoOverride {
+                        family_name: Some(name),
+                        ..FontInfoOverride::default()
+                    }),
+                );
+            }
+        }
         // parley appends the `emoji` generic family for emoji-presentation clusters.
         for (id, _) in &families {
             if self

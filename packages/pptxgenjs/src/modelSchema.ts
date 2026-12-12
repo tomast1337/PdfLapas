@@ -493,6 +493,7 @@ const chart = z.strictObject({
                         secondaryAxisPt: nonNegativePt,
                         along: z.enum(["width", "height", "floor"]),
                         labelHeightEm: z.number().positive(),
+                        turn45Heights: z.number().positive(),
                         turnedLength: turnedLabelLength,
                         levelLines: integerFrom(1),
                         steps: z.array(z.strictObject({ upTo: finite, slots: z.array(z.number().int().nonnegative()), crowded: z.strictObject({ spacingPt: nonNegativePt, labelPt: nonNegativePt }).optional() })).min(1),

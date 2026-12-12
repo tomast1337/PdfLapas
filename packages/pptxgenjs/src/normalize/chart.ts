@@ -1439,6 +1439,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
                 secondaryAxisPt: fitted.secondaryAxisPt,
                 along: alongHeight ? "height" : alongFloor ? "floor" : "width",
                 labelHeightEm: alongHeight ? fitted.horizontalBarLabelHeightEm : alongFloor ? fitted.bar3DLabelHeightEm : fitted.labelHeightEm,
+                turn45Heights: alongFloor ? fitted.bar3DTurn45Heights : fitted.turn45Heights,
                 turnedLength: { ...fitted.turnedLength },
                 levelLines: fitted.levelLines,
                 steps,

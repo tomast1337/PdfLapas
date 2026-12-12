@@ -1665,6 +1665,7 @@ The chart's options drive ECharts or the 3D bar renderer; the HTML keeps only th
 | `NormalizedChartAutomaticDateLabels.secondaryAxisPt`             | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartAutomaticDateLabels.along`                       | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartAutomaticDateLabels.labelHeightEm`               | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChartAutomaticDateLabels.turn45Heights`               | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartAutomaticDateLabels.turnedLength`                | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartAutomaticDateLabels.levelLines`                  | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChartAutomaticDateLabels.steps`                       | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |

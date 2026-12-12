@@ -210,8 +210,8 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     const frontDepth = 1 - backDepth;
     // A date axis whose target fits its major unit to the floor (dateSlots.automaticLabels along "floor", #719): the
     // step D = slots x label height / the front edge of the floor laid out for level labels reaches, as for a 2D plot's
-    // width; its labels level where the closest two are as far apart as the widest one is wide, at 45° where that
-    // spacing x sin 45° holds a label's height, else at 90°, the box then rising to make room for them.
+    // width; its labels level where the closest two are as far apart as the widest one is wide, at 45° from a spacing of
+    // turn45Heights label heights, else at 90°, the box then rising to make room for them.
     let slotLabels = labels;
     let automaticTurn = 0;
     let turnedBand = 0;
@@ -240,7 +240,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         }
 
         slotLabels = labels.map((label, slot) => (labelled.has(slot) ? label : ""));
-        automaticTurn = chart.categoryAxis.labelRotate || spacing >= widest ? 0 : spacing * Math.SQRT1_2 >= labelHeight ? 45 : 90;
+        automaticTurn = chart.categoryAxis.labelRotate || spacing >= widest ? 0 : spacing >= automatic.turn45Heights * labelHeight ? 45 : 90;
         // A turned label hangs from 20px below the edge (the level baseline), its length x sin of its angle down.
         turnedBand = automaticTurn && !labelsHigh && !layout ? Math.max(0, 20 + widest * Math.sin(automaticTurn * DEGREE) - categoryLabelBand) : 0;
     }

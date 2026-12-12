@@ -1002,10 +1002,11 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // A bar3D chart's daily axis takes the day steps and then months along its floor's front edge, D = slots x label
     // height (1.24 of its size) / that edge, its labels turned as on a 2D plot, the box rising to make room for them
     // (#719): 62 of 66 charts match the step (14 to 180 days, 2.5 to 8in, 2.1 and 3.5in tall, 8 to 14pt; 8 before),
-    // 48 the angle. The step misses: 14 days on 2.5in and 20 on 3.1in, weekly there; 90 days on 5in and 60 at 14pt,
-    // weekly there where this takes months.
-    // shortcut: PowerPoint turns a bar3D axis's labels 90° up to a spacing of about 1.7 label heights where this turns
-    // them 45° from 1.41 (9 of the 18 angle misses); fit a bar3D turn bound when a deck needs it (#719).
+    // 48 the angle at the 2D plot's 45° bound (sin 45°, 1.41 label heights). The step misses: 14 days on 2.5in and 20
+    // on 3.1in, weekly there; 90 days on 5in and 60 at 14pt, weekly there where this takes months.
+    // It turns them 90° up to a spacing of about 1.7 label heights (#726): the 9 charts spaced 1.48 to 1.66 label
+    // heights here, 45° at the 2D bound, are 90° there.
+    // shortcut: 9 more of the 66 differ in angle with no rule found; fit them when a deck shows one (#726).
     // shortcut: Daily axes over 12 months miss 3 of 12 (400 days on 3.1in 2-monthly at 45° there; 550 and 730 days
     // on 2in yearly and level there). At 45° PowerPoint's plot also ends 1.2 to 7.5pt left of this one's and starts
     // about 4.7pt right of it on 3.1 and 5in; no rule found yet (#702). With a second value axis it turns weekly labels
@@ -1015,6 +1016,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
         plotBand: { pt: pt(17.5), em: 1.97 },
         sideLegend: SIDE_LEGEND_ROOM,
         labelHeightEm: 4 / 3,
+        turn45Heights: Math.SQRT2,
         turnedLength: TURNED_LABEL_LENGTH,
         levelLines: 2,
         dayUnits: [
@@ -1028,6 +1030,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
         majorTimeUnits: ["months", "days"] as const,
         horizontalBarLabelHeightEm: 1.117,
         bar3DLabelHeightEm: 1.24,
+        bar3DTurn45Heights: 1.7,
         daysUnitRoom: 1.073,
         secondaryAxisPt: pt(4.15),
     },

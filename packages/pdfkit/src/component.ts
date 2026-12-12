@@ -8,7 +8,8 @@ import { children, type Element, hasAttribute, textContent } from "./dom";
 import type { Face } from "./fonts";
 import { DATA_URI, dataUriBytes, rasterOf } from "./imageData";
 import { internals, opacityGroup } from "./internals";
-import { captureFill, fill, type Paint, pdfNumber, stroke, useFace } from "./paint";
+import { captureFill, captureStroke, fill, type Paint, pdfNumber, stroke, useFace } from "./paint";
+import { PDF_MITER_LIMIT } from "./path";
 import { drawSvgImage } from "./svgImage";
 import { reportUnread } from "./text/read";
 
@@ -92,6 +93,14 @@ export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: read
             fill(paint, paintColor);
             doc.path(op.path).fill(rule);
             captureFill(paint, paintColor, pen => pen.path(op.path));
+        } else if (op.kind === "stroke") {
+            const paintColor = { rgb: [op.color[0], op.color[1], op.color[2]] as const, alpha: op.color[3] };
+
+            doc.save();
+            stroke(paint, paintColor, op.width);
+            doc.path(op.path).stroke();
+            captureStroke(paint, paintColor, { width: op.width, cap: "butt", join: "miter", miterLimit: PDF_MITER_LIMIT, dashes: [] }, pen => pen.path(op.path));
+            doc.restore();
         } else if (op.kind === "linearGradient" || op.kind === "radialGradient") {
             // The ellipse as pdf-core draws it: a circle of radius rx about the origin, stretched and moved.
             // `as`: PDFKit 0.20's gradients have the stop and setTransform its typings leave out.

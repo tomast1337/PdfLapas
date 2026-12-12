@@ -48,6 +48,7 @@ const LIST = {
             ops: [
                 { kind: "opacity", opacity: 0.5, ops: [{ kind: "clip", path: "M0,0 L384,0 L384,48 Z", ops: [{ kind: "fill", path: "M0,0 C1,2 3,4 5,6 Q7,8 9,10 Z", evenOdd: false, color: [255, 0, 0, 1] }, TEXT] }] },
                 IMAGE,
+                { kind: "stroke", path: "M1.5,1.5 L44.5,1.5 L44.5,24.5 L1.5,24.5 Z", width: 3, color: [0, 0, 255, 0.5] },
                 { kind: "transform", matrix: [-1, 0.5, 0, 2, 0.25, -7], ops: [LINEAR, RADIAL] },
                 SHADOW,
             ],
@@ -150,6 +151,7 @@ describe("component display list", () => {
         expect(reason({ ...LIST, components: [{ ...component, width: "384" }] })).toBe("component 0 has no box");
         expect(reason(withOps([{ kind: "fill", path: "M0,0 l1,1", evenOdd: false, color: [0, 0, 0, 1] }]))).toBe("component 0 op 0: path is not absolute SVG path data");
         expect(reason(withOps([{ kind: "fill", path: "Z", evenOdd: false, color: [256, 0, 0, 1] }]))).toBe("component 0 op 0: a fill needs a colour and evenOdd");
+        expect(reason(withOps([{ kind: "stroke", path: "Z", width: -1, color: [0, 0, 0, 1] }]))).toBe("component 0 op 0: a stroke needs a colour and a width of 0 or more");
         expect(reason(withOps([{ kind: "opacity", opacity: 2, ops: [] }]))).toBe("component 0 op 0: opacity is not between 0 and 1");
         expect(reason(withOps([{ kind: "clip", path: "Z", ops: {} }]))).toBe("component 0 op 0: ops is not an array");
         expect(reason(withOps([{ ...TEXT, face: 1 }]))).toBe("component 0 op 0: a text run needs a listed face, a size, a pen, embolden and skew");

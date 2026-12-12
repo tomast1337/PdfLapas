@@ -398,6 +398,7 @@ a serializer dependency. Version 1:
          | { kind: "embedded", font, family } ],      // the deck's `font`th @font-face font
   components: [ { x, y, width, height, ops } ] }      // document order; box in slide px
 op = { kind: "fill", path, evenOdd, color }           // SVG path data (M L Q C Z), color [r, g, b, alpha]
+   | { kind: "stroke", path, width, color }           // the path stroked, butt caps and mitred joins
    | { kind: "clip", path, ops }                      // ops clipped to the path
    | { kind: "opacity", opacity, ops }                // ops drawn as one group
    | { kind: "text", face, size, x, y, color, text,   // a run: pen at x on the baseline y
@@ -413,7 +414,7 @@ op = { kind: "fill", path, evenOdd, color }           // SVG path data (M L Q C 
        alpha }                                        // px (x, y); alpha base64, a byte per px, by rows
 ```
 
-The `image`, `linearGradient`, `radialGradient`, `transform` and `shadow` ops came after the first lists: a list
+The `stroke`, `image`, `linearGradient`, `radialGradient`, `transform` and `shadow` ops came after the first lists: a list
 without them reads the same as before, and an older reader refuses one that has them (an unknown kind), so the
 version stays 1.
 

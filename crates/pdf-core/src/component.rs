@@ -1361,10 +1361,28 @@ impl<'d> Walk<'d> {
             }
             path
         };
+        let [top, right, bottom, left] = widths;
+        // A side's full band, along the border box's whole edge.
+        let band = |side: usize| match side {
+            0 => Rect::new(o.x0, o.y0, o.x1, o.y0 + top),
+            1 => Rect::new(o.x1 - right, o.y0, o.x1, o.y1),
+            2 => Rect::new(o.x0, o.y1 - bottom, o.x1, o.y1),
+            _ => Rect::new(o.x0, o.y0, o.x0 + left, o.y1),
+        };
         if visible.iter().all(|&(side, _)| kind(side) == BorderStyle::Solid) {
             // A ring only when every side shows or the corners are round: a missing side would leave its outer and inner
             // edges on one line, which viewers antialias into a hairline (a left-only `<blockquote>` border).
             if visible.iter().all(|(_, c)| *c == first) && (visible.len() == 4 || !square) {
+                // Measured: Chromium strokes the centre line of a square border of one width all round (`re S`), which
+                // poppler snaps to whole pixels as it does not snap a ring.
+                if square && visible.len() == 4 && widths.iter().all(|&w| w == top) {
+                    self.ops.push(Op::Stroke {
+                        path: box_path(border_box.inset(-top / 2.0), radii),
+                        width: top as f32,
+                        color: first,
+                    });
+                    return Ok(());
+                }
                 let mut ring = box_path(border_box, radii);
                 ring.extend(box_path(padding_box, inner_radii));
                 self.fill(ring, first, FillRule::EvenOdd);
@@ -1374,6 +1392,44 @@ impl<'d> Walk<'d> {
                 return Err(format!(
                     "CSS property 'border-radius' on {name} with border colors that differ per side is not drawn by the WASM renderer"
                 ));
+            }
+            if visible.iter().all(|(_, c)| c.3 >= 1.0) {
+                // Opaque sides as Chromium paints them (blink's BoxBorderPainter): top, bottom, right, left, each its
+                // full band, mitred only at a corner whose side is already painted in another colour (a side painted
+                // later covers the corner). A band without a mitre is one rectangle, which poppler snaps to pixels.
+                // The sides painted so far, a bit each.
+                let mut painted = 0u8;
+                for side in [0, 2, 1, 3] {
+                    let Some(&(_, color)) = visible.iter().find(|&&(s, _)| s == side) else {
+                        continue;
+                    };
+                    // The band's corners run outer start, outer end, inner end, inner start, clockwise.
+                    let (start, end) = ((side + 3) % 4, (side + 1) % 4);
+                    let [mitre_start, mitre_end] = [start, end].map(|adjacent| painted & (1 << adjacent) != 0 && colors.get(adjacent) != Some(&color));
+                    painted |= 1 << side;
+                    if !mitre_start && !mitre_end {
+                        let b = band(side);
+                        self.fill(
+                            rect_path(b.x0 as f32, b.y0 as f32, b.width() as f32, b.height() as f32, 0.0),
+                            color,
+                            FillRule::NonZero,
+                        );
+                        continue;
+                    }
+                    // The trapezoid, its inner corner at an unmitred end moved out to the band's end.
+                    let Some(&[outer_start, outer_end, inner_end, inner_start]) = corners.get(side) else {
+                        continue;
+                    };
+                    let along = |(x, y): (f64, f64), outer: (f64, f64)| if side % 2 == 0 { (outer.0, y) } else { (x, outer.1) };
+                    let mut path = BezPath::new();
+                    path.move_to(outer_start);
+                    path.line_to(outer_end);
+                    path.line_to(if mitre_end { inner_end } else { along(inner_end, outer_end) });
+                    path.line_to(if mitre_start { inner_start } else { along(inner_start, outer_start) });
+                    path.close_path();
+                    self.fill(path, color, FillRule::NonZero);
+                }
+                return Ok(());
             }
             if visible.iter().all(|(_, c)| *c == first) {
                 // One path, so sides that meet leave no seam along their mitre.
@@ -1424,21 +1480,26 @@ impl<'d> Walk<'d> {
                             "CSS property 'border-radius' on {name} with a dashed or dotted border is not drawn by the WASM renderer: render this component with Puppeteer"
                         ));
                     }
-                    let [top, right, bottom, left] = widths;
-                    let band = match side {
-                        0 => Rect::new(o.x0, o.y0, o.x1, o.y0 + top),
-                        1 => Rect::new(o.x1 - right, o.y0, o.x1, o.y1),
-                        2 => Rect::new(o.x0, o.y1 - bottom, o.x1, o.y1),
-                        _ => Rect::new(o.x0, o.y0, o.x0 + left, o.y1),
-                    };
-                    (dashes(band, side % 2 == 0, style == BorderStyle::Dotted), false)
+                    (dashes(band(side), side % 2 == 0, style == BorderStyle::Dotted), false)
                 }
             };
-            let fill = Op::Fill { path, even_odd, color };
             if uniform && kind(side) == BorderStyle::Double {
-                self.ops.push(fill);
+                // Measured: Chromium strokes the centre line of each stripe of a square border of one width all round.
+                if square && widths.iter().all(|&w| w == top) {
+                    let (outer, inner) = (outer_stripe[0], top - inner_stripe[0]);
+                    for (inset, width) in [(outer / 2.0, outer), (top - inner / 2.0, inner)] {
+                        self.ops.push(Op::Stroke {
+                            path: box_path(border_box.inset(-inset), radii),
+                            width: width as f32,
+                            color,
+                        });
+                    }
+                    return Ok(());
+                }
+                self.ops.push(Op::Fill { path, even_odd, color });
                 return Ok(());
             }
+            let fill = Op::Fill { path, even_odd, color };
             self.ops.push(Op::Clip {
                 path: trapezoid(side),
                 ops: vec![fill],
@@ -2639,6 +2700,11 @@ mod tests {
                     let b = path.bounding_box();
                     out.push(([b.x0, b.y0, b.width(), b.height()], *color));
                 }
+                // A stroke by the box its outer edge bounds.
+                Op::Stroke { path, width, color } => {
+                    let b = path.bounding_box().inflate(f64::from(*width) / 2.0, f64::from(*width) / 2.0);
+                    out.push(([b.x0, b.y0, b.width(), b.height()], *color));
+                }
                 Op::Opacity { ops, .. } | Op::Clip { ops, .. } | Op::Transform { ops, .. } => out.extend(shapes(ops)),
                 Op::Text(_) | Op::Image { .. } | Op::Gradient { .. } | Op::Shadow { .. } => {}
             }
@@ -2653,7 +2719,7 @@ mod tests {
             match op {
                 Op::Text(t) => out.push((t.text.clone(), t.x, t.y, t.face, t.size, t.embolden > 0.0)),
                 Op::Opacity { ops, .. } | Op::Clip { ops, .. } | Op::Transform { ops, .. } => out.extend(texts(ops)),
-                Op::Fill { .. } | Op::Image { .. } | Op::Gradient { .. } | Op::Shadow { .. } => {}
+                Op::Fill { .. } | Op::Stroke { .. } | Op::Image { .. } | Op::Gradient { .. } | Op::Shadow { .. } => {}
             }
         }
         out
@@ -3442,7 +3508,7 @@ mod tests {
             match op {
                 Op::Text(run) => out.push((run.text.clone(), run.y)),
                 Op::Opacity { ops, .. } | Op::Clip { ops, .. } | Op::Transform { ops, .. } => out.extend(baselines(ops)),
-                Op::Fill { .. } | Op::Image { .. } | Op::Gradient { .. } | Op::Shadow { .. } => {}
+                Op::Fill { .. } | Op::Stroke { .. } | Op::Image { .. } | Op::Gradient { .. } | Op::Shadow { .. } => {}
             }
         }
         out
@@ -3599,24 +3665,95 @@ mod tests {
     fn draws_a_border_on_some_sides_without_the_missing_sides_edges() {
         // A left-only border is its band alone: no even-odd ring whose outer and inner edges meet on the other sides.
         let ops = ops_of(r#"<div style="width:40px;height:20px;border-left:3px solid red"></div>"#);
-        let [Op::Fill { path, even_odd: false, .. }] = &ops[..] else {
-            panic!("{ops:?}")
-        };
-        let bounds = kurbo::Shape::bounding_box(path);
-        assert_eq!((bounds.x0, bounds.y0, bounds.x1, bounds.y1), (0.0, 0.0, 3.0, 20.0));
-        // Two sides of one colour are one path.
+        assert_eq!(boxes(&ops), [([0.0, 0.0, 3.0, 20.0], RED)]);
+        // Two sides of one colour are a rectangle each, along the box's whole edge, as Chromium paints them.
         let ops = ops_of(r#"<div style="width:40px;height:20px;border-left:3px solid red;border-bottom:2px solid red"></div>"#);
-        let [Op::Fill { path, even_odd: false, .. }] = &ops[..] else {
+        assert_eq!(boxes(&ops), [([0.0, 20.0, 43.0, 2.0], RED), ([0.0, 0.0, 3.0, 22.0], RED)]);
+    }
+
+    /// The PDF operators that draw a component of `markup`: those of every stream inflated, after the component's clip.
+    fn pdf_operators(markup: &str) -> Vec<String> {
+        let pdf = Renderer::new().render_html(&document(&component(markup))).unwrap();
+        let mut streams = String::new();
+        let mut rest = &pdf[..];
+        while let Some(start) = rest.windows(7).position(|w| w == b"stream\n") {
+            rest = &rest[start + 7..];
+            let end = rest.windows(9).position(|w| w == b"endstream").unwrap_or(rest.len());
+            let data = &rest[..end];
+            if let Ok(data) = fdeflate::decompress_to_vec(data.strip_suffix(b"\n").unwrap_or(data)) {
+                streams += &String::from_utf8_lossy(&data);
+            }
+            rest = rest.get(end + 9..).unwrap_or_default();
+        }
+        let drawn = streams.rsplit("W\nn").next().unwrap_or_default();
+        drawn
+            .split_whitespace()
+            .filter(|t| t.chars().all(|c| c.is_ascii_alphabetic() || c == '*'))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn strokes_a_uniform_square_border_and_fills_a_rectangle_per_side_otherwise_as_chromium() {
+        // One width and colour all round: its centre line stroked (Chromium's `re S`), which poppler snaps to pixels.
+        let ops = ops_of(r#"<div style="width:40px;height:20px;border:3px solid red"></div>"#);
+        let [Op::Stroke { path, width: 3.0, color: RED }] = &ops[..] else {
             panic!("{ops:?}")
         };
-        assert_eq!(path.elements().iter().filter(|e| matches!(e, kurbo::PathEl::MoveTo(..))).count(), 2);
+        let b = kurbo::Shape::bounding_box(path);
+        assert_eq!((b.x0, b.y0, b.x1, b.y1), (1.5, 1.5, 44.5, 24.5));
+        let drawn = pdf_operators(r#"<div style="width:40px;height:20px;border:3px solid red"></div>"#);
+        assert_eq!(drawn, ["q", "cm", "RG", "w", "m", "l", "l", "l", "h", "S", "Q", "Q"]);
+        // Colours that differ: top, bottom, right, left; top and bottom are whole rectangles (Chromium's `re f`), the
+        // sides painted after them mitred where they meet another colour.
+        let ops = ops_of(r#"<div style="width:40px;height:20px;border:3px solid;border-color:red #00ff00 blue black"></div>"#);
+        assert_eq!(
+            boxes(&ops),
+            [
+                ([0.0, 0.0, 46.0, 3.0], RED),
+                ([0.0, 23.0, 46.0, 3.0], BLUE),
+                ([43.0, 0.0, 3.0, 26.0], GREEN),
+                ([0.0, 0.0, 3.0, 26.0], BLACK)
+            ]
+        );
+        let corners = |op: &Op| match op {
+            Op::Fill { path, even_odd: false, .. } => path.elements().iter().filter(|e| !matches!(e, kurbo::PathEl::ClosePath)).count(),
+            other => panic!("{other:?}"),
+        };
+        assert!(ops.iter().all(|op| corners(op) == 4), "{ops:?}");
+        let Some(Op::Fill { path, .. }) = ops.get(2) else { panic!("{ops:?}") };
+        let points: Vec<(f64, f64)> = path.elements().iter().filter_map(|e| e.end_point().map(|p| (p.x, p.y))).collect();
+        assert_eq!(points, [(46.0, 0.0), (46.0, 26.0), (43.0, 23.0), (43.0, 3.0)]);
+        // Every side filled, none stroked.
+        let drawn = pdf_operators(r#"<div style="width:40px;height:20px;border:3px solid;border-color:red #00ff00 blue black"></div>"#);
+        assert_eq!(drawn.iter().filter(|op| *op == "f").count(), 4, "{drawn:?}");
+        assert!(!drawn.iter().any(|op| op == "S" || op == "f*"), "{drawn:?}");
+        // A mitre only where the corner's other side is already painted in another colour: an inset border's right side
+        // meets the darker top, not the bottom of its own colour.
+        let ops = ops_of(r#"<div style="width:40px;height:20px;border:3px inset gray"></div>"#);
+        let Some(Op::Fill { path, .. }) = ops.get(2) else { panic!("{ops:?}") };
+        let points: Vec<(f64, f64)> = path.elements().iter().filter_map(|e| e.end_point().map(|p| (p.x, p.y))).collect();
+        assert_eq!(points, [(46.0, 0.0), (46.0, 26.0), (43.0, 26.0), (43.0, 3.0)]);
     }
 
     #[test]
     fn draws_a_double_border_as_its_two_stripes() {
-        // 6 px: the outer stripe 2 px, the inner one from 4 px in; one even-odd path of the four edges when the
-        // sides match.
+        // 6 px of one width all round: the 2 px outer stripe and the 2 px inner one from 4 px in, each its centre line
+        // stroked, as Chromium does.
         let ops = ops_of(r#"<div style="width:40px;height:20px;border:6px double red"></div>"#);
+        let strokes: Vec<([f64; 4], f32)> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Op::Stroke { path, width, .. } => {
+                    let b = kurbo::Shape::bounding_box(path);
+                    Some(([b.x0, b.y0, b.x1, b.y1], *width))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(strokes, [([1.0, 1.0, 51.0, 31.0], 2.0), ([5.0, 5.0, 47.0, 27.0], 2.0)], "{ops:?}");
+        // Widths that differ: one even-odd path of the four edges, the left side's stripes 3 px from 0 and 6 px in.
+        let ops = ops_of(r#"<div style="width:40px;height:20px;border:6px double red;border-left-width:9px"></div>"#);
         let [Op::Fill { path, even_odd: true, .. }] = &ops[..] else {
             panic!("{ops:?}")
         };
@@ -3628,13 +3765,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(corners, [(0.0, 0.0), (2.0, 2.0), (4.0, 4.0), (6.0, 6.0)]);
+        assert_eq!(corners, [(0.0, 0.0), (3.0, 2.0), (6.0, 4.0), (9.0, 6.0)]);
         // Under 3 px it is solid.
         let ops = ops_of(r#"<div style="width:40px;height:20px;border:2px double red"></div>"#);
-        let [Op::Fill { path, even_odd: true, .. }] = &ops[..] else {
-            panic!("{ops:?}")
-        };
-        assert_eq!(path.elements().iter().filter(|e| matches!(e, kurbo::PathEl::MoveTo(..))).count(), 2);
+        assert!(matches!(&ops[..], [Op::Stroke { width: 2.0, .. }]), "{ops:?}");
     }
 
     #[test]

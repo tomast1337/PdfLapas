@@ -320,6 +320,7 @@ const spacing = (value: number): Px => px(Math.round(value * SPACING_DIGITS) / S
  * text.ts rounds a size it moves to the 1/600 in grid to one): a long line can then come out several break units
  * narrower than laid out here; the WASM renderer uses the exact size. Size the words for that truncation if a line a
  * kern step past its box fits in Chromium.
+ * `boldWideningPt` widens every advance, the space's too, and each device width by as much (`syntheticBoldAdvance`).
  * `drawnSizePt` is the size the renderers draw the glyphs at (`NormalizedTextRun.drawnFontSize`): the letter-spacing
  * takes their natural advances at it, so the words still end where the rounded advances at `sizePt` do.
  */
@@ -334,6 +335,7 @@ export function advanceGridWordSpacing(
     after = "",
     drawnSizePt = sizePt,
     inWord: InWordAdvances = { kind: "layout" },
+    boldWideningPt = 0,
 ): GridSpacing {
     const spaceAdvance = font.advances.get(" ".codePointAt(0) ?? 0);
     const continued = cursor.word;
@@ -359,7 +361,7 @@ export function advanceGridWordSpacing(
         const units = font.advances.get(character.codePointAt(0) ?? 0);
         const em = units === undefined ? (FULL_WIDTH.test(character) ? 1 : 0) : units / font.unitsPerEm;
 
-        return { natural: pointsToPixels(pt(em * drawnSizePt)), rounded: Math.round((em * sizePt) / gridPt) * gridPx };
+        return { natural: pointsToPixels(pt(em * drawnSizePt)), rounded: Math.round((em * sizePt) / gridPt) * gridPx + pointsToPixels(pt(boldWideningPt)) };
     };
     // Pair kerning of `left` then `right` in font units; none unkerned, or without a character on either side.
     const kernUnits = (left: string | undefined, right: string | undefined) => {
@@ -519,7 +521,7 @@ export function advanceGridWordSpacing(
                 const pair = kern(character, right);
                 const codePoint = character.codePointAt(0) ?? 0;
                 const units = font.advances.get(codePoint) ?? 0;
-                const device = (deviceWidths?.get(codePoint) ?? Math.round((units * ppem) / font.unitsPerEm)) + Math.round((kernUnits(character, right) * ppem) / font.unitsPerEm);
+                const device = (deviceWidths?.get(codePoint) ?? Math.round((units * ppem) / font.unitsPerEm)) + Math.round((kernUnits(character, right) * ppem) / font.unitsPerEm) + Math.round((boldWideningPt * rule.dotsPerInch) / POINTS_PER_INCH);
 
                 glyphs.push({ device, ideal: (advanced.rounded + pair) * devicePerPx });
                 naturals.push(advanced.natural);

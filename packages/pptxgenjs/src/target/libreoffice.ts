@@ -242,6 +242,7 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     breaksAroundHanPunctuation: false,
     justifiesAtSpaces: false,
     syntheticBoldStrokeEm: 1 / 30,
+    syntheticBoldAdvance: undefined,
     syntheticItalicShear: 0.3462535606,
     fallbackFaces: [],
     eastAsianFallback: { byFace: {}, otherFaces: [] },

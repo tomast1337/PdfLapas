@@ -709,6 +709,34 @@ describe("resolveGlyphAdvances option", () => {
         expect(run("a i", {}, "libreoffice")).not.toHaveProperty("wordCharacterSpacing");
     });
 
+    // #869: measured against PowerPoint's PDF export of synthetic decks, a bold line of MS Gothic or SimSun (no bold
+    // face) lays every advance, its spaces too, out 0.12pt wider from 16pt, and none wider at 8 to 14pt.
+    test("lays a bold run of MS Gothic out one 1/600 in step wider a glyph from 16pt on the PowerPoint target", () => {
+        const lookup = fontMetricsLookup(undefined, null, () => found(ARIAL), NO_WARNINGS);
+        const run = (fontFace: string, fontSize: number, bold: boolean, target: "powerpoint" | "libreoffice" = "powerpoint") => normalizeText("a i", { ...font(fontFace), fontSize, bold }, target, lookup).paragraphs[0]?.runs[0];
+        // How much wider the bold run's spaces and its first word are laid out than the regular run's, px.
+        const widening = (fontFace: string, fontSize: number, target: "powerpoint" | "libreoffice" = "powerpoint") => [
+            (run(fontFace, fontSize, true, target)?.characterSpacing ?? 0) - (run(fontFace, fontSize, false, target)?.characterSpacing ?? 0),
+            whole(run(fontFace, fontSize, true, target)?.wordCharacterSpacing?.[0] ?? px(0)) - whole(run(fontFace, fontSize, false, target)?.wordCharacterSpacing?.[0] ?? px(0)),
+        ];
+        const step = pointsToPixels(pt(0.12));
+
+        for (const fontFace of ["MS Gothic", "SimSun"]) {
+            for (const fontSize of [16, 24]) {
+                for (const value of widening(fontFace, fontSize)) {
+                    expect(value).toBeCloseTo(step, 3);
+                }
+            }
+
+            expect(widening(fontFace, 14)).toEqual([0, 0]);
+            expect(widening(fontFace, 24, "libreoffice")).toEqual([0, 0]);
+        }
+
+        // A face with a bold, or one not measured, keeps its advances.
+        expect(widening("Arial", 24)).toEqual([0, 0]);
+        expect(widening("Impact", 24)).toEqual([0, 0]);
+    });
+
     test("draws the PowerPoint target's glyphs at the size on its 1/600 in grid, laid out at the run's own", async () => {
         const lookup = fontMetricsLookup(undefined, null, () => found(ARIAL), NO_WARNINGS);
         const run = (fontSize: number, target: "powerpoint" | "libreoffice" = "powerpoint") => normalizeText("a i", { ...font("Arial"), fontSize }, target, lookup).paragraphs[0]?.runs[0];

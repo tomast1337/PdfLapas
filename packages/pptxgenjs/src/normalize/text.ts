@@ -327,7 +327,7 @@ export function normalizeTextRun(
     // size it is drawn at, reduced when escaped, carrying the paragraph's rounding in `cursor`, and kerned with the text
     // `after` it. A run of one word takes that word's; without a grid, or advances for the run's face, weight and style,
     // every character takes `charSpacing`.
-    const { advanceGridPt, kernGridPt, escapementSizeRatio, glyphSizeGridPerInch, inWordDeviceAdvances } = RENDERING_TARGETS[target];
+    const { advanceGridPt, kernGridPt, escapementSizeRatio, glyphSizeGridPerInch, inWordDeviceAdvances, syntheticBoldAdvance } = RENDERING_TARGETS[target];
     const charSpacing = options.charSpacing ?? 0;
     const charSpacingLimit = PPTX_DEFAULTS.limits.charSpacingPt;
 
@@ -356,7 +356,11 @@ export function normalizeTextRun(
     if (advanceGridPt !== undefined && advances?.kind === "advances") {
         const kerning: PairKerning = kerned(options, target, fontMetrics) ? { kind: "kerned", grid: kernGridPt === undefined ? { kind: "unrounded" } : { kind: "rounded", gridPt: kernGridPt } } : { kind: "none" };
 
-        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt, inWord);
+        // A bold run in a face of `syntheticBoldAdvance` lays each glyph out wider from its size up.
+        const widens = bold && syntheticBoldAdvance !== undefined && syntheticBoldAdvance.faces.has(fontFace.toLowerCase()) && sizePt >= syntheticBoldAdvance.fromPt;
+        const boldWideningPt = widens ? (syntheticBoldAdvance.devicePx * pointsPerInch) / syntheticBoldAdvance.dotsPerInch : 0;
+
+        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt, inWord, boldWideningPt);
     } else {
         // Without a grid or the face's advances the paragraph's sums start again, as at a tab.
         Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined });

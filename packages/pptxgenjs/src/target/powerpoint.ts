@@ -625,7 +625,14 @@ const HIGHLIGHT_BAND = Object.freeze({
  * #798): measured against its PDF export of synthetic decks with regular-only East Asian faces (#714), 0.7995pt at
  * 28pt (0.02855 em) and 0.5726pt at 20pt (0.02863 em).
  * shortcut: Chromium keeps its own 1/32 em stroke (0.0016 em wider each side), as CSS cannot set a synthetic bold's
- * stroke; the WASM renderer draws 0.0286. Its italic shear (`syntheticItalicShear`) is under `winVerticalGlyphs` below.
+ * stroke; the WASM renderer draws 0.0286. From 16pt it also lays each glyph of MS Gothic and SimSun out one 1/600 in
+ * step wider (`syntheticBoldAdvance`, #869): measured against its PDF export of synthetic decks (digits, words of four
+ * digits, "Lorem ipsum dolor" and "HiHiHi iiii nnnn", regular then bold, 8 to 36pt), every advance of a bold line, its
+ * spaces included, is 0.12pt wider at 16, 18, 20, 24, 28 and 36pt (0.87 to 1.06 steps a glyph over each line) and no
+ * wider at 8 to 14pt (under 0.15 steps).
+ * shortcut: Impact and Franklin Gothic Medium, also without a bold, widen by 0.1 to 0.3 of a step a glyph at most sizes
+ * and up to a whole step at a few (Impact 12pt, Franklin Gothic Medium 18pt), by no rule found; they stay unwidened.
+ * Other faces without a bold are not measured; the switch between 14 and 16pt is taken at 16. Its italic shear (`syntheticItalicShear`) is under `winVerticalGlyphs` below.
  * It draws a picture's inner shadow (`drawsPictureInnerShadow`), the Format Picture > Shadow > Inner effect, on the
  * side its angle points to with a Gaussian of sigma blurRad / 3 (`PPTX_DEFAULTS.shadow.innerSigmaPerBlur`).
  * It blurs an outer shadow with a Gaussian of sigma blurRad / 3 too (`outerShadowSigmaPerBlur`, #840): in its PDF export
@@ -789,6 +796,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     breaksAroundHanPunctuation: true,
     justifiesAtSpaces: true,
     syntheticBoldStrokeEm: 0.0286,
+    syntheticBoldAdvance: { faces: new Set(["ms gothic", "simsun"]), fromPt: 16, devicePx: 1, dotsPerInch: PAGE_GRID_PER_INCH },
     syntheticItalicShear: 1 / 3,
     fallbackFaces: FALLBACK_FACES,
     eastAsianFallback: EAST_ASIAN_FALLBACK,

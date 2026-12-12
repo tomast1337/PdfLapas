@@ -302,6 +302,12 @@ export type RenderingTargetProfile = {
      */
     readonly syntheticBoldStrokeEm: number | undefined;
     /**
+     * How much wider a bold run lays out each glyph's advance, on the advance grid, in a face of `faces` (lower case)
+     * that has no bold, from `fromPt` up: `devicePx` px of a `dotsPerInch` grid, added to its rounded advance and to its
+     * device width; undefined widens none.
+     */
+    readonly syntheticBoldAdvance: { readonly faces: ReadonlySet<string>; readonly fromPt: number; readonly devicePx: number; readonly dotsPerInch: number } | undefined;
+    /**
      * How an italic run is drawn in a face that has no italic style: the glyphs sheared to the right by this much per
      * unit of height above the baseline. Undefined leaves the browser's own synthesis (see `syntheticBoldStrokeEm`).
      */

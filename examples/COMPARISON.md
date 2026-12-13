@@ -48,7 +48,7 @@ Mean RMSE over each deck's pages.
 | [comprehensive-text-styling](#comprehensive-text-styling) | [`comprehensive-example.ts`](./comprehensive-example.ts) | 1 | 0.0526 | 0.0380 |
 | [comprehensive-tables](#comprehensive-tables) | [`comprehensive-example.ts`](./comprehensive-example.ts) | 1 | 0.0366 | 0.0126 |
 | [comprehensive-multiple-slides](#comprehensive-multiple-slides) | [`comprehensive-example.ts`](./comprehensive-example.ts) | 4 | 0.0514 | 0.0197 |
-| [comprehensive-custom-layout](#comprehensive-custom-layout) | [`comprehensive-example.ts`](./comprehensive-example.ts) | 1 | n/a | n/a |
+| [comprehensive-custom-layout](#comprehensive-custom-layout) | [`comprehensive-example.ts`](./comprehensive-example.ts) | 1 | 0.0257 | 0.0158 |
 
 ## migration
 
@@ -171,4 +171,4 @@ From [`comprehensive-example.ts`](./comprehensive-example.ts).
 
 | Page | PowerPoint | LibreOffice | PdfLapas, PowerPoint target | PdfLapas, LibreOffice target |
 | ---- | ---------- | ----------- | --------------------------- | ---------------------------- |
-| 1 | <img src="comparison/powerpoint/comprehensive-custom-layout-1.png" width="360" alt="comprehensive-custom-layout page 1, powerpoint"> | <img src="comparison/images/comprehensive-custom-layout-1-libreoffice.png" width="360" alt="comprehensive-custom-layout page 1, libreoffice"> | <img src="comparison/images/comprehensive-custom-layout-1-pdflapas-powerpoint.png" width="360" alt="comprehensive-custom-layout page 1, pdflapas-powerpoint"><br>RMSE n/a (page size differs, #962) | <img src="comparison/images/comprehensive-custom-layout-1-pdflapas-libreoffice.png" width="360" alt="comprehensive-custom-layout page 1, pdflapas-libreoffice"><br>RMSE n/a (page size differs, #962) |
+| 1 | <img src="comparison/powerpoint/comprehensive-custom-layout-1.png" width="360" alt="comprehensive-custom-layout page 1, powerpoint"> | <img src="comparison/images/comprehensive-custom-layout-1-libreoffice.png" width="360" alt="comprehensive-custom-layout page 1, libreoffice"> | <img src="comparison/images/comprehensive-custom-layout-1-pdflapas-powerpoint.png" width="360" alt="comprehensive-custom-layout page 1, pdflapas-powerpoint"><br>RMSE 0.0257 | <img src="comparison/images/comprehensive-custom-layout-1-pdflapas-libreoffice.png" width="360" alt="comprehensive-custom-layout page 1, pdflapas-libreoffice"><br>RMSE 0.0158 |

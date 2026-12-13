@@ -250,7 +250,9 @@ PdfLapas reproduces.
 Runnable examples live in [`examples/`](./examples), a private workspace package that imports
 `@pdflapas/*` by name and runs against the built packages (`bun run build` first): `bun run examples/test.ts`,
 `bun run examples/comprehensive-example.ts`, `bun run examples/react-component.ts` and
-`bun run examples/html-input.ts`.
+`bun run examples/html-input.ts`. [examples/COMPARISON.md](./examples/COMPARISON.md) shows every page of the
+examples that use only the PptxGenJS API as PowerPoint, LibreOffice and PdfLapas (on both rendering targets) draw it,
+with the RMSE of each PdfLapas page against its reference.
 
 ## Contributing
 

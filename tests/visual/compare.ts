@@ -1,11 +1,10 @@
 import { mkdtemp, readdir, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { JSDOM } from "jsdom";
 import pptxgen from "pptxgenjs";
 import { PuppeteerGen } from "../../packages/pptxgenjs/src/node";
 import { PARITY_REGIONS, populateParityFixture } from "./fixture";
-import { galleryPageTitles, writeVisualGallery } from "./gallery";
 import { CROP_TARGET, PAGE_THRESHOLD } from "./thresholds";
 
 const threshold = Number(process.env.VISUAL_DIFF_THRESHOLD ?? PAGE_THRESHOLD);
@@ -134,13 +133,6 @@ if (referencePages.length !== actualPages.length || referencePages.length !== wa
     throw new Error(`Page count mismatch: reference=${referencePages.length}, actual=${actualPages.length}, wasm=${wasmPages.length}`);
 }
 
-// Checked on every run, gallery or not, so a title rule that stops matching the printed pages fails in CI (#225).
-const pageTitles = galleryPageTitles(actual.getModel());
-
-if (pageTitles.length !== referencePages.length) {
-    throw new Error(`Gallery titles do not match the pages: titles=${pageTitles.length}, pages=${referencePages.length}`);
-}
-
 const pageDigits = Math.max(2, String(referencePages.length).length);
 const pageFiles = await Promise.all(
     referencePages.map(async (referencePage, index) => {
@@ -150,7 +142,7 @@ const pageFiles = await Promise.all(
 
         await Promise.all([rename(join(artifacts, referencePage), join(artifacts, referenceName)), rename(join(artifacts, actualPages[index]!), join(artifacts, actualName))]);
 
-        return { page, title: pageTitles[index] ?? "", referenceName, actualName };
+        return { page, referenceName, actualName };
     }),
 );
 
@@ -243,15 +235,4 @@ if (worstScore > threshold) {
 
 if (regionFailures.length) {
     throw new Error(`Feature crop differences exceed acceptance:\n${regionFailures.join("\n")}`);
-}
-
-if (process.env.VISUAL_GALLERY_DIR) {
-    const galleryDirectory = resolve(process.env.VISUAL_GALLERY_DIR);
-
-    if (galleryDirectory === resolve(".")) {
-        throw new Error("VISUAL_GALLERY_DIR must not be the repository root");
-    }
-
-    await writeVisualGallery(artifacts, pageFiles, pageScores, threshold, galleryDirectory);
-    console.log(`Gallery: ${galleryDirectory}`);
 }

@@ -1,8 +1,8 @@
 // The paginated HTML suite (#873): prints every document of fixtures.ts with Chromium (the Puppeteer renderer, the
 // reference) and the WASM, PDFKit and (when its library is built) native renderers, and compares where the pages break
 // and what they show: the page count, each page's size, each page's words in order (so a break at another line or row
-// fails), the largest distance between the bottom-left corners of matching words, and each page's ImageMagick RMSE at
-// 96 dpi. Run in the pinned visual image:
+// fails), the largest distance between the bottom-left corners of matching words, and each page's ImageMagick RMSE on
+// the 96 dpi grid (rasterised at SUPERSAMPLE_DPI and area-averaged, see thresholds.ts). Run in the pinned visual image:
 //   sh scripts/test-visual-docker.sh tests/visual/paged/compare.ts [fixture or group ...]
 //
 // Each result is pass, fail or unsupported (the renderer threw; its message), keyed by the fixture's name for WASM and
@@ -14,7 +14,7 @@
 // PAGED_BASE_URL; Chromium, which loads nothing but data: URLs here, gets the same bytes with each reference (src, href,
 // url() and @import, in the document and in its stylesheets) rewritten to a data: URL, so it loads them honestly from
 // the same links, imports and @font-face rules.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CUSTOM_PAGE_SIZE_NAME, type DocumentRenderOptions, type HtmlPresentationDocument, inches } from "@pdflapas/model";
@@ -22,7 +22,7 @@ import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../../
 import { closeBrowser } from "../../../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../../../packages/puppeteer/src/index";
 import { createWasmRenderer, loadSystemFonts } from "../../../packages/wasm/src/node";
-import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA } from "../thresholds";
+import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA, SUPERSAMPLE_DPI } from "../thresholds";
 import { readWords } from "../words";
 import baseline from "./baseline.json";
 import { PAGED_BASE_URL, PAGED_FALLBACK, PAGED_FIXTURES, type PagedFixture } from "./fixtures";
@@ -167,9 +167,22 @@ for (const fixture of fixtures) {
     const options = files.size ? { baseUrl: PAGED_BASE_URL, loadResource: async (url: string) => files.get(url) } : {};
     const print = async (name: string, pdf: Uint8Array) => {
         writeFileSync(join(out, `${name}.pdf`), pdf);
-        await run(["pdftoppm", "-png", "-r", "96", join(out, `${name}.pdf`), join(out, name)]);
+        const read = await pages(join(out, `${name}.pdf`));
 
-        return pages(join(out, `${name}.pdf`));
+        // Each page at SUPERSAMPLE_DPI, area-averaged onto the page's 96 dpi grid (as many px as pdftoppm gives it at 96
+        // dpi). The source is first cut or padded to that grid's size at SUPERSAMPLE_DPI, so pages of one size in pt
+        // scale by the same factor whatever px pdftoppm rounded them to.
+        await run(["pdftoppm", "-r", String(SUPERSAMPLE_DPI), join(out, `${name}.pdf`), join(out, name)]);
+        for (const [index, page] of read.entries()) {
+            const file = join(out, read.length > 1 ? `${name}-${String(index + 1).padStart(String(read.length).length, "0")}` : `${name}-1`);
+            const [w, h] = [Math.ceil((page.width * 96) / 72), Math.ceil((page.height * 96) / 72)];
+            const source = `${Math.round((w * SUPERSAMPLE_DPI) / 96)}x${Math.round((h * SUPERSAMPLE_DPI) / 96)}`;
+
+            await run(["magick", `${file}.ppm`, "-background", "white", "-extent", source, "-scale", `${w}x${h}!`, `${file}.png`]);
+            rmSync(`${file}.ppm`);
+        }
+
+        return read;
     };
 
     mkdirSync(out, { recursive: true });

@@ -3,7 +3,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0136,
+    "rmse": 0,
     "textDelta": 0.05,
     "unmatched": 0
   },
@@ -19,7 +19,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0125,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -27,7 +27,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0101,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -35,7 +35,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0087,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -43,7 +43,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0105,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -51,7 +51,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0063,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -59,7 +59,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0121,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -67,7 +67,7 @@
     "result": "pass",
     "pages": 4,
     "chromiumPages": 4,
-    "rmse": 0.0071,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -75,7 +75,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0135,
+    "rmse": 0.0056,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -83,7 +83,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0078,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -91,7 +91,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0069,
+    "rmse": 0.0007,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -99,7 +99,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0131,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -107,7 +107,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0128,
+    "rmse": 0.0007,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -115,7 +115,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0056,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -123,7 +123,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0417,
+    "rmse": 0.0007,
     "textDelta": 0.02,
     "unmatched": 0
   },
@@ -131,15 +131,15 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0259,
+    "rmse": 0.0256,
     "textDelta": 0.5,
     "unmatched": 0
   },
   "margin/sizing": {
-    "result": "fail",
+    "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0727,
+    "rmse": 0.0007,
     "textDelta": 0.02,
     "unmatched": 0
   },
@@ -147,7 +147,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0255,
+    "rmse": 0.0083,
     "textDelta": 0.5,
     "unmatched": 0
   },
@@ -155,15 +155,15 @@
     "result": "pass",
     "pages": 4,
     "chromiumPages": 4,
-    "rmse": 0.006,
+    "rmse": 0.0007,
     "textDelta": 0.2,
     "unmatched": 0
   },
   "inline/decorated-links": {
-    "result": "fail",
+    "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0776,
+    "rmse": 0.0115,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -171,7 +171,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0181,
+    "rmse": 0.0001,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -179,7 +179,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0121,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -187,7 +187,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0176,
+    "rmse": 0.0017,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -195,7 +195,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.013,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -203,15 +203,15 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0141,
+    "rmse": 0.0044,
     "textDelta": 0,
     "unmatched": 0
   },
   "table/tall-cell": {
-    "result": "fail",
+    "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.084,
+    "rmse": 0.034,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -219,7 +219,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0169,
+    "rmse": 0.0048,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -227,7 +227,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0293,
+    "rmse": 0.0281,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -235,7 +235,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.043,
+    "rmse": 0.0001,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -243,7 +243,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.032,
+    "rmse": 0.0224,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -251,23 +251,23 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0093,
+    "rmse": 0.0013,
     "textDelta": 0,
     "unmatched": 0
   },
   "resources/font-face": {
-    "result": "pass",
+    "result": "fail",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0123,
-    "textDelta": 0.1,
+    "rmse": 0.0765,
+    "textDelta": 0.37,
     "unmatched": 0
   },
   "entry/any-html@pdfkit": {
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0197,
+    "rmse": 0,
     "textDelta": 0.05,
     "unmatched": 0
   },
@@ -283,7 +283,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0125,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -291,7 +291,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0188,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -299,7 +299,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0087,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -307,7 +307,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0105,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -315,7 +315,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0063,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -323,7 +323,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0121,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -331,7 +331,7 @@
     "result": "pass",
     "pages": 4,
     "chromiumPages": 4,
-    "rmse": 0.0081,
+    "rmse": 0.0038,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -339,7 +339,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0135,
+    "rmse": 0.0056,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -347,7 +347,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0078,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -355,7 +355,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0131,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -363,7 +363,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0128,
+    "rmse": 0.0007,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -371,7 +371,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0056,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -379,7 +379,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0417,
+    "rmse": 0.0007,
     "textDelta": 0.02,
     "unmatched": 0
   },
@@ -387,15 +387,15 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0259,
+    "rmse": 0.0256,
     "textDelta": 0.5,
     "unmatched": 0
   },
   "margin/sizing@pdfkit": {
-    "result": "fail",
+    "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0727,
+    "rmse": 0.0007,
     "textDelta": 0.02,
     "unmatched": 0
   },
@@ -403,7 +403,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0255,
+    "rmse": 0.0083,
     "textDelta": 0.5,
     "unmatched": 0
   },
@@ -411,7 +411,7 @@
     "result": "pass",
     "pages": 4,
     "chromiumPages": 4,
-    "rmse": 0.006,
+    "rmse": 0.0007,
     "textDelta": 0.2,
     "unmatched": 0
   },
@@ -419,15 +419,15 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0069,
+    "rmse": 0.0007,
     "textDelta": 0,
     "unmatched": 0
   },
   "inline/decorated-links@pdfkit": {
-    "result": "fail",
+    "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0776,
+    "rmse": 0.0115,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -435,7 +435,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0181,
+    "rmse": 0.0001,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -443,7 +443,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0121,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -451,7 +451,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0176,
+    "rmse": 0.0017,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -459,7 +459,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.013,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -467,15 +467,15 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0141,
+    "rmse": 0.0044,
     "textDelta": 0,
     "unmatched": 0
   },
   "table/tall-cell@pdfkit": {
-    "result": "fail",
+    "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.084,
+    "rmse": 0.034,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -483,7 +483,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0169,
+    "rmse": 0.0037,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -491,7 +491,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0293,
+    "rmse": 0.0281,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -499,7 +499,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.043,
+    "rmse": 0.0001,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -507,7 +507,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.032,
+    "rmse": 0.0224,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -515,23 +515,23 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0093,
+    "rmse": 0.0013,
     "textDelta": 0,
     "unmatched": 0
   },
   "resources/font-face@pdfkit": {
-    "result": "pass",
+    "result": "fail",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0123,
-    "textDelta": 0.1,
+    "rmse": 0.0765,
+    "textDelta": 0.37,
     "unmatched": 0
   },
   "fixed/header-footer": {
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0119,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -539,7 +539,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0119,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -547,7 +547,7 @@
     "result": "pass",
     "pages": 4,
     "chromiumPages": 4,
-    "rmse": 0.0061,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -555,7 +555,7 @@
     "result": "pass",
     "pages": 4,
     "chromiumPages": 4,
-    "rmse": 0.0061,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -563,7 +563,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0182,
+    "rmse": 0.0007,
     "textDelta": 0.01,
     "unmatched": 0
   },
@@ -571,7 +571,7 @@
     "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0182,
+    "rmse": 0.0007,
     "textDelta": 0.01,
     "unmatched": 0
   },
@@ -579,7 +579,7 @@
     "result": "pass",
     "pages": 4,
     "chromiumPages": 4,
-    "rmse": 0.005,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -587,7 +587,7 @@
     "result": "pass",
     "pages": 4,
     "chromiumPages": 4,
-    "rmse": 0.005,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -595,7 +595,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0128,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -603,39 +603,39 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0128,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
   "break/img-top": {
-    "result": "fail",
+    "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0656,
+    "rmse": 0.0032,
     "textDelta": 0,
     "unmatched": 0
   },
   "break/img-top@pdfkit": {
-    "result": "fail",
+    "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0656,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
   "resources/img-top": {
-    "result": "fail",
+    "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0656,
+    "rmse": 0.0032,
     "textDelta": 0,
     "unmatched": 0
   },
   "resources/img-top@pdfkit": {
-    "result": "fail",
+    "result": "pass",
     "pages": 3,
     "chromiumPages": 3,
-    "rmse": 0.0656,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -643,7 +643,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0116,
+    "rmse": 0.0038,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -651,7 +651,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0116,
+    "rmse": 0.0038,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -659,7 +659,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0534,
+    "rmse": 0.0477,
     "textDelta": 0.5,
     "unmatched": 0
   },
@@ -667,7 +667,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0534,
+    "rmse": 0.0477,
     "textDelta": 0.5,
     "unmatched": 0
   },
@@ -675,7 +675,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0083,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -683,7 +683,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0083,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -691,7 +691,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0441,
+    "rmse": 0.0054,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -699,7 +699,7 @@
     "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0441,
+    "rmse": 0.0054,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -707,7 +707,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0068,
+    "rmse": 0.0011,
     "textDelta": 0.01,
     "unmatched": 0
   },
@@ -715,23 +715,23 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0068,
+    "rmse": 0.0011,
     "textDelta": 0.01,
     "unmatched": 0
   },
   "named/vw-wider": {
-    "result": "fail",
+    "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0734,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
   "named/vw-wider@pdfkit": {
-    "result": "fail",
+    "result": "pass",
     "pages": 2,
     "chromiumPages": 2,
-    "rmse": 0.0734,
+    "rmse": 0,
     "textDelta": 0,
     "unmatched": 0
   },
@@ -739,15 +739,15 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0534,
+    "rmse": 0.0007,
     "textDelta": 0,
     "unmatched": 0
   },
   "fonts/fallback@pdfkit": {
-    "result": "fail",
+    "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0677,
+    "rmse": 0.0082,
     "textDelta": 0.61,
     "unmatched": 0
   },
@@ -755,7 +755,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0192,
+    "rmse": 0.0165,
     "textDelta": 0.83,
     "unmatched": 0
   },
@@ -763,7 +763,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0192,
+    "rmse": 0.0165,
     "textDelta": 0.83,
     "unmatched": 0
   },
@@ -771,7 +771,7 @@
     "result": "fail",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0242,
+    "rmse": 0.0286,
     "textDelta": 2.2,
     "unmatched": 0
   },
@@ -779,7 +779,7 @@
     "result": "fail",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0242,
+    "rmse": 0.0286,
     "textDelta": 2.2,
     "unmatched": 0
   },
@@ -787,7 +787,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0343,
+    "rmse": 0.0329,
     "textDelta": 0.65,
     "unmatched": 0
   },
@@ -795,7 +795,7 @@
     "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0343,
+    "rmse": 0.0329,
     "textDelta": 0.65,
     "unmatched": 0
   }

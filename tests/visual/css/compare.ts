@@ -1,6 +1,6 @@
 // The CSS fidelity suite (#872): draws every fixture of fixtures.ts as one component with Chromium (the Puppeteer
-// default, the reference), WASM and PDFKit, and scores the WASM and PDFKit crops against Chromium's at 96 dpi, as the
-// "vs Chromium" columns of tests/visual/wasm/compare.ts do: ImageMagick RMSE, plus the largest distance between the
+// default, the reference), WASM and PDFKit, and scores the WASM and PDFKit crops against Chromium's on the 96 dpi grid
+// (rasterised at SUPERSAMPLE_DPI and area-averaged, see thresholds.ts): ImageMagick RMSE, plus the largest distance between the
 // bottom-left corners of the words pdftotext reads and the words one draws and the other does not. Run in the pinned
 // visual image:
 //   bun run test:visual:css:docker [fixture or group ...]
@@ -9,7 +9,7 @@
 // baseline.json's, so a pass cannot regress and an improvement has to be recorded. WASM_BASELINE_UPDATE=1 writes the
 // measured results to <out>/baseline.json and the doc to <out>/CSS_SUPPORT.md instead; review the diff and copy them to
 // tests/visual/css/baseline.json and docs/CSS_SUPPORT.md.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -18,7 +18,7 @@ import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../../
 import { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../../../packages/pptxgenjs/src/pageLayouts";
 import { createWasmRenderer, loadSystemFonts } from "../../../packages/wasm/src/node";
-import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA } from "../thresholds";
+import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA, SUPERSAMPLE_DPI } from "../thresholds";
 import { readWords } from "../words";
 import baseline from "./baseline.json";
 import { CSS_RENDERERS, cssSupportDoc, type CssBaseline, type CssRenderer, type CssResult } from "./doc";
@@ -100,8 +100,13 @@ for (const fixture of fixtures) {
         return presentation;
     };
     const crop = async (name: string, pdf: Uint8Array) => {
+        const at = (px: number) => String(Math.round((px * SUPERSAMPLE_DPI) / 96));
+
         writeFileSync(join(out, `${name}.pdf`), pdf);
-        await run(["pdftoppm", "-png", "-r", "96", "-f", "1", "-l", "1", "-x", String(x0), "-y", String(y0), "-W", String(width), "-H", String(height), "-singlefile", join(out, `${name}.pdf`), join(out, name)]);
+        // The crop at SUPERSAMPLE_DPI, area-averaged onto its 96 dpi px.
+        await run(["pdftoppm", "-r", String(SUPERSAMPLE_DPI), "-f", "1", "-l", "1", "-x", at(x0), "-y", at(y0), "-W", at(width), "-H", at(height), "-singlefile", join(out, `${name}.pdf`), join(out, name)]);
+        await run(["magick", join(out, `${name}.ppm`), "-scale", `${width}x${height}!`, join(out, `${name}.png`)]);
+        rmSync(join(out, `${name}.ppm`));
     };
 
     mkdirSync(out, { recursive: true });

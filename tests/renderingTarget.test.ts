@@ -308,14 +308,15 @@ describe("rendering targets", () => {
 
         // Shape text: 13pt = 17.333px lines; 2pt = 2.667px on the second paragraph with PowerPoint, 1.5pt = 2px after the
         // first with LibreOffice. PowerPoint ends the text at the last line's bottom: closer than single, the line keeps
-        // Calibri's single-spaced descent (3.17pt) below its baseline (#870).
+        // Calibri's single-spaced descent (3.17pt) below its baseline (#870), which is on the 0.12pt grid, so the text
+        // ends 0.008pt past it (#949).
         const margins = async (presentation: PuppeteerGen) => {
             presentation.addSlide().addText("One\nTwo", { shape: "rect", x: 1, y: 1, w: 3, h: 2, fontSize: 12, paraSpaceAfter: 1.5, lineSpacing: 12.5 });
 
             return [...(await presentation.toHtml()).html.matchAll(/class="text-paragraph"[^>]*?margin-top: ([^;]*); margin-bottom: ([^;]*); line-height: ([^;]*);/g)].map(match => match.slice(1).join(" "));
         };
 
-        expect(await margins(new PuppeteerGenPowerPoint())).toEqual([expect.stringMatching(/^0px 0px 17\.333\d*px$/), expect.stringMatching(/^2\.666\d*px 0px 17\.333\d*px$/)]);
+        expect(await margins(new PuppeteerGenPowerPoint())).toEqual([expect.stringMatching(/^0px 0px 17\.333\d*px$/), expect.stringMatching(/^2\.666\d*px 0\.0106\d*px 17\.333\d*px$/)]);
         expect(await margins(new PuppeteerGenLibreOffice())).toEqual([expect.stringMatching(/^0px 2px 16\.666\d*px$/), expect.stringMatching(/^0px 0px 16\.666\d*px$/)]);
     });
 
@@ -325,9 +326,10 @@ describe("rendering targets", () => {
     // Measured against PowerPoint's PDF export of a synthetic deck (one-line Arial cells in rows sized to their text,
     // margin 0, the row's height is where the text ends): 8pt in 12pt lines 10.82pt with its baseline 9pt down, 10pt at
     // 1.2x 13.08 and 10.8, 10pt in 12pt lines (the single line's height) 12 and 9.72, as single spaced.
+    // The cell's paragraph mark is in Arial, as PptxGenJS writes a cell's typeface on <a:endParaRPr>.
     test("the PowerPoint target ends spaced text at its last baseline plus the fonts' single-spaced descent; LibreOffice at the line's bottom", () => {
         const end = (options: Parameters<typeof normalizeText>[1], target: "powerpoint" | "libreoffice") => {
-            const { lineBox, spaceAfter } = normalizeText("Line", { fontFace: "Arial", ...options }, target).paragraphs[0]!;
+            const { lineBox, spaceAfter } = normalizeText("Line", { fontFace: "Arial", ...options }, target, undefined, undefined, "Arial").paragraphs[0]!;
 
             return [lineBox.baseline, lineBox.height + spaceAfter].map(value => Math.round(pixelsToPoints(px(value)) * 100) / 100);
         };
@@ -342,6 +344,29 @@ describe("rendering targets", () => {
         for (const [options, powerPoint, libreOffice] of cases) {
             expect(end(options, "powerpoint")).toEqual(powerPoint);
             expect(end(options, "libreoffice")).toEqual(libreOffice);
+        }
+    });
+
+    // #949: measured against PowerPoint's PDF export of synthetic decks (Arial 14 and 32pt, Calibri 14 and 24pt, Times
+    // New Roman 24pt; 0.8x to 2x and 0.9 to 1.8 sizes exact; 1 to 3 lines anchored top, middle and bottom, which place
+    // the text by where it ends): text boxes, whose paragraph mark is in the theme's Calibri, end this many em below
+    // their last baseline, closer or wider than single, where the cells above end at Arial's own descent.
+    test("the PowerPoint target ends spaced text in a text box at the single-spaced descent of its runs and Calibri mark", () => {
+        const cases: [string, number, Parameters<typeof normalizeText>[1], number][] = [
+            ["Arial", 14, { lineSpacingMultiple: 1.3 }, 0.25],
+            ["Arial", 32, { lineSpacingMultiple: 0.8 }, 0.253],
+            ["Arial", 14, { lineSpacing: 25 }, 0.251],
+            ["Arial", 14, { lineSpacing: 12.5 }, 0.253],
+            ["Calibri", 24, { lineSpacingMultiple: 2 }, 0.261],
+            ["Times New Roman", 24, { lineSpacing: 21.5 }, 0.253],
+        ];
+
+        for (const [fontFace, fontSize, options, measuredEm] of cases) {
+            const { lineBox, spaceAfter } = normalizeText("Line", { fontFace, fontSize, ...options }, "powerpoint").paragraphs[0]!;
+            const below = pixelsToPoints(px(lineBox.height + spaceAfter - (lineBox.markBaseline ?? lineBox.baseline)));
+
+            // Within one step of the 0.12pt baseline grid.
+            expect(Math.abs(below - measuredEm * fontSize)).toBeLessThan(0.12);
         }
     });
 

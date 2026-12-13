@@ -10,10 +10,10 @@ const COVERAGE: Readonly<Record<string, string>> = {
     Arial: " ax⅐©™☺♥■↕12*",
     "Times New Roman": " ax⅐↉",
     "Cambria Math": "⇒①↕⏏\u20DD",
-    "Segoe UI Symbol": "☆✓⭐😀①⇒🇯🇵☺♥↕⏏\u20DD\u20E3x2#",
+    "Segoe UI Symbol": "☆✓⭐😀①⇒🇯🇵☺♥↕⏏\u20DD\u20E3x2#㉄",
     "Segoe UI Emoji": "✓⭐😀❤⇒🇯🇵☺1\uFE0F\u20E3",
     "MS Gothic": "是あア働込ｱ〜，☆①⇒❤",
-    "Yu Gothic": "够是あア働込ｱ〜，↉☆①⇒",
+    "Yu Gothic": "够是あア働込ｱ〜，↉☆①⇒㉄",
     "Microsoft JhengHei": "够这是ㄅ，あ☆①亏〸",
     "Microsoft YaHei": "够这是ㄅ䶶，亏〸",
     "Malgun Gothic": "한국어是，☆①⇒亏",
@@ -103,6 +103,16 @@ describe("the PowerPoint target's fallback faces", () => {
 
         expect(drawn("〸")).toEqual([["〸", "Microsoft JhengHei"]]);
         expect(drawn("〸", "Times New Roman")).toEqual([["〸", "Microsoft YaHei"]]);
+    });
+
+    // #947: measured against PowerPoint's PDF export of synthetic decks (MS Gothic, Yu Gothic, Arial, Times New Roman and
+    // Calibri runs), ㉄ is drawn in Segoe UI Symbol, not in Yu Gothic, the only linked East Asian face with it.
+    test("draws ㉄ from the chain, Segoe UI Symbol, unless the run's face has it", () => {
+        for (const face of ["Arial", "Times New Roman", "MS Gothic"]) {
+            expect(drawn("是㉄", face).at(-1)).toEqual(["㉄", "Segoe UI Symbol"]);
+        }
+
+        expect(drawn("是㉄", "Yu Gothic")).toEqual([["是㉄", "Yu Gothic"]]);
     });
 
     // Measured against PowerPoint's PDF export of a synthetic deck: each line's faces in Arial (Calibri and Arial bold

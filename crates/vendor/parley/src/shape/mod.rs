@@ -396,6 +396,9 @@ impl<'a, 'b, B: Brush> parley_engine::FontSelector for FontSelector<'a, 'b, B> {
 
         let mut selected_font = None;
         let mut best_coverage = Coverage::NONE;
+        // CSS Fonts 4 cluster matching: a face that maps the cluster as written (≮) comes before an earlier one that
+        // maps only a canonically equivalent form (< and U+0338), which is kept in case no face maps it as written.
+        let mut normalized_only = None;
 
         self.query.matches_with(|font| {
             let Some(charmap) = font.charmap() else {
@@ -411,6 +414,18 @@ impl<'a, 'b, B: Brush> parley_engine::FontSelector for FontSelector<'a, 'b, B> {
                     })
                     .unwrap_or_default()
             });
+            if coverage.is_complete()
+                && !cluster
+                    .chars()
+                    .iter()
+                    .filter(|c| c.contributes_to_shaping)
+                    .all(|c| charmap.map(c.ch).is_some_and(|g| g != 0))
+            {
+                if normalized_only.is_none() {
+                    normalized_only = Some(font);
+                }
+                return fontique::QueryStatus::Continue;
+            }
             if coverage > best_coverage {
                 selected_font = Some(font);
                 best_coverage = coverage;
@@ -427,6 +442,10 @@ impl<'a, 'b, B: Brush> parley_engine::FontSelector for FontSelector<'a, 'b, B> {
                 fontique::QueryStatus::Continue
             }
         });
+
+        if !best_coverage.is_complete() && normalized_only.is_some() {
+            selected_font = normalized_only;
+        }
 
         selected_font.map(|font| FontInstanceRef {
             data: &font.blob,

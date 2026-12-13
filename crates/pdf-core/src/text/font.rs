@@ -353,6 +353,29 @@ mod tests {
     }
 
     #[test]
+    fn draws_a_cluster_in_a_later_face_that_has_it_as_written_before_decomposing_it() {
+        let (Some(sans), Some(cjk)) = (liberation_sans(), noto_sans_cjk()) else {
+            return eprintln!("Liberation Sans or Noto Sans CJK not installed: composed clusters not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(sans);
+        r.add_font(cjk);
+        // Liberation Sans lacks ≮ but has < and U+0338; Noto Sans CJK has ≮, as PowerPoint draws it in Cambria Math (#947).
+        let fallback_faces = ["Noto Sans CJK KR"].map(String::from).to_vec();
+        let run = Run {
+            fallback_faces: fallback_faces.clone(),
+            ..build::run("\u{226E}", "Arial", 30.0)
+        };
+        assert_eq!(first_glyph_family(&mut r, run).as_deref(), Some("Noto Sans CJK KR"));
+        // Written decomposed, the face maps it as written.
+        let run = Run {
+            fallback_faces,
+            ..build::run("<\u{338}", "Arial", 30.0)
+        };
+        assert_eq!(first_glyph_family(&mut r, run).as_deref(), Some("Liberation Sans"));
+    }
+
+    #[test]
     fn reports_faces_without_a_font_or_alias_by_object() {
         let Some(font) = liberation_sans() else {
             return eprintln!("Liberation Sans not installed: missing fonts not checked");

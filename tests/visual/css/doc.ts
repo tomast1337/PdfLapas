@@ -3,7 +3,7 @@
 //   bun run tests/visual/css/doc.ts
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA } from "../thresholds";
+import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA, SUPERSAMPLE_DPI } from "../thresholds";
 import baseline from "./baseline.json";
 import { CSS_FIXTURES, CSS_GROUPS } from "./fixtures";
 
@@ -71,7 +71,8 @@ export function cssSupportDoc(results: CssBaseline): string {
 How much of HTML and CSS each renderer draws inside [components](./COMPONENTS.md), measured feature by feature
 against Chromium. The corpus (\`tests/visual/css/fixtures.ts\`) is small synthetic fixtures, one feature each. Each is
 the markup of one component, drawn by Chromium (the Puppeteer default, the reference) and by the WASM and PDFKit
-renderers, and compared at 96 dpi in the pinned visual image (\`bun run test:visual:css:docker\`).
+renderers, and compared on the 96 dpi grid (rasterised at ${SUPERSAMPLE_DPI} dpi and area-averaged) in the pinned visual image
+(\`bun run test:visual:css:docker\`).
 
 A renderer's result for a fixture is one of:
 

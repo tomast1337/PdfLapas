@@ -39,6 +39,19 @@ export const TEXT_LINE_SNAP_CROP_THRESHOLDS: Readonly<Record<string, number>> = 
 // from what the components that draw today score against Chromium (htmlComponents deck, #875 and #876) and not tuned
 // per fixture. Those score RMSE 0.0104 (acme/metric), 0.0520 (test/badge, a quarter-pixel shift of small bold text)
 // and 0.0386 (flexbox card), with their words at most 0.92 px from Chromium's.
+//
+// The CSS and paged suites score on the same 96 dpi grid, but from a SUPERSAMPLE_DPI raster area-averaged onto it
+// (#956). Identical geometry then scores 0 where plain 96 dpi read it as 0.02 to 0.08, and a real quarter-pixel text
+// shift still scores like test/badge (paged resources/font-face, text 0.25 to 0.375 px high: 0.0765), so the limits
+// keep their meaning: a fraction of a pixel misplaced, not where a rasteriser rounds an edge.
+
+/**
+ * The CSS and paged suites rasterise at this resolution and area-average onto the 96 dpi grid (#956). Chromium's print
+ * PDF scales CSS px by 0.23999999, so its whole and half px fall a hair below the grid: at 96 dpi poppler floors those
+ * glyph origins and rounds those stroke edges one pixel away from an exact PDF's. 385 is coprime with 96, so a whole px
+ * meets its grid once an inch and a half px never, and the average shrinks what is left to a quarter pixel.
+ */
+export const SUPERSAMPLE_DPI = 385;
 
 /** A fixture's crop passes at or below this RMSE against Chromium's: the worst drawn component (0.052) plus headroom. */
 export const CSS_FIXTURE_RMSE = 0.06;

@@ -225,7 +225,9 @@ root=$PWD
 # layout (#952), 2,707,790 -> 2,707,646 B measured; budget = that size.
 # -457 B: a box's solid square border stroked or filled a rectangle per side as Chromium paints it, its sides no
 # longer one trapezoid path (#954), 2,707,646 -> 2,707,189 B measured; budget = that size.
-GZIP_BUDGET=2707189
+# +396 B: the viewport-unit search skips data: URLs' base64 payloads, so an inline font no longer leaves a document
+# unzoomed (#958), 2,707,189 -> 2,707,585 B measured; budget = that size.
+GZIP_BUDGET=2707585
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

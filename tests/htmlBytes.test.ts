@@ -15,7 +15,7 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
  */
 const EXPECTED_SHA256: Record<string, string> = {
     fixture: "623eb1ae9501ffeac786a5daea621d759fcaddb7576d38ca936ab131f97ad22e",
-    "cross-runtime": "26ad39437a11ace6a7921a28909aa388a489023b97472501d424a9c0b583cb49",
+    "cross-runtime": "1c656cf723f028d06fd2cc1fd4333fa83e4592f3eb505845945a437255441a03",
     "wasm-text": "8c8864f7fa9ef73126b37b90f642bd32cea216bf79e9c8e26b79dda513a4d5ea",
     "wasm-emoji": "5bf811cc1df11df761adc4a141badd8a8ac5af271b30af4141834160fc71eac1",
     "wasm-layout": "472d7f6fa53a99795e48ed716acc4c4f980e21d3b62610398388ea6838306a0a",

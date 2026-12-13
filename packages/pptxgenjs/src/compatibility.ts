@@ -337,8 +337,8 @@ export const COMPATIBILITY = Object.freeze({
             charSpacing: "implemented",
             // shrink: font size and line height x0.95 until the text fits on the LibreOffice target, where LibreOffice
             // shrinks line spacing before font size; on the PowerPoint target the text keeps its size, as PowerPoint
-            // draws the bare <a:normAutofit/> until the text is edited (#963). resize: the box grows to fit the text, while PowerPoint
-            // and LibreOffice keep the stored size of the <a:spAutoFit/> box until the text is edited.
+            // draws the bare <a:normAutofit/> until the text is edited (#963). resize: the box keeps its stored size, as
+            // PowerPoint and LibreOffice draw the <a:spAutoFit/> box until the text is edited (#971).
             fit: "partial",
             fill: "implemented",
             flipH: "implemented",
@@ -379,7 +379,7 @@ export const COMPATIBILITY = Object.freeze({
             vert: "implemented",
             wrap: "implemented",
             // As `fit: "resize"` and `fit: "shrink"` (deprecated aliases).
-            autoFit: "partial",
+            autoFit: "implemented",
             shrinkText: "partial",
             // inset: deprecated, inches on all four sides, overridden by any `margin` (PptxGenJS 4.0.1 addTextDefinition).
             inset: "implemented",

@@ -420,7 +420,8 @@ describe("addText and addImage({ placeholder })", () => {
         }
 
         const boxes = (slides: NormalizedSlide[]) => slides.map(slide => (slide.objects[1]?.kind === "text" ? slide.objects[1].text : undefined));
-        const last = { verticalAlign: "middle", wrap: false, fit: "resize", direction: "horizontal" };
+        // The shared <a:spAutoFit/> draws as no fit, as PowerPoint and LibreOffice draw it (#971).
+        const last = { verticalAlign: "middle", wrap: false, fit: "none", direction: "horizontal" };
         const html = (await pres.toHtml()).html;
 
         expect(boxes(pres.getModel().slides)).toMatchObject([{ verticalAlign: "bottom", wrap: true }, last, last, last]);

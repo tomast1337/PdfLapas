@@ -9,7 +9,7 @@ import { decodePng, encodePng, MemoryImage } from "image-in-browser";
 import { JSDOM } from "jsdom";
 import PDFDocument from "pdfkit";
 import type PptxGenJS from "pptxgenjs";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { modelToHtml, PuppeteerGen } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen as NodePuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
@@ -685,9 +685,20 @@ describe("PDFKit renderer", () => {
 
     test("grows a turned fit: resize box down by its lines' extent across it, as pdf-core does (#828)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+
         // A 0.5 x 0.5 in box at (1 in, 1 in): five lines of 12 pt Arial wrapped at the 48 px height, 19.2 px each, as WASM draws it.
-        const content =
-            pageContents(await render(renderer, pres => pres.addSlide().addText("Lorem ipsum dolor sit amet", { x: 1, y: 1, w: 0.5, h: 0.5, margin: 0, fontFace: "Arial", fontSize: 12, fill: { color: "E0E0E0" }, vert: "vert270", fit: "resize" })))[0] ?? "";
+        pres.addSlide().addText("Lorem ipsum dolor sit amet", { x: 1, y: 1, w: 0.5, h: 0.5, margin: 0, fontFace: "Arial", fontSize: 12, fill: { color: "E0E0E0" }, vert: "vert270" });
+        // addText() never gives a box fit "resize" (#971), so the model states it, as a model written by hand can.
+        const model = structuredClone(pres.getModel());
+        const box = model.slides[0]?.objects[0];
+
+        if (box?.kind !== "text") {
+            throw new Error("expected the text box");
+        }
+
+        box.text.fit = "resize";
+        const content = pageContents(await renderer.render(await modelToHtml(model, { createDocument })))[0] ?? "";
         const fill = content.match(/96 96 48 ([\d.]+) re\nf/)?.[1];
         const frame = content.match(/0 -1 1 0 96 ([\d.]+) cm/)?.[1];
 

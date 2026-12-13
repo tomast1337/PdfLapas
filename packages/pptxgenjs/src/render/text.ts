@@ -76,9 +76,8 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
     css.set("overflow-wrap", text.wrap ? "break-word" : "normal");
     css.set("direction", text.rtl ? "rtl" : "ltr");
 
-    // shortcut: the box grows to the text, while PowerPoint and LibreOffice draw an <a:spAutoFit/> box at its stored
-    // size; keep the size once a migration needs the PowerPoint layout rather than the text in full. PowerPoint's
-    // stacked columns already keep it: normalization gives them no fit (RENDERING_TARGETS.stackedText, #715).
+    // Only a model that states fit "resize" grows its box: normalization gives PptxGenJS boxes no fit, as PowerPoint and
+    // LibreOffice draw an <a:spAutoFit/> box at its stored size (#971).
     if (text.fit === "resize") {
         const minimumHeight = css.get("height");
 

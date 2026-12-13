@@ -112,8 +112,8 @@ returns a `.pptx`:
   picks (it shrinks line spacing first); the HTML states the rule on the box (`data-text-fit-step`).
   On the PowerPoint target the text keeps its size and may overflow the box, as in PowerPoint: the
   bare `<a:normAutofit/>` PptxGenJS writes is only scaled once the text is edited there.
-  `fit: "resize"` (`autoFit`) grows the box to its text, where PowerPoint keeps the stored size until
-  the text is edited. Explicit `tabStops` are drawn by the WASM renderer; the Puppeteer renderer
+  `fit: "resize"` (`autoFit`) keeps the box at its stored size, the text overflowing it, as PowerPoint
+  and LibreOffice draw the `<a:spAutoFit/>` PptxGenJS writes until the text is edited. Explicit `tabStops` are drawn by the WASM renderer; the Puppeteer renderer
   uses the 1in default stops.
 
 **What throws.** PdfLapas fails instead of writing a PDF that silently lacks something:

@@ -1049,12 +1049,22 @@ describe("text DOM rendering", () => {
         expect(run?.style.color).toBe("rgba(0, 0, 0, 0.6)");
     });
 
+    test("keeps a resize box at its stored size on both targets, as PowerPoint and LibreOffice draw <a:spAutoFit/> (#971)", () => {
+        const options = { x: 1, y: 1, w: 2.5, h: 0.5, fontSize: 24 } as const;
+
+        for (const target of ["powerpoint", "libreoffice"] as const) {
+            expect(normalizeText("Overflowing text", { ...options, fit: "resize" }, target).fit).toBe("none");
+            expect(normalizeText("Overflowing text", { ...options, autoFit: true }, target).fit).toBe("none");
+            expect(normalizeText("Overflowing text", { ...options, vert: "vert270", fit: "resize" }, target).fit).toBe("none");
+        }
+    });
+
     test("leaves a shrink box at full size on the PowerPoint target, which draws the bare normAutofit unscaled (#963)", () => {
         const options = { x: 1, y: 1, w: 2.5, h: 1.5, fontSize: 24 } as const;
 
         expect(normalizeText("Overflowing text", { ...options, fit: "shrink" }, "powerpoint").fit).toBe("none");
         expect(normalizeText("Overflowing text", { ...options, shrinkText: true }, "powerpoint").fit).toBe("none");
-        expect(normalizeText("Overflowing text", { ...options, fit: "resize" }, "powerpoint").fit).toBe("resize");
+
         expect(normalizeText("Overflowing text", { ...options, fit: "shrink" }, "libreoffice").fit).toBe("shrink");
     });
 
@@ -1133,7 +1143,7 @@ describe("text DOM rendering", () => {
         expect(normalizeText("Stacked", { ...options, fit: "resize" }, "powerpoint").fit).toBe("none");
         expect(normalizeText("Stacked", { ...options, autoFit: true }, "powerpoint").fit).toBe("none");
         expect(normalizeText("Stacked", { ...options, fit: "shrink" }, "libreoffice").fit).toBe("shrink");
-        expect(normalizeText("Stacked", { ...options, fit: "resize" }, "libreoffice").fit).toBe("resize");
+        expect(normalizeText("Stacked", { ...options, fit: "resize" }, "libreoffice").fit).toBe("none");
 
         // Calibri's line height (hhea, 2048 units) is shorter than its win height: the letter-spacing makes up the cell,
         // and the top inset the room between the line ascent (1536) and the cell less winDescent (550). The mark is in

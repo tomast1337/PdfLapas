@@ -1593,6 +1593,12 @@ export function normalizeText(
         fit = PPTX_DEFAULTS.text.fit;
     }
 
+    // PptxGenJS writes resize as <a:spAutoFit/> with the box's own size, and PowerPoint and LibreOffice grow the shape
+    // to its text only when the text is edited: both draw it at its stored size, as without fit (#971).
+    if (fit === "resize") {
+        fit = "none";
+    }
+
     // A target that draws the bare <a:normAutofit/> at full size (RENDERING_TARGETS.shrinksText, #963).
     if (fit === "shrink" && !RENDERING_TARGETS[target].shrinksText) {
         fit = "none";

@@ -702,7 +702,7 @@ const HIGHLIGHT_BAND = Object.freeze({
  * character's horizontal advance at the character's baseline, spaces too, in its own run's band (0.60pt at 12pt and
  * 1.44pt at 28pt in one column).
  * It does not autofit stacked columns (`autofits` off): a `fit: "shrink"` box (a bare `<a:normAutofit/>`) and a
- * `fit: "resize"` box (`<a:spAutoFit/>`) draw them as one without fit, at its stored size, the columns wrapping at its
+ * `fit: "resize"` box (`<a:spAutoFit/>`, which no target grows, #971) draw them as one without fit, at its stored size, the columns wrapping at its
  * height and overflowing it across (in its PDF export of a synthetic deck, 267 glyphs of 18pt Arial and Calibri boxes,
  * 0.3 to 4.4in tall, valign, align and `wordArtVertRtl`, land within 0.01pt of the same boxes without fit, #715).
  * Columns wider than the box overflow it from the anchor: 3 columns of 18pt Arial (72.6pt) in a 1in box with default

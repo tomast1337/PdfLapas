@@ -679,7 +679,7 @@ export const API_COMPATIBILITY = Object.freeze({
             status: "implemented",
             note: 'masterName (or the deprecated string argument) adds the slide on a defineSlideMaster() master; the built-in "DEFAULT" starts it with the slideNumber set last and gives autoPage tables 0.5in margins; an unknown name adds it without one, as PptxGenJS does, with a console warning',
         },
-        defineLayout: { status: "implemented", note: "also applies the size at once" },
+        defineLayout: { status: "implemented", note: "registers the size; pres.layout = name applies it" },
         defineSlideMaster: { status: "implemented", note: "background, objects (drawn under each slide's own), slideNumber and margin; placeholders draw nothing until addText or addImage fills one" },
         tableToSlides: { status: "implemented", note: "finds the table id in the global document, as PptxGenJS; also takes the <table> element or its HTML" },
         stream: { status: "implemented", note: "the PDF as a Node Buffer; `compression` is accepted and has no effect (it only packs the PPTX zip)" },

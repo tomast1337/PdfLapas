@@ -282,6 +282,7 @@ const pres2 = new PuppeteerGen(PAGE_SIZES.A4.portrait);
 // Custom size
 const pres3 = new PuppeteerGen();
 pres3.defineLayout({ width: 8, height: 8, name: "Square" });
+pres3.layout = "Square";
 ```
 
 ### With Full Styling

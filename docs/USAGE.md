@@ -345,12 +345,14 @@ PptxGenJS's layout names work: `pres.layout = "LAYOUT_WIDE"` (13⅓" × 7.5"), `
 ```typescript
 const pres = new PuppeteerGen();
 
-// Set custom dimensions (12" wide × 6" tall); `pres.layout = "Custom Wide"` selects it again later
+// Register custom dimensions (12" wide × 6" tall), then select them: as in PptxGenJS, defineLayout() alone
+// leaves the page on its current layout
 pres.defineLayout({
     name: "Custom Wide",
     width: 12,
     height: 6,
 });
+pres.layout = "Custom Wide";
 
 const slide = pres.addSlide();
 slide.addText("Custom Layout", { x: 1, y: 2, fontSize: 36 });
@@ -670,7 +672,7 @@ WASM also writes them to the XMP packet; Puppeteer writes no XMP.
     - Adds a new slide to the presentation
 
 - `defineLayout(layout: PresLayout): void`
-    - Defines a custom page layout with width and height
+    - Registers a custom page layout with width and height under its name; `pres.layout = name` applies it
 
 - `defineSlideMaster(props: SlideMasterProps): void`
     - Defines a slide master that `addSlide({ masterName })` adds slides on; see [Slide Masters](#slide-masters)

@@ -588,15 +588,16 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     }
 
     /**
-     * PptxGenJS `defineLayout()`: registers the size under its name for `layout`. Unlike PptxGenJS, it also applies the
-     * size at once, as PdfLapas always has; PptxGenJS code assigns `layout` next, which gives the same page.
+     * PptxGenJS `defineLayout()`: registers the size under its name for `layout` and leaves the current page alone, as
+     * PptxGenJS does; `pres.layout = name` applies it. Redefining the selected name changes the page only when `layout`
+     * is assigned again, as PptxGenJS keeps the layout object it selected.
      */
     defineLayout(layout: PptxGenJS.PresLayout): void {
         // PptxGenJS warns and writes a NaN slide size; a PDF needs a real one.
-        this.pageSize = checkedPageSize("defineLayout()", layout);
-        this.presLayoutName = this.pageSize.name;
+        const size = checkedPageSize("defineLayout()", layout);
+
         if (layout.name) {
-            this.definedLayouts.set(layout.name, this.pageSize);
+            this.definedLayouts.set(layout.name, size);
         }
     }
 

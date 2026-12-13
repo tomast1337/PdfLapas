@@ -59,7 +59,7 @@ const DECKS: readonly { name: string; source: string; build: (pres: PuppeteerGen
     { name: "comprehensive-text-styling", source: "comprehensive-example.ts", build: createTextStylingSlide },
     { name: "comprehensive-tables", source: "comprehensive-example.ts", build: createTableSlide },
     { name: "comprehensive-multiple-slides", source: "comprehensive-example.ts", build: createMultiSlidePresentation },
-    { name: "comprehensive-custom-layout", source: "comprehensive-example.ts", build: createCustomLayoutSlide, issue: "#962" },
+    { name: "comprehensive-custom-layout", source: "comprehensive-example.ts", build: createCustomLayoutSlide },
 ];
 
 async function run(command: string[], ok = [0]): Promise<string> {

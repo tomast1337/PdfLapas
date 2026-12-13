@@ -34,8 +34,9 @@ returns a `.pptx`:
 - **Rendering:** the PDF is drawn by the WASM renderer (the default) or Chromium, not PowerPoint, and charts by
   ECharts. Layout is close, not pixel-identical; [Fidelity](../README.md#fidelity) has the measured scores.
 - **Page size:** `pres.layout = "LAYOUT_WIDE"` (or `LAYOUT_4x3`, `LAYOUT_16x10`, a
-  `defineLayout()` name) works as in PptxGenJS. `pres.defineLayout({ name, width, height })` also
-  applies its size at once, and the constructor takes a size, `new pptxgen(PAGE_SIZES.A4.portrait)`;
+  `defineLayout()` name) works as in PptxGenJS: `pres.defineLayout({ name, width, height })` only
+  registers the size, and `pres.layout = name` applies it. The constructor also takes a size,
+  `new pptxgen(PAGE_SIZES.A4.portrait)`;
   the sizes in `PAGE_SIZES` are listed in [docs/USAGE.md](./USAGE.md#page-sizes-and-layouts).
 - **Theme:** `pres.theme.bodyFontFace` is the font of text, table cells and chart legends that set
   none, as in PowerPoint. Set it before adding objects; changing it afterwards throws.

@@ -41,6 +41,7 @@ async function examplePageSizes() {
     const pres2Pptx = new pptxgen();
 
     pres2Pptx.defineLayout({ name: "A4", width: 8.27, height: 11.69 });
+    pres2Pptx.layout = "A4";
     createPageSizeExample(pres2Pptx, "A4 Portrait Document", "#CC0000");
     await pres2Pptx.writeFile({ fileName: "example-a4-portrait.pptx" });
 
@@ -53,6 +54,7 @@ async function examplePageSizes() {
     const pres3Pptx = new pptxgen();
 
     pres3Pptx.defineLayout({ name: "LETTER", width: 11, height: 8.5 });
+    pres3Pptx.layout = "LETTER";
     createPageSizeExample(pres3Pptx, "Letter Landscape Document", "#009900");
     await pres3Pptx.writeFile({ fileName: "example-letter-landscape.pptx" });
 
@@ -327,6 +329,7 @@ async function exampleMultipleSlides() {
 // Example 6: Custom layout
 export function createCustomLayoutSlide(pres: pptxgen | PuppeteerGen): void {
     pres.defineLayout({ name: "Custom Wide", width: 12, height: 6 });
+    pres.layout = "Custom Wide";
 
     const slide = pres.addSlide();
 

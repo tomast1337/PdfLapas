@@ -152,6 +152,7 @@ pres.defineLayout({
     width: 12,
     height: 6,
 });
+pres.layout = "Custom"; // defineLayout() only registers the size, as in PptxGenJS
 
 // Or
 pres.setPageSize({

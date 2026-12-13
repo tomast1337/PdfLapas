@@ -103,5 +103,5 @@ export const PPTX_LAYOUT_PAGE_SIZES: Readonly<Record<keyof typeof PPTX_DEFAULTS.
     LAYOUT_WIDE: Object.freeze(pageSize(LAYOUT_WIDE.width, LAYOUT_WIDE.height, "Screen Wide Landscape")),
 });
 
-// The name of a page size given only by its dimensions (`defineLayout()` without a name, an `@page` rule).
+// The name of a page size given only by its dimensions (`setPageSize()` without a name, an `@page` rule).
 export { CUSTOM_PAGE_SIZE_NAME } from "@pdflapas/model";

@@ -80,6 +80,45 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
         expect(pres.getModel().pageSize).toEqual(pageSize(16.5, 11.7, "A3"));
     });
 
+    test("defineLayout() only registers the size; layout applies it, and a redefinition waits for the next layout (#962)", () => {
+        const reference = new pptxgen();
+        const pres = new PuppeteerGen();
+        const presLayouts = (target: pptxgen | PuppeteerGen) => {
+            const { name, width, height } = target.presLayout;
+
+            return { name, width, height };
+        };
+
+        for (const target of [reference, pres]) {
+            target.defineLayout({ name: "Lorem", width: 12, height: 6 });
+        }
+
+        expect(pres.layout).toBe(reference.layout);
+        expect(pres.presLayout).toEqual(presLayouts(reference));
+        expect(pres.getModel().pageSize).toEqual(PAGE_SIZES.SCREEN_16X9.landscape);
+
+        for (const target of [reference, pres]) {
+            target.layout = "Lorem";
+        }
+
+        expect(pres.presLayout).toEqual(presLayouts(reference));
+        expect(pres.getModel().pageSize).toEqual(pageSize(12, 6, "Lorem"));
+
+        for (const target of [reference, pres]) {
+            target.defineLayout({ name: "Lorem", width: 8, height: 4 });
+        }
+
+        expect(pres.presLayout).toEqual(presLayouts(reference));
+        expect(pres.getModel().pageSize).toEqual(pageSize(12, 6, "Lorem"));
+
+        for (const target of [reference, pres]) {
+            target.layout = "Lorem";
+        }
+
+        expect(pres.presLayout).toEqual(presLayouts(reference));
+        expect(pres.getModel().pageSize).toEqual(pageSize(8, 4, "Lorem"));
+    });
+
     test("an unknown layout throws like PptxGenJS, with the names to use instead", () => {
         expect(() => {
             new pptxgen().layout = "LAYOUT_A4";

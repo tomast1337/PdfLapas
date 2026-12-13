@@ -227,7 +227,9 @@ root=$PWD
 # longer one trapezoid path (#954), 2,707,646 -> 2,707,189 B measured; budget = that size.
 # +396 B: the viewport-unit search skips data: URLs' base64 payloads, so an inline font no longer leaves a document
 # unzoomed (#958), 2,707,189 -> 2,707,585 B measured; budget = that size.
-GZIP_BUDGET=2707585
+# +225 B: a cluster's face that maps it as written comes before one that maps only its decomposition, as PowerPoint
+# draws U+226E (#947), 2,707,585 -> 2,707,810 B measured; budget = that size.
+GZIP_BUDGET=2707810
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

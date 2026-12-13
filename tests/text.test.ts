@@ -1049,6 +1049,15 @@ describe("text DOM rendering", () => {
         expect(run?.style.color).toBe("rgba(0, 0, 0, 0.6)");
     });
 
+    test("leaves a shrink box at full size on the PowerPoint target, which draws the bare normAutofit unscaled (#963)", () => {
+        const options = { x: 1, y: 1, w: 2.5, h: 1.5, fontSize: 24 } as const;
+
+        expect(normalizeText("Overflowing text", { ...options, fit: "shrink" }, "powerpoint").fit).toBe("none");
+        expect(normalizeText("Overflowing text", { ...options, shrinkText: true }, "powerpoint").fit).toBe("none");
+        expect(normalizeText("Overflowing text", { ...options, fit: "resize" }, "powerpoint").fit).toBe("resize");
+        expect(normalizeText("Overflowing text", { ...options, fit: "shrink" }, "libreoffice").fit).toBe("shrink");
+    });
+
     // #654: PowerPoint and LibreOffice turn a `vert` box's whole text area, East Asian glyphs too, and anchor across its
     // lines. #750: lines wider than the box overflow it from the anchor in both, half each side when centred and past
     // the first line's side at the bottom (PowerPoint's PDF export of synthetic decks, `vert`, `vert270` and `eaVert`

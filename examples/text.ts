@@ -46,7 +46,8 @@ export function buildTextDeck(pres: pptxgen): pptxgen {
     slide.addText("Center, middle", { ...box, x: 3.55, y: 2.3, align: "center", valign: "middle" });
     slide.addText("Right, bottom, 12pt margin", { ...box, x: 6.6, y: 2.3, align: "right", valign: "bottom", margin: 12 });
 
-    // Line spacing (points), and `fit: "shrink"`, which scales the text down until it fits the box.
+    // Line spacing (points), and `fit: "shrink"`, which scales the text down until it fits the box on the LibreOffice
+    // target. PowerPoint only shrinks it once the text is edited, so the PowerPoint target leaves it at full size.
     const long = "Placeholder text that is longer than its box. ".repeat(6);
 
     slide.addText(long, { x: 0.5, y: 3.6, w: 4.4, h: 1.6, fontSize: 16, lineSpacing: 22, color: "333333", fill: { color: "EEEEEE" } });

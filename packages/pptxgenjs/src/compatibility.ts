@@ -335,8 +335,9 @@ export const COMPATIBILITY = Object.freeze({
             underline: "implemented",
             baseline: "implemented",
             charSpacing: "implemented",
-            // shrink: font size and line height x0.95 until the text fits; LibreOffice also shrinks paragraph spacing,
-            // PowerPoint scales to the fontScale it computes. resize: the box grows to fit the text, while PowerPoint
+            // shrink: font size and line height x0.95 until the text fits on the LibreOffice target, where LibreOffice
+            // shrinks line spacing before font size; on the PowerPoint target the text keeps its size, as PowerPoint
+            // draws the bare <a:normAutofit/> until the text is edited (#963). resize: the box grows to fit the text, while PowerPoint
             // and LibreOffice keep the stored size of the <a:spAutoFit/> box until the text is edited.
             fit: "partial",
             fill: "implemented",

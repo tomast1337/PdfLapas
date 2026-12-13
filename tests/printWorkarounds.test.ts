@@ -316,6 +316,16 @@ describe("Puppeteer print workarounds", () => {
         expect(printZoom(`<html><body style="width: 5vwx; height: 2em"></body></html>`)).toBe(PRINT_ZOOM);
     });
 
+    // A data: font's base64 spelled "8dvb/", so Chromium printed a document with an inline font unzoomed, its lines on
+    // whole px, a fraction of a px off the renderers that read the same font from its URL (#958).
+    test("does not count a lookalike inside a data: URL's base64 payload as a viewport unit", () => {
+        const font = `@font-face { font-family: F; src: url(data:font/ttf;BASE64,PD29sE8dvb/lvb2) }`;
+
+        expect(printZoom(`<html><head><style>${font}</style></head><body>Lorem</body></html>`)).toBe(PRINT_ZOOM);
+        // A unit after the payload still counts.
+        expect(printZoom(`<html><head><style>${font} div { height: 5vh }</style></head><body>Lorem</body></html>`)).toBe(1);
+    });
+
     test("stops parsing at the element depth limit, so deep nesting is refused in milliseconds", () => {
         // html and body take two levels, so 254 nested divs reach MAX_ELEMENT_DEPTH (256).
         const nested = (depth: number) => `<!DOCTYPE html><html><body>${"<div>".repeat(depth)}x${"</div>".repeat(depth)}</body></html>`;

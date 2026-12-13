@@ -31,14 +31,25 @@ pub(crate) const BREAK_RESET: &str = "*{--pdflapas-break-before:initial;--pdflap
 
 /// Whether `text` names a viewport-percentage length (`vw`, `vh`, `vi`, `vb`, `vmin`, `vmax`, each also with an `s`, `l`
 /// or `d` prefix) after a digit, in any case: the search `printZoom` in @pdflapas/puppeteer's printWorkarounds.ts makes
-/// (`/\d[sld]?v(?:[whib]|min|max)\b/i`). Puppeteer prints such a document unzoomed (#913).
+/// (`/\d[sld]?v(?:[whib]|min|max)\b/i`), past each data: URL's base64 payload, whose letters and digits spell
+/// lookalikes such as `8dvb/` (#958). Puppeteer prints such a document unzoomed (#913).
 pub(crate) fn names_viewport_unit(text: &[u8]) -> bool {
+    const BASE64: &[u8] = b";base64,";
     let lower = |at: usize| text.get(at).map(u8::to_ascii_lowercase);
-    for (index, byte) in text.iter().enumerate() {
+    let mut index = 0;
+    while let Some(byte) = text.get(index) {
+        if text.get(index..index + BASE64.len()).is_some_and(|t| t.eq_ignore_ascii_case(BASE64)) {
+            index += BASE64.len();
+            while text.get(index).is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')) {
+                index += 1;
+            }
+            continue;
+        }
+        index += 1;
         if !byte.is_ascii_digit() {
             continue;
         }
-        let mut at = index + 1;
+        let mut at = index;
         if matches!(lower(at), Some(b's' | b'l' | b'd')) {
             at += 1;
         }
@@ -728,9 +739,20 @@ mod tests {
         for named in ["height: 50vh", "width:10VW;", "1svmin", "2dvb)", "3lvmax"] {
             assert!(names_viewport_unit(named.as_bytes()), "{named}");
         }
-        for not in ["height: 50px", "vh", "1vwide", "2v", "3vmi", "x-vw: 1", "4vh_"] {
+        for not in [
+            "height: 50px",
+            "vh",
+            "1vwide",
+            "2v",
+            "3vmi",
+            "x-vw: 1",
+            "4vh_",
+            "url(data:font/ttf;BASE64,PD29sE8dvb/lvb2)",
+        ] {
             assert!(!names_viewport_unit(not.as_bytes()), "{not}");
         }
+        // The payload ends at its first character outside the base64 alphabet; a unit after it still counts.
+        assert!(names_viewport_unit(b"url(data:image/png;base64,AAA8dvb=) 5vh"));
     }
 
     #[test]

@@ -101,6 +101,8 @@ export const PRINT_ZOOM = 8;
 
 // A viewport-percentage length (vw, vh, vi, vb, vmin, vmax, each also with an s, l or d prefix), as CSS writes it.
 const VIEWPORT_UNIT = /\d[sld]?v(?:[whib]|min|max)\b/i;
+// A data: URL's base64 payload, which the search skips: its letters and digits spell lookalikes such as "8dvb/" (#958).
+const BASE64_PAYLOAD = /;base64,[A-Za-z0-9+/=]*/gi;
 
 /**
  * The zoom `printHtml(html)` lays `html` out at, which `page.pdf()` scales back by its inverse: PRINT_ZOOM, or 1 for a
@@ -109,9 +111,9 @@ const VIEWPORT_UNIT = /\d[sld]?v(?:[whib]|min|max)\b/i;
  * prints them unzoomed.
  */
 // shortcut: a text search, so a viewport unit only inside a base64 data: stylesheet is missed and a lookalike in text or
-// a payload turns the zoom off; parse the stylesheets if either shows up.
+// a non-base64 payload turns the zoom off; parse the stylesheets if either shows up.
 export function printZoom(html: string): number {
-    return isProfileDocument(html) || !VIEWPORT_UNIT.test(html) ? PRINT_ZOOM : 1;
+    return isProfileDocument(html) || !VIEWPORT_UNIT.test(html.replace(BASE64_PAYLOAD, ";base64,")) ? PRINT_ZOOM : 1;
 }
 
 const isElement = (node: DefaultTreeAdapterTypes.ChildNode | Parent): node is Element => "tagName" in node;

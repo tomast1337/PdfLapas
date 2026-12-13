@@ -360,9 +360,14 @@ const HIGHLIGHT_BAND = Object.freeze({
  * New Roman and Courier New at 12, 20 and 40pt, exact 11 to 52pt and x0.9 to x1.1, three-line paragraphs), it puts 51
  * of 52 first baselines below the single line within 0.07pt (the miss one 0.12pt step), where 0.75 H was up to 2.7pt
  * high; each line holding the paragraph mark (in the theme font, Calibri) takes the mark's descent too, within 0.16pt.
- * From the single line up, Courier New sits 0.12 to 0.36pt above 0.75 H, which is kept. The text then ends at the last baseline plus the fonts'
- * single-spaced descent, not at the bottom of the last line, which sizes a table row to its text (normalize/text.ts
- * spacedLineEndOffset); a line spacing exactly as tall as the single line is single spacing. With single spacing the line is 1.2x its largest size and each
+ * From the single line up, Courier New sits 0.12 to 0.36pt above 0.75 H, which is kept. The text then ends at the last baseline plus the
+ * single-spaced descent of its runs and paragraph mark, closer or wider than single, not at the bottom of the last
+ * line, which sizes a table row to its text and places middle- and bottom-anchored text (normalize/text.ts
+ * lineEndOffset, #949): measured against its PDF export of synthetic decks (Arial 14 and 32pt, Calibri 14 and 24pt,
+ * Times New Roman 24pt, x0.8 to x2 and exact 0.9 to 1.8 sizes, 1 to 3 lines anchored top, middle and bottom, with and
+ * without insets), text boxes end 0.245-0.256em below the last baseline in Arial, 0.252-0.265em in Calibri and
+ * 0.251-0.259em in Times New Roman, the mark's Calibri descent with the runs' ascent (0.256, 0.264 and 0.258em), where
+ * the fonts' own descent ended Arial 0.03em short; a line spacing exactly as tall as the single line is single spacing. With single spacing the line is 1.2x its largest size and each
  * run reaches 1.2x its size split by its font's winAscent : winDescent (FONT_WIN_METRICS) above and below the
  * baseline; the baseline is the largest ascent, scaled down with the largest descent when the two overflow the line.
  * Measured: Arial 0.972-0.975em (predicted 0.9724), Calibri 0.936-0.939em (0.936), an Arial and a Calibri run of

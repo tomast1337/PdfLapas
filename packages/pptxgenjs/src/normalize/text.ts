@@ -1278,14 +1278,23 @@ export function normalizeText(
 
         // Where the text ends below its last line's bottom, in px, when this paragraph is the last: 0 except with explicit
         // spacing on a target that reads the fonts (RENDERING_TARGETS.fontLineBaseline), where PowerPoint ends the line at
-        // its baseline plus its fonts' single-spaced descent, not at the spaced line's height. Measured against its PDF
-        // export of a synthetic deck (Arial, one-line cells in rows sized to their text, margins 0 and 3.6pt): 8pt in 12pt
-        // lines makes a 10.82pt row (9 + 1.82), 10pt at 1.2x lines a 13.08pt one (10.8 + 2.28), and 10pt in 12pt lines
-        // 12pt (9.72 + 2.28).
-        // shortcut: with lines spaced closer than that the end would fall below the line, which was not measured, so it
-        // stays at the line's bottom; measure it when a deck needs it.
+        // its baseline plus the room below the baseline of the same line single-spaced, paragraph mark included, not at
+        // the spaced line's height, above or below it. Measured against its PDF export of a synthetic deck (Arial, one-line
+        // cells in rows sized to their text, margins 0 and 3.6pt, the mark in Arial): 8pt in 12pt lines makes a 10.82pt
+        // row (9 + 1.82), 10pt at 1.2x lines a 13.08pt one (10.8 + 2.28), and 10pt in 12pt lines 12pt (9.72 + 2.28). In
+        // text boxes, whose mark is in the theme's Calibri (#949), Arial ends 0.25em below its last baseline at 0.8x to 2x
+        // and at 0.9 to 1.8 sizes exact, Times New Roman 0.255em and Calibri 0.26em, as anchored middle and bottom show.
         const largestSize = px(Math.max(0, ...runs.map(run => run.fontSize)));
-        const lineEndOffset = px(!RENDERING_TARGETS[target].fontLineBaseline || !isSpaced(spacing, largestSize, target) ? 0 : Math.min(0, lineBox.baseline + singleLineExtents(runs, fontMetrics).descent - lineBox.height));
+        const lastRun = runs.at(-1);
+        let lineEndOffset = px(0);
+
+        if (RENDERING_TARGETS[target].fontLineBaseline && isSpaced(spacing, largestSize, target) && lastRun !== undefined) {
+            const marked = [...runs, { fontFace: markFontFace, fontSize: markFontSize ?? lastRun.fontSize }];
+            const singleHeight = PPTX_DEFAULTS.text.singleLineEm * Math.max(...marked.map(run => run.fontSize));
+
+            lineEndOffset = px((lineBox.markBaseline ?? lineBox.baseline) + singleHeight - fontBaseline(marked, singleHeight, fontMetrics) - lineBox.height);
+        }
+
         // A paragraph PptxGenJS writes without a run gets no marker in PowerPoint or LibreOffice.
         const runlessGroup = group.pieces.every(piece => piece.noRun);
         const empty = runs.every(run => !run.text);

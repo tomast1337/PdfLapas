@@ -101,13 +101,17 @@ returns a `.pptx`:
   to OOXML units in place on each object it is written for, so from the second object on it is out of
   range and draws no shadow (#633); chart options are read when the file is written, after each
   `addChart()` wrote its defaults onto them, so every chart on one object takes its final state (#638);
-  a table options object with a number `colW` carries the first table's width to the next (#642); and
+  a table options object with a number `colW` carries the first table's width to the next (#642); table
+  cells take the table's `fontSize` and other text options onto their own `options`, so cells reused in a
+  second table keep the first table's (#964); and
   text box, shape and table positions and `objectName` are read or written on the object too.
   `warnings()` notes a reused `shadow` or chart options object. Pass each call its own copy (`{ ...options }`) to get
   the same output from both.
 - **Text fit and tab stops:** `fit: "shrink"` (`shrinkText`) scales font size and line height in
-  0.95 steps until the text fits, close to but not the scale PowerPoint or LibreOffice pick; the HTML
-  states the rule on the box (`data-text-fit-step`).
+  0.95 steps until the text fits on the LibreOffice target, close to but not the scale LibreOffice
+  picks (it shrinks line spacing first); the HTML states the rule on the box (`data-text-fit-step`).
+  On the PowerPoint target the text keeps its size and may overflow the box, as in PowerPoint: the
+  bare `<a:normAutofit/>` PptxGenJS writes is only scaled once the text is edited there.
   `fit: "resize"` (`autoFit`) grows the box to its text, where PowerPoint keeps the stored size until
   the text is edited. Explicit `tabStops` are drawn by the WASM renderer; the Puppeteer renderer
   uses the 1in default stops.

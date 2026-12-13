@@ -26,9 +26,20 @@ const MISC_SYMBOL = /^[\u2600-\u26FF]/u;
 // An enclosing mark (U+20E3 COMBINING ENCLOSING KEYCAP, U+20DD), which PowerPoint draws apart from its base without U+FE0F.
 const ENCLOSING_MARK = /^\p{Me}/u;
 
+// East Asian characters PowerPoint draws from its chain, not its East Asian faces, when the run's face lacks them: ㉄
+// (U+3244), which only Yu Gothic among those faces holds, is drawn in Segoe UI Symbol, measured against its PDF export
+// of synthetic decks (MS Gothic, Arial, Times New Roman and Calibri runs; Yu Gothic runs draw their own, #947).
+// shortcut: one character of the Enclosed CJK Letters and Months block measured; add others when a deck shows them.
+const CHAIN_EAST_ASIAN = /^\u3244/u;
+
 /** Whether `character` is one PowerPoint draws from its East Asian faces when the run's face lacks it. */
 export function isEastAsian(character: string): boolean {
     return EAST_ASIAN.test(character);
+}
+
+/** Whether a `segment` the run's face lacks keeps the East Asian face of the one before it (fallbackSegments). */
+function holdsEastAsianFace(segment: string): boolean {
+    return isEastAsian(segment) && !CHAIN_EAST_ASIAN.test(segment);
 }
 
 /** The target's East Asian faces for a run in `fontFace` (eastAsianFallback). */
@@ -174,7 +185,7 @@ export function fallbackSegments(text: string, fontFace: string, bold: boolean, 
         const natural = missing ? chain.find(face => has(face, codePoint)) : undefined;
         const emoji = missing && emojiFace !== undefined && EMOJI_PRESENTATION.test(segment) && has(emojiFace, codePoint);
         const symbol = missing && !emoji && miscSymbolFace !== undefined && MISC_SYMBOL.test(segment) && has(miscSymbolFace, codePoint);
-        const sticky = missing && !emoji && isEastAsian(segment);
+        const sticky = missing && !emoji && holdsEastAsianFace(segment);
         const first = emoji ? emojiFace : symbol ? miscSymbolFace : sticky ? ((held && has(held, codePoint) ? held : eastAsian.find(face => has(face, codePoint))) ?? natural) : natural;
 
         held = sticky && holds ? first : undefined;
@@ -278,7 +289,7 @@ export function lineStartFaces(
             const emoji = missing && emojiFace !== undefined && EMOJI_PRESENTATION.test(segment) && has(emojiFace, bold, italic, codePoint);
 
             // A character of the face, an emoji or any other but an East Asian one holds no face (fallbackSegments).
-            if (!missing || emoji || !isEastAsian(segment)) {
+            if (!missing || emoji || !holdsEastAsianFace(segment)) {
                 open = [];
                 offset += length;
                 continue;

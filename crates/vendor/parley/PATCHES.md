@@ -2,7 +2,7 @@
 
 This directory is `parley` 0.13.0 as published on crates.io (`parley-0.13.0.crate`, sha256
 `f00d9e3b12cd601fbd38535b7a8dbc1f761bcc842c4be4803f7ac2d89bb78e01`; upstream <https://github.com/linebender/parley>,
-commit `32a137efbb228ad0b1c6a46b979dfb55d4584eae`, `parley`), with the change below. It is Apache-2.0 OR MIT;
+commit `32a137efbb228ad0b1c6a46b979dfb55d4584eae`, `parley`), with the changes below. It is Apache-2.0 OR MIT;
 `LICENSE-APACHE` and `LICENSE-MIT` are the crate's files. `crates/Cargo.toml` and `crates/fuzz/Cargo.toml` use it
 through `[patch.crates-io]`.
 
@@ -39,6 +39,15 @@ metrics to whole px. `TreeBuilder::set_quantize_zoom` (`builder.rs`) sets the de
 layout rounds to (8 by default, as above; 1 is upstream's whole units); the internal `quantize` flag is that zoom, or
 none when off (`BuilderOptions`, `LayoutData`, and the functions that took the flag). Blitz passes its document's print
 zoom (`crates/vendor/blitz-dom/PATCHES.md`).
+
+## A cluster's face as written first (#947)
+
+Upstream's `FontSelector::select_font` (`shape/mod.rs`) stops at the first face of the family list that covers a
+cluster in any canonically equivalent form, so a face without ≮ (U+226E) but with < and U+0338 draws it decomposed
+although a later face of the list has ≮. Here a face that covers the cluster only through its composed or decomposed
+form is kept and the search goes on; a later face that maps the cluster as written is taken, else the kept one, as
+CSS Fonts 4 cluster matching asks. PowerPoint does the same: measured against its PDF export of synthetic decks, ≮ in
+an Arial run is Cambria Math's glyph.
 
 ## Dropping it
 

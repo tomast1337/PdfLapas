@@ -646,7 +646,10 @@ the faces PowerPoint draws a character in when the face lacks it, the first that
 `fallbackFaces` and `eastAsianFallback`, measured against PowerPoint's PDF export of a synthetic deck). Where
 PowerPoint keeps an East Asian character in the face of the one before it, or draws an emoji from Segoe UI Emoji,
 the run is cut and that stretch lists its face first (normalize/fallback.ts), so a renderer that takes the first
-face with the character draws what PowerPoint does. Both renderers try them in order, then their own fallbacks: Chromium the print step's list and
+face with the character draws what PowerPoint does. A face that maps a cluster as written comes before an earlier
+one that maps only a canonically equivalent form (CSS Fonts 4 cluster matching): ≮ in an Arial run is Cambria Math's
+≮, not Arial's < and U+0338, as PowerPoint draws it (#947); the WASM and PDFKit renderers follow it, Chromium draws
+the decomposition in the earlier face. Both renderers try them in order, then their own fallbacks: Chromium the print step's list and
 fontconfig, the WASM renderer `family_stack`'s (the face of the run's `lang`, DejaVu Sans, Liberation Sans,
 Noto Sans CJK JP). These are Microsoft fonts PdfLapas cannot ship: where one is not installed (the visual
 image has none), it is skipped, and a character falls to the next face or to the renderer's own fallback.

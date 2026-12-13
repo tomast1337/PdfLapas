@@ -599,8 +599,10 @@ const HIGHLIGHT_BAND = Object.freeze({
  * ㄱ 한 in Malgun Gothic. Times New Roman's chain ends in Microsoft YaHei: 〸, which only Microsoft JhengHei and YaHei
  * hold, is drawn in Microsoft YaHei there (in Microsoft JhengHei in Arial).
  * shortcut: Courier New's chain keeps Malgun Gothic last (not measured with such characters). ㉄ (U+3244), which
- * only Yu Gothic holds, is drawn in Segoe UI Symbol unless the run is Yu Gothic, and ≮ in Cambria Math, where the
- * renderers draw ㉄ in Yu Gothic and ≮ as < with U+0338 in the run's face; one character each, no rule yet.
+ * only Yu Gothic among the East Asian faces holds, follows the chain to Segoe UI Symbol unless the run is Yu Gothic
+ * (normalize/fallback.ts, #947), and ≮ is Cambria Math's glyph, not < with U+0338 in the run's face: a face that maps a
+ * character as written comes before one that maps only its decomposition (docs/HTML_PROFILE.md). Chromium still draws
+ * ≮ decomposed in the run's face.
  * The held face goes on into a run of identical options ("这"|"是" both Microsoft JhengHei) and starts over
  * at a change of colour or weight and at a line break. ☺ ™ ↔ ♥ ♠ ‼ are laid out at the advances of the run's
  * face where it has them (Arial, Times New Roman, Courier New) and of Segoe UI Symbol where it lacks them (☺ ♥ ♠ in

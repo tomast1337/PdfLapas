@@ -62,7 +62,7 @@ Configuration, in one place each:
   the 256-column line width, read by both `bun fmt` and WebStorm.
 - `bunfig.toml` `[fmt]`: the rest of the style (double quotes, semicolons,
   trailing commas, `x => x` arrows) and the files never formatted: the
-  wasm-bindgen glue, generated preset shapes, `crates/` and gallery output.
+  wasm-bindgen glue, generated preset shapes and `crates/`.
   `.gitignore`d paths such as `dist/` are skipped too.
 - `crates/rustfmt.toml`: Rust (`max_width = 160`, stable options only).
 

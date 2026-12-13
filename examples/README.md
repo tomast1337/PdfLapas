@@ -43,6 +43,15 @@ network access and no files outside this folder.
 | [`comprehensive-example.ts`](./comprehensive-example.ts) | Page sizes, positioning, text, tables and layouts, written as both PDF and PPTX for comparison      | `example-*.pdf`, `example-*.pptx`                                       |
 | [`test.ts`](./test.ts)                                   | One deck function run through PptxGenJS and PdfLapas side by side                                   | `Hello-World-PdfLapas.pdf`, `Hello-World-PptxGenJS.pptx`                |
 
+## Compared with PowerPoint and LibreOffice
+
+[COMPARISON.md](./COMPARISON.md) shows every page of `migration.ts`, `text.ts`, `tables.ts`, `shapes.ts`, `images.ts`,
+`company-report.ts`, `medical-report.ts` and `comprehensive-example.ts` four ways: PowerPoint's PDF export and
+LibreOffice of the `.pptx` pptxgenjs 4.0.1 writes, and PdfLapas on its PowerPoint and LibreOffice targets, with the
+RMSE of each PdfLapas page against its reference. These examples export the function that builds their deck, which
+takes a pptxgenjs or a PdfLapas presentation, so [`comparison/build.ts`](./comparison/build.ts) runs the same code on
+both; its header lists the steps that regenerate the page.
+
 ## Diffing and blacklining decks
 
 [`diff-blackline.ts`](./diff-blackline.ts) builds two versions of a small deck and runs the whole `@pdflapas/diff`

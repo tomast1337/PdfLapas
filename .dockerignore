@@ -2,7 +2,6 @@
 dist
 .git
 .visual-parity
-visual-comparison
 *.pdf
 *.pptx
 # Agent worktrees, local notes and Rust build output: each worktree carries its own

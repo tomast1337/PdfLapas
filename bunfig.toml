@@ -14,10 +14,11 @@ ignorePatterns = [
     "packages/pptxgenjs/src/generatedPresetShapes.ts",
     # Written by tests/visual/css/doc.ts; tests/cssSupport.test.ts checks it equals the script's output.
     "docs/CSS_SUPPORT.md",
+    # Written by examples/comparison/build.ts.
+    "examples/COMPARISON.md",
     # Rust and Cargo files: formatted by rustfmt (bun run fmt:rust).
     "crates/",
     "bun.lock",
-    # Gallery output and local scratch work.
-    "visual-comparison/",
+    # Local scratch work.
     "scratch/",
 ]

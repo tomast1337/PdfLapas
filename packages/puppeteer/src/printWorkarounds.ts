@@ -317,6 +317,10 @@ export function printHtml(html: string): string {
 
         if (element.tagName === zoomed) {
             edits.push(addStyle(element, `zoom: ${PRINT_ZOOM};`));
+        } else if (hasClass(element, "slide-container")) {
+            // Size containment makes the page monolithic: otherwise Chromium moves a line whose box crosses the page's end
+            // onto the next page, the next slide's, where the slide's clip hides it (#966). The size is set, so it moves nothing.
+            edits.push(addStyle(element, "contain: size;"));
         } else if (hasClass(element, "text-run") || hasClass(element, "text-bullet")) {
             // text-shadow has no inset form either: Chromium would draw a run's inner shadow outside its glyphs.
             if (attribute(element, "data-shadow-inset") !== undefined) {

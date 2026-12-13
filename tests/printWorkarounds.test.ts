@@ -71,6 +71,30 @@ describe("Puppeteer print workarounds", () => {
         }
     }, 60_000);
 
+    test("prints a line whose box crosses the page's end on its slide's page when another slide follows (#966)", async () => {
+        const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
+
+        // Bottom-anchored 2x lines: the second line's box ends 0.2in past the page, its glyphs on it.
+        presentation.addSlide().addText("Lorem\nipsum", { x: 1, y: 5.4, w: 4, h: 0.3, fontFace: "Arial", fontSize: 32, lineSpacingMultiple: 2, valign: "bottom", margin: 0 });
+        presentation.addSlide().addText("dolor", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 32 });
+        // The distinct text baselines (each `Tm`'s y) of each page's content stream.
+        const lines: number[] = [];
+
+        for (const content of pdfContentStreams(await presentation.toPdf())) {
+            const baselines = new Set<string>();
+
+            for (const match of content.matchAll(/(?:^|\n)1 0 0 -1 [\d.]+ ([\d.]+) Tm(?=\n)/g)) {
+                baselines.add(match[1] ?? "");
+            }
+
+            if (baselines.size) {
+                lines.push(baselines.size);
+            }
+        }
+
+        expect(lines).toEqual([2, 1]);
+    }, 60_000);
+
     test("undoes Chromium's whole-px SVG root snap, in the object's pre-transform space (issue #42)", async () => {
         const presentation = new PuppeteerGen();
         const slide = presentation.addSlide();

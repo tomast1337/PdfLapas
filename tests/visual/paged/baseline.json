@@ -256,11 +256,11 @@
     "unmatched": 0
   },
   "resources/font-face": {
-    "result": "fail",
+    "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0765,
-    "textDelta": 0.37,
+    "rmse": 0,
+    "textDelta": 0,
     "unmatched": 0
   },
   "entry/any-html@pdfkit": {
@@ -520,11 +520,11 @@
     "unmatched": 0
   },
   "resources/font-face@pdfkit": {
-    "result": "fail",
+    "result": "pass",
     "pages": 1,
     "chromiumPages": 1,
-    "rmse": 0.0765,
-    "textDelta": 0.37,
+    "rmse": 0,
+    "textDelta": 0,
     "unmatched": 0
   },
   "fixed/header-footer": {

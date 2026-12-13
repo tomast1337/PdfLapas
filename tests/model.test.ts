@@ -95,6 +95,7 @@ describe("normalized slide-object model", () => {
         const presentation = new PuppeteerGen();
 
         presentation.defineLayout({ name: "Poster", width: 8.5, height: 11 });
+        presentation.layout = "Poster";
         presentation.addSlide();
         const { html } = await modelToHtml(presentation.getModel(), { createDocument: createNodeDocument });
 

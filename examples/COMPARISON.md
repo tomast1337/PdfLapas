@@ -38,8 +38,8 @@ Mean RMSE over each deck's pages.
 | Deck | Example | Pages | PowerPoint target | LibreOffice target |
 | ---- | ------- | ----- | ----------------- | ------------------ |
 | [migration](#migration) | [`migration.ts`](./migration.ts) | 1 | 0.0202 | 0.0148 |
-| [text](#text) | [`text.ts`](./text.ts) | 1 | 0.1047 | 0.1127 |
-| [tables](#tables) | [`tables.ts`](./tables.ts) | 4 | 0.1075 | 0.1050 |
+| [text](#text) | [`text.ts`](./text.ts) | 1 | 0.0509 | 0.1127 |
+| [tables](#tables) | [`tables.ts`](./tables.ts) | 4 | 0.0243 | 0.0168 |
 | [shapes](#shapes) | [`shapes.ts`](./shapes.ts) | 1 | 0.0203 | 0.0123 |
 | [images](#images) | [`images.ts`](./images.ts) | 1 | 0.0189 | 0.0175 |
 | [company-report](#company-report) | [`company-report.ts`](./company-report.ts) | 14 | 0.0652 | 0.0526 |
@@ -64,7 +64,7 @@ From [`text.ts`](./text.ts).
 
 | Page | PowerPoint | LibreOffice | PdfLapas, PowerPoint target | PdfLapas, LibreOffice target |
 | ---- | ---------- | ----------- | --------------------------- | ---------------------------- |
-| 1 | <img src="comparison/powerpoint/text-1.png" width="360" alt="text page 1, powerpoint"> | <img src="comparison/images/text-1-libreoffice.png" width="360" alt="text page 1, libreoffice"> | <img src="comparison/images/text-1-pdflapas-powerpoint.png" width="360" alt="text page 1, pdflapas-powerpoint"><br>RMSE 0.1047 | <img src="comparison/images/text-1-pdflapas-libreoffice.png" width="360" alt="text page 1, pdflapas-libreoffice"><br>RMSE 0.1127 |
+| 1 | <img src="comparison/powerpoint/text-1.png" width="360" alt="text page 1, powerpoint"> | <img src="comparison/images/text-1-libreoffice.png" width="360" alt="text page 1, libreoffice"> | <img src="comparison/images/text-1-pdflapas-powerpoint.png" width="360" alt="text page 1, pdflapas-powerpoint"><br>RMSE 0.0509 | <img src="comparison/images/text-1-pdflapas-libreoffice.png" width="360" alt="text page 1, pdflapas-libreoffice"><br>RMSE 0.1127 |
 
 ## tables
 
@@ -73,9 +73,9 @@ From [`tables.ts`](./tables.ts).
 | Page | PowerPoint | LibreOffice | PdfLapas, PowerPoint target | PdfLapas, LibreOffice target |
 | ---- | ---------- | ----------- | --------------------------- | ---------------------------- |
 | 1 | <img src="comparison/powerpoint/tables-1.png" width="360" alt="tables page 1, powerpoint"> | <img src="comparison/images/tables-1-libreoffice.png" width="360" alt="tables page 1, libreoffice"> | <img src="comparison/images/tables-1-pdflapas-powerpoint.png" width="360" alt="tables page 1, pdflapas-powerpoint"><br>RMSE 0.0122 | <img src="comparison/images/tables-1-pdflapas-libreoffice.png" width="360" alt="tables page 1, pdflapas-libreoffice"><br>RMSE 0.0104 |
-| 2 | <img src="comparison/powerpoint/tables-2.png" width="360" alt="tables page 2, powerpoint"> | <img src="comparison/images/tables-2-libreoffice.png" width="360" alt="tables page 2, libreoffice"> | <img src="comparison/images/tables-2-pdflapas-powerpoint.png" width="360" alt="tables page 2, pdflapas-powerpoint"><br>RMSE 0.1393 | <img src="comparison/images/tables-2-pdflapas-libreoffice.png" width="360" alt="tables page 2, pdflapas-libreoffice"><br>RMSE 0.1358 |
-| 3 | <img src="comparison/powerpoint/tables-3.png" width="360" alt="tables page 3, powerpoint"> | <img src="comparison/images/tables-3-libreoffice.png" width="360" alt="tables page 3, libreoffice"> | <img src="comparison/images/tables-3-pdflapas-powerpoint.png" width="360" alt="tables page 3, pdflapas-powerpoint"><br>RMSE 0.1484 | <img src="comparison/images/tables-3-pdflapas-libreoffice.png" width="360" alt="tables page 3, pdflapas-libreoffice"><br>RMSE 0.1457 |
-| 4 | <img src="comparison/powerpoint/tables-4.png" width="360" alt="tables page 4, powerpoint"> | <img src="comparison/images/tables-4-libreoffice.png" width="360" alt="tables page 4, libreoffice"> | <img src="comparison/images/tables-4-pdflapas-powerpoint.png" width="360" alt="tables page 4, pdflapas-powerpoint"><br>RMSE 0.1302 | <img src="comparison/images/tables-4-pdflapas-libreoffice.png" width="360" alt="tables page 4, pdflapas-libreoffice"><br>RMSE 0.1281 |
+| 2 | <img src="comparison/powerpoint/tables-2.png" width="360" alt="tables page 2, powerpoint"> | <img src="comparison/images/tables-2-libreoffice.png" width="360" alt="tables page 2, libreoffice"> | <img src="comparison/images/tables-2-pdflapas-powerpoint.png" width="360" alt="tables page 2, pdflapas-powerpoint"><br>RMSE 0.0254 | <img src="comparison/images/tables-2-pdflapas-libreoffice.png" width="360" alt="tables page 2, pdflapas-libreoffice"><br>RMSE 0.0193 |
+| 3 | <img src="comparison/powerpoint/tables-3.png" width="360" alt="tables page 3, powerpoint"> | <img src="comparison/images/tables-3-libreoffice.png" width="360" alt="tables page 3, libreoffice"> | <img src="comparison/images/tables-3-pdflapas-powerpoint.png" width="360" alt="tables page 3, pdflapas-powerpoint"><br>RMSE 0.0305 | <img src="comparison/images/tables-3-pdflapas-libreoffice.png" width="360" alt="tables page 3, pdflapas-libreoffice"><br>RMSE 0.0207 |
+| 4 | <img src="comparison/powerpoint/tables-4.png" width="360" alt="tables page 4, powerpoint"> | <img src="comparison/images/tables-4-libreoffice.png" width="360" alt="tables page 4, libreoffice"> | <img src="comparison/images/tables-4-pdflapas-powerpoint.png" width="360" alt="tables page 4, pdflapas-powerpoint"><br>RMSE 0.0293 | <img src="comparison/images/tables-4-pdflapas-libreoffice.png" width="360" alt="tables page 4, pdflapas-libreoffice"><br>RMSE 0.0170 |
 
 ## shapes
 

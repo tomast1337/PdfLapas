@@ -433,7 +433,8 @@ than the room left after it is cut where it reaches the first column's end, as a
 (`flipH` or `flipV`, not both) sets `transform: scaleX(-1)` on `.text-content`, which mirrors the text back
 about the middle of its text area: PowerPoint and LibreOffice flip the shape and the text area but never
 mirror glyphs, so `flipH` text reads as unflipped and `flipV` text is turned 180 degrees. With `fit: resize` the
-height becomes `min-height` and `height: auto`. With `fit: shrink` the box also states the shrink rule
+height becomes `min-height` and `height: auto`; only a model can state it, as the PptxGenJS API's `fit: "resize"`
+and `autoFit` keep the stored size, like PowerPoint and LibreOffice (#971). With `fit: shrink` the box also states the shrink rule
 (`PPTX_DEFAULTS.text.shrink`): `data-text-fit-step="0.95"`, `data-text-fit-max-steps="20"` and
 `data-text-fit-tolerance="0.5"`. While the text overflows the box's inner size (its size less the
 `padding`) by more than the tolerance in px, a renderer scales every run and bullet `font-size`, every px

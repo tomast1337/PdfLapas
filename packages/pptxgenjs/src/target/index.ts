@@ -135,6 +135,11 @@ export type RenderingTargetProfile = {
      */
     readonly turnsDefaultInsets: boolean;
     /**
+     * Whether a `fit: "shrink"` box (the bare `<a:normAutofit/>` PptxGenJS writes, no `fontScale`) is drawn shrunk to
+     * fit; without, it is drawn as a box without fit.
+     */
+    readonly shrinksText: boolean;
+    /**
      * How `wordArtVert` text stacks its upright characters: one per line (`characterPerLine`), or in columns
      * (`columns`, the `stackedColumns` directions), each character in a cell `fontHeightScale` times its face's winAscent
      * plus winDescent at its size down the column, its baseline the winDescent part above the cell's foot, and each

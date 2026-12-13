@@ -1593,6 +1593,11 @@ export function normalizeText(
         fit = PPTX_DEFAULTS.text.fit;
     }
 
+    // A target that draws the bare <a:normAutofit/> at full size (RENDERING_TARGETS.shrinksText, #963).
+    if (fit === "shrink" && !RENDERING_TARGETS[target].shrinksText) {
+        fit = "none";
+    }
+
     // A target that lays stacked columns out in the stored box whatever its autofit (RENDERING_TARGETS.stackedText, #715).
     if (stackColumns && !stackColumns.autofits) {
         fit = "none";

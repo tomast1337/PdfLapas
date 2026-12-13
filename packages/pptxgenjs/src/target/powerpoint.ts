@@ -670,6 +670,10 @@ const HIGHLIGHT_BAND = Object.freeze({
  * Its underlines and strikes are POWERPOINT_DECORATION's (`decoration`).
  * It draws a doughnut's hole `holeSize` percent of its outer diameter (`readsDoughnutHoleSize`), as OOXML defines
  * `<c:holeSize>`: in its PDF export of examples/company-report.ts slide 6, `holeSize: 55`, the hole is 0.55 of the ring.
+ * It draws a `fit: "shrink"` box at full size (`shrinksText` off, #963): PptxGenJS writes a bare `<a:normAutofit/>`,
+ * and PowerPoint computes its `fontScale` only when the text is edited. In its PDF export of synthetic decks, an
+ * overflowing 24pt Arial box (2.5 x 1.5in) and a 16pt one (4.4 x 1.6in) draw the same glyph sizes as without fit, and
+ * so does examples/text.ts's 16pt box, its lines 19.2pt apart and overflowing the box.
  * It keeps a `vert` or `vert270` text box's insets on the shape's sides, written or not (`turnsDefaultInsets` off, #690):
  * in its PDF export of synthetic 1.4 x 4.6in boxes (16pt Arial) without `margin`, the lines start 7.5pt from the left
  * and right sides (0.1in) and 3.5pt below the top (0.05in), and vertical table cells anchor as these boxes do.
@@ -795,6 +799,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     addsParagraphSpacing: true,
     spacesFirstParagraph: false,
     turnsDefaultInsets: false,
+    shrinksText: false,
     stackedText: { kind: "columns" as const, fontHeightScale: 1.166, faceCellEm: STACKED_FACE_CELL_EM, autofits: false, ink: STACKED_INK, spaceAfterLeft: true, exactOverflow: 0.25, centresMark: true },
     winVerticalGlyphs: true,
     spacedVerticalLine: { share: 0.75, underUpToEm: 2.4 },

@@ -130,7 +130,7 @@ describe("rendering targets", () => {
             [32, 0],
         ]);
         expect(spacing("libreoffice")).toEqual([
-            [8, 24],
+            [0, 24],
             [8, 24],
             [8, 0],
         ]);
@@ -143,18 +143,19 @@ describe("rendering targets", () => {
         };
 
         expect(await margins(new PuppeteerGenPowerPoint())).toEqual(["0px 0px", "32px 0px"]);
-        expect(await margins(new PuppeteerGenLibreOffice())).toEqual(["8px 24px", "8px 0px"]);
+        expect(await margins(new PuppeteerGenLibreOffice())).toEqual(["0px 24px", "8px 0px"]);
     });
 
     // Measured against PowerPoint's PDF export: 18pt Arial with paraSpaceBefore 12 has its first baseline 17.05pt
     // below the top inset, as without it, where PdfLapas drew it 29.95pt below; the next ones stay 33.6pt apart.
-    test("the PowerPoint target drops the first paragraph's space before, whatever the anchor; LibreOffice keeps it", async () => {
+    // LibreOffice 26.2's PDF export puts it where it is without space before too, at every anchor and in a cell (#975).
+    test("both targets drop the first paragraph's space before, whatever the anchor", async () => {
         const before = (valign: "top" | "middle" | "bottom", target?: Parameters<typeof normalizeText>[2]) =>
             normalizeText("Para one\nPara two\nPara three", { fontSize: 18, paraSpaceBefore: 12, valign }, target).paragraphs.map((paragraph): number => paragraph.spaceBefore);
 
         for (const valign of ["top", "middle", "bottom"] as const) {
             expect(before(valign, "powerpoint")).toEqual([0, 16, 16]);
-            expect(before(valign, "libreoffice")).toEqual([16, 16, 16]);
+            expect(before(valign, "libreoffice")).toEqual([0, 16, 16]);
             expect(before(valign)).toEqual(before(valign, "libreoffice"));
         }
 
@@ -168,7 +169,7 @@ describe("rendering targets", () => {
         };
 
         expect(cell(new PuppeteerGenPowerPoint())).toEqual([0, 16]);
-        expect(cell(new PuppeteerGenLibreOffice())).toEqual([16, 16]);
+        expect(cell(new PuppeteerGenLibreOffice())).toEqual([0, 16]);
 
         const margins = async (presentation: PuppeteerGen) => {
             presentation.addSlide().addText("Para one\nPara two", { x: 1, y: 1, w: 3, h: 2, fontSize: 18, paraSpaceBefore: 12 });
@@ -177,7 +178,7 @@ describe("rendering targets", () => {
         };
 
         expect(await margins(new PuppeteerGenPowerPoint())).toEqual(["0px", "16px"]);
-        expect(await margins(new PuppeteerGenLibreOffice())).toEqual(["16px", "16px"]);
+        expect(await margins(new PuppeteerGenLibreOffice())).toEqual(["0px", "16px"]);
     });
 
     // Runs ending with "\n" share one <a:p>, PptxGenJS writes an <a:pPr> before each and keeps the line feeds in <a:t>.

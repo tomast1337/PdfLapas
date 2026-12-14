@@ -222,7 +222,6 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     readsKern: false,
     contentRowSlackMm: 0.01,
     addsParagraphSpacing: false,
-    spacesFirstParagraph: true,
     turnsDefaultInsets: true,
     shrinksText: true,
     // One character per line, the column overflowing the box (#570).

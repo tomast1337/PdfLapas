@@ -237,9 +237,10 @@ paragraph spacing in multiples of 0.72pt keep it there.
 Two paragraphs are `paraSpaceAfter` of the first plus `paraSpaceBefore` of the
 second apart in PowerPoint, and the PowerPoint target adds them the same way.
 The LibreOffice target keeps only the larger of the two, as CSS margins collapse.
-PowerPoint also leaves out the first paragraph's `paraSpaceBefore`, and so does
-the PowerPoint target, in every anchor and in table cells (measured on
-top-anchored text boxes only); the LibreOffice target keeps it.
+PowerPoint and LibreOffice both leave out the first paragraph's
+`paraSpaceBefore`, and so do both targets, at every anchor, in shapes and in
+table cells (LibreOffice measured at every anchor, in a shape and a cell,
+PowerPoint on top-anchored text boxes and placeholders).
 
 PptxGenJS writes `paraSpaceBefore`, `paraSpaceAfter` and `lineSpacing` as
 `<a:spcPts>` in hundredths of a point. PowerPoint rounds each of them half-up

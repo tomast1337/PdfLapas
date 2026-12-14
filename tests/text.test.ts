@@ -267,8 +267,8 @@ describe("text normalization", () => {
         expect(text.direction).toBe("stacked");
         expect(text.rtl).toBe(true);
         expect(text.paragraphs[0]?.lineBox.height).toBe(px(32));
-        expect(text.paragraphs[0]?.spaceBefore).toBe(px(8));
-        // The last paragraph's space after is left out of the text height (PowerPoint, LibreOffice).
+        // The first paragraph's space before and the last one's space after are left out (PowerPoint, LibreOffice, #975).
+        expect(text.paragraphs[0]?.spaceBefore).toBe(px(0));
         expect(text.paragraphs[0]?.spaceAfter).toBe(px(0));
         expect(text.paragraphs[0]?.runs[0]).toMatchObject({
             // baseline 20 (baseline="1000") wins over superscript: 1% of 24px, drawn at LibreOffice's 58%.

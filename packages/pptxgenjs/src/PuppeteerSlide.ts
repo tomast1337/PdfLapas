@@ -711,22 +711,18 @@ export class PuppeteerSlide implements PptxSlide {
                     ...(!textOptions.shape && textStyle.geometry.width !== undefined ? { area: { width: textStyle.geometry.width } } : {}),
                 },
             );
-            // A filled placeholder has no space before its first paragraph: LibreOffice's editeng spaces a first paragraph
-            // only in plain text boxes (EEControlBits::ULSPACEFIRSTPARA), and PowerPoint in none (spacesFirstParagraph).
-            const [firstParagraph, ...laterParagraphs] = normalizedText.paragraphs;
-            const placedText = filled && firstParagraph ? { ...normalizedText, paragraphs: [{ ...firstParagraph, spaceBefore: px(0) }, ...laterParagraphs] } : normalizedText;
             const height = textStyle.geometry.height ?? 0;
             const width = textStyle.geometry.width ?? 0;
 
             if (!textOptions.shape) {
-                return { kind: "text", style: textStyle, text: collapseTextMargins(floorTextWrapWidth(placedText, width, this.context.target), height) };
+                return { kind: "text", style: textStyle, text: collapseTextMargins(floorTextWrapWidth(normalizedText, width, this.context.target), height) };
             }
 
             // `as`: PptxGenJS writes a text box's shape from its own options object, so normalizeShape reads them as ShapeProps.
             const shapeOptions = textOptions as unknown as PptxGenJS.ShapeProps;
             const shape = normalizeShape(textOptions.shape, shapeOptions, width, height, this.pageSize);
 
-            return { kind: "text", style: textStyle, text: collapseTextMargins(floorTextWrapWidth(normalizeShapeTextBox(placedText, shape), width, this.context.target), height), shape };
+            return { kind: "text", style: textStyle, text: collapseTextMargins(floorTextWrapWidth(normalizeShapeTextBox(normalizedText, shape), width, this.context.target), height), shape };
         };
         const fontFace = headFont ? this.context.headFontFace() : this.context.bodyFontFace();
         const body = filled ? filled.body : {};

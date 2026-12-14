@@ -797,7 +797,6 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     readsKern: true,
     contentRowSlackMm: 0,
     addsParagraphSpacing: true,
-    spacesFirstParagraph: false,
     turnsDefaultInsets: false,
     shrinksText: false,
     stackedText: { kind: "columns" as const, fontHeightScale: 1.166, faceCellEm: STACKED_FACE_CELL_EM, autofits: false, ink: STACKED_INK, spaceAfterLeft: true, exactOverflow: 0.25, centresMark: true },

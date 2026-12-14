@@ -890,7 +890,7 @@ export function normalizeText(
         }
     }
 
-    const { addsParagraphSpacing, spacesFirstParagraph, emptyNumberedParagraph, inWordDeviceAdvances } = RENDERING_TARGETS[target];
+    const { addsParagraphSpacing, emptyNumberedParagraph, inWordDeviceAdvances } = RENDERING_TARGETS[target];
     // Where right-aligned and centred lines go (GridCursor.area), device px: inside the insets, less what the wrap floor
     // takes off (floorTextWrapWidth).
     // shortcut: horizontal text only; a bullet or indent was not measured.
@@ -1319,10 +1319,10 @@ export function normalizeText(
         const ownSpaceBefore = first.paraSpaceBefore ?? 0;
         const spaceBeforePoints =
             writing.placeholderSpaceBeforeRatio !== undefined && !(ownSpaceBefore > 0) ? pixelsToPoints(largestSize) * RENDERING_TARGETS[target].percentSpacingEm * writing.placeholderSpaceBeforeRatio : spacingPoints(ownSpaceBefore, target);
-        // shortcut: PowerPoint's dropped first space before was measured on top-anchored text boxes and on top-, middle-
-        // and bottom-anchored filled placeholders (#495); text boxes at other anchors and table cells follow the same
-        // rule until a measurement says otherwise.
-        const firstSpace = index === 0 && !spacesFirstParagraph ? { spaceBefore: px(0) } : {};
+        // PowerPoint and LibreOffice leave out the first paragraph's space before (#231, #495, #975): LibreOffice 26.2's
+        // PDF export of synthetic decks puts the first baseline where it is without it in top-, middle- and
+        // bottom-anchored text boxes (12 and 30pt), a shape's text, a 1.5x-spaced box and a table cell.
+        const firstSpace = index === 0 ? { spaceBefore: px(0) } : {};
         // PowerPoint and LibreOffice leave the last paragraph's space after out of the text height, so it does not
         // lift middle- or bottom-anchored text (or grow a table row); the text ends where its last line does.
         const lastSpace = index === groups.length - 1 ? { spaceAfter: lineEndOffset } : {};

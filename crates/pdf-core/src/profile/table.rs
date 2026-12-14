@@ -247,7 +247,7 @@ mod tests {
             "<caption></caption>".to_owned(),
             format!("<tr>{}</tr>", cell(r#"colspan="1" rowspan="1""#, BORDERS)).replace(
                 r#"data-text-fit="none""#,
-                r#"data-text-fit="shrink" data-text-fit-step="0.95" data-text-fit-max-steps="20" data-text-fit-tolerance="0.5""#,
+                r#"data-text-fit="shrink" data-text-fit-scales="1 0.9, 0.85 0.8" data-text-fit-tolerance="0.5""#,
             ),
             format!("<tr>{}</tr>", cell(r#"colspan="1" rowspan="1""#, BORDERS)).replace(r#"data-text-fit="none""#, r#"data-text-fit="resize""#),
         ] {

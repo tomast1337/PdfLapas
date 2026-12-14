@@ -8,18 +8,12 @@ use super::style::{Style, font_families, integer, keyword, number, px, shadow, s
 use crate::color::parse_color;
 use crate::model::{
     Bullet, ColumnCellBox, Decoration, DecorationPiece, DecorationShape, EmBand, Keycap, KeycapBase, LineBox, LineStartFace, LineStartFaces,
-    MAX_TEXT_FIT_STEPS, Outline, Paragraph, ParagraphAlign, Run, Shadow, ShadowKind, Shrink, Synthesis, TabAlign, TabStop, TextBox, TextDirection, TextFit,
-    VerticalAlign, WordSpacing, ZigzagLine,
+    MAX_TEXT_FIT_STEPS, Outline, Paragraph, ParagraphAlign, Run, Shadow, ShadowKind, Shrink, ShrinkLevel, Synthesis, TabAlign, TabStop, TextBox, TextDirection,
+    TextFit, VerticalAlign, WordSpacing, ZigzagLine,
 };
 
 /// Attributes of the element that holds a text box.
-pub(crate) const BOX_ATTRS: &[&str] = &[
-    "data-text-fit",
-    "data-text-fit-step",
-    "data-text-fit-max-steps",
-    "data-text-fit-tolerance",
-    "data-text-direction",
-];
+pub(crate) const BOX_ATTRS: &[&str] = &["data-text-fit", "data-text-fit-scales", "data-text-fit-tolerance", "data-text-direction"];
 /// CSS a text box adds to its element (`renderText`).
 pub(crate) const BOX_CSS: &[&str] = &[
     "padding",
@@ -225,7 +219,9 @@ pub(crate) fn text_box(dom: &Dom<'_>, element: &Element<'_>, style: &Style<'_>, 
         wrap,
         fit: match &*fit {
             "shrink" => TextFit::Shrink(shrink(element)?),
-            _ => keyword("attribute 'data-text-fit'", &fit, &[("none", TextFit::None), ("resize", TextFit::Resize)])?,
+            "resize" => TextFit::Resize,
+            // Anything else is refused with the values it may take.
+            _ => keyword("attribute 'data-text-fit'", &fit, &[("none", ()), ("resize", ())]).map(|()| TextFit::None)?,
         },
         direction: keyword(
             "attribute 'data-text-direction'",
@@ -245,21 +241,29 @@ pub(crate) fn text_box(dom: &Dom<'_>, element: &Element<'_>, style: &Style<'_>, 
     })
 }
 
-/// The rule of a `data-text-fit="shrink"` box: its three required `data-text-fit-*` attributes, in the bounds the PDFKit
+/// The rule of a `data-text-fit="shrink"` box: its two required `data-text-fit-*` attributes, in the bounds the PDFKit
 /// renderer checks, with its message.
 fn shrink(element: &Element<'_>) -> Result<Shrink, String> {
-    let step = number_attr(element, "data-text-fit-step")?;
-    let max_steps = element
-        .attr("data-text-fit-max-steps")?
-        .ok_or("attribute 'data-text-fit-max-steps' is missing")?;
-    let max_steps = integer(&max_steps).map_err(|e| format!("attribute 'data-text-fit-max-steps': {e}"))?;
+    let scales = element.attr("data-text-fit-scales")?.unwrap_or_default();
     let tolerance = number_attr(element, "data-text-fit-tolerance")?;
-    if !(step > 0.0 && step < 1.0) || max_steps > MAX_TEXT_FIT_STEPS || tolerance < 0.0 {
-        return Err(format!(
-            "a shrink box needs data-text-fit-step between 0 and 1, data-text-fit-max-steps a whole number from 0 to {MAX_TEXT_FIT_STEPS} and data-text-fit-tolerance not negative, got {step}, {max_steps} and {tolerance}; toHtml() writes 0.95, {MAX_TEXT_FIT_STEPS} and 0.5"
-        ));
+    let mut levels = Vec::new();
+    let mut valid = tolerance >= 0.0;
+    for level in scales.split(',') {
+        let mut parts = level.split_whitespace().map(number);
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(Ok(font)), Some(Ok(spacing)), None) if font > 0.0 && font <= 1.0 && spacing > 0.0 && spacing <= 1.0 => {
+                levels.push(ShrinkLevel { font, spacing });
+            }
+            _ => valid = false,
+        }
+        // Each level lays the box out again.
+        if !valid || levels.len() > MAX_TEXT_FIT_STEPS as usize {
+            return Err(format!(
+                "a shrink box needs data-text-fit-scales, 1 to {MAX_TEXT_FIT_STEPS} comma-separated pairs of a font and a spacing scale above 0 and at most 1, and data-text-fit-tolerance not negative, got {scales:?} and {tolerance}; toHtml() writes LibreOffice's 12 levels and 0.5"
+            ));
+        }
     }
-    Ok(Shrink { step, max_steps, tolerance })
+    Ok(Shrink { levels, tolerance })
 }
 
 /// A required number attribute.
@@ -1095,7 +1099,8 @@ fn glow(element: &Element<'_>, style: &Style<'_>) -> Result<Option<Shadow>, Stri
 mod tests {
     use crate::color::Rgba;
     use crate::model::{
-        DecorationPiece, DecorationShape, EmBand, ParagraphAlign, Shrink, SlideObject, Synthesis, TabAlign, TextFit, TextObject, VerticalAlign, ZigzagLine,
+        DecorationPiece, DecorationShape, EmBand, ParagraphAlign, Shrink, ShrinkLevel, SlideObject, Synthesis, TabAlign, TextFit, TextObject, VerticalAlign,
+        ZigzagLine,
     };
     use crate::profile::parse;
     use crate::profile::tests::document;
@@ -1858,49 +1863,41 @@ mod tests {
     #[test]
     fn reads_the_shrink_rule_and_rejects_a_missing_or_invalid_one() {
         let shrink = |attrs: &str| fitted_object(&format!(r#"data-text-fit="shrink"{attrs}"#), "");
-        let text = shrink(r#" data-text-fit-step="0.9" data-text-fit-max-steps="7" data-text-fit-tolerance="0.25""#)
+        let text = shrink(r#" data-text-fit-scales="1 0.9, 0.85  0.8" data-text-fit-tolerance="0.25""#)
             .unwrap()
             .text
             .expect("text");
         assert_eq!(
             text.fit,
             TextFit::Shrink(Shrink {
-                step: 0.9,
-                max_steps: 7,
+                levels: vec![ShrinkLevel { font: 1.0, spacing: 0.9 }, ShrinkLevel { font: 0.85, spacing: 0.8 }],
                 tolerance: 0.25
             })
         );
+        let many = vec!["0.9 0.9"; 21].join(", ");
         for (attrs, wants) in [
+            (r#" data-text-fit-tolerance="0.25""#.to_owned(), r#"got "" and 0.25"#),
             (
-                r#" data-text-fit-max-steps="7" data-text-fit-tolerance="0.25""#,
-                "attribute 'data-text-fit-step' is missing",
+                r#" data-text-fit-scales="1.1 0.9" data-text-fit-tolerance="0.25""#.to_owned(),
+                r#"a shrink box needs data-text-fit-scales, 1 to 20 comma-separated pairs of a font and a spacing scale above 0 and at most 1, and data-text-fit-tolerance not negative, got "1.1 0.9" and 0.25; toHtml() writes LibreOffice's 12 levels and 0.5"#,
+            ),
+            (format!(r#" data-text-fit-scales="{many}" data-text-fit-tolerance="0.25""#), "got \"0.9 0.9, "),
+            (
+                r#" data-text-fit-scales="1 0.9 0.8" data-text-fit-tolerance="0.25""#.to_owned(),
+                r#"got "1 0.9 0.8""#,
             ),
             (
-                r#" data-text-fit-step="1" data-text-fit-max-steps="7" data-text-fit-tolerance="0.25""#,
-                "a shrink box needs data-text-fit-step between 0 and 1, data-text-fit-max-steps a whole number from 0 to 20 and data-text-fit-tolerance not negative, got 1, 7 and 0.25; toHtml() writes 0.95, 20 and 0.5",
+                r#" data-text-fit-scales="1, 0.9 0.8" data-text-fit-tolerance="0.25""#.to_owned(),
+                r#"got "1, 0.9 0.8""#,
             ),
+            (r#" data-text-fit-scales="1 0" data-text-fit-tolerance="0.25""#.to_owned(), r#"got "1 0""#),
+            (r#" data-text-fit-scales="1 0.9""#.to_owned(), "attribute 'data-text-fit-tolerance' is missing"),
             (
-                r#" data-text-fit-step="0.9" data-text-fit-max-steps="100000" data-text-fit-tolerance="0.25""#,
-                "got 0.9, 100000 and 0.25",
-            ),
-            (
-                r#" data-text-fit-step="0.9" data-text-fit-tolerance="0.25""#,
-                "attribute 'data-text-fit-max-steps' is missing",
-            ),
-            (
-                r#" data-text-fit-step="0.9" data-text-fit-max-steps="2.5" data-text-fit-tolerance="0.25""#,
-                "'2.5' is not a whole number",
-            ),
-            (
-                r#" data-text-fit-step="0.9" data-text-fit-max-steps="7""#,
-                "attribute 'data-text-fit-tolerance' is missing",
-            ),
-            (
-                r#" data-text-fit-step="0.9" data-text-fit-max-steps="7" data-text-fit-tolerance="-1""#,
-                "got 0.9, 7 and -1",
+                r#" data-text-fit-scales="1 0.9" data-text-fit-tolerance="-1""#.to_owned(),
+                r#"got "1 0.9" and -1"#,
             ),
         ] {
-            let error = shrink(attrs).err().unwrap_or_default();
+            let error = shrink(&attrs).err().unwrap_or_default();
             assert!(error.starts_with("slide 1: object 'T': ") && error.contains(wants), "{wants}: {error}");
         }
     }

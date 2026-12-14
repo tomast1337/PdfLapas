@@ -13,7 +13,7 @@ use krilla::paint::Stroke;
 use crate::Renderer;
 use crate::color::Rgba;
 use crate::effect::Effect;
-use crate::model::{Decoration, EmBand, Keycap, LineBox, ParagraphAlign, Synthesis, TextBox, TextDirection, TextFit};
+use crate::model::{Decoration, EmBand, Keycap, LineBox, ParagraphAlign, ShrinkLevel, Synthesis, TextBox, TextDirection, TextFit};
 use crate::text::draw::is_east_asian;
 use crate::text::tabs::{MAX_TAB_REBREAK_BYTES, RTL_TAB_MARK, TAB_PLACEHOLDER, TabRuler, place_tabs, tab_box};
 
@@ -155,9 +155,8 @@ pub(crate) struct BoxLayout {
 }
 
 impl Renderer {
-    /// Lays the box out, applying the box's shrink-to-fit rule: scale fonts and line boxes by
-    /// `step` up to `max_steps` times while the content overflows the inset box by more than
-    /// `tolerance`. Fills `layout`, reusing its buffers.
+    /// Lays the box out, applying the box's shrink-to-fit rule: lay it out at each level in turn while the content
+    /// overflows the inset box by more than `tolerance`. Fills `layout`, reusing its buffers.
     pub(crate) fn fit_text(&mut self, text: &TextBox, w: f32, h: f32, layout: &mut BoxLayout) {
         let [top, right, bottom, left] = text.margin;
         // Lines (or columns) run down the box, and stack across it.
@@ -167,15 +166,13 @@ impl Renderer {
         } else {
             (w - left - right, h - top - bottom)
         };
-        let mut scale = 1.0;
-        self.layout_text(text, inner_w, scale, layout);
-        if let TextFit::Shrink(shrink) = text.fit {
-            for _ in 0..shrink.max_steps {
+        self.layout_text(text, inner_w, ShrinkLevel::NONE, layout);
+        if let TextFit::Shrink(shrink) = &text.fit {
+            for &level in &shrink.levels {
                 if layout.height <= inner_h + shrink.tolerance && layout.width <= inner_w + shrink.tolerance {
                     break;
                 }
-                scale *= shrink.step;
-                self.layout_text(text, inner_w, scale, layout);
+                self.layout_text(text, inner_w, level, layout);
             }
         }
     }
@@ -196,7 +193,7 @@ impl Renderer {
     }
 
     /// Lays out every paragraph into `out`, replacing what it held.
-    fn layout_text(&mut self, text: &TextBox, inner_w: f32, scale: f32, out: &mut BoxLayout) {
+    fn layout_text(&mut self, text: &TextBox, inner_w: f32, level: ShrinkLevel, out: &mut BoxLayout) {
         out.paras.clear();
         out.paints.clear();
         out.baselines.clear();
@@ -215,6 +212,9 @@ impl Renderer {
                 Some(b) => (b.indent, b.indent / (b.level as f32 + 1.0) * b.level as f32),
                 None => (paragraph.margin_left, 0.0),
             };
+            // The line box follows the paragraph's largest run at the shrink level.
+            let largest = paragraph.runs.iter().fold(0.0f32, |m, r| m.max(r.font_size));
+            let scale = if largest > 0.0 { level.font_size(largest) / largest } else { level.font };
             // In columns, each character is centred across the widest cell, then moved to its column's middle (Columns).
             let column_width = scale
                 * paragraph
@@ -301,12 +301,18 @@ impl Renderer {
             let horizontal = text.direction == TextDirection::Horizontal;
             // Chromium's central baseline: the line's middle, each run moved off it by its paint's `baseline_offset`.
             let baseline = if central { height / 2.0 } else { baseline };
+            // The spacing scale shortens the line, which keeps its baseline unless that falls below the line:
+            // LibreOffice cuts the space under the text (ImpEditEngine::CreateLines).
+            // shortcut: so does a line of fixed or proportional spacing, whose line LibreOffice cuts above the text and
+            // whose fixed height does not follow the font; model them once their shrink is measured.
+            let line_height = height * scale * level.spacing;
+            let lowest = if level == ShrinkLevel::NONE { f32::INFINITY } else { line_height };
             let line_box = LineBox {
-                height: height * scale,
-                baseline: baseline * scale,
-                mark_baseline: if horizontal { mark_baseline } else { baseline } * scale,
-                break_baseline: if horizontal { break_baseline } else { baseline } * scale,
-                mark_height: mark_height * scale,
+                height: line_height,
+                baseline: (baseline * scale).min(lowest),
+                mark_baseline: (if horizontal { mark_baseline } else { baseline } * scale).min(lowest),
+                break_baseline: (if horizontal { break_baseline } else { baseline } * scale).min(lowest),
+                mark_height: mark_height * scale * level.spacing,
                 cell_room: cell_room * scale,
                 column_shift: column_shift * scale,
                 wrap_shift: wrap_shift * scale,
@@ -380,7 +386,7 @@ impl Renderer {
                 for (run, family) in paragraph.runs.iter().zip(&families) {
                     let mut builder = self.layout_cx.ranged_builder(&mut self.fonts, " ", 1.0, false);
                     builder.push_default(StyleProperty::FontFamily(family.as_str().into()));
-                    builder.push_default(StyleProperty::FontSize(run.font_size * scale));
+                    builder.push_default(StyleProperty::FontSize(level.font_size(run.font_size)));
                     builder.push_default(StyleProperty::FontWeight(if run.bold { FontWeight::BOLD } else { FontWeight::NORMAL }));
                     builder.push_default(StyleProperty::FontStyle(if run.italic { FontStyle::Italic } else { FontStyle::Normal }));
                     builder.push_default(StyleProperty::Brush(Brush(0)));
@@ -457,7 +463,7 @@ impl Renderer {
                         glow: run.glow.as_ref().and_then(Effect::glow),
                         keycap: run.keycap.as_ref().map(|keycap| KeycapPaint {
                             keycap: keycap.clone(),
-                            font_size: run.font_size * scale,
+                            font_size: level.font_size(run.font_size),
                         }),
                         upright_east_asian: matches!(text.direction, TextDirection::EastAsianVertical | TextDirection::MongolianVertical),
                         lean_from_edge: run.italic_pivot_edge,
@@ -472,7 +478,7 @@ impl Renderer {
                             id: KEYCAP_BOX_ID + u64::from(index),
                             kind: InlineBoxKind::InFlow,
                             index: range.end - TAB_PLACEHOLDER.len_utf8(),
-                            width: keycap.advance * run.font_size * scale,
+                            width: keycap.advance * level.font_size(run.font_size),
                             // The line box is the paragraph's (stack_lines); the keycap adds no height, as in Chromium.
                             height: 0.0,
                             baseline: None,
@@ -481,7 +487,7 @@ impl Renderer {
                     }
                     let r = range.clone();
                     builder.push(StyleProperty::FontFamily(family.as_str().into()), r.clone());
-                    builder.push(StyleProperty::FontSize(run.font_size * scale), r.clone());
+                    builder.push(StyleProperty::FontSize(level.font_size(run.font_size)), r.clone());
                     builder.push(
                         StyleProperty::FontWeight(if run.bold { FontWeight::BOLD } else { FontWeight::NORMAL }),
                         r.clone(),
@@ -646,7 +652,7 @@ impl Renderer {
                         decoration_at: None,
                     });
                     mb.push_default(StyleProperty::FontFamily(family.as_str().into()));
-                    mb.push_default(StyleProperty::FontSize(run.font_size * scale));
+                    mb.push_default(StyleProperty::FontSize(level.font_size(run.font_size)));
                     mb.push_default(StyleProperty::Brush(Brush(index)));
                     let mut ml: Layout<Brush> = mb.build(&marker_text);
                     if columns {
@@ -668,7 +674,7 @@ impl Renderer {
             };
 
             // PowerPoint adds paragraph spacing (CSS would collapse adjacent margins).
-            y += paragraph.space_before;
+            y += paragraph.space_before * level.spacing;
             let first = out.baselines.len();
             let height = if columns {
                 let placed = Columns {
@@ -736,7 +742,7 @@ impl Renderer {
                 column_shift: if columns { line_box.column_shift } else { 0.0 },
                 wrap_shift: if columns { line_box.wrap_shift } else { 0.0 },
             });
-            y += height + paragraph.space_after;
+            y += height + paragraph.space_after * level.spacing;
         }
         // `mongolianVert`: lines stack from the left, the turned frame's far side, so each slot is mirrored across the text.
         if text.direction == TextDirection::MongolianVertical {
@@ -864,7 +870,7 @@ struct Columns<'a> {
     /// Each run's bytes of `text`, its line break included.
     spans: &'a [Range<usize>],
     runs: &'a [crate::model::Run],
-    /// The box's fit scale, which each run's font size and cell take.
+    /// The paragraph's fit scale (its largest run's), which each run's keycap and cell take.
     scale: f32,
     /// The width the characters are centred across in the layout.
     reference: f32,

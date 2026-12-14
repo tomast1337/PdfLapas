@@ -12,7 +12,9 @@ import {
     type MissingFont,
     type MissingFontPolicy,
     missingFontPolicy,
+    pointsToPixels,
     type PresentationRenderer,
+    pt,
     reportMissingFonts,
 } from "@pdflapas/model";
 import { withBrowser } from "./browser";
@@ -104,7 +106,7 @@ export class PuppeteerPdfRenderer implements PresentationRenderer {
                 // Images are inlined by resolveDocumentImages; prepareForPrint waits for fonts and decoding.
                 // The print workarounds are in the document before anything measures it: its text shrinking scales them.
                 await page.setContent(printHtml(html), { waitUntil: "load" });
-                const failed = await page.evaluate(prepareForPrint, MAX_TEXT_FIT_STEPS, MAX_LINE_START_RELAYOUTS);
+                const failed = await page.evaluate(prepareForPrint, MAX_TEXT_FIT_STEPS, MAX_LINE_START_RELAYOUTS, pointsToPixels(pt(1)));
 
                 if (failed.length) {
                     throw new Error(`Image failed to decode: ${failed.join(", ")}`);
@@ -166,10 +168,10 @@ const ALLOWED_REQUEST = /^(?:data:|about:blank$)/;
 
 /**
  * Settles the document for printing in one page.evaluate round trip, and returns the names of the images that did
- * not decode. `maxTextFitSteps` is MAX_TEXT_FIT_STEPS and `maxLineStartRelayouts` MAX_LINE_START_RELAYOUTS, passed in
+ * not decode. `maxTextFitSteps` is MAX_TEXT_FIT_STEPS, `maxLineStartRelayouts` MAX_LINE_START_RELAYOUTS and `pxPerPt` px in a pt, passed in
  * because the page cannot import them.
  */
-async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: number): Promise<string[]> {
+async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: number, pxPerPt: number): Promise<string[]> {
     await document.fonts.ready;
     await Promise.all(Array.from(document.images, settled));
 
@@ -264,7 +266,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     }
 
     // Shrinks the text of `fit: "shrink"` boxes until it fits inside the box padding, by the rule the box states
-    // (docs/HTML_PROFILE.md, Text): run and bullet font sizes, px line heights and the baseline shift scale together.
+    // (docs/HTML_PROFILE.md, Text): each level, from the unscaled text, sets the run and bullet font sizes by its font
+    // scale, in whole pt, and the line heights and paragraph spacing by its spacing scale too.
     for (const box of Array.from(document.querySelectorAll<HTMLElement>('.slide-text[data-text-fit="shrink"]'))) {
         const content = box.querySelector<HTMLElement>(".text-content");
 
@@ -272,46 +275,107 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             continue;
         }
 
-        const step = Number(box.dataset.textFitStep);
-        const maxSteps = Number(box.dataset.textFitMaxSteps);
+        const levels: { font: number; spacing: number }[] = [];
+
+        for (const level of (box.dataset.textFitScales ?? "").split(",")) {
+            const [font = NaN, spacing = NaN, ...rest] = level.trim().split(/\s+/).map(Number);
+
+            levels.push({ font: rest.length ? NaN : font, spacing });
+        }
+
         const tolerance = Number(box.dataset.textFitTolerance);
 
-        // Each step lays the box out again, so a step that never fits costs max-steps layouts: bounded as the other renderers bound it.
-        if (!(step > 0 && step < 1) || !Number.isInteger(maxSteps) || maxSteps < 0 || maxSteps > maxTextFitSteps || !(tolerance >= 0)) {
+        // Each level lays the box out again, so the levels are bounded as the other renderers bound them.
+        if (levels.length > maxTextFitSteps || levels.some(({ font, spacing }) => !(font > 0 && font <= 1 && spacing > 0 && spacing <= 1)) || !(tolerance >= 0)) {
             const name = box.dataset.objectName ?? "unnamed text box";
 
             throw new Error(
-                `Cannot print '${name}': a shrink box needs data-text-fit-step between 0 and 1, data-text-fit-max-steps a whole number from 0 to ${maxTextFitSteps} and data-text-fit-tolerance not negative, got ${step}, ${maxSteps} and ${tolerance}; toHtml() writes 0.95, ${maxTextFitSteps} and 0.5 (complete hand-written HTML with completeProfileHtml())`,
+                `Cannot print '${name}': a shrink box needs data-text-fit-scales, 1 to ${maxTextFitSteps} comma-separated pairs of a font and a spacing scale above 0 and at most 1, and data-text-fit-tolerance not negative, got ${JSON.stringify(box.dataset.textFitScales)} and ${JSON.stringify(box.dataset.textFitTolerance)}; toHtml() writes LibreOffice's 12 levels and 0.5 (complete hand-written HTML with completeProfileHtml())`,
             );
         }
 
         const boxStyle = getComputedStyle(box);
         const availableWidth = box.clientWidth - parseFloat(boxStyle.paddingLeft) - parseFloat(boxStyle.paddingRight);
         const availableHeight = box.clientHeight - parseFloat(boxStyle.paddingTop) - parseFloat(boxStyle.paddingBottom);
+        // The laid-out height: scrollHeight would add the last paragraph's `top`, the print step's baseline move.
+        const overflows = () => content.scrollWidth > availableWidth + tolerance || content.offsetHeight > availableHeight + tolerance;
 
-        for (let iteration = 0; iteration < maxSteps && (content.scrollWidth > availableWidth + tolerance || content.scrollHeight > availableHeight + tolerance); iteration++) {
-            for (const run of Array.from(content.querySelectorAll<HTMLElement>(".text-run, .text-bullet"))) {
-                run.style.fontSize = `${parseFloat(getComputedStyle(run).fontSize) * step}px`;
+        if (!overflows()) {
+            continue;
+        }
+
+        // The unscaled values each level scales from.
+        const runs: { run: HTMLElement; size: number; lineHeight: number }[] = [];
+
+        for (const run of Array.from(content.querySelectorAll<HTMLElement>(".text-run, .text-bullet"))) {
+            runs.push({ run, size: parseFloat(getComputedStyle(run).fontSize), lineHeight: run.style.lineHeight.endsWith("px") ? parseFloat(run.style.lineHeight) : NaN });
+        }
+
+        const paragraphs: { paragraph: HTMLElement; largest: number; lineHeight: number; baseline: number; top: number; before: number; after: number }[] = [];
+
+        for (const paragraph of Array.from(content.querySelectorAll<HTMLElement>(".text-paragraph"))) {
+            const { lineHeight, top, marginTop, marginBottom } = paragraph.style;
+            let largest = 0;
+
+            for (const run of Array.from(paragraph.querySelectorAll<HTMLElement>(".text-run"))) {
+                largest = Math.max(largest, parseFloat(getComputedStyle(run).fontSize));
+            }
+
+            paragraphs.push({
+                paragraph,
+                largest,
+                lineHeight: lineHeight.endsWith("px") ? parseFloat(lineHeight) : NaN,
+                baseline: parseFloat(paragraph.dataset.lineBaseline ?? ""),
+                top: top.endsWith("px") ? parseFloat(top) : NaN,
+                before: marginTop.endsWith("px") ? parseFloat(marginTop) : NaN,
+                after: marginBottom.endsWith("px") ? parseFloat(marginBottom) : NaN,
+            });
+        }
+
+        for (const { font, spacing } of levels) {
+            // LibreOffice rounds the size to a whole pt, scales it and rounds it again (ImpEditEngine::SeekCursor).
+            const scaled = (size: number) => (font === 1 ? size : Math.max(1, Math.round(Math.round(size / pxPerPt) * font)) * pxPerPt);
+
+            for (const { run, size, lineHeight } of runs) {
+                run.style.fontSize = `${scaled(size)}px`;
 
                 // A run's cell across a stacked column (#740) shrinks with its font.
-                if (run.style.lineHeight.endsWith("px")) {
-                    run.style.lineHeight = `${parseFloat(run.style.lineHeight) * step}px`;
+                if (Number.isFinite(lineHeight)) {
+                    run.style.lineHeight = `${(lineHeight * scaled(size)) / size}px`;
                 }
             }
 
-            for (const paragraph of Array.from(content.querySelectorAll<HTMLElement>(".text-paragraph"))) {
-                const lineHeight = paragraph.style.lineHeight;
+            for (const { paragraph, largest, lineHeight, baseline, top, before, after } of paragraphs) {
+                // The line follows its largest run's size, less the spacing scale, and keeps its baseline unless that
+                // falls below the line: LibreOffice cuts the space under the text (ImpEditEngine::CreateLines).
+                // shortcut: so does a line of fixed or proportional spacing, whose line LibreOffice cuts above the
+                // text and whose fixed height does not follow the font; model them once their shrink is measured.
+                const ratio = largest > 0 ? scaled(largest) / largest : font;
+                const height = lineHeight * ratio * spacing;
 
-                if (lineHeight.endsWith("px")) {
-                    paragraph.style.lineHeight = `${parseFloat(lineHeight) * step}px`;
+                if (Number.isFinite(lineHeight)) {
+                    paragraph.style.lineHeight = `${height}px`;
                 }
 
-                // The baseline shift is a fraction of the line box and font size, so it shrinks with them.
-                // shortcut: the scaled shift keeps the unscaled line's strut floor (printWorkarounds strutBaseline),
-                // up to 1 device px off; recompute it from data-line-baseline when shrunk baselines are measured.
-                if (paragraph.style.top.endsWith("px")) {
-                    paragraph.style.top = `${parseFloat(paragraph.style.top) * step}px`;
+                // The print step moved the paragraph from the strut's baseline, about the line's middle, to the line's
+                // baseline: the move follows both.
+                // shortcut: the strut baseline's floor stays the unscaled line's (printWorkarounds strutBaseline), up to
+                // 1 device px off; recompute it from data-line-baseline when shrunk baselines are measured.
+                if (Number.isFinite(top)) {
+                    paragraph.style.top = Number.isFinite(baseline) && Number.isFinite(height) ? `${top + Math.min(baseline * ratio, height) - baseline - (height - lineHeight) / 2}px` : `${top * ratio}px`;
                 }
+
+                if (Number.isFinite(before)) {
+                    paragraph.style.marginTop = `${before * spacing}px`;
+                }
+
+                if (Number.isFinite(after)) {
+                    paragraph.style.marginBottom = `${after * spacing}px`;
+                }
+            }
+
+            if (!overflows()) {
+                break;
             }
         }
     }

@@ -20,9 +20,9 @@ and both renderers put `company` and `revision` in the PDF. For the same reason,
 corrected in place: `toHtml()` leaves a hidden slide out instead of marking it `data-hidden`, so a slide
 container's `#slide-N` is the slide's number in the deck and can skip one, and a slide link jumps to the
 container with that number ([Slide](#slide)). Readers accept `data-hidden` and give it no meaning.
-Likewise, a `data-text-fit="shrink"` box now states its shrink rule in `data-text-fit-step`,
-`data-text-fit-max-steps` and `data-text-fit-tolerance` ([Text](#text)) instead of each renderer
-keeping its own copy (#154); the WASM reader requires them, and
+Likewise, a `data-text-fit="shrink"` box now states its shrink rule in `data-text-fit-scales` and
+`data-text-fit-tolerance` ([Text](#text)) instead of each renderer keeping its own copy (#154; the
+levels replaced a single 0.95 step in place, #970); the WASM reader requires them, and
 [completion](#completion) fills them in a hand-written document. The PowerPoint target's
 rounding of glyph advances to the 0.125pt grid moved in place from one `letter-spacing` per run to one per
 word: a run's words are each in a [word span](#text) of their own `letter-spacing`, so a line breaks where
@@ -435,14 +435,18 @@ about the middle of its text area: PowerPoint and LibreOffice flip the shape and
 mirror glyphs, so `flipH` text reads as unflipped and `flipV` text is turned 180 degrees. With `fit: resize` the
 height becomes `min-height` and `height: auto`; only a model can state it, as the PptxGenJS API's `fit: "resize"`
 and `autoFit` keep the stored size, like PowerPoint and LibreOffice (#971). With `fit: shrink` the box also states the shrink rule
-(`PPTX_DEFAULTS.text.shrink`): `data-text-fit-step="0.95"`, `data-text-fit-max-steps="20"` and
-`data-text-fit-tolerance="0.5"`. While the text overflows the box's inner size (its size less the
-`padding`) by more than the tolerance in px, a renderer scales every run and bullet `font-size`, every px
-`line-height` and the baseline shifts (`data-line-baseline`, `data-mark-baseline` and `data-break-baseline`
-within it) by the step, at most max-steps
-times. The step is between 0 and 1, max-steps a whole number and the tolerance not negative; a reader
-rejects a shrink box without all three. Each step lays the text out again, so every renderer also
-rejects more than 20 steps (`MAX_TEXT_FIT_STEPS`, what `toHtml()` writes). On the PowerPoint target a `fit: shrink`
+(`PPTX_DEFAULTS.text.shrink`), LibreOffice's autofit levels (#970):
+`data-text-fit-scales="1 0.9, 0.925 0.9, 0.85 0.9, 0.85 0.8, 0.775 0.8, 0.7 0.8, 0.625 0.8, 0.55 0.8, 0.475 0.8, 0.4 0.8, 0.325 0.8, 0.25 0.8"`
+and `data-text-fit-tolerance="0.5"`. Each comma-separated level is a font scale and a spacing scale. While the
+text overflows the box's inner size (its size less the `padding`) by more than the tolerance in px, a renderer
+lays it out again at each level in turn, from the unscaled text, until one fits; the last level stays when none
+does. At a level, a run or bullet `font-size` with a font scale below 1 becomes its size rounded to a whole pt,
+times the font scale, rounded to a whole pt (at least 1pt). A paragraph's ratio is its largest run's new size
+over its old one (the font scale without runs); its px `line-height` is multiplied by the ratio and the spacing
+scale, its baseline shifts (`data-line-baseline`, `data-mark-baseline` and `data-break-baseline`) by the ratio,
+at most the new line height, and its `margin-top` and `margin-bottom` by the spacing scale. Each scale is above 0
+and at most 1 and the tolerance not negative; a reader rejects a shrink box without both. Each level lays the
+text out again, so every renderer also rejects more than 20 levels (`MAX_TEXT_FIT_STEPS`). On the PowerPoint target a `fit: shrink`
 box is written as `data-text-fit="none"`, as PowerPoint draws it at full size (#963). A soft break is a `<br>` before the run and
 `data-soft-break-before` on it. A run is an `a` when it has a link, a `span` otherwise. Model values that
 CSS cannot state exactly are `data-*` on the run: `data-vertical-align` (`sub`, `super`),
@@ -1071,7 +1075,7 @@ or a `font-size` or `line-height` it needs for a line box that is not in px.
 |                           | `align-items`                                        | `center`                                                                                              | `text.valign` (`middle`)                              |
 |                           | `white-space`, `overflow-wrap`                       | `pre-wrap`, `break-word`                                                                              | `text.wrap`                                           |
 |                           | `data-text-fit`, `data-text-direction`               | `none`, `horizontal`                                                                                  | `text.fit`, `text.textDirection`                      |
-|                           | `data-text-fit-*` on a `shrink` box                  | `step` `0.95`, `max-steps` `20`, `tolerance` `0.5`                                                    | `text.shrink`                                         |
+|                           | `data-text-fit-*` on a `shrink` box                  | `scales` LibreOffice's 12 autofit levels, `tolerance` `0.5`                                           | `text.shrink`                                         |
 | `.table-cell-text`        | as `.slide-text`, except `padding`                   | `4.8…px 9.6…px 4.8…px 9.6…px`                                                                         | `table.marginIn`                                      |
 |                           | `align-items`                                        | `flex-start`                                                                                          | `table.valign` (`top`)                                |
 | `.text-paragraph`         | `text-align`, `direction`                            | `left`, `ltr`                                                                                         | `text.align`, `text.rtlMode`                          |
@@ -1220,7 +1224,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextBox.margin`                          | profile | `padding: <top>px <right>px <bottom>px <left>px` on the box; a bottom below 0 as Text describes (stacked columns).                         |
 | `NormalizedTextBox.verticalAlign`                   | profile | `align-items: flex-start\|center\|flex-end`; also `vertical-align` on a table cell's `td`.                                                 |
 | `NormalizedTextBox.wrap`                            | profile | `white-space: pre-wrap\|pre` (and `overflow-wrap`).                                                                                        |
-| `NormalizedTextBox.fit`                             | profile | `data-text-fit`; a `shrink` box adds its rule, `data-text-fit-step`, `-max-steps` and `-tolerance`.                                        |
+| `NormalizedTextBox.fit`                             | profile | `data-text-fit`; a `shrink` box adds its rule, `data-text-fit-scales` and `-tolerance`.                                                    |
 | `NormalizedTextBox.direction`                       | profile | `data-text-direction` (plus `writing-mode`/`text-orientation` on `.text-content`).                                                         |
 | `NormalizedTextBox.rtl`                             | profile | `direction: rtl\|ltr` on the box.                                                                                                          |
 | `NormalizedTextParagraph.runs`                      | profile | `.text-run` children (`span`, or `a` when linked).                                                                                         |

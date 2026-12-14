@@ -52,11 +52,10 @@ export function alignItemsCSS(verticalAlign: NormalizedTextBox["verticalAlign"])
 
 /** The shrink-to-fit rule a `data-text-fit="shrink"` box carries, so every renderer applies the same one. */
 export function shrinkAttributes(): (readonly [name: string, value: string])[] {
-    const { step, maxSteps, tolerancePx } = PPTX_DEFAULTS.text.shrink;
+    const { levels, tolerancePx } = PPTX_DEFAULTS.text.shrink;
 
     return [
-        ["data-text-fit-step", String(step)],
-        ["data-text-fit-max-steps", String(maxSteps)],
+        ["data-text-fit-scales", levels.map(level => `${level.font} ${level.spacing}`).join(", ")],
         ["data-text-fit-tolerance", String(tolerancePx)],
     ];
 }

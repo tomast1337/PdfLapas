@@ -130,7 +130,7 @@ describe("Puppeteer print workarounds", () => {
 
         presentation.addSlide().addTable([[{ text: "Cell" }]], { x: 1, y: 1, w: 2, objectName: "Grid" });
         const html = (await presentation.toHtml()).html;
-        const shrink = html.replace('class="table-cell-text" data-text-fit="none"', 'class="table-cell-text" data-text-fit="shrink" data-text-fit-step="0.95" data-text-fit-max-steps="20" data-text-fit-tolerance="0.5"');
+        const shrink = html.replace('class="table-cell-text" data-text-fit="none"', 'class="table-cell-text" data-text-fit="shrink" data-text-fit-scales="1 0.9" data-text-fit-tolerance="0.5"');
 
         expect(shrink).not.toBe(html);
         expect(() => printHtml(html)).not.toThrow();

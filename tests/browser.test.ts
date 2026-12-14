@@ -68,15 +68,15 @@ test("PuppeteerPdfRenderer shrinks by the rule the box states, and names a shrin
     const renderer = new PuppeteerPdfRenderer();
 
     expect(new TextDecoder("latin1").decode((await renderer.render(document)).subarray(0, 5))).toBe("%PDF-");
-    const html = document.html.replace(/ data-text-fit-step="[^"]*"/, "");
+    const html = document.html.replace(/ data-text-fit-scales="[^"]*"/, "");
 
     expect(html).not.toBe(document.html);
-    await expect(renderer.render({ ...document, html })).rejects.toThrow("Cannot print 'Fit': a shrink box needs data-text-fit-step between 0 and 1");
-    // A million steps of a step that never fits took Chromium 7.7 s; past MAX_TEXT_FIT_STEPS the rule is refused first.
-    const steps = document.html.replace('data-text-fit-step="0.95"', 'data-text-fit-step="0.999999"').replace(`data-text-fit-max-steps="${MAX_TEXT_FIT_STEPS}"`, 'data-text-fit-max-steps="1000000"');
+    await expect(renderer.render({ ...document, html })).rejects.toThrow(`Cannot print 'Fit': a shrink box needs data-text-fit-scales, 1 to ${MAX_TEXT_FIT_STEPS} comma-separated pairs`);
+    // A million steps of a step that never fits took Chromium 7.7 s; past MAX_TEXT_FIT_STEPS levels the rule is refused first.
+    const levels = document.html.replace(/data-text-fit-scales="[^"]*"/, `data-text-fit-scales="${Array<string>(1_000_000).fill("0.999999 1").join(", ")}"`);
 
-    expect(steps).not.toBe(document.html);
-    await expect(renderer.render({ ...document, html: steps })).rejects.toThrow(
-        `Cannot print 'Fit': a shrink box needs data-text-fit-step between 0 and 1, data-text-fit-max-steps a whole number from 0 to ${MAX_TEXT_FIT_STEPS} and data-text-fit-tolerance not negative, got 0.999999, 1000000 and 0.5`,
+    expect(levels).not.toBe(document.html);
+    await expect(renderer.render({ ...document, html: levels })).rejects.toThrow(
+        `Cannot print 'Fit': a shrink box needs data-text-fit-scales, 1 to ${MAX_TEXT_FIT_STEPS} comma-separated pairs of a font and a spacing scale above 0 and at most 1, and data-text-fit-tolerance not negative, got "0.999999 1, `,
     );
 });

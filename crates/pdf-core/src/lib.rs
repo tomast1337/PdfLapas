@@ -760,7 +760,7 @@ mod tests {
         };
         assert!(render(&mut r, &table(None)).unwrap().starts_with(b"%PDF"));
         assert_eq!(r.warnings(), Vec::<String>::new());
-        render(&mut r, &table(Some(cell(1, 1, build::SHRINK, TextDirection::Horizontal)))).unwrap();
+        render(&mut r, &table(Some(cell(1, 1, build::shrink(), TextDirection::Horizontal)))).unwrap();
         assert_eq!(r.warnings(), vec!["table cells beyond the column grid not rendered".to_string()]);
     }
 
@@ -1618,6 +1618,37 @@ mod tests {
         assert_eq!(placed(&mongolian), [102.0, 66.0, 30.0]);
     }
 
+    // LibreOffice's autofit levels (build::shrink): the first that fits, its font in whole pt, its spacing scale on the
+    // line and the paragraph spacing, the baseline kept unless it falls below the shortened line (#970).
+    #[test]
+    fn a_shrink_box_takes_the_first_level_that_fits() {
+        let mut text = model::TextBox {
+            fit: build::shrink(),
+            ..text_box(&[(&["Lorem"] as &[&str], 28.8, 24.0); 6])
+        };
+        for paragraph in &mut text.paragraphs {
+            paragraph.runs[0].font_size = 24.0;
+            paragraph.space_after = 6.0;
+        }
+        let mut r = Renderer::new();
+        let Some(font) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: shrink levels not checked");
+        };
+        r.add_font(font);
+        let mut layout = BoxLayout::default();
+        let close = |got: f32, want: f32| (got - want).abs() < 0.01;
+        // Baselines are from their paragraph's top.
+        let first_two = |layout: &BoxLayout| [0, 1].map(|i| layout.paras[i].y + layout.baselines[i]);
+        // At full size 6 lines of 28.8px and 6px spacing; the first level keeps 18pt and takes 0.9 of the spacing.
+        r.fit_text(&text, 800.0, 190.0, &mut layout);
+        let [first, second] = first_two(&layout);
+        assert!(close(first, 24.0) && close(second - first, 0.9 * 34.8), "{first} {second}");
+        // The fourth: 18pt x 0.85 is 15pt (20px), its 0.8 of the line under the 20px baseline.
+        r.fit_text(&text, 800.0, 150.0, &mut layout);
+        let [first, second] = first_two(&layout);
+        assert!(close(first, 19.2) && close(second - first, 19.2 + 4.8), "{first} {second}");
+    }
+
     #[test]
     fn stacked_columns_wrap_words_and_start_a_column_at_a_soft_break() {
         let mut text = text_box(&[(&["ab cd", "e"], 36.0, 18.0)]);
@@ -2152,7 +2183,7 @@ mod tests {
         let long = vec![run("Shrink this oversized text until it fits "), run("within the fixed box")];
         let shrink = vec![para(long, Some(bullet)), para(vec![run("")], None), para(vec![run("Tail")], None)];
         build::deck(vec![
-            object(10.0, build::SHRINK, shrink),
+            object(10.0, build::shrink(), shrink),
             object(300.0, TextFit::None, vec![para(vec![run("Plain")], None)]),
         ])
     }

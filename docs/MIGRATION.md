@@ -107,9 +107,11 @@ returns a `.pptx`:
   text box, shape and table positions and `objectName` are read or written on the object too.
   `warnings()` notes a reused `shadow` or chart options object. Pass each call its own copy (`{ ...options }`) to get
   the same output from both.
-- **Text fit and tab stops:** `fit: "shrink"` (`shrinkText`) scales font size and line height in
-  0.95 steps until the text fits on the LibreOffice target, close to but not the scale LibreOffice
-  picks (it shrinks line spacing first); the HTML states the rule on the box (`data-text-fit-step`).
+- **Text fit and tab stops:** `fit: "shrink"` (`shrinkText`) takes LibreOffice's autofit levels on the
+  LibreOffice target: the first of 12 pairs of a font scale and a line and paragraph spacing scale that fits,
+  starting with the font kept on 0.9 of the line; the HTML states the levels on the box (`data-text-fit-scales`).
+  Fixed and multiple line spacing are scaled as single spacing is, where LibreOffice keeps a fixed line's height
+  apart from the font and trims the space above the text.
   On the PowerPoint target the text keeps its size and may overflow the box, as in PowerPoint: the
   bare `<a:normAutofit/>` PptxGenJS writes is only scaled once the text is edited there.
   `fit: "resize"` (`autoFit`) keeps the box at its stored size, the text overflowing it, as PowerPoint

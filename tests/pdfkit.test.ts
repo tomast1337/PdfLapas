@@ -1436,7 +1436,7 @@ describe("PDFKit renderer", () => {
         } as const;
         const missing: string[] = [];
         // No faces at all: the renderer refuses an empty font list, so only a direct call reaches an empty chain.
-        const layout = layoutText({ paragraphs: [paragraph], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false, direction: "horizontal" }, 200, 1, createShaper([]), missed => missing.push(missed.text));
+        const layout = layoutText({ paragraphs: [paragraph], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false, direction: "horizontal" }, 200, createShaper([]), missed => missing.push(missed.text));
 
         expect(layout.lines.flatMap(line => line.fragments)).toEqual([]);
         // "a" and "b" are text in a missing face; the tab between them is not.
@@ -2279,7 +2279,6 @@ describe("PDFKit renderer", () => {
             layoutText(
                 { paragraphs: [{ ...paragraph, runs: [{ ...run, text }], tabStops: [{ position: 144, alignment }] }], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false, direction: "horizontal" },
                 192,
-                1,
                 shaper,
                 () => {},
             );
@@ -2373,18 +2372,27 @@ describe("PDFKit renderer", () => {
         pres.addSlide().addText("Shrink ".repeat(400), { x: 1, y: 1, w: 2, h: 1, fontSize: 18, fit: "shrink" });
         const document = await pres.toHtml();
 
-        expect(document.html).toContain(`data-text-fit-max-steps="${MAX_TEXT_FIT_STEPS}"`);
+        expect(document.html).toContain('data-text-fit-scales="1 0.9, ');
         expect((await renderer.render(document)).byteLength).toBeGreaterThan(0);
 
         for (const [from, to] of [
-            ['data-text-fit-step="0.95"', 'data-text-fit-step="1"'],
-            [`data-text-fit-max-steps="${MAX_TEXT_FIT_STEPS}"`, 'data-text-fit-max-steps="100000"'],
-            [`data-text-fit-max-steps="${MAX_TEXT_FIT_STEPS}"`, 'data-text-fit-max-steps="2.5"'],
+            [/data-text-fit-scales="[^"]*"/, 'data-text-fit-scales="1.5 0.9"'],
+            [
+                /data-text-fit-scales="[^"]*"/,
+                `data-text-fit-scales="${Array<string>(MAX_TEXT_FIT_STEPS + 1)
+                    .fill("0.99 0.99")
+                    .join(", ")}"`,
+            ],
+            [/data-text-fit-scales="[^"]*"/, 'data-text-fit-scales="0.9"'],
+            [/data-text-fit-scales="[^"]*"/, 'data-text-fit-scales="0.9 0.9 0.9"'],
+            [/data-text-fit-scales="[^"]*"/, ""],
             ['data-text-fit-tolerance="0.5"', 'data-text-fit-tolerance="-1"'],
         ] as const) {
             const start = performance.now();
 
-            await expect(renderer.render({ ...document, html: document.html.replace(from, to) })).rejects.toThrow("invalid PdfLapas HTML: a shrink box needs data-text-fit-step between 0 and 1");
+            await expect(renderer.render({ ...document, html: document.html.replace(from, to) })).rejects.toThrow(
+                `invalid PdfLapas HTML: a shrink box needs data-text-fit-scales, 1 to ${MAX_TEXT_FIT_STEPS} comma-separated pairs of a font and a spacing scale above 0 and at most 1`,
+            );
             expect(performance.now() - start).toBeLessThan(500);
         }
     });
@@ -2427,7 +2435,6 @@ describe("PDFKit renderer", () => {
             layoutText(
                 { paragraphs: [{ ...paragraph, ...options, runs: [{ ...run, text }] }], padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false, direction: "horizontal" },
                 300,
-                1,
                 shaper,
                 () => {},
             ).lines[0]?.fragments.toSorted((a, b) => a.x - b.x) ?? [];

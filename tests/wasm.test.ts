@@ -1588,12 +1588,13 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
         pres.addSlide().addText("Shrink ".repeat(400), { x: 1, y: 1, w: 2, h: 1, fontSize: 18, fit: "shrink", objectName: "Fit" });
         const document = await pres.toHtml();
 
-        expect(document.html).toContain(`data-text-fit-max-steps="${MAX_TEXT_FIT_STEPS}"`);
+        expect(document.html).toContain('data-text-fit-scales="1 0.9, ');
         await renderer.render(document);
         const start = performance.now();
+        const scales = Array<string>(100_000).fill("0.99 0.99").join(", ");
 
-        await expect(renderer.render({ ...document, html: document.html.replace(`data-text-fit-max-steps="${MAX_TEXT_FIT_STEPS}"`, 'data-text-fit-max-steps="100000"') })).rejects.toThrow(
-            `invalid PdfLapas HTML: slide 1: object 'Fit': a shrink box needs data-text-fit-step between 0 and 1, data-text-fit-max-steps a whole number from 0 to ${MAX_TEXT_FIT_STEPS} and data-text-fit-tolerance not negative, got 0.95, 100000 and 0.5; toHtml() writes 0.95, ${MAX_TEXT_FIT_STEPS} and 0.5`,
+        await expect(renderer.render({ ...document, html: document.html.replace(/data-text-fit-scales="[^"]*"/, `data-text-fit-scales="${scales}"`) })).rejects.toThrow(
+            `invalid PdfLapas HTML: slide 1: object 'Fit': a shrink box needs data-text-fit-scales, 1 to ${MAX_TEXT_FIT_STEPS} comma-separated pairs of a font and a spacing scale above 0 and at most 1, and data-text-fit-tolerance not negative, got "0.99 0.99, `,
         );
         expect(performance.now() - start).toBeLessThan(500);
     });

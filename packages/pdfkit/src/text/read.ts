@@ -129,7 +129,7 @@ export type ParagraphColumns = {
     readonly wrapShift: number;
 };
 
-export type Fit = { readonly kind: "none" | "resize" } | { readonly kind: "shrink"; readonly step: number; readonly maxSteps: number; readonly tolerance: number };
+export type Fit = { readonly kind: "none" | "resize" } | { readonly kind: "shrink"; readonly levels: readonly { readonly font: number; readonly spacing: number }[]; readonly tolerance: number };
 
 export type TextBox = {
     readonly paragraphs: readonly Paragraph[];
@@ -980,18 +980,27 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
     if (fitValue !== "shrink") {
         fit = { kind: fitValue === "resize" ? "resize" : "none" };
     } else {
-        const number = (name: string) => requiredNumber(box, name, `a shrink box's ${name}`);
-        const [step, maxSteps, tolerance] = [number("data-text-fit-step"), number("data-text-fit-max-steps"), number("data-text-fit-tolerance")];
+        const scales = attribute(box, "data-text-fit-scales", "");
+        const tolerance = requiredNumber(box, "data-text-fit-tolerance", "a shrink box's data-text-fit-tolerance");
+        const levels: { font: number; spacing: number }[] = [];
+        let valid = tolerance >= 0;
 
-        // A step of 1 or more never fits, and each step lays the whole box out again: 100 000 steps of 20 KB of text
-        // took minutes (#448). The bounds are pdf-core's, plus the most steps toHtml() writes.
-        if (!(step > 0 && step < 1) || !Number.isInteger(maxSteps) || maxSteps < 0 || maxSteps > MAX_TEXT_FIT_STEPS || tolerance < 0) {
+        for (const level of scales.split(",")) {
+            const [font = NaN, spacing = NaN, ...rest] = level.trim().split(/\s+/).map(Number);
+
+            valid &&= rest.length === 0 && font > 0 && font <= 1 && spacing > 0 && spacing <= 1;
+            levels.push({ font, spacing });
+        }
+
+        // Each level lays the whole box out again: 100 000 steps of 20 KB of text took minutes (#448). The bound is
+        // pdf-core's, the most levels toHtml() may write.
+        if (!valid || levels.length > MAX_TEXT_FIT_STEPS) {
             throw new Error(
-                `invalid PdfLapas HTML: a shrink box needs data-text-fit-step between 0 and 1, data-text-fit-max-steps a whole number from 0 to ${MAX_TEXT_FIT_STEPS} and data-text-fit-tolerance not negative, got ${step}, ${maxSteps} and ${tolerance}; toHtml() writes 0.95, ${MAX_TEXT_FIT_STEPS} and 0.5`,
+                `invalid PdfLapas HTML: a shrink box needs data-text-fit-scales, 1 to ${MAX_TEXT_FIT_STEPS} comma-separated pairs of a font and a spacing scale above 0 and at most 1, and data-text-fit-tolerance not negative, got ${JSON.stringify(scales)} and ${tolerance}; toHtml() writes LibreOffice's 12 levels and 0.5`,
             );
         }
 
-        fit = { kind: "shrink", step, maxSteps, tolerance };
+        fit = { kind: "shrink", levels, tolerance };
     }
 
     return {

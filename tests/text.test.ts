@@ -1041,10 +1041,12 @@ describe("text DOM rendering", () => {
         expect(box?.style.opacity).toBe("");
         expect(box?.dataset.textDirection).toBe("vertical270");
         expect(box?.dataset.textFit).toBe("shrink");
-        // The shrink rule is on the box, so both renderers apply PPTX_DEFAULTS.text.shrink and none decides its own.
-        const { step, maxSteps, tolerancePx } = PPTX_DEFAULTS.text.shrink;
-
-        expect({ step: box?.dataset.textFitStep, maxSteps: box?.dataset.textFitMaxSteps, tolerance: box?.dataset.textFitTolerance }).toEqual({ step: String(step), maxSteps: String(maxSteps), tolerance: String(tolerancePx) });
+        // The shrink rule is on the box, so every renderer applies PPTX_DEFAULTS.text.shrink and none decides its own:
+        // LibreOffice's autofit levels, a font and a spacing scale each (#970).
+        expect({ scales: box?.dataset.textFitScales, tolerance: box?.dataset.textFitTolerance }).toEqual({
+            scales: "1 0.9, 0.925 0.9, 0.85 0.9, 0.85 0.8, 0.775 0.8, 0.7 0.8, 0.625 0.8, 0.55 0.8, 0.475 0.8, 0.4 0.8, 0.325 0.8, 0.25 0.8",
+            tolerance: String(PPTX_DEFAULTS.text.shrink.tolerancePx),
+        });
         expect(content?.style.writingMode).toBe("sideways-lr");
         expect(run?.style.color).toBe("rgba(0, 0, 0, 0.6)");
     });

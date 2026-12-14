@@ -1,4 +1,4 @@
-import { CSS_PX_PER_INCH, MAX_TEXT_FIT_STEPS, POINTS_PER_INCH } from "@pdflapas/model";
+import { CSS_PX_PER_INCH, POINTS_PER_INCH } from "@pdflapas/model";
 
 export type FourSideMargin = [number, number, number, number];
 
@@ -143,12 +143,28 @@ export const PPTX_DEFAULTS = Object.freeze({
         transparency: 0,
         textDirection: "horz" as const,
         fit: "none" as const,
-        // fit: "shrink" scales every run and bullet font size, px line height and baseline shift by `step` while the
-        // text overflows the box's inner size by more than `tolerancePx`, at most `maxSteps` times. Written on the box
-        // (data-text-fit-*) so both renderers apply the same rule.
-        // shortcut: 0.95 steps approximate LibreOffice's font and spacing scale and PowerPoint's fontScale; match one of
-        // them once a fixture measures the shrunk size against the reference.
-        shrink: Object.freeze({ step: 0.95, maxSteps: MAX_TEXT_FIT_STEPS, tolerancePx: 0.5 } as const),
+        // fit: "shrink" tries each level in turn while the text overflows the box's inner size by more than
+        // `tolerancePx`: the font scale sets every run and bullet font size, the spacing scale every line height and
+        // paragraph spacing (HTML profile, Text). Written on the box (data-text-fit-*) so every renderer applies the same
+        // rule. LibreOffice's autofit levels (ImpEditEngine::ScaleContentToFitWindow, RENDERING_TARGETS.shrinksText),
+        // the only target that shrinks.
+        shrink: Object.freeze({
+            levels: [
+                { font: 1, spacing: 0.9 },
+                { font: 0.925, spacing: 0.9 },
+                { font: 0.85, spacing: 0.9 },
+                { font: 0.85, spacing: 0.8 },
+                { font: 0.775, spacing: 0.8 },
+                { font: 0.7, spacing: 0.8 },
+                { font: 0.625, spacing: 0.8 },
+                { font: 0.55, spacing: 0.8 },
+                { font: 0.475, spacing: 0.8 },
+                { font: 0.4, spacing: 0.8 },
+                { font: 0.325, spacing: 0.8 },
+                { font: 0.25, spacing: 0.8 },
+            ],
+            tolerancePx: 0.5,
+        } as const),
         flipH: false,
         flipV: false,
         rotate: 0,

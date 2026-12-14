@@ -2040,7 +2040,7 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
 
 /** `run` laid out unwrapped by the text box layout, each character in the first face of its family list that has it. */
 function layoutRun(reader: Reader, run: Run): BoxLayout {
-    return layoutText({ ...TEXT_BOX, paragraphs: [{ ...TEXT_PARAGRAPH, lineStartFaces: new Map(), runs: [run] }] }, 0, 1, reader.paint.shaper, missing => reader.paint.missingFace(missing.face.family, reader.paint.shaper.chain(run.face)));
+    return layoutText({ ...TEXT_BOX, paragraphs: [{ ...TEXT_PARAGRAPH, lineStartFaces: new Map(), runs: [run] }] }, 0, reader.paint.shaper, missing => reader.paint.missingFace(missing.face.family, reader.paint.shaper.chain(run.face)));
 }
 
 /** One run of an SVG `<text>` placed for drawing: its text in one style from its pen at (x, y), its baseline's start. */

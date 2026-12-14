@@ -147,8 +147,8 @@ type LineDraft = {
     inkWidth: number;
 };
 
-/** Lays out the box's paragraphs in a content box `innerWidth` wide, every font size and line box scaled by `scale`. */
-export function layoutText(box: TextBox, innerWidth: number, scale: number, shaper: Shaper, missing: (run: Run) => void): BoxLayout {
+/** Lays out the box's paragraphs in a content box `innerWidth` wide. */
+export function layoutText(box: TextBox, innerWidth: number, shaper: Shaper, missing: (run: Run) => void): BoxLayout {
     const lines: Line[] = [];
     const bullets: PlacedBullet[] = [];
     let y = 0;
@@ -193,7 +193,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
         }
 
         y += paragraph.spaceBefore;
-        const lineHeight = paragraph.lineHeight * scale;
+        const lineHeight = paragraph.lineHeight;
         const firstStart = paragraph.indent + (paragraph.bullet ? 0 : paragraph.textIndent);
         const tracked = paragraph.lineStartFaces.size > 0;
         // The UAX #9 embedding level of each UTF-16 unit of the runs' text (bidi-js), when it holds right-to-left text or
@@ -237,14 +237,14 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                 // A line's left edge from the text area's left edge (tab stops count from there), and its width.
                 const start = (line: number) => (chunkLine + line === 0 ? firstStart : paragraph.indent);
                 const available = (line: number) => innerWidth - start(line);
-                // The words of the chunk (the pieces between two break opportunities), measured at `scale`.
+                // The words of the chunk (the pieces between two break opportunities), measured.
                 const text = chunk.map(run => run.text).join("");
                 const cuts = new Set(breakOpportunities(text));
                 const words: Word[] = [[]];
                 let offset = 0;
 
                 for (const run of chunk) {
-                    const size = run.size * scale;
+                    const size = run.size;
                     const runFeatures = features(run.kerning, run.letterSpacing);
                     // Cut the run at the chunk's opportunities and at its tabs, which are measured where they land.
                     const segments: { text: string; startsWord: boolean; start: number }[] = [];
@@ -570,7 +570,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
                 for (const [index, draft] of drafts.entries()) {
                     const lastOfChunk = index === drafts.length - 1;
                     const lastOfParagraph = lastOfChunk && chunkIndex === chunks.length - 1;
-                    const baseline = central ? lineHeight / 2 : (oneBaseline ? paragraph.baseline : lastOfParagraph ? paragraph.markBaseline : lastOfChunk ? paragraph.breakBaseline : paragraph.baseline) * scale;
+                    const baseline = central ? lineHeight / 2 : oneBaseline ? paragraph.baseline : lastOfParagraph ? paragraph.markBaseline : lastOfChunk ? paragraph.breakBaseline : paragraph.baseline;
                     const lineAvailable = available(index);
                     const alignOffset = paragraph.align === "center" ? (lineAvailable - draft.inkWidth) / 2 : paragraph.align === "right" ? lineAvailable - draft.inkWidth : 0;
                     const left = start(index) + alignOffset;
@@ -713,7 +713,7 @@ export function layoutText(box: TextBox, innerWidth: number, scale: number, shap
         const first = lines[firstLine];
 
         if (paragraph.bullet && face && first) {
-            bullets.push({ bullet: paragraph.bullet, face, size: paragraph.bullet.size * scale, x: paragraph.indent + paragraph.textIndent, baseline: first.baseline });
+            bullets.push({ bullet: paragraph.bullet, face, size: paragraph.bullet.size, x: paragraph.indent + paragraph.textIndent, baseline: first.baseline });
         }
 
         y += paragraph.spaceAfter;

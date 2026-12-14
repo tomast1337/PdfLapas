@@ -1,11 +1,11 @@
 // Draws a laid-out text box: highlights, glyphs, decorations, links and bullets, on the profile's line boxes.
 import { type Effect, sameEffect } from "#src/effect/index";
-import { assertLinkUrl } from "@pdflapas/model";
+import { assertLinkUrl, pixelsToPoints, pointsToPixels, pt, px } from "@pdflapas/model";
 import { type Face, uprightMetrics } from "#src/fonts";
 import { captureFill, captureGlyphs, captureStroke, fill, type GlyphPiece, glyphs, type Paint, stroke, useFace } from "#src/paint";
 import { PDF_MITER_LIMIT } from "#src/path";
 import { type BoxLayout, EAST_ASIAN, type Fragment, type Line, layoutText, MAX_TAB_REBREAK_BYTES, type PlacedBullet } from "./layout";
-import type { Decoration, DecorationPiece, Run, TextBox } from "./read";
+import type { Decoration, DecorationPiece, Paragraph, Run, TextBox } from "./read";
 import { layoutColumns } from "./columns";
 import { features } from "./shaper";
 
@@ -54,16 +54,16 @@ export function turnBox(box: TextBox, frame: Frame): Turned {
     }
 }
 
-/** Lays the box's text out at `scale` in `width` px, the box's padding taken off. */
-export function measureBox(paint: Paint, box: TextBox, width: number, scale = 1): BoxLayout {
+/** Lays the box's text out in `width` px, the box's padding taken off. */
+export function measureBox(paint: Paint, box: TextBox, width: number): BoxLayout {
     const missing = (run: Run) => paint.missingFace(run.face.family, paint.shaper.chain(run.face));
     const room = width - box.padding[1] - box.padding[3];
 
     if (box.direction === "stackedColumns" || box.direction === "stackedColumnsRightToLeft") {
-        return layoutColumns(box, room, scale, paint.shaper, missing);
+        return layoutColumns(box, room, paint.shaper, missing);
     }
 
-    const layout = layoutText(box, room, scale, paint.shaper, missing);
+    const layout = layoutText(box, room, paint.shaper, missing);
 
     if (box.direction !== "mongolianVertical") {
         return layout;
@@ -106,16 +106,51 @@ export function layoutBox(paint: Paint, box: TextBox, frame: Frame): { layout: B
     let innerHeight = frame.height - padTop - padBottom;
     let layout = measureBox(paint, box, frame.width);
 
+    // Each level lays out a copy of the box: its font scale sets the sizes, in whole pt as LibreOffice rounds them
+    // (ImpEditEngine::SeekCursor), its spacing scale the line heights and paragraph spacing too. A line keeps its
+    // baseline unless that falls below the line: LibreOffice cuts the space under the text (ImpEditEngine::CreateLines).
+    // shortcut: so does a line of fixed or proportional spacing, whose line LibreOffice cuts above the text and whose
+    // fixed height does not follow the font; model them once their shrink is measured.
     if (box.fit.kind === "shrink") {
-        let scale = 1;
-
-        for (let step = 0; step < box.fit.maxSteps; step++) {
+        for (const { font, spacing } of box.fit.levels) {
             if (layout.height <= innerHeight + box.fit.tolerance && layout.width <= innerWidth + box.fit.tolerance) {
                 break;
             }
 
-            scale *= box.fit.step;
-            layout = measureBox(paint, box, frame.width, scale);
+            const scaled = (size: number) => (font === 1 ? size : pointsToPixels(pt(Math.max(1, Math.round(Math.round(pixelsToPoints(px(size))) * font)))));
+            const paragraphs: Paragraph[] = [];
+
+            for (const paragraph of box.paragraphs) {
+                let largest = 0;
+                const runs: Run[] = [];
+
+                for (const run of paragraph.runs) {
+                    const ratio = scaled(run.size) / run.size;
+
+                    largest = Math.max(largest, run.size);
+                    runs.push({ ...run, size: scaled(run.size), ...(run.cell ? { cell: { height: run.cell.height * ratio, baseline: run.cell.baseline * ratio } } : {}) });
+                }
+
+                // The line follows its largest run's size.
+                const ratio = largest > 0 ? scaled(largest) / largest : font;
+                const lineHeight = paragraph.lineHeight * ratio * spacing;
+                const { bullet, columns } = paragraph;
+
+                paragraphs.push({
+                    ...paragraph,
+                    runs,
+                    lineHeight,
+                    baseline: Math.min(paragraph.baseline * ratio, lineHeight),
+                    markBaseline: Math.min(paragraph.markBaseline * ratio, lineHeight),
+                    breakBaseline: Math.min(paragraph.breakBaseline * ratio, lineHeight),
+                    spaceBefore: paragraph.spaceBefore * spacing,
+                    spaceAfter: paragraph.spaceAfter * spacing,
+                    ...(bullet ? { bullet: { ...bullet, size: scaled(bullet.size) } } : {}),
+                    ...(columns ? { columns: { ...columns, cellRoom: columns.cellRoom * ratio, markHeight: columns.markHeight * ratio * spacing } } : {}),
+                });
+            }
+
+            layout = measureBox(paint, { ...box, paragraphs }, frame.width);
         }
     }
 

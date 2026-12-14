@@ -210,6 +210,13 @@ const GENERIC_FALLBACK: GenericFallback = Object.freeze({
  * 1.4 x 4.6in boxes (16pt Arial), the lines anchored at the top or bottom start 3.5pt nearer the box's side across
  * them than in the same boxes with inset 0 (0.05in, the top and bottom inset) and 6.5pt from its end along them
  * (0.1in); written insets (`margin: [4, 10, 16, 24]`) stay on the shape's sides, within 0.5pt.
+ * A `fit: "shrink"` box is drawn shrunk (`shrinksText`, #970) by LibreOffice's autofit levels, which
+ * `PPTX_DEFAULTS.text.shrink.levels` holds: the first of 12 pairs of a font and a spacing scale, from (1, 0.9) to
+ * (0.25, 0.8), whose layout fits the box's height (editeng ImpEditEngine::ScaleContentToFitWindow). The font scale
+ * multiplies each run's size rounded to a whole pt, rounded to a whole pt again (SeekCursor); the spacing scale each
+ * line's height and the paragraph spacing (CreateLines, CalcHeight). In LibreOffice 26.2.7's PDF export of synthetic
+ * 4.4 x 1.6in boxes of 16pt Arial (19.2pt lines): 6 lines keep 16pt on 17.3pt lines, 7 go to 14pt on 15.1pt (0.85,
+ * 0.9) and 9 to 12pt on 11.5pt (0.775, 0.8); 24pt goes to 22pt, 20pt to 16pt, and 5pt of space after a paragraph to 4pt.
  */
 export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     readsKern: false,

@@ -302,25 +302,45 @@ pub(crate) enum VerticalAlign {
 }
 
 /// `NormalizedTextBox.fit`: shrink the fonts, or grow the box, to fit the text.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub(crate) enum TextFit {
     None,
     Shrink(Shrink),
     Resize,
 }
 
-/// Most shrink steps a box takes, the number `toHtml()` writes: `MAX_TEXT_FIT_STEPS` in
-/// packages/model/src/textFit.ts (tests/wasm.test.ts compares them). Each step lays the box out again, so a step that
-/// never fits cost max-steps layouts: 1 000 steps of a 21 KB box took 7 s.
+/// Most shrink levels a box states: `MAX_TEXT_FIT_STEPS` in packages/model/src/textFit.ts (tests/wasm.test.ts compares
+/// them). Each level lays the box out again: 1 000 steps of a 21 KB box took 7 s.
 pub(crate) const MAX_TEXT_FIT_STEPS: u32 = 20;
 
-/// The shrink rule a `data-text-fit="shrink"` box states (`data-text-fit-*`): scale by `step` while the text
-/// overflows by more than `tolerance` px, at most `max_steps` times.
-#[derive(Clone, Copy, PartialEq, Debug)]
+/// The shrink rule a `data-text-fit="shrink"` box states (`data-text-fit-*`): lay the text out at each level in turn
+/// while it overflows by more than `tolerance` px.
+#[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Shrink {
-    pub(crate) step: f32,
-    pub(crate) max_steps: u32,
+    pub(crate) levels: Vec<ShrinkLevel>,
     pub(crate) tolerance: f32,
+}
+
+/// A shrink level: the font scale sets the font sizes, in whole pt, and the spacing scale the line heights and
+/// paragraph spacing too (docs/HTML_PROFILE.md, Text).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct ShrinkLevel {
+    pub(crate) font: f32,
+    pub(crate) spacing: f32,
+}
+
+impl ShrinkLevel {
+    /// The unscaled text.
+    pub(crate) const NONE: ShrinkLevel = ShrinkLevel { font: 1.0, spacing: 1.0 };
+
+    /// `size` px at this level: LibreOffice rounds it to a whole pt, scales it and rounds it again
+    /// (ImpEditEngine::SeekCursor); at least 1pt.
+    pub(crate) fn font_size(self, size: f32) -> f32 {
+        if self.font == 1.0 {
+            return size;
+        }
+        ((size * crate::PT_PER_PX).round() * self.font).round().max(1.0) / crate::PT_PER_PX
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -633,11 +653,26 @@ pub(crate) mod build {
     use super::*;
 
     /// The shrink rule `toHtml()` writes (`PPTX_DEFAULTS.text.shrink`).
-    pub(crate) const SHRINK: TextFit = TextFit::Shrink(Shrink {
-        step: 0.95,
-        max_steps: MAX_TEXT_FIT_STEPS,
-        tolerance: 0.5,
-    });
+    pub(crate) fn shrink() -> TextFit {
+        let mut levels = Vec::new();
+        for (font, spacing) in [
+            (1.0, 0.9),
+            (0.925, 0.9),
+            (0.85, 0.9),
+            (0.85, 0.8),
+            (0.775, 0.8),
+            (0.7, 0.8),
+            (0.625, 0.8),
+            (0.55, 0.8),
+            (0.475, 0.8),
+            (0.4, 0.8),
+            (0.325, 0.8),
+            (0.25, 0.8),
+        ] {
+            levels.push(ShrinkLevel { font, spacing });
+        }
+        TextFit::Shrink(Shrink { levels, tolerance: 0.5 })
+    }
 
     /// A color the test writes as CSS.
     pub(crate) fn css(color: &str) -> Rgba {

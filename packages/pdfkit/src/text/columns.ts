@@ -40,10 +40,10 @@ type Character = {
 type Placed = { readonly character: Character; readonly baseline: number; readonly column: number };
 
 /**
- * Lays out the box's paragraphs in columns `room` px long, every font size and cell scaled by `scale`. Each paragraph's
+ * Lays out the box's paragraphs in columns `room` px long. Each paragraph's
  * columns stand side by side across the box after its space before; right to left, they are mirrored across them all.
  */
-export function layoutColumns(box: TextBox, room: number, scale: number, shaper: Shaper, missing: (run: Run) => void): BoxLayout {
+export function layoutColumns(box: TextBox, room: number, shaper: Shaper, missing: (run: Run) => void): BoxLayout {
     const laid: { placed: Placed[]; across: number[]; reference: number; shift: number; wrapShift: number; cellRoom: number; bullets: PlacedBullet[]; bulletAcross: number[] }[] = [];
     let y = 0;
     let longest = 0;
@@ -57,7 +57,7 @@ export function layoutColumns(box: TextBox, room: number, scale: number, shaper:
             widestCell = Math.max(widestCell, run.cell?.height ?? 0);
         }
 
-        const reference = widestCell * scale;
+        const reference = widestCell;
         const characters: Character[] = [];
         // An empty paragraph still takes one column, of an undrawn U+200B in its first run, as pdf-core lays it out.
         const anyText = paragraph.runs.some(run => Array.from(run.text).some(character => !INVISIBLE.has(character)));
@@ -65,9 +65,9 @@ export function layoutColumns(box: TextBox, room: number, scale: number, shaper:
 
         for (const [index, run] of runs.entries()) {
             const chain = shaper.chain(run.face);
-            const size = run.size * scale;
+            const size = run.size;
             const runFeatures = features(run.kerning, run.letterSpacing);
-            const cell: readonly [number, number] = run.cell ? [run.cell.height * scale, run.cell.baseline * scale] : [paragraph.lineHeight * scale, paragraph.baseline * scale];
+            const cell: readonly [number, number] = run.cell ? [run.cell.height, run.cell.baseline] : [paragraph.lineHeight, paragraph.baseline];
             let first = true;
 
             if (!chain.found) {
@@ -187,7 +187,7 @@ export function layoutColumns(box: TextBox, room: number, scale: number, shaper:
 
         // The last column also holds the paragraph mark.
         if (lastExtent) {
-            const mark = [metrics.markHeight * scale, paragraph.markBaseline * scale] as const;
+            const mark = [metrics.markHeight, paragraph.markBaseline] as const;
 
             extents[extents.length - 1] = { ...lastExtent, baseline: Math.max(lastExtent.baseline, mark[1]), descent: Math.max(lastExtent.descent, mark[0] - mark[1]) };
         }
@@ -232,7 +232,7 @@ export function layoutColumns(box: TextBox, room: number, scale: number, shaper:
                     continue;
                 }
 
-                const size = paragraph.bullet.size * scale;
+                const size = paragraph.bullet.size;
                 const em = size / face.font.unitsPerEm;
                 const [ascent, descent] = [face.font.ascent * em, -face.font.descent * em];
                 const advance = shaper.width(face, character, size, features(true, 0), 0);
@@ -243,7 +243,7 @@ export function layoutColumns(box: TextBox, room: number, scale: number, shaper:
             }
         }
 
-        laid.push({ placed: shifted, across, reference, shift: metrics.shift, wrapShift: metrics.wrapShift, cellRoom: metrics.cellRoom * scale, bullets, bulletAcross });
+        laid.push({ placed: shifted, across, reference, shift: metrics.shift, wrapShift: metrics.wrapShift, cellRoom: metrics.cellRoom, bullets, bulletAcross });
         y = left + paragraph.spaceAfter;
     }
 

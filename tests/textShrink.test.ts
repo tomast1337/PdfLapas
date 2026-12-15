@@ -7,6 +7,8 @@ import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
+import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
+import type { RenderingTarget } from "../packages/pptxgenjs/src/target/index";
 
 afterAll(closeBrowser);
 
@@ -59,6 +61,98 @@ describe("a shrink box takes LibreOffice's first autofit level that fits, in eve
                 const pitch = ((bottoms.at(-1) ?? 0) - (bottoms[0] ?? 0)) / (bottoms.length - 1);
 
                 expect({ sentences, size: Math.abs(height / WORD_HEIGHT_PER_PT - sizePt) < 0.1, pitch: Math.abs(pitch - pitchPt) < 0.1 }).toEqual({ sentences, size: true, pitch: true });
+            }
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    };
+
+    test.skipIf(!ready)("in the WASM renderer", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: await createWasmRenderer({ fonts: await loadSystemFonts() }) })).toPdf()), 60_000);
+    test.skipIf(!ready)("in the PDFKit renderer", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: await createPdfkitRenderer({ fonts: await loadPdfkitFonts() }) })).toPdf()), 60_000);
+    test.skipIf(!ready)("in Chromium", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: "puppeteer" })).toPdf()), 60_000);
+});
+
+describe("a shrunk spaced line moves as LibreOffice shortens it (ImpEditEngine::CreateLines)", () => {
+    test("normalization states each spaced line's rule on the LibreOffice target only", () => {
+        const shrinkOf = (options: Parameters<typeof normalizeText>[1], target: RenderingTarget = "libreoffice") => normalizeText("Lorem ipsum", { fontSize: 16, fit: "shrink", ...options }, target).paragraphs[0]?.lineBox.shrink;
+
+        expect(shrinkOf({ lineSpacing: 30 })).toEqual({ kind: "fixed" });
+        expect(shrinkOf({ lineSpacing: 10 })).toEqual({ kind: "fixed" });
+        expect(shrinkOf({ lineSpacingMultiple: 1.5 })).toEqual({ kind: "bottom" });
+        expect(shrinkOf({ lineSpacingMultiple: 0.8 })).toEqual({ kind: "top", share: 0.8 });
+        expect(shrinkOf({ lineSpacingMultiple: 1 })).toBeUndefined();
+        expect(shrinkOf({})).toBeUndefined();
+        expect(shrinkOf({ lineSpacing: 30 }, "powerpoint")).toBeUndefined();
+    });
+
+    test("the HTML writes data-text-fit-line only in a shrink box", async () => {
+        const html = async (fit: "shrink" | "none") => {
+            const presentation = new PuppeteerGenLibreOffice();
+
+            presentation.addSlide().addText("Lorem ipsum", { x: 0.5, y: 0.5, w: 4, h: 1, fontSize: 16, lineSpacingMultiple: 0.8, fit });
+            presentation.addSlide().addText("Lorem ipsum", { x: 0.5, y: 0.5, w: 4, h: 1, fontSize: 16, lineSpacing: 30, fit });
+
+            return (await presentation.toHtml()).html;
+        };
+
+        expect((await html("shrink")).match(/data-text-fit-line="[^"]*"/g)).toEqual(['data-text-fit-line="top 0.8"', 'data-text-fit-line="fixed"']);
+        expect(await html("none")).not.toContain("data-text-fit-line");
+    });
+
+    // LibreOffice 26.2.7's PDF export of synthetic decks: one-line "LoremN ipsum dolor" paragraphs of 16pt Arial in a
+    // 4.4 x 1.6in box at (0.5, 0.5)in. Each case's size, its first word's bottom (pdftotext -bbox yMax, pt) and the line pitch.
+    const SPACED = [
+        { spacing: { lineSpacingMultiple: 0.8 }, lines: 10, valign: "top", sizePt: 14, firstPt: 51.09, pitchPt: 10.77 },
+        { spacing: { lineSpacingMultiple: 1.5 }, lines: 6, valign: "top", sizePt: 12, firstPt: 56.9, pitchPt: 17.26 },
+        { spacing: { lineSpacingMultiple: 2 }, lines: 5, valign: "top", sizePt: 11, firstPt: 60.74, pitchPt: 21.12 },
+        { spacing: { lineSpacing: 30 }, lines: 4, valign: "bottom", sizePt: 16, firstPt: 66.84, pitchPt: 26.99 },
+        // No level fits a fixed 30pt line six times: the last level's 4pt text on 24pt lines.
+        { spacing: { lineSpacing: 30 }, lines: 6, valign: "top", sizePt: 4, firstPt: 63.55, pitchPt: 23.98 },
+    ] as const;
+    const pdftotext = Bun.which("pdftotext");
+    const ready = pdftotext !== null && installedAdvances("Arial", false, false) !== undefined;
+    const deck = (presentation: PuppeteerGenLibreOffice) => {
+        for (const { spacing, lines, valign } of SPACED) {
+            const runs: { text: string; options: { breakLine: boolean } }[] = [];
+
+            for (let line = 0; line < lines; line++) {
+                runs.push({ text: `Lorem${line} ipsum dolor`, options: { breakLine: line < lines - 1 } });
+            }
+
+            presentation.addSlide().addText(runs, { x: 0.5, y: 0.5, w: 4.4, h: 1.6, fontSize: 16, fontFace: "Arial", valign, fit: "shrink", ...spacing });
+        }
+
+        return presentation;
+    };
+    const check = async (pdf: Uint8Array) => {
+        const directory = await mkdtemp(join(tmpdir(), "text-shrink-spaced-"));
+
+        try {
+            const file = join(directory, "deck.pdf");
+
+            await writeFile(file, pdf);
+            const pages = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"])
+                .stdout.toString()
+                .split("<page ")
+                .slice(1);
+
+            for (const [index, { spacing, lines, sizePt, firstPt, pitchPt }] of SPACED.entries()) {
+                const words = new Map<string, { top: number; bottom: number }>();
+
+                for (const [, yMin = "", yMax = "", word = ""] of (pages[index] ?? "").matchAll(/yMin="([\d.]+)" xMax="[\d.]+" yMax="([\d.]+)">(Lorem[01])</g)) {
+                    words.set(word, { top: Number(yMin), bottom: Number(yMax) });
+                }
+
+                const [first, second] = [words.get("Lorem0"), words.get("Lorem1")];
+                const size = first ? (first.bottom - first.top) / WORD_HEIGHT_PER_PT : 0;
+
+                expect({ spacing, lines, size: Math.abs(size - sizePt) < 0.1, first: Math.abs((first?.bottom ?? 0) - firstPt) < 0.35, pitch: Math.abs((second?.bottom ?? 0) - (first?.bottom ?? 0) - pitchPt) < 0.1 }).toEqual({
+                    spacing,
+                    lines,
+                    size: true,
+                    first: true,
+                    pitch: true,
+                });
             }
         } finally {
             await rm(directory, { recursive: true, force: true });

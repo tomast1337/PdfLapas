@@ -311,11 +311,21 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             runs.push({ run, size: parseFloat(getComputedStyle(run).fontSize), lineHeight: run.style.lineHeight.endsWith("px") ? parseFloat(run.style.lineHeight) : NaN });
         }
 
-        const paragraphs: { paragraph: HTMLElement; largest: number; lineHeight: number; baseline: number; top: number; before: number; after: number }[] = [];
+        const paragraphs: { paragraph: HTMLElement; largest: number; lineHeight: number; baseline: number; top: number; before: number; after: number; fixed: boolean; share: number }[] = [];
 
         for (const paragraph of Array.from(content.querySelectorAll<HTMLElement>(".text-paragraph"))) {
             const { lineHeight, top, marginTop, marginBottom } = paragraph.style;
+            // How a level moves the line (data-text-fit-line): `fixed` and `bottom` keep the part below the baseline at
+            // its bottom (a share of NaN), `top <share>` keeps the baseline at most that share of the line down.
+            const fitLine = (paragraph.dataset.textFitLine ?? "top 1").trim();
+            const [kind, share = "", ...rest] = fitLine.split(/\s+/);
             let largest = 0;
+
+            if (fitLine !== "fixed" && fitLine !== "bottom" && !(kind === "top" && Number(share) > 0 && Number(share) <= 1 && !rest.length)) {
+                const name = box.dataset.objectName ?? "unnamed text box";
+
+                throw new Error(`Cannot print '${name}': a paragraph's data-text-fit-line is "fixed", "bottom" or "top" and a share above 0 and at most 1, got ${JSON.stringify(paragraph.dataset.textFitLine)} (PdfLapas HTML profile)`);
+            }
 
             for (const run of Array.from(paragraph.querySelectorAll<HTMLElement>(".text-run"))) {
                 largest = Math.max(largest, parseFloat(getComputedStyle(run).fontSize));
@@ -329,6 +339,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 top: top.endsWith("px") ? parseFloat(top) : NaN,
                 before: marginTop.endsWith("px") ? parseFloat(marginTop) : NaN,
                 after: marginBottom.endsWith("px") ? parseFloat(marginBottom) : NaN,
+                fixed: fitLine === "fixed",
+                share: kind === "top" ? Number(share) : NaN,
             });
         }
 
@@ -345,13 +357,16 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 }
             }
 
-            for (const { paragraph, largest, lineHeight, baseline, top, before, after } of paragraphs) {
-                // The line follows its largest run's size, less the spacing scale, and keeps its baseline unless that
-                // falls below the line: LibreOffice cuts the space under the text (ImpEditEngine::CreateLines).
-                // shortcut: so does a line of fixed or proportional spacing, whose line LibreOffice cuts above the
-                // text and whose fixed height does not follow the font; model them once their shrink is measured.
+            for (const { paragraph, largest, lineHeight, baseline, top, before, after, fixed, share } of paragraphs) {
+                // The line follows its largest run's size (unless fixed), less the spacing scale, as
+                // ImpEditEngine::CreateLines shortens it: cut above the text, or below it down to `share` of the line.
+                // shortcut: Chromium grows a line shorter than a run's ascent less its descent (0.69em of Arial), whose
+                // 0-height box at the glyphs' middle then sticks out above the line, shrunk or not: 16pt text on exact
+                // 10pt lines is drawn 0.6pt apart more and shrinks a level further than in LibreOffice; move the runs'
+                // boxes into the line when a deck spaces its lines that close.
                 const ratio = largest > 0 ? scaled(largest) / largest : font;
-                const height = lineHeight * ratio * spacing;
+                const height = lineHeight * (fixed ? 1 : ratio) * spacing;
+                const moved = Number.isNaN(share) ? height - (lineHeight - baseline) * ratio : Math.min(baseline * ratio, share * height);
 
                 if (Number.isFinite(lineHeight)) {
                     paragraph.style.lineHeight = `${height}px`;
@@ -362,7 +377,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 // shortcut: the strut baseline's floor stays the unscaled line's (printWorkarounds strutBaseline), up to
                 // 1 device px off; recompute it from data-line-baseline when shrunk baselines are measured.
                 if (Number.isFinite(top)) {
-                    paragraph.style.top = Number.isFinite(baseline) && Number.isFinite(height) ? `${top + Math.min(baseline * ratio, height) - baseline - (height - lineHeight) / 2}px` : `${top * ratio}px`;
+                    paragraph.style.top = Number.isFinite(moved) ? `${top + moved - baseline - (height - lineHeight) / 2}px` : `${top * ratio}px`;
                 }
 
                 if (Number.isFinite(before)) {

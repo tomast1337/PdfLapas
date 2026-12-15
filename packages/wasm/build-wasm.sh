@@ -229,7 +229,9 @@ root=$PWD
 # unzoomed (#958), 2,707,189 -> 2,707,585 B measured; budget = that size.
 # +225 B: a cluster's face that maps it as written comes before one that maps only its decomposition, as PowerPoint
 # draws U+226E (#947), 2,707,585 -> 2,707,810 B measured; budget = that size.
-GZIP_BUDGET=2707810
+# +2,345 B: a shrunk spaced line moves its baseline by its data-text-fit-line rule (fixed, bottom or top share), as
+# LibreOffice shortens it (#970), 2,707,810 -> 2,710,155 B measured; budget = that size.
+GZIP_BUDGET=2710155
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

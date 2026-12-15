@@ -327,9 +327,22 @@ export type NormalizedTextParagraph = {
      * right side, and `cellRoom` how far each character's cell starts above its glyph's advance (the box's top padding
      * holds it). `columnShift` moves the characters of every column and their underline that far right of the column's
      * middle (negative: left) without moving the columns, and `wrapShift` moves those of every column but the
-     * paragraph's last that much further.
+     * paragraph's last that much further. `shrink` says how a shrink level (`NormalizedTextBox.fit`) moves the line
+     * (HTML profile, Text): `fixed`, a height that does not follow the font, and `bottom` keep the part below each
+     * baseline at the line's bottom; `top` keeps the baseline at most `share` of the new line down; absent, `top` with
+     * a share of 1.
      */
-    lineBox: { height: Px; baseline: Px; markBaseline?: Px; breakBaseline?: Px; markHeight?: Px; cellRoom?: Px; columnShift?: Px; wrapShift?: Px };
+    lineBox: {
+        height: Px;
+        baseline: Px;
+        markBaseline?: Px;
+        breakBaseline?: Px;
+        markHeight?: Px;
+        cellRoom?: Px;
+        columnShift?: Px;
+        wrapShift?: Px;
+        shrink?: { kind: "fixed" } | { kind: "bottom" } | { kind: "top"; share: number };
+    };
     /**
      * Adjacent spaces collapse to the larger (CSS margins); a producer that wants them added moves the space after here.
      * In stacked columns both lie across the columns, before the paragraph's first column and after its last in the

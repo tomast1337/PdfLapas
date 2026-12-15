@@ -8,8 +8,8 @@ use super::style::{Style, font_families, integer, keyword, number, px, shadow, s
 use crate::color::parse_color;
 use crate::model::{
     Bullet, ColumnCellBox, Decoration, DecorationPiece, DecorationShape, EmBand, Keycap, KeycapBase, LineBox, LineStartFace, LineStartFaces,
-    MAX_TEXT_FIT_STEPS, Outline, Paragraph, ParagraphAlign, Run, Shadow, ShadowKind, Shrink, ShrinkLevel, Synthesis, TabAlign, TabStop, TextBox, TextDirection,
-    TextFit, VerticalAlign, WordSpacing, ZigzagLine,
+    MAX_TEXT_FIT_STEPS, Outline, Paragraph, ParagraphAlign, Run, Shadow, ShadowKind, Shrink, ShrinkLevel, ShrinkLine, Synthesis, TabAlign, TabStop, TextBox,
+    TextDirection, TextFit, VerticalAlign, WordSpacing, ZigzagLine,
 };
 
 /// Attributes of the element that holds a text box.
@@ -32,6 +32,7 @@ const PARAGRAPH_ATTRS: &[&str] = &[
     "data-mark-line-height",
     "data-cell-room",
     "data-wrap-shift",
+    "data-text-fit-line",
     "data-tab-stops",
     "data-bullet-level",
     "data-bullet-type",
@@ -351,6 +352,19 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
             wrap_shift: match element.attr("data-wrap-shift")? {
                 Some(value) => number(&value).map_err(|e| format!("attribute 'data-wrap-shift': {e}"))?,
                 None => 0.0,
+            },
+            shrink: match element.attr("data-text-fit-line")?.as_deref().map(str::trim) {
+                None => ShrinkLine::Top(1.0),
+                Some("fixed") => ShrinkLine::Fixed,
+                Some("bottom") => ShrinkLine::Bottom,
+                Some(value) => match value.strip_prefix("top ").map(|share| number(share.trim())) {
+                    Some(Ok(share)) if share > 0.0 && share <= 1.0 => ShrinkLine::Top(share),
+                    _ => {
+                        return Err(format!(
+                            "attribute 'data-text-fit-line': '{value}' is not 'fixed', 'bottom' or 'top' and a share above 0 and at most 1"
+                        ));
+                    }
+                },
             },
         },
         // Stacked in columns the spaces are logical, before the first column and after the last in the columns' order.
@@ -1099,8 +1113,8 @@ fn glow(element: &Element<'_>, style: &Style<'_>) -> Result<Option<Shadow>, Stri
 mod tests {
     use crate::color::Rgba;
     use crate::model::{
-        DecorationPiece, DecorationShape, EmBand, ParagraphAlign, Shrink, ShrinkLevel, SlideObject, Synthesis, TabAlign, TextFit, TextObject, VerticalAlign,
-        ZigzagLine,
+        DecorationPiece, DecorationShape, EmBand, ParagraphAlign, Shrink, ShrinkLevel, ShrinkLine, SlideObject, Synthesis, TabAlign, TextFit, TextObject,
+        VerticalAlign, ZigzagLine,
     };
     use crate::profile::parse;
     use crate::profile::tests::document;
@@ -1332,6 +1346,22 @@ mod tests {
         assert_eq!(line_box(""), Ok(Some((16.0, 16.0))));
         let error = line_box(r#" data-mark-baseline="high""#).err().unwrap_or_default();
         assert!(error.contains("attribute 'data-mark-baseline'"), "{error}");
+    }
+
+    #[test]
+    fn reads_how_a_shrink_level_moves_the_line() {
+        let fit_line = |attrs: &str| {
+            let html = format!(r#"<div class="text-paragraph" data-line-baseline="16"{attrs} style="{PARAGRAPH_STYLE}"></div>"#);
+            text_object(&html).map(|o| o.text.and_then(|t| t.paragraphs.first().map(|p| p.line_box.shrink)))
+        };
+        assert_eq!(fit_line(""), Ok(Some(ShrinkLine::Top(1.0))));
+        assert_eq!(fit_line(r#" data-text-fit-line="fixed""#), Ok(Some(ShrinkLine::Fixed)));
+        assert_eq!(fit_line(r#" data-text-fit-line="bottom""#), Ok(Some(ShrinkLine::Bottom)));
+        assert_eq!(fit_line(r#" data-text-fit-line="top 0.8""#), Ok(Some(ShrinkLine::Top(0.8))));
+        for value in ["top", "top0.8", "top 0", "top 1.5", "bottom 1", "middle"] {
+            let error = fit_line(&format!(r#" data-text-fit-line="{value}""#)).err().unwrap_or_default();
+            assert!(error.contains("attribute 'data-text-fit-line'"), "{value}: {error}");
+        }
     }
 
     #[test]

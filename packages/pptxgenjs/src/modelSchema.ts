@@ -227,6 +227,7 @@ const textBox = z.strictObject({
                 cellRoom: pxValue.optional(),
                 columnShift: pxValue.optional(),
                 wrapShift: pxValue.optional(),
+                shrink: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("fixed") }), z.strictObject({ kind: z.literal("bottom") }), z.strictObject({ kind: z.literal("top"), share: z.number().gt(0).lte(1) })]).optional(),
             }),
             spaceBefore: pxValue,
             spaceAfter: pxValue,

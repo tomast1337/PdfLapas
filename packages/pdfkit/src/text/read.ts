@@ -98,6 +98,8 @@ export type Paragraph = {
     readonly baseline: number;
     readonly markBaseline: number;
     readonly breakBaseline: number;
+    /** `data-text-fit-line`: how a shrink level moves the line (docs/HTML_PROFILE.md, Text); absent, `top` with a share of 1. */
+    readonly shrinkLine?: ShrinkLine;
     readonly spaceBefore: number;
     readonly spaceAfter: number;
     readonly tabSize: number;
@@ -117,6 +119,8 @@ export type Paragraph = {
     /** Stacked in columns: the paragraph's column metrics (docs/HTML_PROFILE.md, Text direction). */
     readonly columns?: ParagraphColumns;
 };
+
+export type ShrinkLine = { readonly kind: "fixed" } | { readonly kind: "bottom" } | { readonly kind: "top"; readonly share: number };
 
 export type ParagraphColumns = {
     /** `data-cell-room`: how far each character's cell starts above its glyph's advance. */
@@ -467,6 +471,18 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         const lineHeight = requiredPx(paragraphStyle, "line-height", "a paragraph's line-height");
         const baseline = requiredNumber(paragraphElement, "data-line-baseline", "a paragraph's data-line-baseline");
         const optionalBaseline = (name: string) => (hasAttribute(paragraphElement, name) ? requiredNumber(paragraphElement, name, `a paragraph's ${name}`) : baseline);
+        const fitLine = attribute(paragraphElement, "data-text-fit-line", "top 1").trim();
+        const [fitKind, fitShare, ...fitRest] = fitLine.split(/\s+/);
+        let shrinkLine: ShrinkLine;
+
+        if (fitLine === "fixed" || fitLine === "bottom") {
+            shrinkLine = { kind: fitLine };
+        } else if (fitKind === "top" && Number(fitShare) > 0 && Number(fitShare) <= 1 && fitRest.length === 0) {
+            shrinkLine = { kind: "top", share: Number(fitShare) };
+        } else {
+            throw new Error(`invalid PdfLapas HTML: a paragraph's data-text-fit-line is "fixed", "bottom" or "top" and a share above 0 and at most 1, got ${JSON.stringify(fitLine)}`);
+        }
+
         const parts = children(paragraphElement);
         const bulletElement = parts.find(child => hasClass(child, "text-bullet"));
         const runs: Run[] = [];
@@ -955,6 +971,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             baseline,
             markBaseline,
             breakBaseline,
+            shrinkLine,
             // Stacked in columns the spaces are logical, before the first column and after the last, and so is the indent.
             spaceBefore: takePx(paragraphStyle, "margin-block-start", takePx(paragraphStyle, "margin-top", 0)),
             spaceAfter: takePx(paragraphStyle, "margin-block-end", takePx(paragraphStyle, "margin-bottom", 0)),
@@ -970,7 +987,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
         const columnAttributes = columns ? ["data-cell-room", "data-mark-line-height", "data-wrap-shift"] : [];
 
-        reportUnread(paragraphElement, paragraphStyle, ["data-line-baseline", "data-mark-baseline", "data-break-baseline", "data-tab-stops", "data-line-start-faces", ...bulletAttributes, ...columnAttributes], report);
+        reportUnread(paragraphElement, paragraphStyle, ["data-line-baseline", "data-mark-baseline", "data-break-baseline", "data-text-fit-line", "data-tab-stops", "data-line-start-faces", ...bulletAttributes, ...columnAttributes], report);
         paragraphs.push(paragraph);
     }
 

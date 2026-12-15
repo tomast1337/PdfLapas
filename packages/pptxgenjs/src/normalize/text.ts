@@ -1958,6 +1958,15 @@ export function paragraphLineBox(
     // An exact line height (`<a:spcPts>`) is fixed whatever the line holds.
     const exact = paragraph.spacing !== undefined && "exact" in paragraph.spacing;
 
+    // How a shrink level moves a spaced line (RENDERING_TARGETS.shrinksText, editeng ImpEditEngine::CreateLines): an
+    // exact line keeps its height, and an exact or proportionally wider line is cut above the text; a closer one keeps
+    // its baseline at most `closerBaselineShare` of the line down.
+    if (spaced && RENDERING_TARGETS[target].shrinksText) {
+        const shrink: NonNullable<NormalizedTextParagraph["lineBox"]["shrink"]> = exact ? { kind: "fixed" } : single.height > singleHeight ? { kind: "bottom" } : { kind: "top", share: PPTX_DEFAULTS.text.shrink.closerBaselineShare };
+
+        box = { ...box, shrink };
+    }
+
     if (RENDERING_TARGETS[target].escapementGrowsLine && !exact) {
         // The box grown by what the paragraph's raised or lowered runs stick out of it: each reaches the font-independent
         // line box at its drawn size, 1em above and `text.lineDescentEm` below its baseline, moved by its `baselineOffset`
@@ -1977,6 +1986,7 @@ export function paragraphLineBox(
             const { height, baseline, markBaseline, breakBaseline } = box;
 
             box = {
+                ...box,
                 height: px(height + above + below),
                 baseline: px(baseline + above),
                 ...(markBaseline === undefined ? {} : { markBaseline: px(markBaseline + above) }),
@@ -1995,10 +2005,16 @@ export function paragraphLineBox(
     // One division of whole numbers, so the HTML writes 23.36, not 23.359999999999996.
     const { cssDpi } = PPTX_DEFAULTS.units;
     const onGrid = (value: number) => px((Math.round((value * baselineGridPerInch) / cssDpi) * cssDpi) / baselineGridPerInch);
-    const { height, baseline, markBaseline, breakBaseline } = box;
+    const { height, baseline, markBaseline, breakBaseline, shrink } = box;
     const [line, mark, soft] = [onGrid(baseline), markBaseline === undefined ? undefined : onGrid(markBaseline), breakBaseline === undefined ? undefined : onGrid(breakBaseline)];
 
-    return { height, baseline: line, ...(mark !== undefined && mark !== line ? { markBaseline: mark } : {}), ...(soft !== undefined && soft !== line ? { breakBaseline: soft } : {}) };
+    return {
+        height,
+        baseline: line,
+        ...(mark !== undefined && mark !== line ? { markBaseline: mark } : {}),
+        ...(soft !== undefined && soft !== line ? { breakBaseline: soft } : {}),
+        ...(shrink ? { shrink } : {}),
+    };
 }
 
 /**

@@ -5,6 +5,7 @@ import { JSDOM } from "jsdom";
 import pptxgen from "pptxgenjs";
 import { PuppeteerGen } from "../../packages/pptxgenjs/src/node";
 import { PARITY_REGIONS, populateParityFixture } from "./fixture";
+import { rasterizeSlides } from "./raster";
 import { CROP_TARGET, PAGE_THRESHOLD } from "./thresholds";
 
 const threshold = Number(process.env.VISUAL_DIFF_THRESHOLD ?? PAGE_THRESHOLD);
@@ -119,9 +120,9 @@ const libreOfficeProfile = join(artifacts, "libreoffice-profile");
 progress("convert reference pdf");
 await run(["libreoffice", "--headless", `-env:UserInstallation=file://${libreOfficeProfile}`, "--convert-to", "pdf", "--outdir", artifacts, referencePptx]);
 progress("rasterize PDFs");
-await run(["pdftoppm", "-png", "-r", "96", referencePdf, join(artifacts, "reference")]);
-await run(["pdftoppm", "-png", "-r", "96", actualPdf, join(artifacts, "actual")]);
-await run(["pdftoppm", "-png", "-r", "96", wasmPdf, join(artifacts, "wasm")]);
+await rasterizeSlides(referencePdf, join(artifacts, "reference"));
+await rasterizeSlides(actualPdf, join(artifacts, "actual"));
+await rasterizeSlides(wasmPdf, join(artifacts, "wasm"));
 
 const files = await readdir(artifacts);
 const pageNumber = (file: string) => Number(file.match(/-(\d+)\.png$/)?.[1]);

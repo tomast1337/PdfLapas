@@ -1,6 +1,6 @@
 // Scores the PDFKit backend's PDFs against the same LibreOffice reference as the WASM decks, next to the Puppeteer
-// default's and the WASM backend's, with the tests/visual/wasm/compare.ts machinery (pdftoppm 96dpi, ImageMagick RMSE,
-// crops padded by 3 px). Run in the pinned visual image:
+// default's and the WASM backend's, with the tests/visual/wasm/compare.ts machinery (the 96 dpi grid from a
+// SUPERSAMPLE_DPI raster, raster.ts; ImageMagick RMSE, crops padded by 3 px). Run in the pinned visual image:
 //   bun run test:visual:pdfkit:docker [text|images|shapes|options|tables|tableOptions|svg|svgFilters|gif|webp|effects|htmlComponents ...]
 //
 // No gate and no baseline: the backend is a spike (#310), so this prints the score tables and writes
@@ -8,12 +8,10 @@
 // also scored against Chromium (the Puppeteer renderer), as tests/visual/wasm/compare.ts does: WASM's and PDFKit's RMSE
 // and text delta, which is what the htmlComponents deck's components are measured by (#871).
 //
-// A text crop can score worse for PDFKit with every glyph in the same place (#652): poppler floors a glyph's origin to
-// the pixel row, and PDFKit writes a baseline that lands on a whole pixel exactly (the text deck's p4-Text1 line
-// "Centered with exact spacing" at 208 px, 249 pt), where pdf-core's f32 sums land 3e-6 px above it and LibreOffice's
-// 1/1000 pt grid 0.03 px above it (249.023 pt). The PDF baselines agree to 1e-5 px, yet that line rasterizes one row
-// lower: 0.040 against WASM's 0.012. Moving every PDFKit baseline up 1e-3 px scores it 0.012 and moves other crops both
-// ways (p4-Text0 0.079 to 0.016, p2-Text1 0.050 to 0.103), so it is not a placement to correct in the renderer.
+// A glyph origin a hair either side of a whole pixel used to score as a whole row moved (#652): at plain 96 dpi poppler
+// floors it, so the text deck's p4-Text1 line "Centered with exact spacing", whose PDF baselines agree to 1e-5 px across
+// PDFKit, pdf-core and LibreOffice (249 pt), scored 0.040 for PDFKit against WASM's 0.012. The supersampled raster
+// scores both 0.0140.
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +22,7 @@ import { PAGE_SIZES } from "../../../packages/pptxgenjs/src/pageLayouts";
 import { CROP_TARGET, PAGE_THRESHOLD } from "../thresholds";
 import { createRenderer as createWasmRenderer } from "../wasm/backend";
 import { DECKS as WASM_DECKS } from "../wasm/decks";
+import { rasterizeSlides } from "../raster";
 import { readWords } from "../words";
 import { populateSvgFilterDeck, SVG_FILTER_PAGES } from "./svgFilterDeck";
 
@@ -113,7 +112,7 @@ for (const deckName of deckNames) {
     const warnings = pdfkit.warnings();
 
     for (const name of ["reference", ...ENGINES]) {
-        await run(["pdftoppm", "-png", "-r", "96", "-f", "1", "-l", String(PAGES), join(out, `${name}.pdf`), join(out, name)]);
+        await rasterizeSlides(join(out, `${name}.pdf`), join(out, name), PAGES);
     }
 
     const rendered = readdirSync(out);

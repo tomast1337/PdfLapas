@@ -136,7 +136,8 @@ fixture. Do not increase a visual threshold merely to make a regression pass.
 (`tests/visual/Dockerfile`), which is the only environment whose scores count.
 
 The visual test creates the same presentation through both APIs, converts the
-PptxGenJS `.pptx` to PDF with LibreOffice, rasterizes both PDFs with Poppler,
+PptxGenJS `.pptx` to PDF with LibreOffice, rasterizes both PDFs with Poppler
+at 385 dpi, area-averages them onto the 96 dpi grid (`tests/visual/raster.ts`),
 and uses ImageMagick's normalized RMSE metric. The default maximum difference
 is `0.12`; override it with `VISUAL_DIFF_THRESHOLD=0.10` as fidelity improves.
 LibreOffice, `pdftoppm`, and ImageMagick must be available on `PATH`.

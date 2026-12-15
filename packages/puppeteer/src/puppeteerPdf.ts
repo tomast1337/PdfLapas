@@ -2014,7 +2014,23 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     const [, offset = "", thickness = ""] = written.match(STRIKE_BAND) ?? fail(run, `data-strike-band="${written}", which is not '<offset>em <thickness>em'`);
 
                     const strikeBand = band(Number(offset), Number(thickness));
-                    const strike = { pieces: pieces(run, "data-strike"), color: style.color, segments: columns ? characterSegments(run, strikeBand) : placedAt(segments(run, strikeBand, turn, run.hasAttribute("data-strike-trim"))) };
+                    // data-strike-grid: the grid its band's top lies on from the text block's top.
+                    const writtenGrid = run.dataset.strikeGrid;
+                    const [, gridStep = ""] = writtenGrid === undefined ? [] : (writtenGrid.match(LINE_GRID) ?? fail(run, `data-strike-grid="${writtenGrid}", which is not a length in px above 0`));
+                    const strikeGrid = Number(gridStep);
+
+                    if (writtenGrid !== undefined && !(strikeGrid > 0)) {
+                        fail(run, `data-strike-grid="${writtenGrid}", which is not a length in px above 0`);
+                    }
+
+                    const content = run.closest(".text-content")?.getBoundingClientRect();
+                    const block = content && (turn === "clockwise" ? -content.right : turn === "counterclockwise" ? content.left : content.top);
+                    const strike: Decoration = {
+                        pieces: pieces(run, "data-strike"),
+                        color: style.color,
+                        segments: columns ? characterSegments(run, strikeBand) : placedAt(segments(run, strikeBand, turn, run.hasAttribute("data-strike-trim"))),
+                        ...(strikeGrid > 0 && block !== undefined && !columns ? { grid: strikeGrid, block } : {}),
+                    };
 
                     // Across each upright character, unturned.
                     if (columns) {
@@ -2189,10 +2205,11 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                         // The segment in the SVG's CSS px, P its band's top and t its thickness.
                         const start = (segment.start - originStart) / zoom;
                         const end = (segment.end - originStart) / zoom;
-                        const unsnapped = (segment.across === undefined ? (segment.top + segment.height * baseline - originTop) / zoom : (segment.top + segment.height / 2 - originTop) / zoom + segment.across) + segment.band.offset;
-                        // On a grid, floored to it from the text block's top, as pdf-core's `draw_decoration` (#794).
+                        const at = segment.across === undefined ? (segment.top + segment.height * baseline - originTop) / zoom : (segment.top + segment.height / 2 - originTop) / zoom + segment.across;
+                        // On a grid, from the text block's top, the baseline and the band's offset each rounded to it, as
+                        // pdf-core's `draw_decoration` (#794, #942).
                         const from = block === undefined ? 0 : (block - originTop) / zoom;
-                        const p = grid && block !== undefined ? from + Math.floor((unsnapped - from) / grid + GRID_EPSILON) * grid : unsnapped;
+                        const p = grid && block !== undefined ? from + (Math.round((at - from) / grid) + Math.round(segment.band.offset / grid)) * grid : at + segment.band.offset;
                         const t = segment.band.thickness;
                         // On a line starting with East Asian text, its East Asian pieces, rounded down.
                         const down = segment.eastAsian === true && eastAsian !== undefined;

@@ -233,7 +233,9 @@ root=$PWD
 # LibreOffice shortens it (#970), 2,707,810 -> 2,710,155 B measured; budget = that size.
 # +464 B: krilla vendored with its Type 3 descriptors' Ascent and Descent left out (#880), so its panic locations name
 # vendor/krilla/src/... instead of the registry path, 2,710,155 -> 2,710,619 B measured; budget = that size.
-GZIP_BUDGET=2710619
+# -236 B: a strike's band top and a grid underline's lie on the 1/600 in grid, baseline and offset rounded apart (#942),
+# 2,710,619 -> 2,710,383 B measured; budget = that size.
+GZIP_BUDGET=2710383
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

@@ -598,7 +598,7 @@ impl Renderer {
         paints: &[RunPaint],
         (ox, oy): (f32, f32),
         // Each line's baseline, where a line stacked in columns starts across (BoxLayout::line_x; empty otherwise), and
-        // the text block's top, which a grid underline band's top floors to the grid from (draw_decoration).
+        // the text block's top, which a grid band's top lies on the grid from (draw_decoration).
         (baselines, across, block): (&[f32], &[f32], Option<f32>),
     ) {
         let mut segments = std::mem::take(&mut self.decoration_segments);
@@ -878,7 +878,7 @@ impl Renderer {
 
     /// One segment's underline or strike: its pieces around its band (the line's `band` for a line-band underline), the
     /// underline in its colour, the strike in the run's.
-    /// On a grid, a line-band underline's top is floored to it from `block`, the text block's top (#794).
+    /// On a grid, a line-band underline's top and a strike's lie on it from `block`, the text block's top (#794, #942).
     fn draw_decoration(&mut self, surface: &mut Surface, paints: &[RunPaint], segment: &Segment, band: Option<Band>, block: Option<f32>) {
         let Some(paint) = paints.get(segment.paint) else { return };
         let decoration = &paint.decoration;
@@ -900,10 +900,15 @@ impl Renderer {
             .underline_line_grid
             .filter(|_| !segment.strike)
             .map(|step| (step, east_asian.is_some()));
-        let top = segment.baseline - band.offset;
-        let top = match (grid, block) {
-            (Some((step, _)), Some(block)) if decoration.underline_line_band => block + ((top - block) / step + GRID_EPSILON).floor() * step,
-            _ => top,
+        // On its grid, from the text block's top, the baseline and the band's offset each rounded to it (#942).
+        let snap = if segment.strike {
+            decoration.strike_grid
+        } else {
+            grid.map(|(step, _)| step).filter(|_| decoration.underline_line_band)
+        };
+        let top = match (snap, block) {
+            (Some(step), Some(block)) => block + (((segment.baseline - block) / step).round() - (band.offset / step).round()) * step,
+            _ => segment.baseline - band.offset,
         };
         let count: f64 = shape.pieces.iter().map(|piece| piece_count(piece, segment.end - segment.start, t)).sum();
         // Not a finite count within the budget (a huge letter-spacing makes millions): reported, not drawn.

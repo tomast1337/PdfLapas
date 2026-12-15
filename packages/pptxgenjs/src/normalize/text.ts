@@ -176,6 +176,16 @@ export function gridDecoration(band: NormalizedUnderlineBand, pieces: readonly N
     return { band: { ...band, thickness: thicknessPt / sizePt }, pieces: gridded };
 }
 
+/**
+ * A strike's `band` at `sizePt` on the target's grid (#942): its thickness rounded as `gridDecoration` rounds it, about
+ * the band's centre, in em of the size the glyphs are drawn at; the renderers put its top on the grid (`strikeGrid`).
+ */
+export function gridStrike(band: NormalizedUnderlineBand, pieces: readonly NormalizedDecorationPiece[], sizePt: number, gridPerInch: number | undefined): Required<NormalizedDecorationShape> {
+    const gridded = gridDecoration(band, pieces, sizePt, gridPerInch);
+
+    return { ...gridded, band: { ...gridded.band, position: band.position - (band.thickness - gridded.band.thickness) / 2 } };
+}
+
 /** A run's font size in px, before any superscript or subscript reduction. */
 function runFontSize(options: PptxGenJS.TextPropsOptions): Px {
     return pointsToPixels(pt(checkedSize(options.fontSize ?? PPTX_DEFAULTS.text.fontSizePt, "fontSize", PPTX_DEFAULTS.limits.fontSizePt)));
@@ -312,7 +322,8 @@ export function normalizeTextRun(
             : {}),
         strike,
         doubleStrike,
-        ...(strike ? { strikeShape: strikeBand ? gridDecoration(strikeBand, doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE, bandSizePt, decorationRules.gridPerInch) : { pieces: doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE } } : {}),
+        ...(strike ? { strikeShape: strikeBand ? gridStrike(strikeBand, doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE, bandSizePt, decorationRules.gridPerInch) : { pieces: doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE } } : {}),
+        ...(strike && decorationRules.gridPerInch !== undefined ? { strikeGrid: px(PPTX_DEFAULTS.units.cssDpi / decorationRules.gridPerInch) } : {}),
         ...(strike && decorationRules.strikeTrim ? { strikeTrim: true as const } : {}),
     };
     let runVerticalAlign: "sub" | "super" | "baseline" = "baseline";
@@ -595,7 +606,7 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
                   ...normalized,
                   decoration: {
                       ...normalized.decoration,
-                      strikeShape: gridDecoration(
+                      strikeShape: gridStrike(
                           { position: strikeout.position / unitsPerEm, thickness: strikeout.thickness / unitsPerEm },
                           normalized.decoration.doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE,
                           pixelsToPoints(normalized.fontSize),
@@ -1768,8 +1779,7 @@ export function normalizeText(
                 const advances = upright ? fontMetrics.glyphAdvances?.(face, run.bold, run.italic) : undefined;
                 const drawnFace = advances?.kind === "advances" ? advances.advances : undefined;
                 const drawnBand = drawnFace?.strikeout
-                    ? gridDecoration({ position: drawnFace.strikeout.position / drawnFace.unitsPerEm, thickness: drawnFace.strikeout.thickness / drawnFace.unitsPerEm }, [], pixelsToPoints(run.fontSize), RENDERING_TARGETS[target].decoration.gridPerInch)
-                          .band
+                    ? gridStrike({ position: drawnFace.strikeout.position / drawnFace.unitsPerEm, thickness: drawnFace.strikeout.thickness / drawnFace.unitsPerEm }, [], pixelsToPoints(run.fontSize), RENDERING_TARGETS[target].decoration.gridPerInch).band
                     : undefined;
                 const band = drawnBand ?? strikeShape?.band;
                 const decoration = strikeShape && band ? { ...run.decoration, strikeShape: { ...strikeShape, band } } : run.decoration;

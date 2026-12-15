@@ -1975,10 +1975,12 @@ export function paragraphLineBox(
         // written only in table cells (markFontFace), else takes the theme font.
         // shortcut: one line box per paragraph, so every line holds all the paragraph's runs and every break the largest
         // size before one; split it per line when the model gets a line box per line.
-        const baseline = place(runs);
-        const markBaseline = place([...runs, { fontFace: markFontFace, fontSize: markFontSize ?? last.fontSize }]);
+        // An East Asian run the face lacks counts in the face that draws it, as a run naming that face does (#942).
+        const drawn = runs.map(run => (isEastAsian(NOT_SPACE.exec(run.text)?.[0] ?? "") ? { ...run, fontFace: stackedFace(run, fontMetrics) } : run));
+        const baseline = place(drawn);
+        const markBaseline = place([...drawn, { fontFace: markFontFace, fontSize: markFontSize ?? last.fontSize }]);
         const breakSize = px(Math.max(0, ...runs.map((run, index) => (index > 0 && run.softBreakBefore ? (runs[index - 1]?.fontSize ?? 0) : 0))));
-        const breakBaseline = breakSize ? place([...runs, { fontFace: themeFontFace, fontSize: breakSize }]) : baseline;
+        const breakBaseline = breakSize ? place([...drawn, { fontFace: themeFontFace, fontSize: breakSize }]) : baseline;
 
         box = { ...single, baseline, ...(markBaseline !== baseline ? { markBaseline } : {}), ...(breakBaseline !== baseline ? { breakBaseline } : {}) };
     }

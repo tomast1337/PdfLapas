@@ -156,6 +156,30 @@ describe("text drawn wider than the slide (textStretchInches)", () => {
         expect(textOf(powerpoint[1]).margin).toEqual(textOf(libreoffice[1]).margin);
     });
 
+    // #942: measured against PowerPoint's PDF export of synthetic decks (Arial, Calibri, Times New Roman and MS Gothic
+    // columns at 10 to 60pt across a 13.333 x 7.5 in slide), stacked columns move 1/8000 per pt of x and 1/4500 per pt of
+    // y, whatever their anchors: 330 columns sat 0.13pt left of PowerPoint's on average, 0.08pt with the move.
+    test("moves stacked columns down and right by the shares of their text area's top left corner", () => {
+        const { powerpoint, libreoffice } = objects(deck => {
+            const slide = deck.addSlide();
+            const at = (y: number) => ({ x: 5, y, w: 2, h: 1.5, vert: "wordArtVert" as const, margin: 9, align: "right" as const, valign: "bottom" as const, fontFace: "Arial", fontSize: 12 });
+
+            slide.addText("Lorem", at(1));
+            slide.addText("Lorem", at(3));
+        });
+        const [, right, , left] = textOf(libreoffice[0]).margin;
+        const [top, , bottom] = textOf(powerpoint[0]).margin;
+        const lower = textOf(powerpoint[1]).margin;
+        const shift = (inchesToPixels(inches(5)) + left) * SHARE;
+
+        expect(textOf(powerpoint[0]).margin[3]).toBeCloseTo(left + shift, 9);
+        expect(textOf(powerpoint[0]).margin[1]).toBeCloseTo(right - shift, 9);
+        // The target's stacked cells set the top inset before the move; 2 in lower, the bottom-anchored text moves
+        // 2 in's share further down, not its bottom edge's.
+        expect(lower[0] - top).toBeCloseTo(inchesToPixels(inches(2)) * SHARE_Y, 9);
+        expect(lower[2] - bottom).toBeCloseTo(-inchesToPixels(inches(2)) * SHARE_Y, 9);
+    });
+
     test("moves each table cell's text by its own column's start, at most by its right inset", () => {
         const { powerpoint } = objects(deck => {
             const slide = deck.addSlide();

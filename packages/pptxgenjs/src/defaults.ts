@@ -164,6 +164,9 @@ export const PPTX_DEFAULTS = Object.freeze({
                 { font: 0.25, spacing: 0.8 },
             ],
             tolerancePx: 0.5,
+            // A shrunk line spaced closer than single (`lineSpacingMultiple` below 1) keeps its baseline at most this
+            // share of its new height down, as sw does (editeng ImpEditEngine::CreateLines, f80Percent).
+            closerBaselineShare: 0.8,
         } as const),
         flipH: false,
         flipV: false,

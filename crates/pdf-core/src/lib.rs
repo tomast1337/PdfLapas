@@ -1649,6 +1649,36 @@ mod tests {
         assert!(close(first, 19.2) && close(second - first, 19.2 + 4.8), "{first} {second}");
     }
 
+    // A spaced line shrinks as its data-text-fit-line says (ImpEditEngine::CreateLines): at the first level (24px kept,
+    // 0.9 of the spacing) an exact 20px line keeps its height times 0.9 and its 4.8px under the baseline, a 1.5x line
+    // shortens by 0.9 and keeps them too, and a 0.8x line keeps its baseline at most 0.8 of the new line down.
+    #[test]
+    fn a_shrunk_spaced_line_moves_its_baseline_by_its_rule() {
+        let Some(font) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: shrunk spaced lines not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(font);
+        let mut layout = BoxLayout::default();
+        for (shrink, height, lines, room, first, pitch) in [
+            (model::ShrinkLine::Fixed, 20.0, 6, 110.0, 18.0 - 4.8, 18.0),
+            (model::ShrinkLine::Bottom, 43.2, 3, 120.0, 38.88 - 4.8, 38.88),
+            (model::ShrinkLine::Top(0.8), 23.04, 6, 130.0, 0.8 * 20.736, 20.736),
+        ] {
+            let mut text = model::TextBox {
+                fit: build::shrink(),
+                ..text_box(&vec![(&["Lorem"] as &[&str], height, height - 4.8); lines])
+            };
+            for paragraph in &mut text.paragraphs {
+                paragraph.runs[0].font_size = 24.0;
+                paragraph.line_box.shrink = shrink;
+            }
+            r.fit_text(&text, 800.0, room, &mut layout);
+            let [got, next] = [0, 1].map(|i| layout.paras[i].y + layout.baselines[i]);
+            assert!((got - first).abs() < 0.01 && (next - got - pitch).abs() < 0.01, "{shrink:?}: {got} {next}");
+        }
+    }
+
     #[test]
     fn stacked_columns_wrap_words_and_start_a_column_at_a_soft_break() {
         let mut text = text_box(&[(&["ab cd", "e"], 36.0, 18.0)]);

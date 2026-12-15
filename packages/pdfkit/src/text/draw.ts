@@ -107,10 +107,10 @@ export function layoutBox(paint: Paint, box: TextBox, frame: Frame): { layout: B
     let layout = measureBox(paint, box, frame.width);
 
     // Each level lays out a copy of the box: its font scale sets the sizes, in whole pt as LibreOffice rounds them
-    // (ImpEditEngine::SeekCursor), its spacing scale the line heights and paragraph spacing too. A line keeps its
-    // baseline unless that falls below the line: LibreOffice cuts the space under the text (ImpEditEngine::CreateLines).
-    // shortcut: so does a line of fixed or proportional spacing, whose line LibreOffice cuts above the text and whose
-    // fixed height does not follow the font; model them once their shrink is measured.
+    // (ImpEditEngine::SeekCursor), its spacing scale the line heights and paragraph spacing too. A line moves as its
+    // data-text-fit-line says (ImpEditEngine::CreateLines): a `fixed` height does not follow the font, `fixed` and
+    // `bottom` lines keep the part below each baseline, scaled, at their bottom, and a `top` line keeps its baseline
+    // unless that falls below `share` of the line.
     if (box.fit.kind === "shrink") {
         for (const { font, spacing } of box.fit.levels) {
             if (layout.height <= innerHeight + box.fit.tolerance && layout.width <= innerWidth + box.fit.tolerance) {
@@ -133,16 +133,17 @@ export function layoutBox(paint: Paint, box: TextBox, frame: Frame): { layout: B
 
                 // The line follows its largest run's size.
                 const ratio = largest > 0 ? scaled(largest) / largest : font;
-                const lineHeight = paragraph.lineHeight * ratio * spacing;
-                const { bullet, columns } = paragraph;
+                const { bullet, columns, shrinkLine = { kind: "top", share: 1 } } = paragraph;
+                const lineHeight = paragraph.lineHeight * (shrinkLine.kind === "fixed" ? 1 : ratio) * spacing;
+                const moved = (baseline: number) => (shrinkLine.kind === "top" ? Math.min(baseline * ratio, shrinkLine.share * lineHeight) : lineHeight - (paragraph.lineHeight - baseline) * ratio);
 
                 paragraphs.push({
                     ...paragraph,
                     runs,
                     lineHeight,
-                    baseline: Math.min(paragraph.baseline * ratio, lineHeight),
-                    markBaseline: Math.min(paragraph.markBaseline * ratio, lineHeight),
-                    breakBaseline: Math.min(paragraph.breakBaseline * ratio, lineHeight),
+                    baseline: moved(paragraph.baseline),
+                    markBaseline: moved(paragraph.markBaseline),
+                    breakBaseline: moved(paragraph.breakBaseline),
                     spaceBefore: paragraph.spaceBefore * spacing,
                     spaceAfter: paragraph.spaceAfter * spacing,
                     ...(bullet ? { bullet: { ...bullet, size: scaled(bullet.size) } } : {}),

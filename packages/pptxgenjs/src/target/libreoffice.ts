@@ -217,6 +217,13 @@ const GENERIC_FALLBACK: GenericFallback = Object.freeze({
  * line's height and the paragraph spacing (CreateLines, CalcHeight). In LibreOffice 26.2.7's PDF export of synthetic
  * 4.4 x 1.6in boxes of 16pt Arial (19.2pt lines): 6 lines keep 16pt on 17.3pt lines, 7 go to 14pt on 15.1pt (0.85,
  * 0.9) and 9 to 12pt on 11.5pt (0.775, 0.8); 24pt goes to 22pt, 20pt to 16pt, and 5pt of space after a paragraph to 4pt.
+ * A spaced line shrinks by its own rule (`lineBox.shrink`, CreateLines): an exact `lineSpacing` keeps its height times
+ * the spacing scale alone, and it and a `lineSpacingMultiple` above 1 are cut above the text, keeping the part below
+ * the baseline; below 1 the baseline stays at most 0.8 of the shortened line down. In the same export of 16pt Arial
+ * boxes with `lineSpacingMultiple` 0.8, 1.5 and 2 and `lineSpacing` 10 and 30pt, anchored top, middle and bottom:
+ * lineSpacing 30 goes to 27pt lines with 16pt text, and 6 such lines to 4pt text on 24pt lines, the last level; 1.5 to
+ * 25.9pt lines with the baseline 22.6pt down; 0.8 to 15pt text on 13pt lines with the baseline 10.3pt down. Every
+ * baseline is within 0.4pt of this rule, where scaling them as single lines put them up to 3.6pt low.
  */
 export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     readsKern: false,

@@ -548,6 +548,8 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     ["data-mark-line-height", lineBox.markHeight === undefined ? undefined : String(lineBox.markHeight)],
                     ["data-cell-room", lineBox.cellRoom === undefined ? undefined : String(lineBox.cellRoom)],
                     ["data-wrap-shift", lineBox.wrapShift === undefined ? undefined : String(lineBox.wrapShift)],
+                    // Only a shrink box moves its lines by it.
+                    ["data-text-fit-line", text.fit !== "shrink" || !lineBox.shrink ? undefined : lineBox.shrink.kind === "top" ? `top ${lineBox.shrink.share}` : lineBox.shrink.kind],
                     ["data-tab-stops", paragraph.tabStops.length ? paragraph.tabStops.map(stop => `${stop.position}:${stop.alignment}`).join(",") : undefined],
                     ["data-bullet-level", bullet ? String(bullet.level) : undefined],
                     ["data-bullet-type", bullet?.kind],

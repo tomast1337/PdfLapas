@@ -449,6 +449,19 @@ pub(crate) struct LineBox {
     /// Stacked in columns: how much further right the characters of every column but the paragraph's last go
     /// (`data-wrap-shift`, 0 when the HTML gives none).
     pub(crate) wrap_shift: f32,
+    /// How a shrink level moves the line (`data-text-fit-line`, `Top(1.0)` when the HTML gives none).
+    pub(crate) shrink: ShrinkLine,
+}
+
+/// `data-text-fit-line` (docs/HTML_PROFILE.md, Text): with `r` the line's font ratio and `s` the level's spacing scale,
+/// a `Fixed` line becomes `s` times as tall and a `Bottom` or `Top` one `r s` times; `Fixed` and `Bottom` keep the part
+/// below each baseline, times `r`, at the line's bottom, and `Top(share)` scales each baseline by `r`, at most `share` of
+/// the new line down.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum ShrinkLine {
+    Fixed,
+    Bottom,
+    Top(f32),
 }
 
 pub(crate) struct Bullet {
@@ -836,6 +849,7 @@ pub(crate) mod build {
                 cell_room: 0.0,
                 column_shift: 0.0,
                 wrap_shift: 0.0,
+                shrink: ShrinkLine::Top(1.0),
             },
             space_before: 0.0,
             space_after: 0.0,

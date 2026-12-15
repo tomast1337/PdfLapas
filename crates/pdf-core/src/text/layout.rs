@@ -13,7 +13,7 @@ use krilla::paint::Stroke;
 use crate::Renderer;
 use crate::color::Rgba;
 use crate::effect::Effect;
-use crate::model::{Decoration, EmBand, Keycap, LineBox, ParagraphAlign, ShrinkLevel, Synthesis, TextBox, TextDirection, TextFit};
+use crate::model::{Decoration, EmBand, Keycap, LineBox, ParagraphAlign, ShrinkLevel, ShrinkLine, Synthesis, TextBox, TextDirection, TextFit};
 use crate::text::draw::is_east_asian;
 use crate::text::tabs::{MAX_TAB_REBREAK_BYTES, RTL_TAB_MARK, TAB_PLACEHOLDER, TabRuler, place_tabs, tab_box};
 
@@ -295,27 +295,31 @@ impl Renderer {
                 cell_room,
                 column_shift,
                 wrap_shift,
+                shrink,
             } = paragraph.line_box;
             // shortcut: vertical text keeps one baseline on every line, as in the Puppeteer print step (stacked text
             // breaks after every character); give it the mark and break baselines once vertical text is measured.
             let horizontal = text.direction == TextDirection::Horizontal;
             // Chromium's central baseline: the line's middle, each run moved off it by its paint's `baseline_offset`.
             let baseline = if central { height / 2.0 } else { baseline };
-            // The spacing scale shortens the line, which keeps its baseline unless that falls below the line:
-            // LibreOffice cuts the space under the text (ImpEditEngine::CreateLines).
-            // shortcut: so does a line of fixed or proportional spacing, whose line LibreOffice cuts above the text and
-            // whose fixed height does not follow the font; model them once their shrink is measured.
-            let line_height = height * scale * level.spacing;
-            let lowest = if level == ShrinkLevel::NONE { f32::INFINITY } else { line_height };
+            // The spacing scale shortens the line as `data-text-fit-line` says (ImpEditEngine::CreateLines): LibreOffice
+            // cuts it above the text, or below it down to a share of the line.
+            let line_height = height * if shrink == ShrinkLine::Fixed { 1.0 } else { scale } * level.spacing;
+            let moved = |baseline: f32| match shrink {
+                _ if level == ShrinkLevel::NONE => baseline * scale,
+                ShrinkLine::Top(share) => (baseline * scale).min(share * line_height),
+                ShrinkLine::Fixed | ShrinkLine::Bottom => line_height - (height - baseline) * scale,
+            };
             let line_box = LineBox {
                 height: line_height,
-                baseline: (baseline * scale).min(lowest),
-                mark_baseline: (if horizontal { mark_baseline } else { baseline } * scale).min(lowest),
-                break_baseline: (if horizontal { break_baseline } else { baseline } * scale).min(lowest),
+                baseline: moved(baseline),
+                mark_baseline: moved(if horizontal { mark_baseline } else { baseline }),
+                break_baseline: moved(if horizontal { break_baseline } else { baseline }),
                 mark_height: mark_height * scale * level.spacing,
                 cell_room: cell_room * scale,
                 column_shift: column_shift * scale,
                 wrap_shift: wrap_shift * scale,
+                shrink,
             };
             let mut families = std::mem::take(&mut self.span_families);
             families.clear();

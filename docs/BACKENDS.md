@@ -96,8 +96,8 @@ same subset, with the same `render(document, { baseUrl, loadResource })` options
   document out into one display list per page (`documentDisplayList()`, [COMPONENTS.md](./COMPONENTS.md#display-list-format))
   and draws each page from it: its size, its content, its links (a URL as a URI annotation with the `title` as its
   tooltip, `#id` as a named destination) and the `<title>`. A font the loader loads is parsed with fontkit and
-  embedded as a subset, as PDFKit embeds any face; a face it cannot draw (a bitmap colour font) is reported in
-  `warnings()`.
+  embedded as a subset, as PDFKit embeds any face; a CBDT colour bitmap face's glyphs are drawn as images (a Type 3
+  font), and a face it cannot draw (an sbix, COLR or SVG colour font) is reported in `warnings()`.
 
 The pools (`createWasmRendererPool()`, `createNativeRendererPool()`, `createPdfkitRendererPool()`) paginate too,
 without a loader: their documents cross into threads.
@@ -698,7 +698,8 @@ it does not read, so nothing is dropped silently.
 least one is required. Office faces fall back to the same metric-compatible faces as the WASM backend (Calibri ->
 Carlito, Arial -> Liberation Sans, ..., then DejaVu Sans, Liberation Sans and Noto Sans CJK JP), each character
 in the first face that has its glyph. A face neither supplied nor aliased goes to `onMissingFont`. Under Node/Bun,
-`loadSystemFonts()` reads the same faces as the WASM one, without the bitmap emoji font PDFKit cannot embed.
+`loadSystemFonts()` reads the same faces as the WASM one. A colour bitmap (CBDT) emoji font such as Noto Color Emoji
+draws only the emoji a component's layout puts in it, as images; slide text is shaped in outline faces only.
 
 ```typescript
 import PuppeteerGen from "@pdflapas/pptxgenjs";

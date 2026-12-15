@@ -74,8 +74,8 @@ async function words(pdf: string): Promise<{ text: string; x: number; y: number 
 }
 
 const dirs = process.env.FONT_DIRS?.split(":");
-// Each renderer with its own default fonts (PDFKit's leave out bitmap colour emoji, which it cannot draw). Missing faces
-// are part of what the fonts fixtures measure: the text is drawn in a fallback face and scored.
+// Each renderer with its own default fonts. Missing faces are part of what the fonts fixtures measure: the text is drawn
+// in a fallback face and scored.
 const wasm = await createWasmRenderer({ fonts: await loadSystemFonts({ dirs }), onMissingFont: "ignore" });
 const pdfkit = await createPdfkitRenderer({ fonts: await loadPdfkitFonts({ dirs }), onMissingFont: "ignore" });
 const renderers: readonly (readonly [CssRenderer, PresentationRenderer])[] = [

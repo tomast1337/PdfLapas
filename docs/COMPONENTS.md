@@ -357,10 +357,10 @@ Where the result still differs from Chromium (see the fonts group of [CSS_SUPPOR
 - **PDF font metrics.** The WASM renderer's PDF gives each font the OS/2 typographic ascent and descent, while
   Chromium and PDFKit give the `hhea` ones. The glyphs are drawn in the same place, but the word boxes a PDF reader
   computes differ, by 0.11 em for Liberation Mono's descent (`font-named-families`, `font-generic-families`). PDFKit's
-  descent for Noto Sans CJK differs from Chromium's the same way (`font-cjk`), and the WASM renderer's colour emoji
-  glyphs have a taller box (`font-emoji`).
-- **Colour emoji in PDFKit.** PDFKit cannot draw bitmap colour emoji fonts such as Noto Color Emoji, so its default
-  fonts leave them out and emoji draw as missing glyphs.
+  descent for Noto Sans CJK differs from Chromium's the same way (`font-cjk`).
+- **Colour emoji in PDFKit.** PDFKit draws a component's colour emoji from CBDT bitmap fonts such as Noto Color Emoji
+  (in its default fonts), as images in a Type 3 font as Chromium does; sbix, COLR and SVG colour fonts are not drawn,
+  and slide text (outside components) does not fall back to a colour emoji face.
 - **`@font-face`** is not loaded (an error, see above).
 
 ## PDFKit backend

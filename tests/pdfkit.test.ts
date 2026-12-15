@@ -23,6 +23,7 @@ import { breakOpportunities } from "../packages/pdfkit/src/lineBreak";
 import { record, strokeOutline } from "../packages/pdfkit/src/path";
 import { layoutText } from "../packages/pdfkit/src/text/layout";
 import { createShaper } from "../packages/pdfkit/src/text/shaper";
+import { bitmapGlyph } from "../packages/pdfkit/src/text/bitmap";
 import { faceChain, parseFonts } from "../packages/pdfkit/src/fonts";
 import { wasmComponentLayout } from "../packages/pdfkit/src/component";
 import { renderHtml } from "../packages/pdfkit/src/document";
@@ -41,6 +42,7 @@ const createDocument = () => new JSDOM("<!DOCTYPE html><html><head></head><body>
 const systemFonts = await loadSystemFonts();
 const liberationSans = await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ });
 const cjkSans = await loadSystemFonts({ match: /^NotoSansCJK-Regular\.ttc$/ }).catch(() => []);
+const emojiFont = await loadSystemFonts({ match: /^NotoColorEmoji\.ttf$/ }).catch(() => []);
 const pdftotext = Bun.which("pdftotext");
 
 /** The inflated content streams of every page, in page order (PDFKit starts each with its y flip). */
@@ -417,6 +419,63 @@ describe("PDFKit renderer", () => {
 
                 expect(text.trim().split(/\s+/)).toEqual(["Lorem", "ipsum", "dolor"]);
             }
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+            await pdfkit.close();
+            await wasm.close();
+        }
+    });
+
+    test.skipIf(!pdftotext || !emojiFont.length)("draws a component's colour emoji as a Type 3 font of PNG glyphs, with the word box WASM's has (#880)", async () => {
+        const [cbdtFont] = parseFonts(emojiFont);
+        const glyphs = cbdtFont?.glyphs;
+
+        // Noto Color Emoji's one strike: 136 x 128 px PNGs at 109 ppem.
+        expect(glyphs?.kind).toBe("bitmap");
+        if (glyphs?.kind === "bitmap") {
+            // `as`: fontkit gives a bitmap face no glyph objects, so its cmap is read directly.
+            const id = (cbdtFont?.font as unknown as { _cmapProcessor: { lookup(code: number): number } })._cmapProcessor.lookup(0x1f642);
+            const glyph = bitmapGlyph(glyphs.cblc, glyphs.cbdt, id, 20);
+
+            expect(glyph.kind === "png" && [glyph.ppem, glyph.width, glyph.height, [...glyph.png.subarray(1, 4)]]).toEqual([109, 136, 128, [0x50, 0x4e, 0x47]]);
+            expect(bitmapGlyph(glyphs.cblc, glyphs.cbdt, 0xffff, 20).kind).toBe("none");
+            expect(bitmapGlyph(glyphs.cblc.subarray(0, 20), glyphs.cbdt, 1, 20).kind).toBe("none");
+        }
+
+        const pdfkit = await createPdfkitRenderer({ fonts: [...liberationSans, ...emojiFont] });
+        const wasm = await createWasmRenderer({ fonts: [...liberationSans, ...emojiFont] });
+        const deck = new NodePuppeteerGen(PAGE);
+
+        deck.registerComponent("test/emoji", 1, { render: () => `<p style="margin:0;font-family:'Liberation Sans';font-size:20px">Lorem 🙂 ipsum</p>` });
+        deck.addSlide().addComponent({ type: "test/emoji", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 1 });
+        const directory = await mkdtemp(join(tmpdir(), "pdfkit-emoji-"));
+        const boxes: string[][] = [];
+
+        try {
+            for (const renderer of [pdfkit, wasm]) {
+                const file = join(directory, "deck.pdf");
+                const pdf = await renderer.render(await deck.toHtml());
+
+                await writeFile(file, pdf);
+                if (renderer === pdfkit) {
+                    const text = new TextDecoder("latin1").decode(pdf);
+
+                    // A colour picture (RGB with an alpha mask), not an outline glyph or a missing one.
+                    expect(text).toContain("/Subtype /Type3");
+                    expect(imageObjects(pdf).some(image => image.includes("/DeviceRGB") && image.includes("/SMask"))).toBe(true);
+                    expect(pdfkit.warnings()).toEqual([]);
+                }
+
+                const words = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"]).stdout.toString();
+
+                boxes.push(
+                    [...words.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="[\d.]+" yMax="([\d.]+)">(.*?)<\/word>/g)].map(([, x, top, bottom, word]) => `${word} ${Number(x).toFixed(1)} ${Number(top).toFixed(1)} ${Number(bottom).toFixed(1)}`),
+                );
+            }
+
+            // Neither writes the emoji font's ascent or descent, as Chromium does not: a reader's default box for both.
+            expect(boxes[0]?.map(box => box.split(" ")[0])).toEqual(["Lorem", "🙂", "ipsum"]);
+            expect(boxes[0]).toEqual(boxes[1]!);
         } finally {
             await rm(directory, { recursive: true, force: true });
             await pdfkit.close();

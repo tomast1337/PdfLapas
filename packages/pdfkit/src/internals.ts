@@ -52,6 +52,8 @@ type PdfkitInternals = {
     };
     ref(data: Record<string, unknown>): PdfReference;
     addContent(data: string): void;
+    /** A PDFKit image of the bytes, its XObject (`obj`) written once `embed` is called. */
+    openImage(src: ArrayBuffer): { readonly obj: unknown; embed(doc: PDFKit.PDFDocument): void };
 };
 
 export function internals(doc: PDFKit.PDFDocument): PdfkitInternals {

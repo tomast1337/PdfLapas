@@ -11,6 +11,7 @@ import { internals, opacityGroup } from "./internals";
 import { captureFill, captureStroke, fill, type Paint, pdfNumber, stroke, useFace } from "./paint";
 import { PDF_MITER_LIMIT } from "./path";
 import { drawSvgImage } from "./svgImage";
+import { bitmapGlyph } from "./text/bitmap";
 import { reportUnread } from "./text/read";
 
 /** A box of a component made of nested sized boxes, each at its parent's top-left. */
@@ -196,6 +197,129 @@ export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: read
             const face = listFace.face;
             const runColor = { rgb: [op.color[0], op.color[1], op.color[2]] as const, alpha: op.color[3] };
             const pdf = internals(doc);
+
+            if (face.glyphs.kind === "bitmap") {
+                // Colour bitmap glyphs as Chromium writes them: a Type 3 font (1000 units an em) whose glyphs paint their
+                // PNGs, each glyph at its pen by its own Tm, so the run still extracts as text. No FontDescriptor: a
+                // reader then gives the glyphs its default ascent and descent, as for Chromium's.
+                // shortcut: each run embeds its own copy of a glyph's PNG; share them per document if emoji-heavy decks grow.
+                const { cblc, cbdt } = face.glyphs;
+                const codes = new Map<number, number>();
+                const procs: Record<string, unknown> = {};
+                const images: Record<string, unknown> = {};
+                const names: string[] = [];
+                const widths: number[] = [];
+                const unicode: string[] = [];
+                const box = [0, 0, 0, 0];
+                const name = `CE${Object.keys(pdf.page.fonts).length + 1}`;
+                const shown: string[] = [];
+                const on = pdf.page.height - op.y;
+                let pen = op.x;
+                let previous: readonly [number, number] | undefined;
+
+                for (const [id, advance, dx, dy, start, end] of op.glyphs) {
+                    let code = codes.get(id);
+
+                    // One-byte codes: a run of more distinct glyphs draws its first 256.
+                    if (code === undefined && codes.size < 256) {
+                        const glyph = bitmapGlyph(cblc, cbdt, id, op.size);
+                        const width = (advance * 1000) / op.size;
+                        let proc = `${pdfNumber(width)} 0 d0`;
+
+                        code = codes.size;
+                        codes.set(id, code);
+                        if (glyph.kind === "png") {
+                            const image = pdf.openImage(glyph.png.slice().buffer);
+                            const scale = 1000 / glyph.ppem;
+                            const [x, y, w, h] = [glyph.bearingX * scale, (glyph.bearingY - glyph.height) * scale, glyph.width * scale, glyph.height * scale];
+
+                            if (!image.obj) {
+                                image.embed(doc);
+                            }
+
+                            images[`I${code}`] = image.obj;
+                            proc += ` q ${pdfNumber(w)} 0 0 ${pdfNumber(h)} ${pdfNumber(x)} ${pdfNumber(y)} cm /I${code} Do Q`;
+                            [box[0], box[1], box[2], box[3]] = [Math.min(box[0]!, x), Math.min(box[1]!, y), Math.max(box[2]!, x + w), Math.max(box[3]!, y + h)];
+                        }
+
+                        const stream = pdf.ref({});
+
+                        stream.end(new TextEncoder().encode(proc));
+                        procs[`g${code}`] = stream;
+                        names.push(`g${code}`);
+                        widths.push(width);
+                        // ToUnicode: the first glyph of a cluster maps to its text (UTF-16BE), the others of it to nothing.
+                        let hex = "";
+
+                        if (previous?.[0] !== start || previous[1] !== end) {
+                            for (let index = start; index < end; index++) {
+                                hex += op.text.charCodeAt(index).toString(16).padStart(4, "0");
+                            }
+                        }
+
+                        unicode.push(hex);
+                    }
+
+                    previous = [start, end];
+                    if (code !== undefined) {
+                        shown.push(`1 0 0 1 ${pdfNumber(pen + dx)} ${pdfNumber(on - dy)} Tm <${code.toString(16).padStart(2, "0")}> Tj`);
+                    }
+
+                    pen += advance;
+                }
+
+                if (codes.size === 256 && shown.length < op.glyphs.length) {
+                    paint.report(`component text "${op.text}" has more than 256 distinct colour bitmap glyphs in one run; the rest are not drawn`);
+                }
+
+                let cmap =
+                    "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Adobe-Identity-UCS def /CMapType 2 def 1 begincodespacerange <00> <ff> endcodespacerange";
+                const mapped: string[] = [];
+
+                for (const [code, hex] of unicode.entries()) {
+                    if (hex) {
+                        mapped.push(`<${code.toString(16).padStart(2, "0")}> <${hex}>`);
+                    }
+                }
+
+                // At most 100 mappings a bfchar block.
+                for (let index = 0; index < mapped.length; index += 100) {
+                    const block = mapped.slice(index, index + 100);
+
+                    cmap += ` ${block.length} beginbfchar ${block.join(" ")} endbfchar`;
+                }
+
+                cmap += " endcmap CMapName currentdict /CMap defineresource pop end end";
+                const toUnicode = pdf.ref({});
+                const font = pdf.ref({
+                    Type: "Font",
+                    Subtype: "Type3",
+                    FontBBox: box,
+                    FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
+                    CharProcs: procs,
+                    Encoding: { Type: "Encoding", Differences: [0, ...names] },
+                    FirstChar: 0,
+                    LastChar: Math.max(codes.size - 1, 0),
+                    Widths: widths,
+                    Resources: { XObject: images },
+                    ToUnicode: toUnicode,
+                });
+
+                toUnicode.end(new TextEncoder().encode(cmap));
+                font.end();
+                pdf.page.fonts[name] = font;
+                doc.save();
+                fill(paint, runColor);
+                // Synthetic italic: a shear about the baseline, as for outline glyphs.
+                if (op.skew !== 0) {
+                    doc.transform(1, 0, -op.skew, 1, op.skew * op.y, 0);
+                }
+
+                doc.transform(1, 0, 0, -1, 0, pdf.page.height);
+                pdf.addContent(`BT /${name} ${pdfNumber(op.size)} Tf ${shown.join(" ")} ET`);
+                doc.restore();
+                continue;
+            }
 
             useFace(paint, face, op.size);
             const font = pdf._font;

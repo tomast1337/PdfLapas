@@ -366,7 +366,7 @@ export function normalizeTextRun(
         grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt, inWord, boldWideningPt, deviceWideningPx);
     } else {
         // Without a grid or the face's advances the paragraph's sums start again, as at a tab.
-        Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined });
+        Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined, gaps: undefined, line: undefined });
     }
 
     let spacing: Pick<NormalizedTextRun, "characterSpacing" | "wordCharacterSpacing" | "spaceCharacterSpacing" | "devicePieces">;
@@ -613,7 +613,7 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
         // A keycap is one glyph: no letter-spacing, its advance on the grid, but `charSpacing` stacked by ink (StackedInk).
         // The paragraph's sums start again after it.
         // shortcut: on a line `charSpacing` does not space a keycap, unmeasured; measure it when a deck spaces one.
-        Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined });
+        Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined, gaps: undefined, line: undefined });
         const { wordCharacterSpacing: _words, spaceCharacterSpacing: _spaces, ...glyph } = run;
         const sizePt = pixelsToPoints(run.fontSize);
         const { riseByBase, ...geometry } = keycap;
@@ -930,10 +930,11 @@ export function normalizeText(
         const pieceOptions = (piece: TextPiece) => inheritedOptions(options, runless ? { ...piece.options, fontSize: group.markFontSize ?? PPTX_DEFAULTS.text.fontSizePt } : piece.options);
         // One advance grid sum for the paragraph's runs, in order (GridCursor).
         const atRunSize = paragraphPieces.some(piece => breaksWithoutSpaces(piece.text));
-        // Right-aligned and centred lines left to right end at their last glyph's device end (GridCursor.endsByDevice).
+        // Left-aligned, right-aligned and centred lines left to right start their words on device positions, the last
+        // two end at their last glyph's device end (GridCursor.endsByDevice).
         const ownAlign = paragraphAlign(first.align);
         const align = ownAlign.kind === "align" ? ownAlign.align : PPTX_DEFAULTS.text.align;
-        const lineEnd = !(first.rtlMode ?? PPTX_DEFAULTS.text.rtlMode) && (align === "right" || align === "center") ? align : undefined;
+        const lineEnd = !(first.rtlMode ?? PPTX_DEFAULTS.text.rtlMode) && (align === "left" || align === "right" || align === "center") ? align : undefined;
         const cursor: GridCursor = {
             rounded: 0,
             laidOut: 0,
@@ -1003,11 +1004,26 @@ export function normalizeText(
             // mark that hangs (normalize/eastAsianLineBreak.ts).
             // A soft break starts a line, so the sums start again with it, exactly where PowerPoint's line does.
             if (runOptions.softBreakBefore) {
-                Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined });
+                Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined, gaps: undefined, line: undefined });
             }
 
             const marks = languageHangingMarks(runOptions.lang ?? PPTX_DEFAULTS.theme.language, RENDERING_TARGETS[target].hangingMarks);
             const pieceStart = normalizedRuns.length;
+            // The next piece on the line (GridCursor.next): its first word, and whether any of its options differs.
+            const nextPiece = paragraphPieces[pieceIndex + 1];
+
+            cursor.next = undefined;
+            if (nextPiece !== undefined && !nextPiece.options.softBreakBefore) {
+                const nextOptions = pieceOptions(nextPiece) as Readonly<Record<string, unknown>>;
+                const nextKeys = Object.keys(nextOptions);
+                let restarts = nextKeys.length !== keys.length;
+
+                for (const key of nextKeys) {
+                    restarts ||= nextOptions[key] !== options[key];
+                }
+
+                cursor.next = { word: wordAfter(nextPiece.text).trimEnd(), restarts };
+            }
 
             if (marks.kind === "none") {
                 normalizedRuns.push(...fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold, byInk, holdsFallback));

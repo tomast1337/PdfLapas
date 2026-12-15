@@ -86,12 +86,16 @@ export type GridSpacing = { kind: "grid"; spacing: WordSpacing } | { kind: "natu
  * `atRunSize`: the paragraph breaks without spaces somewhere (breaksWithoutSpaces), so its runs are drawn at their own
  * size, Latin ones beside Han included. `layoutInWord`: its glyphs stay on the layout's advances inside words whatever
  * the target's `inWordDeviceAdvances`, as in such a paragraph or one stacked in columns, where each character's
- * letter-spacing steps it down its column (neither measured). `endsByDevice`: the paragraph is right-aligned or centred
- * left to right, so each word with in-word device widths ends at its last glyph's device end, where PowerPoint aligns
- * the line by (#837), and `trim`, how far that is before its layout end, goes to the spaces after it; the next word starts
- * on its first glyph's device position, as PowerPoint's does. `area`: where a right-aligned or centred paragraph's lines go,
+ * letter-spacing steps it down its column (neither measured). `endsByDevice`: the paragraph is left-aligned, right-aligned
+ * or centred left to right, so each word after spaces starts on its first glyph's device position, as PowerPoint's does;
+ * right-aligned or centred, each word with in-word device widths also ends at its last glyph's device end, where
+ * PowerPoint aligns the line by (#837), and `trim`, how far that is before its layout end, goes to the spaces after it.
+ * `area`: where a paragraph's lines go,
  * when the caller knows it (DeviceTextArea), so each word ends where a line ending with it lands on PowerPoint's. `gaps`:
- * how many stretches of spaces the line has had so far, for DeviceAdvanceRule.gapLeadEm. */
+ * how many stretches of spaces the line has had so far, for DeviceAdvanceRule.gapLeadPx. `line`: where the line the
+ * target breaks the paragraph into (PowerPoint's rule: a word goes to the next line when its rounded end, from the line's
+ * start, is past `area`'s width) starts, `rounded` and `laidOut` at its first word; device positions and the lead count
+ * from it, as PowerPoint places each line's words from its own start. `next`: the next run on the line (NextRun). */
 export type GridCursor = {
     rounded: number;
     laidOut: number;
@@ -102,14 +106,23 @@ export type GridCursor = {
     readonly endsByDevice?: boolean;
     readonly area?: DeviceTextArea;
     gaps?: number;
+    line?: { readonly rounded: number; readonly laidOut: number };
+    next?: NextRun;
 };
 
 /**
- * A right-aligned or centred paragraph's text area across its box or table cell, device px (`DeviceAdvanceRule
+ * The run after this one in its paragraph and line (GridCursor.next): its first word, which a word after this run's
+ * trailing spaces is when the caller passes no kerned text after the run, and whether its options differ from this
+ * run's, where PowerPoint starts that word on its device position with no lead and counts stretches of spaces again.
+ */
+export type NextRun = { readonly word: string; readonly restarts: boolean };
+
+/**
+ * A left-aligned, right-aligned or centred paragraph's text area across its box or table cell, device px (`DeviceAdvanceRule
  * .dotsPerInch`): its left edge from the box's, its width as the renderers draw it (the wrap width floored to its grid,
  * floorTextWrapWidth), and what that floor took off it.
  */
-export type DeviceTextArea = { readonly align: "right" | "center"; readonly left: number; readonly width: number; readonly remainder: number };
+export type DeviceTextArea = { readonly align: "left" | "right" | "center"; readonly left: number; readonly width: number; readonly remainder: number };
 
 /** Whether `piece` (`runPieces`) is a stretch of spaces, which `WordSpacing.spaces` spaces: no word, no tab. */
 export function isSpaces(piece: string): boolean {
@@ -163,6 +176,8 @@ const IN_WORD_TOLERANCE_PX = 0.25;
  * wider than in one span, and the fourth broke onto a line of its own.
  */
 const UNDER_FULL_WIDTH = BREAK_UNIT / 2;
+/** Float noise in a line's device width against its text area's (GridCursor.line): a line exactly as wide fits. */
+const WRAP_NOISE = 1e-6;
 /** Float noise in a width that is a whole number of break units, kept from flooring a whole one away. */
 const FLOAT_NOISE = 1e-9;
 /** A character the East Asian faces a run falls back to draw 1em wide: Han, kana, Hangul, CJK and full-width punctuation. */
@@ -350,6 +365,7 @@ export function advanceGridWordSpacing(
         cursor.rounded = 0;
         cursor.laidOut = 0;
         cursor.gaps = undefined;
+        cursor.line = undefined;
 
         return { kind: "natural" };
     }
@@ -393,6 +409,9 @@ export function advanceGridWordSpacing(
     const words: (Px | readonly NormalizedWordPiece[])[] = [];
     // `rounded`: PowerPoint's width of the paragraph so far; `laidOut`: the profile's, on whole break units.
     let { rounded, laidOut } = cursor;
+    let line = cursor.line ?? { rounded: 0, laidOut: 0 };
+    // Whether a word from `rounded` to `end` goes to the next line (GridCursor.line): it is not the line's first and ends past the area.
+    const wraps = (end: number) => inWord.kind === "device" && cursor.area !== undefined && rounded > line.rounded && ((end - line.rounded) * inWord.rule.dotsPerInch) / CSS_PX_PER_INCH > cursor.area.width + WRAP_NOISE;
     const spaces: Px[] = [];
     let ownSpaces = false;
     const pieces = runPieces(text).map(piece => [...piece]);
@@ -429,6 +448,7 @@ export function advanceGridWordSpacing(
         if (piece.includes("\t")) {
             rounded = 0;
             laidOut = 0;
+            line = { rounded: 0, laidOut: 0 };
             trim = 0;
             cursor.gaps = undefined;
             continue;
@@ -460,7 +480,8 @@ export function advanceGridWordSpacing(
 
         if (characters[0] === " ") {
             const width = characters.length * (space.rounded + charSpacing);
-            const nextWord = next;
+            const nextWord = next ?? (last && cursor.next !== undefined && cursor.next.word !== "" ? [...cursor.next.word] : undefined);
+            const restarts = last && cursor.next?.restarts === true;
 
             rounded += width + inner + edge;
             // Its kerned width rounded up to a unit, so the word after it starts within a unit of PowerPoint's start;
@@ -469,27 +490,42 @@ export function advanceGridWordSpacing(
             // centred paragraph a word after them with in-word device widths starts on its first glyph's device position
             // (devicePositions), on a break unit: measured against PowerPoint's PDF export of synthetic decks, the second
             // word of "Dolor sit" in Arial 12pt starts 0.4 px (600 dpi) past its layout start, and lines end there.
-            // On the first line of a box or cell whose width is known (`area`), each stretch of spaces before it after the
-            // first moves it `gapLeadEm` further left; the word keeps its end, so the line keeps its start (#857).
-            // Spaces that end a run see the next run's first word when it is kerned with this run (`next`: 12pt and above
-            // in one face), so a line of one run per word starts its words as one run does (#859).
-            // shortcut: below that, the next run's first word stays on its layout start; pass it apart from the kerned
-            // text when a deck of small split runs shows the difference.
-            // shortcut: the lines after a wrap keep their words on their device positions, as the gaps of the lines
-            // before them would count too; count gaps per line if a deck of wrapped lines shows the lead there.
+            // In a box or cell whose width is known (`area`), each stretch of spaces before it in its line after the first
+            // moves it `gapLeadPx` further left; the word keeps its end, so the line keeps its start (#857). A word that
+            // starts a line PowerPoint wraps to starts it on its layout start, and the line's device positions and
+            // stretches count from there (GridCursor.line). Spaces that end a run see the next run's first word: kerned
+            // with it (`next`), else the cursor's (GridCursor.next), which starts on its device position with no lead
+            // and counts the stretches again when its options differ from this run's (#859). Measured against
+            // PowerPoint's PDF export of synthetic decks (Arial, Calibri and Times New Roman 8 to 24pt, 1,400 lines of
+            // 2 to 8 words, left-aligned, right-aligned and centred, wrapped, soft-broken and split into runs): 90% of
+            // word starts land within 0.5 px (600 dpi) of PowerPoint's from the line's first glyph, from 65%.
+            // shortcut: a line PowerPoint breaks without spaces (East Asian text, a word longer than the line) keeps
+            // counting from the line before; count it when a deck of such lines shows the difference.
             let stretch = ceilBreakUnit(width + inner + edge) + trim;
+            // Where the word after them ends on the layout, for whether it starts the next line (GridCursor.line).
+            let nextEnd = rounded;
 
-            if (cursor.endsByDevice === true && inWord.kind === "device" && nextWord !== undefined && isWord(nextWord.join("")) && takesDeviceWidths(nextWord)) {
+            for (const [at, character] of (nextWord ?? []).entries()) {
+                nextEnd += advance(character).rounded + kern(nextWord?.[at - 1], character);
+            }
+
+            if (nextWord !== undefined && wraps(nextEnd)) {
+                // It starts the next line on its layout start, the line's device positions from there.
+                line = { rounded, laidOut: laidOut + stretch };
+                cursor.gaps = 0;
+            } else if (cursor.endsByDevice === true && inWord.kind === "device" && nextWord !== undefined && isWord(nextWord.join("")) && takesDeviceWidths(nextWord)) {
                 const devicePerPx = inWord.rule.dotsPerInch / CSS_PX_PER_INCH;
-                const [start = rounded * devicePerPx] = devicePositions([], rounded * devicePerPx, inWord.rule);
+                const [start = 0] = devicePositions([], (rounded - line.rounded) * devicePerPx, inWord.rule);
                 let lead = 0;
 
-                if (cursor.area !== undefined && rounded * devicePerPx < cursor.area.width) {
+                if (restarts) {
+                    cursor.gaps = 0;
+                } else if (cursor.area !== undefined) {
                     cursor.gaps = (cursor.gaps ?? 0) + 1;
-                    lead = ((cursor.gaps - 1) * inWord.rule.gapLeadEm * drawnSizePt * inWord.rule.dotsPerInch) / POINTS_PER_INCH;
+                    lead = (cursor.gaps - 1) * inWord.rule.gapLeadPx;
                 }
 
-                stretch = floorBreakUnit((start - lead) / devicePerPx) - laidOut;
+                stretch = floorBreakUnit(line.laidOut + (start - lead) / devicePerPx) - laidOut;
             }
 
             trim = 0;
@@ -534,7 +570,7 @@ export function advanceGridWordSpacing(
                 }
             }
 
-            const positions = devicePositions(glyphs, rounded * devicePerPx, rule);
+            const positions = devicePositions(glyphs, (rounded - line.rounded) * devicePerPx, rule);
             const first = positions[0] ?? 0;
             const total = naturals.length;
             const wordPieces: NormalizedWordPiece[] = [];
@@ -551,6 +587,7 @@ export function advanceGridWordSpacing(
             const layoutEnd = floorBreakUnit(rounded);
             // Its last glyph's device end, device px from the paragraph's start as `rounded` is.
             const deviceEnd = (positions[total - 1] ?? first) + (glyphs[total - 1]?.device ?? 0);
+            // Device px from the line's start (GridCursor.line).
             // Where a line ending with the word ends for the renderers to start it where PowerPoint does (`area`). A
             // right-aligned line starts on a whole device px from the box's edge, rounded. A centred line starts half
             // the area's remainder plus a whole device px into the area: PowerPoint centres the floored area in the
@@ -569,7 +606,7 @@ export function advanceGridWordSpacing(
                 alignedEnd = align === "right" ? left + width - Math.round(left + width - deviceEnd) : width - remainder - 2 * Math.floor((width - deviceEnd) / 2 + 0.25);
             }
 
-            trim = cursor.endsByDevice === true ? floorBreakUnit(layoutEnd - alignedEnd / devicePerPx) : 0;
+            trim = cursor.endsByDevice === true && cursor.area?.align !== "left" ? floorBreakUnit(layoutEnd - line.laidOut - alignedEnd / devicePerPx) : 0;
             const end = layoutEnd - trim;
             // Where glyph `at` starts, px from the word's start; glyph `total` is the word's end, the layout's.
             const target = (at: number) => (at >= total ? end - laidOut : ((positions[at] ?? first) - first) / devicePerPx);
@@ -687,6 +724,7 @@ export function advanceGridWordSpacing(
 
     cursor.rounded = rounded;
     cursor.laidOut = laidOut;
+    cursor.line = line;
     if (trim !== 0) {
         cursor.trim = trim;
     }

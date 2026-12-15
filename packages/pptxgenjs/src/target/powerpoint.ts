@@ -20,10 +20,11 @@ const KERN_GRID_PER_INCH = 14400;
 const PAGE_GRID = Object.freeze({ layoutPerInch: ADVANCE_GRID_PER_INCH, devicePerInch: PAGE_GRID_PER_INCH });
 // How it pulls glyphs inside a word toward the layout's positions, in 600 dpi px (`inWordDeviceAdvances`, #699): fitted
 // against its PDF export of synthetic decks (see POWERPOINT), not explained. From the third word on, each word of a
-// right-aligned or centred line starts 3.5/1000 em further left per stretch of spaces before it after the first
-// (`gapLeadEm`, #857): fitted against its PDF export of synthetic decks (Arial 10 and 12pt, lines of 2 to 6 words in text
-// boxes and table cells), where the second word already ends where lines end; not explained.
-const IN_WORD_DEVICE_ADVANCES = Object.freeze({ dotsPerInch: PAGE_GRID_PER_INCH, catchUpPx: 5.5, catchUpLimitPx: 4.5, holdBackPx: 4.5, leadLimitPx: 3.5, tiePx: 1024, gapLeadEm: 0.0035 });
+// line starts 0.2 px further left per stretch of spaces before it in the line after the first, whatever the size
+// (`gapLeadPx`, #857, #859): fitted against its PDF export of synthetic decks (Arial, Calibri and Times New Roman 8 to
+// 24pt, lines of 2 to 6 words, left-aligned, right-aligned and centred, wrapped and split into runs), where 0.2 px puts
+// 86% of word starts within 0.5 px of PowerPoint's, 0.0035 em 75% and none 68%; not explained.
+const IN_WORD_DEVICE_ADVANCES = Object.freeze({ dotsPerInch: PAGE_GRID_PER_INCH, catchUpPx: 5.5, catchUpLimitPx: 4.5, holdBackPx: 4.5, leadLimitPx: 3.5, tiePx: 1024, gapLeadPx: 0.2 });
 /** Its font fallback chain (`fallbackFaces`), first to last. */
 const FALLBACK_FACES = Object.freeze(["Arial", "Cambria Math", "Segoe UI Symbol"]);
 /** The East Asian faces it links to Arial, Calibri, the other sans-serif faces measured and MS Gothic and Yu Gothic (`eastAsianFallback`). */
@@ -532,7 +533,10 @@ const HIGHLIGHT_BAND = Object.freeze({
  * 180.36). A face picked again at a line start before another face takes one more 1/600 in per glyph (MS Gothic's 是
  * and kana 20.16pt at 20pt, 16.08pt at 16pt, 10.08pt at 10pt) where the drawn size is off the 1/600 in grid, and none
  * at 12 or 24pt, on a line all in that face, or in Yu Gothic or Malgun Gothic. Neither sum places every glyph within
- * 0.2pt; model the run fitting when a deck needs those 0.2-0.6pt.
+ * 0.2pt; model the run fitting when a deck needs those 0.2-0.6pt. Measured again (Arial with 这, 한, あ and 是, 8 to
+ * 28pt, the first line of 16 in a row): Microsoft JhengHei's and Malgun Gothic's glyphs follow the in-word rule
+ * (`inWordDeviceAdvances`) with each glyph ppem px wide, all 180 steps within 0.5 px (600 dpi), the layout 67; MS Gothic's
+ * keep within about 1 px of the layout (129 of 180 on it, 73 on that rule).
  * It has no line break before an opening bracket that follows a closing one or "%" (`joinsOpeningBracket`, a
  * U+2060 WORD JOINER in the run text), where UAX #14 (Chromium, LibreOffice) has one: measured against its PDF
  * export of a synthetic deck (Arial 10pt, "lorem " then the token in text boxes 0.75-1.15 in wide, margin 0),

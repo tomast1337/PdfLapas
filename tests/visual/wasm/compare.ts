@@ -1,6 +1,6 @@
 // Scores the WASM backend's PDFs (and, for context, the Puppeteer renderer's) against the same
-// LibreOffice reference, with the tests/visual/compare.ts machinery (pdftoppm 96dpi, ImageMagick
-// RMSE, crops padded like PARITY_REGIONS). Run in the pinned visual image:
+// LibreOffice reference, with the tests/visual/compare.ts machinery (the 96 dpi grid from a SUPERSAMPLE_DPI
+// raster, raster.ts; ImageMagick RMSE, crops padded like PARITY_REGIONS). Run in the pinned visual image:
 //   bun run test:visual:wasm:docker [text|emoji|shapes|images|tables|effects ...]
 //
 // Gate (WASM only):
@@ -24,6 +24,7 @@ import baseline from "./baseline.json";
 import pdfSha256 from "./pdf-sha256.json";
 import { DECKS } from "./decks";
 import { BASELINE_EPSILON, CROP_TARGET, PAGE_THRESHOLD } from "../thresholds";
+import { rasterizeSlides } from "../raster";
 import { readWords } from "../words";
 const deckNames = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(DECKS);
 const root = join(tmpdir(), "wasm-parity");
@@ -105,7 +106,7 @@ for (const deckName of deckNames) {
     const engines = ["puppeteer", "wasm"] as const;
 
     for (const name of ["reference", ...engines]) {
-        await run(["pdftoppm", "-png", "-r", "96", "-f", "1", "-l", String(PAGES), join(out, `${name}.pdf`), join(out, name)]);
+        await rasterizeSlides(join(out, `${name}.pdf`), join(out, name), PAGES);
     }
 
     // pdftoppm zero-pads page numbers to the document's page count.

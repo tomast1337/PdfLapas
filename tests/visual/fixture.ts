@@ -8,7 +8,7 @@ import { PuppeteerGen } from "../../packages/pptxgenjs/src/node";
 import { inchesToPixels, inches, pixelsToInches, px } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../../packages/pptxgenjs/src/defaults";
 import { registerReactComponent } from "../../packages/react/src/index";
-import { CROP_TARGET, TEXT_LINE_SNAP_CROP_THRESHOLDS } from "./thresholds";
+import { CROP_TARGET } from "./thresholds";
 
 type Presentation = PptxGenJS | PuppeteerGen;
 
@@ -673,8 +673,7 @@ export const PARITY_REGIONS = [
 ].map(({ page, name, x, y, w, h }) => ({
     page,
     name,
-    // Each exception above CROP_TARGET and its evidence is documented in thresholds.ts.
-    threshold: TEXT_LINE_SNAP_CROP_THRESHOLDS[name] ?? CROP_TARGET,
+    threshold: CROP_TARGET,
     x: Math.floor(inchesToPixels(inches(x))) - 3,
     y: Math.floor(inchesToPixels(inches(y))) - 3,
     w: Math.ceil(inchesToPixels(inches(w))) + 7,

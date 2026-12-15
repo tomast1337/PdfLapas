@@ -641,16 +641,16 @@
   },
   "font-emoji": {
     "wasm": {
-      "result": "fail",
+      "result": "pass",
       "rmse": 0.0097,
-      "textDelta": 7.84,
+      "textDelta": 0.1,
       "unmatched": 0
     },
     "pdfkit": {
-      "result": "fail",
-      "rmse": 0.0801,
-      "textDelta": 0.12,
-      "unmatched": 8
+      "result": "pass",
+      "rmse": 0.0097,
+      "textDelta": 0.1,
+      "unmatched": 0
     }
   },
   "class-selectors": {

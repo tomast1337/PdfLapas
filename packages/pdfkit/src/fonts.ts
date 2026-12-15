@@ -13,6 +13,8 @@ export type Face = {
     readonly bold: boolean;
     readonly italic: boolean;
     readonly source: FaceSource;
+    /** Outline glyphs PDFKit embeds, or colour bitmaps (CBLC and CBDT) a component draws as images: fontkit gives such a face no glyphs, so no run is shaped in it. */
+    readonly glyphs: { readonly kind: "outline" } | { readonly kind: "bitmap"; readonly cblc: Uint8Array; readonly cbdt: Uint8Array };
 };
 
 /** What a run asks for: `font-family` (its face, then the target's fallback faces), `lang`, `font-weight: bold`, `font-style: italic`. */
@@ -70,7 +72,7 @@ const CJK_FALLBACK_BY_LANG: Readonly<Record<string, string>> = Object.freeze({
     "zh-tw": "noto sans cjk tc",
     "zh-hk": "noto sans cjk hk",
 });
-/** Tables that hold glyph outlines; a face without them (a bitmap color emoji font) cannot be drawn by PDFKit. */
+/** Tables that hold glyph outlines; a face without them is drawn only from its colour bitmaps (CBLC and CBDT), if it has them. */
 const OUTLINE_TABLES: readonly string[] = Object.freeze(["glyf", "CFF ", "CFF2"]);
 /** Tables fontkit reads to lay out and PDFKit to embed a face (`loca` with `glyf` only); a face without one fails mid-render. */
 const REQUIRED_TABLES: readonly string[] = Object.freeze(["head", "hhea", "maxp", "hmtx", "cmap", "loca"]);
@@ -97,22 +99,25 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
         }
 
         const fonts = "fonts" in parsed ? parsed.fonts : [parsed];
-        const drawable: { font: Font; index: number }[] = [];
+        const drawable: { font: Font; index: number; glyphs: Face["glyphs"] }[] = [];
 
         for (const [face, font] of fonts.entries()) {
-            // `as`: fontkit keeps the table directory on the font; @types/fontkit does not declare it.
-            const tables = (font as unknown as { directory?: { tables?: Record<string, unknown> } }).directory?.tables ?? {};
+            // `as`: fontkit keeps the table directory on the font, each table's place in the file; @types/fontkit does not declare it.
+            const tables = (font as unknown as { directory?: { tables?: Record<string, { offset: number; length: number }> } }).directory?.tables ?? {};
+            const { CBLC: cblc, CBDT: cbdt } = tables;
 
             if (OUTLINE_TABLES.some(tag => tag in tables)) {
-                drawable.push({ font, index: face });
+                drawable.push({ font, index: face, glyphs: { kind: "outline" } });
+            } else if (cblc && cbdt) {
+                drawable.push({ font, index: face, glyphs: { kind: "bitmap", cblc: bytes.subarray(cblc.offset, cblc.offset + cblc.length), cbdt: bytes.subarray(cbdt.offset, cbdt.offset + cbdt.length) } });
             }
         }
 
         if (!drawable.length) {
-            throw new Error(`Font #${index} contains no usable font faces (PDFKit draws outline glyphs only, not bitmap color fonts)`);
+            throw new Error(`Font #${index} contains no usable font faces (PDFKit draws outline glyphs and CBDT colour bitmaps, not sbix, COLR or SVG colour fonts)`);
         }
 
-        for (const { font, index: face } of drawable) {
+        for (const { font, index: face, glyphs } of drawable) {
             // `as`: as above, the table directory @types/fontkit does not declare.
             const tables = (font as unknown as { directory?: { tables?: Record<string, unknown> } }).directory?.tables ?? {};
             const missing = REQUIRED_TABLES.filter(tag => !(tag in tables) && (tag !== "loca" || "glyf" in tables));
@@ -140,7 +145,10 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
             let style: { readonly bold: boolean; readonly italic: boolean };
 
             try {
-                void font.glyphForCodePoint(SAMPLE_CODE_POINT).path;
+                // fontkit gives a bitmap face no glyph objects.
+                if (glyphs.kind === "outline") {
+                    void font.glyphForCodePoint(SAMPLE_CODE_POINT).path;
+                }
 
                 const os2 = font["OS/2"] as { usWeightClass?: number; fsSelection?: { italic?: boolean; bold?: boolean } } | undefined; // `as`: the declared Os2Table omits these fields
 
@@ -149,7 +157,7 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
                 throw new Error(`Font #${index} cannot draw its glyphs (${error instanceof Error ? error.message : String(error)}); the file is damaged`, { cause: error });
             }
 
-            faces.push({ key: `F${faces.length}`, font, families: [...new Set(families)], ...style, source: { kind: "file", file: index, index: face } });
+            faces.push({ key: `F${faces.length}`, font, families: [...new Set(families)], ...style, source: { kind: "file", file: index, index: face }, glyphs });
         }
     }
 
@@ -240,9 +248,11 @@ function familyFace(faces: readonly Face[], family: string, bold: boolean, itali
 
 /**
  * The lookup chain for a request, as pdf-core's `family_stack`: its face (or metric alias), its fallback faces (each
- * or its alias), the CJK face of its `lang`, then the fallback families.
+ * or its alias), the CJK face of its `lang`, then the fallback families. Outline faces only.
  */
-export function faceChain(faces: readonly Face[], { family, fallbacks, lang, bold, italic }: FaceRequest): FaceChain {
+export function faceChain(all: readonly Face[], { family, fallbacks, lang, bold, italic }: FaceRequest): FaceChain {
+    // A bitmap face has no glyphs fontkit can shape: only a component's display list draws in it.
+    const faces = all.filter(face => face.glyphs.kind === "outline");
     const own = familyFace(faces, family, bold, italic);
     const byLang = lang === undefined ? undefined : CJK_FALLBACK_BY_LANG[lang.toLowerCase()];
     const chain: Face[] = own.kind === "face" ? [own.face] : [];

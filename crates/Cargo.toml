@@ -7,11 +7,12 @@ exclude = ["vendor"]
 [workspace.dependencies]
 pdf-core = { path = "pdf-core" }
 
-# blitz-dom with Chromium's tables, lists and request destinations, and parley quantizing line metrics on Chromium's
-# print grid, so component lines sit where Chromium puts them (#880, #932). vendor/*/PATCHES.md have the diffs and how
-# to drop them.
+# blitz-dom with Chromium's tables, lists and request destinations, parley quantizing line metrics on Chromium's
+# print grid, so component lines sit where Chromium puts them (#880, #932), and krilla writing colour glyph fonts'
+# descriptors as Chromium does (#880). vendor/*/PATCHES.md have the diffs and how to drop them.
 [patch.crates-io]
 blitz-dom = { path = "vendor/blitz-dom" }
+krilla = { path = "vendor/krilla" }
 parley = { path = "vendor/parley" }
 
 [profile.release]

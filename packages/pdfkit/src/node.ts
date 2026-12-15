@@ -284,10 +284,9 @@ export async function createPdfkitRendererPool(options: PdfkitRendererPoolOption
 
 // The faces the renderer's fallback chain maps Office fonts to (Calibri->Carlito, Cambria->Caladea, Arial->Liberation
 // Sans, ... then DejaVu Sans), CJK fallbacks and the LibreOffice target's fallback faces (DejaVu Sans, Serif and Sans
-// Mono, Noto Sans and Serif CJK), plus the Office faces themselves: @pdflapas/wasm's set without the
-// bitmap emoji font, which has no outlines for PDFKit to embed.
+// Mono, Noto Sans and Serif CJK, Noto Color Emoji, whose bitmaps components draw), plus the Office faces themselves.
 const DEFAULT_FONT_FILES =
-    /^(?:(?:Carlito|Caladea|LiberationSans|LiberationSerif|LiberationMono)-.*|DejaVu(?:Sans|Serif|SansMono)(?:-Bold|-Oblique|-BoldOblique|-Italic|-BoldItalic)?|Noto(?:Sans|Serif)CJK-(?:Regular|Bold)|calibri.*|cambria.*|arial.*|times.*|cour.*)\.(?:ttf|otf|ttc)$/i;
+    /^(?:(?:Carlito|Caladea|LiberationSans|LiberationSerif|LiberationMono)-.*|DejaVu(?:Sans|Serif|SansMono)(?:-Bold|-Oblique|-BoldOblique|-Italic|-BoldItalic)?|NotoColorEmoji|Noto(?:Sans|Serif)CJK-(?:Regular|Bold)|calibri.*|cambria.*|arial.*|times.*|cour.*)\.(?:ttf|otf|ttc)$/i;
 
 async function fontFiles(dir: string, match: RegExp): Promise<string[]> {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);

@@ -31,7 +31,7 @@ recorded by updating the baseline (`WASM_BASELINE_UPDATE=1 bun run test:visual:c
 | Positioning | 7 | 7/7 | 7/7 |
 | Boxes | 11 | 11/11 | 11/11 |
 | Replaced content | 3 | 3/3 | 3/3 |
-| Fonts | 7 | 5/7 | 5/7 |
+| Fonts | 7 | 6/7 | 6/7 |
 | Selectors and cascade | 5 | 5/5 | 5/5 |
 
 ## Block and inline formatting
@@ -138,7 +138,7 @@ Replaced content: WASM 3/3, PDFKit 3/3.
 
 ## Fonts
 
-Fonts: WASM 5/7, PDFKit 5/7.
+Fonts: WASM 6/7, PDFKit 6/7.
 
 | Fixture | Feature | WASM | PDFKit |
 | --- | --- | --- | --- |
@@ -148,7 +148,7 @@ Fonts: WASM 5/7, PDFKit 5/7.
 | `font-fallback` | a missing face falling back along the font-family list | pass (RMSE 0.0000, text 0.00 px) | pass (RMSE 0.0000, text 0.00 px) |
 | `font-face` | @font-face naming a local face | unsupported: CSS '@font-face' in a &lt;style> is not loaded by the WASM renderer: render this component with Puppeteer | unsupported: CSS '@font-face' in a &lt;style> is not loaded by the WASM renderer: render this component with Puppeteer |
 | `font-cjk` | CJK text in Noto Sans CJK and by fallback | pass (RMSE 0.0000, text 0.00 px) | pass (RMSE 0.0000, text 0.00 px) |
-| `font-emoji` | colour emoji by fallback | fail (RMSE 0.0097, text 7.84 px) | fail (RMSE 0.0801, text 0.12 px, 8 unmatched) |
+| `font-emoji` | colour emoji by fallback | pass (RMSE 0.0097, text 0.10 px) | pass (RMSE 0.0097, text 0.10 px) |
 
 ## Selectors and cascade
 

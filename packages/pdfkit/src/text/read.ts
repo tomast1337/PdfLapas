@@ -31,6 +31,8 @@ export type Decoration = {
     readonly lineBand?: { readonly look: string; readonly grid: number; readonly down: boolean; readonly eastAsian?: readonly DecorationPiece[]; readonly eastAsianStart: boolean };
     /** `data-strike-trim`: the strike stops where the spaces hanging past the end of a line the text wraps after start. */
     readonly trim?: true;
+    /** `data-strike-grid`: the px grid the strike's band top lies on from the text block's top (draw.ts). */
+    readonly grid?: number;
 };
 
 export type Run = {
@@ -692,7 +694,21 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                       }
                     : {}),
             };
-            const strike: Decoration = { color: runColor, pieces: decorationPieces(child, "data-strike", report), ...(strikeBand ? { band: strikeBand } : {}), ...(hasAttribute(child, "data-strike-trim") ? { trim: true as const } : {}) };
+            // data-strike-grid="<grid>px": the grid the strike's band top lies on; omitted, none.
+            const strikeGridValue = attribute(child, "data-strike-grid", "");
+            const strikeGrid = strikeGridValue === "" ? undefined : px(strikeGridValue);
+
+            if (strikeGrid && (strikeGrid.kind === "invalid" || !(strikeGrid.value > 0))) {
+                report(`attribute 'data-strike-grid' '${strikeGridValue}' is not a px length above 0 (the strike drawn off the grid)`);
+            }
+
+            const strike: Decoration = {
+                color: runColor,
+                pieces: decorationPieces(child, "data-strike", report),
+                ...(strikeBand ? { band: strikeBand } : {}),
+                ...(hasAttribute(child, "data-strike-trim") ? { trim: true as const } : {}),
+                ...(strikeGrid?.kind === "parsed" && strikeGrid.value > 0 ? { grid: strikeGrid.value } : {}),
+            };
             const decorations: Pick<Run, "underline" | "strike"> = {
                 ...(underlined ? { underline } : {}),
                 ...(decorationLines.includes("line-through") || doubleStrike ? { strike } : {}),
@@ -766,6 +782,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 "data-strike",
                 "data-strike-band",
                 "data-strike-trim",
+                "data-strike-grid",
                 "data-highlight-band",
                 "data-vertical-align",
                 "data-empty",

@@ -145,6 +145,7 @@ const textRun = z
             doubleStrike: z.boolean(),
             strikeShape: decorationShape.optional(),
             strikeTrim: z.literal(true).optional(),
+            strikeGrid: z.number().positive().finite().transform(px).optional(),
         }),
         verticalAlign: z.enum(["baseline", "sub", "super"]),
         baselineOffset: pxValue,

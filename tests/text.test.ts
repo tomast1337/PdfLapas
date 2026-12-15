@@ -1603,8 +1603,8 @@ describe("text DOM rendering", () => {
         expect(underlinedHan?.verticalShift?.decorationX).toBeCloseTo(central - ((2203 - 521) / 2 / 2048) * size, 9);
         expect(struckLatin?.verticalShift?.decorationX).toBe(underlinedLatin?.verticalShift?.decorationX ?? px(0));
         expect(struckHan?.verticalShift?.decorationX).toBe(underlinedHan?.verticalShift?.decorationX ?? px(0));
-        // Its thickness on PowerPoint's 1/600 in grid: 1.195pt at 24pt drawn 1.20pt (#794).
-        expect(struckHan?.decoration.strikeShape?.band?.position).toBe(512 / 2048);
+        // Its thickness on PowerPoint's 1/600 in grid: 1.195pt at 24pt drawn 1.20pt (#794), about the band's centre (#942).
+        expect(struckHan?.decoration.strikeShape?.band?.position).toBeCloseTo(512 / 2048 + (1.2 / 24 - 102 / 2048) / 2, 12);
         expect(struckHan?.decoration.strikeShape?.band?.thickness).toBeCloseTo(1.2 / 24, 12);
         expect(runs("powerpoint", {})[0]?.verticalShift?.decorationX).toBeUndefined();
         expect(runs("libreoffice", { underline: { style: "sng" } }).map(run => run.verticalShift)).toEqual([undefined, undefined]);
@@ -1746,9 +1746,10 @@ describe("text DOM rendering", () => {
                 strikeShape?.pieces,
             ]);
 
+        // Each band's thickness rounded about its centre (#942): 1.195pt drawn 1.20pt, 1.758pt drawn 1.80pt.
         expect(bands("powerpoint", "sngStrike")).toEqual([
-            ["Latin ", 530 / 2048, 10, [{ kind: "line", top: 0, height: 1 }]],
-            ["中文", 512 / 2048, 15, [{ kind: "line", top: 0, height: 1 }]],
+            ["Latin ", 530 / 2048 + (10 * step - 102 / 2048) / 2, 10, [{ kind: "line", top: 0, height: 1 }]],
+            ["中文", 512 / 2048 + (15 * step - 150 / 2048) / 2, 15, [{ kind: "line", top: 0, height: 1 }]],
         ]);
         expect(bands("powerpoint", "dblStrike")[1]?.[3]).toEqual(RENDERING_TARGETS.powerpoint.decoration.doubleStrike);
         // LibreOffice's bands come from the run's face's descent, one for the whole run.

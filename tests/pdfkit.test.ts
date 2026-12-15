@@ -2102,14 +2102,15 @@ describe("PDFKit renderer", () => {
         // The band on the 1/600 in grid (0.16px), each piece T/2 rounded up to it, the second ending 2T down (#794).
         const grid = 96 / 600;
         const [gridded, piece] = [Math.round(t / grid) * grid, Math.ceil(t / 2 / grid) * grid];
-        // The band's top floored to the grid from the text block's top, the box's at 1 in (#794).
-        const floored = (top: number) => STRETCHED_INCH + Math.floor((top - STRETCHED_INCH) / grid + 1e-3) * grid;
+        // The band's top on the grid from the text block's top, the box's at 1 in (#794): the baseline and the band's
+        // offset each rounded to it, as PowerPoint places 390 of 390 underlines on synthetic decks (#942).
+        const onGrid = (baseline: number, offset: number) => STRETCHED_INCH + (Math.round((baseline - STRETCHED_INCH) / grid) + Math.round(offset / grid)) * grid;
 
-        expect(double.tops).toEqual([expect.closeTo(floored(double.baseline + p - gridded), 2), expect.closeTo(floored(double.baseline + p - gridded) + 2 * gridded - piece, 2)]);
+        expect(double.tops).toEqual([expect.closeTo(onGrid(double.baseline, p - gridded), 2), expect.closeTo(onGrid(double.baseline, p - gridded) + 2 * gridded - piece, 2)]);
         expect(double.heights).toEqual([expect.closeTo(piece, 2), expect.closeTo(piece, 2)]);
         const heavy = await underlined([{ text: "Heavy", options: { fontSize: 18, underline: { style: "heavy" } } }]);
 
-        expect(heavy.tops).toEqual([expect.closeTo(floored(heavy.baseline + p - gridded), 2)]);
+        expect(heavy.tops).toEqual([expect.closeTo(onGrid(heavy.baseline, p - gridded), 2)]);
         expect(heavy.heights).toEqual([expect.closeTo(Math.ceil((1.5 * gridded) / grid) * grid, 2)]);
         // A 12pt then a 24pt run: one band for the line, between the two runs' own, the same under both.
         const mixed = await underlined([
@@ -2213,10 +2214,11 @@ describe("PDFKit renderer", () => {
         // 45 and 72 of 2048 units at 24px.
         const [p, t] = [(45 * 24) / font.unitsPerEm, (72 * 24) / font.unitsPerEm];
         const band = await underlined({ position: -45, thickness: 72 });
-        // The band's top floored to the 1/600 in grid from the text block's top, the box's at 1 in (#794).
-        const floored = (top: number) => STRETCHED_INCH + Math.floor((top - STRETCHED_INCH) / (96 / 600) + 1e-3) * (96 / 600);
+        // The band's top on the 1/600 in grid from the text block's top, the box's at 1 in: the baseline and the band's
+        // offset each rounded to it (#794, #942).
+        const onGrid = (baseline: number, offset: number) => STRETCHED_INCH + (Math.round((baseline - STRETCHED_INCH) / (96 / 600)) + Math.round(offset / (96 / 600))) * (96 / 600);
 
-        expect(band.tops).toEqual([expect.closeTo(floored(band.baseline + p), 2)]);
+        expect(band.tops).toEqual([expect.closeTo(onGrid(band.baseline, p), 2)]);
         // On PowerPoint's 1/600 in grid (#794): T 0.63pt is drawn 0.60, the heavy line's 1.5T (0.90pt) rounded up to 0.96.
         const grid = pointsToPixels(pt(0.6));
 
@@ -2224,7 +2226,7 @@ describe("PDFKit renderer", () => {
         expect(band.heights).toEqual([expect.closeTo(grid, 2)]);
         const heavy = await underlined({ position: -45, thickness: 72 }, { style: "heavy" });
 
-        expect(heavy.tops).toEqual([expect.closeTo(floored(heavy.baseline + p - grid), 2)]);
+        expect(heavy.tops).toEqual([expect.closeTo(onGrid(heavy.baseline, p - grid), 2)]);
         expect(heavy.heights).toEqual([expect.closeTo(pointsToPixels(pt(0.96)), 2)]);
         // The face's own post values, given explicitly, draw what the post band draws (to the 6 decimals of em the HTML writes).
         const post = await underlined({ position: font.underlinePosition, thickness: font.underlineThickness });
@@ -2234,6 +2236,34 @@ describe("PDFKit renderer", () => {
         // Stated in em, the thickness is on the grid (18pt: 1.318pt drawn 1.32); a `from-font` band is the renderer's own.
         expect(post.heights).toEqual([expect.closeTo(pointsToPixels(pt(1.32)), 4)]);
         expect(renderer.warnings()).toEqual([]);
+    });
+
+    // #942: measured against PowerPoint's PDF export of synthetic decks (390 underlines, 234 strikes), each band's top is
+    // the baseline's whole 1/600 in steps from the text block's top plus its own offset rounded to whole steps.
+    test("puts the PowerPoint target's underline and strike tops on the grid, baseline and offset rounded apart (#942)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: liberationSans });
+        // Arial's post band (217 and 150 of 2048) and Liberation Sans's OS/2 strike band, Arial's (530 and 102).
+        const fontMetrics = { Arial: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } };
+        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint", fontMetrics });
+
+        pres.addSlide().addText(
+            [
+                { text: "Lorem", options: { strike: "sngStrike" } },
+                { text: " ipsum", options: { underline: { style: "sng" } } },
+            ],
+            { x: 1, y: 1, w: 8, h: 1, fontFace: "Arial", fontSize: 11, margin: 0, valign: "top" },
+        );
+        const content = pageContents(await pres.toPdf())[0] ?? "";
+        // The first rect is the slide background; the strike is drawn first, with its run.
+        const [strike, underline] = [...content.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re/g)].slice(1).map(match => Number(match[2]));
+        const step = 96 / 600;
+        const baseline = Math.round(((texts(content)[0]?.baseline ?? 0) - STRETCHED_INCH) / step);
+
+        // 11pt: PowerPoint's underline 10 steps below the baseline (post's 9.71 rounded, where flooring gives 9), its
+        // strike 24 above it (OS/2's 4.57-step band, centred at the 11.04pt the glyphs are drawn at, 5 steps tall).
+        expect([Number((((underline ?? 0) - STRETCHED_INCH) / step - baseline).toFixed(3)), Number((((strike ?? 0) - STRETCHED_INCH) / step - baseline).toFixed(3))]).toEqual([10, -24]);
+        expect(renderer.warnings()).toEqual([]);
+        await renderer.close();
     });
 
     test("puts text on explicit tab stops: a right stop ends it there, a decimal stop puts its '.' there", async () => {

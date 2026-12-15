@@ -348,6 +348,9 @@ const MAX_GLOWS_PER_BOX = 16;
 export function drawLayout(paint: Paint, layout: BoxLayout, along: number, across: number): void {
     // Stacked columns are laid out in the box's own frame, measured in its turned one (turnBox): its sides swap back.
     const [left, top] = layout.columns ? [across, along] : [along, across];
+    // A band's top `offset` below the baseline `y`; on a `grid` above 0, from the text block's top, the baseline and the
+    // offset each rounded to it, as pdf-core's `draw_decoration` (#794, #942).
+    const onGrid = (y: number, offset: number, grid: number) => (grid > 0 ? top + (Math.round((y - top) / grid) + Math.round(offset / grid)) * grid : y + offset);
     const glows: Effect[] = [];
 
     for (const line of layout.lines) {
@@ -623,11 +626,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
                 if (head && Math.abs(stretch.start - head.end) < JOIN_PX) {
                     head.end = stretch.end;
                 } else {
-                    // On a grid, its top floored to it from the text block's top, as pdf-core's `draw_decoration` (#794).
-                    const unsnapped = stretch.y + bandTop / bandWidth;
-                    const snapped = bandGrid > 0 ? top + Math.floor((unsnapped - top) / bandGrid + GRID_EPSILON) * bandGrid : unsnapped;
-
-                    underlines.set(stretch, { band: { top: snapped - stretch.y, thickness: lineThickness }, end: stretch.end });
+                    underlines.set(stretch, { band: { top: onGrid(stretch.y, bandTop / bandWidth, bandGrid) - stretch.y, thickness: lineThickness }, end: stretch.end });
                     last = { stretch, look: underline.lineBand.look };
                 }
             }
@@ -648,7 +647,9 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
                 }
 
                 if (run.strike && stretch.strikeEnd > stretch.start) {
-                    decorate(paint, run.strike, decorationBand(run.strike, metrics(face, size).strike, size), { ...stretch, end: stretch.strikeEnd });
+                    const band = decorationBand(run.strike, metrics(face, size).strike, size);
+
+                    decorate(paint, run.strike, { ...band, top: onGrid(stretch.y, band.top, run.strike.grid ?? 0) - stretch.y }, { ...stretch, end: stretch.strikeEnd });
                 }
             }
         }

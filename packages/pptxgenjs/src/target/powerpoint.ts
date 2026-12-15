@@ -214,17 +214,19 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * synthetic deck (24pt Arial, boxes 0.0137 in off the grid), every band edge lies a whole number of steps from the
  * block's top through 5.3pt and 7.2pt insets, top, middle and bottom anchoring, wrapped lines 31pt apart and a second
  * paragraph; stacked, its anchored column block moves the band 217.583 steps across with it, not onto the box's grid.
- * The band's top is floored there: post's band, rounded, would start 210.19 steps down, PowerPoint's starts at 210;
- * eaVert bands (Latin and Japanese) land on the step toward the baseline in all 7 lines, one of them from
- * 0.53 steps past it, where rounding would go the other way.
- * A strike's band lies on that grid too (#942): measured against its PDF export of synthetic decks (Arial 12, 24, 48
- * and 60pt, single and double, boxes 0.0071 and 0.0137 in off the grid, top, middle and bottom anchors, 0 and 5.3pt
- * insets), every strike edge in 80 boxes shares the underline's fraction of a step from the block's top, and its top
- * lies the same whole steps from it whatever the box's offset (12pt 91, 24pt 182, 48pt 364, 60pt 456), where the
- * glyphs' baseline moves by up to 0.5 steps: it is floored from the layout's baseline, not the drawn one.
- * shortcut: the strike keeps its place off the grid, within 0.13pt of PowerPoint's in top-anchored boxes; no shape
- * names the strike's grid yet. A stacked column's band lies where PowerPoint puts it from the column's glyphs (within
- * 0.05pt at 12, 24 and 48pt); the 1.16 steps are the column's own place (0.17pt at 24pt, 0.24pt at 48pt).
+ * There the baseline and the band's offset below it are each rounded to whole steps (#942): measured against its PDF
+ * export of synthetic decks (598 boxes, Arial, Calibri and Times New Roman at 10 to 60pt, top, middle and bottom
+ * anchors, 0, 3.6 and 5.3pt insets, boxes 0, 0.0056 and 0.0111 in off the grid, two lines each), every one of 390
+ * underline tops is the baseline's whole steps from the block's top plus post's offset rounded (11pt Arial 9.71 steps
+ * to 10, 44pt Calibri 41.54 to 42), where flooring fits 144. A strike's band lies on the same grid: its centre, at the
+ * size the glyphs are drawn at (`glyphSizeGridPerInch`), rounded with the band's rounded thickness about it, every one
+ * of 234 single strikes, a double's lines that thickness above and below it. The renderers place both from the text
+ * block's top (`data-underline-line-band`, `data-strike-grid`): all 8,721 bars in those boxes within 0.1 step of
+ * PowerPoint's past the stretch, against 2,839 floored.
+ * shortcut: the bars move down with the text stretch (`textStretchInches`, up to 1/600 in at the slide's bottom),
+ * PowerPoint's stay on the unstretched block's grid; the renderers need the stretch's move to remove it (0.05pt on
+ * average on those decks). A stacked column's band lies where PowerPoint puts it from the column's glyphs (within
+ * 0.05pt at 12, 24 and 48pt); the column's own place is 0.1 to 0.28pt left of PowerPoint's at 14 to 60pt.
  * A run mixing faces is struck in each face's own OS/2 band, the underline staying the run's face's (#798). Measured
  * against its PDF export of a synthetic deck (Arial and Calibri at 12, 20, 32 and 48pt over Chinese drawn in Microsoft
  * JhengHei and Japanese in MS Gothic, single and double strikes): at 32pt the Arial part 1.56pt from 8.30pt above the

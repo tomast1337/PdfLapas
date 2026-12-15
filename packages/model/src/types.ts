@@ -171,6 +171,8 @@ export type NormalizedTextDecoration = {
     strikeShape?: NormalizedDecorationShape;
     /** The strike leaves out the spaces that hang past the end of a line the text wraps after; omitted: it crosses them. */
     strikeTrim?: true;
+    /** The grid the strike's band top lies on, from the text block's top, its baseline and offset each rounded to it; omitted: none. */
+    strikeGrid?: Px;
 };
 
 export type NormalizedTextLink = {

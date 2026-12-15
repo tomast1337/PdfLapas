@@ -89,6 +89,7 @@ const RUN_ATTRS: &[&str] = &[
     "data-strike",
     "data-strike-band",
     "data-strike-trim",
+    "data-strike-grid",
     "data-highlight-band",
     "data-decoration-left",
     "data-italic-pivot",
@@ -696,6 +697,7 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
         ("data-strike", struck),
         ("data-strike-band", struck),
         ("data-strike-trim", struck),
+        ("data-strike-grid", struck),
     ] {
         if !needs && element.has_attr(attr) {
             return Err(format!(
@@ -744,6 +746,7 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
         None => None,
     };
     let line_grid = element.attr("data-underline-line-band")?;
+    let strike_grid = element.attr("data-strike-grid")?;
     Ok(Run {
         text,
         font_face,
@@ -772,6 +775,14 @@ fn run(dom: &Dom<'_>, element: &Element<'_>) -> Result<Run, String> {
             underline_east_asian_start: element.has_attr("data-underline-east-asian-start"),
             strike: struck.then(|| shape("data-strike", strike_band)).transpose()?,
             strike_trim: element.has_attr("data-strike-trim"),
+            strike_grid: strike_grid
+                .map(|grid| {
+                    px(&grid)
+                        .ok()
+                        .filter(|g| *g > 0.0)
+                        .ok_or_else(|| format!("attribute 'data-strike-grid': '{grid}' is not a px length above 0"))
+                })
+                .transpose()?,
         },
         // `top` is the negated offset, omitted at 0.
         baseline_offset: style.px("top")?.map_or(0.0, |top| -top),
@@ -1271,6 +1282,20 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_grid_a_strikes_top_lies_on() {
+        let grid = |value: &str| {
+            let html = format!(
+                r#"<div class="text-paragraph" data-line-baseline="16" style="{PARAGRAPH_STYLE}"><span class="text-run" data-strike-grid="{value}" style="{RUN_STYLE} text-decoration-line: line-through;">a</span></div>"#
+            );
+            text_object(&html).map(|object| object.text.expect("text").paragraphs[0].runs[0].decoration.strike_grid)
+        };
+        assert_eq!(grid("0.16px"), Ok(Some(0.16)));
+        for bad in ["", "0px", "-0.16px", "0.16"] {
+            assert!(grid(bad).is_err_and(|e| e.contains("data-strike-grid")), "{bad}");
+        }
+    }
+
+    #[test]
     fn reads_paragraphs_bullets_and_runs() {
         let html = format!(
             r#"<div class="text-paragraph" data-line-baseline="16" data-tab-stops="96:left,192.5:decimal" data-bullet-level="1" data-bullet-type="number" data-bullet-indent="27" data-bullet-start="3" style="{PARAGRAPH_STYLE} padding-left: 13.5px; text-indent: 0px;"><span class="text-bullet" style="display: inline-block; width: 13.5px;">3.&nbsp;</span><span class="text-run" lang="en-US" data-vertical-align="super" data-text-shadow="glow shadow" data-double-strike="" data-underline-style="wavy" data-underline="line(-1 1.5)" data-underline-line-band="" data-strike="line(-0.46 0.64) line(1.46 0.64)" data-strike-band="-0.25em 0.05em" style="{RUN_STYLE} text-decoration-line: underline line-through; text-decoration-color: #00FF00; text-decoration-thickness: from-font; text-underline-position: from-font; text-decoration-skip-ink: none; position: relative; top: -4.5px; letter-spacing: 1.5px; font-kerning: none; background-color: #FFFF00; -webkit-text-stroke: 0.75px rgba(1, 2, 3, 0.5); text-shadow: 0px 0px 6px rgba(255, 0, 0, 0.6), 2px 2px 3px #000000;">a &amp; b</span><br><a class="text-run" href="https://x.test/?a=1&amp;b=2" title="Tip" data-slide="2" data-soft-break-before="" style="{RUN_STYLE}">c</a><span class="text-run" data-empty="" style="{RUN_STYLE}">&#8203;</span></div>"#
@@ -1666,6 +1691,7 @@ mod tests {
                 "attribute 'data-strike-band' decorates nothing",
             ),
             (run(" data-strike-trim=\"\"", "", "x"), "attribute 'data-strike-trim' decorates nothing"),
+            (run(" data-strike-grid=\"0.16px\"", "", "x"), "attribute 'data-strike-grid' decorates nothing"),
             (
                 run(" data-underline=\"line(0 1 4)\"", " text-decoration-line: underline;", "x"),
                 "attribute 'data-underline': 'line(0 1 4)' is not pieces",

@@ -605,6 +605,9 @@ pub(crate) struct Decoration {
     pub(crate) strike: Option<DecorationShape>,
     /// `data-strike-trim`: the strike leaves out the spaces that hang past the end of a line the text wraps after.
     pub(crate) strike_trim: bool,
+    /// `data-strike-grid="<grid>px"`: the strike's band top lies on that grid from the text block's top
+    /// (`draw_decoration`).
+    pub(crate) strike_grid: Option<f32>,
 }
 
 /// A decoration's pieces around its band.

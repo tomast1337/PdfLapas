@@ -345,7 +345,15 @@ const HIGHLIGHT_BAND = Object.freeze({
  * its `kern` table too: measured against PowerPoint's PDF export at 24pt, each pair whose GPOS value differs from the
  * `kern` table's on its own word, the `kern` table puts every word start of Calibri Light, Constantia, Cambria, Tahoma
  * and Franklin Gothic Medium within 0.09pt, and GPOS-only pairs (Calibri Light's " -", Cambria's "f)") are not applied
- * (#399). The renderers (Chromium's HarfBuzz and pdf-core's harfrust read the `kern` table only without a GPOS `kern`
+ * (#399). A TrueType face without a `kern` table is kerned from GPOS only in Segoe UI Variable (#861): measured
+ * against its PDF export of synthetic decks, Segoe UI Variable Display, Text and Small are kerned from their `kern`
+ * size (unkerned at 8 to 11.5pt, kerned from 12pt by default; kerned at 8pt with a `kern` of 8pt, unkerned at 14pt
+ * with 16pt), Text and Small by their default instance's GPOS pairs (12pt "AVAVAVAV To Ty Wa ...": word starts -5.37
+ * to -12.34pt from unkerned against -5.39 to -12.36pt from HarfBuzz) and Display by about 8% less; static TrueType GPOS-only faces (Nirmala UI, Gabriola, Javanese
+ * Text, Yu Gothic UI) and the variable Sitka Text are not kerned at any size. Segoe UI Variable's `kern` feature is one
+ * lookup of format 1 pair adjustments only, the others' format 2 or both.
+ * shortcut: Segoe UI Variable stays unkerned, like every TrueType GPOS-only face; its named instances are not resolved
+ * to the variable file here, and one family is no rule. Kern it from GPOS when a second face shows the rule. The renderers (Chromium's HarfBuzz and pdf-core's harfrust read the `kern` table only without a GPOS `kern`
  * feature) so draw every run on the advance grid unkerned and its letter-spacing carries the `kern` pairs
  * (`advanceGridWordSpacing`). It
  * adds a paragraph's space after and the next one's space before: measured against its own PDF export of 18pt Arial,
@@ -493,6 +501,14 @@ const HIGHLIGHT_BAND = Object.freeze({
  * shortcut: the baseline is rounded below its line's top, on the page's grid only while that top is: box y and
  * insets in 1/600 in (any whole 0.01 in), sizes in whole 0.1pt (a 1.2 x size pitch) and paragraph spacing in
  * multiples of 0.72pt; round the page y when a renderer lays text out from the model's page positions.
+ * It rounds every later baseline the same way, each at its exact distance below the box's top, so the pitch averages
+ * the exact one and never drifts (#826): measured against its PDF export of synthetic decks (240 boxes: exact 11 to
+ * 35pt and x0.8 to x2 spacing at 10, 12 and 18pt, paragraph gaps of 1 to 13pt, Calibri and Times New Roman, boxes 0,
+ * 1/3, 1/2 and 2/3 of a step off the grid), each baseline k is round(A + k P) steps, P the exact pitch: exact 31pt
+ * is 258, 258, 259, 258 steps apart (258.33).
+ * shortcut: later baselines keep the exact pitch from the rounded first one, so each is off PowerPoint's by its own
+ * rounding, 0.09 to 0.17pt at most on those decks, never accumulating; CSS line-height spaces a paragraph's lines
+ * evenly, so rounding each one needs per-line positions in every renderer. Do that when a deck shows a line off by more.
  * It draws each run's glyphs at its size rounded to the nearest 1/600 in, 0.12pt (`glyphSizeGridPerInch`), and lays
  * the text out at the size itself: measured against its PDF export of a synthetic deck (one line of Arial at 6, 7,
  * 8, 9, 9.5, 10, 11, 12, 14 and 16pt, and tables of 9.5 and 10pt cells), 179 of its 186 text objects are drawn at the
@@ -648,9 +664,18 @@ const HIGHLIGHT_BAND = Object.freeze({
  * digits, "Lorem ipsum dolor" and "HiHiHi iiii nnnn", regular then bold, 8 to 36pt), every advance of a bold line, its
  * spaces included, is 0.12pt wider at 16, 18, 20, 24, 28 and 36pt (0.87 to 1.06 steps a glyph over each line) and no
  * wider at 8 to 14pt (under 0.15 steps).
- * shortcut: Impact and Franklin Gothic Medium, also without a bold, widen by 0.1 to 0.3 of a step a glyph at most sizes
- * and up to a whole step at a few (Impact 12pt, Franklin Gothic Medium 18pt), by no rule found; they stay unwidened.
- * Other faces without a bold are not measured; the switch between 14 and 16pt is taken at 16. Its italic shear (`syntheticItalicShear`) is under `winVerticalGlyphs` below.
+ * Franklin Gothic Medium and Segoe UI Light (no bold, both with `hdmx`) keep a bold line's layout but step each glyph
+ * inside a word one 600 dpi px wider than its device width (`syntheticBoldAdvance.inWordFaces`, #869, #699): measured
+ * against its PDF export of synthetic decks (both faces at 8 to 24pt, regular then bold), the bold words start within
+ * 0.1pt of the regular ones and most in-word steps are 1 px wider (Franklin Gothic Medium at 8pt: 22 of 33, 9 the
+ * same, 2 narrower, as the in-word catch-up pulls them back); with the px, 373 of 400 and 371 of 402 in-word positions
+ * fall within 0.07pt of PowerPoint's, from 32 and 36 without, and bold four-digit words in centred table cells start
+ * and end where PowerPoint's do. Arial Black lays out and draws a bold line as its regular one, stroke aside.
+ * shortcut: a bold line of Calibri Light or Gabriola (no bold, no `hdmx`) starts its words 1 to 5pt left of the
+ * layout and steps its glyphs up to 1 px narrower, by no rule found; they stay on the layout. Measure a face without
+ * `hdmx` at more sizes when a deck shows one. Impact widens by 0.1 to 0.3 of a step a glyph at most sizes and up to a
+ * whole step at 12pt and stays unwidened. Other faces without a bold are not measured; the switch between 14 and 16pt
+ * for MS Gothic and SimSun is taken at 16. Its italic shear (`syntheticItalicShear`) is under `winVerticalGlyphs` below.
  * It draws a picture's inner shadow (`drawsPictureInnerShadow`), the Format Picture > Shadow > Inner effect, on the
  * side its angle points to with a Gaussian of sigma blurRad / 3 (`PPTX_DEFAULTS.shadow.innerSigmaPerBlur`).
  * It blurs an outer shadow with a Gaussian of sigma blurRad / 3 too (`outerShadowSigmaPerBlur`, #840): in its PDF export
@@ -824,7 +849,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     breaksAroundHanPunctuation: true,
     justifiesAtSpaces: true,
     syntheticBoldStrokeEm: 0.0286,
-    syntheticBoldAdvance: { faces: new Set(["ms gothic", "simsun"]), fromPt: 16, devicePx: 1, dotsPerInch: PAGE_GRID_PER_INCH },
+    syntheticBoldAdvance: { faces: new Set(["ms gothic", "simsun"]), inWordFaces: new Set(["franklin gothic medium", "segoe ui light"]), fromPt: 16, devicePx: 1, dotsPerInch: PAGE_GRID_PER_INCH },
     syntheticItalicShear: 1 / 3,
     fallbackFaces: FALLBACK_FACES,
     eastAsianFallback: EAST_ASIAN_FALLBACK,

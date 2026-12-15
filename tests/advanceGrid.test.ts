@@ -1557,6 +1557,34 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
         expect(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE)).toEqual(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS));
     });
 
+    // #869, #699: measured against PowerPoint's PDF export of synthetic decks, a bold run of Franklin Gothic Medium or
+    // Segoe UI Light (no bold face) steps each glyph inside a word 1 px (600 dpi) wider than its hdmx width, its words
+    // starting where the regular run's do: with that, 373 of 400 in-word positions of Franklin Gothic Medium at 8 to 24pt
+    // and 371 of 402 of Segoe UI Light fall within 0.07pt of PowerPoint's, from 32 and 36 without.
+    test("steps a synthetic bold word's glyphs boldDevicePx wider, its layout unchanged", () => {
+        // 24 px "x" one wider is 25 px, the 3pt layout advance at 600 dpi: the word is not cut.
+        const bold = wordSpacing("xxxxxxxx x", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE, 0, 1);
+
+        expect(bold).toEqual(wordSpacing("xxxxxxxx x", 6, X_FONT, GRID, 0, NO_PAIRS));
+        expect(bold).not.toEqual(wordSpacing("xxxxxxxx x", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE));
+    });
+
+    test("widens the in-word steps of a bold run of Franklin Gothic Medium and Segoe UI Light only, on the PowerPoint target", async () => {
+        const html = async (fontFace: string, bold: boolean) => {
+            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT), glyphPositions: "device" });
+
+            presentation.addSlide().addText("xxxxxxxx", { fontFace, fontSize: 6, margin: 0, bold });
+
+            return (await presentation.toHtml()).html.includes("data-pieces=");
+        };
+
+        for (const fontFace of ["Franklin Gothic Medium", "Segoe UI Light"]) {
+            expect([await html(fontFace, false), await html(fontFace, true)]).toEqual([true, false]);
+        }
+
+        expect(await html("Arial", true)).toBe(true);
+    });
+
     test('writes the word\'s pieces in data-pieces on the PowerPoint target, by default or with glyphPositions: "device", and none with "layout"', async () => {
         const html = async (presentation: PuppeteerGenPowerPoint | PuppeteerGenLibreOffice) => {
             presentation.addSlide().addText("xxxxxxxx", { fontFace: "My Brand Sans", fontSize: 6, margin: 0 });

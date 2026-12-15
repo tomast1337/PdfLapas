@@ -360,8 +360,10 @@ export function normalizeTextRun(
         // A bold run in a face of `syntheticBoldAdvance` lays each glyph out wider from its size up.
         const widens = bold && syntheticBoldAdvance !== undefined && syntheticBoldAdvance.faces.has(fontFace.toLowerCase()) && sizePt >= syntheticBoldAdvance.fromPt;
         const boldWideningPt = widens ? (syntheticBoldAdvance.devicePx * pointsPerInch) / syntheticBoldAdvance.dotsPerInch : 0;
+        // A bold run in a face of its `inWordFaces` steps each glyph inside a word wider, its layout unchanged.
+        const deviceWideningPx = bold && syntheticBoldAdvance !== undefined && syntheticBoldAdvance.inWordFaces.has(fontFace.toLowerCase()) ? syntheticBoldAdvance.devicePx : 0;
 
-        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt, inWord, boldWideningPt);
+        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt, inWord, boldWideningPt, deviceWideningPx);
     } else {
         // Without a grid or the face's advances the paragraph's sums start again, as at a tab.
         Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined });

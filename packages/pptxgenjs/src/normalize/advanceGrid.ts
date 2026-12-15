@@ -320,7 +320,8 @@ const spacing = (value: number): Px => px(Math.round(value * SPACING_DIGITS) / S
  * text.ts rounds a size it moves to the 1/600 in grid to one): a long line can then come out several break units
  * narrower than laid out here; the WASM renderer uses the exact size. Size the words for that truncation if a line a
  * kern step past its box fits in Chromium.
- * `boldWideningPt` widens every advance, the space's too, and each device width by as much (`syntheticBoldAdvance`).
+ * `boldWideningPt` widens every advance, the space's too, and each device width by as much (`syntheticBoldAdvance`);
+ * `boldDevicePx` widens each device width inside a word by that many device px, the layout unchanged (its `inWordFaces`).
  * `drawnSizePt` is the size the renderers draw the glyphs at (`NormalizedTextRun.drawnFontSize`): the letter-spacing
  * takes their natural advances at it, so the words still end where the rounded advances at `sizePt` do.
  */
@@ -336,6 +337,7 @@ export function advanceGridWordSpacing(
     drawnSizePt = sizePt,
     inWord: InWordAdvances = { kind: "layout" },
     boldWideningPt = 0,
+    boldDevicePx = 0,
 ): GridSpacing {
     const spaceAdvance = font.advances.get(" ".codePointAt(0) ?? 0);
     const continued = cursor.word;
@@ -521,7 +523,8 @@ export function advanceGridWordSpacing(
                 const pair = kern(character, right);
                 const codePoint = character.codePointAt(0) ?? 0;
                 const units = font.advances.get(codePoint) ?? 0;
-                const device = (deviceWidths?.get(codePoint) ?? Math.round((units * ppem) / font.unitsPerEm)) + Math.round((kernUnits(character, right) * ppem) / font.unitsPerEm) + Math.round((boldWideningPt * rule.dotsPerInch) / POINTS_PER_INCH);
+                const device =
+                    (deviceWidths?.get(codePoint) ?? Math.round((units * ppem) / font.unitsPerEm)) + Math.round((kernUnits(character, right) * ppem) / font.unitsPerEm) + Math.round((boldWideningPt * rule.dotsPerInch) / POINTS_PER_INCH) + boldDevicePx;
 
                 glyphs.push({ device, ideal: (advanced.rounded + pair) * devicePerPx });
                 naturals.push(advanced.natural);

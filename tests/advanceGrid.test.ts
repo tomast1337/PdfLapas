@@ -819,7 +819,8 @@ describe("resolveGlyphAdvances option", () => {
 
     test("keeps the natural advances for a face it does not find, or with null", async () => {
         const html = async (options: ConstructorParameters<typeof PuppeteerGenPowerPoint>[1]) => {
-            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, ...options });
+            // On the layout's advances, so each word starts on its layout start (wordSpacing).
+            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, glyphPositions: "layout", ...options });
 
             presentation.addSlide().addText("a i", font("Arial"));
 
@@ -836,7 +837,7 @@ describe("resolveGlyphAdvances option", () => {
     });
 
     test("puts the spaces a kern pair starts on in a span of their own letter-spacing", async () => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(KERNED) });
+        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(KERNED), glyphPositions: "layout" });
 
         presentation.addSlide().addText("A T o", { fontFace: "Arial", fontSize: 12, margin: 0 });
         const { html } = await presentation.toHtml();
@@ -1147,7 +1148,8 @@ describe("kerning across a run edge in Chromium", () => {
                 return await page.evaluate(() =>
                     Array.from(document.querySelectorAll(".slide-text"), box => {
                         const left = box.querySelector(".text-run")?.getBoundingClientRect().left ?? Number.NaN;
-                        const xo = Array.from(box.querySelectorAll(".text-run span")).find(word => word.textContent === "xo");
+                        // "xo" may be cut into pieces of its own letter-spacing (inWordDeviceAdvances): its first starts it.
+                        const xo = Array.from(box.querySelectorAll(".text-run span")).find(word => word.textContent?.startsWith("x"));
 
                         return (xo?.getBoundingClientRect().left ?? Number.NaN) - left;
                     }),
@@ -1474,12 +1476,12 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
         }
     });
 
-    test("starts the third word of a right-aligned or centred line on its text area gapLeadEm left of its device position, per stretch of spaces after the first (#857)", () => {
+    test("starts the third word of a line on its text area gapLeadPx left of its device position, per stretch of spaces after the first, counted per line (#857, #859)", () => {
         const natural = pointsToPixels(pt(6 / 2));
         const spaceNatural = pointsToPixels(pt((6 * 569) / 2048));
-        // Each word's start, 600 dpi px from the line's start.
+        // Each word's start, 600 dpi px from the paragraph's start.
         const starts = (area: DeviceTextArea | undefined) => {
-            const spacing = wordSpacing("xxxxxxxx xxxxxxxx xxxxxxxx", 6, X_FONT, GRID, 0, NO_PAIRS, { rounded: 0, laidOut: 0, endsByDevice: true, ...(area === undefined ? {} : { area }) }, "", 6, DEVICE);
+            const spacing = wordSpacing("xxxxxxxx xxxxxxxx xxxxxxxx xxxxxxxx", 6, X_FONT, GRID, 0, NO_PAIRS, { rounded: 0, laidOut: 0, endsByDevice: true, ...(area === undefined ? {} : { area }) }, "", 6, DEVICE);
             const result: number[] = [];
             let at = 0;
 
@@ -1500,18 +1502,40 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
             return result;
         };
         const free = starts(undefined);
-        // 3.5/1000 em of 6pt at 600 dpi.
-        const lead = (DEVICE_RULE.gapLeadEm * 6 * DEVICE_RULE.dotsPerInch) / 72;
+        const near = (value: number | undefined, expected: number | undefined) => Math.abs((value ?? Number.NaN) - (expected ?? Number.NaN)) < 6.25 / BREAK_UNITS_PER_PX + 1e-9;
 
-        expect(lead).toBeGreaterThan(0);
-
-        for (const align of ["right", "center"] as const) {
+        expect(DEVICE_RULE.gapLeadPx).toBe(0.2);
+        for (const align of ["left", "right", "center"] as const) {
             const onArea = starts({ align, left: 0, width: 1000, remainder: 0 });
 
             expect(onArea[0]).toBe(0);
             expect(onArea[1]).toBeCloseTo(free[1] ?? Number.NaN, 1);
-            expect(Math.abs((onArea[2] ?? Number.NaN) - ((free[2] ?? Number.NaN) - lead))).toBeLessThan(6.25 / BREAK_UNITS_PER_PX + 1e-9);
+            expect({ align, third: near(onArea[2], (free[2] ?? Number.NaN) - DEVICE_RULE.gapLeadPx), fourth: near(onArea[3], (free[3] ?? Number.NaN) - 2 * DEVICE_RULE.gapLeadPx) }).toEqual({ align, third: true, fourth: true });
+
+            // 24pt words, 200 px each: in 450 px the third starts the second line, which counts its own stretches and
+            // places its words from its own start, as the first line does.
+            const wrapped = starts({ align, left: 0, width: 450, remainder: 0 });
+
+            expect({ align, fourth: near((wrapped[3] ?? Number.NaN) - (wrapped[2] ?? Number.NaN), free[1]) }).toEqual({ align, fourth: true });
         }
+    });
+
+    test("starts the next run's first word on its device position with no lead when the run's options change (#859)", () => {
+        const area: DeviceTextArea = { align: "left", left: 0, width: 1000, remainder: 0 };
+        // The trailing spaces' letter-spacing, the next run's first word given by the cursor (GridCursor.next).
+        const trailing = (restarts: boolean) => {
+            const cursor: GridCursor = { rounded: 0, laidOut: 0, endsByDevice: true, area, next: { word: "xxxxxxxx", restarts } };
+            const spacing = wordSpacing("xxxxxxxx xxxxxxxx ", 6, X_FONT, GRID, 0, NO_PAIRS, cursor, "", 6, DEVICE);
+
+            return { spacing: spacing.spaces?.[1] ?? Number.NaN, gaps: cursor.gaps };
+        };
+        const same = trailing(false);
+        const changed = trailing(true);
+
+        // Measured against PowerPoint's PDF export of synthetic decks: lines of six words, each run a colour of its own,
+        // start all 270 words within 0.5 px (600 dpi) of PowerPoint's, from 208 with the lead and 217 before (#859).
+        expect({ same: same.gaps, changed: changed.gaps }).toEqual({ same: 2, changed: 0 });
+        expect(Math.abs(changed.spacing - same.spacing - DEVICE_RULE.gapLeadPx / 6.25)).toBeLessThan(1 / BREAK_UNITS_PER_PX + 1e-9);
     });
 
     test("starts the first word of a run after a run that ends in spaces as one run does, when the runs are kerned together (#859)", () => {

@@ -382,7 +382,14 @@ const HIGHLIGHT_BAND = Object.freeze({
  * run reaches 1.2x its size split by its font's winAscent : winDescent (FONT_WIN_METRICS) above and below the
  * baseline; the baseline is the largest ascent, scaled down with the largest descent when the two overflow the line.
  * Measured: Arial 0.972-0.975em (predicted 0.9724), Calibri 0.936-0.939em (0.936), an Arial and a Calibri run of
- * 18pt on one line 17.04pt (16.99; the largest ascent alone gives 17.50). The paragraph mark counts on the
+ * 18pt on one line 17.04pt (16.99; the largest ascent alone gives 17.50). An East Asian run its face lacks counts in
+ * the face that draws it, as a run naming that face does (#942): measured against its PDF export of synthetic decks
+ * (kana, Han and Hangul, alone and after Latin, in Arial, Calibri and Times New Roman at 10 to 60pt), 591 of 605 lines
+ * put their baseline within 0.12pt of PowerPoint's, the worst 0.13pt, where the run's own face put 387 there and the
+ * worst 1.26pt off (60pt Arial kana in MS Gothic 0.73pt high, 60pt Times New Roman kana in Yu Gothic 1.26pt low).
+ * shortcut: such a run's underline keeps its face's band below that baseline, where PowerPoint draws it about 0.012em
+ * higher under MS Gothic and 0.002em under Yu Gothic (0.70pt at 60pt Arial kana), a rule not found; measure more
+ * drawing faces before modelling it. The paragraph mark counts on the
  * paragraph's last line and a soft break on the line it ends, both in the theme font at the size of the last run and
  * of the run before the break, whatever size PptxGenJS writes on `<a:endParaRPr>` (a paragraph without a run is one
  * line at that size instead, normalize/text.ts paragraphFromPieces): 18pt Arial with Calibri, the
@@ -493,7 +500,13 @@ const HIGHLIGHT_BAND = Object.freeze({
  * centred), each baseline is y (1 + s / H) on the 1/3000 in grid, s fitted per size between 0.92 and 1.14 px; 10 x 7.5
  * and 13.333 x 7.5 in fit the same s. s = 1 px puts every baseline within 0.16 px. Every unrotated box and table cell
  * with horizontal text moves down by that share of its text area's anchor edge (top, middle or bottom), whatever its
- * alignment.
+ * alignment. Stacked columns (`wordArtVert`) move down and right by the shares of their text area's top left corner
+ * (#942): in its PDF export of synthetic decks (one glyph repeated down columns of Arial, Calibri, Times New Roman and
+ * MS Gothic at 10 to 60pt, boxes across a 13.333 x 7.5 in slide), the column offsets grow 1/8000 per pt of x and
+ * 1/4500 per pt of y; with the move the 728 glyph starts sit 0.09pt right of ours on average (0.14 without), 459
+ * within 0.12pt (298 without).
+ * shortcut: PowerPoint puts each stacked glyph's start on the 1/600 in grid, rounding by a rule not found (no rounding
+ * of the start, the cell or the advance puts more than 200 of 364 columns on its step); snap it when that rule is found.
  * It puts each baseline on a 1/600 in grid, 0.12pt (`baselineGridPerInch`): measured against its PDF export of
  * synthetic decks (one line "Hxg" in Arial at 6, 7, 8, 9, 9.5, 10, 12, 14, 16 and 18pt, in text boxes and one-cell
  * tables, margin 0 and default margins, top anchored), the first baseline below the top inset is the single-spaced

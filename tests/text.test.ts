@@ -1381,6 +1381,39 @@ describe("text DOM rendering", () => {
         });
     });
 
+    // #942: measured against PowerPoint's PDF export of synthetic decks, one 60pt Arial line puts its baseline 56.66pt
+    // below the top inset with Latin, 57.41pt with kana it draws in MS Gothic and 57.43pt with both, the Calibri
+    // mark counting: MS Gothic's ascent share, not Arial's, where the run's own face put kana 0.74pt high.
+    test("counts an East Asian run its face lacks in the face that draws it on the PowerPoint line box", () => {
+        // The faces' win metrics; coverage stated.
+        const metrics: Readonly<Record<string, { unitsPerEm: number; winAscent: number; winDescent: number; pairKerning: boolean }>> = {
+            Arial: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, pairKerning: false },
+            Calibri: { unitsPerEm: 2048, winAscent: 1950, winDescent: 550, pairKerning: false },
+            "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, pairKerning: false },
+        };
+        const coverage: Readonly<Record<string, string>> = { Arial: "Lorem ", "MS Gothic": "あいう" };
+        const fonts: FontMetricsLookup = Object.assign(
+            (face: string) => {
+                const found = metrics[face];
+
+                return found ? ({ kind: "metrics", metrics: found } as const) : ({ kind: "unknown" } as const);
+            },
+            {
+                glyphAdvances: (face: string) =>
+                    Object.hasOwn(coverage, face) ? ({ kind: "advances", advances: { unitsPerEm: 1000, advances: new Map([...(coverage[face] ?? "")].map(character => [character.codePointAt(0) ?? 0, 1000])) } } as const) : ({ kind: "unknown" } as const),
+            },
+        );
+        const lineBox = (text: string) => normalizeText(text, { fontFace: "Arial", fontSize: 60 }, "powerpoint", fonts).paragraphs[0]!.lineBox;
+        const points = (value: number | undefined) => pixelsToPoints(px(value ?? 0));
+
+        // 72pt lines: Arial's ascent 58.34pt with the mark's 15.84pt descent, scaled into the line (56.63), on the grid.
+        expect(points(lineBox("Lorem").markBaseline)).toBeCloseTo(56.64, 6);
+        // MS Gothic's 61.88pt ascent, alone 61.92 on the grid; with the mark 57.33 -> 57.36, kana with Latin the same.
+        expect(points(lineBox("あいう").baseline)).toBeCloseTo(61.92, 6);
+        expect(points(lineBox("あいう").markBaseline)).toBeCloseTo(57.36, 6);
+        expect(points(lineBox("Lorem あ").markBaseline)).toBeCloseTo(57.36, 6);
+    });
+
     // #756: measured against PowerPoint's PDF export of synthetic stacked boxes, "这是中文" in 18pt Arial draws 这 in
     // Microsoft JhengHei and each 是中文 in MS Gothic, stepping that face's cell (23.04pt after 这, 21.0pt after 是), and
     // Japanese in Times New Roman steps Yu Gothic's 1.758em cell (31.64pt at 18pt), not 1.166 times its win height.

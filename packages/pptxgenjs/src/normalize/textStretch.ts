@@ -11,6 +11,7 @@ import { RENDERING_TARGETS, type RenderingTarget } from "#src/target/index";
  * area's left edge from the slide's left edge. With glyphs at device widths inside words (`glyphPositions`, where
  * right-aligned and centred lines align by their device width, GridCursor.endsByDevice), text all right-aligned or all
  * centred left to right moves right by the share of its lines' end or middle: its text area's right edge or middle.
+ * A text box with stacked columns (`wordArtVert`) moves down and right by the shares of its text area's top left corner.
  * The text moves by its insets: the top (left) one grows and the bottom (right) one shrinks by the move, so lines wrap
  * and rows size as before. A text box whose bottom or right inset is
  * narrower than the move grows by the rest; a table cell moves at most by that inset.
@@ -29,12 +30,17 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
     // The text moved right by `shareX` of its anchor across and down by `shareY` of its anchor down; `left`, `top`,
     // `width` and `height` are its box's or cell's edges on the slide, in px.
     const moved = (text: NormalizedTextBox, left: number, top: number, width: number, height: number, grows: boolean): { text: NormalizedTextBox; growX: number; growY: number } => {
-        if (text.direction !== "horizontal") {
+        // Stacked columns move by their text area's top left corner (#942).
+        // shortcut: their anchors along and across the columns are left out, at most the box's size times the share
+        // (0.03pt on a 3 in box); take them when a deck shows that.
+        const stacked = text.direction === "stackedColumns" || text.direction === "stackedColumnsRightToLeft";
+
+        if (text.direction !== "horizontal" && !stacked) {
             return { text, growX: 0, growY: 0 };
         }
 
         const [topInset, right, bottom, inset] = text.margin;
-        const anchorY = top + topInset + (height - topInset - bottom) * (text.verticalAlign === "top" ? 0 : text.verticalAlign === "middle" ? 0.5 : 1);
+        const anchorY = top + topInset + (stacked ? 0 : (height - topInset - bottom) * (text.verticalAlign === "top" ? 0 : text.verticalAlign === "middle" ? 0.5 : 1));
         const down = Math.max(0, grows ? anchorY * shareY : Math.min(anchorY * shareY, bottom));
         const ltr = !text.rtl && text.paragraphs.every(paragraph => !paragraph.rtl);
         const startsLeft = ltr && text.paragraphs.every(paragraph => paragraph.align === "left" || paragraph.align === "justify");
@@ -43,8 +49,8 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
         // decks (#837); move them when their ends align by device width there too. RTL and mixed lines stay put.
         const endsRight = glyphPositions === "device" && ltr && text.paragraphs.every(paragraph => paragraph.align === "right");
         const centres = glyphPositions === "device" && ltr && text.paragraphs.every(paragraph => paragraph.align === "center");
-        const anchorX = endsRight ? left + width - right : centres ? left + (inset + width - right) / 2 : left + inset;
-        const across = startsLeft || endsRight || centres ? Math.max(0, grows ? anchorX * shareX : Math.min(anchorX * shareX, right)) : 0;
+        const anchorX = stacked ? left + inset : endsRight ? left + width - right : centres ? left + (inset + width - right) / 2 : left + inset;
+        const across = stacked || startsLeft || endsRight || centres ? Math.max(0, grows ? anchorX * shareX : Math.min(anchorX * shareX, right)) : 0;
 
         if (down === 0 && across === 0) {
             return { text, growX: 0, growY: 0 };

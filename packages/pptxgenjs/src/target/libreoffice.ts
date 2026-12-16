@@ -346,6 +346,8 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     // Its PDF export of synthetic radar charts over monthly date serials with `catLabelFormatCode` (#593) names every
     // spoke for `catAxisMajorUnit: 2` months (R05) and draws the six spokes for catAxisMinVal..catAxisMaxVal (R06).
     radarReadsDateAxisScale: false,
+    // It lays serials in a number format out on a time line as in a date format (dateAxisLayout).
+    numberSerialsOnTimeLine: true,
     // Its export of an eight-month column chart with `catAxisMinorUnit: 1` and no catAxisMinorTimeUnit (M03) ticks
     // daily, a band of ticks under each month (#593).
     dateAxisMinorTimeUnit: "days" as const,

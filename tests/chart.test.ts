@@ -3081,6 +3081,17 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         const cells = Array.from(renderedPage(bar3DTable).querySelectorAll(".bar3d-table"), cell => cell.textContent);
 
         expect(cells).toEqual(["Jan-24", "Mar-24", "Lorem", "1", "2"]);
+        // PowerPoint keeps the floor's turned labels and puts the table below them, its header 36.8pt above the chart's
+        // bottom on a 4.4 x 3in chart of six months (#643).
+        const monthsTable = new PuppeteerGenPowerPoint();
+
+        monthsTable.addSlide().addChart("bar3D", dates(months), { x: 0, y: 0, w: 4.4, h: 3, catLabelFormatCode: "mmm-yy", showDataTable: true });
+        const monthsSvg = renderedPage(monthsTable).querySelector("svg");
+        const header = Number(monthsSvg?.querySelector(".bar3d-table")?.getAttribute("y"));
+        const floorLabels = Array.from(monthsSvg?.querySelectorAll("text[transform^='rotate']") ?? [], text => Number(text.getAttribute("y")));
+
+        expect(floorLabels).toHaveLength(6);
+        expect(header).toBeGreaterThan(Math.max(...floorLabels));
         // A data table has a column per slot in LibreOffice and per category in PowerPoint (T01..T08, #593).
         const gapped = dates(["45292", "45352"]);
         const table = { catLabelFormatCode: "mmm-yy", showDataTable: true };
@@ -3108,6 +3119,17 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         expect(normalizeChart("radar", dates(months), radarMonths, "libreoffice").categoryAxis.labelSkip).toBeUndefined();
         expect(() => normalizeChart("radar", dates(months), { catLabelFormatCode: "mmm-yy", catAxisMinVal: 45323 }, "powerpoint")).toThrow("catAxisMinVal[radar]");
         expect(normalizeChart("radar", dates(months), { catLabelFormatCode: "mmm-yy", catAxisMinVal: 45323 }, "libreoffice").series[0]?.labels).toHaveLength(6);
+        // Serials in a number format: LibreOffice lays gapped ones on a time line; PowerPoint keeps them a category each,
+        // with catAxisBaseTimeUnit too, and labels every other one for catAxisMajorUnit 2 (45,292, 45,299, 45,320; #643).
+        const gappedSerials = dates(["45292", "45294", "45299", "45310", "45320", "45340"]);
+
+        expect(normalizeChart("line", gappedSerials, { catLabelFormatCode: "0" }, "libreoffice").categoryAxis.dateSlots).toBeDefined();
+        for (const extra of [{}, { catAxisBaseTimeUnit: "days" }, { catLabelFormatCode: "General" }] satisfies PptxGenJS.IChartOpts[]) {
+            expect(normalizeChart("line", gappedSerials, { catLabelFormatCode: "0", ...extra }, "powerpoint").categoryAxis.dateSlots).toBeUndefined();
+        }
+
+        expect(normalizeChart("bar3D", gappedSerials, { catLabelFormatCode: "0", catAxisMajorUnit: 2 }, "powerpoint").categoryAxis).toMatchObject({ labelSkip: 2 });
+        expect(normalizeChart("line", gappedSerials, { catLabelFormatCode: "d-mmm" }, "powerpoint").categoryAxis.dateSlots).toBeDefined();
         // A line runs on toward a point outside catAxisMinVal..catAxisMaxVal, cut at the plot's edge (O01).
         expect(textsOf(chartSvg("line", dates(months), { catLabelFormatCode: "mmm-yy", catAxisMinVal: 45323, catAxisMaxVal: 45413 }))).not.toContain("Jan-24");
 

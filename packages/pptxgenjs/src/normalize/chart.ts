@@ -1345,7 +1345,11 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
 
     // Consecutive whole serials with nothing else set are a slot each, the categories as they are.
     const consecutive = serials.every((serial, index) => Number.isInteger(serial) && (index === 0 || serial === (serials[index - 1] ?? 0) + 1));
-    const timeLine = dateFormat || !consecutive || Object.keys(timeUnits).length > 0 || axisNumbers.catAxisMajorUnit !== undefined || axisNumbers.catAxisMinVal !== undefined || axisNumbers.catAxisMaxVal !== undefined;
+    // A target may keep serials in a number format as text categories (numberSerialsOnTimeLine false), labelling every
+    // catAxisMajorUnit-th.
+    const numberSerialsAsText = !dateFormat && !profile.numberSerialsOnTimeLine;
+    const serialSkip = dateAxis && numberSerialsAsText && axisNumbers.catAxisMajorUnit !== undefined && axisNumbers.catAxisMajorUnit > 1 ? axisNumbers.catAxisMajorUnit : undefined;
+    const timeLine = !numberSerialsAsText && (dateFormat || !consecutive || Object.keys(timeUnits).length > 0 || axisNumbers.catAxisMajorUnit !== undefined || axisNumbers.catAxisMinVal !== undefined || axisNumbers.catAxisMaxVal !== undefined);
 
     if (dateAxis && requestedFormatCode !== undefined && timeLine) {
         // A minor tick every catAxisMinorUnit catAxisMinorTimeUnit; without a unit, one a slot. LibreOffice 26.2.6 takes
@@ -1514,10 +1518,17 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         // PptxGenJS writes `nextTo` on a scatter chart's x axis whatever catAxisLabelPos says.
         labelPosition: normalizedType === "scatter" ? "nextTo" : (options.catAxisLabelPos ?? (options.barDir === "bar" ? catDefaults.barLabelPosition : catDefaults.columnLabelPosition)),
         labelRotate: finiteNumber(options.catAxisLabelRotate, "catAxisLabelRotate", catDefaults.labelRotate),
-        ...(labelSkip ? { labelSkip } : radarLabels?.skip ? { labelSkip: radarLabels.skip } : {}),
+        ...(labelSkip ? { labelSkip } : radarLabels?.skip ? { labelSkip: radarLabels.skip } : serialSkip ? { labelSkip: serialSkip } : {}),
         // Text categories the target turns and thins to fit the plot (#643); not measured on bar3D, horizontal bar or
         // data table charts, nor with catAxisLabelFrequency or catAxisLabelRotate set.
-        ...(fittedCategories.kind === "fitted" && !dateSlots && TEXT_LABEL_FIT_TYPES.has(normalizedType) && barDirection !== "bar" && !options.showDataTable && options.catAxisLabelFrequency === undefined && !options.catAxisLabelRotate
+        ...(fittedCategories.kind === "fitted" &&
+        !dateSlots &&
+        TEXT_LABEL_FIT_TYPES.has(normalizedType) &&
+        barDirection !== "bar" &&
+        !options.showDataTable &&
+        options.catAxisLabelFrequency === undefined &&
+        serialSkip === undefined &&
+        !options.catAxisLabelRotate
             ? { automaticLabels: { plotBand: { ...fittedCategories.plotBand }, sideLegend: { ...fittedCategories.sideLegend }, turn45Em: fittedCategories.turn45Em, turn90Em: fittedCategories.turn90Em, turnedLength: { ...fittedCategories.turnedLength } } }
             : {}),
         ...(labelFormatCode !== undefined ? { labelFormatCode } : {}),

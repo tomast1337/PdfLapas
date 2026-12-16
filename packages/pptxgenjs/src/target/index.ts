@@ -38,6 +38,20 @@ export type DecorationRules = {
     readonly eastAsianDoubleUnderline: UnderlineShape | undefined;
     /** A strike leaves out the spaces that hang past the end of a line the text wraps after (`strikeTrim`). */
     readonly strikeTrim: boolean;
+    /**
+     * The East Asian faces (by lower-case name) whose runs are underlined as East Asian text, whatever their characters
+     * (`eastAsianDoubleUnderline` for a line they start), each with its band: `post` the face's own, `band` a fixed band
+     * in em, `lineDescent` the face's `post` thickness with its foot `PPTX_DEFAULTS.text.singleLineEm` times the face's
+     * winDescent / (winAscent + winDescent) below the baseline (`post` in upright `eaVert` columns). A `fontMetrics`
+     * entry's `underline` still wins.
+     */
+    readonly eastAsianFaceUnderline: Readonly<Record<string, { readonly kind: "post" } | { readonly kind: "band"; readonly band: NormalizedUnderlineBand } | { readonly kind: "lineDescent" }>>;
+    /**
+     * Where set, the underline of text drawn from a fallback face reaches at most this many em times that face's
+     * winDescent / (winAscent + winDescent) below the baseline, the band moving up to it, outside upright `eaVert`
+     * columns; undefined: the run's band.
+     */
+    readonly fallbackUnderlineDescentEm: number | undefined;
 };
 
 /** A generic font family, as fontconfig sorts faces. */

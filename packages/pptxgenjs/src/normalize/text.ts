@@ -288,8 +288,20 @@ export function normalizeTextRun(
             const face = advances?.kind === "advances" ? advances.advances : undefined;
             const em = (band: FontBand, unitsPerEm: number): NormalizedUnderlineBand => ({ position: band.position / unitsPerEm, thickness: band.thickness / unitsPerEm });
 
+            // Then the target's band for the face (#985). Upright East Asian columns keep `post` for a `lineDescent` face
+            // (60pt Microsoft JhengHei in `eaVert`: PowerPoint's band 0.12pt from `post`, 3.4pt from the line-descent one).
+            // shortcut: `mongolianVert` taken as `eaVert`, not measured; measure it when a deck uses it.
+            const upright = options.vert === "eaVert" || options.vert === "mongolianVert";
+            const targetBand = decorationRules.eastAsianFaceUnderline[fontFace.toLowerCase()];
+
             if (metrics?.underline) {
                 underlineBand = em(metrics.underline, metrics.unitsPerEm);
+            } else if (targetBand?.kind === "band") {
+                underlineBand = targetBand.band;
+            } else if (targetBand?.kind === "lineDescent" && !upright && face?.underline && metrics && metrics.winAscent + metrics.winDescent > 0) {
+                const thickness = face.underline.thickness / face.unitsPerEm;
+
+                underlineBand = { position: thickness - (PPTX_DEFAULTS.text.singleLineEm * metrics.winDescent) / (metrics.winAscent + metrics.winDescent), thickness };
             } else if (face?.underline) {
                 underlineBand = em(face.underline, face.unitsPerEm);
             }
@@ -315,7 +327,8 @@ export function normalizeTextRun(
                             underlineLineBand: true,
                             ...(decorationRules.gridPerInch === undefined ? {} : { underlineLineGrid: px(PPTX_DEFAULTS.units.cssDpi / decorationRules.gridPerInch) }),
                             ...(eastAsianDouble ? { underlineEastAsianPieces: eastAsianDouble.pieces } : {}),
-                            ...(decorationRules.eastAsianDoubleUnderline && isEastAsian([...text.trimStart()][0] ?? "") ? { underlineEastAsianStart: true as const } : {}),
+                            // A run naming an East Asian face counts as East Asian text, whatever its characters (#985).
+                            ...(decorationRules.eastAsianDoubleUnderline && (isEastAsian([...text.trimStart()][0] ?? "") || Object.hasOwn(decorationRules.eastAsianFaceUnderline, fontFace.toLowerCase())) ? { underlineEastAsianStart: true as const } : {}),
                         }
                       : {}),
               }
@@ -586,26 +599,45 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
         // wrapped line before following it.
         const { decoration: decorationRules } = RENDERING_TARGETS[target];
         const codePoint = stretch.codePointAt(0) ?? 0;
+        const underlineShape = normalized.decoration.underlineShape;
+        // Not in upright East Asian columns: 12pt to 48pt kana in an Arial `eaVert` box keep the run's band in PowerPoint.
+        const clampsUnderline = underlineShape?.band !== undefined && decorationRules.fallbackUnderlineDescentEm !== undefined && options.vert !== "eaVert" && options.vert !== "mongolianVert";
         let drawnFont: GlyphAdvances | undefined;
+        let drawnFace: string | undefined;
 
-        if (normalized.decoration.strikeShape && decorationRules.bands.kind === "font" && font?.kind === "advances" && !font.advances.advances.has(codePoint)) {
+        if ((normalized.decoration.strikeShape || clampsUnderline) && decorationRules.bands.kind === "font" && font?.kind === "advances" && !font.advances.advances.has(codePoint)) {
             // The chain's first face with the character, as the renderers pick it.
             for (const face of fallbackFaces) {
                 const found = fontMetrics.glyphAdvances?.(face, normalized.bold, normalized.italic);
 
                 if (found?.kind === "advances" && found.advances.advances.has(codePoint)) {
                     drawnFont = found.advances;
+                    drawnFace = face;
                     break;
                 }
             }
         }
 
-        const { strikeout, unitsPerEm } = drawnFont ?? { strikeout: undefined, unitsPerEm: 1 };
+        // The underline reaches no lower than the drawing face's single-line descent (#942, target/powerpoint.ts).
+        let decoration = normalized.decoration;
+        const drawnMetrics = drawnFace === undefined ? undefined : fontMetrics(drawnFace);
+
+        if (clampsUnderline && underlineShape?.band && drawnMetrics?.kind === "metrics" && decorationRules.fallbackUnderlineDescentEm !== undefined) {
+            const { winAscent, winDescent } = drawnMetrics.metrics;
+            const foot = (decorationRules.fallbackUnderlineDescentEm * winDescent) / (winAscent + winDescent);
+            const { band } = underlineShape;
+
+            if (band.thickness - band.position > foot) {
+                decoration = { ...decoration, underlineShape: { ...underlineShape, band: { ...band, position: band.thickness - foot } } };
+            }
+        }
+
+        const { strikeout, unitsPerEm } = (normalized.decoration.strikeShape ? drawnFont : undefined) ?? { strikeout: undefined, unitsPerEm: 1 };
         const run: NormalizedTextRun = strikeout
             ? {
                   ...normalized,
                   decoration: {
-                      ...normalized.decoration,
+                      ...decoration,
                       strikeShape: gridStrike(
                           { position: strikeout.position / unitsPerEm, thickness: strikeout.thickness / unitsPerEm },
                           normalized.decoration.doubleStrike ? decorationRules.doubleStrike : SINGLE_LINE,
@@ -614,7 +646,7 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
                       ),
                   },
               }
-            : normalized;
+            : { ...normalized, decoration };
 
         if (!(isKeycap && keycap)) {
             runs.push({ ...run, ...(fallbackFaces.length ? { fallbackFaces } : {}), ...first });

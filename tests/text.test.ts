@@ -1009,6 +1009,64 @@ describe("text DOM rendering", () => {
         expect(line(unknown)).toEqual({ kind: "zigzag", top: -0.5, height: 2, thickness: 0.5, thicknessUnit: "band" });
     });
 
+    // #985, #942: measured against PowerPoint's PDF export of synthetic decks (target/powerpoint.ts `faceUnderline`).
+    test("underlines named East Asian faces and fallback East Asian text in PowerPoint's bands", () => {
+        // The faces' win metrics and post bands (font units); coverage stated.
+        const faces: Readonly<Record<string, { unitsPerEm: number; winAscent: number; winDescent: number; underline: { position: number; thickness: number }; text: string }>> = {
+            Arial: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 }, text: "Lorem " },
+            "Courier New": { unitsPerEm: 2048, winAscent: 1705, winDescent: 615, underline: { position: -477, thickness: 84 }, text: "Lorem " },
+            "Segoe UI": { unitsPerEm: 2048, winAscent: 2210, winDescent: 514, underline: { position: -178, thickness: 119 }, text: "Lorem " },
+            "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, underline: { position: -17, thickness: 19 }, text: "あいう" },
+            "Malgun Gothic": { unitsPerEm: 2048, winAscent: 2229, winDescent: 495, underline: { position: -400, thickness: 119 }, text: "한글" },
+            "Microsoft JhengHei": { unitsPerEm: 2048, winAscent: 2203, winDescent: 521, underline: { position: -178, thickness: 119 }, text: "中文" },
+            SimSun: { unitsPerEm: 256, winAscent: 220, winDescent: 36, underline: { position: -22, thickness: 12 }, text: "中文" },
+        };
+        const fonts: FontMetricsLookup = Object.assign(
+            (face: string) => {
+                const found = faces[face];
+
+                return found ? ({ kind: "metrics", metrics: { unitsPerEm: found.unitsPerEm, winAscent: found.winAscent, winDescent: found.winDescent, pairKerning: false } } as const) : ({ kind: "unknown" } as const);
+            },
+            {
+                glyphAdvances: (face: string) => {
+                    const found = faces[face];
+
+                    return found
+                        ? ({ kind: "advances", advances: { unitsPerEm: found.unitsPerEm, advances: new Map([...found.text].map(character => [character.codePointAt(0) ?? 0, found.unitsPerEm])), underline: found.underline } } as const)
+                        : ({ kind: "unknown" } as const);
+                },
+            },
+        );
+        // Each run's band at 60pt in pt: [top below the baseline, thickness], rounded to 0.01pt.
+        const bands = (runs: PptxGenJS.TextProps[], fontFace: string) =>
+            normalizeText(runs, { fontFace, fontSize: 60, underline: { style: "sng" } }, "powerpoint", fonts).paragraphs[0]!.runs.map(run => {
+                const band = run.decoration.underlineShape?.band;
+
+                return band ? [Number((-band.position * 60).toFixed(2)), Number((band.thickness * 60).toFixed(2))] : [];
+            });
+
+        // Named: MS Gothic and Malgun Gothic 3.00pt from 6pt (post: 4.45 from 3.98, 3.49 from 11.72); Microsoft JhengHei
+        // its post 3.48pt with its foot at 1.2em x 521/2724 (13.77pt; PowerPoint 10.27 to 13.75); SimSun its post.
+        expect(bands([{ text: "あいう", options: { fontFace: "MS Gothic" } }], "Arial")).toEqual([[6, 3]]);
+        expect(bands([{ text: "Lorem", options: { fontFace: "MS Gothic" } }], "Arial")).toEqual([[6, 3]]);
+        expect(bands([{ text: "한글", options: { fontFace: "Malgun Gothic" } }], "Arial")).toEqual([[6, 3]]);
+        expect(bands([{ text: "中文", options: { fontFace: "Microsoft JhengHei" } }], "Arial")).toEqual([[10.28, 3.48]]);
+        expect(bands([{ text: "中文", options: { fontFace: "SimSun" } }], "Arial")).toEqual([[5.16, 2.76]]);
+        // Fallback: Arial over MS Gothic moves up to MS Gothic's 10.13pt foot (PowerPoint 0.64 to 0.74pt up at 60pt),
+        // Courier New over Microsoft JhengHei to its 13.77pt (2.62 to 2.76pt up); Segoe UI's band ends above MS Gothic's foot and
+        // stays; the Latin stretch keeps the run's band.
+        expect(bands([{ text: "Lorem あいう" }], "Arial")).toEqual([
+            [6.36, 4.44],
+            [5.68, 4.44],
+        ]);
+        expect(bands([{ text: "中文" }], "Courier New")).toEqual([[11.25, 2.52]]);
+        expect(bands([{ text: "あいう" }], "Segoe UI")).toEqual([[5.21, 3.48]]);
+        // A caller's fontMetrics underline still wins over the target's band.
+        const own: FontMetricsLookup = Object.assign(() => ({ kind: "metrics", metrics: { unitsPerEm: 256, winAscent: 220, winDescent: 36, underline: { position: -32, thickness: 16 } } }) as const, { glyphAdvances: fonts.glyphAdvances });
+
+        expect(normalizeText([{ text: "あ", options: { fontFace: "MS Gothic", underline: { style: "sng" } } }], { fontFace: "Arial", fontSize: 60 }, "powerpoint", own).paragraphs[0]!.runs[0]?.decoration.underlineShape?.band?.position).toBe(-0.125);
+    });
+
     test("rejects an underline style that is not an OOXML one", () => {
         const presentation = new PuppeteerGen();
 

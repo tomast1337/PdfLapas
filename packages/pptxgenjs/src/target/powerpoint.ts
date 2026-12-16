@@ -261,7 +261,32 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * measured against its PDF export of synthetic decks, a struck 24pt Arial run wrapping at a space draws no bar over it,
  * where one across the space was 3.4pt too long. shortcut: only the strike was measured there; the underline keeps
  * going across the space until a deck shows PowerPoint leaves it out too.
+ * A run naming an East Asian face takes another band than that face's `post` one (`eastAsianFaceUnderline`, #985), whatever the
+ * run's text, language or the theme font. Measured against its PDF export of synthetic decks (17 faces named alone, 10
+ * to 60pt, Calibri and Arial themes, four run languages): the Japanese and Korean faces measured all get a band 0.1em
+ * below the baseline 0.05em thick (60pt MS Gothic 3.00pt from 5.95pt, `post` 4.45 from 3.98; Malgun Gothic 3.00 from
+ * 5.93, `post` 3.49 from 11.72; MS Mincho, Meiryo, Gulim and Batang alike); the Traditional Chinese ones keep their
+ * `post` thickness with its foot at their single line's descent, 1.2em x winDescent / (winAscent + winDescent)
+ * (Microsoft JhengHei 3.48pt from 10.27pt, its foot 13.75pt down against 13.77; Microsoft JhengHei UI 10.85, PMingLiU 12.46);
+ * the Simplified Chinese ones (SimSun, Microsoft YaHei, DengXian) follow `post`. A line mixing them averages the
+ * bands by width as above (60pt Arial "Lorem " then MS Gothic: 3.72pt from 6.19pt). A run naming any of them is East
+ * Asian text for the double underline whatever its characters: "Lorem" in MS Gothic, Microsoft JhengHei or SimSun is
+ * 1.5T from the band's top (60pt MS Gothic 1.44 + 1.56 + 1.44 from 5.95pt), not 2T.
+ * Text an underlined run's face lacks, drawn from a fallback face, keeps the run's band but no lower than that
+ * fallback face's single-line descent (`fallbackUnderlineDescentEm`, #942): measured in the same export (Arial,
+ * Calibri, Times New Roman, Courier New, Georgia, Segoe UI and Verdana runs of kana, Han, Hangul and Bopomofo at 12 to
+ * 60pt), Arial and Calibri bands over MS Gothic move up 0.011 and 0.012em to its 0.169em, Courier New's over Microsoft
+ * JhengHei and Malgun Gothic 0.046 and 0.057em to 0.229 and 0.218em, and the bands that end above it stay (Segoe UI and
+ * Verdana over MS Gothic, every face over Yu Gothic, within 0.003em). In an `eaVert` box neither the clamp nor the
+ * line-descent band holds: 12 to 48pt Arial kana keep the run's band, Microsoft JhengHei its `post` one.
+ * shortcut: bold and italic East Asian faces, and East Asian faces not named here, were not measured; they keep `post`.
  */
+/** The band of the Japanese and Korean faces measured (`eastAsianFaceUnderline`). */
+const EAST_ASIAN_UNDERLINE = Object.freeze({ kind: "band" as const, band: Object.freeze({ position: -0.1, thickness: 0.05 }) });
+/** The Traditional Chinese faces' band: `post` thick, its foot at the single line's descent (`eastAsianFaceUnderline`). */
+const LINE_DESCENT_UNDERLINE = Object.freeze({ kind: "lineDescent" as const });
+/** The Simplified Chinese faces' band: their own `post` one (`eastAsianFaceUnderline`). */
+const POST_UNDERLINE = Object.freeze({ kind: "post" as const });
 const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
     bands: Object.freeze({ kind: "font" as const }),
     underlines: Object.freeze({
@@ -306,6 +331,25 @@ const POWERPOINT_DECORATION: DecorationRules = Object.freeze<DecorationRules>({
         ],
     },
     strikeTrim: true,
+    eastAsianFaceUnderline: Object.freeze({
+        "ms gothic": EAST_ASIAN_UNDERLINE,
+        "ms pgothic": EAST_ASIAN_UNDERLINE,
+        "ms mincho": EAST_ASIAN_UNDERLINE,
+        meiryo: EAST_ASIAN_UNDERLINE,
+        "yu gothic": EAST_ASIAN_UNDERLINE,
+        "yu mincho": EAST_ASIAN_UNDERLINE,
+        "malgun gothic": EAST_ASIAN_UNDERLINE,
+        gulim: EAST_ASIAN_UNDERLINE,
+        batang: EAST_ASIAN_UNDERLINE,
+        "microsoft jhenghei": LINE_DESCENT_UNDERLINE,
+        "microsoft jhenghei ui": LINE_DESCENT_UNDERLINE,
+        pmingliu: LINE_DESCENT_UNDERLINE,
+        mingliu: LINE_DESCENT_UNDERLINE,
+        simsun: POST_UNDERLINE,
+        "microsoft yahei": POST_UNDERLINE,
+        dengxian: POST_UNDERLINE,
+    }),
+    fallbackUnderlineDescentEm: PPTX_DEFAULTS.text.singleLineEm,
 });
 
 /**
@@ -387,9 +431,8 @@ const HIGHLIGHT_BAND = Object.freeze({
  * (kana, Han and Hangul, alone and after Latin, in Arial, Calibri and Times New Roman at 10 to 60pt), 591 of 605 lines
  * put their baseline within 0.12pt of PowerPoint's, the worst 0.13pt, where the run's own face put 387 there and the
  * worst 1.26pt off (60pt Arial kana in MS Gothic 0.73pt high, 60pt Times New Roman kana in Yu Gothic 1.26pt low).
- * shortcut: such a run's underline keeps its face's band below that baseline, where PowerPoint draws it about 0.012em
- * higher under MS Gothic and 0.002em under Yu Gothic (0.70pt at 60pt Arial kana), a rule not found; measure more
- * drawing faces before modelling it. The paragraph mark counts on the
+ * Its underline keeps the run's band, no lower than the drawing face's descent (POWERPOINT_DECORATION,
+ * `fallbackUnderlineDescentEm`). The paragraph mark counts on the
  * paragraph's last line and a soft break on the line it ends, both in the theme font at the size of the last run and
  * of the run before the break, whatever size PptxGenJS writes on `<a:endParaRPr>` (a paragraph without a run is one
  * line at that size instead, normalize/text.ts paragraphFromPieces): 18pt Arial with Calibri, the

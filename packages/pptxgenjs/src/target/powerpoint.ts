@@ -25,6 +25,10 @@ const PAGE_GRID = Object.freeze({ layoutPerInch: ADVANCE_GRID_PER_INCH, devicePe
 // 24pt, lines of 2 to 6 words, left-aligned, right-aligned and centred, wrapped and split into runs), where 0.2 px puts
 // 86% of word starts within 0.5 px of PowerPoint's, 0.0035 em 75% and none 68%; not explained.
 const IN_WORD_DEVICE_ADVANCES = Object.freeze({ dotsPerInch: PAGE_GRID_PER_INCH, catchUpPx: 5.5, catchUpLimitPx: 4.5, holdBackPx: 4.5, leadLimitPx: 3.5, tiePx: 1024, gapLeadPx: 0.2 });
+// How it pulls MS Gothic's full-width glyphs a fallback draws toward the layout's positions (`fallbackDeviceAdvances`):
+// within about 1 px. Fitted against its PDF export of synthetic decks (Arial runs of 16 of あ or 是 at 8 to 28pt), not
+// explained; see POWERPOINT.
+const MS_GOTHIC_DEVICE_ADVANCES = Object.freeze({ ...IN_WORD_DEVICE_ADVANCES, catchUpPx: 0.5, catchUpLimitPx: 0.5, holdBackPx: 1.5, leadLimitPx: 1.5 });
 /** Its font fallback chain (`fallbackFaces`), first to last. */
 const FALLBACK_FACES = Object.freeze(["Arial", "Cambria Math", "Segoe UI Symbol"]);
 /** The East Asian faces it links to Arial, Calibri, the other sans-serif faces measured and MS Gothic and Yu Gothic (`eastAsianFallback`). */
@@ -582,8 +586,7 @@ const HIGHLIGHT_BAND = Object.freeze({
  * than the nearest step, a shrunk box's sizes (`fit: "shrink"`) are drawn unrounded, and so is a paragraph that breaks
  * without spaces (Han text, `breaksWithoutSpaces`), whose break markers would take a share of the letter-spacing;
  * model them when a deck shows the difference.
- * shortcut: it breaks a character a fallback face draws 1em wide on the advance grid but draws it apart from that
- * width. Measured against its PDF export of synthetic decks (Arial with Chinese, #754): in twelve boxes at 8 to 28pt
+ * It breaks a character a fallback face draws 1em wide on the advance grid but draws it apart from that width. Measured against its PDF export of synthetic decks (Arial with Chinese, #754): in twelve boxes at 8 to 28pt
  * whose widths separate the two models, every break is the grid's (tests/fullWidthFitCases.ts: 1em at 8 and 10pt fits
  * exactly), none the drawn size's. It places the glyphs in 1/600 in steps near the drawn size, pulled back towards the
  * grid by its run fitting, so a line's span lies between the two sums: Microsoft JhengHei's 这 spans 192.36pt over 24
@@ -591,10 +594,15 @@ const HIGHLIGHT_BAND = Object.freeze({
  * 180.36). A face picked again at a line start before another face takes one more 1/600 in per glyph (MS Gothic's 是
  * and kana 20.16pt at 20pt, 16.08pt at 16pt, 10.08pt at 10pt) where the drawn size is off the 1/600 in grid, and none
  * at 12 or 24pt, on a line all in that face, or in Yu Gothic or Malgun Gothic. Neither sum places every glyph within
- * 0.2pt; model the run fitting when a deck needs those 0.2-0.6pt. Measured again (Arial with 这, 한, あ and 是, 8 to
- * 28pt, the first line of 16 in a row): Microsoft JhengHei's and Malgun Gothic's glyphs follow the in-word rule
- * (`inWordDeviceAdvances`) with each glyph ppem px wide, all 180 steps within 0.5 px (600 dpi), the layout 67; MS Gothic's
- * keep within about 1 px of the layout (129 of 180 on it, 73 on that rule).
+ * 0.2pt. Measured again (Arial with 这, 한, あ and 是, 8 to 28pt, the first line of 16 in a row): Microsoft JhengHei's and
+ * Malgun Gothic's glyphs follow the in-word rule (`inWordDeviceAdvances`) with each glyph ppem px wide, all 180 steps
+ * within 0.5 px (600 dpi), the layout 67, and so they are drawn in a box that does not wrap (normalize/text.ts); MS
+ * Gothic's keep within about 1 px of the layout at a line start, 149 of 180 on a tighter rule
+ * (`fallbackDeviceAdvances`), 130 on the layout, 73 on the in-word rule.
+ * shortcut: after Latin text MS Gothic's glyphs drift up to 3.7 px ahead of the layout, some steps 1 px wider than ppem
+ * (30 of 108 within 0.5 px on its rule, 51 on the in-word rule), and a glyph of a face picked again at a line start
+ * before another face steps 1 px wider at 9, 10, 14, 16 and 20pt (108 of 192 steps of such wrapped lines within 0.5
+ * px); model them when a deck shows what sets that px. Wrapped lines keep the layout (normalize/text.ts).
  * It has no line break before an opening bracket that follows a closing one or "%" (`joinsOpeningBracket`, a
  * U+2060 WORD JOINER in the run text), where UAX #14 (Chromium, LibreOffice) has one: measured against its PDF
  * export of a synthetic deck (Arial 10pt, "lorem " then the token in text boxes 0.75-1.15 in wide, margin 0),
@@ -902,6 +910,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     kernGridPt: PPTX_DEFAULTS.units.pointsPerInch / KERN_GRID_PER_INCH,
     glyphSizeGridPerInch: PAGE_GRID_PER_INCH,
     inWordDeviceAdvances: IN_WORD_DEVICE_ADVANCES,
+    fallbackDeviceAdvances: { "ms gothic": MS_GOTHIC_DEVICE_ADVANCES },
     baselineGridPerInch: PAGE_GRID_PER_INCH,
     wrapWidthGridPt: PPTX_DEFAULTS.units.pointsPerInch / ADVANCE_GRID_PER_INCH,
     textStretchInches: 1 / PAGE_GRID_PER_INCH,

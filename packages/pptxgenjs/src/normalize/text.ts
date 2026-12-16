@@ -5,7 +5,7 @@ import { builtInFontMetrics } from "#src/fontMetrics";
 import type { NormalizedDecorationPiece, NormalizedDecorationShape, NormalizedLineStartFaces, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
 import { CSS_PX_PER_INCH, inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
-import { advanceGridWordSpacing, breaksWithoutSpaces, type DeviceTextArea, fullWidthStretches, type GridCursor, type GridSpacing, type InWordAdvances, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
+import { advanceGridWordSpacing, BREAK_MARKER, breaksWithoutSpaces, type DeviceTextArea, fallsBackFullWidth, fullWidthStretches, type GridCursor, type GridSpacing, type InWordAdvances, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
 import { breakAroundHanPunctuation, hangingMarkRuns, hangingSegments, languageHangingMarks } from "./eastAsianLineBreak";
 import { fallbackChain, type FallbackHold, type FallbackSegment, fallbackSegments, isEastAsian, lineStartFaces } from "./fallback";
 import { normalizeTransform } from "./geometry";
@@ -202,6 +202,7 @@ export function normalizeTextRun(
     fontMetrics: FontMetricsLookup = builtInFontMetrics,
     cursor: GridCursor = { rounded: 0, laidOut: 0 },
     after = "",
+    drawingFaces?: readonly string[],
 ): NormalizedTextRun {
     // The `u` PptxGenJS 4.0.1 genXmlTextRunProperties writes for a run: `underline.style`, a string as given (deprecated
     // since 3.5.0, still written), or `sng` for a hyperlink. addTextDefinition turns `underline: true` on a text box or its
@@ -352,7 +353,7 @@ export function normalizeTextRun(
     // size it is drawn at, reduced when escaped, carrying the paragraph's rounding in `cursor`, and kerned with the text
     // `after` it. A run of one word takes that word's; without a grid, or advances for the run's face, weight and style,
     // every character takes `charSpacing`.
-    const { advanceGridPt, kernGridPt, escapementSizeRatio, glyphSizeGridPerInch, inWordDeviceAdvances, syntheticBoldAdvance } = RENDERING_TARGETS[target];
+    const { advanceGridPt, kernGridPt, escapementSizeRatio, glyphSizeGridPerInch, inWordDeviceAdvances, fallbackDeviceAdvances, syntheticBoldAdvance } = RENDERING_TARGETS[target];
     const charSpacing = options.charSpacing ?? 0;
     const charSpacingLimit = PPTX_DEFAULTS.limits.charSpacingPt;
 
@@ -374,9 +375,42 @@ export function normalizeTextRun(
     const drawnSizePx = px(Math.round(pointsToPixels(pt(gridSizePt)) * LAYOUT_UNITS_PER_PX) / LAYOUT_UNITS_PER_PX);
     const drawnSizePt = gridSizePt === sizePt ? sizePt : pixelsToPoints(drawnSizePx);
     let grid: GridSpacing = { kind: "natural" };
+    // The face a fallback draws the run's full-width characters in, for their device widths (advanceGridWordSpacing): the
+    // first of its chain (`drawingFaces`, the run's own by default) with the first of them. Only in a paragraph that does
+    // not wrap: each of them is a break opportunity, and a glyph a device px ahead of the layout at a line's end moved
+    // the break of boxes that fit the layout exactly (tests/eastAsianLineBreak.test.ts) in Chromium and WASM.
+    // shortcut: wrapped lines keep the layout's advances (PowerPoint's steps there: 431 of 768 within 0.5 px, 576 on the
+    // rule); end each line on the layout when the lines PowerPoint breaks without spaces are tracked.
+    let drawing: GlyphAdvances | undefined;
+    let drawingFace = "";
+    const wide = advances?.kind === "advances" ? [...drawn].find(character => fallsBackFullWidth(character, advances.advances)) : undefined;
+
+    if (wide !== undefined && inWordDeviceAdvances !== undefined && cursor.area?.wraps === false) {
+        for (const face of drawingFaces ?? fallbacks) {
+            const found = fontMetrics.glyphAdvances?.(face, bold, italic);
+
+            if (found?.kind === "advances" && found.advances.advances.has(wide.codePointAt(0) ?? 0)) {
+                drawing = found.advances;
+                drawingFace = face;
+                break;
+            }
+        }
+    }
+
+    // A word that goes on into another fallback face's full-width characters (fallbackRuns) takes the target's rule, not
+    // its drawing face's: measured against PowerPoint's PDF export of synthetic decks (あ and 这 alternating), 76 of 135
+    // steps within 0.5 px (600 dpi) on it, 40 on MS Gothic's.
+    const joinsFallback = advances?.kind === "advances" && [...after].some(character => fallsBackFullWidth(character, advances.advances));
     // Glyphs inside a word at the target's device widths: asked for (`glyphPositions: "device"`), on a target with the
-    // rule, outside a paragraph that keeps the layout inside words (GridCursor.layoutInWord).
-    const inWord: InWordAdvances = inWordDeviceAdvances === undefined || cursor.layoutInWord === true || fontMetrics.glyphPositions !== "device" ? { kind: "layout" } : { kind: "device", rule: inWordDeviceAdvances };
+    // rule, outside a paragraph that keeps the layout inside words (GridCursor.layoutInWord). In a paragraph that breaks
+    // without spaces (GridCursor.atRunSize), only full-width characters a fallback face draws, by the rule for that face
+    // (`fallbackDeviceAdvances`) where the target has one: measured against PowerPoint's PDF export of synthetic decks
+    // (Arial runs of 16 of 这, 한, あ or 是 at 8 to 28pt), Microsoft JhengHei's and Malgun Gothic's glyphs step their
+    // device widths by the rule, 180 of 180 steps within 0.5 px (600 dpi), the layout 67 (target/powerpoint.ts).
+    const inWord: InWordAdvances =
+        inWordDeviceAdvances === undefined || cursor.layoutInWord === true || (cursor.atRunSize === true && drawing === undefined) || fontMetrics.glyphPositions !== "device"
+            ? { kind: "layout" }
+            : { kind: "device", rule: (joinsFallback ? undefined : fallbackDeviceAdvances[drawingFace.toLowerCase()]) ?? inWordDeviceAdvances };
 
     if (advanceGridPt !== undefined && advances?.kind === "advances") {
         const kerning: PairKerning = kerned(options, target, fontMetrics) ? { kind: "kerned", grid: kernGridPt === undefined ? { kind: "unrounded" } : { kind: "rounded", gridPt: kernGridPt } } : { kind: "none" };
@@ -387,7 +421,7 @@ export function normalizeTextRun(
         // A bold run in a face of its `inWordFaces` steps each glyph inside a word wider, its layout unchanged.
         const deviceWideningPx = bold && syntheticBoldAdvance !== undefined && syntheticBoldAdvance.inWordFaces.has(fontFace.toLowerCase()) ? syntheticBoldAdvance.devicePx : 0;
 
-        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt, inWord, boldWideningPt, deviceWideningPx);
+        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt, inWord, boldWideningPt, deviceWideningPx, drawing);
     } else {
         // Without a grid or the face's advances the paragraph's sums start again, as at a tab.
         Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined, gaps: undefined, line: undefined });
@@ -591,7 +625,32 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
     const runs: NormalizedTextRun[] = [];
 
     for (const [index, { text: stretch, fallbackFaces, keycap: isKeycap }] of stretches.entries()) {
-        const normalized = normalizeTextRun(stretch, options, target, fontMetrics, cursor, index === stretches.length - 1 ? kernedText : "");
+        // A stretch of full-width characters a fallback face draws goes on into the next stretch's in another face as
+        // one word, so PowerPoint's in-word positions run across the faces (advanceGridWordSpacing): measured against its
+        // PDF export of synthetic decks (这 and あ alternating in an Arial run), they follow one run of the rule.
+        let after = index === stretches.length - 1 ? kernedText : "";
+
+        if (font?.kind === "advances" && fallsBackFullWidth([...stretch].at(-1) ?? "", font.advances)) {
+            let following = "";
+
+            for (const { text: next } of stretches.slice(index + 1)) {
+                for (const character of next) {
+                    if (!fallsBackFullWidth(character, font.advances) && !BREAK_MARKER.test(character)) {
+                        break;
+                    }
+
+                    following += character;
+                }
+
+                if (following.length < next.length) {
+                    break;
+                }
+            }
+
+            after = following || after;
+        }
+
+        const normalized = normalizeTextRun(stretch, options, target, fontMetrics, cursor, after, fallbackFaces);
         // Only the first stretch starts after the piece's soft break.
         const first = index ? { softBreakBefore: false } : {};
         // A stretch the run's face lacks is struck in the OS/2 band of the face that draws it (#798, target/powerpoint.ts).
@@ -946,7 +1005,7 @@ export function normalizeText(
         const [, right, , left] = writing.area.margin ?? textMarginPixels(options.margin, options.inset);
         const remainder = (options.wrap ?? PPTX_DEFAULTS.text.wrap) ? wrapWidthRemainder(writing.area.width - left - right, target) : 0;
 
-        area = { left: left * devicePerPx, width: (writing.area.width - left - right - remainder) * devicePerPx, remainder: remainder * devicePerPx };
+        area = { left: left * devicePerPx, width: (writing.area.width - left - right - remainder) * devicePerPx, remainder: remainder * devicePerPx, ...((options.wrap ?? PPTX_DEFAULTS.text.wrap) ? {} : { wraps: false as const }) };
     }
 
     let lists: readonly NumberSequence[] = [];
@@ -982,7 +1041,7 @@ export function normalizeText(
             rounded: 0,
             laidOut: 0,
             ...(atRunSize ? { atRunSize } : {}),
-            ...(atRunSize || stackColumns ? { layoutInWord: true } : {}),
+            ...(stackColumns ? { layoutInWord: true } : {}),
             ...(lineEnd !== undefined ? { endsByDevice: true } : {}),
             ...(lineEnd !== undefined && area !== undefined ? { area: { align: lineEnd, ...area } } : {}),
         };

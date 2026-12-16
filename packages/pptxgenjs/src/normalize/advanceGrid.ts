@@ -84,9 +84,10 @@ export type GridSpacing = { kind: "grid"; spacing: WordSpacing } | { kind: "natu
  * to its own end, so the rounding carries across run boundaries instead of starting again at each. `word` is the
  * letter-spacing of a word that goes on into the next run, which its first piece takes; the sums already end with it.
  * `atRunSize`: the paragraph breaks without spaces somewhere (breaksWithoutSpaces), so its runs are drawn at their own
- * size, Latin ones beside Han included. `layoutInWord`: its glyphs stay on the layout's advances inside words whatever
- * the target's `inWordDeviceAdvances`, as in such a paragraph or one stacked in columns, where each character's
- * letter-spacing steps it down its column (neither measured). `endsByDevice`: the paragraph is left-aligned, right-aligned
+ * size, Latin ones beside Han included; inside words only full-width characters a fallback face draws take device
+ * widths (normalize/text.ts). `layoutInWord`: its glyphs stay on the layout's advances inside words whatever the target's
+ * `inWordDeviceAdvances`, as in a paragraph stacked in columns, where each character's letter-spacing steps it down its
+ * column (not measured). `endsByDevice`: the paragraph is left-aligned, right-aligned
  * or centred left to right, so each word after spaces starts on its first glyph's device position, as PowerPoint's does;
  * right-aligned or centred, each word with in-word device widths also ends at its last glyph's device end, where
  * PowerPoint aligns the line by (#837), and `trim`, how far that is before its layout end, goes to the spaces after it.
@@ -120,9 +121,9 @@ export type NextRun = { readonly word: string; readonly restarts: boolean };
 /**
  * A left-aligned, right-aligned or centred paragraph's text area across its box or table cell, device px (`DeviceAdvanceRule
  * .dotsPerInch`): its left edge from the box's, its width as the renderers draw it (the wrap width floored to its grid,
- * floorTextWrapWidth), and what that floor took off it.
+ * floorTextWrapWidth), and what that floor took off it; `wraps` false where its lines do not wrap.
  */
-export type DeviceTextArea = { readonly align: "left" | "right" | "center"; readonly left: number; readonly width: number; readonly remainder: number };
+export type DeviceTextArea = { readonly align: "left" | "right" | "center"; readonly left: number; readonly width: number; readonly remainder: number; readonly wraps?: false };
 
 /** Whether `piece` (`runPieces`) is a stretch of spaces, which `WordSpacing.spaces` spaces: no word, no tab. */
 export function isSpaces(piece: string): boolean {
@@ -200,7 +201,7 @@ export function breaksWithoutSpaces(text: string): boolean {
 }
 
 /** Whether `character` is FULL_WIDTH and `font` does not map it, so a fallback face draws it 1em wide. */
-function fallsBackFullWidth(character: string, font: GlyphAdvances): boolean {
+export function fallsBackFullWidth(character: string, font: GlyphAdvances): boolean {
     return FULL_WIDTH.test(character) && !font.advances.has(character.codePointAt(0) ?? 0);
 }
 
@@ -337,6 +338,8 @@ const spacing = (value: number): Px => px(Math.round(value * SPACING_DIGITS) / S
  * kern step past its box fits in Chromium.
  * `boldWideningPt` widens every advance, the space's too, and each device width by as much (`syntheticBoldAdvance`);
  * `boldDevicePx` widens each device width inside a word by that many device px, the layout unchanged (its `inWordFaces`).
+ * `drawing` is the face a fallback draws the run's full-width characters in: with it a word of them takes device widths,
+ * each its glyph's in `drawing` (1em where `drawing` lacks it).
  * `drawnSizePt` is the size the renderers draw the glyphs at (`NormalizedTextRun.drawnFontSize`): the letter-spacing
  * takes their natural advances at it, so the words still end where the rounded advances at `sizePt` do.
  */
@@ -353,6 +356,7 @@ export function advanceGridWordSpacing(
     inWord: InWordAdvances = { kind: "layout" },
     boldWideningPt = 0,
     boldDevicePx = 0,
+    drawing?: GlyphAdvances,
 ): GridSpacing {
     const spaceAdvance = font.advances.get(" ".codePointAt(0) ?? 0);
     const continued = cursor.word;
@@ -415,8 +419,10 @@ export function advanceGridWordSpacing(
     const spaces: Px[] = [];
     let ownSpaces = false;
     const pieces = runPieces(text).map(piece => [...piece]);
-    // Whether a word's glyphs go at device widths with InWordAdvances "device": without charSpacing, each in the font.
-    const takesDeviceWidths = (characters: readonly string[]) => charSpacingPt === 0 && characters.every(character => font.advances.has(character.codePointAt(0) ?? 0));
+    // Whether a word's glyphs go at device widths with InWordAdvances "device": without charSpacing, each in the font, or
+    // with `drawing` each a full-width character a fallback face draws or a break marker.
+    const takesDeviceWidths = (characters: readonly string[]) =>
+        charSpacingPt === 0 && (characters.every(character => font.advances.has(character.codePointAt(0) ?? 0)) || (drawing !== undefined && characters.every(character => fallsBackFullWidth(character, font) || BREAK_MARKER.test(character))));
     const following = runPieces(after).map(piece => [...piece]);
     // A word does not go on from characters a fallback face draws 1em wide to others or back: see fullWidthStretches.
     let goesOn = false;
@@ -542,11 +548,11 @@ export function advanceGridWordSpacing(
             // the word cut into pieces of one letter-spacing each, each ending where the next glyph starts, floored to a
             // break unit, and the last piece ending where the word's sums do. Each glyph steps its
             // device width at the drawn size's ppem, the hdmx width or else its advance scaled and rounded, kerned in
-            // whole px; its layout advance is the rounded one plus its pair, as above.
+            // whole px; its layout advance is the rounded one plus its pair, as above. A character the run's face lacks
+            // steps the width of the face that draws it (`drawing`), a break marker none.
             const { rule } = inWord;
             const devicePerPx = rule.dotsPerInch / CSS_PX_PER_INCH;
             const ppem = Math.round((drawnSizePt * rule.dotsPerInch) / POINTS_PER_INCH);
-            const deviceWidths = font.deviceWidths?.get(ppem);
             const glyphs: DeviceGlyph[] = [];
             const naturals: number[] = [];
             let roundedSum = 0;
@@ -558,9 +564,13 @@ export function advanceGridWordSpacing(
                 const advanced = advance(character);
                 const pair = kern(character, right);
                 const codePoint = character.codePointAt(0) ?? 0;
-                const units = font.advances.get(codePoint) ?? 0;
+                const face = drawing === undefined || font.advances.has(codePoint) ? font : drawing;
+                const units = face.advances.get(codePoint) ?? (fallsBackFullWidth(character, font) ? face.unitsPerEm : 0);
                 const device =
-                    (deviceWidths?.get(codePoint) ?? Math.round((units * ppem) / font.unitsPerEm)) + Math.round((kernUnits(character, right) * ppem) / font.unitsPerEm) + Math.round((boldWideningPt * rule.dotsPerInch) / POINTS_PER_INCH) + boldDevicePx;
+                    (face.deviceWidths?.get(ppem)?.get(codePoint) ?? Math.round((units * ppem) / face.unitsPerEm)) +
+                    Math.round((kernUnits(character, right) * ppem) / font.unitsPerEm) +
+                    Math.round((boldWideningPt * rule.dotsPerInch) / POINTS_PER_INCH) +
+                    boldDevicePx;
 
                 glyphs.push({ device, ideal: (advanced.rounded + pair) * devicePerPx });
                 naturals.push(advanced.natural);
@@ -571,9 +581,11 @@ export function advanceGridWordSpacing(
             }
 
             const positions = devicePositions(glyphs, (rounded - line.rounded) * devicePerPx, rule);
-            const first = positions[0] ?? 0;
             const total = naturals.length;
+            const first = positions[0] ?? 0;
             const wordPieces: NormalizedWordPiece[] = [];
+            // Its pieces hold one full-width character each, a span of their own, as in the layout (below).
+            const perGlyph = characters.some(character => fallsBackFullWidth(character, font));
 
             rounded += pairs + edge + roundedSum;
             // In a right-aligned or centred paragraph the word ends at its last glyph's device end (GridCursor
@@ -619,7 +631,7 @@ export function advanceGridWordSpacing(
                 let to = from + 1;
                 let natural = naturals[from] ?? 0;
 
-                for (let candidate = from + 2; candidate <= total; candidate++) {
+                for (let candidate = from + 2; !perGlyph && candidate <= total; candidate++) {
                     const candidateNatural = natural + (naturals[candidate - 1] ?? 0);
                     const each = (target(candidate) - target(from) - candidateNatural) / (candidate - from);
                     let pen = target(from);
@@ -644,8 +656,9 @@ export function advanceGridWordSpacing(
 
                 const last = to === total;
                 const cutAt = last ? end : floorBreakUnit(laidOut + target(to));
+                const under = (last ? UNDER_BREAK_UNIT : UNDER_IN_WORD) + (perGlyph ? UNDER_FULL_WIDTH : 0);
 
-                wordPieces.push({ characters: to - from, spacing: spacing((cutAt - start - (last ? UNDER_BREAK_UNIT : UNDER_IN_WORD) - glyphsUnder(to - from) - natural) / (to - from)) });
+                wordPieces.push({ characters: to - from, spacing: spacing((cutAt - start - under - glyphsUnder(to - from) - natural) / (to - from)) });
                 start = cutAt;
                 from = to;
             }

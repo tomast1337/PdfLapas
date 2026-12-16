@@ -993,13 +993,13 @@ Measured with `BENCH_LOAD_ENGINES=pdfkit,pdfkit-pool,wasm-pool BENCH_LOAD_CONCUR
 | PDFKit pool        | 16          | 69.0      | 195 ms | 298 ms  | 10.7 ms                     |
 | WASM pool          | 16          | 134.4     | 73 ms  | 312 ms  | 6.1 ms                      |
 
-### Native renderer (Bun)
+### Native renderer (Bun and Node)
 
 **Experimental.** `@pdflapas/native` is the WASM renderer's Rust code (`crates/pdf-core`) built as a native
-library and loaded with Bun's FFI. It renders the same PDF bytes as `@pdflapas/wasm` (CI compares them on every visual
-deck), takes the same options and throws the same errors. `createNativeRendererPool()` renders on threads inside the
-library that share one copy of the font bytes, so `render()` does not block the event loop. `@pdflapas/wasm` stays the
-default and recommended backend.
+library, loaded with `bun:ffi` under Bun and with [koffi](https://koffi.dev) under Node.js. It renders the same PDF
+bytes as `@pdflapas/wasm` (CI compares them on every visual deck), takes the same options and throws the same errors.
+`createNativeRendererPool()` renders on threads inside the library that share one copy of the font bytes, so `render()`
+does not block the event loop. `@pdflapas/wasm` stays the default and recommended backend.
 
 ```typescript
 import PuppeteerGen from "@pdflapas/pptxgenjs";
@@ -1018,7 +1018,11 @@ await renderer.close();
   `-darwin-arm64`, `-darwin-x64`, `-win32-x64-msvc`), an optional dependency the package manager installs only on its
   platform. Elsewhere, or with optional dependencies omitted, the factories throw an error naming the platform and
   pointing at `@pdflapas/wasm`.
-- **Runtime.** Bun only. Under Node.js the factories throw `UnsupportedRuntimeError`; use `createWasmRendererPool()`.
+- **Runtime.** Bun, and Node.js through `koffi`, a dependency imported on the first factory call: when it cannot load
+  (koffi ships its binaries as optional dependencies too) the Node factories throw `UnsupportedRuntimeError`. Under
+  Node the pool polls for finished renders every millisecond while renders are in flight instead of being woken by the
+  library, which adds up to that much latency per render. Node's own `node:ffi` replaces koffi once it is stable
+  (#612). Elsewhere (Deno, browsers) the factories throw `UnsupportedRuntimeError`; use `createWasmRendererPool()`.
 - **Options.** `fonts`, `onUnsupported` and `onMissingFont` as in `createWasmRenderer()`; the pool adds `threads`,
   one per core but one, at most 8. `createNativeRenderer()` is a single renderer whose renders block the event loop,
   as a `WasmRenderer`'s do. Its `render(document, { baseUrl, loadResource })` paginates any other HTML document as

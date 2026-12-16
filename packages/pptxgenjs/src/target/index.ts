@@ -267,6 +267,11 @@ export type RenderingTargetProfile = {
      */
     readonly inWordDeviceAdvances: DeviceAdvanceRule | undefined;
     /**
+     * The rule for the full-width characters a fallback face draws inside a word, by that face in lower case, where it
+     * is not `inWordDeviceAdvances`.
+     */
+    readonly fallbackDeviceAdvances: Readonly<Record<string, DeviceAdvanceRule>>;
+    /**
      * The steps per inch of the grid each line's baseline is rounded to, to the nearest step; undefined keeps it where
      * the line box puts it.
      */

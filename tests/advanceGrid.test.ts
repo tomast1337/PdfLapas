@@ -1581,6 +1581,46 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
         expect(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS, undefined, "", 6, DEVICE)).toEqual(wordSpacing("xxxxxxxy", 6, X_FONT, GRID, 0, NO_PAIRS));
     });
 
+    // #754: measured against PowerPoint's PDF export of synthetic decks (Arial runs of 16 of 这 or 한 at 8 to 28pt),
+    // Microsoft JhengHei's and Malgun Gothic's glyphs step ppem px by the rule, 180 of 180 steps within 0.5 px (600 dpi),
+    // the layout 67.
+    test("steps full-width characters a fallback face draws at its device widths", () => {
+        const han = "这".codePointAt(0) ?? 0;
+        const drawing: GlyphAdvances = { unitsPerEm: 2048, advances: new Map([[han, 2048]]) };
+        // 8pt is drawn at 8.04pt: 1em is 67 px at 600 dpi, its layout advance 66.67.
+        const natural = pointsToPixels(pt(drawnAt(8)));
+        const starts = (spacing: WordSpacing) => {
+            const glyphs = [0];
+            const pieces = spacing.words[0];
+
+            if (pieces === undefined || typeof pieces === "number") {
+                throw new Error("a word not cut into pieces");
+            }
+
+            for (const piece of pieces) {
+                for (let index = 0; index < piece.characters; index++) {
+                    glyphs.push((glyphs.at(-1) ?? 0) + natural + piece.spacing);
+                }
+            }
+
+            return glyphs.slice(0, -1);
+        };
+        const run = (text: string, cursor?: GridCursor) => starts(wordSpacing(text, 8, ARIAL, GRID, 0, NO_PAIRS, cursor, "", drawnAt(8), DEVICE, 0, 0, drawing));
+        const device = devicePositions(
+            Array.from({ length: 16 }, () => ({ device: 67, ideal: (2 * 600) / 18 })),
+            0,
+            DEVICE_RULE,
+        );
+        const layout = pointsToPixels(pt(8));
+
+        for (const [index, start] of run("这".repeat(16)).entries()) {
+            expect(Math.abs(start * 6.25 - (device[index] ?? 0))).toBeLessThan(0.25);
+        }
+
+        // Without the drawing face the word keeps the layout's advances, 0.8 px short of the device steps at its end.
+        expect(Math.abs((starts(wordSpacing("这".repeat(16), 8, ARIAL, GRID, 0, NO_PAIRS, undefined, "", drawnAt(8), DEVICE)).at(-1) ?? 0) - 15 * layout)).toBeLessThan(0.05);
+    });
+
     // #869, #699: measured against PowerPoint's PDF export of synthetic decks, a bold run of Franklin Gothic Medium or
     // Segoe UI Light (no bold face) steps each glyph inside a word 1 px (600 dpi) wider than its hdmx width, its words
     // starting where the regular run's do: with that, 373 of 400 in-word positions of Franklin Gothic Medium at 8 to 24pt

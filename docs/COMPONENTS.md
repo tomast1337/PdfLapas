@@ -79,8 +79,10 @@ new version and migrate documents explicitly. Standard PptxGenJS has no
 
 Install matching React 19 packages in the consuming application:
 
+Add `@pdflapas/react` to `dependencies` from the release zip (README, "Install"), then:
+
 ```sh
-npm install @pdflapas/react react@19 react-dom@19
+npm install react@19 react-dom@19
 # TypeScript applications also need their React types:
 npm install --save-dev @types/react@19 @types/react-dom@19
 ```
@@ -371,11 +373,8 @@ and `height` in px or %, a background color, no text) itself. For any other comp
 in PDFKit: the same boxes, clips, opacity groups and glyphs, with the text real and extractable. What the WASM
 backend rejects, PDFKit rejects with the same error.
 
-`@pdflapas/wasm` is an optional peer dependency of `@pdflapas/pdfkit`; install it to draw such components:
-
-```sh
-bun add @pdflapas/wasm
-```
+`@pdflapas/wasm` is an optional peer dependency of `@pdflapas/pdfkit`; add it to `dependencies` from the release
+zip (README, "Install") to draw such components.
 
 It is imported on the first render that has such a component, never for a deck without one, and kept with
 one WASM renderer holding the PDFKit renderer's fonts; `await renderer.close()` frees it. Without the package,

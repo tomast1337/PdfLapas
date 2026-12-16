@@ -36,11 +36,10 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Set up Node.js and npm registry
+      - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
       - name: Install locked dependencies
@@ -80,7 +79,8 @@ jobs:
           path: native
 
       # Each library (.so, .dylib or .dll) must match the checksum its build recorded; its platform package holds nothing
-      # else but the notices scripts/build.ts copies.
+      # else but the notices scripts/build.ts copies. The platform packages are private until #612, so the zip leaves them
+      # out; once public, scripts/release.ts --upload refuses one without its library.
       - name: Put the native libraries in their platform packages
         run: |
           for checksum in native/native-*/pdflapas_native.*.sha256; do
@@ -91,73 +91,26 @@ jobs:
           done
           test "$(ls packages/native-*/pdflapas_native.* | wc -l)" = 7
 
-      - name: Build packages
-        run: bun run build
-
-      - name: Pack release artifacts
-        run: |
-          mkdir -p release
-          # Built by the previous step, so skip each package's prepack build.
-          for package in packages/*/; do
-            # Private packages are not released, but for @pdflapas/native's platform packages: only CI builds all their
-            # libraries, so their tarballs come from here even while private (#458). scripts/publish.ts publishes them.
-            case "$package" in
-              packages/native-*/) ;;
-              *) bun -e "process.exit((await Bun.file('${package}package.json').json()).private ? 1 : 0)" || continue ;;
-            esac
-            (cd "$package" && bun pm pack --ignore-scripts --destination ../../release)
-          done
-          cd release
-          sha256sum *.tgz > SHA256SUMS
-
-      - name: Verify each native platform tarball ships its library
-        run: |
-          for checksum in native/native-*/pdflapas_native.*.sha256; do
-            target=$(basename "$(dirname "$checksum")")
-            tarball=$(ls release/pdflapas-${target}-*.tgz)
-            actual=$(tar -xzOf "$tarball" "package/$(basename "$checksum" .sha256)" | sha256sum | cut -d' ' -f1)
-            echo "$target packed sha256=$actual"
-            test "$actual" = "$(cut -d' ' -f1 "$checksum")"
-          done
-
-      - name: Verify the @pdflapas/wasm tarball ships the built binary
-        run: |
-          tarball=$(ls release/pdflapas-wasm-*.tgz)
-          tar -xzOf "$tarball" package/dist/pdf_wasm_bg.wasm > "$RUNNER_TEMP/packed.wasm"
-          expected=$(cut -d' ' -f1 packages/wasm/src/pdf_wasm_bg.wasm.sha256)
-          actual=$(sha256sum "$RUNNER_TEMP/packed.wasm" | cut -d' ' -f1)
-          echo "packed sha256=$actual raw=$(wc -c < "$RUNNER_TEMP/packed.wasm") gzip=$(gzip -9cn "$RUNNER_TEMP/packed.wasm" | wc -c)"
-          test "$actual" = "$expected"
-
-      - name: npm publish --dry-run
-        run: |
-          for tarball in release/*.tgz; do
-            # ./ prefix: npm reads a bare "dir/file.tgz" as a GitHub owner/repo shorthand.
-            npm publish --dry-run "./$tarball"
-          done
-
-      # No publish step, by decision: the maintainer publishes to npm locally, with their own login
-      # and 2FA, through `bun run publish:npm` (scripts/publish.ts, CONTRIBUTING.md "Releases"), so
-      # no npm token is stored in CI. Those publishes carry no npm provenance; the tarballs attested
-      # below and attached to the GitHub release are the attested build.
+      # scripts/release.ts builds, packs and verifies every public package, writes release/pdflapas-<version>.zip (the
+      # tarballs, their SHA256SUMS and INSTALL.md) and installs it in an empty npm consumer that renders a slide. On a tag
+      # it attaches the zip to the tag's GitHub release with this job's token; a manual run only dry-runs. Nothing is
+      # published to a registry (#458, CONTRIBUTING.md "Releases").
+      - name: Build, verify and attach the release zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.ts ${{ github.event_name == 'push' && '--upload' || '' }}
 
       - name: Attest release provenance
         if: github.event.repository.private == false
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: release/*.tgz
+          subject-path: |
+            release/*.zip
+            release/pdflapas-*/*.tgz
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ github.sha }}
-          path: |
-            release/*.tgz
-            release/SHA256SUMS
+          path: release/*.zip
           if-no-files-found: error
-
-      - name: Create GitHub release
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" release/*.tgz release/SHA256SUMS --verify-tag --generate-notes --title "${GITHUB_REF_NAME}"

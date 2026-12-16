@@ -289,8 +289,8 @@ const pdf = await modelToPdf(model, { renderer: "puppeteer" });
 ```
 
 Without them, `renderer: "puppeteer"` throws on the first render: `renderer "puppeteer" needs the optional packages
-@pdflapas/puppeteer and puppeteer: install them (npm install @pdflapas/puppeteer puppeteer), or leave renderer out
-for the default WASM renderer`, followed by the module error.
+@pdflapas/puppeteer and puppeteer: add @pdflapas/puppeteer from the release zip (its INSTALL.md) and puppeteer to your
+dependencies, or leave renderer out for the default WASM renderer`, followed by the module error.
 
 `PuppeteerPdfRenderer`:
 

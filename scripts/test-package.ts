@@ -208,7 +208,7 @@ for (const [Target, unkerned] of [[ConsumerDeck, true], [PuppeteerGenLibreOffice
 const pdf = await presentation.toPdf();
 if (new TextDecoder("latin1").decode(pdf.subarray(0, 5)) !== "%PDF-") throw new Error("The default renderer did not draw the consumer deck");
 const missing = await new PuppeteerGen(undefined, { renderer: "puppeteer" }).toPdf().then(() => "", (error: Error) => error.message);
-if (!missing.startsWith('renderer "puppeteer" needs the optional packages @pdflapas/puppeteer and puppeteer: install them (npm install @pdflapas/puppeteer puppeteer)')) throw new Error(\`renderer "puppeteer" without Puppeteer: \${missing}\`);
+if (!missing.startsWith('renderer "puppeteer" needs the optional packages @pdflapas/puppeteer and puppeteer: add @pdflapas/puppeteer from the release zip (its INSTALL.md) and puppeteer to your dependencies')) throw new Error(\`renderer "puppeteer" without Puppeteer: \${missing}\`);
 await closeBrowser();
 await closeDefaultRenderer();
 console.log("standalone package consumer passed");

@@ -232,8 +232,10 @@ jobs:
       - name: Run unit tests
         run: bun test
 
-      - name: Build packages
-        run: bun run build
+      # Builds the packages, then dry-runs the release (#458): packs the release zip and installs it in an empty npm
+      # consumer with @pdflapas/* registry lookups failing, so a change that breaks installing from the zip fails here.
+      - name: Build packages and dry-run the release zip
+        run: node scripts/release.ts
 
       # The examples import @pdflapas/* by name and resolve to the dist files just built, as an application does.
       # They write their PDFs to the working directory, so run them outside the checkout.

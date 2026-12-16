@@ -1,7 +1,7 @@
 // "@pdflapas/native" under Bun: the Rust renderer (crates/pdf-ffi, pdf-core) as a native library loaded with bun:ffi.
 // Same surface, options and errors as @pdflapas/wasm's WasmRenderer and WasmRendererPool.
 import { assertHtmlPresentationDocument, type DocumentRenderOptions, type HtmlPresentationDocument, isProfileDocument, type MissingFont, type MissingFontPolicy, missingFontPolicy, reportMissingFonts, withDocumentResources } from "@pdflapas/model";
-import { dlopen, FFIType, JSCallback, type Library, type Pointer, toArrayBuffer } from "bun:ffi";
+import { dlopen, FFIType, JSCallback, type Library, type Pointer, suffix, toArrayBuffer } from "bun:ffi";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import type { NativeRenderer, NativeRendererOptions, NativeRendererPool, NativeRendererPoolOptions } from "./index";
@@ -9,7 +9,7 @@ import type { NativeRenderer, NativeRendererOptions, NativeRendererPool, NativeR
 export type { MissingFont, MissingFontPolicy, NativeRenderer, NativeRendererOptions, NativeRendererPool, NativeRendererPoolOptions } from "./index";
 export { MissingFontError, UnsupportedRuntimeError } from "./index";
 
-/** The C ABI of crates/pdf-ffi (lib.rs, pool.rs). `usize` is `u64`: every target is 64-bit Linux. */
+/** The C ABI of crates/pdf-ffi (lib.rs, pool.rs). `usize` is `u64`: every target is 64-bit. */
 const SYMBOLS = {
     pdflapas_renderer_new: { args: [], returns: FFIType.ptr },
     pdflapas_add_font: { args: [FFIType.ptr, FFIType.ptr, FFIType.u64], returns: FFIType.u32 },
@@ -46,7 +46,9 @@ const MAX_DEFAULT_POOL_THREADS = 8;
 // as a safety net should a wake-up ever be lost.
 const IN_FLIGHT_DRAIN_MS = 1000;
 /** The platform packages of @pdflapas/native's optionalDependencies, by nativeTarget(). */
-const NATIVE_TARGETS: ReadonlySet<string> = new Set(["linux-x64-gnu", "linux-arm64-gnu", "linux-x64-musl", "linux-arm64-musl"]);
+const NATIVE_TARGETS: ReadonlySet<string> = new Set(["linux-x64-gnu", "linux-arm64-gnu", "linux-x64-musl", "linux-arm64-musl", "darwin-arm64", "darwin-x64", "win32-x64-msvc"]);
+/** The library in each platform package: `.so`, `.dylib` or `.dll`, as the OS names one. */
+const NATIVE_LIBRARY = `pdflapas_native.${suffix}`;
 const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder();
 
@@ -55,18 +57,24 @@ type Report = { readonly warnings: string[]; readonly missingFonts: readonly { r
 
 /**
  * The platform this process needs a library for, as the suffix of its package `@pdflapas/native-<target>`:
- * `linux-x64-gnu`, `linux-arm64-musl`, ... Only NATIVE_TARGETS have a package.
+ * `linux-x64-gnu`, `linux-arm64-musl`, `darwin-arm64`, `win32-x64-msvc`, ... Only NATIVE_TARGETS have a package.
+ * `platform`, `arch` and the Linux `libc` default to this process's.
  */
-export function nativeTarget(): string {
-    if (process.platform !== "linux") {
-        return `${process.platform}-${process.arch}`;
+export function nativeTarget(platform: string = process.platform, arch: string = process.arch, libc?: "gnu" | "musl"): string {
+    if (platform === "win32") {
+        // Bun for Windows is an MSVC build, and the library links the MSVC runtime statically (build-native.sh).
+        return `win32-${arch}-msvc`;
+    }
+
+    if (platform !== "linux") {
+        return `${platform}-${arch}`;
     }
 
     // Only a glibc process reports glibcVersionRuntime: how napi-rs and detect-libc tell musl apart. The declarations
     // type the report as a plain object.
     const { header } = process.report.getReport() as { header?: { glibcVersionRuntime?: string } };
 
-    return `linux-${process.arch}-${header?.glibcVersionRuntime ? "gnu" : "musl"}`;
+    return `linux-${arch}-${libc ?? (header?.glibcVersionRuntime ? "gnu" : "musl")}`;
 }
 
 /** Loads this platform's library from its package, an optional dependency of @pdflapas/native. */
@@ -74,7 +82,6 @@ function openLibrary(): NativeLibrary {
     const target = nativeTarget();
 
     if (!NATIVE_TARGETS.has(target)) {
-        // shortcut: linux only; darwin and windows packages wait on #612.
         throw new Error(`@pdflapas/native has no library for ${target}, only for ${[...NATIVE_TARGETS].join(", ")}; use @pdflapas/wasm (createWasmRenderer / createWasmRendererPool) on this platform`);
     }
 
@@ -83,9 +90,9 @@ function openLibrary(): NativeLibrary {
 
     try {
         // In this repository the workspace links every platform package, and `bun run build:native` builds into it.
-        path = createRequire(import.meta.url).resolve(`${name}/pdflapas_native.so`);
+        path = createRequire(import.meta.url).resolve(`${name}/${NATIVE_LIBRARY}`);
     } catch (error) {
-        throw new Error(`${name}/pdflapas_native.so, the library of @pdflapas/native for ${target}, is not installed: reinstall without --omit=optional or --no-optional (in this repository, \`bun run build:native\`), or use @pdflapas/wasm`, {
+        throw new Error(`${name}/${NATIVE_LIBRARY}, the library of @pdflapas/native for ${target}, is not installed: reinstall without --omit=optional or --no-optional (in this repository, \`bun run build:native\`), or use @pdflapas/wasm`, {
             cause: error,
         });
     }
@@ -99,7 +106,7 @@ function openLibrary(): NativeLibrary {
 
 /** Copies a buffer the library handed over into JS memory and frees it in the library. */
 function take(library: NativeLibrary, address: bigint, length: bigint): Uint8Array {
-    // A Rust pointer; Number keeps every 48-bit user-space address of x64 and arm64 Linux exactly.
+    // A Rust pointer; Number keeps every 48-bit user-space address of x64 and arm64 exactly.
     const pointer = Number(address) as Pointer;
     const bytes = length === 0n ? new Uint8Array() : new Uint8Array(toArrayBuffer(pointer, 0, Number(length))).slice();
 

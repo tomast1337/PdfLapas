@@ -34,7 +34,19 @@ describe("publish:npm", () => {
 
         const order = publishOrder([native, ...platforms, model]).map(batch => batch.map(manifest => manifest.name));
 
-        expect(order).toEqual([["@pdflapas/model", "@pdflapas/native-linux-arm64-gnu", "@pdflapas/native-linux-arm64-musl", "@pdflapas/native-linux-x64-gnu", "@pdflapas/native-linux-x64-musl"], ["@pdflapas/native"]]);
+        expect(order).toEqual([
+            [
+                "@pdflapas/model",
+                "@pdflapas/native-darwin-arm64",
+                "@pdflapas/native-darwin-x64",
+                "@pdflapas/native-linux-arm64-gnu",
+                "@pdflapas/native-linux-arm64-musl",
+                "@pdflapas/native-linux-x64-gnu",
+                "@pdflapas/native-linux-x64-musl",
+                "@pdflapas/native-win32-x64-msvc",
+            ],
+            ["@pdflapas/native"],
+        ]);
     });
 
     test("needs a platform tarball to carry its library, and reads the release's SHA256SUMS", () => {
@@ -42,6 +54,17 @@ describe("publish:npm", () => {
 
         expect(tarballProblems(platform, JSON.stringify(platform), ["package/package.json", "package/pdflapas_native.so"], undefined, HASH)).toEqual([]);
         expect(tarballProblems(platform, JSON.stringify(platform), ["package/package.json"], undefined, HASH)).toEqual(["@pdflapas/native-linux-x64-gnu carries no pdflapas_native.so; publish the tarball of the GitHub release, which CI built it for"]);
+        // Each OS's library name, bun:ffi's suffix.
+        for (const [name, library] of [
+            ["@pdflapas/native-darwin-arm64", "pdflapas_native.dylib"],
+            ["@pdflapas/native-win32-x64-msvc", "pdflapas_native.dll"],
+        ] as const) {
+            const other: Manifest = { name, version: "1.2.3" };
+
+            expect(tarballProblems(other, JSON.stringify(other), ["package/package.json", `package/${library}`], undefined, HASH)).toEqual([]);
+            expect(tarballProblems(other, JSON.stringify(other), ["package/package.json", "package/pdflapas_native.so"], undefined, HASH)).toEqual([`${name} carries no ${library}; publish the tarball of the GitHub release, which CI built it for`]);
+        }
+
         expect(parseSha256Sums(`${HASH}  pdflapas-native-linux-x64-gnu-1.2.3.tgz\n${OTHER_HASH} *SHA256SUMS\n`)).toEqual(
             new Map([
                 ["pdflapas-native-linux-x64-gnu-1.2.3.tgz", HASH],

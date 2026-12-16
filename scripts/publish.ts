@@ -26,11 +26,10 @@ const WASM_SOURCE_DIR = resolve(PACKAGES_DIR, "wasm/src");
 const TARBALL_ROOT = "package/";
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 /**
- * @pdflapas/native's platform packages. Only CI builds all four libraries (each on a runner of its CPU), so their
+ * @pdflapas/native's platform packages. Only CI builds all their libraries (each on a runner of its CPU), so their
  * tarballs come from the GitHub release of the tag (release.yml), checked against its SHA256SUMS, not from this machine.
  */
-const NATIVE_PLATFORM = /^@pdflapas\/native-linux-/;
-const NATIVE_LIBRARY = "pdflapas_native.so";
+const NATIVE_PLATFORM = /^@pdflapas\/native-(linux|darwin|win32)-/;
 /** Where the platform tarballs and the release's SHA256SUMS are downloaded, apart from the tarballs packed here. */
 const RELEASE_ASSETS_DIR = resolve(RELEASE_DIR, "github");
 /** One `sha256sum` line: the digest, two spaces (or space and `*` for binary mode), the file name. */
@@ -222,8 +221,11 @@ export function tarballProblems(source: Manifest, packedManifestText: string, fi
         problems.push(`carries ${packedWasmSha256 === undefined ? "no" : `a different (${packedWasmSha256})`} dist/${WASM_BINARY}, expected sha256 ${committedWasmSha256}`);
     }
 
-    if (NATIVE_PLATFORM.test(source.name) && !files.includes(`${TARBALL_ROOT}${NATIVE_LIBRARY}`)) {
-        problems.push(`carries no ${NATIVE_LIBRARY}; publish the tarball of the GitHub release, which CI built it for`);
+    // bun:ffi's suffix on the package's OS.
+    const nativeLibrary = `pdflapas_native.${source.name.includes("-win32-") ? "dll" : source.name.includes("-darwin-") ? "dylib" : "so"}`;
+
+    if (NATIVE_PLATFORM.test(source.name) && !files.includes(`${TARBALL_ROOT}${nativeLibrary}`)) {
+        problems.push(`carries no ${nativeLibrary}; publish the tarball of the GitHub release, which CI built it for`);
     }
 
     return problems.map(problem => `${source.name} ${problem}`);
@@ -460,7 +462,22 @@ if (import.meta.main) {
 
         if (order.some(manifest => NATIVE_PLATFORM.test(manifest.name))) {
             await mkdir(RELEASE_ASSETS_DIR);
-            const download = await capture(["gh", "release", "download", releaseTag, "--dir", RELEASE_ASSETS_DIR, "--pattern", "pdflapas-native-linux-*.tgz", "--pattern", "SHA256SUMS"]);
+            const download = await capture([
+                "gh",
+                "release",
+                "download",
+                releaseTag,
+                "--dir",
+                RELEASE_ASSETS_DIR,
+                "--pattern",
+                "pdflapas-native-linux-*.tgz",
+                "--pattern",
+                "pdflapas-native-darwin-*.tgz",
+                "--pattern",
+                "pdflapas-native-win32-*.tgz",
+                "--pattern",
+                "SHA256SUMS",
+            ]);
 
             if (download.exitCode !== 0) {
                 throw new Error(`gh release download ${releaseTag} failed; install and log in to the GitHub CLI (gh auth login), and wait for the Release workflow of ${releaseTag} to create the release:\n${download.stderr}`);

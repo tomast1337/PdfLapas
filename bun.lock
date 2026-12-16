@@ -66,11 +66,22 @@
         "@pdflapas/model": "workspace:*",
       },
       "optionalDependencies": {
+        "@pdflapas/native-darwin-arm64": "workspace:*",
+        "@pdflapas/native-darwin-x64": "workspace:*",
         "@pdflapas/native-linux-arm64-gnu": "workspace:*",
         "@pdflapas/native-linux-arm64-musl": "workspace:*",
         "@pdflapas/native-linux-x64-gnu": "workspace:*",
         "@pdflapas/native-linux-x64-musl": "workspace:*",
+        "@pdflapas/native-win32-x64-msvc": "workspace:*",
       },
+    },
+    "packages/native-darwin-arm64": {
+      "name": "@pdflapas/native-darwin-arm64",
+      "version": "1.0.0",
+    },
+    "packages/native-darwin-x64": {
+      "name": "@pdflapas/native-darwin-x64",
+      "version": "1.0.0",
     },
     "packages/native-linux-arm64-gnu": {
       "name": "@pdflapas/native-linux-arm64-gnu",
@@ -86,6 +97,10 @@
     },
     "packages/native-linux-x64-musl": {
       "name": "@pdflapas/native-linux-x64-musl",
+      "version": "1.0.0",
+    },
+    "packages/native-win32-x64-msvc": {
+      "name": "@pdflapas/native-win32-x64-msvc",
       "version": "1.0.0",
     },
     "packages/pdfkit": {
@@ -223,6 +238,10 @@
 
     "@pdflapas/native": ["@pdflapas/native@workspace:packages/native"],
 
+    "@pdflapas/native-darwin-arm64": ["@pdflapas/native-darwin-arm64@workspace:packages/native-darwin-arm64"],
+
+    "@pdflapas/native-darwin-x64": ["@pdflapas/native-darwin-x64@workspace:packages/native-darwin-x64"],
+
     "@pdflapas/native-linux-arm64-gnu": ["@pdflapas/native-linux-arm64-gnu@workspace:packages/native-linux-arm64-gnu"],
 
     "@pdflapas/native-linux-arm64-musl": ["@pdflapas/native-linux-arm64-musl@workspace:packages/native-linux-arm64-musl"],
@@ -230,6 +249,8 @@
     "@pdflapas/native-linux-x64-gnu": ["@pdflapas/native-linux-x64-gnu@workspace:packages/native-linux-x64-gnu"],
 
     "@pdflapas/native-linux-x64-musl": ["@pdflapas/native-linux-x64-musl@workspace:packages/native-linux-x64-musl"],
+
+    "@pdflapas/native-win32-x64-msvc": ["@pdflapas/native-win32-x64-msvc@workspace:packages/native-win32-x64-msvc"],
 
     "@pdflapas/pdfkit": ["@pdflapas/pdfkit@workspace:packages/pdfkit"],
 

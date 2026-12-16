@@ -41,6 +41,10 @@ export function populateEmojiDeck<T extends PptxGenJS | PuppeteerGen>(presentati
         },
     ]);
 
+    // LibreOffice lays these out on its 1/100 mm grid: 20pt Han is drawn at 20.013pt, each glyph 0.001 em further on
+    // and lines 24.009pt apart, where WASM and Chromium draw 20pt, 20pt and 24pt (the Chinese box, p2-Text3: WASM vs
+    // Chromium 0.0002). Supersampled scoring sees that drift, up to 0.3 px at a line's end: the Chinese box scores 0.0388
+    // against LibreOffice, 0.0129 once the WASM PDF is given LibreOffice's size, advances and baselines (#980).
     const cjk = presentation.addSlide();
 
     cjk.addText("CJK fallback", { ...title });

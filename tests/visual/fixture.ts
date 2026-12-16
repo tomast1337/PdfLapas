@@ -2996,8 +2996,12 @@ export function populateTableOptionsFixture(presentation: Presentation): void {
     const sides = [typeless, null, typeless, null] as unknown as [PptxGenJS.BorderProps, PptxGenJS.BorderProps, PptxGenJS.BorderProps, PptxGenJS.BorderProps];
 
     slide.addTable([[{ text: "Top and bottom only", options: { border: sides } }]], { x: sidesNoType.x, y: sidesNoType.y, w: sidesNoType.w, rowH: 0.75, fontFace: "Arial", fontSize: 12, color: "363636" });
-    // 0.5pt borders (<a:lnT w="6350">) are stroked once per grid line at their width, centred on it, as PowerPoint and
-    // LibreOffice draw them; a filled CSS border box prints 0.47pt high and anti-aliases to a pale line.
+    // 0.5pt borders (<a:lnT w="6350">) are stroked once per grid line at their width, centred on it, as PowerPoint
+    // draws them; a filled CSS border box prints 0.47pt high and anti-aliases to a pale line. LibreOffice strokes table
+    // borders narrower than their w (0.5pt as 0.45pt, 0.75pt as 0.65pt, 1pt as 0.85pt, 2pt as 1.75pt), and poppler snaps
+    // both strokes to whole SUPERSAMPLE_DPI pixels, so a line scores one such row apart where the rounding differs. Given
+    // LibreOffice's widths, the WASM crops of this slide drop from 0.0545, 0.0513, 0.0512, 0.0328 to 0.0158, 0.0215,
+    // 0.0390, 0.0272 (Table2 to Table5); WASM keeps the width PowerPoint and Chromium draw (#980).
     const thin = { type: "solid", pt: 0.5, color: "000000" } as const;
     const thinGray = { type: "solid", pt: 0.5, color: "808080" } as const;
     const thinCells = (border: PptxGenJS.BorderProps | [PptxGenJS.BorderProps, PptxGenJS.BorderProps, PptxGenJS.BorderProps, PptxGenJS.BorderProps]) =>
@@ -4262,7 +4266,10 @@ export function populateHtmlComponentFixture(presentation: Presentation): void {
         slide.addComponent({ type: "test/badge", version: 1, props: { label: "Ipsum" } }, badge);
         slide.addComponent({ type: "fixture/card", version: 1, props: { title: "Lorem ipsum", items: ["Dolor", "Sit amet", "Consectetur"] } }, card);
     } else {
-        // Reference: the same boxes and text as PptxGenJS shapes (LibreOffice cannot lay out HTML).
+        // Reference: the same boxes and text as PptxGenJS shapes (LibreOffice cannot lay out HTML). LibreOffice puts the
+        // badge's baseline 0.7 px lower than the CSS line box does in WASM and Chromium (WASM vs Chromium 0.0062): moved up
+        // by 0.7 px, the reference matches WASM's ink (mean difference 1.59 -> 0.016 of 255), so the badge crop's 0.0439
+        // is this approximation, not the component (#980).
         const slide = presentation.addSlide();
 
         slide.addText(

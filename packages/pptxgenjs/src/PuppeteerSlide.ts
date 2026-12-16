@@ -17,7 +17,7 @@ import { normalizeSlideNumber } from "./normalize/slideNumber";
 import { innerShadowError, normalizeColor, normalizeLine } from "./normalize/style";
 import { normalizeTable } from "./normalize/table";
 import { autoPageTableOptions, paginateTableRows } from "./normalize/table/pagination";
-import { takeInkSlot } from "./normalize/inkCarry";
+import { type InkCarry, inkSlotText, type InkSlotText, takeInkSlot } from "./normalize/inkCarry";
 import { collapseTextMargins, floorTextWrapWidth, normalizeText, type TextInput } from "./normalize/text";
 import { stretchSlideText } from "./normalize/textStretch";
 import type { PageSize } from "./pageLayouts";
@@ -81,8 +81,16 @@ export class PuppeteerSlide implements PptxSlide {
         body: PlaceholderBody;
         ownMargin: PlaceholderMargin;
         margin: PlaceholderMargin;
-        draw: (fontFace: string, body: PlaceholderBody, margin: PlaceholderMargin) => NormalizedSlideObject;
+        draw: (fontFace: string, body: PlaceholderBody, margin: PlaceholderMargin, byInk: boolean) => NormalizedSlideObject;
+        ink: { byInk: boolean };
     }> = [];
+    /**
+     * The slide's text boxes in file order, by their index in `model.objects`: what each is to the ring of ink slots,
+     * whether it was drawn stacked by ink, and how to draw it again when the deck's slots say otherwise (toModel, #747).
+     */
+    private inkTexts: Array<{ index: number; text: InkSlotText; byInk: boolean; draw: (byInk: boolean) => NormalizedSlideObject }> = [];
+    /** The master placeholders an addText() or addImage() on this slide named; PptxGenJS writes the others empty. */
+    private readonly filledPlaceholders = new Set<string>();
     /** Normalized, JSON-serializable record of this slide; toHtml() renders the slide from it alone. */
     readonly model: NormalizedSlide = {
         background: normalizeColor(PPTX_DEFAULTS.slide.backgroundColor),
@@ -169,9 +177,10 @@ export class PuppeteerSlide implements PptxSlide {
      * The slide's model as getModel() returns it: the background picture first, stretched over `pageSize` (the
      * presentation's), then its master's objects, then the slide's, then its number, which PptxGenJS writes last.
      * `masterSlideNumber` is the `slideNumber` set last on any slide. `writtenMargins` holds, by placeholder, the margin
-     * the slides before this one wrote onto its shared `_bodyProp`; this slide's fills add theirs.
+     * the slides before this one wrote onto its shared `_bodyProp`; this slide's fills add theirs. `inkCarry` holds the
+     * ink slots the slides before this one took; this slide's shapes take theirs in the order PptxGenJS writes them.
      */
-    toModel(pageSize: PageSize, masterSlideNumber: PptxGenJS.SlideNumberProps | null, writtenMargins: Map<MasterPlaceholder, PlaceholderMargin>): NormalizedSlide {
+    toModel(pageSize: PageSize, masterSlideNumber: PptxGenJS.SlideNumberProps | null, writtenMargins: Map<MasterPlaceholder, PlaceholderMargin>, inkCarry: InkCarry): NormalizedSlide {
         const master = this.context.master;
         const headFontFace = this.context.headFontFace();
 
@@ -190,11 +199,39 @@ export class PuppeteerSlide implements PptxSlide {
             const margin = writtenMargins.get(text.placeholder);
 
             if (fontFace !== text.fontFace || text.placeholder.body !== text.body || margin !== text.margin) {
-                this.model.objects[text.index] = text.draw(fontFace, text.placeholder.body, margin);
+                this.model.objects[text.index] = text.draw(fontFace, text.placeholder.body, margin, text.ink.byInk);
                 text.fontFace = fontFace;
                 text.body = text.placeholder.body;
                 text.margin = margin;
             }
+        }
+
+        // Measured against PowerPoint's PDF export of synthetic decks (#747): PowerPoint takes the ink slots in file
+        // order, so a box added to an earlier slide after a later one takes its slot among its own slide's. Text boxes
+        // take one unless they hold no character, and so do placeholders, empty ones too: PptxGenJS writes the master's
+        // placeholders a slide leaves unfilled after its objects, then its number, which takes one. Tables (their cells
+        // too), pictures, shapes without text, a layout's own text and a chart (or 8) take none.
+        // shortcut: a chart on a slide after a keycap box also marked the slot before that box in PowerPoint's export
+        // (one bar chart with a title, a legend and both axes), which is not modelled; measure it when a deck needs it.
+        const target = this.context.target;
+
+        for (const ink of this.inkTexts) {
+            const byInk = takeInkSlot(inkCarry, ink.text, target);
+
+            if (byInk !== ink.byInk) {
+                ink.byInk = byInk;
+                this.model.objects[ink.index] = ink.draw(byInk);
+            }
+        }
+
+        for (const name of master?.placeholders.keys() ?? []) {
+            if (!this.filledPlaceholders.has(name)) {
+                takeInkSlot(inkCarry, "plain", target);
+            }
+        }
+
+        if (this.slideNumberProps) {
+            takeInkSlot(inkCarry, "plain", target);
         }
 
         // The slide's own background replaces its master's, picture and color alike, as its <p:bg> replaces the layout's.
@@ -476,6 +513,10 @@ export class PuppeteerSlide implements PptxSlide {
 
         const placeholder = input.placeholder ? this.context.master?.placeholders.get(input.placeholder) : undefined;
 
+        if (input.placeholder) {
+            this.filledPlaceholders.add(input.placeholder);
+        }
+
         if (input.placeholder && !placeholder) {
             this.context.warn(unknownPlaceholderWarning("addImage", input.placeholder, this.context.master !== null));
         }
@@ -611,6 +652,7 @@ export class PuppeteerSlide implements PptxSlide {
         // placeholder's options over its own, and slideObjectToXml writes it with no anchor and, for a string, no
         // color. What neither sets comes from the master's titleStyle or bodyStyle (PPTX_DEFAULTS.placeholder).
         if (textOptions.placeholder) {
+            this.filledPlaceholders.add(textOptions.placeholder);
             const placeholder = this.context.master?.placeholders.get(textOptions.placeholder);
 
             if (!placeholder) {
@@ -685,15 +727,17 @@ export class PuppeteerSlide implements PptxSlide {
         const fill = textStyle.fill?.visible === true ? cssColorParts(textStyle.fill.color) : ({ form: "transparent" } as const);
         const glyphShadow: { shadow?: PptxGenJS.ShadowProps } = fill.form === "transparent" ? {} : { shadow: undefined };
 
-        // The box takes its slot once, however often it is drawn.
-        // shortcut: slots go in the order of the addText() calls, not slide by slide, as the order note above says.
-        const byInk = takeInkSlot(this.context.inkCarry, text, this.context.target);
+        // Drawn by its own text's ink here; toModel draws it again when an earlier box's mark reaches its slot. A
+        // placeholder takes a slot, empty or not.
+        const ownInk = inkSlotText(text);
+        const inkText = textOptions.placeholder && ownInk === "none" ? "plain" : ownInk;
+        const ownByInk = takeInkSlot({ next: 0, marked: [] }, inkText, this.context.target);
 
         // Drawn in `fontFace` where the text sets none; a title placeholder's is drawn again when the head font changes
         // (toModel).
         // shortcut: drawing again reads the run options later boxes wrote meanwhile (RunWriting), as the order note above
         // says; normalize at write time if a deck needs both.
-        const draw = (fontFace: string, body: PlaceholderBody, margin: PlaceholderMargin): NormalizedSlideObject => {
+        const draw = (fontFace: string, body: PlaceholderBody, margin: PlaceholderMargin, byInk: boolean): NormalizedSlideObject => {
             const bodyOptions = filled ? { valign: body.valign ?? PPTX_DEFAULTS.placeholder.valign, vert: body.vert, wrap: body.wrap, autoFit: body.autoFit, inset: body.inset, margin } : {};
             const normalizedText = normalizeText(
                 text,
@@ -729,10 +773,25 @@ export class PuppeteerSlide implements PptxSlide {
         // slideObjectToXml writes `margin` onto `_bodyProp` when it is an array or a number (0 and NaN too).
         const ownMargin = Array.isArray(textOptions.margin) || typeof textOptions.margin === "number" ? textOptions.margin : undefined;
 
+        const index = this.model.objects.length;
+        const object = draw(fontFace, body, ownMargin, ownByInk);
+        const ink = { index, text: inkText, byInk: ownByInk, draw: (_byInk: boolean) => object };
+
         if (filled) {
-            this.placeholderTexts.push({ index: this.model.objects.length, headFont, fontFace, placeholder: filled, body, ownMargin, margin: ownMargin, draw });
+            const placeholderText = { index, headFont, fontFace, placeholder: filled, body, ownMargin, margin: ownMargin, draw, ink };
+
+            // A fill draws from its own copy of the text, with the font, `_bodyProp` and margin toModel settled on.
+            ink.draw = byInk => draw(placeholderText.fontFace, placeholderText.body, placeholderText.margin, byInk);
+            this.placeholderTexts.push(placeholderText);
+        } else if (!ownByInk && takeInkSlot({ next: 0, marked: [true] }, inkText, this.context.target) && object.kind === "text" && object.text.direction.startsWith("stackedColumns")) {
+            // A stacked box a mark may reach is drawn carried now too: toModel must not read the caller's text later.
+            const carried = draw(fontFace, body, ownMargin, true);
+
+            ink.draw = byInk => (byInk ? carried : object);
         }
 
-        return this.addObject(draw(fontFace, body, ownMargin));
+        this.inkTexts.push(ink);
+
+        return this.addObject(object);
     }
 }

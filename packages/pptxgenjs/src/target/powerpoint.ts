@@ -384,7 +384,8 @@ const HIGHLIGHT_BAND = Object.freeze({
 });
 
 /**
- * PowerPoint kerns a run only from its `kern` size: from 12pt, and never with `charSpacing`, and only from the face's
+ * PowerPoint kerns a run only from its `kern` size: from 12pt, and never with `charSpacing` (PptxGenJS writes `kern="0"`
+ * with `spc`; with a `kern` of 12pt PowerPoint kerns a spaced run too, #861), and only from the face's
  * version 0 `kern` table, never from GPOS (FontWinMetrics `pairKerning`, GlyphAdvances `kerning`): a font whose only
  * pair kerning is an Apple-format `kern` table plus GPOS comes out of its PDF export unkerned at 12 and 18pt, lines
  * 6-7% wider on kerning-heavy text, and so does a font with no `kern` table, measured against PowerPoint's PDF export
@@ -401,8 +402,16 @@ const HIGHLIGHT_BAND = Object.freeze({
  * size (unkerned at 8 to 11.5pt, kerned from 12pt by default; kerned at 8pt with a `kern` of 8pt, unkerned at 14pt
  * with 16pt), Text and Small by their default instance's GPOS pairs (12pt "AVAVAVAV To Ty Wa ...": word starts -5.37
  * to -12.34pt from unkerned against -5.39 to -12.36pt from HarfBuzz) and Display by about 8% less; static TrueType GPOS-only faces (Nirmala UI, Gabriola, Javanese
- * Text, Yu Gothic UI) and the variable Sitka Text are not kerned at any size. Segoe UI Variable's `kern` feature is one
- * lookup of format 1 pair adjustments only, the others' format 2 or both.
+ * Text, Yu Gothic UI), the variable Sitka Text, Verdana Italic and Tahoma Bold are not kerned at any size, nor are
+ * Georgia's GPOS pairs (U+FB00 before ")", "]" and "}"). The lookup's shape is not the rule: synthetic TrueType faces
+ * embedded in the deck, with the same pairs as a `kern` table (kerned from 12pt, each pair as given) or as a GPOS `kern`
+ * feature of format 1 pairs (as Segoe UI Variable's), format 2, both in one lookup, format 1 in an extension lookup or
+ * under `latn` only, are kerned only from the `kern` table, and so is Segoe UI Variable's own static default instance
+ * embedded with its format 1 pairs. What sets it apart is being variable, with pair values that vary (ValueFormat
+ * XAdvDevice; Sitka's and Bahnschrift's do not), and PowerPoint substitutes embedded variable faces, so no synthetic
+ * deck separates the two. Office's cloud faces (Aptos, Aptos Display, Aptos Narrow, Grandview, Tenorite, Seaford,
+ * Skeena, Bierstadt, Gill Sans MT, Franklin Gothic Book) are kerned from 12pt; Aptos's three by their `kern` table
+ * (24pt line ends -21.96 and -19.25pt against -21.97 and -19.28pt).
  * shortcut: Segoe UI Variable stays unkerned, like every TrueType GPOS-only face; its named instances are not resolved
  * to the variable file here, and one family is no rule. Kern it from GPOS when a second face shows the rule. The renderers (Chromium's HarfBuzz and pdf-core's harfrust read the `kern` table only without a GPOS `kern`
  * feature) so draw every run on the advance grid unkerned and its letter-spacing carries the `kern` pairs

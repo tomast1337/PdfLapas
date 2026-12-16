@@ -1,5 +1,5 @@
 // "@pdflapas/native" outside Bun and Node (the default condition): the public types, and factories that say what to use
-// instead. The renderer itself is in bun.ts, which loads the Rust library with bun:ffi; node.ts is the Node placeholder.
+// instead. The renderer itself is in library.ts, over the Rust library that bun.ts loads with bun:ffi and node.ts with koffi.
 import type { DocumentRenderOptions, HtmlPresentationDocument, MissingFont, MissingFontPolicy, PresentationRenderer } from "@pdflapas/model";
 
 export { type MissingFont, MissingFontError, type MissingFontPolicy } from "@pdflapas/model";
@@ -50,18 +50,18 @@ export type NativeRendererPool = PresentationRenderer & {
     [Symbol.asyncDispose](): Promise<void>;
 };
 
-/** Thrown by the factories of every entry but Bun's: the native library is loaded with bun:ffi, which only Bun has. */
+/** Thrown by the factories outside Bun and Node, and by Node's when koffi, which loads the library there, is missing. */
 export class UnsupportedRuntimeError extends Error {
     readonly runtime: string;
 
-    constructor(runtime: string, message: string) {
-        super(message);
+    constructor(runtime: string, message: string, options?: ErrorOptions) {
+        super(message, options);
         this.name = "UnsupportedRuntimeError";
         this.runtime = runtime;
     }
 }
 
-const NEEDS_BUN = "@pdflapas/native needs Bun (bun:ffi), which this runtime does not have; use @pdflapas/wasm (createWasmRenderer / createWasmRendererPool) instead.";
+const NEEDS_BUN = "@pdflapas/native needs Bun (bun:ffi) or Node (koffi), which this runtime is not; use @pdflapas/wasm (createWasmRenderer / createWasmRendererPool) instead.";
 
 export async function createNativeRenderer(_options: NativeRendererOptions): Promise<NativeRenderer> {
     throw new UnsupportedRuntimeError("unknown", NEEDS_BUN);

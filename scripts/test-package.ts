@@ -458,8 +458,8 @@ console.log(\`WASM package consumer generated a PDF under \${"Bun" in globalThis
     await run(["node", "--experimental-strip-types", wasmConsumerPath], consumerDirectory);
     await run(["bun", "run", pdfkitConsumerPath], consumerDirectory);
     await run(["node", "--experimental-strip-types", pdfkitConsumerPath], consumerDirectory);
-    // The native prototype: Node gets the error that points at @pdflapas/wasm; Bun renders the WASM bytes when this host's
-    // platform package carries the library (bun run build:native before packing), else names the missing library.
+    // The native prototype: Bun (bun:ffi) and Node (koffi) render the WASM bytes when this host's platform package
+    // carries the library (bun run build:native before packing), else name the missing library.
     const nativeConsumerSource = `
 import PuppeteerGen, { PAGE_SIZES } from "${names.main}";
 import { createNativeRenderer, createNativeRendererPool } from "@pdflapas/native";
@@ -470,9 +470,7 @@ const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
 presentation.addSlide().addText("Native package consumer", { x: 1, y: 1, w: 4, h: 1, fontFace: "Calibri" });
 const document = await presentation.toHtml();
 const native = await createNativeRenderer({ fonts }).then(renderer => renderer, (error: Error) => error);
-if (!("Bun" in globalThis)) {
-    if (!(native instanceof Error) || native.name !== "UnsupportedRuntimeError" || native.message !== "@pdflapas/native needs Bun (bun:ffi); on Node use @pdflapas/wasm (createWasmRenderer / createWasmRendererPool). Node support waits on node:ffi (#612 phase 4).") throw new Error(\`@pdflapas/native under Node: \${native}\`);
-} else if (native instanceof Error) {
+if (native instanceof Error) {
     if (!/^@pdflapas\\/native-[a-z0-9-]+\\/pdflapas_native\\.(so|dylib|dll), the library of @pdflapas\\/native for .* is not installed/.test(native.message)) throw native;
 } else {
     const pool = await createNativeRendererPool({ fonts, threads: 2 });

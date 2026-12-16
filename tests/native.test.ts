@@ -1,6 +1,8 @@
 import { suffix } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { createNativeRenderer, createNativeRendererPool, nativeTarget } from "../packages/native/src/bun";
 import { createNativeRenderer as createOutsideBun, createNativeRendererPool as createPoolOutsideBun } from "../packages/native/src/index";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
@@ -79,23 +81,88 @@ describe("native library lookup", () => {
 });
 
 describe("native backend outside Bun", () => {
-    test("the Node entry imports and its factories say to use @pdflapas/wasm until node:ffi", async () => {
-        const node = await import("../packages/native/src/node");
-        const message = "@pdflapas/native needs Bun (bun:ffi); on Node use @pdflapas/wasm (createWasmRenderer / createWasmRendererPool). Node support waits on node:ffi (#612 phase 4).";
-
-        for (const create of [node.createNativeRenderer, node.createNativeRendererPool]) {
-            const error: unknown = await create({ fonts: [new Uint8Array(1)] }).catch((thrown: unknown) => thrown);
-
-            expect(error).toBeInstanceOf(node.UnsupportedRuntimeError);
-            expect(error).toMatchObject({ runtime: "node", message });
-        }
-    });
-
     test("the default entry says what to use instead", async () => {
         for (const create of [createOutsideBun, createPoolOutsideBun]) {
-            await expect(create({ fonts: [new Uint8Array(1)] })).rejects.toThrow("@pdflapas/native needs Bun (bun:ffi), which this runtime does not have; use @pdflapas/wasm");
+            await expect(create({ fonts: [new Uint8Array(1)] })).rejects.toThrow("@pdflapas/native needs Bun (bun:ffi) or Node (koffi), which this runtime is not; use @pdflapas/wasm");
         }
     });
+});
+
+// Node's entry loads the library with koffi; bun test runs Bun, so Node runs it in a child process: node.ts bundled (as
+// scripts/build.ts bundles it, koffi left an import) beside a node_modules link, so it resolves koffi and the platform package.
+const hasNode = Bun.spawnSync(["node", "--version"]).exitCode === 0;
+
+describe.skipIf(!nativeBuilt || !hasNode)("native backend under Node (koffi)", () => {
+    const run = async (withModules: boolean, html: string, font: string): Promise<{ error: unknown } | { single: Uint8Array; pool: Uint8Array }> => {
+        const directory = await mkdtemp(join(tmpdir(), "pdflapas-native-node-"));
+
+        try {
+            const bundle = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../packages/native/src/node.ts")], outdir: directory, target: "node", format: "esm", external: ["koffi"] });
+
+            expect(bundle.success).toBe(true);
+            if (withModules) {
+                await symlink(resolve(import.meta.dir, "../node_modules"), join(directory, "node_modules"), "dir");
+            }
+
+            await writeFile(join(directory, "deck.html"), html);
+            await writeFile(
+                join(directory, "render.mjs"),
+                `import { readFile, writeFile } from "node:fs/promises";
+import { createNativeRenderer, createNativeRendererPool } from "./node.js";
+const document = { html: await readFile(process.argv[2], "utf8") };
+const options = { fonts: [await readFile(process.argv[3])], onUnsupported: "warn", onMissingFont: "ignore" };
+try {
+    const renderer = await createNativeRenderer(options);
+    const pool = await createNativeRendererPool({ ...options, threads: 2 });
+    const [single, pooled] = await Promise.all([renderer.render(document), pool.render(document), pool.render(document)]);
+    renderer.close();
+    await pool.close();
+    await writeFile(process.argv[4] + "/single.pdf", single);
+    await writeFile(process.argv[4] + "/pool.pdf", pooled);
+} catch (error) {
+    console.log(JSON.stringify({ name: error.name, runtime: error.runtime, message: error.message }));
+}
+`,
+            );
+            // No timer or callback may keep Node alive once the pool is closed: a hang fails on the test timeout.
+            const child = Bun.spawnSync(["node", join(directory, "render.mjs"), join(directory, "deck.html"), font, directory], { stdout: "pipe", stderr: "pipe" });
+
+            expect(child.stderr.toString()).toBe("");
+            expect(child.exitCode).toBe(0);
+            const output = child.stdout.toString();
+
+            return output ? { error: JSON.parse(output) as unknown } : { single: new Uint8Array(await Bun.file(join(directory, "single.pdf")).arrayBuffer()), pool: new Uint8Array(await Bun.file(join(directory, "pool.pdf")).arrayBuffer()) };
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    };
+    const font = resolve(import.meta.dir, "visual/paged/katex/KaTeX_Main-Regular.ttf");
+    const deck = new PuppeteerGen(PAGE);
+
+    deck.addSlide().addText("Lorem ipsum dolor sit amet", { x: 1, y: 1, w: 6, h: 1, fontFace: "KaTeX_Main", fontSize: 24 });
+
+    test("renders through koffi, alone and on pool threads, to the Bun renderer's bytes", async () => {
+        const document = await deck.toHtml();
+        const options = { fonts: [new Uint8Array(await Bun.file(font).arrayBuffer())], onUnsupported: "warn", onMissingFont: "ignore" } as const;
+
+        using bun = await createNativeRenderer(options);
+        const expected = await bun.render(document);
+        const fromNode = await run(true, document.html, font);
+
+        expect(Buffer.from(expected.subarray(0, 5)).toString()).toBe("%PDF-");
+        expect(fromNode).toEqual({ single: expected, pool: expected });
+    }, 60_000);
+
+    test("without koffi installed, the Node entry imports and its factories throw UnsupportedRuntimeError", async () => {
+        expect(await run(false, "", font)).toEqual({
+            error: {
+                name: "UnsupportedRuntimeError",
+                runtime: "node",
+                message:
+                    "@pdflapas/native on Node loads its library with koffi, which could not be loaded (not installed, or no build of it for this platform): reinstall @pdflapas/native without --omit=optional or --no-optional, or use @pdflapas/wasm (createWasmRenderer / createWasmRendererPool)",
+            },
+        });
+    }, 60_000);
 });
 
 describe.skipIf(!canRender)("native backend render", () => {

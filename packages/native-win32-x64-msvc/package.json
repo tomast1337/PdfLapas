@@ -1,7 +1,6 @@
 {
   "name": "@pdflapas/native-win32-x64-msvc",
   "version": "1.0.0",
-  "private": true,
   "description": "The windows x64 (MSVC) library of @pdflapas/native, which installs and loads it; not used directly",
   "license": "MIT",
   "os": [

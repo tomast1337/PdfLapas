@@ -1,7 +1,6 @@
 {
   "name": "@pdflapas/native",
   "version": "1.0.0",
-  "private": true,
   "description": "Native build of the PdfLapas Rust renderer for Bun (bun:ffi) and Node (koffi) servers; a prototype, @pdflapas/wasm is the recommended backend",
   "license": "MIT",
   "type": "module",

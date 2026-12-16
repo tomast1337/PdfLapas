@@ -22,7 +22,27 @@ const FACE = "Embedded Sans Placeholder";
 const LATIN = "Lorem ipsum office ffi Ä";
 const CJK_TEXT = "日本語の文章を狭い箱で折り返す。";
 const OS2_FS_TYPE = 8;
+// A synthetic CFF font whose Aacute is a seac of A and acute (see the seac test).
+const SEAC_FONT =
+    "T1RUTwAJAIAAAwAQQ0ZGIHseAZIAAAJAAAAAgU9TLzJFhkWWAAABAAAAAGBjbWFwAMgBbAAAAdwAAABEaGVhZC/M+SYAAACcAAAANmhoZWEFrAGVAAAA1AAAACRobXR4CDQAyAAAAsQAAAAQbWF4cAAEUAAAAAD4AAAABm5hbWXTvH2nAAABYAAAAHtwb3N0AAMAAAAAAiAAAAAgAAEAAAABAABBIbwfXw889QADA+gAAAAA50haYQAAAADnSFphAAAAAAImA4QAAAADAAIAAAAAAAAAAQAAA4T/OAAAAlgAAAAAAiYAAQAAAAAAAAAAAAAAAAAAAAQAAFAAAAQAAAADAg0BkAAFAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAA/Pz8/AAAAQQDBA4QAAAAAA4QAyAAAAAAAAAAAAAAAAAAAACAAAAAAAAQANgABAAAAAAABABAAAAABAAAAAAACAAcAEAADAAEECQABACAAFwADAAEECQACAA4AN1NlYWMgUGxhY2Vob2xkZXJSZWd1bGFyAFMAZQBhAGMAIABQAGwAYQBjAGUAaABvAGwAZABlAHIAUgBlAGcAdQBsAGEAcgAAAAACAAAAAwAAABQAAwABAAAAFAAEADAAAAAIAAgAAgAAAEEAtADB//8AAABBALQAwf///8D/Tv9CAAEAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAEAQABAQEQU2VhY1BsYWNlaG9sZGVyAAEBARP4GwKLi/i6+hgF0Q+L9xUS2BEAAQEBEVNlYWMgUGxhY2Vob2xkZXIAAAAAIgB9AKsABAEBDRknLfiIixb4iPlQ/IgGDvjsvRb4iPlQ/IgGDvgk7/mCFfdc9yr7XAYO74vM91YOAAAAAfQAAAJYADIBkABkAlgAMg==";
 const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
+
+/** The code points of `text`. */
+function codePoints(text: string): number[] {
+    return Array.from(text, character => character.codePointAt(0) ?? 0);
+}
+
+/** The font of `bytes`, or its first face for a collection. */
+function firstFace(bytes: Uint8Array): Font {
+    const font = create(Buffer.from(bytes)) as Font | FontCollection;
+    const face = "fonts" in font ? font.fonts[0] : font;
+
+    if (face === undefined) {
+        throw new Error("the collection has no face");
+    }
+
+    return face;
+}
 
 /** `bytes` with OS/2 fsType set to `fsType`, as a font whose licence restricts embedding has it. */
 function withFsType(bytes: Uint8Array, fsType: number): Uint8Array {
@@ -63,54 +83,106 @@ function chartDeck(embed: boolean, renderer?: PresentationRenderer) {
 }
 
 describe("subsetFont", () => {
-    test("keeps the glyph ids, advances and outlines of the characters it keeps, byte for byte the same each time", () => {
+    test("renumbers the glyphs it keeps from 0, and shapes, advances and draws the text as the face does, the same bytes each time (#845)", () => {
         for (const [bytes, text] of [
             [liberation, LATIN],
             [cjk, `${CJK_TEXT}Lorem`],
         ] as const) {
-            const codePoints = Array.from(text, character => character.codePointAt(0) ?? 0);
-            const subset = subsetFont(bytes, 0, codePoints);
-
-            expect(subset.kind).toBe("font");
+            const subset = subsetFont(bytes, 0, codePoints(text));
 
             if (subset.kind !== "font") {
-                return;
-            }
-
-            expect(subsetFont(bytes, 0, codePoints)).toEqual(subset);
-            expect(subset.bytes.length).toBeLessThan(bytes.length);
-            const original = create(Buffer.from(bytes)) as Font | FontCollection;
-            const face = "fonts" in original ? original.fonts[0] : original;
-            const want = face?.layout(text);
-            const got = (create(Buffer.from(subset.bytes)) as Font).layout(text);
-
-            expect(got.glyphs.map(glyph => glyph.id)).toEqual(want?.glyphs.map(glyph => glyph.id) ?? []);
-            expect(got.positions.map(position => position.xAdvance)).toEqual(want?.positions.map(position => position.xAdvance) ?? []);
-            expect(got.glyphs.map(glyph => glyph.path.toSVG())).toEqual(want?.glyphs.map(glyph => glyph.path.toSVG()) ?? []);
-        }
-    });
-
-    test("zeroes the advances of the glyphs it drops, so the WOFF holds runs of zeros (#845)", () => {
-        for (const bytes of [liberation, cjk]) {
-            const original = create(Buffer.from(bytes)) as Font | FontCollection;
-            const face = "fonts" in original ? original.fonts[0] : original;
-            const subset = subsetFont(
-                bytes,
-                0,
-                Array.from("Lorem", character => character.codePointAt(0) ?? 0),
-            );
-
-            if (face === undefined || subset.kind !== "font") {
                 throw new Error("the subset of the face is not a font");
             }
 
-            const font = create(Buffer.from(subset.bytes)) as Font;
-            const [kept, dropped] = [face.glyphForCodePoint(0x4c).id, face.glyphForCodePoint(0x5a).id];
+            expect(subsetFont(bytes, 0, codePoints(text))).toEqual(subset);
+            const [want, got] = [firstFace(bytes).layout(text), (create(Buffer.from(subset.bytes)) as Font).layout(text)];
 
-            expect(font.getGlyph(kept).advanceWidth).toBe(face.getGlyph(kept).advanceWidth);
-            expect(face.getGlyph(dropped).advanceWidth).toBeGreaterThan(0);
-            expect(font.getGlyph(dropped).advanceWidth).toBe(0);
+            // Only the glyphs the text reaches, numbered from 0.
+            expect((create(Buffer.from(subset.bytes)) as Font).numGlyphs).toBeLessThan(150);
+            expect(got.positions.map(position => [position.xAdvance, position.xOffset, position.yOffset])).toEqual(want.positions.map(position => [position.xAdvance, position.xOffset, position.yOffset]));
+            expect(got.glyphs.map(glyph => glyph.path.toSVG())).toEqual(want.glyphs.map(glyph => glyph.path.toSVG()));
         }
+    });
+
+    test("keeps the glyphs a GSUB ligature and a composite glyph's components reach (#845)", () => {
+        // A ccmp ligature of two tone letters, and Ä, a composite of A and a dieresis no character maps.
+        const face = firstFace(liberation);
+        const names = new Map<string, number>();
+
+        for (let glyph = 0; glyph < face.numGlyphs; glyph++) {
+            names.set(face.getGlyph(glyph).name, glyph);
+        }
+
+        for (const [text, name] of [
+            ["\u02e5\u02e9", "uni02E502E9"],
+            ["\u00c4", "dieresis.uc"],
+        ] as const) {
+            const subset = subsetFont(liberation, 0, codePoints(text));
+            const font = subset.kind === "font" ? (create(Buffer.from(subset.bytes)) as Font) : undefined;
+            const paths = new Set<string>();
+
+            for (let glyph = 0; glyph < (font?.numGlyphs ?? 0); glyph++) {
+                paths.add(font?.getGlyph(glyph).path.toSVG() ?? "");
+            }
+
+            expect(paths.has(face.getGlyph(names.get(name) ?? 0).path.toSVG())).toBe(true);
+            expect(font?.layout(text).glyphs.map(glyph => glyph.path.toSVG())).toEqual(face.layout(text).glyphs.map(glyph => glyph.path.toSVG()));
+        }
+    });
+
+    test("keeps CFF outlines and only the subroutines they call, renumbered (#845)", () => {
+        const subset = subsetFont(cjk, 0, codePoints(CJK_TEXT));
+
+        // Every one of the face's tens of thousands of subroutines was kept as an empty one before: 1,161,424 bytes.
+        expect(subset.kind === "font" ? subset.bytes.length : Infinity).toBeLessThan(40_000);
+    });
+
+    test("keeps the cmap's variation sequences of the text, with their glyphs (#845)", () => {
+        // An ideographic variation sequence drawn with another glyph than its base character's. fontkit 2's layout misses
+        // a selector's non-default glyph when the selector also has default sequences, so the face's glyph is read here.
+        const [base, selector] = [0x845b, 0xe0100];
+        const cmap = (firstFace(cjk) as unknown as { _cmapProcessor: { uvs: { varSelectors: { toArray(): { varSelector: number; nonDefaultUVS: { unicodeValue: number; glyphID: number }[] }[] } } } })._cmapProcessor;
+        const record = cmap.uvs.varSelectors.toArray().find(item => item.varSelector === selector);
+        const variant = record?.nonDefaultUVS.find(item => item.unicodeValue === base)?.glyphID ?? 0;
+        const subset = subsetFont(cjk, 0, [base, selector]);
+        const font = subset.kind === "font" ? (create(Buffer.from(subset.bytes)) as Font) : undefined;
+        const got = font?.layout(String.fromCodePoint(base, selector)).glyphs.map(glyph => glyph.path.toSVG());
+
+        expect(variant).toBeGreaterThan(0);
+        expect(got).toEqual([firstFace(cjk).getGlyph(variant).path.toSVG()]);
+        expect(got).not.toEqual(font?.layout(String.fromCodePoint(base)).glyphs.map(glyph => glyph.path.toSVG()));
+    });
+
+    test("keeps the base and accent glyphs a CFF seac draws (#845)", () => {
+        // Glyphs .notdef, A, acute and Aacute, the last a seac of the two; fontTools FontBuilder with
+        // T2CharString(program=[100, 0, 65, 194, "endchar"]) for Aacute and boxes for the others.
+        const seac = Uint8Array.from(Buffer.from(SEAC_FONT, "base64"));
+        const subset = subsetFont(seac, 0, [0xc1]);
+        const font = subset.kind === "font" ? (create(Buffer.from(subset.bytes)) as Font) : undefined;
+
+        expect(Array.from({ length: font?.numGlyphs ?? 0 }, (_, glyph) => font?.getGlyph(glyph).name)).toEqual([".notdef", "A", "acute", "Aacute"]);
+    });
+
+    test("keeps the glyph ids of a face with a table it does not renumber, zeroing the dropped glyphs' advances", () => {
+        // gasp renamed: a table the subset copies without knowing whether it names glyphs.
+        const unknown = liberation.slice();
+        const view = new DataView(unknown.buffer);
+
+        for (let record = 12; record < 12 + 16 * view.getUint16(4); record += 16) {
+            if (String.fromCharCode(...unknown.subarray(record, record + 4)) === "gasp") {
+                unknown[record + 3] = "q".charCodeAt(0);
+            }
+        }
+
+        const subset = subsetFont(unknown, 0, codePoints("Lorem"));
+        const font = subset.kind === "font" ? (create(Buffer.from(subset.bytes)) as Font) : undefined;
+        const face = firstFace(liberation);
+        const [kept, dropped] = [face.glyphForCodePoint(0x4c).id, face.glyphForCodePoint(0x5a).id];
+
+        expect(font?.numGlyphs).toBe(face.numGlyphs);
+        expect(font?.getGlyph(kept).advanceWidth).toBe(face.getGlyph(kept).advanceWidth);
+        expect(face.getGlyph(dropped).advanceWidth).toBeGreaterThan(0);
+        expect(font?.getGlyph(dropped).advanceWidth).toBe(0);
     });
 
     test("reports bytes that are not a font as a value", () => {

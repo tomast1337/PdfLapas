@@ -608,7 +608,8 @@ throws a `TypeError`.
 
 **Embedding the fonts in the HTML.** `embedFonts: "subset"` writes, for each face, weight and style the deck's
 text is drawn in, an `@font-face` rule whose `src` is a `data:` URI of the font subset to the characters drawn in it
-(glyph ids, advances, kerning and GSUB/GPOS unchanged), so the HTML renders in the deck's own faces on a machine
+(the glyphs those characters, their GSUB substitutions, composites and variation sequences reach, renumbered from 0,
+with their advances, kerning and GSUB/GPOS), so the HTML renders in the deck's own faces on a machine
 without them: Chromium, the WASM, native and PDFKit renderers draw an embedded face ahead of their own fonts of that
 family ([HTML profile, "Embedded fonts"](HTML_PROFILE.md#embedded-fonts)). `options.resolveFontFile(face, bold, italic)`
 finds the font files: by default on Node the one fontconfig matches, as for the advances. It returns `{ kind: "font",
@@ -617,9 +618,9 @@ bytes, index }`, `{ kind: "unknown" }` (left to the renderer's fonts) or `{ kind
 only) is left out with a `warnings()` line naming the face and the bit; one that forbids subsetting (bit 8) is
 embedded whole. The same deck and fonts give the same bytes. Fonts are written as WOFF2 (the tables in one Brotli stream), and a
 fallback face carries only the characters the faces before it lack. Chart text is embedded too, in the faces its SVG
-names. Subsets are still big for CJK text, since they keep the face's glyph ids and with them its whole-font GSUB,
-GPOS and CFF index (the advances of the glyphs left out are zeroed, which compresses to almost nothing): a synthetic
-deck of about 1,650 distinct ideographs in Noto Sans CJK JP is 1.35 MB of HTML with the option (0.98 MB gzipped).
+names. A synthetic deck of about 1,650 distinct ideographs in Noto Sans CJK JP is 0.99 MB of HTML with the option
+(0.73 MB gzipped); one slide of 17 is 20 KB. A face with a table the subset cannot renumber (a variable font's `gvar`,
+for one) keeps its glyph ids instead, the glyphs left out emptied and their advances zeroed.
 The `@pdflapas/pptxgenjs/html` entry has no default resolver, so the
 option needs one there:
 

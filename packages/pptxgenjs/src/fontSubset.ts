@@ -1,9 +1,11 @@
-// A font subset for toHtml()'s `embedFonts: "subset"` (#688): the face's own tables with every glyph the deck's
-// characters need kept and every other glyph's outline emptied. Glyph ids are kept (no renumbering), so the face's GSUB,
-// GPOS, kern, hmtx and vmtx stay valid as they are and shape the same text exactly as the installed face does; only the
-// outlines, the cmap and the glyph names shrink. The `subsetter` crate krilla embeds PDF fonts with cannot do this: it
-// drops the cmap and the layout tables, which a browser needs (its README: "unusable in any other contexts than PDF").
+// A font subset for toHtml()'s `embedFonts: "subset"` (#688, #845): the face's own tables cut down to the glyphs the
+// deck's characters reach, renumbered from 0, with GSUB, GPOS, GDEF and kern rebuilt for the new ids (fontSubsetLayout.ts)
+// so the subset shapes the same text exactly as the installed face does. A face whose tables the renumbering does not
+// know keeps its glyph ids instead, every other glyph's outline and metrics emptied. The `subsetter` crate krilla embeds
+// PDF fonts with cannot do this: it drops the cmap and the layout tables, which a browser needs (its README: "unusable in
+// any other contexts than PDF").
 import { FontFileError, type SfntTable, sfntTables, unicodeGlyphs } from "#src/fontMetrics";
+import { coverageGlyphs, type GlyphMap, remapGdef, remapKern, remapLayout } from "#src/fontSubsetLayout";
 
 /** The subset's sfnt bytes, or why the face could not be read. */
 export type FontSubsetResult = { kind: "font"; bytes: Uint8Array } | { kind: "invalid"; reason: string };
@@ -29,9 +31,12 @@ const LTSH_HEADER_SIZE = 4;
 // post: a 32-byte header whose version 3.0 says the font has no glyph names.
 const POST_HEADER_SIZE = 32;
 const POST_VERSION_3 = 0x00030000;
-// cmap: version, numTables, one encoding record (Windows, Unicode full repertoire) at 12, then a format 12 subtable of
-// 12-byte groups after its 16-byte header.
-const CMAP_HEADER_SIZE = 12;
+// cmap: version, numTables, then 8-byte encoding records (platformID, encodingID, Offset32) from 4; a format 12 subtable
+// has 12-byte groups after its 16-byte header; variation sequences are format 14 under Unicode encoding 5.
+const CMAP_RECORDS = 4;
+const CMAP_RECORD_SIZE = 8;
+const CMAP_VARIATION_ENCODING = 5;
+const CMAP_VARIATION_FORMAT = 14;
 const CMAP12_HEADER_SIZE = 16;
 const CMAP12_GROUP_SIZE = 12;
 // glyf: int16 numberOfContours (negative for a composite glyph) and the bounding box, then a composite's components:
@@ -51,6 +56,49 @@ const EXTENSION_LOOKUP = 7;
 // How many times the GSUB closure goes over every lookup: hb-subset's closure stops after a bounded number of stages too,
 // and a deck's text never chains substitutions this deep.
 const MAX_CLOSURE_PASSES = 16;
+// VORG: uint16 major, minor, int16 defaultVertOriginY, uint16 numVertOriginYMetrics, then 4-byte records.
+const VORG_COUNT = 6;
+const VORG_HEADER_SIZE = 8;
+// The tables a renumbered subset rebuilds or copies: none of the others names glyph ids. BASE is copied for CFF faces,
+// which cannot use its glyph-point coordinates. A face with any other table (bitmaps, color glyphs, variations, MATH,
+// AAT) keeps its glyph ids.
+const RENUMBERED_TABLES: ReadonlySet<string> = new Set([
+    "head",
+    "hhea",
+    "maxp",
+    "OS/2",
+    "name",
+    "cmap",
+    "post",
+    "hmtx",
+    "hdmx",
+    "LTSH",
+    "vhea",
+    "vmtx",
+    "VORG",
+    "glyf",
+    "loca",
+    "cvt ",
+    "fpgm",
+    "prep",
+    "gasp",
+    "CFF ",
+    "GSUB",
+    "GPOS",
+    "GDEF",
+    "kern",
+    "VDMX",
+    "meta",
+    "STAT",
+    "PCLT",
+    "FFTM",
+]);
+// CFF StandardEncoding (Appendix B) past ASCII: the codes of SIDs 96 to 149 in turn, which seac names its glyphs by.
+const STANDARD_ENCODING_FIRST_HIGH_SID = 96;
+const STANDARD_ENCODING_HIGH: readonly number[] = [
+    161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 177, 178, 179, 180, 182, 183, 184, 185, 186, 187, 188, 189, 191, 193, 194, 195, 196, 197, 198, 199, 200, 202, 203, 205, 206, 207, 208, 225, 227, 232, 233, 234, 235, 241, 245,
+    248, 249, 250, 251,
+];
 // Tables a subset leaves out: a signature no longer matches the bytes.
 const DROPPED_TABLES: ReadonlySet<string> = new Set(["DSIG"]);
 // CFF (Adobe TN 5176): DICT operators, a 12 escape adding 1200, and the charstring operators (TN 5177) the subroutine
@@ -124,33 +172,7 @@ function tableReader(data: Uint8Array, tag: string) {
     };
 }
 
-type TableReader = ReturnType<typeof tableReader>;
-
-/** The glyphs of an OpenType Coverage table at `at`, in coverage index order. */
-function coverageGlyphs(table: TableReader, at: number): number[] {
-    const glyphs: number[] = [];
-    const format = table.u16(at);
-    const count = table.u16(at + 2);
-
-    if (format === 1) {
-        for (let index = 0; index < count; index++) {
-            glyphs.push(table.u16(at + 4 + 2 * index));
-        }
-    } else if (format === 2) {
-        for (let index = 0; index < count; index++) {
-            const range = at + 4 + 6 * index;
-            const end = table.u16(range + 2);
-
-            for (let glyph = table.u16(range); glyph <= end; glyph++) {
-                glyphs.push(glyph);
-            }
-        }
-    } else {
-        throw new FontFileError(`the GSUB table has a coverage of unknown format ${format}`, "subsetFont");
-    }
-
-    return glyphs;
-}
+export type TableReader = ReturnType<typeof tableReader>;
 
 /**
  * Adds to `glyphs` every glyph a GSUB lookup can turn them into, until no lookup adds one: single, multiple, alternate,
@@ -444,22 +466,52 @@ function subrBias(count: number): number {
     return count < 1240 ? 107 : count < 33900 ? 1131 : 32768;
 }
 
+/** How a charstring walk ended: every call followed, a seac accented character naming its base and accent glyphs by StandardEncoding code, or a call it could not follow. */
+type CharstringWalk = { kind: "ok" } | { kind: "seac"; base: number; accent: number } | { kind: "unknown" };
+
+/**
+ * The subroutine calls a walk saw, for renumbering subroutines: each call's operand (its byte range in the table and the
+ * unbiased subroutine number), by the start of the charstring or subroutine holding it. `rewritable` turns false when a
+ * call's number was not the literal just before it, and `localFromGlobal` when a global subroutine calls a local one,
+ * whose numbering then depends on the calling glyph's Font DICT.
+ */
+type SubrCalls = { calls: Map<number, SubrCall[]>; rewritable: boolean; localFromGlobal: boolean };
+type SubrCall = { start: number; end: number; global: boolean; number: number };
+
 /**
  * Marks the subroutines the charstring `[start, end)` calls, directly or through others, in `usedGlobal` and
  * `usedLocal`; "unknown" when a subroutine number cannot be followed (computed by arithmetic operators, out of range,
- * or nested past the limit), and the caller keeps them all.
+ * or nested past the limit), and the caller keeps them all. An endchar with four operands more is a seac (TN 5177,
+ * Appendix C): the glyph draws two others, which the caller keeps too.
  */
-function markSubrs(cff: TableReader, charstring: readonly [number, number], subrs: { global: readonly (readonly [number, number])[]; local: readonly (readonly [number, number])[] }, used: { global: Set<number>; local: Set<number> }): "ok" | "unknown" {
+function markSubrs(
+    cff: TableReader,
+    charstring: readonly [number, number],
+    subrs: { global: readonly (readonly [number, number])[]; local: readonly (readonly [number, number])[] },
+    used: { global: Set<number>; local: Set<number> },
+    seen: SubrCalls,
+): CharstringWalk {
     const stack: number[] = [];
+    // Where each operand on the stack starts, and the last operand read.
+    const starts: number[] = [];
+    let last = { start: -1, end: -1 };
     let stems = 0;
     let operators = 0;
+    let walk: CharstringWalk = { kind: "ok" };
     // A recursive walk: subroutines call subroutines, and the stem count runs on across them. "return" ends a
     // subroutine, "end" the glyph (endchar).
-    const run = ([start, end]: readonly [number, number], depth: number): "return" | "end" | "unknown" => {
+    const run = ([start, end]: readonly [number, number], depth: number, global: boolean): "return" | "end" | "unknown" => {
         let at = start;
+        // Calls are recorded on the first walk of each charstring or subroutine.
+        const calls: SubrCall[] | undefined = end > start && !seen.calls.has(start) ? [] : undefined;
+
+        if (calls !== undefined) {
+            seen.calls.set(start, calls);
+        }
 
         while (at < end) {
             const b0 = cff.u8(at);
+            const operands = stack.length;
 
             if (++operators > MAX_CHARSTRING_OPERATORS) {
                 return "unknown";
@@ -484,22 +536,37 @@ function markSubrs(cff: TableReader, charstring: readonly [number, number], subr
                 const list = b0 === CS_CALLSUBR ? subrs.local : subrs.global;
                 const number = (stack.pop() ?? Number.NaN) + subrBias(list.length);
                 const subr = list[number];
+                const operand = starts.pop();
 
                 if (!Number.isInteger(number) || subr === undefined || depth >= MAX_SUBR_DEPTH) {
                     return "unknown";
                 }
 
+                if (operand !== last.start || last.end !== at) {
+                    seen.rewritable = false;
+                }
+
+                seen.localFromGlobal ||= global && b0 === CS_CALLSUBR;
+                calls?.push({ start: last.start, end: at, global: b0 === CS_CALLGSUBR, number });
                 (b0 === CS_CALLSUBR ? used.local : used.global).add(number);
-                const result = run(subr, depth + 1);
+                const result = run(subr, depth + 1, b0 === CS_CALLGSUBR);
 
                 if (result !== "return") {
                     return result;
                 }
 
+                // What the subroutine left on the stack keeps the places its walk noted.
                 at++;
+                continue;
             } else if (b0 === CS_RETURN) {
                 return "return";
             } else if (b0 === CS_ENDCHAR) {
+                const [base, accent] = [stack.at(-2), stack.at(-1)];
+
+                if (stack.length >= 4 && base !== undefined && accent !== undefined) {
+                    walk = { kind: "seac", base, accent };
+                }
+
                 return "end";
             } else if (b0 === CS_HSTEM || b0 === CS_VSTEM || b0 === CS_HSTEMHM || b0 === CS_VSTEMHM) {
                 stems += stack.length >> 1;
@@ -522,16 +589,44 @@ function markSubrs(cff: TableReader, charstring: readonly [number, number], subr
                 stack.length = 0;
                 at++;
             }
+
+            // An operand read: note where it is; an operator cleared the stack.
+            if (stack.length > operands) {
+                starts.push(at - (b0 === CS_SHORTINT ? 3 : b0 === CS_FIXED ? 5 : b0 >= 247 ? 2 : 1));
+                last = { start: starts.at(-1) ?? -1, end: at };
+            } else {
+                starts.length = stack.length;
+            }
         }
 
         return "return";
     };
 
-    return run(charstring, 0) === "unknown" ? "unknown" : "ok";
+    return run(charstring, 0, false) === "unknown" ? { kind: "unknown" } : walk;
 }
 
-/** The CFF table with the outlines of the glyphs not in `glyphs` emptied, and the subroutines only they called. */
-function subsetCff(cff: TableReader, glyphs: ReadonlySet<number>): Uint8Array {
+/** A CFF table's parts, read once for the closure and the writer. */
+type CffFont = {
+    header: Uint8Array;
+    nameIndex: Uint8Array;
+    stringIndex: Uint8Array;
+    topDict: CffDictEntry[];
+    globalSubrs: (readonly [number, number])[];
+    charStrings: (readonly [number, number])[];
+    // A CID-keyed font's Font DICTs each with its Private DICT and local subroutines; a name-keyed font has the Top DICT's alone.
+    fonts: { dict: CffDictEntry[]; private?: { dict: CffDictEntry[]; subrs: (readonly [number, number])[] } }[];
+    fdArrayAt?: number;
+    fdSelectAt?: number;
+    topPrivate: number[];
+    charsetAt: number;
+    charset: Uint8Array;
+    encodingAt: number;
+    encoding: Uint8Array;
+    fdSelect: Uint8Array;
+};
+
+/** The parts of the CFF table `cff`. */
+function readCff(cff: TableReader): CffFont {
     const headerSize = cff.u8(2);
     const names = cffIndex(cff, headerSize);
     const topDicts = cffIndex(cff, names.end);
@@ -552,7 +647,6 @@ function subsetCff(cff: TableReader, glyphs: ReadonlySet<number>): Uint8Array {
 
     const charStrings = cffIndex(cff, charStringsAt).items;
     const glyphCount = charStrings.length;
-    // A Private DICT and its local subroutines, as [dict entries, its subroutines' ranges].
     const privateDict = (size: number, at: number) => {
         const dict = cffDict(cff, at, at + size);
         const [subrsOffset] = dictOperands(dict, CFF_SUBRS, 1);
@@ -562,42 +656,21 @@ function subsetCff(cff: TableReader, glyphs: ReadonlySet<number>): Uint8Array {
     const [fdArrayAt] = dictOperands(topDict, CFF_FD_ARRAY, 1);
     const [fdSelectAt] = dictOperands(topDict, CFF_FD_SELECT, 1);
     const topPrivate = dictOperands(topDict, CFF_PRIVATE, 2);
-    // A CID-keyed font's Font DICTs each with its Private DICT; a name-keyed font has the Top DICT's alone.
-    const fonts: { dict: CffDictEntry[]; private: ReturnType<typeof privateDict> | undefined }[] = [];
+    const fonts: CffFont["fonts"] = [];
 
     if (fdArrayAt !== undefined) {
         for (const range of cffIndex(cff, fdArrayAt).items) {
             const dict = cffDict(cff, ...range);
             const own = dictOperands(dict, CFF_PRIVATE, 2);
 
-            fonts.push({ dict, private: own.length === 0 ? undefined : privateDict(own[0] ?? 0, own[1] ?? 0) });
+            fonts.push({ dict, ...(own.length === 0 ? {} : { private: privateDict(own[0] ?? 0, own[1] ?? 0) }) });
         }
     } else {
-        fonts.push({ dict: [], private: topPrivate.length === 0 ? undefined : privateDict(topPrivate[0] ?? 0, topPrivate[1] ?? 0) });
+        fonts.push({ dict: [], ...(topPrivate.length === 0 ? {} : { private: privateDict(topPrivate[0] ?? 0, topPrivate[1] ?? 0) }) });
     }
 
     // FDSelect: which Font DICT each glyph uses (format 0: a byte per glyph; format 3: ranges and a sentinel).
     let fdSelect: Uint8Array = new Uint8Array(0);
-    const fdOf = (glyph: number): number => {
-        if (fdSelectAt === undefined) {
-            return 0;
-        }
-
-        const format = cff.u8(fdSelectAt);
-
-        if (format === 0) {
-            return cff.u8(fdSelectAt + 1 + glyph);
-        }
-
-        const ranges = cff.u16(fdSelectAt + 1);
-        let fd = 0;
-
-        for (let range = 0; range < ranges && cff.u16(fdSelectAt + 3 + 3 * range) <= glyph; range++) {
-            fd = cff.u8(fdSelectAt + 5 + 3 * range);
-        }
-
-        return fd;
-    };
 
     if (fdSelectAt !== undefined) {
         const format = cff.u8(fdSelectAt);
@@ -609,30 +682,6 @@ function subsetCff(cff: TableReader, glyphs: ReadonlySet<number>): Uint8Array {
         fdSelect = cff.slice(fdSelectAt, fdSelectAt + (format === 0 ? 1 + glyphCount : 5 + 3 * cff.u16(fdSelectAt + 1)));
     }
 
-    // The subroutines the kept glyphs call; all of them when one call cannot be followed.
-    const usedGlobal = new Set<number>();
-    const usedLocal = fonts.map(() => new Set<number>());
-    let keepAll = false;
-
-    for (const glyph of glyphs) {
-        const charstring = charStrings[glyph];
-        const fd = fdOf(glyph);
-        const local = usedLocal[fd];
-
-        if (charstring === undefined || local === undefined) {
-            continue;
-        }
-
-        if (markSubrs(cff, charstring, { global: globalSubrs.items, local: fonts[fd]?.private?.subrs ?? [] }, { global: usedGlobal, local }) === "unknown") {
-            keepAll = true;
-            break;
-        }
-    }
-
-    // An unused subroutine becomes a bare return and an unused glyph a bare endchar, keeping every number in place.
-    const RETURN = Uint8Array.of(CS_RETURN);
-    const ENDCHAR = Uint8Array.of(CS_ENDCHAR);
-    const kept = (items: readonly (readonly [number, number])[], used: ReadonlySet<number>, empty: Uint8Array) => items.map(([start, end], index) => (keepAll || used.has(index) ? cff.slice(start, end) : empty));
     // Predefined charsets (0 to 2) and encodings (0, 1) have no data; the others are copied whole.
     const [charsetAt = 0] = dictOperands(topDict, CFF_CHARSET, 1);
     const [encodingAt = 0] = dictOperands(topDict, CFF_ENCODING, 1);
@@ -668,24 +717,283 @@ function subsetCff(cff: TableReader, glyphs: ReadonlySet<number>): Uint8Array {
         encoding = cff.slice(encodingAt, end);
     }
 
-    const globalSubrsOut = writeCffIndex(kept(globalSubrs.items, usedGlobal, RETURN));
-    const charStringsOut = writeCffIndex(kept(charStrings, glyphs, ENDCHAR));
+    return {
+        header: cff.slice(0, headerSize),
+        nameIndex: cff.slice(headerSize, names.end),
+        stringIndex: cff.slice(topDicts.end, strings.end),
+        topDict,
+        globalSubrs: globalSubrs.items,
+        charStrings,
+        fonts,
+        ...(fdArrayAt === undefined ? {} : { fdArrayAt }),
+        ...(fdSelectAt === undefined ? {} : { fdSelectAt }),
+        topPrivate,
+        charsetAt,
+        charset,
+        encodingAt,
+        encoding,
+        fdSelect,
+    };
+}
+
+/** The Font DICT `glyph` uses: FDSelect format 0 has a byte per glyph, format 3 ranges. */
+function fdOf(font: CffFont, glyph: number): number {
+    const select = font.fdSelect;
+
+    if (select.byteLength === 0) {
+        return 0;
+    }
+
+    if (select[0] === 0) {
+        return select[1 + glyph] ?? 0;
+    }
+
+    const ranges = ((select[1] ?? 0) << 8) | (select[2] ?? 0);
+    let fd = 0;
+
+    for (let range = 0; range < ranges && (((select[3 + 3 * range] ?? 0) << 8) | (select[4 + 3 * range] ?? 0)) <= glyph; range++) {
+        fd = select[5 + 3 * range] ?? 0;
+    }
+
+    return fd;
+}
+
+/** Each glyph's SID (a CID in a CID-keyed font) from the charset; "predefined" for the Expert charsets, which this does not hold. */
+function charsetIds(font: CffFont, glyphCount: number): { kind: "ids"; ids: number[] } | { kind: "predefined" } {
+    const ids = [0];
+
+    if (font.charsetAt === 0) {
+        // ISOAdobe: glyph i is SID i.
+        for (let glyph = 1; glyph < glyphCount; glyph++) {
+            ids.push(glyph);
+        }
+
+        return { kind: "ids", ids };
+    }
+
+    if (font.charsetAt < 3) {
+        return { kind: "predefined" };
+    }
+
+    const charset = tableReader(font.charset, "CFF ");
+    const format = charset.u8(0);
+
+    for (let at = 1; ids.length < glyphCount;) {
+        if (format === 0) {
+            ids.push(charset.u16(at));
+            at += 2;
+        } else {
+            const [first, left] = [charset.u16(at), format === 1 ? charset.u8(at + 2) : charset.u16(at + 2)];
+
+            for (let id = first; id <= first + left && ids.length < glyphCount; id++) {
+                ids.push(id);
+            }
+
+            at += format === 1 ? 3 : 4;
+        }
+    }
+
+    return { kind: "ids", ids };
+}
+
+/** The SID of the glyph name StandardEncoding gives `code` (CFF, Appendix B): space to tilde are SIDs 1 to 95, then a table. */
+function standardEncodingSid(code: number): number {
+    if (code >= 32 && code <= 126) {
+        return code - 31;
+    }
+
+    const index = STANDARD_ENCODING_HIGH.indexOf(code);
+
+    return index < 0 ? 0 : STANDARD_ENCODING_FIRST_HIGH_SID + index;
+}
+
+/**
+ * The subroutines the glyphs in `glyphs` call, after adding the base and accent glyphs their seac operators draw (and
+ * those glyphs' own). `keepAll` when a call cannot be followed: every subroutine is kept.
+ */
+function cffClosure(cff: TableReader, font: CffFont, glyphs: Set<number>): { usedGlobal: Set<number>; usedLocal: Set<number>[]; keepAll: boolean; seen: SubrCalls } {
+    const seen: SubrCalls = { calls: new Map(), rewritable: true, localFromGlobal: false };
+    const usedGlobal = new Set<number>();
+    const usedLocal = font.fonts.map(() => new Set<number>());
+    const pending = [...glyphs];
+    let keepAll = false;
+    let ids: ReturnType<typeof charsetIds> | undefined;
+
+    for (let glyph = pending.pop(); glyph !== undefined; glyph = pending.pop()) {
+        const charstring = font.charStrings[glyph];
+        const fd = fdOf(font, glyph);
+        const local = usedLocal[fd];
+
+        if (charstring === undefined || local === undefined) {
+            continue;
+        }
+
+        const walk = markSubrs(cff, charstring, { global: font.globalSubrs, local: font.fonts[fd]?.private?.subrs ?? [] }, { global: usedGlobal, local }, seen);
+
+        if (walk.kind === "unknown") {
+            // shortcut: a glyph whose subroutine calls cannot be followed is not checked for seac either; such a
+            // charstring would compute its subroutine numbers, which no font tool writes.
+            keepAll = true;
+        } else if (walk.kind === "seac") {
+            ids ??= charsetIds(font, font.charStrings.length);
+
+            for (const code of [walk.base, walk.accent]) {
+                const component = ids.kind === "ids" ? ids.ids.indexOf(standardEncodingSid(code)) : -1;
+
+                if (component > 0 && !glyphs.has(component)) {
+                    glyphs.add(component);
+                    pending.push(component);
+                }
+            }
+        }
+    }
+
+    return { usedGlobal, usedLocal, keepAll, seen };
+}
+
+/**
+ * The CFF table with the subroutines only dropped glyphs called emptied, and either (`map` "keep") every glyph id kept,
+ * the outlines of the dropped glyphs emptied, or the kept glyphs renumbered by `map`: their charstrings alone, and the
+ * charset and FDSelect rewritten for the new ids. The charset keeps each glyph's name (SID) or CID, so seac still finds
+ * its components by name.
+ */
+function writeCff(font: CffFont, cff: TableReader, usage: ReturnType<typeof cffClosure>, glyphs: ReadonlySet<number>, map: GlyphMap | "keep"): Uint8Array {
+    const { topDict, fonts, fdArrayAt, fdSelectAt, topPrivate } = font;
+    const renumber = map !== "keep";
+    // The kept glyphs in id order: their new ids.
+    const kept = [...glyphs].sort((a, b) => a - b);
+    // An unused subroutine becomes a bare return and an unused glyph a bare endchar, keeping every number in place.
+    const RETURN = Uint8Array.of(CS_RETURN);
+    const ENDCHAR = Uint8Array.of(CS_ENDCHAR);
+    const keptItems = (items: readonly (readonly [number, number])[], used: ReadonlySet<number>, empty: Uint8Array) => items.map(([start, end], index) => (usage.keepAll || used.has(index) ? cff.slice(start, end) : empty));
+    // Renumbered, the used subroutines are numbered from 0 too when every call's number is a literal the walk saw
+    // (local ones only when no global subroutine calls one), and each call's operand is written again.
+    const globalCompact = renumber && usage.seen.rewritable && !usage.keepAll;
+    const localCompact = globalCompact && !usage.seen.localFromGlobal;
+    const order = (used: ReadonlySet<number>) => [...used].sort((a, b) => a - b);
+    const numbering = (used: ReadonlySet<number>) => new Map(order(used).map((old, index) => [old, index - subrBias(used.size)]));
+    const globalNumbers = numbering(usage.usedGlobal);
+    const localNumbers = usage.usedLocal.map(numbering);
+    // A charstring or subroutine with its calls' operands renumbered; `fd` picks the local numbering.
+    const rewritten = ([start, end]: readonly [number, number], fd: number): Uint8Array => {
+        const parts: number[] = [];
+        let at = start;
+
+        for (const call of usage.seen.calls.get(start) ?? []) {
+            const number = call.global ? globalNumbers.get(call.number) : localCompact ? localNumbers[fd]?.get(call.number) : undefined;
+
+            if (number === undefined) {
+                continue;
+            }
+
+            for (; at < call.start; at++) {
+                parts.push(cff.u8(at));
+            }
+
+            // Type 2 integers (TN 5177, 3.2): one byte to ±107, two to ±1131, else 28 and an int16.
+            if (number >= -107 && number <= 107) {
+                parts.push(number + 139);
+            } else if (number >= 108 && number <= 1131) {
+                parts.push(((number - 108) >> 8) + 247, (number - 108) & 0xff);
+            } else if (number <= -108 && number >= -1131) {
+                parts.push(((-number - 108) >> 8) + 251, (-number - 108) & 0xff);
+            } else {
+                parts.push(CS_SHORTINT, (number >> 8) & 0xff, number & 0xff);
+            }
+
+            at = call.end;
+        }
+
+        for (; at < end; at++) {
+            parts.push(cff.u8(at));
+        }
+
+        return Uint8Array.from(parts);
+    };
+    let charset = font.charset;
+    let fdSelect = font.fdSelect;
+    let charStringsOut: Uint8Array;
+
+    if (renumber) {
+        const ids = charsetIds(font, font.charStrings.length);
+        const items: Uint8Array[] = [];
+
+        if (ids.kind !== "ids") {
+            throw new FontFileError("the CFF table has a predefined Expert charset", "subsetFont");
+        }
+
+        // Charset format 0: a uint16 SID or CID for each glyph after .notdef. FDSelect format 3: (first glyph, Font
+        // DICT) ranges and a sentinel.
+        const charsetOut = [0];
+        const ranges: [number, number][] = [];
+
+        for (const [glyph, old] of kept.entries()) {
+            const range = font.charStrings[old];
+            const fd = fdOf(font, old);
+
+            items.push(range === undefined ? ENDCHAR : globalCompact ? rewritten(range, fd) : cff.slice(...range));
+
+            if (glyph > 0) {
+                charsetOut.push((ids.ids[old] ?? 0) >> 8, (ids.ids[old] ?? 0) & 0xff);
+            }
+
+            if (ranges.at(-1)?.[1] !== fd) {
+                ranges.push([glyph, fd]);
+            }
+        }
+
+        const fdSelectOut = [3, ranges.length >> 8, ranges.length & 0xff];
+
+        for (const [first, fd] of ranges) {
+            fdSelectOut.push(first >> 8, first & 0xff, fd);
+        }
+
+        fdSelectOut.push(kept.length >> 8, kept.length & 0xff);
+        charset = Uint8Array.from(charsetOut);
+        fdSelect = fdSelectAt === undefined ? fdSelect : Uint8Array.from(fdSelectOut);
+        charStringsOut = writeCffIndex(items);
+    } else {
+        charStringsOut = writeCffIndex(keptItems(font.charStrings, glyphs, ENDCHAR));
+    }
+
+    // A renumbered font always has a charset of its own, and no custom encoding (OpenType reads the cmap): its codes
+    // named the old glyph ids.
+    const writesCharset = renumber || font.charsetAt > 2;
+    const encoding = renumber ? new Uint8Array(0) : font.encoding;
+    const writesEncoding = !renumber && font.encodingAt > 1;
+    const topEntries = renumber && !topDict.some(entry => entry.op === CFF_CHARSET) ? [...topDict, { op: CFF_CHARSET, raw: new Uint8Array(0), values: [] }] : topDict;
+    const subrsOut = (items: readonly (readonly [number, number])[], used: ReadonlySet<number>, compact: boolean, fd: number) => {
+        if (!compact) {
+            return writeCffIndex(keptItems(items, used, RETURN));
+        }
+
+        const out: Uint8Array[] = [];
+
+        for (const index of order(used)) {
+            const range = items[index];
+
+            out.push(range === undefined ? RETURN : rewritten(range, fd));
+        }
+
+        return writeCffIndex(out);
+    };
+    const globalSubrsOut = subrsOut(font.globalSubrs, usage.usedGlobal, globalCompact, -1);
     // Each Private DICT followed by its subroutines, which its Subrs operand points just past it at; `dictSizes` are
     // the DICTs' own sizes, which the Private operands give.
     const privates: Uint8Array[] = [];
     const dictSizes: number[] = [];
 
-    for (const [fd, font] of fonts.entries()) {
-        if (font.private === undefined) {
+    for (const [fd, own] of fonts.entries()) {
+        if (own.private === undefined) {
             privates.push(new Uint8Array(0));
             dictSizes.push(0);
             continue;
         }
 
-        const hasSubrs = font.private.dict.some(entry => entry.op === CFF_SUBRS);
-        const size = writeCffDict(font.private.dict, new Map([[CFF_SUBRS, [0]]])).byteLength;
-        const dict = writeCffDict(font.private.dict, new Map([[CFF_SUBRS, [size]]]));
-        const subrs = hasSubrs ? writeCffIndex(kept(font.private.subrs, usedLocal[fd] ?? new Set(), RETURN)) : new Uint8Array(0);
+        const hasSubrs = own.private.dict.some(entry => entry.op === CFF_SUBRS);
+        const size = writeCffDict(own.private.dict, new Map([[CFF_SUBRS, [0]]])).byteLength;
+        const dict = writeCffDict(own.private.dict, new Map([[CFF_SUBRS, [size]]]));
+        const subrs = hasSubrs ? subrsOut(own.private.subrs, usage.usedLocal[fd] ?? new Set(), localCompact, fd) : new Uint8Array(0);
 
         privates.push(concat([dict, subrs]));
         dictSizes.push(size);
@@ -694,19 +1002,16 @@ function subsetCff(cff: TableReader, glyphs: ReadonlySet<number>): Uint8Array {
     // The Top DICT's offsets are 5-byte integers, so its size is known before them; then each part's place follows.
     const topReplaced = (at: { charset: number; encoding: number; charStrings: number; fdSelect: number; fdArray: number; private: number }) =>
         new Map<number, readonly number[]>([
-            ...(charsetAt > 2 ? [[CFF_CHARSET, [at.charset]] as const] : []),
-            ...(encodingAt > 1 ? [[CFF_ENCODING, [at.encoding]] as const] : []),
+            ...(writesCharset ? [[CFF_CHARSET, [at.charset]] as const] : []),
+            ...(writesEncoding ? [[CFF_ENCODING, [at.encoding]] as const] : renumber ? [[CFF_ENCODING, [0]] as const] : []),
             [CFF_CHARSTRINGS, [at.charStrings]],
             ...(fdSelectAt !== undefined ? [[CFF_FD_SELECT, [at.fdSelect]] as const] : []),
             ...(fdArrayAt !== undefined ? [[CFF_FD_ARRAY, [at.fdArray]] as const] : []),
             ...(fdArrayAt === undefined && topPrivate.length > 0 ? [[CFF_PRIVATE, [dictSizes[0] ?? 0, at.private]] as const] : []),
         ]);
-    const topDictSize = writeCffIndex([writeCffDict(topDict, topReplaced({ charset: 0, encoding: 0, charStrings: 0, fdSelect: 0, fdArray: 0, private: 0 }))]).byteLength;
-    const header = cff.slice(0, headerSize);
-    const nameIndex = cff.slice(headerSize, names.end);
-    const stringIndex = cff.slice(topDicts.end, strings.end);
-    const charsetAtOut = headerSize + nameIndex.byteLength + topDictSize + stringIndex.byteLength + globalSubrsOut.byteLength;
-    const encodingAtOut = charsetAtOut + charset.byteLength;
+    const topDictSize = writeCffIndex([writeCffDict(topEntries, topReplaced({ charset: 0, encoding: 0, charStrings: 0, fdSelect: 0, fdArray: 0, private: 0 }))]).byteLength;
+    const charsetAtOut = font.header.byteLength + font.nameIndex.byteLength + topDictSize + font.stringIndex.byteLength + globalSubrsOut.byteLength;
+    const encodingAtOut = charsetAtOut + (writesCharset ? charset.byteLength : 0);
     const fdSelectAtOut = encodingAtOut + encoding.byteLength;
     const charStringsAtOut = fdSelectAtOut + fdSelect.byteLength;
     const fdArrayAtOut = charStringsAtOut + charStringsOut.byteLength;
@@ -715,21 +1020,196 @@ function subsetCff(cff: TableReader, glyphs: ReadonlySet<number>): Uint8Array {
         const dicts: Uint8Array[] = [];
         let at = privateAt;
 
-        for (const [fd, font] of fonts.entries()) {
-            const size = privates[fd]?.byteLength ?? 0;
-
-            dicts.push(writeCffDict(font.dict, font.private === undefined ? new Map() : new Map([[CFF_PRIVATE, [dictSizes[fd] ?? 0, at]]])));
-            at += size;
+        for (const [fd, own] of fonts.entries()) {
+            dicts.push(writeCffDict(own.dict, own.private === undefined ? new Map() : new Map([[CFF_PRIVATE, [dictSizes[fd] ?? 0, at]]])));
+            at += privates[fd]?.byteLength ?? 0;
         }
 
         return writeCffIndex(dicts);
     };
     const fdArrayOut = fdArrayAt === undefined ? new Uint8Array(0) : fontDicts(0);
     const privatesAt = fdArrayAtOut + fdArrayOut.byteLength;
-    const topDictOut = writeCffIndex([writeCffDict(topDict, topReplaced({ charset: charsetAtOut, encoding: encodingAtOut, charStrings: charStringsAtOut, fdSelect: fdSelectAtOut, fdArray: fdArrayAtOut, private: privatesAt }))]);
-    const parts = [header, nameIndex, topDictOut, stringIndex, globalSubrsOut, charset, encoding, fdSelect, charStringsOut, fdArrayAt === undefined ? new Uint8Array(0) : fontDicts(privatesAt), ...privates];
+    const topDictOut = writeCffIndex([writeCffDict(topEntries, topReplaced({ charset: charsetAtOut, encoding: encodingAtOut, charStrings: charStringsAtOut, fdSelect: fdSelectAtOut, fdArray: fdArrayAtOut, private: privatesAt }))]);
 
-    return concat(parts);
+    return concat([
+        font.header,
+        font.nameIndex,
+        topDictOut,
+        font.stringIndex,
+        globalSubrsOut,
+        writesCharset ? charset : new Uint8Array(0),
+        encoding,
+        fdSelect,
+        charStringsOut,
+        fdArrayAt === undefined ? new Uint8Array(0) : fontDicts(privatesAt),
+        ...privates,
+    ]);
+}
+
+/** A variation selector's sequences the subset keeps (cmap format 14): base characters drawn with their default glyph, and (character, glyph) pairs drawn with another. */
+type VariationSelector = { selector: number; defaults: number[]; glyphs: [number, number][] };
+
+/** The cmap's format 14 sequences (Unicode platform, encoding 5) whose selector and base character are both in `wanted`, their glyphs added to `glyphs`. */
+function variationSequences(cmap: TableReader, wanted: ReadonlySet<number>, glyphs: Set<number>): VariationSelector[] {
+    const selectors: VariationSelector[] = [];
+    const u24 = (at: number) => (cmap.u16(at) << 8) | cmap.u8(at + 2);
+
+    for (let record = 0; record < cmap.u16(2); record++) {
+        const recordAt = CMAP_RECORDS + CMAP_RECORD_SIZE * record;
+
+        if (cmap.u16(recordAt) !== 0 || cmap.u16(recordAt + 2) !== CMAP_VARIATION_ENCODING) {
+            continue;
+        }
+
+        // Format 14: uint16 format, uint32 length, numVarSelectorRecords, then 11-byte records (uint24 varSelector,
+        // Offset32 defaultUVS, nonDefaultUVS). A DefaultUVS is uint32 count, then (uint24 start, uint8 additionalCount)
+        // ranges; a NonDefaultUVS uint32 count, then (uint24 character, uint16 glyph) mappings.
+        const table = cmap.u32(recordAt + 4);
+
+        if (cmap.u16(table) !== CMAP_VARIATION_FORMAT) {
+            continue;
+        }
+
+        for (let index = 0; index < cmap.u32(table + 6); index++) {
+            const at = table + 10 + 11 * index;
+            const selector = u24(at);
+            const [defaultAt, mappingsAt] = [cmap.u32(at + 3), cmap.u32(at + 7)];
+            const kept: VariationSelector = { selector, defaults: [], glyphs: [] };
+
+            if (!wanted.has(selector)) {
+                continue;
+            }
+
+            for (let range = 0; defaultAt !== 0 && range < cmap.u32(table + defaultAt); range++) {
+                const start = u24(table + defaultAt + 4 + 4 * range);
+
+                for (let character = start; character <= start + cmap.u8(table + defaultAt + 7 + 4 * range); character++) {
+                    if (wanted.has(character)) {
+                        kept.defaults.push(character);
+                    }
+                }
+            }
+
+            for (let mapping = 0; mappingsAt !== 0 && mapping < cmap.u32(table + mappingsAt); mapping++) {
+                const at = table + mappingsAt + 4 + 5 * mapping;
+
+                if (wanted.has(u24(at))) {
+                    kept.glyphs.push([u24(at), cmap.u16(at + 3)]);
+                    glyphs.add(cmap.u16(at + 3));
+                }
+            }
+
+            if (kept.defaults.length > 0 || kept.glyphs.length > 0) {
+                selectors.push(kept);
+            }
+        }
+
+        break;
+    }
+
+    return selectors;
+}
+
+/**
+ * A cmap of a format 12 subtable (Windows, Unicode full repertoire) mapping `characters`, sorted by code point, and a
+ * format 14 subtable (Unicode, variation sequences) when `variations` has any; glyph ids through `map`.
+ */
+function writeCmap(characters: readonly (readonly [number, number])[], variations: readonly VariationSelector[], map: (glyph: number) => number): Uint8Array {
+    const out: number[] = [];
+    const push = (value: number, bytes: number) => {
+        for (let byte = bytes - 1; byte >= 0; byte--) {
+            out.push(Math.floor(value / 256 ** byte) & 0xff);
+        }
+    };
+    const set32 = (at: number, value: number) => {
+        for (let byte = 0; byte < 4; byte++) {
+            out[at + byte] = (value >>> (8 * (3 - byte))) & 0xff;
+        }
+    };
+    // Consecutive code points on consecutive glyphs share a group.
+    const groups: [number, number, number][] = [];
+
+    for (const [codePoint, glyph] of characters) {
+        const last = groups.at(-1);
+        const mapped = map(glyph);
+
+        if (last !== undefined && last[1] + 1 === codePoint && last[2] + codePoint - last[0] === mapped) {
+            last[1] = codePoint;
+        } else {
+            groups.push([codePoint, codePoint, mapped]);
+        }
+    }
+
+    const records = variations.length > 0 ? 2 : 1;
+
+    push(0, 2);
+    push(records, 2);
+
+    // Encoding records sorted by platform, then encoding: the variation sequences (0, 5) before (3, 10).
+    if (variations.length > 0) {
+        push(0, 2);
+        push(CMAP_VARIATION_ENCODING, 2);
+        push(0, 4);
+    }
+
+    push(3, 2);
+    push(10, 2);
+    push(0, 4);
+
+    if (variations.length > 0) {
+        const start = out.length;
+
+        set32(CMAP_RECORDS + 4, start);
+        push(CMAP_VARIATION_FORMAT, 2);
+        push(0, 4);
+        push(variations.length, 4);
+        const recordsAt = out.length;
+
+        for (const { selector } of variations) {
+            push(selector, 3);
+            push(0, 4);
+            push(0, 4);
+        }
+
+        for (const [index, { defaults, glyphs }] of variations.entries()) {
+            if (defaults.length > 0) {
+                set32(recordsAt + 11 * index + 3, out.length - start);
+                push(defaults.length, 4);
+
+                for (const character of defaults) {
+                    push(character, 3);
+                    push(0, 1);
+                }
+            }
+
+            if (glyphs.length > 0) {
+                set32(recordsAt + 11 * index + 7, out.length - start);
+                push(glyphs.length, 4);
+
+                for (const [character, glyph] of glyphs) {
+                    push(character, 3);
+                    push(map(glyph), 2);
+                }
+            }
+        }
+
+        set32(start + 2, out.length - start);
+    }
+
+    set32(CMAP_RECORDS + CMAP_RECORD_SIZE * (records - 1) + 4, out.length);
+    push(12, 2); // format
+    push(0, 2);
+    push(CMAP12_HEADER_SIZE + CMAP12_GROUP_SIZE * groups.length, 4);
+    push(0, 4); // language
+    push(groups.length, 4);
+
+    for (const [first, last, glyph] of groups) {
+        push(first, 4);
+        push(last, 4);
+        push(glyph, 4);
+    }
+
+    return Uint8Array.from(out);
 }
 
 /** The byte arrays one after another. */
@@ -750,45 +1230,6 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
 
     return out;
 }
-
-/** A cmap of one format 12 subtable (Windows, Unicode full repertoire) mapping `characters`, sorted by code point. */
-function writeCmap(characters: readonly (readonly [number, number])[]): Uint8Array {
-    // Consecutive code points on consecutive glyphs share a group.
-    const groups: [number, number, number][] = [];
-
-    for (const [codePoint, glyph] of characters) {
-        const last = groups.at(-1);
-
-        if (last !== undefined && last[1] + 1 === codePoint && last[2] + codePoint - last[0] === glyph) {
-            last[1] = codePoint;
-        } else {
-            groups.push([codePoint, codePoint, glyph]);
-        }
-    }
-
-    const length = CMAP12_HEADER_SIZE + CMAP12_GROUP_SIZE * groups.length;
-    const out = new Uint8Array(CMAP_HEADER_SIZE + length);
-    const view = new DataView(out.buffer);
-
-    view.setUint16(2, 1); // numTables
-    view.setUint16(4, 3); // platformID: Windows
-    view.setUint16(6, 10); // encodingID: Unicode full repertoire
-    view.setUint32(8, CMAP_HEADER_SIZE);
-    view.setUint16(CMAP_HEADER_SIZE, 12); // format
-    view.setUint32(CMAP_HEADER_SIZE + 4, length);
-    view.setUint32(CMAP_HEADER_SIZE + 12, groups.length);
-
-    for (const [index, [start, end, glyph]] of groups.entries()) {
-        const at = CMAP_HEADER_SIZE + CMAP12_HEADER_SIZE + CMAP12_GROUP_SIZE * index;
-
-        view.setUint32(at, start);
-        view.setUint32(at + 4, end);
-        view.setUint32(at + 8, glyph);
-    }
-
-    return out;
-}
-
 /** An sfnt file of `tables` (sorted by tag, each padded to 4 bytes), its checksums and head.checkSumAdjustment set. */
 function writeSfnt(version: number, tables: ReadonlyMap<string, Uint8Array>): Uint8Array {
     const tags = [...tables.keys()].sort();
@@ -849,10 +1290,14 @@ function writeSfnt(version: number, tables: ReadonlyMap<string, Uint8Array>): Ui
 }
 
 /**
- * The face at `faceIndex` of `bytes` (a font or a collection) as a standalone font: with `codePoints`, a subset that
- * keeps every glyph those characters reach through the cmap, GSUB and composite glyphs, glyph ids unchanged; with
- * "whole", every glyph (a face whose licence forbids subsetting). The same input gives the same bytes. The bytes are
- * untrusted: every read is bounds-checked, and a face that cannot be read is "invalid", naming what is wrong.
+ * The face at `faceIndex` of `bytes` (a font or a collection) as a standalone font: with `codePoints`, a subset of
+ * every glyph those characters reach through the cmap (variation sequences included), GSUB, composite glyphs and CFF
+ * seac; with "whole", every glyph (a face whose licence forbids subsetting). The kept glyphs are renumbered from 0, and
+ * every table that names glyphs is rebuilt for the new ids, so the subset holds only their data and shapes the same
+ * text as the installed face does. A face with a table the renumbering does not know (bitmaps, color glyphs, variable
+ * fonts) or a layout structure it cannot rebuild keeps its glyph ids instead, its other glyphs' outlines and metrics
+ * emptied. The same input gives the same bytes. The bytes are untrusted: every read is bounds-checked, and a face that
+ * cannot be read is "invalid", naming what is wrong.
  */
 export function subsetFont(bytes: Uint8Array, faceIndex: number, codePoints: Iterable<number> | "whole"): FontSubsetResult {
     try {
@@ -874,11 +1319,13 @@ export function subsetFont(bytes: Uint8Array, faceIndex: number, codePoints: Ite
 
         const glyf = readers.get("glyf");
         const cff = readers.get("CFF ");
+        const head = readers.get("head");
 
         if (glyf === undefined && cff === undefined) {
             throw new FontFileError("the font has neither TrueType (glyf) nor CFF outlines", "subsetFont");
         }
 
+        const version = glyf !== undefined ? SFNT_TRUETYPE : SFNT_CFF;
         const out = new Map<string, Uint8Array>();
 
         for (const [tag, reader] of readers) {
@@ -886,7 +1333,7 @@ export function subsetFont(bytes: Uint8Array, faceIndex: number, codePoints: Ite
         }
 
         if (codePoints === "whole") {
-            return { kind: "font", bytes: writeSfnt(glyf !== undefined ? SFNT_TRUETYPE : SFNT_CFF, out) };
+            return { kind: "font", bytes: writeSfnt(version, out) };
         }
 
         const glyphCount = field("maxp", MAXP_NUM_GLYPHS, "numGlyphs");
@@ -902,13 +1349,14 @@ export function subsetFont(bytes: Uint8Array, faceIndex: number, codePoints: Ite
         }
 
         characters.sort((a, b) => a[0] - b[0]);
+        const cmap = readers.get("cmap");
+        const variations = cmap === undefined ? [] : variationSequences(cmap, wanted, glyphs);
         const gsub = readers.get("GSUB");
 
         if (gsub !== undefined) {
             gsubClosure(gsub, glyphs);
         }
 
-        out.set("cmap", writeCmap(characters));
         const post = readers.get("post");
 
         if (post !== undefined && post.length >= POST_HEADER_SIZE) {
@@ -918,40 +1366,40 @@ export function subsetFont(bytes: Uint8Array, faceIndex: number, codePoints: Ite
             out.set("post", header);
         }
 
-        if (glyf !== undefined) {
-            const loca = readers.get("loca");
-            const head = readers.get("head");
+        const loca = readers.get("loca");
 
-            if (loca === undefined || head === undefined) {
-                throw new FontFileError("the font has a glyf table but no loca or head table", "subsetFont");
+        if (glyf !== undefined && (loca === undefined || head === undefined)) {
+            throw new FontFileError("the font has a glyf table but no loca or head table", "subsetFont");
+        }
+
+        const longOffsets = head !== undefined && head.i16(HEAD_INDEX_TO_LOC_FORMAT) !== 0;
+        const glyphRange = (glyph: number): readonly [number, number] => {
+            if (loca === undefined) {
+                return [0, 0];
             }
 
-            const longOffsets = head.i16(HEAD_INDEX_TO_LOC_FORMAT) !== 0;
-            const glyphRange = (glyph: number): readonly [number, number] => (longOffsets ? [loca.u32(4 * glyph), loca.u32(4 * glyph + 4)] : [2 * loca.u16(2 * glyph), 2 * loca.u16(2 * glyph + 2)]);
-
-            glyfClosure(glyf, glyphRange, glyphs);
-            // Each kept glyph padded to 4 bytes, the others empty; loca short when the offsets fit.
+            return longOffsets ? [loca.u32(4 * glyph), loca.u32(4 * glyph + 4)] : [2 * loca.u16(2 * glyph), 2 * loca.u16(2 * glyph + 2)];
+        };
+        // glyf outlines, each padded to 4 bytes, and their loca, short when the offsets fit; `outline` gives a glyph's bytes.
+        const writeGlyf = (count: number, outline: (glyph: number) => Uint8Array) => {
             const outlines: Uint8Array[] = [];
             const offsets: number[] = [0];
             let size = 0;
 
-            for (let glyph = 0; glyph < glyphCount; glyph++) {
-                if (glyphs.has(glyph)) {
-                    const [start, end] = glyphRange(glyph);
-                    const outline = end > start ? glyf.slice(start, end) : new Uint8Array(0);
-                    const padded = new Uint8Array((outline.byteLength + 3) & ~3);
+            for (let glyph = 0; glyph < count; glyph++) {
+                const bytes = outline(glyph);
+                const padded = new Uint8Array((bytes.byteLength + 3) & ~3);
 
-                    padded.set(outline);
-                    outlines.push(padded);
-                    size += padded.byteLength;
-                }
-
+                padded.set(bytes);
+                outlines.push(padded);
+                size += padded.byteLength;
                 offsets.push(size);
             }
 
             const short = size <= SHORT_LOCA_LIMIT;
             const locaOut = new Uint8Array(offsets.length * (short ? 2 : 4));
             const locaView = new DataView(locaOut.buffer);
+            const headOut = Uint8Array.from(head?.slice(0, head.length) ?? []);
 
             for (const [index, offset] of offsets.entries()) {
                 if (short) {
@@ -961,18 +1409,238 @@ export function subsetFont(bytes: Uint8Array, faceIndex: number, codePoints: Ite
                 }
             }
 
-            const headOut = Uint8Array.from(head.slice(0, head.length));
-
             new DataView(headOut.buffer).setInt16(HEAD_INDEX_TO_LOC_FORMAT, short ? 0 : 1);
-            out.set("glyf", concat(outlines));
-            out.set("loca", locaOut);
-            out.set("head", headOut);
-        } else if (cff !== undefined) {
-            out.set("CFF ", subsetCff(cff, glyphs));
+
+            return { glyf: concat(outlines), loca: locaOut, head: headOut };
+        };
+
+        if (glyf !== undefined) {
+            glyfClosure(glyf, glyphRange, glyphs);
         }
 
-        // The per-glyph metrics of the glyphs not kept, zeroed: no text reaches them, and runs of zeros deflate to
-        // almost nothing in the WOFF (a CJK face's hmtx and vmtx were a fifth of its subset). Glyph ids stay. The last
+        const cffFont = glyf === undefined && cff !== undefined ? readCff(cff) : undefined;
+        const usage = cffFont !== undefined && cff !== undefined ? cffClosure(cff, cffFont, glyphs) : undefined;
+        let renumberable = true;
+
+        for (const tag of readers.keys()) {
+            renumberable &&= RENUMBERED_TABLES.has(tag) || (tag === "BASE" && cff !== undefined);
+        }
+
+        // Renumbered: the kept glyphs take ids 0, 1, 2... in their old order, so sorted coverage stays sorted.
+        if (renumberable) {
+            try {
+                const kept = [...glyphs].sort((a, b) => a - b);
+                const map: GlyphMap = new Int32Array(glyphCount).fill(-1);
+                const renumbered = new Map(out);
+                const copy = (reader: TableReader) => {
+                    const data = Uint8Array.from(reader.slice(0, reader.length));
+
+                    return { data, view: new DataView(data.buffer) };
+                };
+
+                for (const [glyph, old] of kept.entries()) {
+                    map[old] = glyph;
+                }
+
+                const maxp = readers.get("maxp");
+
+                if (maxp !== undefined) {
+                    const { data, view } = copy(maxp);
+
+                    view.setUint16(MAXP_NUM_GLYPHS, kept.length);
+                    renumbered.set("maxp", data);
+                }
+
+                renumbered.set(
+                    "cmap",
+                    writeCmap(characters, variations, glyph => map[glyph] ?? 0),
+                );
+
+                if (glyf !== undefined) {
+                    const written = writeGlyf(kept.length, glyph => {
+                        const [start, end] = glyphRange(kept[glyph] ?? 0);
+                        const outline = end > start ? Uint8Array.from(glyf.slice(start, end)) : new Uint8Array(0);
+                        const view = new DataView(outline.buffer);
+
+                        // A composite's component glyph ids, renumbered (the closure kept every component).
+                        if (outline.byteLength >= GLYF_HEADER_SIZE && view.getInt16(0) < 0) {
+                            const reader = tableReader(outline, "glyf");
+                            let at = GLYF_HEADER_SIZE;
+                            let flags = MORE_COMPONENTS;
+
+                            while (flags & MORE_COMPONENTS) {
+                                flags = reader.u16(at);
+                                view.setUint16(at + 2, map[reader.u16(at + 2)] ?? 0);
+                                at += 4 + (flags & ARG_1_AND_2_ARE_WORDS ? 4 : 2);
+                                at += flags & WE_HAVE_A_SCALE ? 2 : flags & WE_HAVE_AN_X_AND_Y_SCALE ? 4 : flags & WE_HAVE_A_TWO_BY_TWO ? 8 : 0;
+                            }
+                        }
+
+                        return outline;
+                    });
+
+                    renumbered.set("glyf", written.glyf);
+                    renumbered.set("loca", written.loca);
+                    renumbered.set("head", written.head);
+                } else if (cffFont !== undefined && cff !== undefined && usage !== undefined) {
+                    renumbered.set("CFF ", writeCff(cffFont, cff, usage, glyphs, map));
+                }
+
+                // hmtx and vmtx: a long metric (advance, side bearing) per kept glyph; a glyph past the old
+                // numberOfHMetrics took the last long advance and its own side bearing.
+                for (const [tag, metricsHeader] of [
+                    ["hmtx", "hhea"],
+                    ["vmtx", "vhea"],
+                ] as const) {
+                    const metrics = readers.get(tag);
+                    const header = readers.get(metricsHeader);
+
+                    if (metrics === undefined || header === undefined) {
+                        continue;
+                    }
+
+                    const longMetrics = header.u16(METRICS_HEADER_LONG_COUNT);
+                    const data = new Uint8Array(4 * kept.length);
+                    const view = new DataView(data.buffer);
+                    const headerOut = copy(header);
+
+                    if (longMetrics === 0) {
+                        throw new FontFileError(`${metricsHeader} has no long metrics`, "subsetFont");
+                    }
+
+                    for (const [glyph, old] of kept.entries()) {
+                        view.setUint16(4 * glyph, metrics.u16(4 * Math.min(old, longMetrics - 1)));
+                        view.setInt16(4 * glyph + 2, old < longMetrics ? metrics.i16(4 * old + 2) : metrics.i16(4 * longMetrics + 2 * (old - longMetrics)));
+                    }
+
+                    headerOut.view.setUint16(METRICS_HEADER_LONG_COUNT, kept.length);
+                    renumbered.set(tag, data);
+                    renumbered.set(metricsHeader, headerOut.data);
+                }
+
+                const hdmx = readers.get("hdmx");
+
+                if (hdmx !== undefined) {
+                    const [records, recordSize] = [hdmx.i16(2), hdmx.i32(4)];
+                    const size = (HDMX_RECORD_HEADER_SIZE + kept.length + 3) & ~3;
+                    const data = new Uint8Array(HDMX_HEADER_SIZE + records * size);
+                    const view = new DataView(data.buffer);
+
+                    view.setUint16(0, hdmx.u16(0));
+                    view.setInt16(2, records);
+                    view.setInt32(4, size);
+
+                    for (let record = 0; record < records; record++) {
+                        const from = HDMX_HEADER_SIZE + record * recordSize;
+
+                        data.set(hdmx.slice(from, from + HDMX_RECORD_HEADER_SIZE), HDMX_HEADER_SIZE + record * size);
+
+                        for (const [glyph, old] of kept.entries()) {
+                            data[HDMX_HEADER_SIZE + record * size + HDMX_RECORD_HEADER_SIZE + glyph] = hdmx.u8(from + HDMX_RECORD_HEADER_SIZE + old);
+                        }
+                    }
+
+                    renumbered.set("hdmx", data);
+                }
+
+                const ltsh = readers.get("LTSH");
+
+                if (ltsh !== undefined) {
+                    const data = new Uint8Array(LTSH_HEADER_SIZE + kept.length);
+                    const view = new DataView(data.buffer);
+
+                    view.setUint16(0, ltsh.u16(0));
+                    view.setUint16(2, kept.length);
+
+                    for (const [glyph, old] of kept.entries()) {
+                        data[LTSH_HEADER_SIZE + glyph] = ltsh.u8(LTSH_HEADER_SIZE + old);
+                    }
+
+                    renumbered.set("LTSH", data);
+                }
+
+                // VORG: uint16 major, minor, int16 defaultVertOriginY, uint16 count, then (glyph, int16 y) records by glyph.
+                const vorg = readers.get("VORG");
+
+                if (vorg !== undefined) {
+                    const records: number[] = [];
+
+                    for (let record = 0; record < vorg.u16(VORG_COUNT); record++) {
+                        const at = VORG_HEADER_SIZE + 4 * record;
+                        const glyph = map[vorg.u16(at)] ?? -1;
+
+                        if (glyph >= 0) {
+                            records.push(glyph, vorg.i16(at + 2));
+                        }
+                    }
+
+                    const data = new Uint8Array(VORG_HEADER_SIZE + 2 * records.length);
+                    const view = new DataView(data.buffer);
+
+                    data.set(vorg.slice(0, VORG_COUNT));
+                    view.setUint16(VORG_COUNT, records.length / 2);
+
+                    for (const [index, value] of records.entries()) {
+                        if (index % 2 === 0) {
+                            view.setUint16(VORG_HEADER_SIZE + 2 * index, value);
+                        } else {
+                            view.setInt16(VORG_HEADER_SIZE + 2 * index, value);
+                        }
+                    }
+
+                    renumbered.set("VORG", data);
+                }
+
+                for (const tag of ["GSUB", "GPOS"] as const) {
+                    const layout = readers.get(tag);
+
+                    if (layout !== undefined) {
+                        renumbered.set(tag, remapLayout(layout, map, tag === "GPOS"));
+                    }
+                }
+
+                const gdef = readers.get("GDEF");
+                const kern = readers.get("kern");
+
+                if (gdef !== undefined) {
+                    renumbered.set("GDEF", remapGdef(gdef, map));
+                }
+
+                if (kern !== undefined) {
+                    renumbered.set("kern", remapKern(kern, map));
+                }
+
+                return { kind: "font", bytes: writeSfnt(version, renumbered) };
+            } catch (error) {
+                if (!(error instanceof FontFileError)) {
+                    throw error;
+                }
+
+                // A table the renumbering cannot rebuild: the ids are kept below.
+            }
+        }
+
+        out.set(
+            "cmap",
+            writeCmap(characters, variations, glyph => glyph),
+        );
+
+        if (glyf !== undefined) {
+            const written = writeGlyf(glyphCount, glyph => {
+                const [start, end] = glyphRange(glyph);
+
+                return glyphs.has(glyph) && end > start ? glyf.slice(start, end) : new Uint8Array(0);
+            });
+
+            out.set("glyf", written.glyf);
+            out.set("loca", written.loca);
+            out.set("head", written.head);
+        } else if (cffFont !== undefined && cff !== undefined && usage !== undefined) {
+            out.set("CFF ", writeCff(cffFont, cff, usage, glyphs, "keep"));
+        }
+
+        // The per-glyph metrics of the glyphs not kept, zeroed: no text reaches them, and runs of zeros compress to
+        // almost nothing in the WOFF2 (a CJK face's hmtx and vmtx were a fifth of its subset). Glyph ids stay. The last
         // long metric stays too, as the glyphs after it take its advance.
         for (const [tag, metricsHeader] of [
             ["hmtx", "hhea"],
@@ -1034,7 +1702,7 @@ export function subsetFont(bytes: Uint8Array, faceIndex: number, codePoints: Ite
             out.set("LTSH", trimmed);
         }
 
-        return { kind: "font", bytes: writeSfnt(glyf !== undefined ? SFNT_TRUETYPE : SFNT_CFF, out) };
+        return { kind: "font", bytes: writeSfnt(version, out) };
     } catch (error) {
         if (error instanceof FontFileError) {
             return { kind: "invalid", reason: error.message };

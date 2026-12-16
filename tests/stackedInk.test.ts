@@ -12,7 +12,7 @@ import { type NormalizedTextRun, pixelsToPoints, POINTS_PER_INCH, pointsToPixels
 import { PuppeteerGenPowerPoint, readFontWinMetrics, readGlyphAdvances } from "../packages/pptxgenjs/src/index";
 import type { GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
-import { type InkCarry, takeInkSlot } from "../packages/pptxgenjs/src/normalize/inkCarry";
+import { type InkCarry, inkSlotText, takeInkSlot } from "../packages/pptxgenjs/src/normalize/inkCarry";
 import { normalizeText, type TextInput } from "../packages/pptxgenjs/src/normalize/text";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
@@ -203,7 +203,7 @@ describe("stacked by glyph ink (#740)", () => {
 
     test("takes the 8 slots in turn, deck-wide: a box with U+FE0F or U+20E3 marks its slot for every box that takes it later", () => {
         const carry: InkCarry = { next: 0, marked: [] };
-        const take = (input: Parameters<typeof takeInkSlot>[1]) => takeInkSlot(carry, input, "powerpoint");
+        const take = (input: TextInput) => takeInkSlot(carry, inkSlotText(input), "powerpoint");
         const taken: boolean[] = [];
 
         taken.push(take("Lorem"), take([{ text: "a" }, { text: "☺️" }]), take("x\u20E3"));
@@ -215,35 +215,174 @@ describe("stacked by glyph ink (#740)", () => {
         // Slots 1 and 2 marked by boxes 1 and 2, and slot 2 again by box 10, each taken again 8 and 16 boxes later.
         expect(taken.flatMap((byInk, box) => (byInk ? [box] : []))).toEqual([1, 2, 9, 10, 17, 18]);
         expect(carry).toEqual({ next: 3, marked: [false, true, true, false, false, false, false, false] });
-        expect(takeInkSlot({ next: 0, marked: [] }, KEYCAP, "libreoffice")).toBe(false);
+        expect(takeInkSlot({ next: 0, marked: [] }, inkSlotText(KEYCAP), "libreoffice")).toBe(false);
+        // A box without a character takes no slot (#747).
+        expect([inkSlotText(""), inkSlotText([{ text: "" }, { text: "" }]), inkSlotText(" "), inkSlotText([{ text: "a" }, { text: SQUARE }])]).toEqual(["none", "none", "plain", "trigger"]);
+        expect(takeInkSlot(carry, "none", "powerpoint")).toBe(false);
+        expect(carry.next).toBe(3);
     });
 
-    test("carries the ink from slide to slide in the order boxes are added; shapes without text and tables take no slot", () => {
+    // #747, measured against PowerPoint's PDF export of synthetic decks built as these are: each probe is a slide with a
+    // keycap box and the shape under test, then a slide of 8 stacked detectors and 7 horizontal boxes, 16 boxes and the
+    // shape's slots, so the next probe's keycap box takes the same slot when the shape takes none. Detector k takes the
+    // slot k after the shape's: the detectors PowerPoint stacks by ink are the marked slots, turned by the shape's slots.
+    const probeDeck = (probes: ReadonlyArray<(presentation: PuppeteerGenPowerPoint, keycapSlide: PptxGenJS.Slide) => void>) => {
         const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
-        const at = (index: number) => ({ x: 0.1 + index, y: 1, w: 0.9, h: 3, ...BOX });
-        const first = presentation.addSlide();
+        const horizontal: PptxGenJS.TextPropsOptions = { x: 3, y: 1, w: 3, h: 0.5, fontFace: "Arial", fontSize: 14 };
 
-        first.addText(`${KEYCAP}Lo`, at(0));
+        presentation.defineSlideMaster({ title: "LAYOUT_TEXT", objects: [{ text: { text: "Lorem", options: horizontal } }] });
+        presentation.defineSlideMaster({ title: "LAYOUT_PH", objects: [{ placeholder: { options: { name: "body", type: "body", x: 3, y: 1, w: 4, h: 1 }, text: "" } }] });
 
-        // Six more boxes, a horizontal one among them, a rectangle and a table between.
-        for (let index = 1; index < 7; index++) {
-            first.addText("Lo", { ...at(index), ...(index === 3 ? { vert: "horz" } : {}) });
+        for (const probe of probes) {
+            const keycapSlide = presentation.addSlide();
+
+            keycapSlide.addText(`${KEYCAP}Lo`, { x: 0.2, y: 0.3, w: 0.9, h: 3, ...BOX });
+            probe(presentation, keycapSlide);
         }
 
-        first.addShape("rect", { x: 1, y: 4.5, w: 1, h: 0.5 });
-        first.addTable([[{ text: "Lo" }]], { x: 3, y: 4.5, w: 1 });
+        const carried: number[][] = [];
 
-        const second = presentation.addSlide();
+        for (const slide of presentation.getModel().slides) {
+            const detectors: number[] = [];
+            let stacked = 0;
 
-        second.addText("Lo", at(0));
-        second.addText("Lo", at(1));
-        const stacked = presentation.getModel().slides.map(slide => slide.objects.flatMap(object => (object.kind === "text" && object.text.direction === "stackedColumns" ? [object.text.paragraphs[0]?.lineBox.cellRoom === undefined] : [])));
+            for (const object of slide.objects) {
+                if (object.kind === "text" && object.text.direction === "stackedColumns") {
+                    stacked += 1;
 
-        expect(stacked).toEqual([
-            [true, false, false, false, false, false],
-            // The 8th and 9th boxes: the 9th takes the keycap box's slot.
-            [false, true],
+                    if (object.text.paragraphs[0]?.lineBox.cellRoom === undefined) {
+                        detectors.push(stacked);
+                    }
+                }
+            }
+
+            if (stacked === 8) {
+                carried.push(detectors);
+            }
+        }
+
+        return carried;
+    };
+    const detectorSlide = (presentation: PuppeteerGenPowerPoint) => {
+        const slide = presentation.addSlide();
+
+        for (let k = 0; k < 8; k++) {
+            slide.addText("Lo", { x: 0.2 + k * 1.2, y: 0.2, w: 0.9, h: 3.4, ...BOX });
+        }
+
+        for (let k = 0; k < 7; k++) {
+            slide.addText(`Pad ${k + 1}`, { x: 0.2 + k * 1.35, y: 4.6, w: 1.3, h: 0.4, fontFace: "Arial", fontSize: 10 });
+        }
+
+        return slide;
+    };
+
+    test("a slide number and a box with text take a slot; tables, their cells and a box without text take none (#747)", () => {
+        const carried = probeDeck([
+            presentation => detectorSlide(presentation),
+            (presentation, slide) => {
+                slide.addText("Lorem", { x: 3, y: 1, w: 3, h: 0.5 });
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addTable([[{ text: "Lorem" }]], { x: 3, y: 1, w: 3 });
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addTable(
+                    [
+                        [{ text: "Lorem" }, { text: "Ipsum" }],
+                        [{ text: "Dolor" }, { text: "Amet" }],
+                    ],
+                    { x: 3, y: 1, w: 4 },
+                );
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.slideNumber = { x: 8.5, y: 5, w: 1, h: 0.4 };
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addText("", { x: 3, y: 1, w: 3, h: 0.5 });
+                detectorSlide(presentation);
+            },
         ]);
+
+        // PowerPoint's: nothing, a box, a 1x1 table and a 2x2 one, a slide number, a box without text.
+        expect(carried).toEqual([[8], [7], [7, 8], [7, 8], [6, 7], [6, 7, 8]]);
+    });
+
+    test("placeholders take a slot, filled or not, a chart and a layout's own text none, and boxes go in file order (#747)", () => {
+        const chart = (slide: PptxGenJS.Slide) => slide.addChart("bar", [{ name: "Lorem", labels: ["A", "B"], values: [1, 2] }], { x: 3, y: 0.5, w: 5, h: 3, showTitle: true, title: "Ipsum", showLegend: true });
+        const carried = probeDeck([
+            presentation => detectorSlide(presentation),
+            (presentation, slide) => {
+                slide.addImage({ data: "image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", x: 3, y: 1, w: 1, h: 1 });
+                detectorSlide(presentation);
+            },
+            presentation => {
+                presentation.addSlide({ masterName: "LAYOUT_TEXT" });
+                presentation.addSlide({ masterName: "LAYOUT_TEXT" });
+                detectorSlide(presentation);
+            },
+            presentation => {
+                presentation.addSlide({ masterName: "LAYOUT_PH" }).addText("Lorem", { placeholder: "body" });
+                detectorSlide(presentation);
+            },
+            presentation => {
+                presentation.addSlide({ masterName: "LAYOUT_PH" });
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                detectorSlide(presentation);
+
+                // Added to the keycap's slide after the detectors' slide is filled: PowerPoint takes their slots before.
+                for (let k = 0; k < 3; k++) {
+                    slide.addText("Lorem", { x: 3, y: 1 + k * 0.6, w: 3, h: 0.5 });
+                }
+            },
+        ]);
+
+        // PowerPoint's deck had a chart after the first probe, which these leave out (below): the slots each shape takes,
+        // read from it, are 0 for the picture and the layout's text, 1 for each placeholder and 3 for the boxes added
+        // late, which turn the marks as here.
+        expect(carried).toEqual([[8], [8], [8], [7], [6, 7], [3, 4, 5]]);
+
+        // A box and then a chart on a slide without a keycap: the detectors after are as if the box alone took a slot.
+        // shortcut: after a keycap box on its slide, the same chart also left the slot before that box's marked (its
+        // detectors 7 and 8 stacked by ink, not 8 alone), which PdfLapas does not model; measure more when a deck needs it.
+        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
+
+        presentation.addSlide().addText(`${KEYCAP}Lo`, { x: 0.2, y: 0.3, w: 0.9, h: 3, ...BOX });
+        detectorSlide(presentation);
+        const slide = presentation.addSlide();
+
+        slide.addText("Lorem", { x: 0.2, y: 0.2, w: 2, h: 0.5 });
+        chart(slide);
+        detectorSlide(presentation);
+        const detectors = presentation.getModel().slides[3]?.objects.flatMap(object => (object.kind === "text" && object.text.direction === "stackedColumns" ? [object.text.paragraphs[0]?.lineBox.cellRoom === undefined] : []));
+
+        expect(detectors?.flatMap((byInk, index) => (byInk ? [index + 1] : []))).toEqual([8]);
+    });
+
+    test("draws a carried box from its text as added, not as the caller changes it later (#747)", () => {
+        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
+        const slide = presentation.addSlide();
+        const runs = [{ text: "Lo" }];
+
+        slide.addText(`${KEYCAP}Lo`, { x: 0.1, y: 1, w: 0.9, h: 3, ...BOX });
+
+        for (let index = 0; index < 7; index++) {
+            slide.addText("x", { x: 2, y: 0.2 + index * 0.6, w: 1, h: 0.4 });
+        }
+
+        slide.addText(runs, { x: 1.1, y: 1, w: 0.9, h: 3, ...BOX });
+        runs[0] = { text: "m" };
+        const carried = presentation.getModel().slides[0]?.objects.at(-1);
+        const paragraph = carried?.kind === "text" ? carried.text.paragraphs[0] : undefined;
+
+        expect(paragraph?.lineBox.cellRoom).toBeUndefined();
+        expect(texts(paragraph?.runs)).toEqual(["L", "o"]);
     });
 
     test("gives each run its own cell across a column, the narrowest the paragraph's line height and the mark's its own", () => {
@@ -368,11 +507,12 @@ describe("stacked by glyph ink (#740)", () => {
         const slide = presentation.addSlide();
         const box = { y: 0.5, w: 1, h: 4, margin: 0, valign: "top", ...BOX, fontFace: "Liberation Sans" } as const;
 
-        // The keycap's box, then 7 horizontal ones and a plain stacked box, which takes the keycap box's slot.
+        // The keycap's box, then 7 horizontal ones (a box without text would take no slot, #747) right of the stacked
+        // boxes, and a plain stacked box, which takes the keycap box's slot.
         slide.addText(`${KEYCAP}Lo m`, { ...box, x: 1 });
 
         for (let index = 0; index < 7; index++) {
-            slide.addText("", { x: 5, y: 0.5 + index * 0.5, w: 1, h: 0.4, fontFace: "Liberation Sans" });
+            slide.addText("x", { x: 8, y: 0.5 + index * 0.5, w: 1, h: 0.4, fontFace: "Liberation Sans" });
         }
 
         slide.addText("Lo m", { ...box, x: 3, charSpacing: 4 });
@@ -405,7 +545,7 @@ describe("stacked by glyph ink (#740)", () => {
                 const [, l, o, m, carriedL, carriedO, carriedM] = words;
 
                 // The base character first, then the letters; a word's bottom is its baseline plus the face's descent.
-                expect(words.map(word => word.text).slice(1)).toEqual(["L", "o", "m", "L", "o", "m"]);
+                expect(words.map(word => word.text).slice(1)).toEqual(["L", "o", "m", "L", "o", "m", ..."xxxxxxx"]);
                 expect((o?.bottom ?? 0) - (l?.bottom ?? 0)).toBeCloseTo(step("L", "o"), 0);
                 expect((m?.bottom ?? 0) - (o?.bottom ?? 0)).toBeCloseTo(step("o", "m", 1), 0);
                 // The carried box, 4pt after each character, the space's too.

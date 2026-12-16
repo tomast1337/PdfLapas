@@ -14,17 +14,32 @@ const packedWasm = (dependencies: Record<string, string>) => JSON.stringify({ ..
 
 describe("release:zip", () => {
     test("releases the workspace's public packages in dependency order", async () => {
-        // The workspace's manifests, but the private ones.
+        // The workspace's manifests, but the ones marked private.
         const directories = (await readdir(PACKAGES_DIR, { withFileTypes: true })).filter(entry => entry.isDirectory());
         const manifests = await Promise.all(directories.map(entry => Bun.file(join(PACKAGES_DIR, entry.name, "package.json")).json() as Promise<Manifest>));
         const order = releaseOrder(manifests.filter(manifest => manifest.private !== true)).map(batch => batch.map(manifest => manifest.name));
 
         // @pdflapas/diff after its command line's optional peer, @pdflapas/pptxgenjs (#789); @pdflapas/pdfkit after its
         // component layout's, @pdflapas/wasm (#871).
-        expect(order).toEqual([["@pdflapas/model"], ["@pdflapas/puppeteer", "@pdflapas/wasm"], ["@pdflapas/pdfkit", "@pdflapas/pptxgenjs"], ["@pdflapas/diff", "@pdflapas/react"]]);
+        // @pdflapas/native after its platform packages (#458).
+        expect(order).toEqual([
+            [
+                "@pdflapas/model",
+                "@pdflapas/native-darwin-arm64",
+                "@pdflapas/native-darwin-x64",
+                "@pdflapas/native-linux-arm64-gnu",
+                "@pdflapas/native-linux-arm64-musl",
+                "@pdflapas/native-linux-x64-gnu",
+                "@pdflapas/native-linux-x64-musl",
+                "@pdflapas/native-win32-x64-msvc",
+            ],
+            ["@pdflapas/native", "@pdflapas/puppeteer", "@pdflapas/wasm"],
+            ["@pdflapas/pdfkit", "@pdflapas/pptxgenjs"],
+            ["@pdflapas/diff", "@pdflapas/react"],
+        ]);
     });
 
-    test("orders @pdflapas/native's platform packages before it, once they are public (#458)", async () => {
+    test("orders @pdflapas/native's platform packages before it (#458)", async () => {
         const native = (await Bun.file(join(PACKAGES_DIR, "native/package.json")).json()) as Manifest;
         const platforms: Manifest[] = [];
 
@@ -90,11 +105,12 @@ describe("release:zip", () => {
         expect(() => parseOptions(["--yes"])).toThrow();
     });
 
-    test("maps every package to its vendored tarball in dependencies and overrides", () => {
-        const snippet = installSnippet([model, wasm]);
+    test("maps every package to its vendored tarball in overrides, and all but the platform packages in dependencies", () => {
+        const platform: Manifest = { name: "@pdflapas/native-linux-x64-gnu", version: "1.2.3", os: ["linux"] };
+        const snippet = installSnippet([model, wasm, platform]);
         const specs = { "@pdflapas/model": "file:vendor/pdflapas/pdflapas-model-1.2.3.tgz", "@pdflapas/wasm": "file:vendor/pdflapas/pdflapas-wasm-1.2.3.tgz" };
 
-        expect(snippet).toEqual({ dependencies: specs, overrides: specs });
+        expect(snippet).toEqual({ dependencies: specs, overrides: { ...specs, "@pdflapas/native-linux-x64-gnu": "file:vendor/pdflapas/pdflapas-native-linux-x64-gnu-1.2.3.tgz" } });
     });
 
     test("lists every entry point a manifest names, once", () => {

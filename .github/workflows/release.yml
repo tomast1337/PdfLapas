@@ -79,8 +79,8 @@ jobs:
           path: native
 
       # Each library (.so, .dylib or .dll) must match the checksum its build recorded; its platform package holds nothing
-      # else but the notices scripts/build.ts copies. The platform packages are private until #612, so the zip leaves them
-      # out; once public, scripts/release.ts --upload refuses one without its library.
+      # else but the notices scripts/build.ts copies. scripts/release.ts --upload refuses a platform tarball without its
+      # library.
       - name: Put the native libraries in their platform packages
         run: |
           for checksum in native/native-*/pdflapas_native.*.sha256; do

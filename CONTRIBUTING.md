@@ -280,11 +280,11 @@ Each release:
     ```
 
 `@pdflapas/native` and its platform packages (`@pdflapas/native-linux-x64-gnu`, `-linux-arm64-gnu`,
-`-linux-x64-musl`, `-linux-arm64-musl`, `-darwin-arm64`, `-darwin-x64`, `-win32-x64-msvc`) are private until #612,
-so the zip leaves them out. Each platform package holds a library that only CI builds, on a runner of its OS and CPU
-("Native build" jobs). The Release workflow checks each library against its build's checksum and puts it in its
-package before `scripts/release.ts` runs; once the packages are public, `--upload` refuses a platform tarball
-without its library, while a local dry run packs this host's library only.
+`-linux-x64-musl`, `-linux-arm64-musl`, `-darwin-arm64`, `-darwin-x64`, `-win32-x64-msvc`) are in the zip; npm
+installs only the platform package of the user's OS and CPU. Each platform package holds a library that only CI builds,
+on a runner of its OS and CPU ("Native build" jobs). The Release workflow checks each library against its build's
+checksum and puts it in its package before `scripts/release.ts` runs; `--upload` refuses a platform tarball without
+its library, while a local dry run packs this host's library only.
 
 ## Compatibility changes
 

@@ -40,6 +40,8 @@ export type Manifest = {
     readonly name: string;
     readonly version: string;
     readonly private?: boolean;
+    /** Set on @pdflapas/native's platform packages: npm installs one only on its OS. */
+    readonly os?: readonly string[];
     readonly main?: string;
     readonly types?: string;
     readonly exports?: unknown;
@@ -57,7 +59,7 @@ export type ReleaseOptions = {
     readonly upload: boolean;
 };
 
-/** What a user's package.json needs: every package by its tarball, in `dependencies` and in `overrides`. */
+/** What a user's package.json needs: every package by its tarball in `overrides`, and all but the platform packages in `dependencies`. */
 export type InstallSnippet = {
     readonly dependencies: Readonly<Record<string, string>>;
     readonly overrides: Readonly<Record<string, string>>;
@@ -221,12 +223,24 @@ export function tarballName(manifest: Manifest): string {
 
 /**
  * Every package in `overrides` too: they depend on each other by version, and without an override npm asks the
- * registry for those versions, where they are not published.
+ * registry for those versions, where they are not published. The platform packages stay out of `dependencies`: npm
+ * refuses a direct dependency for another OS or CPU (EBADPLATFORM), and @pdflapas/native picks this host's one as an
+ * optional dependency.
  */
 export function installSnippet(manifests: readonly Manifest[]): InstallSnippet {
-    const specs = Object.fromEntries(manifests.map(manifest => [manifest.name, `file:${VENDOR_DIR}/${tarballName(manifest)}`]));
+    const overrides: Record<string, string> = {};
+    const dependencies: Record<string, string> = {};
 
-    return { dependencies: specs, overrides: { ...specs } };
+    for (const manifest of manifests) {
+        const spec = `file:${VENDOR_DIR}/${tarballName(manifest)}`;
+
+        overrides[manifest.name] = spec;
+        if (manifest.os === undefined) {
+            dependencies[manifest.name] = spec;
+        }
+    }
+
+    return { dependencies, overrides };
 }
 
 // ---- Commands ----

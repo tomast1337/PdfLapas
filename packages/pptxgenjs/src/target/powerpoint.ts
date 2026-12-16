@@ -121,9 +121,9 @@ const KEYCAP = Object.freeze({
  * Another character the face lacks steps the glyph of the face it is drawn from, with that face's room below: ★ in an
  * 18pt Arial box carried by ink, Segoe UI Symbol's (452 above, its 1434 glyf ink, 305 below), 2197 between o's ink
  * foot and r's room above in the same export, its baseline 0.01pt off the modelled one.
- * shortcut: a table, a slide number and a box added to a slide after a later slide's take no slot, and an emoji not in
- * `emojiInk` or a character drawn from a face without a measured room below (an East Asian face) keeps the box's
- * cells; measure them when a deck needs them.
+ * Which shapes take a slot, and in which order, is in `normalize/inkCarry.ts` and `PuppeteerSlide.toModel`.
+ * shortcut: an emoji not in `emojiInk` or a character drawn from a face without a measured room below (an East Asian
+ * face) keeps the box's cells; measure them when a deck needs them.
  */
 const STACKED_INK = Object.freeze({
     textBelow: 369 / EMOJI_UNITS_PER_EM,

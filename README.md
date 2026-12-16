@@ -80,26 +80,44 @@ The Node entry draws with one WASM renderer per process, created on the first `t
 
 Moving existing PptxGenJS code over: [docs/MIGRATION.md](./docs/MIGRATION.md).
 
-### Use it from source today
+### Install
 
-Until `@pdflapas/*` is published, build the packages and install them as tarballs:
+The packages are not on a registry. Each GitHub release carries `pdflapas-<version>.zip`, which holds every
+`@pdflapas/*` package as an npm tarball, their `SHA256SUMS` and an `INSTALL.md` with the exact snippet for that version.
+Unzip it into your repository and commit the folder:
 
 ```bash
-git clone https://github.com/tomast1337/Puppeter-PptxGenJS.git pdflapas
-cd pdflapas
-bun install
-bun run build:wasm   # only for @pdflapas/wasm: pinned Rust toolchain, or Docker when it is missing
-bun run build
-for p in model wasm pptxgenjs puppeteer; do (cd packages/$p && bun pm pack --destination ../../tarballs); done
-
-cd /path/to/your-app
-npm install /path/to/pdflapas/tarballs/pdflapas-{model,wasm,pptxgenjs}-1.0.0.tgz
-npm install /path/to/pdflapas/tarballs/pdflapas-puppeteer-1.0.0.tgz puppeteer   # optional: renderer "puppeteer"
+unzip pdflapas-1.0.0.zip -d vendor/pdflapas
 ```
 
+Then point `package.json` at the tarballs and run `npm install`. In `dependencies` keep only the packages you import
+(add `puppeteer` from npm beside `@pdflapas/puppeteer` for the Chromium renderer), but keep every entry of
+`overrides`: the packages depend on each other by version, and without the overrides npm looks those versions up on
+the registry and fails.
+
+```json
+{
+    "dependencies": {
+        "@pdflapas/pptxgenjs": "file:vendor/pdflapas/pdflapas-pptxgenjs-1.0.0.tgz"
+    },
+    "overrides": {
+        "@pdflapas/model": "file:vendor/pdflapas/pdflapas-model-1.0.0.tgz",
+        "@pdflapas/puppeteer": "file:vendor/pdflapas/pdflapas-puppeteer-1.0.0.tgz",
+        "@pdflapas/wasm": "file:vendor/pdflapas/pdflapas-wasm-1.0.0.tgz",
+        "@pdflapas/pdfkit": "file:vendor/pdflapas/pdflapas-pdfkit-1.0.0.tgz",
+        "@pdflapas/pptxgenjs": "file:vendor/pdflapas/pdflapas-pptxgenjs-1.0.0.tgz",
+        "@pdflapas/diff": "file:vendor/pdflapas/pdflapas-diff-1.0.0.tgz",
+        "@pdflapas/react": "file:vendor/pdflapas/pdflapas-react-1.0.0.tgz"
+    }
+}
+```
+
+To update, replace `vendor/pdflapas` with the next release's zip and change the version in every path. To build the
+same zip from a checkout, run `bun run build:wasm` (pinned Rust toolchain, or Docker when it is missing) and then
+`bun run release:zip`: it writes `release/pdflapas-<version>.zip`.
+
 Inside this repository the workspace already resolves `@pdflapas/*`: after `bun install` and
-`bun run build`, `bun run examples/test.ts` uses the built packages as your application would. Once the packages are published, this becomes
-`npm install @pdflapas/pptxgenjs` (plus `@pdflapas/puppeteer puppeteer` or `@pdflapas/react` when you need them).
+`bun run build`, `bun run examples/test.ts` uses the built packages as your application would.
 
 ## Choosing a backend
 
@@ -148,7 +166,7 @@ pres.addSlide()
 
 await pres.writeFile({ fileName: "hello-wasm.pdf" });
 
-// Chromium instead (npm install @pdflapas/puppeteer puppeteer):
+// Chromium instead (@pdflapas/puppeteer from the release zip, and puppeteer):
 const printed = new pptxgen(undefined, { renderer: "puppeteer" });
 
 printed.addSlide().addText("Printed by Chromium", { x: 1, y: 1, w: 4, h: 1 });

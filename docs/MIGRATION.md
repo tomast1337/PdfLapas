@@ -197,7 +197,8 @@ renderer refuses: HTML outside its profile and pagination subset, component CSS 
 Before 1.0, the Node entry printed with Puppeteer by default and installed it. From 1.0 the default is the WASM
 renderer, and `@pdflapas/puppeteer` and `puppeteer` are optional peer dependencies. To keep printing with Chromium:
 
-1. Install them beside `@pdflapas/pptxgenjs`: `npm install @pdflapas/puppeteer puppeteer`.
+1. Install them beside `@pdflapas/pptxgenjs`: add `@pdflapas/puppeteer` to `dependencies` from the release zip
+   (README, "Install"), then `npm install puppeteer`.
 2. Pass `renderer: "puppeteer"` where the default was used, or a `PuppeteerPdfRenderer` when you set options:
 
     ```diff
@@ -218,8 +219,8 @@ renderer, and `@pdflapas/puppeteer` and `puppeteer` are optional peer dependenci
 
 `closeBrowser()` is still exported by `@pdflapas/pptxgenjs` and does nothing when `@pdflapas/puppeteer` is not
 installed. Without the packages, `renderer: "puppeteer"` throws on the first render:
-`renderer "puppeteer" needs the optional packages @pdflapas/puppeteer and puppeteer: install them (npm install
-@pdflapas/puppeteer puppeteer), or leave renderer out for the default WASM renderer`.
+`renderer "puppeteer" needs the optional packages @pdflapas/puppeteer and puppeteer: add @pdflapas/puppeteer from the
+release zip (its INSTALL.md) and puppeteer to your dependencies, or leave renderer out for the default WASM renderer`.
 
 If you move to the default instead, check:
 

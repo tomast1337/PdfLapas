@@ -16,7 +16,7 @@
     "build:wasm:docker": "WASM_BUILD=docker sh packages/wasm/build-wasm.sh",
     "build:native": "sh packages/native/build-native.sh",
     "test:package": "node scripts/test-package.ts",
-    "publish:npm": "node scripts/publish.ts",
+    "release:zip": "node scripts/release.ts",
     "typecheck": "node --max-old-space-size=2048 --stack-size=8192 ./node_modules/typescript/bin/tsc --noEmit",
     "test": "bun test",
     "test:visual": "bun run tests/visual/compare.ts",

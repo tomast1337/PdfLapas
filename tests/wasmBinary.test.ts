@@ -1,6 +1,6 @@
 import { test } from "bun:test";
 import { resolve } from "node:path";
-import { checkWasmBinary } from "../scripts/publish";
+import { checkWasmBinary } from "../scripts/release";
 
 // A binary built from older Rust sources fails unrelated WASM tests in ways that take long to trace;
 // this names the cause. Without a binary the WASM tests skip, so this does too.

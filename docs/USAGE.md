@@ -19,9 +19,10 @@ PuppeteerGen is a library that implements the PptxGenJS interface to generate PD
 
 ## Installation
 
-```bash
-bun install
-```
+The packages are not on a registry. Unzip `pdflapas-<version>.zip` from the GitHub release into `vendor/pdflapas`,
+copy the `dependencies` and `overrides` snippet from the zip's `INSTALL.md` into `package.json` and run `npm install`.
+Keep every entry of `overrides`, and in `dependencies` only the packages you import. The README's
+[Install](../README.md#install) section shows the snippet.
 
 ## Quick Start
 

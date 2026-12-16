@@ -243,68 +243,48 @@ The crops (`chromium.png`, `wasm.png`, `pdfkit.png`) land in `.visual-parity/css
 
 ## Releases
 
-`.github/workflows/release.yml` (manual, or on a `v*` tag) runs every CI job,
-rebuilds the `.wasm` in Docker and checks it matches CI's build and the
-committed hash, packs every public package, checks the `@pdflapas/wasm` tarball
-carries that binary, and runs `npm publish --dry-run`. On a tag it also checks
-every package version matches the tag and creates the GitHub release with the
-attested tarballs. It never publishes to npm: by decision, the maintainer
-publishes locally with their own npm login and 2FA, so CI holds no npm token.
+Releases are not published to a registry. A release is `pdflapas-<version>.zip` on the tag's GitHub release: every
+public `@pdflapas/*` package as an npm tarball, a `SHA256SUMS` of them and an `INSTALL.md` with the exact
+`dependencies` and `overrides` snippet for that version. Users unzip it into `vendor/pdflapas` in their repository
+and `npm install` the tarballs by `file:` path (README, "Install").
 
-First time only: create the `@pdflapas` organization on npmjs.com (Add
-Organization, free plan for public packages) under the maintainer's account;
-the scope does not exist until then. Then deprecate the old unscoped package,
-which this repository no longer contains:
+`bun run release:zip` (`scripts/release.ts`, on Node.js 22.18 or later, with `zip` and `unzip` on the path) builds
+the packages, packs every public one into `release/pdflapas-<version>/` and verifies each tarball (no `workspace:`
+specifiers, `@pdflapas/*` dependencies pinned to the release version, every `main`/`types`/`exports` file present,
+the `.wasm` hash), writes `SHA256SUMS`, `INSTALL.md` and `release/pdflapas-<version>.zip`, then installs the zip in an
+empty npm project exactly as `INSTALL.md` says, with `@pdflapas/*` registry lookups pointed at an unreachable
+address, and renders a slide with `toPdf()`. That is a dry run: nothing is uploaded. CI's "Build and test package"
+job runs it on every push and pull request, so a change that breaks installing from the zip fails there.
+`--upload` also attaches the zip to the `v<version>` GitHub release (`gh release upload`, creating the release when
+the tag has none); only the Release workflow passes it.
 
-```bash
-npm deprecate puppeteer-pptxgenjs "Renamed: use @pdflapas/pptxgenjs (and @pdflapas/react, @pdflapas/wasm for the /react and /wasm subpaths)"
-```
+`.github/workflows/release.yml` (manual, or on a `v*` tag) runs every CI job, rebuilds the `.wasm` in Docker and
+checks it matches CI's build and the committed hash, then runs `scripts/release.ts`. On a tag it first checks every
+package version matches the tag, passes `--upload` with the workflow's own `GITHUB_TOKEN` (no other secret), and
+attests the zip and its tarballs. A manual run only dry-runs and keeps the zip as a workflow artifact.
 
 Each release:
 
-1. On a branch, bump every package (the private shim too, so the versions
-   stay equal) and open a PR:
+1. On a branch, bump every package (the private ones too, so the versions stay equal) and open a PR:
 
     ```bash
     for package in packages/*/; do (cd "$package" && bun pm version 0.3.0 --no-git-tag-version); done
     ```
 
-2. Merge it, then tag the merge commit on `main` and push the tag. The
-   Release workflow builds the GitHub release and the attested tarballs:
+2. Merge it, then tag the merge commit on `main` and push the tag. The Release workflow builds the zip and
+   attaches it to the tag's GitHub release:
 
     ```bash
     git switch main && git pull --ff-only
     git tag -a v0.3.0 -m v0.3.0 && git push origin v0.3.0
     ```
 
-3. `bun run build:wasm` (the binary must match the committed hash), then
-   `bun run publish:npm`. This is a dry run: it checks the tree is clean, on
-   `main`, equal to `origin/main` and tagged `v<version>` (pushed), that all
-   public packages share that version and the `.wasm` matches its hash; runs
-   `bun run test:package`; packs each package into `release/` and verifies the
-   tarball (no `workspace:` specifiers, `@pdflapas/*` dependencies pinned to the
-   release version, every `main`/`types`/`exports` file present, the `.wasm`
-   hash); prints the plan; and runs `npm publish --dry-run` in dependency order
-   (model, then puppeteer and wasm, then pptxgenjs, then react).
-4. `bun run publish:npm --yes` publishes. npm prompts for the one-time
-   password, or pass `--otp=123456`. A version already on npm is skipped, so a
-   run that stopped half-way can be rerun. A prerelease (`0.3.0-rc.1`) needs
-   `--tag=next` (or another dist-tag) so it does not become `latest`.
-
-Local publishes carry no npm provenance attestation (`--provenance` only works
-from CI); the attested tarballs are the ones on the GitHub release.
-
-`@pdflapas/native`'s platform packages (`@pdflapas/native-linux-x64-gnu`,
-`-linux-arm64-gnu`, `-linux-x64-musl`, `-linux-arm64-musl`, `-darwin-arm64`,
-`-darwin-x64`, `-win32-x64-msvc`) hold a library that only CI builds, each on a
-runner of its OS and CPU ("Native build" jobs). The Release workflow checks each
-library against its build's checksum, packs the seven platform tarballs into the release (listed in `SHA256SUMS`) and dry-runs them
-with the others. Once they and `@pdflapas/native` are public (#458),
-`bun run publish:npm` downloads those tarballs from the tag's GitHub release
-with `gh release download` (install the GitHub CLI and `gh auth login` first),
-checks them against `SHA256SUMS` and that each carries its library, and
-publishes them before `@pdflapas/native`. Until then all eight are private and
-skipped.
+`@pdflapas/native` and its platform packages (`@pdflapas/native-linux-x64-gnu`, `-linux-arm64-gnu`,
+`-linux-x64-musl`, `-linux-arm64-musl`, `-darwin-arm64`, `-darwin-x64`, `-win32-x64-msvc`) are private until #612,
+so the zip leaves them out. Each platform package holds a library that only CI builds, on a runner of its OS and CPU
+("Native build" jobs). The Release workflow checks each library against its build's checksum and puts it in its
+package before `scripts/release.ts` runs; once the packages are public, `--upload` refuses a platform tarball
+without its library, while a local dry run packs this host's library only.
 
 ## Compatibility changes
 

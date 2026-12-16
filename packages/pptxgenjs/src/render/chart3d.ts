@@ -962,12 +962,12 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         const tableLeft = side;
         const tableRight = width - side;
         const columnsLeft = tableLeft + 3 * LEGEND_TEXT_GAP + (table.keys ? keyPx + LEGEND_TEXT_GAP : 0) + widestName;
-        const tableTop = area.y + area.height + gap;
+        // Below the box, and below the floor's labels where they stay (their band, turned or level), as PowerPoint draws it.
+        const tableTop = area.y + area.height + gap + (labelsHigh ? 0 : categoryLabelBand) + turnedBand;
         const tableBottom = tableTop + (chart.series.length + 1) * tableRowPx;
         // On a date axis a column per category, named by its date, in category order: a time-line slot wide, or sharing
         // the table's width (dateColumns, as on a 2D chart). LibreOffice 26.2.6 draws the slot-wide ones on a bar3D chart
-        // too (#631). shortcut: PowerPoint's bar3D table on a date axis is not measured, so it takes its 2D columns; check
-        // it when a PowerPoint export of one is available.
+        // too (#631), and PowerPoint its 2D columns sharing the width (6 monthly and 20 daily columns, #643).
         const tableColumns = dateSlots?.categoryLabels ?? labels;
         const columnCount = dateSlots ? tableColumns.length : categoryCount;
         const column = (tableRight - columnsLeft) / Math.max(1, dateSlots && table.dateColumns === "slots" ? categoryCount : columnCount);

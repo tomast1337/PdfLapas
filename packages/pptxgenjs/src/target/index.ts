@@ -574,6 +574,12 @@ export type RenderingTargetProfile = {
      * `catAxisMaxVal`, or labels every spoke and ignores the bounds (`NormalizedChartCatAxis.labelSkip`).
      */
     readonly radarReadsDateAxisScale: boolean;
+    /**
+     * Whether date serials with a number format (`catLabelFormatCode` "0", "General") lie on a time line as with a date
+     * format (`dateSlots`), or stay text categories, one a slot, `catAxisMajorUnit` labelling every nth
+     * (`NormalizedChartCatAxis.labelSkip`) and the time units and catAxisMinVal and catAxisMaxVal changing nothing.
+     */
+    readonly numberSerialsOnTimeLine: boolean;
     /** The time unit of a date axis's `catAxisMinorUnit` without `catAxisMinorTimeUnit`: days, or the base unit (`dateSlots.minorTicks`). */
     readonly dateAxisMinorTimeUnit: "days" | "baseUnit";
     /**

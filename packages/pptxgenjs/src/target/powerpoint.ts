@@ -1089,6 +1089,10 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // (`catAxisMajorUnit: 2` months) names every other spoke, and R06 (catAxisMinVal..catAxisMaxVal over four months)
     // draws about a hundred unnamed spokes, one a day, which PdfLapas does not draw.
     radarReadsDateAxisScale: true,
+    // Its PDF export of synthetic line, column and bar3D charts over six serials from 45,292 (#643, catLabelFormatCode
+    // "0", "#,##0" and "General") labels gapped ones (45,292, 45,294, 45,299, 45,310 ...) a category each, evenly
+    // spaced, with `catAxisBaseTimeUnit: "days"` too, and every other one (45,292, 45,299, 45,320) for `catAxisMajorUnit: 2`.
+    numberSerialsOnTimeLine: false,
     // Its export of an eight-month column chart with `catAxisMinorUnit: 1` and no catAxisMinorTimeUnit (M03) ticks
     // monthly, as with `months` (#593).
     dateAxisMinorTimeUnit: "baseUnit" as const,

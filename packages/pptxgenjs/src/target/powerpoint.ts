@@ -561,17 +561,19 @@ const HIGHLIGHT_BAND = Object.freeze({
  * 16.988 -> 17.04, in a cell 11.669 -> 11.64 and 17.503 -> 17.52. The grid is the page's (on real decks baselines
  * and word starts land on whole 600 dpi px of the page); those boxes sat at 0.2, 1.0, 1.8 and 2.8 in, on the grid,
  * so rounding the page y and rounding the offset below the line top agree there.
- * shortcut: the baseline is rounded below its line's top, on the page's grid only while that top is: box y and
- * insets in 1/600 in (any whole 0.01 in), sizes in whole 0.1pt (a 1.2 x size pitch) and paragraph spacing in
- * multiples of 0.72pt; round the page y when a renderer lays text out from the model's page positions.
+ * shortcut: the baseline is rounded below the text block's top (a vertical box's below its line's), on the page's
+ * grid only while that top is: box y and insets in 1/600 in (any whole 0.01 in); round the page y when a renderer
+ * lays text out from the model's page positions.
  * It rounds every later baseline the same way, each at its exact distance below the box's top, so the pitch averages
  * the exact one and never drifts (#826): measured against its PDF export of synthetic decks (240 boxes: exact 11 to
  * 35pt and x0.8 to x2 spacing at 10, 12 and 18pt, paragraph gaps of 1 to 13pt, Calibri and Times New Roman, boxes 0,
  * 1/3, 1/2 and 2/3 of a step off the grid), each baseline k is round(A + k P) steps, P the exact pitch: exact 31pt
- * is 258, 258, 259, 258 steps apart (258.33).
- * shortcut: later baselines keep the exact pitch from the rounded first one, so each is off PowerPoint's by its own
- * rounding, 0.09 to 0.17pt at most on those decks, never accumulating; CSS line-height spaces a paragraph's lines
- * evenly, so rounding each one needs per-line positions in every renderer. Do that when a deck shows a line off by more.
+ * is 258, 258, 259, 258 steps apart (258.33), and a baseline on a half step takes the lower one (16.56px, 103.5
+ * steps, at 104).
+ * A horizontal paragraph keeps its exact baselines and carries the grid (`lineBox.baselineGrid`), and each renderer
+ * rounds each line's own baseline from the block's top: 1,334 of 1,600 baselines of those decks within 0.03pt in WASM
+ * and PDFKit (967 rounding the first only, worst 0.062pt from 0.162pt), 876 in Chromium (722), which paints
+ * baselines on whole device px (1/8 px).
  * It draws each run's glyphs at its size rounded to the nearest 1/600 in, 0.12pt (`glyphSizeGridPerInch`), and lays
  * the text out at the size itself: measured against its PDF export of a synthetic deck (one line of Arial at 6, 7,
  * 8, 9, 9.5, 10, 11, 12, 14 and 16pt, and tables of 9.5 and 10pt cells), 179 of its 186 text objects are drawn at the
@@ -593,16 +595,23 @@ const HIGHLIGHT_BAND = Object.freeze({
  * steps at 8pt (grid 192, drawn 192.96), 179.39pt over 18 at 10pt (180, 179.28) and 180.24pt over 9 at 20pt (180,
  * 180.36). A face picked again at a line start before another face takes one more 1/600 in per glyph (MS Gothic's 是
  * and kana 20.16pt at 20pt, 16.08pt at 16pt, 10.08pt at 10pt) where the drawn size is off the 1/600 in grid, and none
- * at 12 or 24pt, on a line all in that face, or in Yu Gothic or Malgun Gothic. Neither sum places every glyph within
+ * at 12 or 24pt, on a line all in that face, or in Yu Gothic or Malgun Gothic: MS Gothic's glyphs on the in-word rule
+ * step their device width rounded up to an even px (`evenFallbackDeviceWidths`), 76 px at 9pt (ppem 75), 84 at 10pt
+ * (83), 118 at 14pt (117), 134 at 16pt (133), 168 at 20pt (167), the even ppems as they are; not explained. Neither sum places every glyph within
  * 0.2pt. Measured again (Arial with 这, 한, あ and 是, 8 to 28pt, the first line of 16 in a row): Microsoft JhengHei's and
  * Malgun Gothic's glyphs follow the in-word rule (`inWordDeviceAdvances`) with each glyph ppem px wide, all 180 steps
  * within 0.5 px (600 dpi), the layout 67, and so they are drawn in a box that does not wrap (normalize/text.ts); MS
  * Gothic's keep within about 1 px of the layout at a line start, 149 of 180 on a tighter rule
  * (`fallbackDeviceAdvances`), 130 on the layout, 73 on the in-word rule.
- * shortcut: after Latin text MS Gothic's glyphs drift up to 3.7 px ahead of the layout, some steps 1 px wider than ppem
- * (30 of 108 within 0.5 px on its rule, 51 on the in-word rule), and a glyph of a face picked again at a line start
- * before another face steps 1 px wider at 9, 10, 14, 16 and 20pt (108 of 192 steps of such wrapped lines within 0.5
- * px); model them when a deck shows what sets that px. Wrapped lines keep the layout (normalize/text.ts).
+ * Each wrapped line counts its device positions from its own start and ends on the layout, so they move no break
+ * (normalize/advanceGrid.ts). Measured on synthetic decks of lines of 5 that start in one face and go on in another
+ * (12 sizes, 8 to 24pt): 1,206 of 1,312 glyphs within 0.5 px of PowerPoint's (838 keeping the layout on wrapped lines,
+ * 1,010 without even widths), every break PowerPoint's. Only paragraphs all of Han and kana take them so: with
+ * punctuation or other text the lines start where line-break rules put them, which the layout knows and the device sums
+ * do not, so those keep the layout (normalize/text.ts).
+ * shortcut: after Latin text MS Gothic's glyphs still drift up to 1 px either way inside the line (541 of 1,086 glyphs
+ * of such lines within 0.5 px, 514 before even widths, each line's last now within 0.5 px); model it when a deck shows
+ * what sets that px.
  * It has no line break before an opening bracket that follows a closing one or "%" (`joinsOpeningBracket`, a
  * U+2060 WORD JOINER in the run text), where UAX #14 (Chromium, LibreOffice) has one: measured against its PDF
  * export of a synthetic deck (Arial 10pt, "lorem " then the token in text boxes 0.75-1.15 in wide, margin 0),
@@ -911,6 +920,7 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     glyphSizeGridPerInch: PAGE_GRID_PER_INCH,
     inWordDeviceAdvances: IN_WORD_DEVICE_ADVANCES,
     fallbackDeviceAdvances: { "ms gothic": MS_GOTHIC_DEVICE_ADVANCES },
+    evenFallbackDeviceWidths: ["ms gothic"],
     baselineGridPerInch: PAGE_GRID_PER_INCH,
     wrapWidthGridPt: PPTX_DEFAULTS.units.pointsPerInch / ADVANCE_GRID_PER_INCH,
     textStretchInches: 1 / PAGE_GRID_PER_INCH,

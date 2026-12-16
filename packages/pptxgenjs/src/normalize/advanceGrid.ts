@@ -22,9 +22,10 @@ export type PairKerning = { kind: "none" } | { kind: "kerned"; grid: { kind: "ro
 
 /**
  * Where glyphs inside a word go: on the layout's advances, or at device widths pulled toward them (`DeviceAdvanceRule`,
- * RenderingTargetProfile.inWordDeviceAdvances).
+ * RenderingTargetProfile.inWordDeviceAdvances). `evenFallbackWidths`: the glyphs a fallback face draws step their device
+ * width rounded up to an even px (RenderingTargetProfile.evenFallbackDeviceWidths).
  */
-export type InWordAdvances = { kind: "layout" } | { kind: "device"; rule: DeviceAdvanceRule };
+export type InWordAdvances = { kind: "layout" } | { kind: "device"; rule: DeviceAdvanceRule; evenFallbackWidths?: true };
 
 /** A glyph as `devicePositions` steps it, in device px: its device width and its layout advance, both kerned. */
 export type DeviceGlyph = { readonly device: number; readonly ideal: number };
@@ -96,7 +97,9 @@ export type GridSpacing = { kind: "grid"; spacing: WordSpacing } | { kind: "natu
  * how many stretches of spaces the line has had so far, for DeviceAdvanceRule.gapLeadPx. `line`: where the line the
  * target breaks the paragraph into (PowerPoint's rule: a word goes to the next line when its rounded end, from the line's
  * start, is past `area`'s width) starts, `rounded` and `laidOut` at its first word; device positions and the lead count
- * from it, as PowerPoint places each line's words from its own start. `next`: the next run on the line (NextRun). */
+ * from it, as PowerPoint places each line's words from its own start. `next`: the next run on the line (NextRun).
+ * `untracked`: the paragraph is not all Han and kana, or a run before it in an area that wraps may have started a line
+ * `line` does not know (normalizeTextRun). */
 export type GridCursor = {
     rounded: number;
     laidOut: number;
@@ -109,6 +112,7 @@ export type GridCursor = {
     gaps?: number;
     line?: { readonly rounded: number; readonly laidOut: number };
     next?: NextRun;
+    untracked?: boolean;
 };
 
 /**
@@ -549,16 +553,20 @@ export function advanceGridWordSpacing(
             // break unit, and the last piece ending where the word's sums do. Each glyph steps its
             // device width at the drawn size's ppem, the hdmx width or else its advance scaled and rounded, kerned in
             // whole px; its layout advance is the rounded one plus its pair, as above. A character the run's face lacks
-            // steps the width of the face that draws it (`drawing`), a break marker none.
-            const { rule } = inWord;
+            // steps the width of the face that draws it (`drawing`), rounded up to an even px where `evenFallbackWidths`,
+            // a break marker none.
+            const { rule, evenFallbackWidths } = inWord;
             const devicePerPx = rule.dotsPerInch / CSS_PX_PER_INCH;
             const ppem = Math.round((drawnSizePt * rule.dotsPerInch) / POINTS_PER_INCH);
             const glyphs: DeviceGlyph[] = [];
             const naturals: number[] = [];
+            // Where each glyph starts on the layout, px from the paragraph's start as `rounded` is.
+            const layoutStarts: number[] = [];
             let roundedSum = 0;
             let pairs = 0;
 
             for (const [at, character] of characters.entries()) {
+                layoutStarts.push(rounded + roundedSum + pairs);
                 const last = at === characters.length - 1;
                 const right = last ? (next === undefined || next.includes("\t") ? undefined : next[0]) : characters[at + 1];
                 const advanced = advance(character);
@@ -566,8 +574,9 @@ export function advanceGridWordSpacing(
                 const codePoint = character.codePointAt(0) ?? 0;
                 const face = drawing === undefined || font.advances.has(codePoint) ? font : drawing;
                 const units = face.advances.get(codePoint) ?? (fallsBackFullWidth(character, font) ? face.unitsPerEm : 0);
+                const scaled = face.deviceWidths?.get(ppem)?.get(codePoint) ?? Math.round((units * ppem) / face.unitsPerEm);
                 const device =
-                    (face.deviceWidths?.get(ppem)?.get(codePoint) ?? Math.round((units * ppem) / face.unitsPerEm)) +
+                    (evenFallbackWidths === true && face !== font && face.advances.has(codePoint) ? 2 * Math.ceil(scaled / 2) : scaled) +
                     Math.round((kernUnits(character, right) * ppem) / font.unitsPerEm) +
                     Math.round((boldWideningPt * rule.dotsPerInch) / POINTS_PER_INCH) +
                     boldDevicePx;
@@ -580,12 +589,46 @@ export function advanceGridWordSpacing(
                 }
             }
 
-            const positions = devicePositions(glyphs, (rounded - line.rounded) * devicePerPx, rule);
             const total = naturals.length;
-            const first = positions[0] ?? 0;
             const wordPieces: NormalizedWordPiece[] = [];
             // Its pieces hold one full-width character each, a span of their own, as in the layout (below).
             const perGlyph = characters.some(character => fallsBackFullWidth(character, font));
+            // Where the target breaks such a word in a box that wraps (#754): each full-width character is a break
+            // opportunity, and one whose rounded end, from its line's start, is past the area starts the next line, as a
+            // word does (`wraps`). Each line's glyphs count their device positions from its own start, and the glyph that
+            // ends a line ends where the layout does, so the device widths move no break: with them counted from the
+            // line before, a glyph up to 0.56 px ahead of the layout at a line's end moved the break of boxes that fit the
+            // layout exactly (tests/eastAsianLineBreak.test.ts). `starts`: each line's first glyph and its layout start.
+            const starts: { at: number; rounded: number }[] = [{ at: 0, rounded: line.rounded }];
+
+            if (perGlyph && cursor.area !== undefined && cursor.area.wraps !== false) {
+                for (const [at, start] of layoutStarts.entries()) {
+                    const lineStart = starts[starts.length - 1]?.rounded ?? line.rounded;
+                    const glyphEnd = start + (glyphs[at]?.ideal ?? 0) / devicePerPx;
+
+                    if (start > lineStart && (glyphEnd - lineStart) * devicePerPx > cursor.area.width + WRAP_NOISE) {
+                        starts.push({ at, rounded: start });
+                    }
+                }
+            }
+
+            // Each line's device positions, from its start.
+            const positions: number[] = [];
+
+            for (const [index, { at, rounded: lineStart }] of starts.entries()) {
+                const to = starts[index + 1]?.at ?? total;
+
+                positions.push(...devicePositions(glyphs.slice(at, to), (index === 0 ? rounded - lineStart : 0) * devicePerPx, rule));
+            }
+
+            const first = positions[0] ?? 0;
+            const lastStart = starts[starts.length - 1];
+
+            // The word's last line is the line the next words count from.
+            if (starts.length > 1 && lastStart !== undefined) {
+                line = { rounded: lastStart.rounded, laidOut: floorBreakUnit(lastStart.rounded) };
+                cursor.gaps = 0;
+            }
 
             rounded += pairs + edge + roundedSum;
             // In a right-aligned or centred paragraph the word ends at its last glyph's device end (GridCursor
@@ -620,8 +663,31 @@ export function advanceGridWordSpacing(
 
             trim = cursor.endsByDevice === true && cursor.area?.align !== "left" ? floorBreakUnit(layoutEnd - line.laidOut - alignedEnd / devicePerPx) : 0;
             const end = layoutEnd - trim;
-            // Where glyph `at` starts, px from the word's start; glyph `total` is the word's end, the layout's.
-            const target = (at: number) => (at >= total ? end - laidOut : ((positions[at] ?? first) - first) / devicePerPx);
+            // Where glyph `at` starts, px from the word's start; glyph `total` is the word's end, the layout's. A glyph that
+            // starts a line after the word's first starts where the layout does, the line's next ones from there, and the
+            // line's first glyph is at least its layout advance wide, so the line before cannot take it.
+            const target = (at: number) => {
+                if (at >= total) {
+                    return end - laidOut;
+                }
+
+                let lineIndex = 0;
+
+                while ((starts[lineIndex + 1]?.at ?? total) <= at) {
+                    lineIndex += 1;
+                }
+
+                const lineStart = starts[lineIndex];
+
+                if (lineIndex === 0 || lineStart === undefined) {
+                    return ((positions[at] ?? first) - first) / devicePerPx;
+                }
+
+                const from = floorBreakUnit(lineStart.rounded) - laidOut;
+                const position = from + (positions[at] ?? 0) / devicePerPx;
+
+                return at === lineStart.at + 1 ? Math.max(position, from + (glyphs[lineStart.at]?.ideal ?? 0) / devicePerPx) : position;
+            };
             let from = 0;
             let start = laidOut;
 

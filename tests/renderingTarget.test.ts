@@ -14,6 +14,24 @@ import { KERNING_CASES } from "./visual/fixture";
 afterAll(closeBrowser);
 
 /** 10pt text in a text box, a table cell and a slide number (every place runs come from), then a 14pt run with and without charSpacing. */
+/**
+ * Where the renderers draw a first line's baseline on the PowerPoint target's 1/600 in grid (0.16px, a half step to the
+ * lower one; #826): the model and HTML keep it unrounded with data-baseline-grid.
+ */
+const onGrid = (value: number) => Math.round(Math.round(value / 0.16 + 1e-3) * 0.16 * 1e6) / 1e6;
+/** A paragraph's line box with its baselines where the renderers draw a first line. */
+const drawn = <Box extends { baseline: number; markBaseline?: number; breakBaseline?: number; baselineGrid?: number }>(box: Box): Box =>
+    box.baselineGrid === undefined
+        ? box
+        : {
+              ...box,
+              baseline: onGrid(box.baseline),
+              ...(box.markBaseline === undefined ? {} : { markBaseline: onGrid(box.markBaseline) }),
+              ...(box.breakBaseline === undefined ? {} : { breakBaseline: onGrid(box.breakBaseline) }),
+          };
+/** HTML paragraph attributes with their baselines where the renderers draw a first line. */
+const drawnAttributes = (html: string | undefined) => (html?.includes('data-baseline-grid="0.16px"') ? html.replace(/(data-(?:line|mark|break)-baseline=")([^"]*)/g, (_, name: string, value: string) => `${name}${onGrid(Number(value))}`) : html);
+
 function deck(presentation: PuppeteerGen): PuppeteerGen {
     const slide = presentation.addSlide();
 
@@ -223,7 +241,7 @@ describe("rendering targets", () => {
     // and on the 0.12pt baseline grid (RENDERING_TARGETS.baselineGridPerInch) 12.96, 24.36, 32.4, 22.56, 13.56, 9.0, 16.2.
     test("with explicit line spacing the PowerPoint target puts the baseline at 0.75 of the line height; LibreOffice at 0.2em above its bottom", async () => {
         const box = (options: Parameters<typeof normalizeText>[1], target?: Parameters<typeof normalizeText>[2]) => {
-            const { height, baseline } = normalizeText("Line", options, target).paragraphs[0]!.lineBox;
+            const { height, baseline } = drawn(normalizeText("Line", options, target).paragraphs[0]!.lineBox);
 
             return [height, baseline].map(value => Math.round(pixelsToPoints(px(value)) * 1000) / 1000);
         };
@@ -257,7 +275,7 @@ describe("rendering targets", () => {
         };
 
         // 32.4pt = 43.2px line: 32.4px with PowerPoint, 32.48px (203/600 in) on its grid; 43.2 - 4.8 = 38.4px with LibreOffice.
-        expect(await baselines(new PuppeteerGenPowerPoint())).toEqual([32.48]);
+        expect((await baselines(new PuppeteerGenPowerPoint())).map(onGrid)).toEqual([32.48]);
         expect(await baselines(new PuppeteerGenLibreOffice())).toEqual([expect.closeTo(38.4, 6)]);
     });
 
@@ -363,7 +381,8 @@ describe("rendering targets", () => {
         ];
 
         for (const [fontFace, fontSize, options, measuredEm] of cases) {
-            const { lineBox, spaceAfter } = normalizeText("Line", { fontFace, fontSize, ...options }, "powerpoint").paragraphs[0]!;
+            const { lineBox: box, spaceAfter } = normalizeText("Line", { fontFace, fontSize, ...options }, "powerpoint").paragraphs[0]!;
+            const lineBox = drawn(box);
             const below = pixelsToPoints(px(lineBox.height + spaceAfter - (lineBox.markBaseline ?? lineBox.baseline)));
 
             // Within one step of the 0.12pt baseline grid.
@@ -377,7 +396,7 @@ describe("rendering targets", () => {
     // 20pt in 23pt lines 18.36 and 17.86; Courier New 20pt in 18pt lines 13.20 and 13.46.
     test("the PowerPoint target keeps the fonts' single-spaced descent under lines spaced closer than single", () => {
         const box = (options: Parameters<typeof normalizeText>[1]) => {
-            const { baseline, markBaseline } = normalizeText("Hxg", options, "powerpoint").paragraphs[0]!.lineBox;
+            const { baseline, markBaseline } = drawn(normalizeText("Hxg", options, "powerpoint").paragraphs[0]!.lineBox);
 
             return [baseline, markBaseline ?? baseline].map(value => Math.round(pixelsToPoints(px(value)) * 100) / 100);
         };
@@ -410,7 +429,7 @@ describe("rendering targets", () => {
         type Input = Parameters<typeof normalizeText>[0];
         type Options = Parameters<typeof normalizeText>[1];
         const box = (input: Input, options: Options, target: "libreoffice" | "powerpoint") => {
-            const { height, baseline } = normalizeText(input, options, target).paragraphs[0]!.lineBox;
+            const { height, baseline } = drawn(normalizeText(input, options, target).paragraphs[0]!.lineBox);
 
             return [height, baseline].map(value => Math.round(pixelsToPoints(px(value)) * 1000) / 1000);
         };
@@ -462,7 +481,7 @@ describe("rendering targets", () => {
 
         // 18pt = 24px on a 28.8px line: 28.8 x 1854/2288 = 23.337px with PowerPoint, 23.36px (146/600 in) on its grid;
         // 24px with LibreOffice.
-        expect(await baselines(new PuppeteerGenPowerPoint())).toEqual([23.36]);
+        expect((await baselines(new PuppeteerGenPowerPoint())).map(onGrid)).toEqual([23.36]);
         expect(await baselines(new PuppeteerGenLibreOffice())).toEqual([expect.closeTo(24, 6)]);
     });
 
@@ -475,7 +494,11 @@ describe("rendering targets", () => {
         type Options = Parameters<typeof normalizeText>[1];
         const pt = (value: number | undefined) => (value === undefined ? undefined : Math.round(pixelsToPoints(px(value)) * 1000) / 1000);
         const boxes = (input: Input, options: Options, target: "libreoffice" | "powerpoint" = "powerpoint", themeFontFace?: string) =>
-            normalizeText(input, options, target, undefined, themeFontFace).paragraphs.map(({ lineBox }) => [pt(lineBox.baseline), pt(lineBox.markBaseline), pt(lineBox.breakBaseline)]);
+            normalizeText(input, options, target, undefined, themeFontFace).paragraphs.map(({ lineBox }) => {
+                const { baseline, markBaseline, breakBaseline } = drawn(lineBox);
+
+                return [pt(baseline), pt(markBaseline), pt(breakBaseline)];
+            });
 
         // 21.6 x 17.503 / (17.503 + 4.752) = 16.988: Arial's ascent and the Calibri mark's descent scaled back into the
         // line. Every baseline below is the rule's on the 0.12pt grid (the rule's in the comments): 17.503 and 16.988 here.
@@ -525,12 +548,12 @@ describe("rendering targets", () => {
                 { x: 1, y: 1, w: 3, h: 2 },
             );
 
-            return (await presentation.toHtml()).html.match(/class="text-paragraph"( data-[a-z-]*="[^"]*")*/)?.[0];
+            return drawnAttributes((await presentation.toHtml()).html.match(/class="text-paragraph"( data-[a-z-]*="[^"]*")*/)?.[0]);
         };
 
         // From FONT_WIN_METRICS (no installed-font lookup): a 44.8px line, Times New Roman at 36.049px; the break and the
         // mark, Calibri at 28pt, pull both lines to 35.181px. On the 1/600 in grid: 36px and 35.2px.
-        expect(await attributes(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null }))).toBe('class="text-paragraph" data-line-baseline="36" data-mark-baseline="35.2" data-break-baseline="35.2"');
+        expect(await attributes(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null }))).toBe('class="text-paragraph" data-line-baseline="36" data-mark-baseline="35.2" data-break-baseline="35.2" data-baseline-grid="0.16px"');
         expect(await attributes(new PuppeteerGenLibreOffice())).toMatch(/^class="text-paragraph" data-line-baseline="37\.333\d*"$/);
     });
 
@@ -674,7 +697,9 @@ describe("rendering targets", () => {
         };
 
         // 40pt Arial: PowerPoint's 1.2 x 53.33px line, its baseline from Arial's win metrics on the 0.12pt grid.
-        expect(await html(new PuppeteerGenPowerPoint())).toEqual([51.84, expect.closeTo(64, 6), expect.closeTo(26.667, 3)]);
+        const [baseline = 0, ...rest] = (await html(new PuppeteerGenPowerPoint())) ?? [];
+
+        expect([onGrid(baseline), ...rest]).toEqual([51.84, expect.closeTo(64, 6), expect.closeTo(26.667, 3)]);
         // LibreOffice's 64px line grows 22.19px (16.64pt) below; the baseline stays 1em down.
         expect(await html(new PuppeteerGenLibreOffice())).toEqual([expect.closeTo(53.333, 3), expect.closeTo(64 + 22.187, 3), expect.closeTo(26.667, 3)]);
     });
@@ -688,13 +713,13 @@ describe("rendering targets", () => {
 
             presentation.addSlide().addTable([cells], { x: 1, y: 1, w: 6 });
 
-            return [...(await presentation.toHtml()).html.matchAll(/class="text-paragraph"((?: data-[a-z-]*="[^"]*")*)/g)].map(([, attributes]) => attributes);
+            return [...(await presentation.toHtml()).html.matchAll(/class="text-paragraph"((?: data-[a-z-]*="[^"]*")*)/g)].map(([, attributes]) => drawnAttributes(attributes));
         };
         const single = { text: "Line", options: { fontFace: "Arial", fontSize: 18 } };
         const broken = { text: [{ text: "Before" }, { text: "After", options: { softBreakBefore: true } }], options: { fontFace: "Arial", fontSize: 18 } };
 
         // 28.8px line: Arial alone 23.337px; the Calibri break scales it back to 22.650px. On the grid 23.36 and 22.72px.
-        expect(await paragraphs([single, broken])).toEqual([' data-line-baseline="23.36"', ' data-line-baseline="23.36" data-break-baseline="22.72"']);
+        expect(await paragraphs([single, broken])).toEqual([' data-line-baseline="23.36" data-baseline-grid="0.16px"', ' data-line-baseline="23.36" data-break-baseline="22.72" data-baseline-grid="0.16px"']);
     });
 
     // Measured against PowerPoint's PDF export of a synthetic deck: one line "Hxg" in Arial, top anchored, its first
@@ -715,7 +740,7 @@ describe("rendering targets", () => {
             [18, 17.04, 17.52],
         ];
         const lastLine = (fontSize: number, target: "libreoffice" | "powerpoint", markFontFace?: string) => {
-            const { baseline, markBaseline = baseline } = normalizeText("Hxg", { fontFace: "Arial", fontSize }, target, undefined, undefined, markFontFace).paragraphs[0]!.lineBox;
+            const { baseline, markBaseline = baseline } = drawn(normalizeText("Hxg", { fontFace: "Arial", fontSize }, target, undefined, undefined, markFontFace).paragraphs[0]!.lineBox);
 
             return Math.round(pixelsToPoints(px(markBaseline)) * 1000) / 1000;
         };

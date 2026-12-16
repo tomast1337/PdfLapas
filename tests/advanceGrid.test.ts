@@ -1617,8 +1617,71 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
             expect(Math.abs(start * 6.25 - (device[index] ?? 0))).toBeLessThan(0.25);
         }
 
+        // In a box that wraps (#754), 5 a line in 340 device px, each line counts its device positions from its own
+        // start and starts where the layout breaks it: wp-start's wrapped lines, 1,010 of 1,312 glyphs within 0.5 px of
+        // PowerPoint's from 838 on the layout, every break PowerPoint's.
+        const area: DeviceTextArea = { align: "left", left: 0, width: 340, remainder: 0 };
+        const wrapped = run("这".repeat(16), { rounded: 0, laidOut: 0, area });
+        const line = devicePositions(
+            Array.from({ length: 5 }, () => ({ device: 67, ideal: (2 * 600) / 18 })),
+            0,
+            DEVICE_RULE,
+        );
+
+        for (const lineStart of [0, 5, 10]) {
+            const first = wrapped[lineStart] ?? Number.NaN;
+
+            // On the layout within 1/8 of a 600 dpi px, the letter-spacing's rounding summed over the line before.
+            expect(Math.abs(first - lineStart * layout)).toBeLessThan(0.02);
+
+            for (let at = 1; at < 5; at++) {
+                expect(Math.abs(((wrapped[lineStart + at] ?? Number.NaN) - first) * 6.25 - (line[at] ?? 0))).toBeLessThan(0.25);
+            }
+        }
+
         // Without the drawing face the word keeps the layout's advances, 0.8 px short of the device steps at its end.
         expect(Math.abs((starts(wordSpacing("这".repeat(16), 8, ARIAL, GRID, 0, NO_PAIRS, undefined, "", drawnAt(8), DEVICE)).at(-1) ?? 0) - 15 * layout)).toBeLessThan(0.05);
+    });
+
+    // #754: measured against PowerPoint's PDF export of synthetic decks (lines of 5 that start in MS Gothic and go on in
+    // another face, 8 to 24pt), MS Gothic's glyphs on the in-word rule step their device width rounded up to an even px:
+    // 76 at 9pt (ppem 75), 84 at 10pt (83); 1,206 of 1,312 glyphs within 0.5 px of PowerPoint's, 1,010 at ppem px.
+    test("rounds a fallback face's device widths up to an even px with evenFallbackWidths", () => {
+        const kana = "あ".codePointAt(0) ?? 0;
+        const drawing: GlyphAdvances = { unitsPerEm: 256, advances: new Map([[kana, 256]]) };
+        const natural = pointsToPixels(pt(drawnAt(9)));
+        const steps = (inWord: InWordAdvances) => {
+            const pieces = wordSpacing("あ".repeat(4), 9, ARIAL, GRID, 0, NO_PAIRS, undefined, "", drawnAt(9), inWord, 0, 0, drawing).words[0];
+
+            if (pieces === undefined || typeof pieces === "number") {
+                throw new Error("a word not cut into pieces");
+            }
+
+            const glyphs = [0];
+
+            for (const piece of pieces) {
+                for (let index = 0; index < piece.characters; index++) {
+                    glyphs.push((glyphs.at(-1) ?? 0) + natural + piece.spacing);
+                }
+            }
+
+            return glyphs.slice(0, 4);
+        };
+        const expected = (device: number) =>
+            devicePositions(
+                Array.from({ length: 4 }, () => ({ device, ideal: (9 * 600) / 72 })),
+                0,
+                DEVICE_RULE,
+            );
+
+        for (const [inWord, device] of [
+            [DEVICE, 75],
+            [{ ...DEVICE, evenFallbackWidths: true }, 76],
+        ] as const) {
+            for (const [index, start] of steps(inWord).entries()) {
+                expect(Math.abs(start * 6.25 - (expected(device)[index] ?? 0))).toBeLessThan(0.25);
+            }
+        }
     });
 
     // #869, #699: measured against PowerPoint's PDF export of synthetic decks, a bold run of Franklin Gothic Medium or

@@ -2397,6 +2397,42 @@ describe("PDFKit renderer", () => {
         expect(lineEnd(short[0]?.fragments.slice(1) ?? [])).toBeCloseTo(144, 2);
     });
 
+    test("puts each line's baseline on data-baseline-grid from the block's top, as pdf-core (#826)", () => {
+        const faces = parseFonts(liberationSans);
+        const color = { rgb: [0, 0, 0], alpha: 1 } as const;
+        const run = { text: "Lorem", face: { family: "Liberation Sans", fallbacks: [], bold: false, italic: false }, size: 16, color, letterSpacing: 0, kerning: true, shift: 0, softBreakBefore: false, synthesis: { boldStroke: 0, italicShear: 0 } };
+        const paragraph = {
+            runs: [run],
+            align: "left",
+            rtl: false,
+            lineHeight: 23,
+            baseline: 16.56,
+            markBaseline: 16.56,
+            breakBaseline: 16.56,
+            spaceBefore: 0,
+            spaceAfter: 0,
+            tabSize: 96,
+            tabStops: [],
+            indent: 0,
+            textIndent: 0,
+            lineStartFaces: new Map(),
+        } as const;
+        const baselines = (baselineGrid?: number) =>
+            layoutText(
+                { paragraphs: [0, 1].map(() => ({ ...paragraph, ...(baselineGrid === undefined ? {} : { baselineGrid }) })), padding: [0, 0, 0, 0], anchor: "flex-start", wrap: true, fit: { kind: "none" }, mirrored: false, direction: "horizontal" },
+                400,
+                createShaper(faces),
+                () => {},
+            ).lines.map(line => line.baseline);
+
+        // 16.56 px is 103.5 steps of 0.16 px, a half step to the lower one (16.64); 23 + 16.56 px is 247.25 (39.52).
+        const [first, second] = baselines(0.16);
+
+        expect(first).toBeCloseTo(16.64, 6);
+        expect(second).toBeCloseTo(39.52, 6);
+        expect(baselines()).toEqual([16.56, 39.56]);
+    });
+
     test("refuses elements nested past the renderer's depth instead of exhausting the stack (#448)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
         const pres = new PuppeteerGen(PAGE, { renderer, createDocument });

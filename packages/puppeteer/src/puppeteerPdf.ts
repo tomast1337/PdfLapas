@@ -242,27 +242,31 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     }
 
     // The horizontal paragraphs whose last line (data-mark-baseline) or lines ending in a soft break
-    // (data-break-baseline) sit higher in their line box than data-line-baseline, where the print step put every line,
-    // with those raises as fractions of the line height: read before the text shrinking below scales the line height.
-    const marked: { paragraph: HTMLElement; mark: number; soft: number }[] = [];
+    // (data-break-baseline) sit elsewhere in their line box than data-line-baseline, where the print step put every
+    // line, or whose lines' baselines lie on a grid (data-baseline-grid), with those baselines as fractions of the line
+    // height: read before the text shrinking below scales the line height. `grid` is in line heights too, 0 for none.
+    const marked: { paragraph: HTMLElement; baseline: number; mark: number; soft: number; grid: number }[] = [];
 
-    for (const paragraph of Array.from(document.querySelectorAll<HTMLElement>(".text-paragraph[data-mark-baseline], .text-paragraph[data-break-baseline]"))) {
+    for (const paragraph of Array.from(document.querySelectorAll<HTMLElement>(".text-paragraph[data-mark-baseline], .text-paragraph[data-break-baseline], .text-paragraph[data-baseline-grid]"))) {
         const content = paragraph.parentElement;
 
         if (!content?.classList.contains("text-content") || content.parentElement?.dataset.textDirection !== "horizontal") {
             continue;
         }
 
-        const { lineBaseline = "", markBaseline = lineBaseline, breakBaseline = lineBaseline } = paragraph.dataset;
+        const { lineBaseline = "", markBaseline = lineBaseline, breakBaseline = lineBaseline, baselineGrid } = paragraph.dataset;
         const [baseline, mark, soft, height] = [parseFloat(lineBaseline), parseFloat(markBaseline), parseFloat(breakBaseline), parseFloat(paragraph.style.lineHeight)] as const;
+        const grid = baselineGrid === undefined ? 0 : /^[0-9.]+px$/.test(baselineGrid) ? parseFloat(baselineGrid) : NaN;
 
-        if (!Number.isFinite(baseline) || !Number.isFinite(mark) || !Number.isFinite(soft) || !height) {
+        if (!Number.isFinite(baseline) || !Number.isFinite(mark) || !Number.isFinite(soft) || !height || !(grid >= 0) || (baselineGrid !== undefined && !grid)) {
             const name = paragraph.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed text box";
 
-            throw new Error(`Cannot print '${name}': a .text-paragraph with data-mark-baseline or data-break-baseline needs numeric data-line-baseline, data-mark-baseline and data-break-baseline (px) and a px line-height (PdfLapas HTML profile)`);
+            throw new Error(
+                `Cannot print '${name}': a .text-paragraph with data-mark-baseline, data-break-baseline or data-baseline-grid needs numeric data-line-baseline, data-mark-baseline and data-break-baseline (px), a data-baseline-grid of '<number>px' above 0 and a px line-height (PdfLapas HTML profile)`,
+            );
         }
 
-        marked.push({ paragraph, mark: (baseline - mark) / height, soft: (baseline - soft) / height });
+        marked.push({ paragraph, baseline: baseline / height, mark: mark / height, soft: soft / height, grid: grid / height });
     }
 
     // Chromium puts a run's 0-height inline box (line-height 0) at its glyphs' middle, (ascent - descent) / 2 above the
@@ -929,8 +933,12 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
         // Client rects are in zoomed px (the print zoom on <html>), line heights in CSS px.
         const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
         const range = document.createRange();
-        // `before`: the nodes up to `offset` in the last move, else from `offset` in the first; `left`: across stacked columns.
-        const moves: { nodes: (Text | SVGSVGElement)[]; offset: number; before: boolean; property: "top" | "left"; by: number; bullet?: HTMLElement }[] = [];
+        // `before`: the nodes up to `offset` in the last move, else from `offset` in the first up to `end` in the last (to
+        // its end without one); `left`: across stacked columns.
+        const moves: { nodes: (Text | SVGSVGElement)[]; offset: number; end?: number; before: boolean; property: "top" | "left"; by: number; bullet?: HTMLElement }[] = [];
+        // A line moved less than this, in CSS px, stays: far below a device px at the print zoom, above the layout unit
+        // noise of a measured paragraph top (1/1,024 px).
+        const MOVE_EPSILON = 0.01;
         const length = (node: Text | SVGSVGElement) => (node instanceof Text ? node.length : 1);
         /**
          * The centre across its line of the character at `offset` in `node`, in client px, where its line puts it (its
@@ -1017,6 +1025,56 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
             return { kind: "start", ...start };
         };
+        /**
+         * Where each line of `nodes` starts: the node index and offset of its first character. Lines only move on through
+         * the text, so a character starts the next line when its centre is more than half a line past the first
+         * character's of the line before; one that draws no box stays on its line.
+         */
+        const lineStartsOf = (nodes: (Text | SVGSVGElement)[], height: number): { index: number; offset: number }[] => {
+            const band = (height * zoom) / 2;
+            const starts: { index: number; offset: number }[] = [];
+            let current: number | undefined;
+            const past = (node: Text | SVGSVGElement, offset: number) => {
+                const at = centre(node, offset, false);
+
+                return at.kind === "centre" && (current === undefined || at.at - current >= band) ? at.at : undefined;
+            };
+
+            for (const [index, node] of nodes.entries()) {
+                const last = length(node) - 1;
+                let offset = 0;
+
+                while (offset <= last) {
+                    const at = past(node, offset);
+
+                    if (at !== undefined) {
+                        starts.push({ index, offset });
+                        current = at;
+                    }
+
+                    if (past(node, last) === undefined) {
+                        break;
+                    }
+
+                    // Offset `low` is on the current line, `high` past it.
+                    let [low, high] = [offset, last];
+
+                    while (high - low > 1) {
+                        const middle = Math.floor((low + high) / 2);
+
+                        if (past(node, middle) === undefined) {
+                            low = middle;
+                        } else {
+                            high = middle;
+                        }
+                    }
+
+                    offset = high;
+                }
+            }
+
+            return starts;
+        };
         /** The text nodes of `paragraph`'s runs (their words' spans', inside the print step's strike span or not) and keycaps, in order, split at its line feeds. */
         const segmentsOf = (paragraph: HTMLElement) => {
             const segments: (Text | SVGSVGElement)[][] = [[]];
@@ -1065,31 +1123,66 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             }
         }
 
-        for (const { paragraph, mark, soft } of marked) {
+        // Line k's baseline at its own baseline (the mark's on the paragraph's last line, the break's on a line before a
+        // soft break) below its top, k line heights below the paragraph's; on a grid, that from the text block's top
+        // rounded to it (#826). The print step put it at data-line-baseline, on the grid as from a line top on it
+        // (printWorkarounds). Only the paragraphs with a line to move are read line by line.
+        for (const { paragraph, baseline, mark, soft, grid } of marked) {
             const height = parseFloat(paragraph.style.lineHeight);
+            const content = paragraph.parentElement?.getBoundingClientRect();
+            const box = paragraph.getBoundingClientRect();
+            // The paragraph's top from the block's, in CSS px, without its own move.
+            const top = content ? (box.top - content.top) / zoom - (parseFloat(paragraph.style.top) || 0) : 0;
+            const step = grid * height;
+            // A half step rounds up, with 1/50 step of slack: the measured top is off by up to half a layout unit at the
+            // print zoom (1/1,024 px), and a baseline exactly on a half step is common (16.56px, 103.5 steps).
+            const onGrid = (value: number) => (step ? Math.round(value / step + 0.02) * step : value);
+            const placed = onGrid(baseline * height);
+            const by = (line: number, own: number) => onGrid(top + line * height + own * height) - top - line * height - placed;
+            const lines = Math.round(box.height / zoom / height);
+            let moving = false;
+
+            for (let line = 0; line < lines && !moving; line++) {
+                moving = [baseline, mark, soft].some(own => Math.abs(by(line, own)) > MOVE_EPSILON);
+            }
+
+            if (!moving) {
+                continue;
+            }
+
             const segments = segmentsOf(paragraph);
+            const lineMoves: (typeof moves)[number][] = [];
+            let line = 0;
 
             for (const [index, nodes] of segments.entries()) {
-                const raise = (index === segments.length - 1 ? mark : soft) * height;
+                const starts = lineStartsOf(nodes, height);
 
-                if (!raise) {
+                // A soft break between two others is a line of its own.
+                if (!starts.length) {
+                    line += 1;
                     continue;
                 }
 
-                const start = lineStart(nodes, height, false);
+                for (const [at, start] of starts.entries()) {
+                    const next = starts[at + 1];
+                    const own = next ? baseline : index === segments.length - 1 ? mark : soft;
+                    const move = by(line, own);
 
-                if (start.kind === "none") {
-                    continue;
+                    if (Math.abs(move) > MOVE_EPSILON) {
+                        const bullet = line === 0 ? (paragraph.querySelector<HTMLElement>(":scope > .text-bullet") ?? undefined) : undefined;
+
+                        lineMoves.push({ nodes: nodes.slice(start.index, next ? next.index + 1 : nodes.length), offset: start.offset, ...(next ? { end: next.offset } : {}), before: false, property: "top", by: move, bullet });
+                    }
+
+                    line += 1;
                 }
-
-                const onFirstLine = index === 0 && start.index === 0 && start.offset === 0;
-                const bullet = onFirstLine ? (paragraph.querySelector<HTMLElement>(":scope > .text-bullet") ?? undefined) : undefined;
-
-                moves.push({ nodes: nodes.slice(start.index), offset: start.offset, before: false, property: "top", by: -raise, bullet });
             }
+
+            // From the last line back, so a text node split for a later line keeps its first part for the earlier ones.
+            moves.push(...lineMoves.reverse());
         }
 
-        for (const { nodes, offset, before, property, by, bullet } of moves) {
+        for (const { nodes, offset, end, before, property, by, bullet } of moves) {
             for (const [index, node] of nodes.entries()) {
                 if (!(node instanceof Text)) {
                     node.style.position = "relative";
@@ -1102,6 +1195,11 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 span.style.position = "relative";
                 span.style[property] = `${by}px`;
                 let moved = node;
+
+                // A line's last node ends at the next line's first character, which stays.
+                if (!before && end !== undefined && index === nodes.length - 1 && end < node.length) {
+                    node.splitText(end);
+                }
 
                 if (!before && index === 0 && offset > 0) {
                     moved = node.splitText(offset);

@@ -353,7 +353,7 @@ export function normalizeTextRun(
     // size it is drawn at, reduced when escaped, carrying the paragraph's rounding in `cursor`, and kerned with the text
     // `after` it. A run of one word takes that word's; without a grid, or advances for the run's face, weight and style,
     // every character takes `charSpacing`.
-    const { advanceGridPt, kernGridPt, escapementSizeRatio, glyphSizeGridPerInch, inWordDeviceAdvances, fallbackDeviceAdvances, syntheticBoldAdvance } = RENDERING_TARGETS[target];
+    const { advanceGridPt, kernGridPt, escapementSizeRatio, glyphSizeGridPerInch, inWordDeviceAdvances, fallbackDeviceAdvances, evenFallbackDeviceWidths, syntheticBoldAdvance } = RENDERING_TARGETS[target];
     const charSpacing = options.charSpacing ?? 0;
     const charSpacingLimit = PPTX_DEFAULTS.limits.charSpacingPt;
 
@@ -376,16 +376,23 @@ export function normalizeTextRun(
     const drawnSizePt = gridSizePt === sizePt ? sizePt : pixelsToPoints(drawnSizePx);
     let grid: GridSpacing = { kind: "natural" };
     // The face a fallback draws the run's full-width characters in, for their device widths (advanceGridWordSpacing): the
-    // first of its chain (`drawingFaces`, the run's own by default) with the first of them. Only in a paragraph that does
-    // not wrap: each of them is a break opportunity, and a glyph a device px ahead of the layout at a line's end moved
-    // the break of boxes that fit the layout exactly (tests/eastAsianLineBreak.test.ts) in Chromium and WASM.
-    // shortcut: wrapped lines keep the layout's advances (PowerPoint's steps there: 431 of 768 within 0.5 px, 576 on the
-    // rule); end each line on the layout when the lines PowerPoint breaks without spaces are tracked.
+    // first of its chain (`drawingFaces`, the run's own by default) with the first of them. Only where the paragraph's
+    // area is known. In a box that wraps, only in a paragraph all of Han and kana (GridCursor.untracked) and while each
+    // run before was all characters a fallback face draws: each line's glyphs end on the layout (advanceGridWordSpacing),
+    // which keeps the breaks only where the lines start where those runs predict them.
+    // shortcut: punctuation (whose line-break rules move a line's start), other text and the runs after a run in its
+    // own face keep the layout in a box that wraps, as they broke boxes that fit the layout exactly
+    // (tests/eastAsianLineBreak.test.ts); track the line start across every run to take them too.
     let drawing: GlyphAdvances | undefined;
     let drawingFace = "";
     const wide = advances?.kind === "advances" ? [...drawn].find(character => fallsBackFullWidth(character, advances.advances)) : undefined;
+    const tracked = cursor.untracked !== true && advances?.kind === "advances" && [...drawn].every(character => fallsBackFullWidth(character, advances.advances));
 
-    if (wide !== undefined && inWordDeviceAdvances !== undefined && cursor.area?.wraps === false) {
+    if (!tracked && cursor.area !== undefined && cursor.area.wraps !== false) {
+        cursor.untracked = true;
+    }
+
+    if (wide !== undefined && inWordDeviceAdvances !== undefined && cursor.area !== undefined && (cursor.area.wraps === false || tracked)) {
         for (const face of drawingFaces ?? fallbacks) {
             const found = fontMetrics.glyphAdvances?.(face, bold, italic);
 
@@ -407,10 +414,15 @@ export function normalizeTextRun(
     // (`fallbackDeviceAdvances`) where the target has one: measured against PowerPoint's PDF export of synthetic decks
     // (Arial runs of 16 of 这, 한, あ or 是 at 8 to 28pt), Microsoft JhengHei's and Malgun Gothic's glyphs step their
     // device widths by the rule, 180 of 180 steps within 0.5 px (600 dpi), the layout 67 (target/powerpoint.ts).
+    const ownRule = joinsFallback ? undefined : fallbackDeviceAdvances[drawingFace.toLowerCase()];
     const inWord: InWordAdvances =
         inWordDeviceAdvances === undefined || cursor.layoutInWord === true || (cursor.atRunSize === true && drawing === undefined) || fontMetrics.glyphPositions !== "device"
             ? { kind: "layout" }
-            : { kind: "device", rule: (joinsFallback ? undefined : fallbackDeviceAdvances[drawingFace.toLowerCase()]) ?? inWordDeviceAdvances };
+            : {
+                  kind: "device",
+                  rule: ownRule ?? inWordDeviceAdvances,
+                  ...(ownRule === undefined && evenFallbackDeviceWidths.includes(drawingFace.toLowerCase()) ? { evenFallbackWidths: true } : {}),
+              };
 
     if (advanceGridPt !== undefined && advances?.kind === "advances") {
         const kerning: PairKerning = kerned(options, target, fontMetrics) ? { kind: "kerned", grid: kernGridPt === undefined ? { kind: "unrounded" } : { kind: "rounded", gridPt: kernGridPt } } : { kind: "none" };
@@ -1044,6 +1056,7 @@ export function normalizeText(
             ...(stackColumns ? { layoutInWord: true } : {}),
             ...(lineEnd !== undefined ? { endsByDevice: true } : {}),
             ...(lineEnd !== undefined && area !== undefined ? { area: { align: lineEnd, ...area } } : {}),
+            ...(paragraphPieces.every(piece => /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]*$/u.test(piece.text)) ? {} : { untracked: true }),
         };
         const normalizedRuns: NormalizedTextRun[] = [];
         // The East Asian face the last piece ended in, and that piece's options (FallbackHold); for each run, whether it
@@ -1329,7 +1342,7 @@ export function normalizeText(
                 columnOverflow.push(0);
             }
         } else {
-            lineBox = paragraphLineBox({ runs, spacing }, target, fontMetrics, themeFontFace, markFontFace, markFontSize);
+            lineBox = paragraphLineBox({ runs, spacing }, target, fontMetrics, themeFontFace, markFontFace, markFontSize, (options.vert ?? PPTX_DEFAULTS.text.textDirection) === "horz");
         }
 
         // A line feed ends its line in the run's own font: only the <a:p>'s last line holds the paragraph mark.
@@ -1412,7 +1425,8 @@ export function normalizeText(
             const marked = [...runs, { fontFace: markFontFace, fontSize: markFontSize ?? lastRun.fontSize }];
             const singleHeight = PPTX_DEFAULTS.text.singleLineEm * Math.max(...marked.map(run => run.fontSize));
 
-            lineEndOffset = px((lineBox.markBaseline ?? lineBox.baseline) + singleHeight - fontBaseline(marked, singleHeight, fontMetrics) - lineBox.height);
+            // From the last baseline as its line's top puts it on the grid, as on a one-line paragraph.
+            lineEndOffset = px(onBaselineGrid(lineBox.markBaseline ?? lineBox.baseline, target) + singleHeight - fontBaseline(marked, singleHeight, fontMetrics) - lineBox.height);
         }
 
         // A paragraph PptxGenJS writes without a run gets no marker in PowerPoint or LibreOffice.
@@ -2017,7 +2031,9 @@ type LineBoxInput = Pick<NormalizedTextParagraph, "runs"> & { readonly spacing?:
  * `breakBaseline`). `markFontSize` is the mark's size when it is not the last run's (RENDERING_TARGETS.fullSizeMark):
  * it counts in the line's height as well. A raised or lowered run grows the line where it sticks out of it
  * (RENDERING_TARGETS.escapementGrowsLine). Each baseline then goes on the target's grid
- * (RENDERING_TARGETS.baselineGridPerInch).
+ * (RENDERING_TARGETS.baselineGridPerInch): with `lineGrid` (horizontal text) the box keeps the baselines unrounded and
+ * names the grid (`baselineGrid`), on which the renderers put each line's baseline from the text block's top, as
+ * PowerPoint rounds each line on its own (#826); otherwise each baseline is rounded below its line's top.
  */
 export function paragraphLineBox(
     paragraph: LineBoxInput,
@@ -2026,6 +2042,7 @@ export function paragraphLineBox(
     themeFontFace: string = PPTX_DEFAULTS.theme.bodyFontFace,
     markFontFace: string = themeFontFace,
     markFontSize?: Px,
+    lineGrid = false,
 ): NormalizedTextParagraph["lineBox"] {
     // The line box before the baseline grid.
     // shortcut: one line box per paragraph, so a full-size mark sets the height of every line, not only the last; split
@@ -2123,9 +2140,11 @@ export function paragraphLineBox(
         return box;
     }
 
-    // One division of whole numbers, so the HTML writes 23.36, not 23.359999999999996.
-    const { cssDpi } = PPTX_DEFAULTS.units;
-    const onGrid = (value: number) => px((Math.round((value * baselineGridPerInch) / cssDpi) * cssDpi) / baselineGridPerInch);
+    if (lineGrid) {
+        return { ...box, baselineGrid: px(PPTX_DEFAULTS.units.cssDpi / baselineGridPerInch) };
+    }
+
+    const onGrid = (value: number) => onBaselineGrid(value, target);
     const { height, baseline, markBaseline, breakBaseline, shrink } = box;
     const [line, mark, soft] = [onGrid(baseline), markBaseline === undefined ? undefined : onGrid(markBaseline), breakBaseline === undefined ? undefined : onGrid(breakBaseline)];
 
@@ -2136,6 +2155,17 @@ export function paragraphLineBox(
         ...(soft !== undefined && soft !== line ? { breakBaseline: soft } : {}),
         ...(shrink ? { shrink } : {}),
     };
+}
+
+/**
+ * `value` px rounded to the target's baseline grid (RENDERING_TARGETS.baselineGridPerInch), as it is unrounded without
+ * one. One division of whole numbers, so the HTML writes 23.36, not 23.359999999999996.
+ */
+function onBaselineGrid(value: number, target: RenderingTarget): Px {
+    const { baselineGridPerInch } = RENDERING_TARGETS[target];
+    const { cssDpi } = PPTX_DEFAULTS.units;
+
+    return px(baselineGridPerInch === undefined ? value : (Math.round((value * baselineGridPerInch) / cssDpi) * cssDpi) / baselineGridPerInch);
 }
 
 /**

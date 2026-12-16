@@ -675,7 +675,12 @@ export function layoutText(box: TextBox, innerWidth: number, shaper: Shaper, mis
                         }
                     }
 
-                    lines.push({ fragments, top: y, height: lineHeight, baseline: y + baseline, ...(wrapInkEnd === undefined ? {} : { wrapInkEnd }) });
+                    // On a baseline grid, from the text block's top (#826), a half step up with 1/1,000 step of slack for float
+                    // noise; a turned or stacked box keeps its baseline.
+                    const grid = central || oneBaseline ? undefined : paragraph.baselineGrid;
+                    const lineBaseline = grid === undefined ? y + baseline : Math.round((y + baseline) / grid + 1e-3) * grid;
+
+                    lines.push({ fragments, top: y, height: lineHeight, baseline: lineBaseline, ...(wrapInkEnd === undefined ? {} : { wrapInkEnd }) });
                     width = Math.max(width, left + draft.inkWidth);
                     y += lineHeight;
                 }

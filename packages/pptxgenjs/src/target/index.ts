@@ -273,6 +273,11 @@ export type RenderingTargetProfile = {
      */
     readonly fallbackDeviceAdvances: Readonly<Record<string, DeviceAdvanceRule>>;
     /**
+     * The fallback faces, in lower case, whose glyphs step their device width rounded up to an even px where they take
+     * `inWordDeviceAdvances` (beside another face's glyphs, or with no rule of their own in `fallbackDeviceAdvances`).
+     */
+    readonly evenFallbackDeviceWidths: readonly string[];
+    /**
      * The steps per inch of the grid each line's baseline is rounded to, to the nearest step; undefined keeps it where
      * the line box puts it.
      */

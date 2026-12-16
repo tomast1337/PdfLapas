@@ -100,6 +100,8 @@ export type Paragraph = {
     readonly baseline: number;
     readonly markBaseline: number;
     readonly breakBaseline: number;
+    /** `data-baseline-grid`: the px grid each line's baseline lies on from the text block's top (layout.ts); absent, none. */
+    readonly baselineGrid?: number;
     /** `data-text-fit-line`: how a shrink level moves the line (docs/HTML_PROFILE.md, Text); absent, `top` with a share of 1. */
     readonly shrinkLine?: ShrinkLine;
     readonly spaceBefore: number;
@@ -941,6 +943,14 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
         const markBaseline = optionalBaseline("data-mark-baseline");
         const breakBaseline = optionalBaseline("data-break-baseline");
+        // data-baseline-grid="<grid>px": the grid each line's baseline lies on; omitted, none.
+        const baselineGridValue = attribute(paragraphElement, "data-baseline-grid", "");
+        const baselineGrid = baselineGridValue === "" ? undefined : px(baselineGridValue);
+
+        if (baselineGrid && (baselineGrid.kind === "invalid" || !(baselineGrid.value > 0))) {
+            report(`attribute 'data-baseline-grid' '${baselineGridValue}' is not a px length above 0 (the baselines drawn off the grid)`);
+        }
+
         // `data-tab-stops="<position>:<left|right|center|decimal>,…"`.
         const tabStops: TabStop[] = [];
 
@@ -988,6 +998,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             baseline,
             markBaseline,
             breakBaseline,
+            ...(baselineGrid?.kind === "parsed" && baselineGrid.value > 0 ? { baselineGrid: baselineGrid.value } : {}),
             shrinkLine,
             // Stacked in columns the spaces are logical, before the first column and after the last, and so is the indent.
             spaceBefore: takePx(paragraphStyle, "margin-block-start", takePx(paragraphStyle, "margin-top", 0)),
@@ -1004,7 +1015,12 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
         const columnAttributes = columns ? ["data-cell-room", "data-mark-line-height", "data-wrap-shift"] : [];
 
-        reportUnread(paragraphElement, paragraphStyle, ["data-line-baseline", "data-mark-baseline", "data-break-baseline", "data-text-fit-line", "data-tab-stops", "data-line-start-faces", ...bulletAttributes, ...columnAttributes], report);
+        reportUnread(
+            paragraphElement,
+            paragraphStyle,
+            ["data-line-baseline", "data-mark-baseline", "data-break-baseline", "data-baseline-grid", "data-text-fit-line", "data-tab-stops", "data-line-start-faces", ...bulletAttributes, ...columnAttributes],
+            report,
+        );
         paragraphs.push(paragraph);
     }
 

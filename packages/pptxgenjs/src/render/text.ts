@@ -546,6 +546,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     ["data-line-baseline", String(lineBox.baseline)],
                     ["data-mark-baseline", lineBox.markBaseline === undefined ? undefined : String(lineBox.markBaseline)],
                     ["data-break-baseline", lineBox.breakBaseline === undefined ? undefined : String(lineBox.breakBaseline)],
+                    ["data-baseline-grid", lineBox.baselineGrid === undefined ? undefined : cssPx(lineBox.baselineGrid)],
                     ["data-mark-line-height", lineBox.markHeight === undefined ? undefined : String(lineBox.markHeight)],
                     ["data-cell-room", lineBox.cellRoom === undefined ? undefined : String(lineBox.cellRoom)],
                     ["data-wrap-shift", lineBox.wrapShift === undefined ? undefined : String(lineBox.wrapShift)],

@@ -251,6 +251,7 @@ export const LIBREOFFICE: RenderingTargetProfile = Object.freeze({
     glyphSizeGridPerInch: undefined,
     inWordDeviceAdvances: undefined,
     fallbackDeviceAdvances: {},
+    evenFallbackDeviceWidths: [],
     baselineGridPerInch: undefined,
     wrapWidthGridPt: undefined,
     textStretchInches: undefined,

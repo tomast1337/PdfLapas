@@ -8,11 +8,11 @@
 // child processes (Chromium); after each level, the same once the load has stopped and the idle browser has closed.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PresentationRenderer } from "../packages/model/src/index";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
-import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
-import { DECKS } from "../tests/visual/wasm/decks";
-import { benchLoadConfig } from "./benchConfig";
+import type { PresentationRenderer } from "../packages/model/src/index.ts";
+import { PuppeteerGen } from "../packages/pptxgenjs/src/node.ts";
+import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts.ts";
+import { DECKS } from "../tests/visual/wasm/decks.ts";
+import { benchLoadConfig } from "./benchConfig.ts";
 
 /** Nearest-rank percentile of ascending `sorted`, `fraction` in [0, 1]. */
 export function percentile(sorted: readonly [number, ...number[]], fraction: number): number {
@@ -115,7 +115,7 @@ function latencyLine(latencies: number[], seconds: number): string {
 if (import.meta.main) {
     const config = benchLoadConfig();
     const page = PAGE_SIZES.SCREEN_16X9.landscape;
-    const png = readFileSync(join(import.meta.dir, "../tests/visual/wasm/images/badge.png")).subarray(0, BROKEN_PNG_BYTES);
+    const png = readFileSync(join(import.meta.dirname, "../tests/visual/wasm/images/badge.png")).subarray(0, BROKEN_PNG_BYTES);
     const brokenImage = `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
     // The mix: text, tables with pagination, images, emoji and East Asian text, and one request in six that must fail.
     const mix = [DECKS.text, DECKS.tables, DECKS.images, DECKS.emoji, DECKS.shapes];
@@ -129,27 +129,27 @@ if (import.meta.main) {
         let renderer: PresentationRenderer | "puppeteer" = "puppeteer";
 
         if (engine === "wasm") {
-            const { createRenderer } = await import("../tests/visual/wasm/backend");
+            const { createRenderer } = await import("../tests/visual/wasm/backend.ts");
 
             renderer = await createRenderer();
         } else if (engine === "wasm-pool" || engine === "wasm-pool-html") {
-            const { createWasmRendererPool, loadSystemFonts } = await import("../packages/wasm/src/node");
+            const { createWasmRendererPool, loadSystemFonts } = await import("../packages/wasm/src/node.ts");
 
             renderer = await createWasmRendererPool({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onUnsupported: "warn", buildHtmlInWorkers: engine === "wasm-pool-html" });
         } else if (engine === "pdfkit") {
-            const { createPdfkitRenderer, loadSystemFonts } = await import("../packages/pdfkit/src/node");
+            const { createPdfkitRenderer, loadSystemFonts } = await import("../packages/pdfkit/src/node.ts");
 
             renderer = await createPdfkitRenderer({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onUnsupported: "warn" });
         } else if (engine === "pdfkit-pool") {
-            const { createPdfkitRendererPool, loadSystemFonts } = await import("../packages/pdfkit/src/node");
+            const { createPdfkitRendererPool, loadSystemFonts } = await import("../packages/pdfkit/src/node.ts");
 
             renderer = await createPdfkitRendererPool({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onUnsupported: "warn" });
         } else if (engine === "native") {
-            const [{ createNativeRenderer }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/bun"), import("../packages/wasm/src/node")]);
+            const [{ createNativeRenderer }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/bun.ts"), import("../packages/wasm/src/node.ts")]);
 
             renderer = await createNativeRenderer({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onUnsupported: "warn" });
         } else if (engine === "native-pool") {
-            const [{ createNativeRendererPool }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/bun"), import("../packages/wasm/src/node")]);
+            const [{ createNativeRendererPool }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/bun.ts"), import("../packages/wasm/src/node.ts")]);
 
             renderer = await createNativeRendererPool({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onUnsupported: "warn" });
         }
@@ -242,7 +242,8 @@ if (import.meta.main) {
 
             // After the load: the idle browser closes, then a full collection shows what memory stays.
             await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
-            Bun.gc(true);
+            // A full collection needs gc() exposed (--expose-gc), under Node and Bun alike.
+            globalThis.gc?.();
             console.log(`${engine} x${concurrency} after ${SETTLE_MS / MS_PER_S}s idle: ${memoryLine()}`);
         }
     }

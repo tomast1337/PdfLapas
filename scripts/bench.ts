@@ -2,8 +2,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
-import { benchRuns } from "./benchConfig";
+import { PuppeteerGen } from "../packages/pptxgenjs/src/node.ts";
+import { benchRuns } from "./benchConfig.ts";
 
 const RUNS = benchRuns("puppeteer");
 const dir = await mkdtemp(join(tmpdir(), "puppeteer-gen-bench-"));

@@ -1,12 +1,13 @@
 // Cold start and per-deck time for the text deck on every renderer: Puppeteer, WASM and PDFKit,
 // each through PuppeteerGen.toPdf(), which hands it the toHtml() document. `bun run bench:renderers` spawns
 // fresh processes for cold numbers, then runs warm loops. Medians over BENCH_RUNS (default 20 warm, 7 cold).
+import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PdfkitRenderer } from "../packages/pdfkit/src/node";
-import type { NativeRenderer } from "../packages/native/src/bun";
-import type { WasmRenderer } from "../packages/wasm/src/node";
-import { benchRuns } from "./benchConfig";
+import type { PdfkitRenderer } from "../packages/pdfkit/src/node.ts";
+import type { NativeRenderer } from "../packages/native/src/bun.ts";
+import type { WasmRenderer } from "../packages/wasm/src/node.ts";
+import { benchRuns } from "./benchConfig.ts";
 
 // native: @pdflapas/native, Bun only, after `bun run build:native`; BENCH_RENDERERS picks a subset.
 const ALL_ENGINES = ["puppeteer", "wasm", "pdfkit", "native"] as const;
@@ -18,7 +19,7 @@ type Backend = { readonly kind: "puppeteer" } | { readonly kind: "wasm"; readonl
 const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]!;
 
 async function deckPdf(backend: Backend): Promise<Uint8Array> {
-    const [{ PuppeteerGen }, { PAGE_SIZES }, { populateTextDeck }] = await Promise.all([import("../packages/pptxgenjs/src/node"), import("../packages/pptxgenjs/src/pageLayouts"), import("../tests/visual/wasm/deck")]);
+    const [{ PuppeteerGen }, { PAGE_SIZES }, { populateTextDeck }] = await Promise.all([import("../packages/pptxgenjs/src/node.ts"), import("../packages/pptxgenjs/src/pageLayouts.ts"), import("../tests/visual/wasm/deck.ts")]);
     const page = PAGE_SIZES.SCREEN_16X9.landscape;
 
     return populateTextDeck(new PuppeteerGen(page, { renderer: backend.kind === "puppeteer" ? "puppeteer" : backend.renderer })).toPdf();
@@ -30,19 +31,19 @@ async function setup(engine: Engine): Promise<Backend> {
     }
 
     if (engine === "wasm") {
-        const { createRenderer } = await import("../tests/visual/wasm/backend");
+        const { createRenderer } = await import("../tests/visual/wasm/backend.ts");
 
         return { kind: "wasm", renderer: await createRenderer() };
     }
 
     if (engine === "native") {
-        const [{ createNativeRenderer }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/bun"), import("../packages/wasm/src/node")]);
+        const [{ createNativeRenderer }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/bun.ts"), import("../packages/wasm/src/node.ts")]);
 
         return { kind: "native", renderer: await createNativeRenderer({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onUnsupported: "warn" }) };
     }
 
     // Like the WASM backend: system fonts once per process, unsupported objects reported, not thrown.
-    const { createPdfkitRenderer, loadSystemFonts } = await import("../packages/pdfkit/src/node");
+    const { createPdfkitRenderer, loadSystemFonts } = await import("../packages/pdfkit/src/node.ts");
 
     return { kind: "pdfkit", renderer: await createPdfkitRenderer({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onUnsupported: "warn" }) };
 }
@@ -72,10 +73,11 @@ for (const engine of ENGINES) {
 
     for (let i = 0; i < coldRuns; i++) {
         const start = performance.now();
-        const child = Bun.spawn(["bun", import.meta.path, "cold", engine], { stdout: "pipe", stderr: "inherit" });
-        const output = await new Response(child.stdout).text();
+        // Same runtime as this process: a fresh one per cold run.
+        const child = spawnSync(process.execPath, [import.meta.filename, "cold", engine], { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" });
+        const output = child.stdout;
 
-        if ((await child.exited) !== 0) {
+        if (child.status !== 0) {
             throw new Error(`cold ${engine} failed`);
         }
 

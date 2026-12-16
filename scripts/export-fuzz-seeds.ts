@@ -4,13 +4,13 @@
 // `bun run scripts/export-fuzz-seeds.ts`; the corpus is not committed.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
-import { populateParityFixture } from "../tests/visual/fixture";
-import { DECKS } from "../tests/visual/wasm/decks";
+import { PuppeteerGen } from "../packages/pptxgenjs/src/node.ts";
+import { populateParityFixture } from "../tests/visual/fixture.ts";
+import { DECKS } from "../tests/visual/wasm/decks.ts";
 
 const SLIDE = '<div class="slide-container"';
 const END = "</body></html>";
-const out = join(import.meta.dir, "..", "crates", "fuzz", "corpus", "render_html");
+const out = join(import.meta.dirname, "..", "crates", "fuzz", "corpus", "render_html");
 
 mkdirSync(out, { recursive: true });
 

@@ -9,12 +9,15 @@
 // Exits 1 when a difference exceeds the tolerances, 2 on a usage error. Reads the PDFs with poppler
 // (pdftotext, pdftocairo, pdftoppm) and ImageMagick, the tools tests/visual already needs, and the glyph positions
 // from their content streams (pdfGlyphs.ts).
-import { copyFile, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { parseArgs } from "node:util";
-import { PAGE_THRESHOLD } from "../tests/visual/thresholds";
-import { type Glyph, isSpace, readGlyphs } from "./pdfGlyphs";
+import { PAGE_THRESHOLD } from "../tests/visual/thresholds.ts";
+import { type Glyph, isSpace, readGlyphs } from "./pdfGlyphs.ts";
 
 /** A word moved when its origin moved more than this, in pt (#408 asks for 1pt). */
 export const MOVE_TOLERANCE_PT = 1;
@@ -121,8 +124,13 @@ const MATRIX_ATTRIBUTE = / transform="matrix\(([^)]*)\)"/;
 const RMSE_PATTERN = /\((\d*\.?\d+(?:e-?\d+)?)\)/;
 
 async function run(command: string[], acceptedExitCodes = [0]): Promise<string> {
-    const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
-    const [exitCode, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    const child = spawn(command[0]!, command.slice(1), { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    const [exitCode] = await once(child, "close");
 
     if (!acceptedExitCodes.includes(exitCode)) {
         throw new Error(`${command.join(" ")} failed (${exitCode})\n${stderr || stdout}`);
@@ -444,13 +452,13 @@ function unmatched(from: Box[], to: Box[], tolerance: number): Box[] {
 /** Compares `actual` against `reference`, page by page. */
 export async function comparePdfs(reference: string, actual: string, options: CompareOptions): Promise<CompareReport> {
     for (const tool of REQUIRED_TOOLS) {
-        if (!Bun.which(tool)) {
+        if (!(process.env.PATH ?? "").split(delimiter).some(directory => existsSync(join(directory, tool)))) {
             throw new Error(`Comparing PDFs requires '${tool}' on PATH (poppler-utils and ImageMagick)`);
         }
     }
 
     const [referenceText, actualText] = await Promise.all([run(["pdftotext", "-bbox-layout", "-enc", "UTF-8", reference, "-"]), run(["pdftotext", "-bbox-layout", "-enc", "UTF-8", actual, "-"])]);
-    const [referencePdf, actualPdf] = await Promise.all([Bun.file(reference).bytes(), Bun.file(actual).bytes()]);
+    const [referencePdf, actualPdf] = await Promise.all([readFile(reference), readFile(actual)]);
     const referenceGlyphs = readGlyphs(referencePdf);
     const actualGlyphs = readGlyphs(actualPdf);
     const referencePages = readPages(referenceText);

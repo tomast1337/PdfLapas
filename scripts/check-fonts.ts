@@ -1,7 +1,7 @@
 // Lists the faces the PowerPoint target needs, and any given as arguments, that fontconfig has not installed; exits 1
 // when one is missing. `bun run fonts:check "My Brand Sans"`.
-import { checkPowerPointFonts } from "../packages/pptxgenjs/src/node";
-import { POWERPOINT_FACES } from "../packages/pptxgenjs/src/target";
+import { checkPowerPointFonts } from "../packages/pptxgenjs/src/node.ts";
+import { POWERPOINT_FACES } from "../packages/pptxgenjs/src/target/index.ts";
 
 const { present, missing } = checkPowerPointFonts({ faces: process.argv.slice(2) });
 

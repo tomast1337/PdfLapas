@@ -1,11 +1,15 @@
 // Builds every workspace package into packages/<name>/dist, in dependency order: each package's
 // declarations resolve its @pdflapas/* dependencies from their already-built dist, as consumers will.
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { build } from "esbuild";
 
-const projectRoot = resolve(import.meta.dir, "..");
+const projectRoot = resolve(import.meta.dirname, "..");
 const packagesDirectory = resolve(projectRoot, "packages");
 
 /** Source entrypoints (relative to the package's src/) per package, in dependency order. */
@@ -57,37 +61,32 @@ try {
 
         await rm(outputDirectory, { recursive: true, force: true });
 
-        const bundle = await Bun.build({
-            entrypoints: entrypoints.map(entry => resolve(packageDirectory, `src/${entry}.ts`)),
+        // Throws with esbuild's own messages when the bundle fails.
+        const bundle = await build({
+            entryPoints: entrypoints.map(entry => resolve(packageDirectory, `src/${entry}.ts`)),
             outdir: outputDirectory,
-            target: "node",
+            platform: "node",
             format: "esm",
+            bundle: true,
             // Dependencies, including the other @pdflapas packages, stay imports.
             packages: "external",
             // The root tsconfig maps @pdflapas/* to sources for development; never inline them. bun:* is the runtime's own.
             external: ["@pdflapas/*", "bun:*"],
-            // `packages: "external"` also keeps "#src/..." subpath imports external (Bun 1.4.4); resolve them through
-            // the package's imports map, to its own sources, so they are inlined.
+            // `packages: "external"` also keeps "#src/..." subpath imports external; resolve them through the package's
+            // imports map, to its own sources, so they are inlined.
             plugins: [
                 {
                     name: "inline-src-imports",
                     setup: build => {
-                        build.onResolve({ filter: /^#src\// }, ({ path, importer }) => ({ path: Bun.resolveSync(path, importer) }));
+                        build.onResolve({ filter: /^#src\// }, ({ path, importer }) => ({ path: createRequire(importer).resolve(path) }));
                     },
                 },
             ],
             sourcemap: "inline",
-
             minify: true,
+            metafile: true,
+            logLevel: "warning",
         });
-
-        if (!bundle.success) {
-            for (const log of bundle.logs) {
-                console.error(log);
-            }
-
-            throw new Error(`JavaScript bundle failed for ${name}`);
-        }
 
         // No `paths` here: @pdflapas/* imports resolve through node_modules to the dist declarations built above.
         const config = join(configDirectory, `${name}.json`);
@@ -100,13 +99,13 @@ try {
                 include: [resolve(packageDirectory, "src/**/*.ts")],
             }),
         );
-        const declarations = Bun.spawn([process.execPath, "x", "tsc", "-p", config], { cwd: projectRoot, stdout: "inherit", stderr: "inherit" });
+        const declarations = spawnSync(process.execPath, [resolve(projectRoot, "node_modules/typescript/bin/tsc"), "-p", config], { cwd: projectRoot, stdio: "inherit" });
 
-        if ((await declarations.exited) !== 0) {
+        if (declarations.status !== 0) {
             throw new Error(`Type declaration build failed for ${name}`);
         }
 
-        console.log(`Built ${bundle.outputs.length} JavaScript artifact(s) and TypeScript declarations in packages/${name}/dist/`);
+        console.log(`Built ${Object.keys(bundle.metafile.outputs).length} JavaScript artifact(s) and TypeScript declarations in packages/${name}/dist/`);
     }
 } finally {
     await rm(configDirectory, { recursive: true, force: true });
@@ -161,7 +160,7 @@ for (const { name, entrypoints } of PACKAGES) {
         }
 
         // Every bare import must be a declared dependency, so consumers install it (and workspace packages were not inlined).
-        const { dependencies = {}, peerDependencies = {} } = (await Bun.file(resolve(packagesDirectory, name, "package.json")).json()) as Record<string, Record<string, string> | undefined>;
+        const { dependencies = {}, peerDependencies = {} } = JSON.parse(await readFile(resolve(packagesDirectory, name, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
         // A specifier starts with a name character, so minified data such as `["from",y,b]` is not read as an import.
         const imported = [...source.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["']([@\w][\w@./:-]*)["']/g)].map(match => match[1]!.match(/^(?:@[^/]+\/)?[^/]+/)![0]);
         // Only an entry the package maps to the "bun" condition may import a bun:* module (@pdflapas/native's bun:ffi).
@@ -185,7 +184,7 @@ for (const browserSafe of BROWSER_SAFE) {
 // The WASM loaders resolve the binary next to themselves (dist/). scripts/test-package.ts fails a tarball without it.
 const wasmBinary = resolve(packagesDirectory, "wasm/src/pdf_wasm_bg.wasm");
 
-if (await Bun.file(wasmBinary).exists()) {
+if (existsSync(wasmBinary)) {
     await copyFile(wasmBinary, resolve(packagesDirectory, "wasm/dist/pdf_wasm_bg.wasm"));
 } else {
     console.warn("packages/wasm/src/pdf_wasm_bg.wasm is not built (bun run build:wasm); @pdflapas/wasm will not work");
@@ -214,9 +213,9 @@ for (const { name } of PACKAGES) {
 
                 const base = resolve(dirname(declarationFile), specifier);
 
-                if (await Bun.file(`${base}.d.ts`).exists()) {
+                if (existsSync(`${base}.d.ts`)) {
                     resolved.set(specifier, `${specifier}.js`);
-                } else if (await Bun.file(join(base, "index.d.ts")).exists()) {
+                } else if (existsSync(join(base, "index.d.ts"))) {
                     resolved.set(specifier, `${specifier}/index.js`);
                 } else {
                     throw new Error(`${declarationFile} imports ${specifier}, which has no emitted declaration`);

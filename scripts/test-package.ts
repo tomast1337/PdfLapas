@@ -1,16 +1,20 @@
-import { access, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { build } from "esbuild";
 
 const PACKAGES = ["model", "diff", "puppeteer", "pptxgenjs", "wasm", "pdfkit", "react", "native"];
 
-const projectRoot = resolve(import.meta.dir, "..");
+const projectRoot = resolve(import.meta.dirname, "..");
 const temporaryRoot = await mkdtemp(join(tmpdir(), "pdflapas-consumer-"));
-const rootMetadata = (await Bun.file(resolve(projectRoot, "package.json")).json()) as { devDependencies: Record<string, string> };
+const rootMetadata = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8")) as { devDependencies: Record<string, string> };
 
 async function run(command: string[], cwd: string): Promise<void> {
-    const child = Bun.spawn(command, { cwd, stdout: "inherit", stderr: "inherit" });
-    const exitCode = await child.exited;
+    const child = spawn(command[0]!, command.slice(1), { cwd, stdio: "inherit" });
+    const [exitCode] = await once(child, "close");
 
     if (exitCode !== 0) {
         throw new Error(`${command.join(" ")} failed with exit code ${exitCode}`);
@@ -18,10 +22,14 @@ async function run(command: string[], cwd: string): Promise<void> {
 }
 
 async function output(command: string[], cwd: string): Promise<string> {
-    const child = Bun.spawn(command, { cwd, stdout: "pipe", stderr: "inherit" });
-    const text = await new Response(child.stdout).text();
+    const child = spawn(command[0]!, command.slice(1), { cwd, stdio: ["ignore", "pipe", "inherit"] });
+    const chunks: Buffer[] = [];
 
-    if ((await child.exited) !== 0) {
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    const [exitCode] = await once(child, "close");
+    const text = Buffer.concat(chunks).toString("utf8");
+
+    if (exitCode !== 0) {
         throw new Error(`${command.join(" ")} failed`);
     }
 
@@ -31,13 +39,13 @@ async function output(command: string[], cwd: string): Promise<string> {
 const tarballs: Record<string, string> = {};
 
 try {
-    await run([process.execPath, "run", "build"], projectRoot);
+    await run([process.execPath, resolve(projectRoot, "scripts/build.ts")], projectRoot);
     for (const directory of PACKAGES) {
         const packageDirectory = resolve(projectRoot, "packages", directory);
-        const manifest = (await Bun.file(join(packageDirectory, "package.json")).json()) as { name: string; version: string };
+        const manifest = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8")) as { name: string; version: string };
 
         // Built once above, so skip each package's prepack build.
-        await run([process.execPath, "pm", "pack", "--ignore-scripts", "--quiet", "--destination", temporaryRoot], packageDirectory);
+        await run(["bun", "pm", "pack", "--ignore-scripts", "--quiet", "--destination", temporaryRoot], packageDirectory);
         const tarball = join(temporaryRoot, `${manifest.name.replace(/^@/, "").replace("/", "-")}-${manifest.version}.tgz`);
 
         tarballs[manifest.name] = tarball;
@@ -74,17 +82,17 @@ try {
 
     // @pdflapas/native's platform packages hold only a library, built for this host by bun run build:native and by CI's
     // "Native build" jobs for all of them. Packed with or without it, so the consumer installs @pdflapas/native from tarballs.
-    const native = (await Bun.file(resolve(projectRoot, "packages/native/package.json")).json()) as { version: string; optionalDependencies: Record<string, string> };
+    const native = JSON.parse(await readFile(resolve(projectRoot, "packages/native/package.json"), "utf8")) as { version: string; optionalDependencies: Record<string, string> };
 
     for (const name of Object.keys(native.optionalDependencies)) {
         const packageDirectory = resolve(projectRoot, "packages", name.replace("@pdflapas/", ""));
-        const manifest = (await Bun.file(join(packageDirectory, "package.json")).json()) as { name: string; version: string };
+        const manifest = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8")) as { name: string; version: string };
 
         if (manifest.name !== name || manifest.version !== native.version) {
             throw new Error(`packages/${name.replace("@pdflapas/", "")} is ${manifest.name}@${manifest.version}, expected ${name}@${native.version}`);
         }
 
-        await run([process.execPath, "pm", "pack", "--ignore-scripts", "--quiet", "--destination", temporaryRoot], packageDirectory);
+        await run(["bun", "pm", "pack", "--ignore-scripts", "--quiet", "--destination", temporaryRoot], packageDirectory);
         const tarball = join(temporaryRoot, `${name.replace(/^@/, "").replace("/", "-")}-${manifest.version}.tgz`);
         const files = (await output(["tar", "-tzf", tarball], temporaryRoot)).split("\n");
 
@@ -103,7 +111,7 @@ try {
     const names = { main: "@pdflapas/pptxgenjs", html: "@pdflapas/pptxgenjs/html", wasm: "@pdflapas/wasm", react: "@pdflapas/react" };
 
     await mkdir(consumerDirectory);
-    await Bun.write(
+    await writeFile(
         join(consumerDirectory, "package.json"),
         JSON.stringify(
             {
@@ -118,7 +126,7 @@ try {
             2,
         ),
     );
-    await run([process.execPath, "install", "--ignore-scripts"], consumerDirectory);
+    await run(["bun", "install", "--ignore-scripts"], consumerDirectory);
 
     try {
         await access(join(consumerDirectory, "node_modules/pptxgenjs"));
@@ -131,7 +139,7 @@ try {
 
     // Optional peers: React for @pdflapas/react, Puppeteer for renderer: "puppeteer" (#65). The default renderer is WASM.
     for (const optional of ["react", "react-dom", "@pdflapas/puppeteer", "puppeteer", "puppeteer-core"]) {
-        if (await Bun.file(join(consumerDirectory, "node_modules", optional, "package.json")).exists()) {
+        if (existsSync(join(consumerDirectory, "node_modules", optional, "package.json"))) {
             throw new Error(`Core-only installation unexpectedly installed ${optional}`);
         }
     }
@@ -207,12 +215,12 @@ console.log("standalone package consumer passed");
 `;
     const consumerSourcePath = join(consumerDirectory, "consumer.ts");
 
-    await Bun.write(consumerSourcePath, consumerSource);
+    await writeFile(consumerSourcePath, consumerSource);
     // The public API with plain PptxGenJS literals against the built declarations: no internal brand leaks (#277).
-    const apiTypes = await Bun.file(resolve(projectRoot, "tests/publicApiTypes.ts")).text();
+    const apiTypes = await readFile(resolve(projectRoot, "tests/publicApiTypes.ts"), "utf8");
     const apiTypesEntries: Record<string, string> = { "@pdflapas/pptxgenjs": names.main, "@pdflapas/pptxgenjs/html": names.html, "@pdflapas/wasm": names.wasm };
 
-    await Bun.write(
+    await writeFile(
         join(consumerDirectory, "api-types-consumer.ts"),
         apiTypes.replace(/from "([^"]+)"/g, (statement, specifier: string) => `from "${apiTypesEntries[specifier] ?? specifier}"`),
     );
@@ -238,8 +246,8 @@ console.log(\`PDFKit package consumer generated a PDF under \${"Bun" in globalTh
 `;
     const pdfkitConsumerPath = join(consumerDirectory, "pdfkit-consumer.ts");
 
-    await Bun.write(pdfkitConsumerPath, pdfkitConsumerSource);
-    await Bun.write(
+    await writeFile(pdfkitConsumerPath, pdfkitConsumerSource);
+    await writeFile(
         join(consumerDirectory, "tsconfig.json"),
         JSON.stringify(
             {
@@ -260,7 +268,7 @@ console.log(\`PDFKit package consumer generated a PDF under \${"Bun" in globalTh
         ),
     );
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run([process.execPath, "run", consumerSourcePath], consumerDirectory);
+    await run(["bun", "run", consumerSourcePath], consumerDirectory);
 
     const nodeConsumerSource = `
 import { execFileSync, spawnSync } from "node:child_process";
@@ -342,7 +350,7 @@ console.log("Node.js package consumer generated a PDF and ran the diff bins");
 `;
     const nodeConsumerSourcePath = join(consumerDirectory, "consumer.mjs");
 
-    await Bun.write(nodeConsumerSourcePath, nodeConsumerSource);
+    await writeFile(nodeConsumerSourcePath, nodeConsumerSource);
     await run(["node", nodeConsumerSourcePath], consumerDirectory);
 
     // The /html entry must stay browser-safe at the package level, and run against a caller-supplied DOM.
@@ -367,14 +375,11 @@ export async function check(createDocument: () => Document): Promise<void> {
 }
 `;
 
-    await Bun.write(join(consumerDirectory, "html-consumer.ts"), htmlConsumerSource);
-    const browserBundle = await Bun.build({ entrypoints: [join(consumerDirectory, "html-consumer.ts")], target: "browser", format: "esm", metafile: true } as Parameters<typeof Bun.build>[0]);
-
-    if (!browserBundle.success) {
-        throw new AggregateError(browserBundle.logs, "The packed html entry failed to bundle for the browser");
-    }
-
-    const browserInputs = Object.keys((browserBundle as unknown as { metafile: { inputs: Record<string, unknown> } }).metafile.inputs);
+    await writeFile(join(consumerDirectory, "html-consumer.ts"), htmlConsumerSource);
+    const browserBundle = await build({ entryPoints: [join(consumerDirectory, "html-consumer.ts")], bundle: true, platform: "browser", format: "esm", metafile: true, write: false, logLevel: "silent" }).catch((error: unknown) => {
+        throw new Error("The packed html entry failed to bundle for the browser", { cause: error });
+    });
+    const browserInputs = Object.keys(browserBundle.metafile.inputs);
     const nodeOnlyInputs = browserInputs.filter(path => /(^|\/)node_modules\/(puppeteer(-core)?|@puppeteer\/[^/]+|jsdom)\/|^node:/.test(path));
 
     if (nodeOnlyInputs.length) {
@@ -389,13 +394,13 @@ console.log("html entry package consumer passed");
 `;
     const htmlRunnerPath = join(consumerDirectory, "html-runner.mts");
 
-    await Bun.write(htmlRunnerPath, htmlRunnerSource);
-    const htmlConfig = await Bun.file(join(consumerDirectory, "tsconfig.json")).json();
+    await writeFile(htmlRunnerPath, htmlRunnerSource);
+    const htmlConfig = JSON.parse(await readFile(join(consumerDirectory, "tsconfig.json"), "utf8"));
 
     htmlConfig.files.push("html-consumer.ts");
-    await Bun.write(join(consumerDirectory, "tsconfig.json"), JSON.stringify(htmlConfig, null, 2));
+    await writeFile(join(consumerDirectory, "tsconfig.json"), JSON.stringify(htmlConfig, null, 2));
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run([process.execPath, "run", htmlRunnerPath], consumerDirectory);
+    await run(["bun", "run", htmlRunnerPath], consumerDirectory);
     await run(["node", "--experimental-strip-types", htmlRunnerPath], consumerDirectory);
 
     // The ./wasm entry: its browser condition must stay browser-safe, and it renders under Node and Bun.
@@ -431,30 +436,27 @@ console.log(\`WASM package consumer generated a PDF under \${"Bun" in globalThis
 `;
     const wasmConsumerPath = join(consumerDirectory, "wasm-consumer.ts");
 
-    await Bun.write(wasmConsumerPath, wasmConsumerSource);
+    await writeFile(wasmConsumerPath, wasmConsumerSource);
     const wasmBrowserPath = join(consumerDirectory, "wasm-browser.ts");
 
-    await Bun.write(wasmBrowserPath, `export { createWasmRenderer } from "${names.wasm}";\n`);
-    const wasmBrowserBundle = await Bun.build({ entrypoints: [wasmBrowserPath], target: "browser", format: "esm", metafile: true } as Parameters<typeof Bun.build>[0]);
-
-    if (!wasmBrowserBundle.success) {
-        throw new AggregateError(wasmBrowserBundle.logs, "The packed wasm entry failed to bundle for the browser");
-    }
-
-    const wasmInputs = Object.keys((wasmBrowserBundle as unknown as { metafile: { inputs: Record<string, unknown> } }).metafile.inputs);
+    await writeFile(wasmBrowserPath, `export { createWasmRenderer } from "${names.wasm}";\n`);
+    const wasmBrowserBundle = await build({ entryPoints: [wasmBrowserPath], bundle: true, platform: "browser", format: "esm", metafile: true, write: false, logLevel: "silent" }).catch((error: unknown) => {
+        throw new Error("The packed wasm entry failed to bundle for the browser", { cause: error });
+    });
+    const wasmInputs = Object.keys(wasmBrowserBundle.metafile.inputs);
 
     if (!wasmInputs.some(path => path.endsWith("@pdflapas/wasm/dist/browser.js")) || wasmInputs.some(path => /(^|\/)node_modules\/(puppeteer(-core)?|@puppeteer\/[^/]+|jsdom)\/|^node:/.test(path))) {
         throw new Error(`The packed wasm entry's browser condition is not browser-safe: ${wasmInputs.join(", ")}`);
     }
 
-    const wasmConfig = await Bun.file(join(consumerDirectory, "tsconfig.json")).json();
+    const wasmConfig = JSON.parse(await readFile(join(consumerDirectory, "tsconfig.json"), "utf8"));
 
     wasmConfig.files.push("wasm-consumer.ts");
-    await Bun.write(join(consumerDirectory, "tsconfig.json"), JSON.stringify(wasmConfig, null, 2));
+    await writeFile(join(consumerDirectory, "tsconfig.json"), JSON.stringify(wasmConfig, null, 2));
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run([process.execPath, "run", wasmConsumerPath], consumerDirectory);
+    await run(["bun", "run", wasmConsumerPath], consumerDirectory);
     await run(["node", "--experimental-strip-types", wasmConsumerPath], consumerDirectory);
-    await run([process.execPath, "run", pdfkitConsumerPath], consumerDirectory);
+    await run(["bun", "run", pdfkitConsumerPath], consumerDirectory);
     await run(["node", "--experimental-strip-types", pdfkitConsumerPath], consumerDirectory);
     // The native prototype: Node gets the error that points at @pdflapas/wasm; Bun renders the WASM bytes when this host's
     // platform package carries the library (bun run build:native before packing), else names the missing library.
@@ -484,22 +486,22 @@ console.log(\`native package consumer passed under \${"Bun" in globalThis ? "Bun
 `;
     const nativeConsumerPath = join(consumerDirectory, "native-consumer.ts");
 
-    await Bun.write(nativeConsumerPath, nativeConsumerSource);
-    const nativeConfig = await Bun.file(join(consumerDirectory, "tsconfig.json")).json();
+    await writeFile(nativeConsumerPath, nativeConsumerSource);
+    const nativeConfig = JSON.parse(await readFile(join(consumerDirectory, "tsconfig.json"), "utf8"));
 
     nativeConfig.files.push("native-consumer.ts");
-    await Bun.write(join(consumerDirectory, "tsconfig.json"), JSON.stringify(nativeConfig, null, 2));
+    await writeFile(join(consumerDirectory, "tsconfig.json"), JSON.stringify(nativeConfig, null, 2));
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run([process.execPath, "run", nativeConsumerPath], consumerDirectory);
+    await run(["bun", "run", nativeConsumerPath], consumerDirectory);
     await run(["node", "--experimental-strip-types", nativeConsumerPath], consumerDirectory);
     // Puppeteer opted into (#65): the optional peers installed beside the core, Chromium fetched for that version. The
     // "edit the HTML, print with Puppeteer" path: toHtml() into PuppeteerPdfRenderer.render(), and renderer: "puppeteer".
-    const puppeteerManifest = (await Bun.file(resolve(projectRoot, "packages/puppeteer/package.json")).json()) as { dependencies: Record<string, string> };
+    const puppeteerManifest = JSON.parse(await readFile(resolve(projectRoot, "packages/puppeteer/package.json"), "utf8")) as { dependencies: Record<string, string> };
 
-    await run([process.execPath, "add", "--ignore-scripts", `@pdflapas/puppeteer@file:${tarballs["@pdflapas/puppeteer"]}`, `puppeteer@${puppeteerManifest.dependencies.puppeteer}`], consumerDirectory);
+    await run(["bun", "add", "--ignore-scripts", `@pdflapas/puppeteer@file:${tarballs["@pdflapas/puppeteer"]}`, `puppeteer@${puppeteerManifest.dependencies.puppeteer}`], consumerDirectory);
     // --ignore-scripts skips Puppeteer's browser download, and the consumer resolves the newest puppeteer in that range
     // (not our lockfile's), so fetch the browser that version renders with.
-    await run([process.execPath, "x", "puppeteer", "browsers", "install", "chrome-headless-shell"], consumerDirectory);
+    await run(["bun", "x", "puppeteer", "browsers", "install", "chrome-headless-shell"], consumerDirectory);
     const puppeteerConsumerSource = `
 import PuppeteerGen, { closeBrowser, modelToPdf, PAGE_SIZES, pptxHtmlDocument } from "${names.main}";
 import { PuppeteerPdfRenderer, printHtml } from "@pdflapas/puppeteer";
@@ -519,16 +521,16 @@ console.log(\`Puppeteer package consumer printed toHtml() and edited HTML under 
 `;
     const puppeteerConsumerPath = join(consumerDirectory, "puppeteer-consumer.ts");
 
-    await Bun.write(puppeteerConsumerPath, puppeteerConsumerSource);
-    const puppeteerConfig = await Bun.file(join(consumerDirectory, "tsconfig.json")).json();
+    await writeFile(puppeteerConsumerPath, puppeteerConsumerSource);
+    const puppeteerConfig = JSON.parse(await readFile(join(consumerDirectory, "tsconfig.json"), "utf8"));
 
     puppeteerConfig.files.push("puppeteer-consumer.ts");
-    await Bun.write(join(consumerDirectory, "tsconfig.json"), JSON.stringify(puppeteerConfig, null, 2));
+    await writeFile(join(consumerDirectory, "tsconfig.json"), JSON.stringify(puppeteerConfig, null, 2));
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run([process.execPath, "run", puppeteerConsumerPath], consumerDirectory);
+    await run(["bun", "run", puppeteerConsumerPath], consumerDirectory);
     await run(["node", "--experimental-strip-types", puppeteerConsumerPath], consumerDirectory);
     // Install React only after the core consumer has been typechecked and run without it.
-    await run([process.execPath, "add", "--dev", "--ignore-scripts", ...["react", "react-dom", "@types/react", "@types/react-dom"].map(name => `${name}@${rootMetadata.devDependencies[name]}`)], consumerDirectory);
+    await run(["bun", "add", "--dev", "--ignore-scripts", ...["react", "react-dom", "@types/react", "@types/react-dom"].map(name => `${name}@${rootMetadata.devDependencies[name]}`)], consumerDirectory);
     const reactConsumerSource = `
 import { createElement, useId } from "react";
 import PuppeteerGen from "${names.main}";
@@ -554,13 +556,13 @@ console.log("React adapter package consumer passed");
 `;
     const reactConsumerPath = join(consumerDirectory, "react-consumer.ts");
 
-    await Bun.write(reactConsumerPath, reactConsumerSource);
-    const config = await Bun.file(join(consumerDirectory, "tsconfig.json")).json();
+    await writeFile(reactConsumerPath, reactConsumerSource);
+    const config = JSON.parse(await readFile(join(consumerDirectory, "tsconfig.json"), "utf8"));
 
     config.files.push("react-consumer.ts");
-    await Bun.write(join(consumerDirectory, "tsconfig.json"), JSON.stringify(config, null, 2));
+    await writeFile(join(consumerDirectory, "tsconfig.json"), JSON.stringify(config, null, 2));
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run([process.execPath, "run", reactConsumerPath], consumerDirectory);
+    await run(["bun", "run", reactConsumerPath], consumerDirectory);
     await run(["node", "--experimental-strip-types", reactConsumerPath], consumerDirectory);
 
     // The same consumers under Node's own resolution (nodenext), which needs file extensions in every
@@ -574,8 +576,8 @@ import React = require("${names.react}");
 export const entries: unknown[] = [Main.default, Html.default, Wasm.createWasmRenderer, React.registerReactComponent];
 `;
 
-    await Bun.write(join(consumerDirectory, "require-consumer.cts"), requireConsumerSource);
-    await Bun.write(join(consumerDirectory, "tsconfig.nodenext.json"), JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { module: "NodeNext", moduleResolution: "NodeNext" }, files: [...config.files, "require-consumer.cts"] }, null, 2));
+    await writeFile(join(consumerDirectory, "require-consumer.cts"), requireConsumerSource);
+    await writeFile(join(consumerDirectory, "tsconfig.nodenext.json"), JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { module: "NodeNext", moduleResolution: "NodeNext" }, files: [...config.files, "require-consumer.cts"] }, null, 2));
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.nodenext.json"], consumerDirectory);
 } finally {
     await rm(temporaryRoot, { recursive: true, force: true });

@@ -8,11 +8,14 @@
 // on npm is skipped, so a run that failed half-way can be resumed.
 // @pdflapas/native's platform packages are published from the tag's GitHub release (`gh release download`), where CI
 // built their libraries, and before @pdflapas/native, which depends on them.
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-const PROJECT_ROOT = resolve(import.meta.dir, "..");
+const PROJECT_ROOT = resolve(import.meta.dirname, "..");
 const PACKAGES_DIR = resolve(PROJECT_ROOT, "packages");
 const RELEASE_DIR = resolve(PROJECT_ROOT, "release");
 const REMOTE = "origin";
@@ -25,6 +28,8 @@ const WASM_SOURCE_DIR = resolve(PACKAGES_DIR, "wasm/src");
 /** npm and bun pack every file under this directory of the tarball. */
 const TARBALL_ROOT = "package/";
 const SHA256_HEX = /^[0-9a-f]{64}$/;
+/** spawnSync's output cap: the packed WASM binary is read whole from tar. */
+const MAX_OUTPUT = 256 * 1024 * 1024;
 /**
  * @pdflapas/native's platform packages. Only CI builds all their libraries (each on a runner of its CPU), so their
  * tarballs come from the GitHub release of the tag (release.yml), checked against its SHA256SUMS, not from this machine.
@@ -275,10 +280,13 @@ type Captured = {
 };
 
 async function capture(command: string[], cwd = PROJECT_ROOT): Promise<Captured> {
-    const child = Bun.spawn(command, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-    const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    const child = spawnSync(command[0]!, command.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", maxBuffer: MAX_OUTPUT });
 
-    return { exitCode, stdout, stderr };
+    if (child.error) {
+        throw child.error;
+    }
+
+    return { exitCode: child.status ?? 1, stdout: child.stdout, stderr: child.stderr };
 }
 
 async function output(command: string[], cwd = PROJECT_ROOT): Promise<string> {
@@ -293,8 +301,13 @@ async function output(command: string[], cwd = PROJECT_ROOT): Promise<string> {
 
 /** Runs with the terminal attached, so npm can prompt for a one-time password. */
 async function run(command: string[], cwd = PROJECT_ROOT): Promise<void> {
-    const child = Bun.spawn(command, { cwd, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-    const exitCode = await child.exited;
+    const child = spawnSync(command[0]!, command.slice(1), { cwd, stdio: "inherit" });
+
+    if (child.error) {
+        throw child.error;
+    }
+
+    const exitCode = child.status;
 
     if (exitCode !== 0) {
         throw new Error(`${command.join(" ")} failed with exit code ${exitCode}`);
@@ -302,7 +315,7 @@ async function run(command: string[], cwd = PROJECT_ROOT): Promise<void> {
 }
 
 function sha256(bytes: Uint8Array): string {
-    return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    return createHash("sha256").update(bytes).digest("hex");
 }
 
 // ---- Steps (exported so a scratch driver can exercise pack, verify and the dry run off main) ----
@@ -317,7 +330,7 @@ export async function readPackages(): Promise<WorkspacePackage[]> {
         }
 
         const directory = join(PACKAGES_DIR, entry.name);
-        const manifest = parseManifest(await Bun.file(join(directory, "package.json")).text(), `packages/${entry.name}/package.json`);
+        const manifest = parseManifest(await readFile(join(directory, "package.json"), "utf8"), `packages/${entry.name}/package.json`);
 
         if (manifest.private !== true) {
             packages.push({ directory, manifest });
@@ -329,14 +342,14 @@ export async function readPackages(): Promise<WorkspacePackage[]> {
 
 /** The built binary must be the one whose hash is committed (`sha256sum -c pdf_wasm_bg.wasm.sha256`). */
 export async function checkWasmBinary(): Promise<string> {
-    const committed = parseCommittedHash(await Bun.file(join(WASM_SOURCE_DIR, `${WASM_BINARY}.sha256`)).text());
-    const binary = Bun.file(join(WASM_SOURCE_DIR, WASM_BINARY));
+    const committed = parseCommittedHash(await readFile(join(WASM_SOURCE_DIR, `${WASM_BINARY}.sha256`), "utf8"));
+    const binary = join(WASM_SOURCE_DIR, WASM_BINARY);
 
-    if (!(await binary.exists())) {
+    if (!existsSync(binary)) {
         throw new Error(`packages/wasm/src/${WASM_BINARY} is not built; run bun run build:wasm`);
     }
 
-    const actual = sha256(await binary.bytes());
+    const actual = sha256(await readFile(binary));
 
     if (actual !== committed) {
         throw new Error(`packages/wasm/src/${WASM_BINARY} has sha256 ${actual}, the committed hash is ${committed}; rebuild it with bun run build:wasm (or build:wasm:docker)`);
@@ -346,8 +359,8 @@ export async function checkWasmBinary(): Promise<string> {
 }
 
 export async function packAndVerify(pkg: WorkspacePackage, committedWasmSha256: string): Promise<string> {
-    // Built by test:package, so skip each package's prepack build.
-    await output([process.execPath, "pm", "pack", "--ignore-scripts", "--quiet", "--destination", RELEASE_DIR], pkg.directory);
+    // Built by test:package, so skip each package's prepack build. bun pm pack rewrites workspace:* to the version.
+    await output(["bun", "pm", "pack", "--ignore-scripts", "--quiet", "--destination", RELEASE_DIR], pkg.directory);
     const tarball = join(RELEASE_DIR, tarballName(pkg.manifest));
 
     await verifyTarball(pkg.manifest, tarball, committedWasmSha256);
@@ -363,14 +376,13 @@ export async function verifyTarball(manifest: Manifest, tarball: string, committ
     let packedWasmSha256: string | undefined;
 
     if (files.includes(wasmEntry)) {
-        const child = Bun.spawn(["tar", "-xzOf", tarball, wasmEntry], { stdin: "ignore", stdout: "pipe", stderr: "inherit" });
-        const [bytes, exitCode] = await Promise.all([new Response(child.stdout).bytes(), child.exited]);
+        const child = spawnSync("tar", ["-xzOf", tarball, wasmEntry], { stdio: ["ignore", "pipe", "inherit"], maxBuffer: MAX_OUTPUT });
 
-        if (exitCode !== 0) {
-            throw new Error(`Could not extract ${wasmEntry} from ${tarball} (tar exit code ${exitCode})`);
+        if (child.status !== 0) {
+            throw new Error(`Could not extract ${wasmEntry} from ${tarball} (tar exit code ${child.status})`);
         }
 
-        packedWasmSha256 = sha256(bytes);
+        packedWasmSha256 = sha256(child.stdout);
     }
 
     const problems = tarballProblems(manifest, packedManifest, files, packedWasmSha256, committedWasmSha256);
@@ -403,7 +415,7 @@ export async function publish(tarball: string, tag: string, options: PublishOpti
 
 if (import.meta.main) {
     try {
-        const options = parseOptions(Bun.argv.slice(2));
+        const options = parseOptions(process.argv.slice(2));
         const packages = await readPackages();
         const version = releaseVersion(packages.map(pkg => pkg.manifest));
         const tag = distTag(version, options.tag);
@@ -452,8 +464,8 @@ if (import.meta.main) {
             console.log(`npm user: ${whoami.stdout.trim()}`);
         }
 
-        // test:package runs `bun run build` first, then installs the packed packages in clean consumers.
-        await run([process.execPath, "run", "test:package"]);
+        // test:package runs the build first, then installs the packed packages in clean consumers.
+        await run([process.execPath, resolve(PROJECT_ROOT, "scripts/test-package.ts")]);
 
         await rm(RELEASE_DIR, { recursive: true, force: true });
         await mkdir(RELEASE_DIR);
@@ -483,7 +495,7 @@ if (import.meta.main) {
                 throw new Error(`gh release download ${releaseTag} failed; install and log in to the GitHub CLI (gh auth login), and wait for the Release workflow of ${releaseTag} to create the release:\n${download.stderr}`);
             }
 
-            for (const [file, hash] of parseSha256Sums(await Bun.file(join(RELEASE_ASSETS_DIR, "SHA256SUMS")).text())) {
+            for (const [file, hash] of parseSha256Sums(await readFile(join(RELEASE_ASSETS_DIR, "SHA256SUMS"), "utf8"))) {
                 releaseSums.set(file, hash);
             }
         }
@@ -502,8 +514,7 @@ if (import.meta.main) {
             if (NATIVE_PLATFORM.test(manifest.name)) {
                 tarball = join(RELEASE_ASSETS_DIR, tarballName(manifest));
                 const expected = releaseSums.get(tarballName(manifest));
-                const file = Bun.file(tarball);
-                const actual = (await file.exists()) ? sha256(await file.bytes()) : "(not downloaded)";
+                const actual = existsSync(tarball) ? sha256(await readFile(tarball)) : "(not downloaded)";
 
                 if (expected === undefined || actual !== expected) {
                     throw new Error(`${tarball} has sha256 ${actual}, the ${releaseTag} release's SHA256SUMS lists ${expected ?? "no such file"}; check the release's assets`);
@@ -514,7 +525,7 @@ if (import.meta.main) {
                 tarball = await packAndVerify(pkg, committedWasmSha256);
             }
 
-            plan.push({ manifest, tarball, sha256: sha256(await Bun.file(tarball).bytes()), published: await isPublished(manifest) });
+            plan.push({ manifest, tarball, sha256: sha256(await readFile(tarball)), published: await isPublished(manifest) });
         }
 
         console.log(`\n${options.yes ? "Publishing" : "Dry run (pass --yes to publish)"} under dist-tag "${tag}":`);

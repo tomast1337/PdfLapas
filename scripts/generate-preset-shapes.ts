@@ -164,7 +164,7 @@ if (import.meta.main) {
     const source = process.argv[2];
 
     if (!source) {
-        throw new Error("Usage: bun scripts/generate-preset-shapes.ts <presetShapeDefinitions.xml>");
+        throw new Error("Usage: node scripts/generate-preset-shapes.ts <presetShapeDefinitions.xml>");
     }
 
     const WRITABLE: readonly string[] = Object.values(new pptxgen().ShapeType);

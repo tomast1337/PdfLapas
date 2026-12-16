@@ -47,9 +47,9 @@ bun run lint         # what CI's "Lint" job runs: the AGENTS.md rules bun fmt do
 ```
 
 `eslint.config.ts` enforces the AGENTS.md flow, error and layout rules on every
-TypeScript file. Fix layout errors with `bun --bun eslint --fix <files>`, then
-`bun run fmt` (`bunx eslint` runs under Node, which cannot load the TypeScript
-config).
+TypeScript file. Fix layout errors with `bun run lint --fix`, then `bun run fmt`.
+ESLint runs on Node (22.18 or later), which loads the TypeScript config by
+stripping its types (`--flag unstable_native_nodejs_ts_config`).
 
 `fmt:ts`, `fmt:ts:check`, `fmt:rust` and `fmt:rust:check` run one side. `bun
 fmt` needs Bun >= 1.4.4. The Rust scripts use the toolchain pinned in

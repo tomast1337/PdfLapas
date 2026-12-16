@@ -451,6 +451,9 @@ pub(crate) struct LineBox {
     pub(crate) wrap_shift: f32,
     /// How a shrink level moves the line (`data-text-fit-line`, `Top(1.0)` when the HTML gives none).
     pub(crate) shrink: ShrinkLine,
+    /// Horizontal text: the grid each line's baseline lies on from the text block's top (`data-baseline-grid`, 0 when
+    /// the HTML gives none): its line's top's distance from the block's top plus its baseline, rounded to whole steps.
+    pub(crate) baseline_grid: f32,
 }
 
 /// `data-text-fit-line` (docs/HTML_PROFILE.md, Text): with `r` the line's font ratio and `s` the level's spacing scale,
@@ -853,6 +856,7 @@ pub(crate) mod build {
                 column_shift: 0.0,
                 wrap_shift: 0.0,
                 shrink: ShrinkLine::Top(1.0),
+                baseline_grid: 0.0,
             },
             space_before: 0.0,
             space_after: 0.0,

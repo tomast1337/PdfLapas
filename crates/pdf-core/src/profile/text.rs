@@ -29,6 +29,7 @@ const PARAGRAPH_ATTRS: &[&str] = &[
     "data-line-baseline",
     "data-mark-baseline",
     "data-break-baseline",
+    "data-baseline-grid",
     "data-mark-line-height",
     "data-cell-room",
     "data-wrap-shift",
@@ -366,6 +367,13 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
                         ));
                     }
                 },
+            },
+            baseline_grid: match element.attr("data-baseline-grid")? {
+                Some(grid) => px(&grid)
+                    .ok()
+                    .filter(|g| *g > 0.0)
+                    .ok_or_else(|| format!("attribute 'data-baseline-grid': '{grid}' is not a px length above 0"))?,
+                None => 0.0,
             },
         },
         // Stacked in columns the spaces are logical, before the first column and after the last in the columns' order.
@@ -1371,6 +1379,20 @@ mod tests {
         assert_eq!(line_box(""), Ok(Some((16.0, 16.0))));
         let error = line_box(r#" data-mark-baseline="high""#).err().unwrap_or_default();
         assert!(error.contains("attribute 'data-mark-baseline'"), "{error}");
+    }
+
+    #[test]
+    fn reads_the_baseline_grid_or_none() {
+        let grid = |attrs: &str| {
+            let html = format!(r#"<div class="text-paragraph" data-line-baseline="16"{attrs} style="{PARAGRAPH_STYLE}"></div>"#);
+            text_object(&html).map(|o| o.text.and_then(|t| t.paragraphs.first().map(|p| p.line_box.baseline_grid)))
+        };
+        assert_eq!(grid(r#" data-baseline-grid="0.16px""#), Ok(Some(0.16)));
+        assert_eq!(grid(""), Ok(Some(0.0)));
+        for bad in ["0px", "-1px", "0.16", "x"] {
+            let error = grid(&format!(r#" data-baseline-grid="{bad}""#)).err().unwrap_or_default();
+            assert!(error.contains("attribute 'data-baseline-grid'"), "{bad}: {error}");
+        }
     }
 
     #[test]

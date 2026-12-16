@@ -296,6 +296,7 @@ impl Renderer {
                 column_shift,
                 wrap_shift,
                 shrink,
+                baseline_grid,
             } = paragraph.line_box;
             // shortcut: vertical text keeps one baseline on every line, as in the Puppeteer print step (stacked text
             // breaks after every character); give it the mark and break baselines once vertical text is measured.
@@ -320,6 +321,7 @@ impl Renderer {
                 column_shift: column_shift * scale,
                 wrap_shift: wrap_shift * scale,
                 shrink,
+                baseline_grid: if horizontal { baseline_grid } else { 0.0 },
             };
             let mut families = std::mem::take(&mut self.span_families);
             families.clear();
@@ -725,7 +727,7 @@ impl Renderer {
                 across
             } else {
                 width = width.max(x + layout.width());
-                let stacked = stack_lines(&layout, line_box, &mut out.baselines);
+                let stacked = stack_lines(&layout, line_box, y, &mut out.baselines);
                 // Mirrored below: a line's slot from the other side, its baseline as far from the slot's over side.
                 if text.direction == TextDirection::MongolianVertical {
                     for b in out.baselines.iter_mut().skip(first) {
@@ -1074,9 +1076,11 @@ impl Columns<'_> {
 /// the paragraph top) onto `baselines`; returns the paragraph height. The last line takes
 /// `line_box.mark_baseline` and a line ending in a soft break `line_box.break_baseline`. A raised or
 /// lowered run moves only its glyphs: the line box already holds whatever the rendering target grows
-/// a line by for it (normalization, `escapementGrowsLine`).
-fn stack_lines(layout: &Layout<Brush>, line_box: LineBox, baselines: &mut Vec<f32>) -> f32 {
+/// a line by for it (normalization, `escapementGrowsLine`). On a baseline grid each baseline lies on it
+/// from the text block's top, `paragraph_top` above the paragraph's (#826).
+fn stack_lines(layout: &Layout<Brush>, line_box: LineBox, paragraph_top: f32, baselines: &mut Vec<f32>) -> f32 {
     let mut top = 0.0;
+    let grid = line_box.baseline_grid;
     for (index, line) in layout.lines().enumerate() {
         let baseline = if index + 1 == layout.len() {
             line_box.mark_baseline
@@ -1085,7 +1089,12 @@ fn stack_lines(layout: &Layout<Brush>, line_box: LineBox, baselines: &mut Vec<f3
         } else {
             line_box.baseline
         };
-        baselines.push(top + baseline);
+        baselines.push(if grid > 0.0 {
+            // A half step up, with 1/1,000 step of slack for the float noise of a baseline exactly on one.
+            ((f64::from(paragraph_top + top + baseline) / f64::from(grid) + 1e-3).round() * f64::from(grid)) as f32 - paragraph_top
+        } else {
+            top + baseline
+        });
         top += line_box.height;
     }
     top
@@ -1198,6 +1207,30 @@ mod tests {
         assert_eq!(offsets.len(), 2);
         assert!((offsets[0].0 - (2.0 - central)).abs() < 0.01, "{offsets:?}");
         assert!((offsets[1].0 + central).abs() < 0.01 && offsets[1].1 == 3.0, "{offsets:?}");
+    }
+
+    // #826: on a baseline grid each line's baseline goes on it from the block's top, a half step to the lower one: 16.56
+    // px is 103.5 steps of 0.16 px (16.64), and the second paragraph's 23 + 16.56 px 247.25 (39.52, 16.52 below its top).
+    #[test]
+    fn rounds_each_line_baseline_to_the_grid_from_the_block_top() {
+        let Some(sans) = crate::tests::liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: baseline grid not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(sans);
+        for (grid, expected) in [(0.16, [16.64, 16.52]), (0.0, [16.56, 16.56])] {
+            let paragraphs = Vec::from(["One", "Two"].map(|text| {
+                let mut paragraph = crate::model::build::paragraph(vec![crate::model::build::run(text, "Arial", 16.0)], 23.0, 16.56);
+                paragraph.line_box.baseline_grid = grid;
+                paragraph
+            }));
+            let mut layout = BoxLayout::default();
+            r.fit_text(&crate::model::build::text_box(paragraphs), 400.0, 100.0, &mut layout);
+            assert_eq!(layout.baselines.len(), 2);
+            for (baseline, expected) in layout.baselines.iter().zip(expected) {
+                assert!((baseline - expected).abs() < 1e-4, "grid {grid}: {:?}", layout.baselines);
+            }
+        }
     }
 
     // #867: an eaVert line without East Asian text lies sideways on its line box's baseline, moved across by its `left`.

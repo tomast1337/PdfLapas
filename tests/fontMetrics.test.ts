@@ -9,6 +9,11 @@ import { resolveInstalledFontMetrics, resolveInstalledGlyphAdvances } from "../p
 
 // The `warn` of a lookup whose resolvers never report an unreadable font file.
 const NO_WARNINGS = (): void => {};
+/**
+ * A first line's baseline where the renderers draw it on the PowerPoint target's 1/600 in grid (data-baseline-grid,
+ * 0.16px), a half step to the lower one (#826): its model and HTML baselines are unrounded.
+ */
+const onGrid = (value: number | undefined) => Math.round(Math.round((value ?? Number.NaN) / 0.16 + 1e-3) * 0.16 * 1e6) / 1e6;
 
 /**
  * A minimal sfnt: a head table with unitsPerEm and an OS/2 table with usWinAscent and usWinDescent (`os2Length` bytes),
@@ -242,12 +247,16 @@ describe("fontMetrics option", () => {
 
     // 18pt = 24px on a 28.8px line: the baseline is the line's winAscent share, on the PowerPoint target's 1/600 in grid.
     test("the PowerPoint target places a single-spaced baseline from the caller's metrics; LibreOffice ignores them", () => {
-        const baseline = (fontFace: string, target: "libreoffice" | "powerpoint", fontMetrics?: FontMetricsLookup) => normalizeText("Line", { fontFace, fontSize: 18 }, target, fontMetrics).paragraphs[0]?.lineBox.baseline;
+        const baseline = (fontFace: string, target: "libreoffice" | "powerpoint", fontMetrics?: FontMetricsLookup) => {
+            const lineBox = normalizeText("Line", { fontFace, fontSize: 18 }, target, fontMetrics).paragraphs[0]?.lineBox;
+
+            return lineBox?.baselineGrid === undefined ? lineBox?.baseline : onGrid(lineBox.baseline);
+        };
         const table = fontMetricsLookup({ "My Brand Sans": BRAND, Arial: { unitsPerEm: 1000, winAscent: 800, winDescent: 200 } }, null, undefined, NO_WARNINGS);
 
-        // An unlisted face: 1em without the option, 28.8 x 950/1200 = 22.8 (22.72 on the grid) with it.
+        // An unlisted face: 1em without the option, 28.8 x 950/1200 = 22.8 (22.88 on the grid, 142.5 steps) with it.
         expect(baseline("My Brand Sans", "powerpoint")).toBeCloseTo(24, 6);
-        expect(baseline("my brand sans", "powerpoint", table)).toBeCloseTo(22.72, 6);
+        expect(baseline("my brand sans", "powerpoint", table)).toBeCloseTo(22.88, 6);
         // A built-in face overridden: 28.8 x 1854/2288 = 23.337 (23.36) before, 28.8 x 800/1000 = 23.04 after.
         expect(baseline("Arial", "powerpoint")).toBeCloseTo(23.36, 6);
         expect(baseline("Arial", "powerpoint", table)).toBeCloseTo(23.04, 6);
@@ -272,8 +281,8 @@ describe("fontMetrics option", () => {
         const fontMetrics = { "My Brand Sans": BRAND };
         const powerPoint = await html(new PuppeteerGenPowerPoint(undefined, { fontMetrics }));
 
-        // 22.8px on the 1/600 in grid.
-        expect(baselines(powerPoint)).toEqual([22.72, 22.72]);
+        // 22.8px, 22.88 on the 1/600 in grid.
+        expect(baselines(powerPoint).map(onGrid)).toEqual([22.88, 22.88]);
         expect(await html(new PuppeteerGenPowerPoint(undefined, { fontMetrics }))).toBe(powerPoint);
         expect(baselines(await html(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null })))).toEqual([expect.closeTo(24, 6), expect.closeTo(24, 6)]);
         const libreOffice = await html(new PuppeteerGenLibreOffice(undefined, { fontMetrics }));
@@ -418,12 +427,12 @@ describe("resolveFontMetrics option", () => {
     };
 
     // 18pt = 24px on a 28.8px line: caller 22.8 (950/1200), resolver 21.6 (1500/2000), Calibri 22.464 (1950/2500), else 24;
-    // on the 1/600 in baseline grid 22.72, 21.6, 22.4 and 24.
+    // on the 1/600 in baseline grid 22.88, 21.6, 22.4 and 24.
     test("the caller's fontMetrics come before the resolver, the resolver before FONT_WIN_METRICS, which comes before 1em", async () => {
         const resolveFontMetrics = (face: string): FontMetricsResult => (["My Brand Sans", "My Brand Serif", "Arial"].includes(face) ? { kind: "metrics", metrics: INSTALLED } : { kind: "unknown" });
         const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { "My Brand Sans": BRAND }, resolveFontMetrics });
 
-        expect(await baselines(presentation, ["My Brand Sans", "My Brand Serif", "Arial", "Calibri", "No Such Font 123"])).toEqual([22.72, 21.6, 21.6, 22.4, 24]);
+        expect((await baselines(presentation, ["My Brand Sans", "My Brand Serif", "Arial", "Calibri", "No Such Font 123"])).map(onGrid)).toEqual([22.88, 21.6, 21.6, 22.4, 24]);
     });
 
     test("is called once per face per presentation, only for faces fontMetrics does not list, and never for the LibreOffice target", async () => {
@@ -440,7 +449,7 @@ describe("resolveFontMetrics option", () => {
     });
 
     test("null turns the lookup off; the result is checked and an invalid one throws naming the face", async () => {
-        expect(await baselines(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null }), ["Arial", "My Brand Sans"])).toEqual([23.36, 24]);
+        expect((await baselines(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null }), ["Arial", "My Brand Sans"])).map(onGrid)).toEqual([23.36, 24]);
         const broken = () => ({ kind: "metrics", metrics: { unitsPerEm: 0, winAscent: 1, winDescent: 1 } }) as const;
 
         await expect(baselines(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: broken }), ["My Brand Sans"])).rejects.toThrow('`resolveFontMetrics` returned invalid metrics for "My Brand Sans": unitsPerEm must be a positive integer');

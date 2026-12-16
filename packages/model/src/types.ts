@@ -332,13 +332,15 @@ export type NormalizedTextParagraph = {
      * paragraph's last that much further. `shrink` says how a shrink level (`NormalizedTextBox.fit`) moves the line
      * (HTML profile, Text): `fixed`, a height that does not follow the font, and `bottom` keep the part below each
      * baseline at the line's bottom; `top` keeps the baseline at most `share` of the new line down; absent, `top` with
-     * a share of 1.
+     * a share of 1. `baselineGrid`: each line's baseline goes on this grid, its line's top's distance from the text
+     * block's top plus its baseline rounded to whole steps (horizontal text); absent, each baseline is where it says.
      */
     lineBox: {
         height: Px;
         baseline: Px;
         markBaseline?: Px;
         breakBaseline?: Px;
+        baselineGrid?: Px;
         markHeight?: Px;
         cellRoom?: Px;
         columnShift?: Px;

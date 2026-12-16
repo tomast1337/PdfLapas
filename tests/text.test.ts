@@ -1462,7 +1462,8 @@ describe("text DOM rendering", () => {
             },
         );
         const lineBox = (text: string) => normalizeText(text, { fontFace: "Arial", fontSize: 60 }, "powerpoint", fonts).paragraphs[0]!.lineBox;
-        const points = (value: number | undefined) => pixelsToPoints(px(value ?? 0));
+        // Where the renderers draw a first line, on its 1/600 in grid (data-baseline-grid, #826).
+        const points = (value: number | undefined) => pixelsToPoints(px(Math.round((value ?? 0) / 0.16 + 1e-3) * 0.16));
 
         // 72pt lines: Arial's ascent 58.34pt with the mark's 15.84pt descent, scaled into the line (56.63), on the grid.
         expect(points(lineBox("Lorem").markBaseline)).toBeCloseTo(56.64, 6);

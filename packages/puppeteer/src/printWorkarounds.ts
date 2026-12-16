@@ -408,7 +408,18 @@ export function printHtml(html: string): string {
             }
 
             const height = px(element, LINE_HEIGHT, "line-height");
-            const baseline = number(element, attribute(element, "data-line-baseline"), "numeric data-line-baseline");
+            const exact = number(element, attribute(element, "data-line-baseline"), "numeric data-line-baseline");
+            // On a baseline grid (data-baseline-grid) the baseline as a line whose top is on it puts it; the print step
+            // moves each line whose top is off it (puppeteerPdf.ts).
+            const gridValue = attribute(element, "data-baseline-grid");
+            const grid = gridValue === undefined ? 0 : number(element, gridValue.match(/^(.+)px$/)?.[1], "data-baseline-grid of '<number>px'");
+
+            if (grid < 0 || (gridValue !== undefined && !grid)) {
+                throw new Error(`Cannot print '${objectName(element)}': its .text-paragraph has data-baseline-grid ${JSON.stringify(gridValue)}, not a px length above 0 (PdfLapas HTML profile)`);
+            }
+
+            // A half step rounds up; 1/1,000 step of slack for the float noise of a baseline exactly on one (#826).
+            const baseline = grid > 0 ? Math.round(exact / grid + 1e-3) * grid : exact;
             // Strut baseline: Chromium puts the 0px-font strut's baseline its half-leading below the line top, that is half the
             // line height in its 1/64 px layout unit floored to a whole px of the zoomed layout (Blink FontHeight::AddLeading
             // floors the half-leading), then paints the baseline at the nearest device px. Measured on 80 Arial text boxes and

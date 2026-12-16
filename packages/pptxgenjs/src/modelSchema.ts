@@ -224,6 +224,7 @@ const textBox = z.strictObject({
                 baseline: pxValue,
                 markBaseline: pxValue.optional(),
                 breakBaseline: pxValue.optional(),
+                baselineGrid: z.number().positive().finite().transform(px).optional(),
                 markHeight: nonNegativePx.optional(),
                 cellRoom: pxValue.optional(),
                 columnShift: pxValue.optional(),

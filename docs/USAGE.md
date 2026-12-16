@@ -994,7 +994,7 @@ Measured with `BENCH_LOAD_ENGINES=pdfkit,pdfkit-pool,wasm-pool BENCH_LOAD_CONCUR
 
 ### Native renderer (Bun)
 
-**Experimental, Linux only.** `@pdflapas/native` is the WASM renderer's Rust code (`crates/pdf-core`) built as a native
+**Experimental.** `@pdflapas/native` is the WASM renderer's Rust code (`crates/pdf-core`) built as a native
 library and loaded with Bun's FFI. It renders the same PDF bytes as `@pdflapas/wasm` (CI compares them on every visual
 deck), takes the same options and throws the same errors. `createNativeRendererPool()` renders on threads inside the
 library that share one copy of the font bytes, so `render()` does not block the event loop. `@pdflapas/wasm` stays the
@@ -1012,10 +1012,11 @@ const pdf = await pres.toPdf();
 await renderer.close();
 ```
 
-- **Platforms.** Linux x64 and arm64, glibc and musl (Alpine): each library is its own package
-  (`@pdflapas/native-linux-x64-gnu`, `-linux-arm64-gnu`, `-linux-x64-musl`, `-linux-arm64-musl`), an optional
-  dependency the package manager installs only on its platform. Elsewhere, or with optional dependencies omitted, the
-  factories throw an error naming the platform and pointing at `@pdflapas/wasm`. Darwin and Windows come later (#612).
+- **Platforms.** Linux x64 and arm64, glibc and musl (Alpine), macOS arm64 and x64, and Windows x64: each library is
+  its own package (`@pdflapas/native-linux-x64-gnu`, `-linux-arm64-gnu`, `-linux-x64-musl`, `-linux-arm64-musl`,
+  `-darwin-arm64`, `-darwin-x64`, `-win32-x64-msvc`), an optional dependency the package manager installs only on its
+  platform. Elsewhere, or with optional dependencies omitted, the factories throw an error naming the platform and
+  pointing at `@pdflapas/wasm`.
 - **Runtime.** Bun only. Under Node.js the factories throw `UnsupportedRuntimeError`; use `createWasmRendererPool()`.
 - **Options.** `fonts`, `onUnsupported` and `onMissingFont` as in `createWasmRenderer()`; the pool adds `threads`,
   one per core but one, at most 8. `createNativeRenderer()` is a single renderer whose renders block the event loop,
@@ -1024,7 +1025,7 @@ await renderer.close();
 - **Memory.** In `bench:load` (the mix above, 8 threads against 8 WASM workers) the native pool idled at about 0.8 GB
   RSS against 3.1 GB for the WASM pool, at the same renders/s once the calling thread is the limit.
 - **Install.** Not on npm yet (#458). In this repository, `bun run build:native` builds this host's library
-  (`bun run build:native linux-x64-musl` for musl, in Docker).
+  (`bun run build:native linux-x64-musl` for musl, in Docker; on Windows, run it from Git Bash).
 
 ### Fonts for the PowerPoint target
 

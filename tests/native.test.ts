@@ -1,3 +1,4 @@
+import { suffix } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { createNativeRenderer, createNativeRendererPool, nativeTarget } from "../packages/native/src/bun";
@@ -12,7 +13,7 @@ import { CUSTOM_PAGE_SIZE_NAME, inches } from "@pdflapas/model";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 // Both renderers are needed: the native output is checked against the WASM output of the same pdf-core.
-const nativeLibrary = `packages/native-${nativeTarget()}/pdflapas_native.so`;
+const nativeLibrary = `packages/native-${nativeTarget()}/pdflapas_native.${suffix}`;
 const nativeBuilt = await Bun.file(resolve(import.meta.dir, `../${nativeLibrary}`)).exists();
 const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
 const systemFonts = nativeBuilt && wasmBuilt ? await loadSystemFonts().catch(() => []) : [];
@@ -40,6 +41,18 @@ describe("native library lookup", () => {
         }
     });
 
+    test("names the platform package of each OS and CPU Bun runs on", () => {
+        expect([nativeTarget("linux", "x64", "gnu"), nativeTarget("linux", "arm64", "musl"), nativeTarget("darwin", "arm64"), nativeTarget("darwin", "x64"), nativeTarget("win32", "x64")]).toEqual([
+            "linux-x64-gnu",
+            "linux-arm64-musl",
+            "darwin-arm64",
+            "darwin-x64",
+            "win32-x64-msvc",
+        ]);
+        // No package: the loader's error names the target and points at @pdflapas/wasm.
+        expect([nativeTarget("win32", "arm64"), nativeTarget("freebsd", "x64")]).toEqual(["win32-arm64-msvc", "freebsd-x64"]);
+    });
+
     test("@pdflapas/native lists one optional platform package per target, each with its os, cpu and libc", async () => {
         const manifest = await Bun.file(resolve(import.meta.dir, "../packages/native/package.json")).json();
         const platforms: Record<string, unknown> = {};
@@ -51,12 +64,16 @@ describe("native library lookup", () => {
         }
 
         const platform = (cpu: string, libc: string) => ({ os: ["linux"], cpu: [cpu], libc: [libc], version: manifest.version, files: ["pdflapas_native.so", "THIRD_PARTY_NOTICES.md"] });
+        const other = (os: string, cpu: string, library: string) => ({ os: [os], cpu: [cpu], libc: undefined, version: manifest.version, files: [library, "THIRD_PARTY_NOTICES.md"] });
 
         expect(platforms).toEqual({
+            "@pdflapas/native-darwin-arm64": other("darwin", "arm64", "pdflapas_native.dylib"),
+            "@pdflapas/native-darwin-x64": other("darwin", "x64", "pdflapas_native.dylib"),
             "@pdflapas/native-linux-arm64-gnu": platform("arm64", "glibc"),
             "@pdflapas/native-linux-arm64-musl": platform("arm64", "musl"),
             "@pdflapas/native-linux-x64-gnu": platform("x64", "glibc"),
             "@pdflapas/native-linux-x64-musl": platform("x64", "musl"),
+            "@pdflapas/native-win32-x64-msvc": other("win32", "x64", "pdflapas_native.dll"),
         });
     });
 });

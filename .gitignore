@@ -47,8 +47,10 @@ notes/*
 
 # Built by `bun run build:wasm` (issue #16 builds it in CI)
 packages/wasm/src/*.wasm
-# Built by `bun run build:native` into its platform package (CI's "Native build" jobs build all four)
+# Built by `bun run build:native` into its platform package (CI's "Native build" jobs build them all)
 packages/native-*/pdflapas_native.so
+packages/native-*/pdflapas_native.dylib
+packages/native-*/pdflapas_native.dll
 # Copied from the root by scripts/build.ts
 packages/native-*/THIRD_PARTY_NOTICES.md
 

@@ -74,7 +74,7 @@ try {
     }
 
     // @pdflapas/native's platform packages hold only a library, built for this host by bun run build:native and by CI's
-    // "Native build" jobs for all four. Packed with or without it, so the consumer installs @pdflapas/native from tarballs.
+    // "Native build" jobs for all of them. Packed with or without it, so the consumer installs @pdflapas/native from tarballs.
     const native = (await Bun.file(resolve(projectRoot, "packages/native/package.json")).json()) as { version: string; optionalDependencies: Record<string, string> };
 
     for (const name of Object.keys(native.optionalDependencies)) {
@@ -94,7 +94,7 @@ try {
         }
 
         tarballs[name] = tarball;
-        console.log(`packed ${name}@${manifest.version} (${files.includes("package/pdflapas_native.so") ? "with" : "without"} its library)`);
+        console.log(`packed ${name}@${manifest.version} (${files.some(file => file.startsWith("package/pdflapas_native.")) ? "with" : "without"} its library)`);
     }
 
     // A clean consumer installs the packed tarballs and typechecks and runs each public entry under Bun and Node.js.
@@ -473,7 +473,7 @@ const native = await createNativeRenderer({ fonts }).then(renderer => renderer, 
 if (!("Bun" in globalThis)) {
     if (!(native instanceof Error) || native.name !== "UnsupportedRuntimeError" || native.message !== "@pdflapas/native needs Bun (bun:ffi); on Node use @pdflapas/wasm (createWasmRenderer / createWasmRendererPool). Node support waits on node:ffi (#612 phase 4).") throw new Error(\`@pdflapas/native under Node: \${native}\`);
 } else if (native instanceof Error) {
-    if (!/^@pdflapas\\/native-linux-[a-z0-9]+-(gnu|musl)\\/pdflapas_native\\.so, the library of @pdflapas\\/native for .* is not installed/.test(native.message)) throw native;
+    if (!/^@pdflapas\\/native-[a-z0-9-]+\\/pdflapas_native\\.(so|dylib|dll), the library of @pdflapas\\/native for .* is not installed/.test(native.message)) throw native;
 } else {
     const pool = await createNativeRendererPool({ fonts, threads: 2 });
     const [a, b, c] = [await native.render(document), await (await createWasmRenderer({ fonts })).render(document), await pool.render(document)];

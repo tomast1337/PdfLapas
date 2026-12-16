@@ -55,9 +55,12 @@
     "@pdflapas/model": "workspace:*"
   },
   "optionalDependencies": {
+    "@pdflapas/native-darwin-arm64": "workspace:*",
+    "@pdflapas/native-darwin-x64": "workspace:*",
     "@pdflapas/native-linux-arm64-gnu": "workspace:*",
     "@pdflapas/native-linux-arm64-musl": "workspace:*",
     "@pdflapas/native-linux-x64-gnu": "workspace:*",
-    "@pdflapas/native-linux-x64-musl": "workspace:*"
+    "@pdflapas/native-linux-x64-musl": "workspace:*",
+    "@pdflapas/native-win32-x64-msvc": "workspace:*"
   }
 }

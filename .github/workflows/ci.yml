@@ -367,9 +367,10 @@ jobs:
           VISUAL_IMAGE: ${{ steps.image.outputs.ref }}
         run: sh scripts/test-visual-docker.sh tests/visual/paged/compare.ts
 
-  # The library of each @pdflapas/native platform package (#612 phase 2), built on a runner of its CPU:
-  # glibc with the pinned toolchain on the runner, musl in the pinned Alpine Rust image (build-native.sh).
-  # Release downloads these artifacts. Not a required check yet: that is the maintainer's choice.
+  # The library of each @pdflapas/native platform package (#612 phase 2), built on a runner of its OS and CPU:
+  # glibc, darwin and windows with the pinned toolchain on the runner, musl in the pinned Alpine Rust image
+  # (build-native.sh, under Git Bash on Windows). Release downloads these artifacts. Not a required check yet: that is
+  # the maintainer's choice.
   native:
     name: Native build (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
@@ -378,11 +379,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: linux-x64-gnu, runner: ubuntu-latest }
-          - { target: linux-arm64-gnu, runner: ubuntu-24.04-arm }
-          - { target: linux-x64-musl, runner: ubuntu-latest }
-          - { target: linux-arm64-musl, runner: ubuntu-24.04-arm }
+          - { target: linux-x64-gnu, runner: ubuntu-latest, library: pdflapas_native.so }
+          - { target: linux-arm64-gnu, runner: ubuntu-24.04-arm, library: pdflapas_native.so }
+          - { target: linux-x64-musl, runner: ubuntu-latest, library: pdflapas_native.so }
+          - { target: linux-arm64-musl, runner: ubuntu-24.04-arm, library: pdflapas_native.so }
+          - { target: darwin-arm64, runner: macos-latest, library: pdflapas_native.dylib }
+          - { target: darwin-x64, runner: macos-15-intel, library: pdflapas_native.dylib }
+          - { target: win32-x64-msvc, runner: windows-latest, library: pdflapas_native.dll }
+    # Git Bash on Windows, so the steps and build-native.sh run as on Linux and macOS.
+    defaults:
+      run:
+        shell: bash
     steps:
+      # Keeps the scripts' LF endings, which sh needs, and the fixtures' bytes.
+      - name: Keep LF line endings on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -399,7 +412,7 @@ jobs:
           restore-keys: native-${{ matrix.target }}-
 
       - name: Install pinned Rust toolchain
-        if: endsWith(matrix.target, '-gnu')
+        if: ${{ !endsWith(matrix.target, '-musl') }}
         # rustup reads rust-toolchain.toml; installed first where the runner image lacks it.
         run: |
           if ! command -v rustup >/dev/null; then
@@ -412,18 +425,21 @@ jobs:
       - name: Build the native library
         run: sh packages/native/build-native.sh ${{ matrix.target }}
 
+      # macOS has shasum, not sha256sum; both print the line release.yml's `sha256sum -c` reads.
       - name: Record its checksum
         run: |
-          (cd packages/native-${{ matrix.target }} && sha256sum pdflapas_native.so | tee pdflapas_native.so.sha256)
-          echo "${{ matrix.target }} sha256 $(cut -d' ' -f1 packages/native-${{ matrix.target }}/pdflapas_native.so.sha256)" >> "$GITHUB_STEP_SUMMARY"
+          sum=sha256sum
+          command -v sha256sum >/dev/null || sum="shasum -a 256"
+          (cd packages/native-${{ matrix.target }} && $sum ${{ matrix.library }} | tee ${{ matrix.library }}.sha256)
+          echo "${{ matrix.target }} sha256 $(cut -d' ' -f1 packages/native-${{ matrix.target }}/${{ matrix.library }}.sha256)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload native artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-${{ matrix.target }}
           path: |
-            packages/native-${{ matrix.target }}/pdflapas_native.so
-            packages/native-${{ matrix.target }}/pdflapas_native.so.sha256
+            packages/native-${{ matrix.target }}/${{ matrix.library }}
+            packages/native-${{ matrix.target }}/${{ matrix.library }}.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -443,6 +459,12 @@ jobs:
           - { target: linux-arm64-gnu, runner: ubuntu-24.04-arm }
           - { target: linux-x64-musl, runner: ubuntu-latest }
           - { target: linux-arm64-musl, runner: ubuntu-24.04-arm }
+          - { target: darwin-arm64, runner: macos-latest }
+          - { target: darwin-x64, runner: macos-15-intel }
+          - { target: win32-x64-msvc, runner: windows-latest }
+    defaults:
+      run:
+        shell: bash
     env:
       NATIVE_TEST_REQUIRED: "1"
       # The test never starts Chromium, and Chrome for Testing has no linux-arm64 build to download.
@@ -450,6 +472,10 @@ jobs:
       # Bun on musl, for the musl libraries (multi-arch digest; same Bun as setup-bun below).
       BUN_ALPINE_IMAGE: oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a
     steps:
+      - name: Keep LF line endings on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -475,7 +501,7 @@ jobs:
         run: bun ci
 
       - name: Compare native and WASM PDFs
-        if: endsWith(matrix.target, '-gnu')
+        if: ${{ !endsWith(matrix.target, '-musl') }}
         run: bun test tests/native.test.ts
 
       - name: Compare native and WASM PDFs in Alpine

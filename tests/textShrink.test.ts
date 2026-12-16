@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PuppeteerGenLibreOffice } from "../packages/pptxgenjs/src/node";
+import { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
@@ -108,6 +108,11 @@ describe("a shrunk spaced line moves as LibreOffice shortens it (ImpEditEngine::
         { spacing: { lineSpacing: 30 }, lines: 4, valign: "bottom", sizePt: 16, firstPt: 66.84, pitchPt: 26.99 },
         // No level fits a fixed 30pt line six times: the last level's 4pt text on 24pt lines.
         { spacing: { lineSpacing: 30 }, lines: 6, valign: "top", sizePt: 4, firstPt: 63.55, pitchPt: 23.98 },
+        // Exact lines shorter than the text's ascent less its descent (#977): Chromium went to 15pt, 9.66pt apart, for
+        // 11 lines and to 12pt instead of 14pt for 13.
+        { spacing: { lineSpacing: 10 }, lines: 11, valign: "top", sizePt: 16, firstPt: 48.7, pitchPt: 9.01 },
+        { spacing: { lineSpacing: 10 }, lines: 11, valign: "bottom", sizePt: 16, firstPt: 57.66, pitchPt: 9.02 },
+        { spacing: { lineSpacing: 10 }, lines: 13, valign: "top", sizePt: 14, firstPt: 47.66, pitchPt: 7.99 },
     ] as const;
     const pdftotext = Bun.which("pdftotext");
     const ready = pdftotext !== null && installedAdvances("Arial", false, false) !== undefined;
@@ -162,4 +167,61 @@ describe("a shrunk spaced line moves as LibreOffice shortens it (ImpEditEngine::
     test.skipIf(!ready)("in the WASM renderer", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: await createWasmRenderer({ fonts: await loadSystemFonts() }) })).toPdf()), 60_000);
     test.skipIf(!ready)("in the PDFKit renderer", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: await createPdfkitRenderer({ fonts: await loadPdfkitFonts() }) })).toPdf()), 60_000);
     test.skipIf(!ready)("in Chromium", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: "puppeteer" })).toPdf()), 60_000);
+});
+
+// Chromium put each run's 0-height inline box at its glyphs' middle, above an exact line shorter than the text's ascent less
+// its descent, which grew the line (#977): 16pt Arial on exact 10pt lines 10.59pt apart, 24pt 13.41pt, and 12 and 28pt runs
+// on 8pt lines 13.69pt, on either target. LibreOffice 26.2.7's PDF export of the same synthetic decks keeps the exact pitch.
+describe("exact line spacing shorter than the text keeps its pitch in Chromium", () => {
+    const pdftotext = Bun.which("pdftotext");
+    const ready = pdftotext !== null && installedAdvances("Arial", false, false) !== undefined;
+    const CASES = [
+        { sizes: [16], pitchPt: 10 },
+        { sizes: [24], pitchPt: 10 },
+        { sizes: [12, 28], pitchPt: 8 },
+    ] as const;
+    const pitches = async (presentation: PuppeteerGenLibreOffice | PuppeteerGenPowerPoint) => {
+        for (const { sizes, pitchPt } of CASES) {
+            const runs: { text: string; options: { fontSize: number; breakLine?: boolean } }[] = [];
+
+            for (let line = 0; line < 4; line++) {
+                for (const [index, fontSize] of sizes.entries()) {
+                    runs.push({ text: index ? " dolor" : `Lorem${line} ipsum`, options: { fontSize, breakLine: index === sizes.length - 1 && line < 3 } });
+                }
+            }
+
+            presentation.addSlide().addText(runs, { x: 0.3, y: 0.3, w: 9, h: 4.5, fontFace: "Arial", valign: "top", lineSpacing: pitchPt });
+        }
+
+        const directory = await mkdtemp(join(tmpdir(), "text-exact-spacing-"));
+
+        try {
+            const file = join(directory, "deck.pdf");
+
+            await writeFile(file, await presentation.toPdf());
+            const pages = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"])
+                .stdout.toString()
+                .split("<page ")
+                .slice(1);
+            const found: number[] = [];
+
+            for (const page of pages) {
+                const bottoms: number[] = [];
+
+                for (const [, yMax = ""] of page.matchAll(/yMax="([\d.]+)">Lorem\d</g)) {
+                    bottoms.push(Number(yMax));
+                }
+
+                found.push(Math.round((((bottoms.at(-1) ?? 0) - (bottoms[0] ?? 0)) / (bottoms.length - 1)) * 10) / 10);
+            }
+
+            return found;
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+    };
+    const expected = CASES.map(({ pitchPt }) => pitchPt);
+
+    test.skipIf(!ready)("on the LibreOffice target", async () => expect(await pitches(new PuppeteerGenLibreOffice(undefined, { renderer: "puppeteer" }))).toEqual(expected), 60_000);
+    test.skipIf(!ready)("on the PowerPoint target", async () => expect(await pitches(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" }))).toEqual(expected), 60_000);
 });

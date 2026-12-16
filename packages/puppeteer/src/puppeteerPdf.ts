@@ -265,6 +265,97 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
         marked.push({ paragraph, mark: (baseline - mark) / height, soft: (baseline - soft) / height });
     }
 
+    // Chromium puts a run's 0-height inline box (line-height 0) at its glyphs' middle, (ascent - descent) / 2 above the
+    // baseline. Where that is more than half the line height (exact spacing under 0.69em of Arial), the box sticks out of
+    // the strut and grows the line (#977): 16pt Arial on exact 10pt lines was drawn 10.6pt apart. Such a horizontal
+    // paragraph lowers its runs and bullets by one length, about their boxes' middle, onto the strut, and moves itself up
+    // as much: the glyphs stay and the line keeps its height. The text shrinking below seats them again at each level.
+    // shortcut: horizontal paragraphs only, and a line-start face span keeps its own box; seat vertical lines and
+    // fallback faces when a deck spaces them that close.
+    const seatZoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    // A font's (ascent - descent) / 2 in CSS px, and how far each seated paragraph lowered its runs.
+    const middles = new Map<string, number>();
+    const lowered = new Map<HTMLElement, number>();
+    const seatRunBoxes = (scope: ParentNode) => {
+        const seats: { paragraph: HTMLElement; height: number; boxes: { box: HTMLElement; font: string }[] }[] = [];
+        const probes = new Map<string, { probe: HTMLElement; text: Text; mark: HTMLElement }>();
+
+        for (const paragraph of Array.from(scope.querySelectorAll<HTMLElement>(".text-paragraph"))) {
+            const content = paragraph.parentElement;
+            const height = parseFloat(paragraph.style.lineHeight);
+
+            if (!content?.classList.contains("text-content") || content.parentElement?.dataset.textDirection !== "horizontal" || !paragraph.style.lineHeight.endsWith("px") || !paragraph.style.top.endsWith("px")) {
+                continue;
+            }
+
+            const boxes: { box: HTMLElement; font: string }[] = [];
+
+            for (const box of Array.from(paragraph.querySelectorAll<HTMLElement>(":scope > .text-run, :scope > .text-bullet"))) {
+                const style = getComputedStyle(box);
+                const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+
+                boxes.push({ box, font });
+
+                if (!middles.has(font) && !probes.has(font)) {
+                    const probe = document.createElement("div");
+                    const text = document.createTextNode("x");
+                    const mark = document.createElement("span");
+
+                    probe.setAttribute("style", "position: absolute; left: 0px; top: 0px; white-space: pre; line-height: normal;");
+                    probe.style.fontFamily = style.fontFamily;
+                    probe.style.fontSize = style.fontSize;
+                    probe.style.fontWeight = style.fontWeight;
+                    probe.style.fontStyle = style.fontStyle;
+                    mark.setAttribute("style", "display: inline-block; width: 0px; height: 0px; vertical-align: baseline;");
+                    probe.append(text, mark);
+                    document.body.append(probe);
+                    probes.set(font, { probe, text, mark });
+                }
+            }
+
+            seats.push({ paragraph, height, boxes });
+        }
+
+        // All reads first, then the writes, so the document is laid out once. Client rects are in zoomed px.
+        const range = document.createRange();
+
+        for (const [font, { probe, text, mark }] of probes) {
+            range.selectNodeContents(text);
+            const box = range.getBoundingClientRect();
+
+            middles.set(font, (mark.getBoundingClientRect().top - (box.top + box.bottom) / 2) / seatZoom);
+            probe.remove();
+        }
+
+        for (const { paragraph, height, boxes } of seats) {
+            let highest = -Infinity;
+            let lowest = Infinity;
+
+            for (const { font } of boxes) {
+                highest = Math.max(highest, middles.get(font) ?? 0);
+                lowest = Math.min(lowest, middles.get(font) ?? 0);
+            }
+
+            // The middle of the boxes' span, on Chromium's 1/64 px layout grid at the print zoom so the paragraph's move
+            // cancels the runs' exactly; none while every box is inside the strut.
+            const lower = highest - height / 2 > 0 || lowest + height / 2 < 0 ? Math.round(((highest + lowest) / 2) * seatZoom * 64) / (seatZoom * 64) : 0;
+            const before = lowered.get(paragraph) ?? 0;
+
+            if (lower === before) {
+                continue;
+            }
+
+            for (const { box } of boxes) {
+                box.style.verticalAlign = lower ? `${-lower}px` : "";
+            }
+
+            paragraph.style.top = `${parseFloat(paragraph.style.top) + before - lower}px`;
+            lowered.set(paragraph, lower);
+        }
+    };
+
+    seatRunBoxes(document);
+
     // Shrinks the text of `fit: "shrink"` boxes until it fits inside the box padding, by the rule the box states
     // (docs/HTML_PROFILE.md, Text): each level, from the unscaled text, sets the run and bullet font sizes by its font
     // scale, in whole pt, and the line heights and paragraph spacing by its spacing scale too.
@@ -336,7 +427,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 largest,
                 lineHeight: lineHeight.endsWith("px") ? parseFloat(lineHeight) : NaN,
                 baseline: parseFloat(paragraph.dataset.lineBaseline ?? ""),
-                top: top.endsWith("px") ? parseFloat(top) : NaN,
+                // Without the run seat's move (seatRunBoxes), which each level keeps until it seats the runs again.
+                top: top.endsWith("px") ? parseFloat(top) + (lowered.get(paragraph) ?? 0) : NaN,
                 before: marginTop.endsWith("px") ? parseFloat(marginTop) : NaN,
                 after: marginBottom.endsWith("px") ? parseFloat(marginBottom) : NaN,
                 fixed: fitLine === "fixed",
@@ -360,10 +452,6 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             for (const { paragraph, largest, lineHeight, baseline, top, before, after, fixed, share } of paragraphs) {
                 // The line follows its largest run's size (unless fixed), less the spacing scale, as
                 // ImpEditEngine::CreateLines shortens it: cut above the text, or below it down to `share` of the line.
-                // shortcut: Chromium grows a line shorter than a run's ascent less its descent (0.69em of Arial), whose
-                // 0-height box at the glyphs' middle then sticks out above the line, shrunk or not: 16pt text on exact
-                // 10pt lines is drawn 0.6pt apart more and shrinks a level further than in LibreOffice; move the runs'
-                // boxes into the line when a deck spaces its lines that close.
                 const ratio = largest > 0 ? scaled(largest) / largest : font;
                 const height = lineHeight * (fixed ? 1 : ratio) * spacing;
                 const moved = Number.isNaN(share) ? height - (lineHeight - baseline) * ratio : Math.min(baseline * ratio, share * height);
@@ -377,7 +465,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 // shortcut: the strut baseline's floor stays the unscaled line's (printWorkarounds strutBaseline), up to
                 // 1 device px off; recompute it from data-line-baseline when shrunk baselines are measured.
                 if (Number.isFinite(top)) {
-                    paragraph.style.top = Number.isFinite(moved) ? `${top + moved - baseline - (height - lineHeight) / 2}px` : `${top * ratio}px`;
+                    paragraph.style.top = `${(Number.isFinite(moved) ? top + moved - baseline - (height - lineHeight) / 2 : top * ratio) - (lowered.get(paragraph) ?? 0)}px`;
                 }
 
                 if (Number.isFinite(before)) {
@@ -388,6 +476,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     paragraph.style.marginBottom = `${after * spacing}px`;
                 }
             }
+
+            seatRunBoxes(content);
 
             if (!overflows()) {
                 break;

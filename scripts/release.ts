@@ -5,6 +5,8 @@
 //   bun run release:zip            dry run: builds, packs, verifies, writes release/pdflapas-<version>.zip and installs it
 //                                  in an empty npm consumer that renders a slide; uploads nothing
 //   bun run release:zip --upload   the same, then attaches the zip to the v<version> GitHub release (the Release workflow)
+//   --tag v<version>-rc.<n>        names the zip and the GitHub release after a release candidate of <version>, which
+//                                  GitHub marks as a prerelease; the tarballs keep <version>
 //
 // Private packages are not released. @pdflapas/native's platform packages, once public, carry the library CI built for
 // them: the Release workflow puts each one, checked against its build's checksum, in its package before this runs.
@@ -57,6 +59,16 @@ export type WorkspacePackage = {
 
 export type ReleaseOptions = {
     readonly upload: boolean;
+    /** The tag to release under; `v<version>` when not given. */
+    readonly tag: string | undefined;
+};
+
+/** The tag a release goes out under, and whether GitHub marks it as a prerelease. */
+export type ReleaseTag = {
+    readonly tag: string;
+    /** What the zip and INSTALL.md are named after: the tag without its `v`. */
+    readonly name: string;
+    readonly prerelease: boolean;
 };
 
 /** What a user's package.json needs: every package by its tarball in `overrides`, and all but the platform packages in `dependencies`. */
@@ -68,9 +80,27 @@ export type InstallSnippet = {
 // ---- Pure checks (tests/release.test.ts) ----
 
 export function parseOptions(argv: string[]): ReleaseOptions {
-    const { values } = parseArgs({ args: argv, options: { upload: { type: "boolean", default: false } }, strict: true, allowPositionals: false });
+    const { values } = parseArgs({ args: argv, options: { upload: { type: "boolean", default: false }, tag: { type: "string" } }, strict: true, allowPositionals: false });
 
-    return { upload: values.upload };
+    return { upload: values.upload, tag: values.tag };
+}
+
+/**
+ * `v<version>`, or a release candidate `v<version>-rc.<n>` of a release version: the candidate tests the upload and the
+ * zip without a version bump, and its tarballs carry `<version>`. A version that is itself a prerelease (`1.0.0-rc.1`
+ * in every package.json) takes only its own tag.
+ */
+export function releaseTag(version: string, tag: string | undefined): ReleaseTag {
+    const expected = `v${version}`;
+    const chosen = tag ?? expected;
+    const candidatePrefix = `${expected}-rc.`;
+    const candidate = !version.includes("-") && chosen.startsWith(candidatePrefix) && /^[1-9][0-9]*$/.test(chosen.slice(candidatePrefix.length));
+
+    if (chosen !== expected && !candidate) {
+        throw new Error(`Tag ${chosen} does not match the packages' version ${version}: tag ${expected}${version.includes("-") ? "" : ` or ${expected}-rc.<n>`} (CONTRIBUTING.md, "Releases")`);
+    }
+
+    return { tag: chosen, name: chosen.slice(1), prerelease: chosen.includes("-") };
 }
 
 export function parseManifest(text: string, where: string): Manifest {
@@ -358,7 +388,7 @@ if (import.meta.main) {
         const packages = await readPackages();
         const version = releaseVersion(packages.map(pkg => pkg.manifest));
         const order = releaseOrder(packages.map(pkg => pkg.manifest)).flat();
-        const releaseTag = `v${version}`;
+        const release = releaseTag(version, options.tag);
 
         // Upload only the tagged release commit, as the Release workflow checks it out.
         if (options.upload) {
@@ -368,8 +398,8 @@ if (import.meta.main) {
                 throw new Error(`Tracked files changed; upload only the tagged commit:\n${status}`);
             }
 
-            if (!output(["git", "tag", "--points-at", "HEAD"]).split("\n").includes(releaseTag)) {
-                throw new Error(`HEAD has no ${releaseTag} tag; tag the merged release commit and push the tag (CONTRIBUTING.md, "Releases")`);
+            if (!output(["git", "tag", "--points-at", "HEAD"]).split("\n").includes(release.tag)) {
+                throw new Error(`HEAD has no ${release.tag} tag; tag the merged release commit and push the tag (CONTRIBUTING.md, "Releases")`);
             }
         }
 
@@ -378,7 +408,7 @@ if (import.meta.main) {
         run([process.execPath, resolve(PROJECT_ROOT, "scripts/build.ts")]);
 
         // The zip's files: the tarballs, SHA256SUMS of them and INSTALL.md, flat so they unzip into VENDOR_DIR.
-        const bundleDir = join(RELEASE_DIR, `pdflapas-${version}`);
+        const bundleDir = join(RELEASE_DIR, `pdflapas-${release.name}`);
         const sums: string[] = [];
 
         await rm(RELEASE_DIR, { recursive: true, force: true });
@@ -399,12 +429,12 @@ if (import.meta.main) {
         }
 
         const snippet = installSnippet(order);
-        const zipName = `pdflapas-${version}.zip`;
+        const zipName = `pdflapas-${release.name}.zip`;
 
         await writeFile(join(bundleDir, "SHA256SUMS"), `${sums.join("\n")}\n`);
         await writeFile(
             join(bundleDir, "INSTALL.md"),
-            `# PdfLapas ${version}
+            `# PdfLapas ${release.name}
 
 These are the @pdflapas/* packages as npm tarballs. Nothing is installed from a registry.
 
@@ -470,13 +500,19 @@ console.log(\`rendered \${pdf.length} PDF bytes from the installed release zip\`
         }
 
         if (options.upload) {
-            // The Release workflow's GITHUB_TOKEN (contents: write) creates the release when the tag has none yet.
-            if (capture(["gh", "release", "view", releaseTag]).exitCode !== 0) {
-                run(["gh", "release", "create", releaseTag, "--verify-tag", "--generate-notes", "--title", releaseTag]);
+            // The Release workflow's GITHUB_TOKEN (contents: write) creates the release with the zip when the tag has none
+            // yet, or replaces the zip on a rerun. The notes point at the changelog: generated notes of a first release would
+            // list every pull request since the start.
+            if (capture(["gh", "release", "view", release.tag]).exitCode !== 0) {
+                const repository = output(["gh", "repo", "view", "--json", "url", "--jq", ".url"]);
+                const notes = `Install: unzip ${zipName} and follow its INSTALL.md. Changes: ${repository}/blob/${release.tag}/CHANGELOG.md`;
+
+                run(["gh", "release", "create", release.tag, zip, "--verify-tag", "--title", release.tag, "--notes", notes, ...(release.prerelease ? ["--prerelease"] : [])]);
+            } else {
+                run(["gh", "release", "upload", release.tag, zip, "--clobber"]);
             }
 
-            run(["gh", "release", "upload", releaseTag, zip, "--clobber"]);
-            console.log(`\nAttached ${zipName} to the ${releaseTag} GitHub release.`);
+            console.log(`\nAttached ${zipName} to the ${release.tag} GitHub release.`);
         } else {
             console.log("\nDry run: nothing was uploaded. The Release workflow attaches the zip on a v* tag (--upload).");
         }

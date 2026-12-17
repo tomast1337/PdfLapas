@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { entryPointFiles, installSnippet, type Manifest, parseCommittedHash, parseOptions, releaseOrder, releaseVersion, tarballName, tarballProblems } from "../scripts/release";
+import { entryPointFiles, installSnippet, type Manifest, parseCommittedHash, parseOptions, releaseOrder, releaseTag, releaseVersion, tarballName, tarballProblems } from "../scripts/release";
 
 const PACKAGES_DIR = resolve(import.meta.dir, "../packages");
 const HASH = "a".repeat(64);
@@ -99,10 +99,32 @@ describe("release:zip", () => {
         expect(() => releaseVersion([model, { ...wasm, version: "1.2.4" }])).toThrow("@pdflapas/model@1.2.3, @pdflapas/wasm@1.2.4");
     });
 
+    test("gives every workspace package the same version (lockstep)", async () => {
+        const directories = (await readdir(PACKAGES_DIR, { withFileTypes: true })).filter(entry => entry.isDirectory());
+        const manifests = await Promise.all(directories.map(entry => Bun.file(join(PACKAGES_DIR, entry.name, "package.json")).json() as Promise<Manifest>));
+
+        expect(() => releaseVersion(manifests)).not.toThrow();
+    });
+
     test("defaults to a dry run and validates its flags", () => {
-        expect(parseOptions([])).toEqual({ upload: false });
-        expect(parseOptions(["--upload"])).toEqual({ upload: true });
+        expect(parseOptions([])).toEqual({ upload: false, tag: undefined });
+        expect(parseOptions(["--upload", "--tag", "v1.2.3-rc.1"])).toEqual({ upload: true, tag: "v1.2.3-rc.1" });
         expect(() => parseOptions(["--yes"])).toThrow();
+        expect(() => parseOptions(["--tag"])).toThrow();
+    });
+
+    test("releases under v<version>, or a release candidate of it as a prerelease", () => {
+        expect(releaseTag("1.2.3", undefined)).toEqual({ tag: "v1.2.3", name: "1.2.3", prerelease: false });
+        expect(releaseTag("1.2.3", "v1.2.3")).toEqual({ tag: "v1.2.3", name: "1.2.3", prerelease: false });
+        expect(releaseTag("1.2.3", "v1.2.3-rc.1")).toEqual({ tag: "v1.2.3-rc.1", name: "1.2.3-rc.1", prerelease: true });
+        expect(releaseTag("1.2.3", "v1.2.3-rc.12")).toEqual({ tag: "v1.2.3-rc.12", name: "1.2.3-rc.12", prerelease: true });
+        // A prerelease version in the manifests releases only under its own tag.
+        expect(releaseTag("1.2.3-rc.1", undefined)).toEqual({ tag: "v1.2.3-rc.1", name: "1.2.3-rc.1", prerelease: true });
+        expect(() => releaseTag("1.2.3-rc.1", "v1.2.3-rc.1-rc.1")).toThrow("Tag v1.2.3-rc.1-rc.1 does not match the packages' version 1.2.3-rc.1: tag v1.2.3-rc.1 (");
+
+        for (const tag of ["v1.2.4", "1.2.3", "v1.2.3-rc", "v1.2.3-rc.0", "v1.2.3-rc.01", "v1.2.3-beta.1", "v1.2.3-rc.1x", "v1.2.30"]) {
+            expect(() => releaseTag("1.2.3", tag)).toThrow(`Tag ${tag} does not match the packages' version 1.2.3: tag v1.2.3 or v1.2.3-rc.<n>`);
+        }
     });
 
     test("maps every package to its vendored tarball in overrides, and all but the platform packages in dependencies", () => {

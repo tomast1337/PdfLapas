@@ -889,11 +889,12 @@ export type NormalizedChart = {
     bar3DClusteredSideBySide?: boolean;
     /**
      * A bar3D box shaped like its plot area: as tall over its category axis as the plot area over its width (times
-     * `standardHeightRatio` on a standard chart), the plot area the frame less `left` points plus `leftEm` value-label
-     * sizes, `right` points, and `vertical` points plus `verticalEm` category-label sizes above and below the text
-     * bands, half each side; absent: the box's height fills the plot area.
+     * `standardHeightRatio` on a standard chart, `singleSeriesHeightRatio` on a standard chart of one series over text
+     * categories), the plot area the frame less `left` points plus `leftEm` value-label sizes, `right` points, and
+     * `vertical` points plus `verticalEm` category-label sizes above and below the text bands, half each side; absent:
+     * the box's height fills the plot area.
      */
-    bar3DBox?: { standardHeightRatio: number; left: Pt; leftEm: number; right: Pt; vertical: Pt; verticalEm: number };
+    bar3DBox?: { standardHeightRatio: number; singleSeriesHeightRatio: number; left: Pt; leftEm: number; right: Pt; vertical: Pt; verticalEm: number };
     /** Whether the categories sit on the tick marks, the first at the axis's start; absent: between them. */
     categoriesOnTicks?: boolean;
     /** Whether the legend lists a combo chart's area series before the others; absent: in series order. */

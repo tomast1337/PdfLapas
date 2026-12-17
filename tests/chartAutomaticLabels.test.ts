@@ -299,7 +299,7 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
 });
 
 /** The angle a chart's text category labels are drawn at and how many are drawn: "45 6". */
-const drawnCategories = (presentation: PuppeteerGen, type: "bar" | "line", names: string[], width: number, extra: PptxGenJS.IChartOpts = {}) => {
+const drawnCategories = (presentation: PuppeteerGen, type: "bar" | "line" | "bar3D", names: string[], width: number, extra: PptxGenJS.IChartOpts = {}) => {
     const values: number[] = [];
 
     for (const [index] of names.entries()) {
@@ -315,15 +315,18 @@ const drawnCategories = (presentation: PuppeteerGen, type: "bar" | "line", names
     for (const text of renderedPage(presentation).querySelectorAll(".slide-chart svg text")) {
         const content = (text.textContent ?? "").trim();
 
-        if (!content.startsWith(firstWord)) {
+        // A bar3D chart names its one series at the depth axis.
+        if (!content.startsWith(firstWord) || (type === "bar3D" && content === "Lorem")) {
             continue;
         }
 
         const transform = text.getAttribute("transform") ?? "";
         const matrix = MATRIX.exec(transform);
+        // A bar3D chart's labels turn by rotate().
+        const rotate = ROTATE.exec(transform);
 
-        drawn.add(transform);
-        angles.add(matrix ? Math.abs(Math.round(radiansToDegrees(Math.atan2(Number(matrix[2]), Number(matrix[1]))))) : 0);
+        drawn.add(`${text.getAttribute("x")} ${transform}`);
+        angles.add(matrix ? Math.abs(Math.round(radiansToDegrees(Math.atan2(Number(matrix[2]), Number(matrix[1]))))) : rotate ? Math.abs(Number(rotate[1])) : 0);
     }
 
     return `${[...angles].join("/")} ${drawn.size}`;
@@ -398,6 +401,18 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
             }
         });
     }
+
+    test("fits a bar3D chart's names to its floor's front edge (#643)", () => {
+        // PowerPoint's PDF export of synthetic single-series bar3D charts (2.4in tall, 10pt Arial): eight Lorem n every
+        // other at 45° on 2.2in, all at 90° on 2.8in, and level on 8in.
+        const names = ["Lorem 1", "Lorem 2", "Lorem 3", "Lorem 4", "Lorem 5", "Lorem 6", "Lorem 7", "Lorem 8"];
+
+        expect(drawnCategories(new PuppeteerGenPowerPoint(), "bar3D", names, 2.2, { h: 2.4 })).toBe("45 4");
+        expect(drawnCategories(new PuppeteerGenPowerPoint(), "bar3D", names, 2.8, { h: 2.4 })).toBe("90 8");
+        expect(drawnCategories(new PuppeteerGenPowerPoint(), "bar3D", names, 8, { h: 2.4 })).toBe("0 8");
+        // LibreOffice's labels stay level.
+        expect(drawnCategories(new PuppeteerGen(), "bar3D", names, 2.2, { h: 2.4 })).toBe("0 8");
+    });
 
     test("narrows the plot by a side legend's name and PowerPoint's room for its key (#702)", () => {
         // Measured against PowerPoint's PDF export of synthetic decks with a 10pt legend "Lorem" on the right or left.

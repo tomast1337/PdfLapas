@@ -1743,6 +1743,37 @@ describe("text DOM rendering", () => {
         expect(han?.dataset.decorationLeft).toMatch(/^-?[\d.]+px$/);
     });
 
+    // #942: measured against PowerPoint's PDF export of synthetic decks (16 East Asian faces in eaVert at 12 to 48pt), an
+    // upright glyph's win pair is centred on the line whatever the face's vhea pair (Malgun Gothic's, centred on its
+    // baseline, put it 0.43em off), and a line-descent face's underline foot is 0.6em past the line's middle.
+    test("centres an eaVert face's own upright glyphs by their win pair and ends a line-descent band at its line's edge", () => {
+        const metrics: Readonly<Record<string, FontWinMetrics>> = {
+            "Malgun Gothic": { unitsPerEm: 2048, winAscent: 2229, winDescent: 495, pairKerning: false, line: { ascent: 1088, descent: 1088 } },
+            "Microsoft JhengHei": { unitsPerEm: 2048, winAscent: 2203, winDescent: 521, pairKerning: false, line: { ascent: 1806, descent: 242 } },
+        };
+        const fonts: FontMetricsLookup = Object.assign(
+            (face: string) => {
+                const found = metrics[face];
+
+                return found ? ({ kind: "metrics", metrics: found } as const) : ({ kind: "unknown" } as const);
+            },
+            {
+                glyphAdvances: (face: string) =>
+                    metrics[face]
+                        ? ({ kind: "advances", advances: { unitsPerEm: 2048, advances: new Map([..."한국中文"].map(character => [character.codePointAt(0) ?? 0, 2048])), underline: { position: -178, thickness: 119 } } } as const)
+                        : ({ kind: "unknown" } as const),
+            },
+        );
+        const run = (fontFace: string, text: string) => normalizeText([{ text, options: { underline: { style: "sng" } } }], { fontFace, fontSize: 24, vert: "eaVert" }, "powerpoint", fonts).paragraphs[0]!.runs[0];
+        const size = pointsToPixels(pt(24));
+        const malgun = run("Malgun Gothic", "한국");
+
+        expect(malgun?.verticalShift?.x).toBeCloseTo(size / 2 - (2229 / 2048) * size + ((2229 - 495) / 2 / 2048) * size, 9);
+        expect(malgun?.verticalShift?.decorationX).toBeCloseTo(0, 9);
+        // Microsoft JhengHei: `post` 119 units thick, its foot 0.6em less half its win pair past its baseline.
+        expect(run("Microsoft JhengHei", "中文")?.decoration.underlineShape?.band?.position).toBeCloseTo(119 / 2048 - (0.6 - (2203 - 521) / 2 / 2048), 2);
+    });
+
     // #819: PowerPoint gives a highlighted line one band, the furthest-reaching of its runs', about the line's baseline:
     // 0.957 em above it and 0.265 em below, but over East Asian text 0.025 em above the drawing face's win ascent when that
     // is higher; measured against its PDF export of synthetic decks (Microsoft JhengHei's 1.076 em: 1.1 em at 12 to 60pt).

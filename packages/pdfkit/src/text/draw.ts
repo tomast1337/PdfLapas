@@ -188,6 +188,8 @@ const MIN_THICKNESS = 0.5;
 const GRID_EPSILON = 1e-3;
 /** Widest gap, px, between two underline stretches of a line that one continues (pdf-core's SEGMENT_JOIN_PX). */
 const JOIN_PX = 1e-3;
+/** Half a 1/600 in step, px: upright baselines closer than this take the lowest's band together (pdf-core's LOWEST_BASELINE_PX). */
+const LOWEST_BASELINE_PX = 0.08;
 /**
  * Dashes, half-waves and zigzag halves one render draws for underlines and strikes, as many as tiny-skia dashes one
  * stroke into (path.ts MAX_DASH_COUNT). Each is a path in the PDF (about 0.4 us and 190 bytes of PDFKit buffer), and
@@ -566,8 +568,9 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
             }
 
             // The line-band underlines of upright runs (`data-decoration-left`, each about its own baseline) move to the
-            // lowest of their baselines, the largest in the turned frame, as PowerPoint draws them per line (pdf-core's
-            // `lower_upright_underlines`); their strikes stay.
+            // lowest of their baselines, the largest in the turned frame, as PowerPoint draws them per line, and only the
+            // runs on that baseline, within half a 1/600 in step, make the line's band (pdf-core's
+            // `lower_upright_underlines`, #942); their strikes stay.
             const lowered = (stretch: Stretch) => stretch.run.decorationLeft !== undefined && stretch.run.underline?.lineBand !== undefined;
             let lowest = -Infinity;
 
@@ -578,13 +581,14 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
             }
 
             const underlined = runs.map(stretch => (lowered(stretch) ? { ...stretch, y: lowest } : stretch));
+            const onLowest = runs.filter(stretch => lowered(stretch) && lowest - stretch.y < LOWEST_BASELINE_PX);
 
             // The band a `data-underline-line-band` underline takes: the bands of the line's runs carrying it,
             // averaged by their stretches' widths, its thickness rounded to the grid a run states, as pdf-core's
             // `line_band`.
             let [bandWidth, bandTop, bandThickness, bandGrid] = [0, 0, 0, 0];
 
-            for (const stretch of runs) {
+            for (const stretch of onLowest.length > 0 ? onLowest : runs) {
                 const underline = stretch.run.underline;
 
                 if (!underline?.lineBand) {

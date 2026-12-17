@@ -237,7 +237,9 @@ root=$PWD
 # 2,710,619 -> 2,710,383 B measured; budget = that size.
 # -263 B: each line's baseline rounds onto a paragraph's data-baseline-grid from the block's top, not one shift for the
 # first line (#826), 2,710,383 -> 2,710,120 B measured; budget = that size.
-GZIP_BUDGET=2710120
+# +1,193 B: a vertical line's underline takes the band of the runs on its lowest upright baseline, not of every run (#942),
+# 2,710,120 -> 2,711,313 B measured; budget = that size.
+GZIP_BUDGET=2711313
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

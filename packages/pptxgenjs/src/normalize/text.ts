@@ -289,8 +289,8 @@ export function normalizeTextRun(
             const face = advances?.kind === "advances" ? advances.advances : undefined;
             const em = (band: FontBand, unitsPerEm: number): NormalizedUnderlineBand => ({ position: band.position / unitsPerEm, thickness: band.thickness / unitsPerEm });
 
-            // Then the target's band for the face (#985). Upright East Asian columns keep `post` for a `lineDescent` face
-            // (60pt Microsoft JhengHei in `eaVert`: PowerPoint's band 0.12pt from `post`, 3.4pt from the line-descent one).
+            // Then the target's band for the face (#985); in an upright East Asian column a `lineDescent` face's foot is at its
+            // single line's under edge, that line centred across the column (#942).
             // shortcut: `mongolianVert` taken as `eaVert`, not measured; measure it when a deck uses it.
             const upright = options.vert === "eaVert" || options.vert === "mongolianVert";
             const targetBand = decorationRules.eastAsianFaceUnderline[fontFace.toLowerCase()];
@@ -299,10 +299,13 @@ export function normalizeTextRun(
                 underlineBand = em(metrics.underline, metrics.unitsPerEm);
             } else if (targetBand?.kind === "band") {
                 underlineBand = targetBand.band;
-            } else if (targetBand?.kind === "lineDescent" && !upright && face?.underline && metrics && metrics.winAscent + metrics.winDescent > 0) {
+            } else if (targetBand?.kind === "lineDescent" && face?.underline && metrics && metrics.winAscent + metrics.winDescent > 0) {
                 const thickness = face.underline.thickness / face.unitsPerEm;
+                const { singleLineEm } = PPTX_DEFAULTS.text;
+                // An upright column's single line lies centred on the face's win pair, its baseline (winAscent - winDescent) / 2 off the middle.
+                const foot = upright ? singleLineEm / 2 - (metrics.winAscent - metrics.winDescent) / 2 / metrics.unitsPerEm : (singleLineEm * metrics.winDescent) / (metrics.winAscent + metrics.winDescent);
 
-                underlineBand = { position: thickness - (PPTX_DEFAULTS.text.singleLineEm * metrics.winDescent) / (metrics.winAscent + metrics.winDescent), thickness };
+                underlineBand = { position: thickness - foot, thickness };
             } else if (face?.underline) {
                 underlineBand = em(face.underline, face.unitsPerEm);
             }
@@ -1769,7 +1772,8 @@ export function normalizeText(
     // an upright glyph centred across that baseline plus its own face's (ascent - descent) / 2, and the upright glyph's
     // baseline its face's line ascent below its pen (the vhea ascender, where the face has one).
     // shortcut: an upright face's hhea pair is taken as its win pair, as in Microsoft JhengHei, MS Gothic, Microsoft
-    // YaHei, Malgun Gothic and SimSun (Yu Gothic's is 0.01em off it); read the hhea pair when a deck shows the difference.
+    // YaHei, Malgun Gothic and SimSun (Yu Gothic's is 0.01em off it: its `eaVert` underline lies 0.014em, 0.34pt at 24pt,
+    // nearer the line's middle than PowerPoint's, #942); read the hhea pair when a deck needs that closer.
     // shortcut: Chromium puts an upright glyph's baseline its vmtx top side bearing plus yMax below its pen, 0.5pt short
     // of its vhea ascender in 28pt Microsoft JhengHei; a run moved by a super- or subscript keeps its central placement.
     let shifted = stacked;
@@ -1863,8 +1867,13 @@ export function normalizeText(
                 const { upright, face, own, drawn, half } = place;
                 const ownLine = own.line ?? { ascent: own.winAscent, descent: own.winDescent };
                 const central = ((ownLine.ascent - ownLine.descent) / 2 / own.unitsPerEm) * run.fontSize;
+                // Where the renderers' central placement puts the line's middle from the run's baseline: its face's
+                // (ascent - descent) / 2 by its hhea pair, not the vhea one `line` holds for an East Asian face drawing its own
+                // upright glyphs, here its win pair as above (#942: Malgun Gothic's vhea pair, centred on its baseline, put
+                // them 0.43em off).
+                const middle = upright && face === run.fontFace ? ((own.winAscent - own.winDescent) / 2 / own.unitsPerEm) * run.fontSize : central;
                 const { unitsPerEm, winAscent, line } = drawn;
-                const x = (upright ? run.fontSize / 2 - (winAscent / unitsPerEm) * run.fontSize + central : central - half) - under;
+                const x = (upright ? run.fontSize / 2 - (winAscent / unitsPerEm) * run.fontSize + middle : central - half) - under;
                 const y = upright ? ((winAscent - (line?.ascent ?? winAscent)) / unitsPerEm) * run.fontSize : 0;
                 // Where the central placement centres an upright glyph from the run face's line pair (#797), which an
                 // italic run's lean is pivoted from.
@@ -1889,7 +1898,7 @@ export function normalizeText(
                 const band = drawnBand ?? strikeShape?.band;
                 const decoration = strikeShape && band ? { ...run.decoration, strikeShape: { ...strikeShape, band } } : run.decoration;
 
-                runs.push({ ...run, decoration, ...(highlighted ? { highlightBand } : {}), verticalShift: { x: px(x), y: px(y), decorationX: px(central - half - under), ...pivot } });
+                runs.push({ ...run, decoration, ...(highlighted ? { highlightBand } : {}), verticalShift: { x: px(x), y: px(y), decorationX: px(middle - half - under), ...pivot } });
             }
 
             // A face a line start picks again places its upright glyphs by its own win metrics, not by those of the face

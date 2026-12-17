@@ -195,8 +195,11 @@ pub(crate) fn join_line_band(segments: &mut Vec<Segment>, paints: &[RunPaint]) {
 /// Moves the `data-underline-line-band` underlines of a line's upright runs (`data-decoration-left`, each about its own
 /// win baseline) to the lowest
 /// of their baselines, the one furthest toward the under side (the largest in the turned frame), as PowerPoint draws
-/// them per line (#797).
-pub(crate) fn lower_upright_underlines(segments: &mut [Segment], paints: &[RunPaint]) {
+/// them per line (#797). Returns the segments that were on that baseline, whose bands alone make the line's (#942:
+/// 24pt Arial "Lorem " then MS Gothic in `eaVert` takes MS Gothic's 1.20pt band, then Yu Gothic Arial's 1.80pt one,
+/// measured against PowerPoint's PDF export of synthetic decks), or None when the line has no such underline. Baselines
+/// within `LOWEST_BASELINE_PX` count as one (24pt Calibri then Yu Gothic, 0.01pt apart: their bands averaged).
+pub(crate) fn lower_upright_underlines(segments: &mut [Segment], paints: &[RunPaint]) -> Option<Vec<Segment>> {
     let upright = |segment: &Segment| {
         !segment.strike
             && paints
@@ -204,12 +207,21 @@ pub(crate) fn lower_upright_underlines(segments: &mut [Segment], paints: &[RunPa
                 .is_some_and(|paint| paint.decoration_at.is_some() && paint.decoration.underline_line_band)
     };
     let lowest = segments.iter().filter(|s| upright(s)).map(|s| s.baseline).fold(f32::NEG_INFINITY, f32::max);
+    let on_lowest: Vec<Segment> = segments
+        .iter()
+        .filter(|s| upright(s) && lowest - s.baseline < LOWEST_BASELINE_PX)
+        .copied()
+        .collect();
     for segment in segments.iter_mut() {
         if upright(segment) {
             segment.baseline = lowest;
         }
     }
+    (!on_lowest.is_empty()).then_some(on_lowest)
 }
+
+/// Half a 1/600 in step: upright baselines closer than this take the lowest's band together.
+const LOWEST_BASELINE_PX: f32 = 0.08;
 
 /// The glyph run of `count` glyphs that follows the first `skip` clusters of its shaped run `run`, in visual order: its
 /// clusters are the next ones up to its glyph count, with the ligature parts that follow. Fills `ranges` with each
@@ -676,7 +688,7 @@ impl Renderer {
             if !across.is_empty() {
                 segments.retain(|segment| segment.strike);
             }
-            lower_upright_underlines(&mut segments, paints);
+            let lowest = lower_upright_underlines(&mut segments, paints);
             // The line's first underline picks its double underlines' shape (#794).
             let east_asian = segments
                 .iter()
@@ -686,7 +698,7 @@ impl Renderer {
             for segment in &mut segments {
                 segment.east_asian = east_asian;
             }
-            let band = line_band(&segments, paints);
+            let band = line_band(lowest.as_deref().unwrap_or(&segments), paints);
             join_line_band(&mut segments, paints);
             for segment in &segments {
                 self.draw_decoration(surface, paints, segment, band, block);
@@ -1286,6 +1298,56 @@ mod tests {
             spans,
             [(0, false, 0.0, 20.0), (0, true, 0.0, 10.0), (0, false, 25.0, 30.0), (1, false, 30.0, 40.0)]
         );
+    }
+
+    #[test]
+    fn upright_underlines_take_the_band_of_the_runs_on_the_lowest_baseline() {
+        // An upright line (#942): 24pt Arial "Lorem " (0.075em band) then MS Gothic (0.05em), MS Gothic's baseline
+        // 0.3pt further toward the under side, and a third run 0.05 px from it.
+        let paint = |offset: f32, size: f32| RunPaint {
+            color: Rgba(0, 0, 0, 1.0),
+            highlight: None,
+            highlight_band: None,
+            outline: None,
+            decoration: Decoration {
+                underline: Some(DecorationShape {
+                    band: Some(crate::model::EmBand { offset, size }),
+                    ..DecorationShape::solid()
+                }),
+                underline_line_band: true,
+                ..Decoration::default()
+            },
+            baseline_offset: 0.0,
+            synthesis: Synthesis::default(),
+            link: None,
+            glow: None,
+            keycap: None,
+            upright_east_asian: true,
+            lean_from_edge: false,
+            along: 0.0,
+            decoration_at: Some((0.0, 0.0)),
+        };
+        let paints = [paint(0.106, 0.075), paint(0.1, 0.05), paint(0.2, 0.1)];
+        let segment = |paint: usize, start: f32, end: f32, baseline: f32| Segment {
+            paint,
+            strike: false,
+            start,
+            end,
+            baseline,
+            face: Band { offset: 0.0, size: 1.0 },
+            font_size: 32.0,
+            east_asian: false,
+        };
+        let mut segments = vec![segment(0, 0.0, 60.0, 10.0), segment(1, 60.0, 100.0, 10.4)];
+        let lowest = lower_upright_underlines(&mut segments, &paints);
+        let band = line_band(lowest.as_deref().unwrap_or(&segments), &paints).map(|band| (band.offset, band.size));
+        assert_eq!(band, Some((3.2, 1.6)));
+        assert!(segments.iter().all(|s| s.baseline == 10.4));
+        // Within half a 1/600 in step of the lowest, both runs' bands average by width.
+        let mut tied = vec![segment(1, 0.0, 40.0, 10.4), segment(2, 40.0, 80.0, 10.35)];
+        let lowest = lower_upright_underlines(&mut tied, &paints);
+        let band = line_band(lowest.as_deref().unwrap_or(&tied), &paints).map(|band| band.size);
+        assert_eq!(band, Some(2.4));
     }
 
     #[test]

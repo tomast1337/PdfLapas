@@ -281,8 +281,17 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * Calibri, Times New Roman, Courier New, Georgia, Segoe UI and Verdana runs of kana, Han, Hangul and Bopomofo at 12 to
  * 60pt), Arial and Calibri bands over MS Gothic move up 0.011 and 0.012em to its 0.169em, Courier New's over Microsoft
  * JhengHei and Malgun Gothic 0.046 and 0.057em to 0.229 and 0.218em, and the bands that end above it stay (Segoe UI and
- * Verdana over MS Gothic, every face over Yu Gothic, within 0.003em). In an `eaVert` box neither the clamp nor the
- * line-descent band holds: 12 to 48pt Arial kana keep the run's band, Microsoft JhengHei its `post` one.
+ * Verdana over MS Gothic, every face over Yu Gothic, within 0.003em). In an `eaVert` box the clamp does not hold
+ * (12 to 48pt Arial kana keep the run's band), and a line-descent face's foot is at its single line's under edge, that
+ * line 1.2em wide and centred across the column (#942): measured against its PDF export of synthetic decks (16 East
+ * Asian faces at 12, 24 and 48pt, alone and after Arial, Calibri or Times New Roman Latin), Microsoft JhengHei,
+ * Microsoft JhengHei UI and PMingLiU feet all lie 0.600 to 0.609em left of the line's middle (24pt Microsoft
+ * JhengHei 1.44pt thick, its foot 14.45pt left, 14.40 modelled, where its `post` one ends 13.34pt left).
+ * A vertical line mixing faces takes the band of the run whose win baseline lies furthest toward the under side, not the
+ * width average: 24pt Arial "Lorem " then MS Gothic, Malgun Gothic, Microsoft JhengHei, SimSun or Microsoft YaHei
+ * takes the East Asian face's band (MS Gothic 1.20pt, Arial's own 1.80), then Yu Gothic or PMingLiU, whose baselines
+ * lie nearer the middle, Arial's. Baselines within half a 1/600 in step count as one and average (24pt Calibri then
+ * Yu Gothic, 0.01pt apart: 1.32pt, between their 1.56 and 1.20).
  * shortcut: bold and italic East Asian faces, and East Asian faces not named here, were not measured; they keep `post`.
  */
 /** The band of the Japanese and Korean faces measured (`eastAsianFaceUnderline`). */
@@ -875,7 +884,13 @@ const HIGHLIGHT_BAND = Object.freeze({
  * so MS Gothic (win height 1em) is centred on the line and Microsoft JhengHei (1.33em) 4.7pt further left at 28pt
  * (35.40pt from the right to its advance's left edge, 35.42 modelled; 22.67 and 22.77 at 18pt, 50.42 and 50.60 at
  * 40pt), and its baseline lies winAscent below its pen along the line (Microsoft JhengHei 30.16pt, 30.12 modelled),
- * where Chromium puts it its vhea ascender below (24.7pt).
+ * where Chromium puts it its vhea ascender below (24.7pt). That em box's middle is the line's whatever the face's
+ * vertical metrics (#942): in the same export of 16 East Asian faces at 12 to 48pt, an upright glyph's pen lies
+ * (winAscent + winDescent) / 2 left of one point for MS Gothic, Yu Gothic, Malgun Gothic, Gulim, Microsoft JhengHei,
+ * Microsoft JhengHei UI, PMingLiU, MingLiU, SimSun and Microsoft YaHei, within 0.011em, where Malgun Gothic's vhea
+ * pair, centred on its baseline, put it 0.43em left (10.3pt at 24pt).
+ * shortcut: MS Mincho, Batang and SimHei lie 0.14em, DengXian 0.24, Yu Mincho 0.30 and Meiryo 0.44em right of that
+ * point, glyphs and bands alike, by a rule not found from their win metrics; find it when a deck uses them in `eaVert`.
  * Their decorations follow the same win baselines (`NormalizedTextRun.verticalShift.decorationX`), measured in the same
  * export (Calibri 24 and Arial 20, underline, double, heavy, strike and double strike on Han, kana and Latin): a strike
  * is the drawing face's OS/2 band about its own win baseline (24pt Microsoft JhengHei 1.20pt thick from 3.05pt right of

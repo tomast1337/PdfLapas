@@ -311,10 +311,10 @@ slide.addText("Important", {
 
 ```bash
 # Basic example
-bun run examples/test.ts
+node examples/test.ts
 
 # Comprehensive examples
-bun run examples/comprehensive-example.ts
+node examples/comprehensive-example.ts
 ```
 
 ## More Info

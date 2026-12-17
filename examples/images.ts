@@ -1,5 +1,5 @@
 // Images: data URIs, file paths, sizing, and the `imageSources` limits that guard where images come from.
-// Run: bun run examples/images.ts (writes images.pdf to the working directory; no network access).
+// Run: node examples/images.ts (writes images.pdf to the working directory; no network access).
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +24,7 @@ export function buildImagesDeck(pres: pptxgen, pixelPath: string): pptxgen {
     return pres;
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     // A file path needs a file: this one is written to a temporary directory, which also serves as `baseDir`.
     const dir = await mkdtemp(join(tmpdir(), "pdflapas-images-"));
 

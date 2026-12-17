@@ -1,7 +1,7 @@
 // Scores the PDFKit backend's PDFs against the same LibreOffice reference as the WASM decks, next to the Puppeteer
 // default's and the WASM backend's, with the tests/visual/wasm/compare.ts machinery (the 96 dpi grid from a
 // SUPERSAMPLE_DPI raster, raster.ts; ImageMagick RMSE, crops padded by 3 px). Run in the pinned visual image:
-//   bun run test:visual:pdfkit:docker [text|images|shapes|options|tables|tableOptions|svg|svgFilters|gif|webp|effects|htmlComponents ...]
+//   npm run test:visual:pdfkit:docker [text|images|shapes|options|tables|tableOptions|svg|svgFilters|gif|webp|effects|htmlComponents ...]
 //
 // No gate and no baseline: the backend is a spike (#310), so this prints the score tables and writes
 // <out>/<deck>/fidelity.json plus a reference | puppeteer | wasm | pdfkit montage per crop for eyeballing. Each crop is
@@ -25,6 +25,7 @@ import { DECKS as WASM_DECKS } from "../wasm/decks";
 import { rasterizeSlides } from "../raster";
 import { readWords } from "../words";
 import { populateSvgFilterDeck, SVG_FILTER_PAGES } from "./svgFilterDeck";
+import { run } from "../run";
 
 const DEFAULT_DECKS = ["text", "images", "shapes", "options", "tables", "tableOptions", "svg", "svgFilters", "gif", "webp", "effects", "htmlComponents"];
 // The WASM suite's decks, and svgFilters (svgFilterDeck.ts), which only PDFKit draws.
@@ -34,17 +35,6 @@ const root = join(tmpdir(), "pdfkit-parity");
 const ENGINES = ["puppeteer", "wasm", "pdfkit"] as const;
 
 type Engine = (typeof ENGINES)[number];
-
-async function run(command: string[], ok = [0]): Promise<string> {
-    const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
-    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-
-    if (!ok.includes(code)) {
-        throw new Error(`${command.join(" ")} failed (${code})\n${stderr || stdout}`);
-    }
-
-    return `${stdout}\n${stderr}`;
-}
 
 async function rmse(a: string, b: string): Promise<number> {
     const output = await run(["magick", "compare", "-metric", "RMSE", a, b, "null:"], [0, 1]);

@@ -1,12 +1,13 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { resolve } from "node:path";
 import { ESLint } from "eslint";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dirname, "..");
 
 test("each lint rule reports its one violation in the fixture", async () => {
-    // ignore: false lints the fixture, which `bun run lint` skips.
-    const eslint = new ESLint({ cwd: ROOT, ignore: false });
+    // ignore: false lints the fixture, which `npm run lint` skips. The flag is the lint script's: Node loads
+    // eslint.config.ts itself (type stripping) instead of through jiti.
+    const eslint = new ESLint({ cwd: ROOT, ignore: false, flags: ["unstable_native_nodejs_ts_config"] });
     const [result] = await eslint.lintFiles(["tests/lintFixture/violations.ts"]);
     const errors = result?.messages.map(message => `${message.line} ${message.ruleId}`);
 

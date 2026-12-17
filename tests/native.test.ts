@@ -1,9 +1,11 @@
-import { suffix } from "bun:ffi";
-import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { describe, expect, test } from "vitest";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createNativeRenderer, createNativeRendererPool, nativeTarget } from "../packages/native/src/bun";
+import * as esbuild from "esbuild";
+import { createNativeRenderer, createNativeRendererPool, nativeTarget } from "../packages/native/src/node";
 import { createNativeRenderer as createOutsideBun, createNativeRendererPool as createPoolOutsideBun } from "../packages/native/src/index";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
@@ -14,15 +16,16 @@ import { PAGED_BASE_URL, PAGED_FALLBACK, PAGED_FIXTURES } from "./visual/paged/f
 import { CUSTOM_PAGE_SIZE_NAME, inches } from "@pdflapas/model";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
-// Both renderers are needed: the native output is checked against the WASM output of the same pdf-core.
-const nativeLibrary = `packages/native-${nativeTarget()}/pdflapas_native.${suffix}`;
-const nativeBuilt = await Bun.file(resolve(import.meta.dir, `../${nativeLibrary}`)).exists();
-const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
+// Both renderers are needed: the native output is checked against the WASM output of the same pdf-core. Vitest runs
+// Node, so this file renders through the koffi binding; tests/bun/native.test.ts covers the bun:ffi one.
+const nativeLibrary = `packages/native-${nativeTarget()}/pdflapas_native.${process.platform === "darwin" ? "dylib" : process.platform === "win32" ? "dll" : "so"}`;
+const nativeBuilt = existsSync(resolve(import.meta.dirname, `../${nativeLibrary}`));
+const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));
 const systemFonts = nativeBuilt && wasmBuilt ? await loadSystemFonts().catch(() => []) : [];
 const canRender = nativeBuilt && wasmBuilt && systemFonts.length > 0;
 
 if (!canRender) {
-    const reason = !nativeBuilt ? `${nativeLibrary} is not built (bun run build:native)` : !wasmBuilt ? "the WASM renderer is not built" : "no system fonts found";
+    const reason = !nativeBuilt ? `${nativeLibrary} is not built (npm run build:native)` : !wasmBuilt ? "the WASM renderer is not built" : "no system fonts found";
 
     // Set by CI's "Native byte identity" jobs, where a skip would pass without comparing anything.
     if (process.env.NATIVE_TEST_REQUIRED) {
@@ -36,10 +39,8 @@ describe("native library lookup", () => {
     test.skipIf(process.platform !== "linux")("names this Linux process's platform package by CPU and libc", async () => {
         expect(nativeTarget()).toMatch(/^linux-(x64|arm64)-(gnu|musl)$/);
         // Told apart another way, by detect-libc's fallback: musl's ldd is a script that runs its dynamic loader.
-        const ldd = Bun.file("/usr/bin/ldd");
-
-        if (await ldd.exists()) {
-            expect(nativeTarget().endsWith("-musl")).toBe((await ldd.text()).includes("musl"));
+        if (existsSync("/usr/bin/ldd")) {
+            expect(nativeTarget().endsWith("-musl")).toBe((await readFile("/usr/bin/ldd", "utf8")).includes("musl"));
         }
     });
 
@@ -56,11 +57,11 @@ describe("native library lookup", () => {
     });
 
     test("@pdflapas/native lists one optional platform package per target, each with its os, cpu and libc", async () => {
-        const manifest = await Bun.file(resolve(import.meta.dir, "../packages/native/package.json")).json();
+        const manifest = JSON.parse(await readFile(resolve(import.meta.dirname, "../packages/native/package.json"), "utf8"));
         const platforms: Record<string, unknown> = {};
 
         for (const name of Object.keys(manifest.optionalDependencies)) {
-            const { os, cpu, libc, version, files } = await Bun.file(resolve(import.meta.dir, `../packages/${name.replace("@pdflapas/", "")}/package.json`)).json();
+            const { os, cpu, libc, version, files } = JSON.parse(await readFile(resolve(import.meta.dirname, `../packages/${name.replace("@pdflapas/", "")}/package.json`), "utf8"));
 
             platforms[name] = { os, cpu, libc, version, files };
         }
@@ -88,80 +89,37 @@ describe("native backend outside Bun", () => {
     });
 });
 
-// Node's entry loads the library with koffi; bun test runs Bun, so Node runs it in a child process: node.ts bundled (as
-// scripts/build.ts bundles it, koffi left an import) beside a node_modules link, so it resolves koffi and the platform package.
-const hasNode = Bun.spawnSync(["node", "--version"]).exitCode === 0;
-
-describe.skipIf(!nativeBuilt || !hasNode)("native backend under Node (koffi)", () => {
-    const run = async (withModules: boolean, html: string, font: string): Promise<{ error: unknown } | { single: Uint8Array; pool: Uint8Array }> => {
+// Without koffi the Node entry must still import: node.ts bundled as scripts/build.ts bundles it (koffi left an import),
+// with no node_modules beside it, run in a child process. tests/bun/native.test.ts runs it with koffi installed.
+describe("native backend under Node (koffi)", () => {
+    test("without koffi installed, the Node entry imports and its factories throw UnsupportedRuntimeError", async () => {
         const directory = await mkdtemp(join(tmpdir(), "pdflapas-native-node-"));
 
         try {
-            const bundle = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../packages/native/src/node.ts")], outdir: directory, target: "node", format: "esm", external: ["koffi"] });
-
-            expect(bundle.success).toBe(true);
-            if (withModules) {
-                await symlink(resolve(import.meta.dir, "../node_modules"), join(directory, "node_modules"), "dir");
-            }
-
-            await writeFile(join(directory, "deck.html"), html);
+            await esbuild.build({ entryPoints: [resolve(import.meta.dirname, "../packages/native/src/node.ts")], outdir: directory, bundle: true, platform: "node", format: "esm", external: ["koffi"], logLevel: "silent" });
             await writeFile(
                 join(directory, "render.mjs"),
-                `import { readFile, writeFile } from "node:fs/promises";
-import { createNativeRenderer, createNativeRendererPool } from "./node.js";
-const document = { html: await readFile(process.argv[2], "utf8") };
-const options = { fonts: [await readFile(process.argv[3])], onUnsupported: "warn", onMissingFont: "ignore" };
+                `import { createNativeRenderer } from "./node.js";
 try {
-    const renderer = await createNativeRenderer(options);
-    const pool = await createNativeRendererPool({ ...options, threads: 2 });
-    const [single, pooled] = await Promise.all([renderer.render(document), pool.render(document), pool.render(document)]);
-    renderer.close();
-    await pool.close();
-    await writeFile(process.argv[4] + "/single.pdf", single);
-    await writeFile(process.argv[4] + "/pool.pdf", pooled);
+    await createNativeRenderer({ fonts: [new Uint8Array(1)] });
 } catch (error) {
     console.log(JSON.stringify({ name: error.name, runtime: error.runtime, message: error.message }));
 }
 `,
             );
-            // No timer or callback may keep Node alive once the pool is closed: a hang fails on the test timeout.
-            const child = Bun.spawnSync(["node", join(directory, "render.mjs"), join(directory, "deck.html"), font, directory], { stdout: "pipe", stderr: "pipe" });
+            const child = spawnSync(process.execPath, [join(directory, "render.mjs")]);
 
             expect(child.stderr.toString()).toBe("");
-            expect(child.exitCode).toBe(0);
-            const output = child.stdout.toString();
-
-            return output ? { error: JSON.parse(output) as unknown } : { single: new Uint8Array(await Bun.file(join(directory, "single.pdf")).arrayBuffer()), pool: new Uint8Array(await Bun.file(join(directory, "pool.pdf")).arrayBuffer()) };
-        } finally {
-            await rm(directory, { recursive: true, force: true });
-        }
-    };
-    const font = resolve(import.meta.dir, "visual/paged/katex/KaTeX_Main-Regular.ttf");
-    const deck = new PuppeteerGen(PAGE);
-
-    deck.addSlide().addText("Lorem ipsum dolor sit amet", { x: 1, y: 1, w: 6, h: 1, fontFace: "KaTeX_Main", fontSize: 24 });
-
-    test("renders through koffi, alone and on pool threads, to the Bun renderer's bytes", async () => {
-        const document = await deck.toHtml();
-        const options = { fonts: [new Uint8Array(await Bun.file(font).arrayBuffer())], onUnsupported: "warn", onMissingFont: "ignore" } as const;
-
-        using bun = await createNativeRenderer(options);
-        const expected = await bun.render(document);
-        const fromNode = await run(true, document.html, font);
-
-        expect(Buffer.from(expected.subarray(0, 5)).toString()).toBe("%PDF-");
-        expect(fromNode).toEqual({ single: expected, pool: expected });
-    }, 60_000);
-
-    test("without koffi installed, the Node entry imports and its factories throw UnsupportedRuntimeError", async () => {
-        expect(await run(false, "", font)).toEqual({
-            error: {
+            expect(child.status).toBe(0);
+            expect(JSON.parse(child.stdout.toString())).toEqual({
                 name: "UnsupportedRuntimeError",
                 runtime: "node",
                 message:
                     "@pdflapas/native on Node loads its library with koffi, which could not be loaded (not installed, or no build of it for this platform): reinstall @pdflapas/native without --omit=optional or --no-optional, or use @pdflapas/wasm (createWasmRenderer / createWasmRendererPool)",
-            },
-        });
+            });
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
     }, 60_000);
 });
 
@@ -223,7 +181,7 @@ describe.skipIf(!canRender)("native backend render", () => {
 
             for (const [path, file] of Object.entries(fixture.files ?? {})) {
                 // A system font stands in as bytes: the comparison needs the same bytes on both, not a face.
-                files.set(new URL(path, PAGED_BASE_URL).href, typeof file === "string" ? new TextEncoder().encode(file) : "path" in file ? await Bun.file(file.path).bytes() : systemFonts[0]!);
+                files.set(new URL(path, PAGED_BASE_URL).href, typeof file === "string" ? new TextEncoder().encode(file) : "path" in file ? new Uint8Array(await readFile(file.path)) : systemFonts[0]!);
             }
 
             const document = { html: fixture.html, pageSize };
@@ -269,14 +227,17 @@ describe.skipIf(!canRender)("native backend render", () => {
         // The shapes deck asks for Arial, which a CI image (Alpine) may not have.
         const pool = await createNativeRendererPool({ fonts: systemFonts, threads: 1, onMissingFont: "ignore" });
 
-        // render() returns before the thread has drawn anything: a timer queued after it fires first.
+        // render() hands the document to the thread and returns: its promise is still pending right after the call (one
+        // already settled would win the race), and the event loop runs a timer while the thread draws. Whether the timer
+        // or the render ends first depends on the runner's speed, so only that both happen is checked (#1010).
         const big = DECKS.shapes!.populate(new PuppeteerGen(PAGE));
-        const order: string[] = [];
-        const rendering = pool.render(await big.toHtml()).then(() => order.push("rendered"));
+        const pending = Symbol("pending");
+        const rendering = pool.render(await big.toHtml());
+        const events: string[] = [];
 
-        await new Promise(resolve => setTimeout(resolve, 0)).then(() => order.push("timer"));
-        await rendering;
-        expect(order).toEqual(["timer", "rendered"]);
+        expect(await Promise.race([rendering, pending])).toBe(pending);
+        await Promise.all([new Promise(resolve => setTimeout(resolve, 0)).then(() => events.push("timer")), rendering.then(() => events.push("rendered"))]);
+        expect(events.toSorted()).toEqual(["rendered", "timer"]);
         const inFlight = pool.render(await big.toHtml());
 
         await pool.close();

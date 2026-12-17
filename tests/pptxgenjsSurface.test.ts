@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import pptxgen from "pptxgenjs";
 import { API_COMPATIBILITY, type ApiEntry } from "../packages/pptxgenjs/src/compatibility";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";

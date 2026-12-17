@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { descendants, percentile } from "../scripts/bench-load";
 import { benchLoadConfig, LOAD_DEFAULTS } from "../scripts/benchConfig";
 

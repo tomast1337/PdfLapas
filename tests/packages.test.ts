@@ -1,8 +1,12 @@
-import { describe, expect, test } from "bun:test";
-import { readdir, readFile } from "node:fs/promises";
+import { describe, expect, test } from "vitest";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import * as esbuild from "esbuild";
+import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
-const PACKAGES_DIR = resolve(import.meta.dir, "../packages");
+const PACKAGES_DIR = resolve(import.meta.dirname, "../packages");
 
 // Dependency direction (issue #22): renderers depend only on the model; the compat layer needs
 // WASM only for its Node entry's default renderer, and Puppeteer (an optional peer dependency) only for its
@@ -77,7 +81,7 @@ describe("workspace packages", () => {
             const target = join(PACKAGES_DIR, pkg, "src", `${specifier.slice("#src/".length)}.ts`);
             const inside = specifier.startsWith("#src/") && !specifier.split("/").includes("..") && target.startsWith(join(PACKAGES_DIR, pkg, "src/"));
 
-            if (!inside || !(await Bun.file(target).exists())) {
+            if (!inside || !existsSync(target)) {
                 broken.push({ file, specifier });
             }
         }
@@ -100,8 +104,9 @@ describe("workspace packages", () => {
             const dependencies = Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies });
 
             expect({ pkg, workspace: dependencies.filter(name => workspaceName(name)).sort() }).toEqual({ pkg, workspace: [...allowed].sort() });
+            // npm has no workspace: protocol: a package pins each other at the shared version, which npm links in the workspace.
             for (const name of allowed) {
-                expect(manifest.dependencies[name] ?? manifest.peerDependencies[name]).toBe("workspace:*");
+                expect(manifest.dependencies[name] ?? manifest.peerDependencies[name]).toBe(manifest.version);
             }
         }
 
@@ -115,7 +120,7 @@ describe("workspace packages", () => {
 
     test("@pdflapas/diff ships its command line as Node.js bins built from src/cli (#789)", async () => {
         const manifest = JSON.parse(await readFile(join(PACKAGES_DIR, "diff/package.json"), "utf8"));
-        const build = await readFile(resolve(import.meta.dir, "../scripts/build.ts"), "utf8");
+        const build = await readFile(resolve(import.meta.dirname, "../scripts/build.ts"), "utf8");
         const sourcesOfBins = [];
 
         for (const target of Object.values(manifest.bin as Record<string, string>)) {
@@ -134,15 +139,15 @@ describe("workspace packages", () => {
         const manifest = JSON.parse(await readFile(join(PACKAGES_DIR, "pptxgenjs/package.json"), "utf8"));
         const puppeteer = JSON.parse(await readFile(join(PACKAGES_DIR, "puppeteer/package.json"), "utf8"));
 
-        expect(manifest.dependencies["@pdflapas/wasm"]).toBe("workspace:*");
+        expect(manifest.dependencies["@pdflapas/wasm"]).toBe(manifest.version);
         expect([manifest.dependencies["@pdflapas/puppeteer"], manifest.dependencies.puppeteer]).toEqual([undefined, undefined]);
-        expect(manifest.peerDependencies).toEqual({ "@pdflapas/puppeteer": "workspace:*", puppeteer: puppeteer.dependencies.puppeteer });
+        expect(manifest.peerDependencies).toEqual({ "@pdflapas/puppeteer": manifest.version, puppeteer: puppeteer.dependencies.puppeteer });
         expect(manifest.peerDependenciesMeta).toEqual({ "@pdflapas/puppeteer": { optional: true }, puppeteer: { optional: true } });
     });
 
     test("the root tsconfig paths point at the sources of each package's exports", async () => {
         // tsconfig.json has line comments and no "//" inside strings.
-        const { compilerOptions } = JSON.parse((await readFile(resolve(import.meta.dir, "../tsconfig.json"), "utf8")).replace(/\/\/.*$/gm, ""));
+        const { compilerOptions } = JSON.parse((await readFile(resolve(import.meta.dirname, "../tsconfig.json"), "utf8")).replace(/\/\/.*$/gm, ""));
         const paths = compilerOptions.paths as Record<string, [string]>;
         const expected: Record<string, string> = {};
 
@@ -160,16 +165,17 @@ describe("workspace packages", () => {
         expect(Object.fromEntries(Object.entries(paths).map(([name, [path]]) => [name, path]))).toEqual(expected);
     });
 
-    test("Bun scripts in the repo get the Node entry of runtime-split packages", async () => {
-        // A script beside the packages resolves @pdflapas/* through the root tsconfig paths, as a repro does (#351).
+    test("Scripts in the repo get the Node entry of runtime-split packages", async () => {
+        // A script beside the packages, run with the source hooks, resolves @pdflapas/* through the root tsconfig paths, as a
+        // repro does (#351).
         const script = `import { loadSystemFonts as wasm } from "@pdflapas/wasm"; import { loadSystemFonts as pdfkit } from "@pdflapas/pdfkit"; const missing = { dirs: [] }; for (const load of [wasm, pdfkit]) await load(missing).catch((error: Error) => console.log(error.message));`;
-        const file = resolve(import.meta.dir, `../.bun-resolution-check-${process.pid}.ts`);
+        const file = resolve(import.meta.dirname, `../.resolution-check-${process.pid}.ts`);
 
-        await Bun.write(file, script);
+        await writeFile(file, script);
         try {
-            const child = Bun.spawnSync([process.execPath, file], { cwd: resolve(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe" });
+            const child = spawnSync(process.execPath, ["--import", SOURCE_HOOKS, file], { cwd: resolve(import.meta.dirname, "..") });
 
-            expect({ exitCode: child.exitCode, stderr: child.stderr.toString() }).toEqual({ exitCode: 0, stderr: "" });
+            expect({ exitCode: child.status, stderr: child.stderr.toString() }).toEqual({ exitCode: 0, stderr: "" });
             // The Node entry reports the empty font directory list; the browser entry would say it needs Node/Bun.
             const reports: boolean[] = [];
 
@@ -181,15 +187,15 @@ describe("workspace packages", () => {
 
             expect(reports).toEqual([true, true]);
         } finally {
-            await Bun.file(file).delete();
+            await rm(file);
         }
     });
 
     test("@pdflapas/model bundles for the browser without importing anything outside itself", async () => {
-        const config = { entrypoints: [join(PACKAGES_DIR, "model/src/index.ts")], target: "browser", format: "esm", metafile: true } as Parameters<typeof Bun.build>[0];
-        const build = (await Bun.build(config)) as Awaited<ReturnType<typeof Bun.build>> & { metafile: { inputs: Record<string, { imports: { path: string }[] }> } };
+        // node:* stays an import, as a browser bundler that leaves it to the page would, so the check below names it.
+        const build = await esbuild.build({ entryPoints: [join(PACKAGES_DIR, "model/src/index.ts")], bundle: true, platform: "browser", format: "esm", metafile: true, write: false, external: ["node:*"], logLevel: "silent" });
 
-        expect(build.success).toBe(true);
+        expect(build.errors).toEqual([]);
         const imports = Object.values(build.metafile.inputs).flatMap(input => input.imports);
 
         expect(imports.filter(({ path }) => !resolve(path).startsWith(join(PACKAGES_DIR, "model/src/")))).toEqual([]);

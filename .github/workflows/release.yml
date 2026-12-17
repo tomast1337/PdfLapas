@@ -32,11 +32,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -44,7 +39,7 @@ jobs:
           package-manager-cache: false
 
       - name: Install locked dependencies
-        run: bun ci
+        run: npm ci --no-audit --no-fund
 
       # Fails before the Docker rebuild on a tag that is neither v<version> nor v<version>-rc.<n>; scripts/release.ts
       # checks the same again, with the packages' shared version, before it uploads.
@@ -52,7 +47,7 @@ jobs:
         if: github.event_name == 'push'
         run: |
           for manifest in packages/*/package.json; do
-            version=$(bun -e "console.log((await Bun.file('$manifest').json()).version)")
+            version=$(node -p "require('./$manifest').version")
             case "${GITHUB_REF_NAME}" in
               "v${version}" | "v${version}"-rc.*) ;;
               *) echo "$manifest is $version, tag is $GITHUB_REF_NAME"; exit 1 ;;
@@ -72,7 +67,7 @@ jobs:
           (cd packages/wasm/src && sha256sum -c pdf_wasm_bg.wasm.sha256)
           mv packages/wasm/src/pdf_wasm_bg.wasm "$RUNNER_TEMP/ci.wasm"
           rm -rf crates/target
-          bun run build:wasm:docker
+          npm run build:wasm:docker
           cmp "$RUNNER_TEMP/ci.wasm" packages/wasm/src/pdf_wasm_bg.wasm
           git diff --exit-code -- packages/wasm/src
           echo "WASM sha256 $(cut -d' ' -f1 packages/wasm/src/pdf_wasm_bg.wasm.sha256) reproduced in Docker" >> "$GITHUB_STEP_SUMMARY"

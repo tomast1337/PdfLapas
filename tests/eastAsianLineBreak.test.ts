@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,8 @@ import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { type EastAsianBreakCase, eastAsianBreakCases, eastAsianBreakDeck } from "./eastAsianBreakCases";
 import { type MixedVariant, mixedBreakCases, mixedBreakDeck } from "./eastAsianMixedBreakCases";
+import { spawnSync } from "node:child_process";
+import { onPath } from "./onPath";
 
 afterAll(closeBrowser);
 
@@ -140,7 +142,7 @@ describe("East Asian line breaks on the PowerPoint target", () => {
     });
 });
 
-const pdftotext = Bun.which("pdftotext");
+const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 
 /** The lines of the first `pages` pages, as pdftotext reads them, by their number of characters other than white space and U+200B. */
 async function drawnLines(pdf: Uint8Array, pages: number): Promise<number[][]> {
@@ -150,7 +152,7 @@ async function drawnLines(pdf: Uint8Array, pages: number): Promise<number[][]> {
         const file = join(directory, "deck.pdf");
 
         await writeFile(file, pdf);
-        const text = Bun.spawnSync([pdftotext ?? "pdftotext", "-raw", "-enc", "UTF-8", file, "-"]).stdout.toString();
+        const text = spawnSync(pdftotext ?? "pdftotext", ["-raw", "-enc", "UTF-8", file, "-"]).stdout.toString();
 
         return text
             .split("\f")

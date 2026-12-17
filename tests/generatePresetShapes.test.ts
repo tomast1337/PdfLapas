@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { parsePresetShapes } from "../scripts/generate-preset-shapes";
 
 const source = (shape: string) => `<presetShapeDefinitions>${shape}</presetShapeDefinitions>`;

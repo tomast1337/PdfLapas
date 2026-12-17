@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -121,7 +121,7 @@ describe("writeFile()", () => {
     test("turns a .pptx name into .pdf, keeps .pdf and appends .pdf to any other name", () => {
         // PptxGenJS: "a.PPTX" -> "a.PPTX", "b.pdf" -> "b.pdf.pptx", "c" -> "c.pptx" (with a warning). A migrated
         // "report.pptx" must write "report.pdf", so the .pptx extension is replaced rather than kept.
-        const warn = spyOn(console, "warn").mockImplementation(() => {});
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
         try {
             expect(resolveFileName({ fileName: "report.pptx" })).toBe("report.pdf");
@@ -144,7 +144,7 @@ describe("writeFile()", () => {
         expect(() => resolveFileName({})).toThrow(`got undefined; ${fix}`);
         expect(() => resolveFileName({ fileName: "" })).toThrow(`got an empty string; ${fix}`);
         expect(() => resolveFileName({ fileName: 3 as unknown as string })).toThrow(`got number; ${fix}`);
-        const warn = spyOn(console, "warn").mockImplementation(() => {});
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
         try {
             expect(() => resolveFileName("")).toThrow(`got an empty string; ${fix}`);
@@ -177,11 +177,11 @@ describe("writeFile()", () => {
     test("in a browser it downloads the PDF through a hidden link, as PptxGenJS downloads its .pptx", async () => {
         const { window } = new JSDOM("<!DOCTYPE html><html><head></head><body></body></html>");
         const clicked: { download: string; href: string; style: string | null }[] = [];
-        const click = spyOn(window.HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+        const click = vi.spyOn(window.HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
             clicked.push({ download: this.download, href: this.href, style: this.getAttribute("style") });
         });
         const blobs: Blob[] = [];
-        const createObjectURL = spyOn(URL, "createObjectURL").mockImplementation(blob => {
+        const createObjectURL = vi.spyOn(URL, "createObjectURL").mockImplementation(blob => {
             blobs.push(blob as Blob);
 
             return "blob:pdflapas-test";

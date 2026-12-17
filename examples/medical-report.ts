@@ -1,7 +1,7 @@
 // A long document on A4 paper: a fictional clinic's laboratory report, about ten pages. Lab tables split over
 // pages with `autoPage` and repeat their header row; out-of-range values are flagged in colour and bold.
 // Every name, number and result here is invented, and nothing in it is medical advice.
-// Run: bun run examples/medical-report.ts (writes medical-report.pdf and medical-report.html to the working directory).
+// Run: node examples/medical-report.ts (writes medical-report.pdf and medical-report.html to the working directory).
 import { writeFile } from "node:fs/promises";
 import pptxgen from "@pdflapas/pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
@@ -543,7 +543,7 @@ export function buildMedicalReport(pres: pptxgen): pptxgen {
     return pres;
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     const report = buildMedicalReport(new pptxgen());
     const { html } = await report.toHtml();
 

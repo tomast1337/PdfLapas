@@ -1,6 +1,6 @@
 // docs/CSS_SUPPORT.md, generated from the CSS fidelity suite's baseline.json (compare.ts writes both). tests/cssSupport.test.ts
 // checks the committed doc is this output. Run it to rewrite the doc after copying a new baseline.json:
-//   bun run tests/visual/css/doc.ts
+//   node --import ./scripts/sourceHooks.ts tests/visual/css/doc.ts
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA, SUPERSAMPLE_DPI } from "../thresholds";
@@ -13,7 +13,7 @@ export type CssRenderer = keyof typeof CSS_RENDERERS;
 export type CssResult = { readonly result: "pass" | "fail"; readonly rmse: number; readonly textDelta: number; readonly unmatched: number } | { readonly result: "unsupported"; readonly message: string };
 export type CssBaseline = Readonly<Record<string, Readonly<Record<CssRenderer, CssResult>>>>;
 
-export const CSS_SUPPORT_DOC = join(import.meta.dir, "../../../docs/CSS_SUPPORT.md");
+export const CSS_SUPPORT_DOC = join(import.meta.dirname, "../../../docs/CSS_SUPPORT.md");
 
 /** The Markdown of docs/CSS_SUPPORT.md for `results` (fixture name -> renderer -> result). */
 export function cssSupportDoc(results: CssBaseline): string {
@@ -72,7 +72,7 @@ How much of HTML and CSS each renderer draws inside [components](./COMPONENTS.md
 against Chromium. The corpus (\`tests/visual/css/fixtures.ts\`) is small synthetic fixtures, one feature each. Each is
 the markup of one component, drawn by Chromium (the Puppeteer default, the reference) and by the WASM and PDFKit
 renderers, and compared on the 96 dpi grid (rasterised at ${SUPERSAMPLE_DPI} dpi and area-averaged) in the pinned visual image
-(\`bun run test:visual:css:docker\`).
+(\`npm run test:visual:css:docker\`).
 
 A renderer's result for a fixture is one of:
 
@@ -83,8 +83,8 @@ A renderer's result for a fixture is one of:
 - **unsupported**: it rejects the component and names what it does not draw (the message is given).
 
 CI fails when a result differs from \`tests/visual/css/baseline.json\`: a pass may not regress, and an improvement is
-recorded by updating the baseline (\`WASM_BASELINE_UPDATE=1 bun run test:visual:css:docker\`) and this file
-(\`bun run tests/visual/css/doc.ts\`).
+recorded by updating the baseline (\`WASM_BASELINE_UPDATE=1 npm run test:visual:css:docker\`) and this file
+(\`node --import ./scripts/sourceHooks.ts tests/visual/css/doc.ts\`).
 
 ## Summary
 
@@ -95,7 +95,7 @@ ${summary.join("\n")}
 ${sections.join("\n")}`;
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     writeFileSync(CSS_SUPPORT_DOC, cssSupportDoc(baseline as CssBaseline));
     console.log(`Wrote ${CSS_SUPPORT_DOC}`);
 }

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { inchesToPixels, inches, type NormalizedSlideObject, type NormalizedTextBox } from "@pdflapas/model";
 import { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/index";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";

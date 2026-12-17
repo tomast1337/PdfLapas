@@ -359,7 +359,7 @@ async function exampleCustomLayout() {
 }
 
 // Run all examples if this file is executed directly
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     try {
         console.log("=".repeat(60));
         console.log("PuppeteerGen Comprehensive Examples");

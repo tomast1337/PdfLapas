@@ -241,9 +241,9 @@ onUnsupported: "warn" })` to get the PDF and `renderer.warnings()`.
 with the repository's migration check, instead of looking at pages:
 
 ```sh
-bun run compare:pdfs old-pipeline.pdf pdflapas.pdf                   # text summary
-bun run compare:pdfs old-pipeline.pdf pdflapas.pdf --json            # the same report as JSON
-bun run compare:pdfs old-pipeline.pdf pdflapas.pdf --diff-dir=diffs  # and a diff image per page that differs
+npm run compare:pdfs -- old-pipeline.pdf pdflapas.pdf                   # text summary
+npm run compare:pdfs -- old-pipeline.pdf pdflapas.pdf --json            # the same report as JSON
+npm run compare:pdfs -- old-pipeline.pdf pdflapas.pdf --diff-dir=diffs  # and a diff image per page that differs
 ```
 
 It needs poppler (`pdftotext`, `pdftocairo`, `pdftoppm`) and ImageMagick (`magick`) on `PATH`. Per

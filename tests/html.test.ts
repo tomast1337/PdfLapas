@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -7,6 +7,7 @@ import { PuppeteerGen as HtmlPuppeteerGen, type HtmlPresentationDocument, type P
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { dataUri } from "../packages/pptxgenjs/src/normalize/image";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
+import * as esbuild from "esbuild";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 const PNG_DATA = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
@@ -24,11 +25,10 @@ class FakeRenderer implements PresentationRenderer {
 
 describe("browser-safe html entry", () => {
     test("bundles for the browser without puppeteer, jsdom or node:* modules", async () => {
-        // The installed bun-types predate Bun.build's metafile option, which the runtime supports.
-        const config = { entrypoints: [resolve(import.meta.dir, "../packages/pptxgenjs/src/html.ts")], target: "browser", format: "esm", metafile: true } as Parameters<typeof Bun.build>[0];
-        const build = (await Bun.build(config)) as Awaited<ReturnType<typeof Bun.build>> & { metafile: { inputs: Record<string, { imports: { path: string }[] }> } };
+        // node:* stays an import, as a browser bundler that leaves it to the page would, so the check below names it.
+        const build = await esbuild.build({ entryPoints: [resolve(import.meta.dirname, "../packages/pptxgenjs/src/html.ts")], bundle: true, platform: "browser", format: "esm", metafile: true, write: false, external: ["node:*"], logLevel: "silent" });
 
-        expect(build.success).toBe(true);
+        expect(build.errors).toEqual([]);
         const inputs = build.metafile.inputs;
         const forbidden = /(^|\/)node_modules\/(puppeteer(-core)?|@puppeteer\/[^/]+|jsdom)\/|^node:/;
 
@@ -48,7 +48,7 @@ describe("browser-safe html entry", () => {
     });
 
     test("toHtml returns a self-contained document without launching Chromium or reading files", async () => {
-        const fetchMock = spyOn(globalThis, "fetch").mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }));
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }));
 
         try {
             const pres = new HtmlPuppeteerGen(PAGE, { createDocument });
@@ -103,9 +103,9 @@ describe("browser-safe html entry", () => {
         const pres = new HtmlPuppeteerGen(PAGE, { createDocument });
 
         pres.addSlide().addImage({ path: "images/logo.png", x: 1, y: 1, w: 1, h: 1 });
-        expect(pres.toHtml()).rejects.toThrow("Cannot resolve image path 'images/logo.png' without filesystem access");
-        expect(pres.toPdf()).rejects.toThrow("toPdf() requires a renderer");
-        expect(pres.writeFile({ fileName: "deck.pdf" })).rejects.toThrow("this runtime has neither a document nor a filesystem");
+        await expect(pres.toHtml()).rejects.toThrow("Cannot resolve image path 'images/logo.png' without filesystem access");
+        await expect(pres.toPdf()).rejects.toThrow("toPdf() requires a renderer");
+        await expect(pres.writeFile({ fileName: "deck.pdf" })).rejects.toThrow("this runtime has neither a document nor a filesystem");
     });
 
     test("encodes base64 without Buffer, including inputs larger than one chunk", () => {

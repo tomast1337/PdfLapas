@@ -18,7 +18,7 @@ type FormatPictures = {
     variant: { file: string; label: string };
 };
 
-const image = (name: string) => join(import.meta.dir, "images", name);
+const image = (name: string) => join(import.meta.dirname, "images", name);
 const dataUri = (name: string, mime: string) => `data:${mime};base64,${readFileSync(image(name)).toString("base64")}`;
 
 // Spread per call: PptxGenJS mutates the options object it is given.

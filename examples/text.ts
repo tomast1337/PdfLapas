@@ -1,5 +1,5 @@
 // Text and rich text: runs, bullets, alignment, insets, line spacing and fitting text into a box.
-// Run: bun run examples/text.ts (writes text.pdf to the working directory).
+// Run: node examples/text.ts (writes text.pdf to the working directory).
 // The deck is built in buildTextDeck so examples/comparison/build.ts can draw it with PptxGenJS too.
 import pptxgen from "@pdflapas/pptxgenjs";
 
@@ -56,6 +56,6 @@ export function buildTextDeck(pres: pptxgen): pptxgen {
     return pres;
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     console.log(`Wrote ${await buildTextDeck(new pptxgen()).writeFile({ fileName: "text.pdf" })}`);
 }

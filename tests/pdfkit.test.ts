@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +28,8 @@ import { faceChain, parseFonts } from "../packages/pdfkit/src/fonts";
 import { wasmComponentLayout } from "../packages/pdfkit/src/component";
 import { renderHtml } from "../packages/pdfkit/src/document";
 import { populateWebpDeck } from "./visual/wasm/format-deck";
+import { spawnSync } from "node:child_process";
+import { onPath } from "./onPath";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 /** The page height in points: PDFKit flips each text object about it, so a baseline `y` px from the top is written as `PAGE_HEIGHT_PT - y`. */
@@ -43,7 +45,7 @@ const systemFonts = await loadSystemFonts();
 const liberationSans = await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ });
 const cjkSans = await loadSystemFonts({ match: /^NotoSansCJK-Regular\.ttc$/ }).catch(() => []);
 const emojiFont = await loadSystemFonts({ match: /^NotoColorEmoji\.ttf$/ }).catch(() => []);
-const pdftotext = Bun.which("pdftotext");
+const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 
 /** The inflated content streams of every page, in page order (PDFKit starts each with its y flip). */
 function pageContents(pdf: Uint8Array): string[] {
@@ -415,7 +417,7 @@ describe("PDFKit renderer", () => {
                 const file = join(directory, "deck.pdf");
 
                 await writeFile(file, await renderer.render(await deck.toHtml()));
-                const text = Bun.spawnSync([pdftotext ?? "pdftotext", "-raw", "-enc", "UTF-8", file, "-"]).stdout.toString();
+                const text = spawnSync(pdftotext ?? "pdftotext", ["-raw", "-enc", "UTF-8", file, "-"]).stdout.toString();
 
                 expect(text.trim().split(/\s+/)).toEqual(["Lorem", "ipsum", "dolor"]);
             }
@@ -466,7 +468,7 @@ describe("PDFKit renderer", () => {
                     expect(pdfkit.warnings()).toEqual([]);
                 }
 
-                const words = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"]).stdout.toString();
+                const words = spawnSync(pdftotext ?? "pdftotext", ["-bbox", file, "-"]).stdout.toString();
 
                 boxes.push(
                     [...words.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="[\d.]+" yMax="([\d.]+)">(.*?)<\/word>/g)].map(([, x, top, bottom, word]) => `${word} ${Number(x).toFixed(1)} ${Number(top).toFixed(1)} ${Number(bottom).toFixed(1)}`),
@@ -492,7 +494,7 @@ describe("PDFKit renderer", () => {
 
             await writeFile(file, await renderer.render(await deck.toHtml()));
 
-            return Bun.spawnSync([pdftotext ?? "pdftotext", "-enc", "UTF-8", file, "-"])
+            return spawnSync(pdftotext ?? "pdftotext", ["-enc", "UTF-8", file, "-"])
                 .stdout.toString()
                 .trim();
         };
@@ -551,7 +553,7 @@ describe("PDFKit renderer", () => {
             const file = join(directory, "deck.pdf");
 
             await writeFile(file, await renderer.render(await deck.toHtml()));
-            const text = Bun.spawnSync([pdftotext ?? "pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+            const text = spawnSync(pdftotext ?? "pdftotext", ["-enc", "UTF-8", file, "-"]).stdout.toString();
 
             expect(text.trim()).toBe("Lorem ipsum dolor sit amet");
         } finally {
@@ -580,7 +582,7 @@ describe("PDFKit renderer", () => {
 
                 await writeFile(file, await renderer.render(await deck.toHtml()));
                 // Reading order, not -raw's stream order: -raw splits letter-spaced words, Chromium's PDF too.
-                const text = Bun.spawnSync([pdftotext ?? "pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+                const text = spawnSync(pdftotext ?? "pdftotext", ["-enc", "UTF-8", file, "-"]).stdout.toString();
 
                 expect(text.trim().split(/\s+/)).toEqual([...words.split(" "), "Lorem", "ipsum", "dolor", "sit", "amet"]);
             }
@@ -610,7 +612,7 @@ describe("PDFKit renderer", () => {
                 const pdf = await renderer.render(await deck.toHtml());
 
                 await writeFile(file, pdf);
-                const text = Bun.spawnSync([pdftotext ?? "pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+                const text = spawnSync(pdftotext ?? "pdftotext", ["-enc", "UTF-8", file, "-"]).stdout.toString();
 
                 expect(text.trim().split(/\s+/)).toEqual(["Lorem", "gypsy", "ipsum", "dolor", "Alpha", "Bravo", "9.", "Nine", "10.", "Ten"]);
             }
@@ -648,7 +650,7 @@ describe("PDFKit renderer", () => {
                 const file = join(directory, "deck.pdf");
 
                 await writeFile(file, await renderer.render(await deck.toHtml()));
-                const text = Bun.spawnSync([pdftotext ?? "pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+                const text = spawnSync(pdftotext ?? "pdftotext", ["-enc", "UTF-8", file, "-"]).stdout.toString();
 
                 expect(text.trim().split(/\s+/)).toEqual(["Alpha", "Bravo", "Cha", "Gamma", "Lima", "Mike", "Nove"]);
             }
@@ -934,27 +936,23 @@ describe("PDFKit renderer", () => {
         });
     });
 
-    test(
-        "draws shadows and glows within a per-render mask sample budget, as pdf-core does (GHSA-mc68-2mrj-jwhm)",
-        async () => {
-            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-            // Shapes larger than the mask's longest side each take a full mask: the budget holds four of them.
-            const shadowed = (count: number) => (pres: PuppeteerGen) => {
-                const slide = pres.addSlide();
+    test("draws shadows and glows within a per-render mask sample budget, as pdf-core does (GHSA-mc68-2mrj-jwhm)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+        // Shapes larger than the mask's longest side each take a full mask: the budget holds four of them.
+        const shadowed = (count: number) => (pres: PuppeteerGen) => {
+            const slide = pres.addSlide();
 
-                for (let index = 0; index < count; index++) {
-                    slide.addShape("rect", { x: 0, y: 0, w: 45, h: 45, fill: { color: "4472C4" }, shadow: { type: "outer", blur: 1, offset: 1, angle: 45, color: "000000", opacity: 0.5 } });
-                }
-            };
+            for (let index = 0; index < count; index++) {
+                slide.addShape("rect", { x: 0, y: 0, w: 45, h: 45, fill: { color: "4472C4" }, shadow: { type: "outer", blur: 1, offset: 1, angle: 45, color: "000000", opacity: 0.5 } });
+            }
+        };
 
-            await render(renderer, shadowed(5));
-            expect(renderer.warnings()).toEqual(["slide 1: object 'Shape 4': shadows and glows past 67108864 mask samples per render not rendered"]);
-            // The budget is per render.
-            await render(renderer, shadowed(1));
-            expect(renderer.warnings()).toEqual([]);
-        },
-        { timeout: 60_000 },
-    );
+        await render(renderer, shadowed(5));
+        expect(renderer.warnings()).toEqual(["slide 1: object 'Shape 4': shadows and glows past 67108864 mask samples per render not rendered"]);
+        // The budget is per render.
+        await render(renderer, shadowed(1));
+        expect(renderer.warnings()).toEqual([]);
+    }, 60_000);
 
     test("cuts an effect outline's dashes only where a mask can show them (GHSA-mc68-2mrj-jwhm)", () => {
         const style = { width: 1, cap: "butt", join: "miter", miterLimit: 10 } as const;

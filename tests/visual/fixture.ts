@@ -682,7 +682,7 @@ export const PARITY_REGIONS = [
 
 // A PNG as data, so toHtml() needs no file access: PptxGenJS writes a background picture without the
 // SVG-to-PNG fallback it gives addImage(). tests/slide.test.ts covers the path form.
-const SLIDE_BACKGROUND_DATA = `data:image/png;base64,${readFileSync(join(import.meta.dir, "wasm", "images", "sample.png")).toString("base64")}`;
+const SLIDE_BACKGROUND_DATA = `data:image/png;base64,${readFileSync(join(import.meta.dirname, "wasm", "images", "sample.png")).toString("base64")}`;
 
 const SAMPLE_IMAGE_DATA = `data:image/svg+xml;base64,${Buffer.from(
     `

@@ -24,7 +24,9 @@ export function normalizeTextLine(options: PptxGenJS.TextPropsOptions, outline: 
 
 /** The outline of a `width` x `height` px shape: straight, with its length, for the straight line presets, whose stroke normalizeLine trims behind its heads. */
 export function lineOutline(shapeName: string, width: number, height: number): LineOutline {
-    return shapeName === "line" || shapeName === "lineInv" ? { kind: "straight", length: Math.hypot(width, height) } : { kind: "other" };
+    // Math.sqrt, not Math.hypot: V8's hypot can be one ulp off JavaScriptCore's, and the length reaches the HTML's
+    // stroke-dasharray, which must be the same bytes under Node and Bun. sqrt is correctly rounded on both.
+    return shapeName === "line" || shapeName === "lineInv" ? { kind: "straight", length: Math.sqrt(width * width + height * height) } : { kind: "other" };
 }
 
 export function normalizeShapeLine(options: PptxGenJS.ShapeProps, normalize: (line?: PptxGenJS.ShapeLineProps) => NormalizedLine): NormalizedLine {

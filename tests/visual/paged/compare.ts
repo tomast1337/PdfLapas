@@ -26,6 +26,8 @@ import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA, SUPERSAMPLE_DPI } from "../th
 import { readWords } from "../words";
 import baseline from "./baseline.json";
 import { PAGED_BASE_URL, PAGED_FALLBACK, PAGED_FIXTURES, type PagedFixture } from "./fixtures";
+import { readFile } from "node:fs/promises";
+import { run } from "../run";
 
 type PagedResult = { result: "pass" | "fail"; pages: number; chromiumPages: number; rmse: number; textDelta: number; unmatched: number } | { result: "unsupported"; message: string };
 
@@ -35,17 +37,6 @@ const root = join(tmpdir(), "paged-fidelity");
 
 if (!fixtures.length) {
     throw new Error(`no fixture or group named ${selected.join(", ")}`);
-}
-
-async function run(command: string[], ok = [0]): Promise<string> {
-    const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
-    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-
-    if (!ok.includes(code)) {
-        throw new Error(`${command.join(" ")} failed (${code})\n${stderr || stdout}`);
-    }
-
-    return `${stdout}\n${stderr}`;
 }
 
 async function rmse(a: string, b: string): Promise<number> {
@@ -88,7 +79,7 @@ async function fixtureFiles(fixture: PagedFixture): Promise<Map<string, Uint8Arr
         if (typeof file === "string") {
             bytes = new TextEncoder().encode(file);
         } else if ("path" in file) {
-            bytes = await Bun.file(file.path).bytes();
+            bytes = new Uint8Array(await readFile(file.path));
         } else {
             const match = new RegExp(`^${file.systemFont.replaceAll(".", "\\.")}$`);
             const [font] = await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":"), match });
@@ -140,7 +131,7 @@ const backends: Backend[] = [
     { name: "pdfkit", render: (document, options) => pdfkit.render(document, options), close: () => pdfkit.close() },
 ];
 
-// The native library is in the image only when `bun run build:native` built it into its platform package: without it
+// The native library is in the image only when `npm run build:native` built it into its platform package: without it
 // the native results are not measured, and their baseline entries are kept.
 try {
     const { createNativeRenderer } = await import("../../../packages/native/src/bun");

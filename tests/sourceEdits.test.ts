@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { applySourceEdits, type SourceEdit } from "../packages/model/src/index";
 
 /** The splice loop `printHtml` and `completeProfileHtml` used before issue #151: one full-string copy per edit. */

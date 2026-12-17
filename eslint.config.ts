@@ -1,6 +1,6 @@
-// ESLint enforces the AGENTS.md rules bun fmt cannot: "Structured flow", "Errors are values inside" and
-// "Layout the formatter does not do", plus type aliases over interfaces. bun fmt owns every other layout question, so no formatting rule is
-// enabled here. No rule needs type information, so the plain parser keeps `bun run lint` fast.
+// ESLint enforces the AGENTS.md rules Prettier cannot: "Structured flow", "Errors are values inside" and
+// "Layout the formatter does not do", plus type aliases over interfaces. Prettier owns every other layout question, so no formatting rule is
+// enabled here. No rule needs type information, so the plain parser keeps `npm run lint` fast.
 import stylistic from "@stylistic/eslint-plugin";
 import type { ESLint, Linter, Rule } from "eslint";
 import tseslint from "typescript-eslint";

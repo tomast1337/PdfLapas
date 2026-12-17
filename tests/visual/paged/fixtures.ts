@@ -6,6 +6,7 @@
 // for a left or right break, so no page matches @page :blank; the Rust tests cover it.
 
 import { KATEX_CSS, KATEX_DISPLAY, KATEX_INLINE } from "./katex";
+import { readFile } from "node:fs/promises";
 
 /** The `pageSize` both renderers get, in inches: US Letter, for a document whose @page rule sets no size. */
 export const PAGED_FALLBACK = { width: 8.5, height: 11 } as const;
@@ -25,7 +26,7 @@ export type PagedFixture = { name: string; html: string; files?: Readonly<Record
 const image = (name: string): PagedFile => ({ path: new URL(`../wasm/images/${name}`, import.meta.url) });
 
 /** The PNG `name` of tests/visual/wasm/images as a data: URL, which no loader resolves. */
-const dataUrl = async (name: string) => `data:image/png;base64,${Buffer.from(await Bun.file(new URL(`../wasm/images/${name}`, import.meta.url)).bytes()).toString("base64")}`;
+const dataUrl = async (name: string) => `data:image/png;base64,${Buffer.from(new Uint8Array(await readFile(new URL(`../wasm/images/${name}`, import.meta.url)))).toString("base64")}`;
 
 const words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima"];
 

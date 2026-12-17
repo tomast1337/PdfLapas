@@ -1,5 +1,5 @@
 // Migrating from PptxGenJS: the slide code below is unchanged PptxGenJS 4.0.1 code; only the import differs.
-// Run: bun run examples/migration.ts (writes migration.pdf to the working directory).
+// Run: node examples/migration.ts (writes migration.pdf to the working directory).
 // The deck is built in buildMigrationDeck so examples/comparison/build.ts can draw it with PptxGenJS too.
 //
 // Before:  import pptxgen from "pptxgenjs";
@@ -38,7 +38,7 @@ export function buildMigrationDeck(pres: pptxgen): pptxgen {
     return pres;
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     const pres = buildMigrationDeck(new pptxgen());
 
     // A ".pptx" file name is turned into ".pdf", so this call needs no change either: it writes migration.pdf.

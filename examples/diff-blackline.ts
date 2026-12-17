@@ -1,8 +1,8 @@
 // Diffing and blacklining two versions of a deck with @pdflapas/diff: the change list, from the models or from the
 // HTML, then the blackline as a marked deck, side by side, and inline with PDF comments.
-// Run: bun run examples/diff-blackline.ts after `bun run build:wasm` and `bun run build` (writes diff-* and blackline-*
-// files to the working directory; diff-before.json and diff-after.json are the input of `bun run diff:decks` and
-// `bun run blackline`, see examples/README.md).
+// Run: node examples/diff-blackline.ts after `npm run build:wasm` and `npm run build` (writes diff-* and blackline-*
+// files to the working directory; diff-before.json and diff-after.json are the input of `npm run diff:decks` and
+// `npm run blackline`, see examples/README.md).
 import { readFile, writeFile } from "node:fs/promises";
 import { blacklineModel, blacklineSideBySide, changeLine, diffDecks, diffHtml, sideBySideComponents, type SummaryTemplate } from "@pdflapas/diff";
 import pptxgen, { closeBrowser, modelToHtml, modelToPdf } from "@pdflapas/pptxgenjs";
@@ -40,7 +40,7 @@ const a = before.getModel();
 const b = after.getModel();
 
 // 1. diffDecks(): the change list from the two models, one tagged entry per change; changeLine() prints it as
-//    `bun run diff:decks` does. The models as JSON are what the command line reads.
+//    `npm run diff:decks` does. The models as JSON are what the command line reads.
 const changes = diffDecks(a, b);
 
 for (const change of changes) {

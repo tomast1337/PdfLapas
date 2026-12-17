@@ -1,7 +1,8 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "vitest";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
+import { serveFetch } from "./fetchServer";
 
 afterAll(closeBrowser);
 
@@ -14,15 +15,11 @@ function hex(text: string): string {
 
 test("the print page requests nothing from the network and runs no script, and still prints", async () => {
     const requests: string[] = [];
-    const server = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        fetch(request) {
-            requests.push(new URL(request.url).pathname);
+    const server = await serveFetch(request => {
+        requests.push(new URL(request.url).pathname);
 
-            return new Response("<html><body>internal</body></html>", { headers: { "content-type": "text/html" } });
-        },
-    });
+        return new Response("<html><body>internal</body></html>", { headers: { "content-type": "text/html" } });
+    }, "127.0.0.1");
 
     try {
         const origin = `http://127.0.0.1:${server.port}`;
@@ -58,6 +55,6 @@ test("the print page requests nothing from the network and runs no script, and s
         await expect(new PuppeteerPdfRenderer().render({ ...document, html: document.html.replace("</body>", `<img alt="Remote" src="${origin}/img.png"></body>`) })).rejects.toThrow("Image failed to decode: Remote");
         expect(requests).toEqual([]);
     } finally {
-        await server.stop(true);
+        await server.stop();
     }
 });

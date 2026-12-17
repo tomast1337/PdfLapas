@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import type { NormalizedImage } from "@pdflapas/model";
 import { px } from "@pdflapas/model";
 import { renderedPage } from "./renderedPage";
@@ -103,18 +103,18 @@ describe("image normalization", () => {
     });
 
     test("reports remote HTTP and content-type failures", async () => {
-        const fetchMock = spyOn(globalThis, "fetch");
+        const fetchMock = vi.spyOn(globalThis, "fetch");
 
         try {
             fetchMock.mockResolvedValueOnce(new Response("missing", { status: 404 }));
-            expect(resolveImageSource("https://example.com/missing.png")).rejects.toThrow("(404)");
+            await expect(resolveImageSource("https://example.com/missing.png")).rejects.toThrow("(404)");
             fetchMock.mockResolvedValueOnce(
                 new Response("hello", {
                     status: 200,
                     headers: { "content-type": "text/plain" },
                 }),
             );
-            expect(resolveImageSource("https://example.com/not-image")).rejects.toThrow("not an image");
+            await expect(resolveImageSource("https://example.com/not-image")).rejects.toThrow("not an image");
         } finally {
             fetchMock.mockRestore();
         }

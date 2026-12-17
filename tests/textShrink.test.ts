@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,8 @@ import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
 import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
 import type { RenderingTarget } from "../packages/pptxgenjs/src/target/index";
+import { spawnSync } from "node:child_process";
+import { onPath } from "./onPath";
 
 afterAll(closeBrowser);
 
@@ -26,7 +28,7 @@ const CASES = [
 const WORD_HEIGHT_PER_PT = 0.905 + 0.212;
 
 describe("a shrink box takes LibreOffice's first autofit level that fits, in every renderer", () => {
-    const pdftotext = Bun.which("pdftotext");
+    const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
     const ready = pdftotext !== null && installedAdvances("Arial", false, false) !== undefined;
     const deck = (presentation: PuppeteerGenLibreOffice) => {
         for (const { sentences } of CASES) {
@@ -42,7 +44,7 @@ describe("a shrink box takes LibreOffice's first autofit level that fits, in eve
             const file = join(directory, "deck.pdf");
 
             await writeFile(file, pdf);
-            const pages = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"])
+            const pages = spawnSync(pdftotext ?? "pdftotext", ["-bbox", file, "-"])
                 .stdout.toString()
                 .split("<page ")
                 .slice(1);
@@ -114,7 +116,7 @@ describe("a shrunk spaced line moves as LibreOffice shortens it (ImpEditEngine::
         { spacing: { lineSpacing: 10 }, lines: 11, valign: "bottom", sizePt: 16, firstPt: 57.66, pitchPt: 9.02 },
         { spacing: { lineSpacing: 10 }, lines: 13, valign: "top", sizePt: 14, firstPt: 47.66, pitchPt: 7.99 },
     ] as const;
-    const pdftotext = Bun.which("pdftotext");
+    const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
     const ready = pdftotext !== null && installedAdvances("Arial", false, false) !== undefined;
     const deck = (presentation: PuppeteerGenLibreOffice) => {
         for (const { spacing, lines, valign } of SPACED) {
@@ -136,7 +138,7 @@ describe("a shrunk spaced line moves as LibreOffice shortens it (ImpEditEngine::
             const file = join(directory, "deck.pdf");
 
             await writeFile(file, pdf);
-            const pages = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"])
+            const pages = spawnSync(pdftotext ?? "pdftotext", ["-bbox", file, "-"])
                 .stdout.toString()
                 .split("<page ")
                 .slice(1);
@@ -173,7 +175,7 @@ describe("a shrunk spaced line moves as LibreOffice shortens it (ImpEditEngine::
 // its descent, which grew the line (#977): 16pt Arial on exact 10pt lines 10.59pt apart, 24pt 13.41pt, and 12 and 28pt runs
 // on 8pt lines 13.69pt, on either target. LibreOffice 26.2.7's PDF export of the same synthetic decks keeps the exact pitch.
 describe("exact line spacing shorter than the text keeps its pitch in Chromium", () => {
-    const pdftotext = Bun.which("pdftotext");
+    const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
     const ready = pdftotext !== null && installedAdvances("Arial", false, false) !== undefined;
     const CASES = [
         { sizes: [16], pitchPt: 10 },
@@ -199,7 +201,7 @@ describe("exact line spacing shorter than the text keeps its pitch in Chromium",
             const file = join(directory, "deck.pdf");
 
             await writeFile(file, await presentation.toPdf());
-            const pages = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"])
+            const pages = spawnSync(pdftotext ?? "pdftotext", ["-bbox", file, "-"])
                 .stdout.toString()
                 .split("<page ")
                 .slice(1);

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { resolve } from "node:path";
 import { type MissingFont, MissingFontError, missingFontPolicy, reportMissingFonts } from "../packages/model/src/missingFont";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
@@ -9,17 +9,18 @@ import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { type MissingFontBinding, type TextPdfBinding, WasmRenderer } from "../packages/wasm/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitSystemFonts } from "../packages/pdfkit/src/node";
+import { existsSync } from "node:fs";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 const NO_SUCH_FONT: MissingFont = { face: "NoSuchFont", objects: ["slide 1 'Text 0'"], usedFace: "Liberation Sans" };
 
 afterAll(() => closeBrowser());
 
-const warn = spyOn(console, "warn").mockImplementation(() => {});
+const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
 afterEach(() => warn.mockClear());
-// Bun's spies outlive the file: left in place, this one would swallow later files' warnings and hand its calls to
-// their spyOn(console, "warn").
+// A spy can outlive the file (Bun's do): left in place, this one would swallow later files' warnings and hand its calls to
+// their vi.spyOn(console, "warn").
 afterAll(() => warn.mockRestore());
 
 describe("missing font policy", () => {
@@ -144,7 +145,7 @@ describe("Puppeteer backend", () => {
     });
 });
 
-const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
+const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));
 const systemFonts = wasmBuilt ? await loadSystemFonts().catch(() => []) : [];
 
 describe.skipIf(!systemFonts.length)("WASM backend", () => {

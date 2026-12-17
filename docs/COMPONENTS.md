@@ -149,7 +149,7 @@ the replay factory, then replay the document normally. The same React component
 can later be mounted interactively by an editor, with the editor updating the
 saved props; this adapter only handles static export.
 
-Run the repository example with `bun run examples/react-component.ts`.
+Run the repository example with `node examples/react-component.ts`.
 
 ## WASM backend
 

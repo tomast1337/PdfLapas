@@ -1,5 +1,5 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { afterAll, describe, expect, test } from "vitest";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { inflateSync } from "node:zlib";
 import { join, resolve } from "node:path";
@@ -24,9 +24,13 @@ import { boxFloorCases, boxFloorDeck } from "./boxFloorCases";
 import { kernBreakCases, kernBreakDeck } from "./kernBreakCases";
 import { wrapLimitCases, wrapLimitDeck } from "./wrapLimitCases";
 import { EXTRA_CELL_ROW_TOPS_IN, extraCellTable } from "./extraCellTable";
+import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { onPath } from "./onPath";
+import * as esbuild from "esbuild";
 
 // Type-level checks against the committed wasm-bindgen declarations: regenerating them with an
-// incompatible binding fails `bun run typecheck`.
+// incompatible binding fails `npm run typecheck`.
 type Assert<T extends true> = T;
 type _Binding = Assert<Renderer extends TextPdfBinding ? true : false>;
 type _Source = Assert<WasmSource extends InitInput ? true : false>;
@@ -136,7 +140,7 @@ describe("renderer contract", () => {
             const fileName = join(directory, "deck.pdf");
 
             await pres.writeFile({ fileName });
-            expect(await Bun.file(fileName).text()).toBe("%PDF-fake");
+            expect(await readFile(fileName, "utf8")).toBe("%PDF-fake");
         } finally {
             await rm(directory, { recursive: true, force: true });
         }
@@ -179,7 +183,8 @@ describe("font loading", () => {
         const directory = await mkdtemp(join(tmpdir(), "wasm-fonts-"));
 
         try {
-            await Bun.write(join(directory, "nested/Carlito-Regular.ttf"), new Uint8Array([1, 2]));
+            await mkdir(join(directory, "nested"));
+            await writeFile(join(directory, "nested/Carlito-Regular.ttf"), new Uint8Array([1, 2]));
             await writeFile(join(directory, "Unrelated.ttf"), new Uint8Array([3]));
             await writeFile(join(directory, "DejaVuSans.ttf"), new Uint8Array([4]));
             await writeFile(join(directory, "NotoColorEmoji.ttf"), new Uint8Array([5]));
@@ -197,10 +202,10 @@ describe("font loading", () => {
 });
 
 test("the browser WASM entry bundles without puppeteer, jsdom or node:* modules", async () => {
-    const config = { entrypoints: [resolve(import.meta.dir, "../packages/wasm/src/browser.ts")], target: "browser", format: "esm", metafile: true } as Parameters<typeof Bun.build>[0];
-    const build = (await Bun.build(config)) as Awaited<ReturnType<typeof Bun.build>> & { metafile: { inputs: Record<string, { imports: { path: string }[] }> } };
+    // node:* stays an import, as a browser bundler that leaves it to the page would, so the check below names it.
+    const build = await esbuild.build({ entryPoints: [resolve(import.meta.dirname, "../packages/wasm/src/browser.ts")], bundle: true, platform: "browser", format: "esm", metafile: true, write: false, external: ["node:*"], logLevel: "silent" });
 
-    expect(build.success).toBe(true);
+    expect(build.errors).toEqual([]);
     const forbidden = /(^|\/)node_modules\/(puppeteer(-core)?|@puppeteer\/[^/]+|jsdom)\/|^node:/;
     const inputs = build.metafile.inputs;
 
@@ -218,14 +223,14 @@ test("the browser WASM entry bundles without puppeteer, jsdom or node:* modules"
     expect(forbiddenImports).toEqual([]);
 });
 
-// These need the binary from `bun run build:wasm` and real fonts. CI downloads the binary from its
+// These need the binary from `npm run build:wasm` and real fonts. CI downloads the binary from its
 // "WASM build" job, so there a missing binary or font set fails instead of skipping.
-const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
+const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));
 const systemFonts = wasmBuilt ? await loadSystemFonts().catch(() => []) : [];
 const canRender = wasmBuilt && systemFonts.length > 0;
 
 if (!canRender) {
-    const reason = wasmBuilt ? "no system fonts found" : "packages/wasm/src/pdf_wasm_bg.wasm is not built (bun run build:wasm)";
+    const reason = wasmBuilt ? "no system fonts found" : "packages/wasm/src/pdf_wasm_bg.wasm is not built (npm run build:wasm)";
 
     if (process.env.CI === "true") {
         throw new Error(`WASM render tests cannot run in CI: ${reason}`);
@@ -511,7 +516,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     // Measured against PowerPoint's PDF export of the same deck (tests/boxFloorCases.ts), the two 14pt "Dolor sit AVA"
     // boxes whose line ends 0.002pt past the floored width included (#341).
     test.skipIf(!arial(false))("keeps or wraps the last word of each box floor case as PowerPoint does", async () => {
-        const pdftotext = Bun.which("pdftotext");
+        const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 
         if (!pdftotext) {
             return console.warn("pdftotext (poppler-utils) not installed: box floor cases not compared");
@@ -525,7 +530,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             const file = join(dir, "deck.pdf");
 
             await writeFile(file, await (await createWasmRenderer({ fonts: systemFonts })).render(deck));
-            const pages = Bun.spawnSync([pdftotext, "-layout", file, "-"]).stdout.toString().split("\f");
+            const pages = spawnSync(pdftotext, ["-layout", file, "-"]).stdout.toString().split("\f");
             // Whether the first line drawn on each case's page ends with its text's last word.
             const kept = cases.map(({ text }, index) =>
                 (pages[index] ?? "")
@@ -546,7 +551,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     const kernBreak = kernBreakCases({ Arial: installedAdvances("Arial"), Calibri: installedAdvances("Calibri") });
 
     test.skipIf(!kernBreak.length)("breaks kerned lines on and off the advance grid as PowerPoint does, in Chromium and in WASM", async () => {
-        const pdftotext = Bun.which("pdftotext");
+        const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 
         if (!pdftotext) {
             return console.warn("pdftotext (poppler-utils) not installed: kerned breaks not compared");
@@ -562,7 +567,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
                 const file = join(dir, "deck.pdf");
 
                 await writeFile(file, pdf);
-                const pages = Bun.spawnSync([pdftotext, "-bbox", file, "-"]).stdout.toString().split("<page ").slice(1);
+                const pages = spawnSync(pdftotext, ["-bbox", file, "-"]).stdout.toString().split("<page ").slice(1);
                 const result: (number | string)[][] = [];
 
                 for (const [index, page] of pages.entries()) {
@@ -616,7 +621,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     // #606, measured against PowerPoint's PDF export of a synthetic deck: a keycap is 2812/2048 em on the 0.125pt grid,
     // 33pt at 24pt, with its base centred in its ring. Both renderers draw the <svg class="keycap"> at the same places.
     test("draws a keycap as wide as PowerPoint does, its base centred in its ring, in Chromium and in WASM", async () => {
-        const pdftotext = Bun.which("pdftotext");
+        const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 
         if (!pdftotext) {
             return console.warn("pdftotext (poppler-utils) not installed: keycaps not compared");
@@ -632,7 +637,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
                 const file = join(dir, "deck.pdf");
 
                 await writeFile(file, pdf);
-                const bbox = Bun.spawnSync([pdftotext, "-bbox", file, "-"]).stdout.toString();
+                const bbox = spawnSync(pdftotext, ["-bbox", file, "-"]).stdout.toString();
 
                 return [...bbox.matchAll(/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)<\/word>/g)].map(([, left, right, text]) => ({ text, left: Number(left), right: Number(right) }));
             };
@@ -658,7 +663,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     // and "B" at 18pt Arial 25.2, 37.2 and 61.94pt from the box's top: the keycap 24.72pt (2812/2048 em) along the line.
     // Stacked, the keycap takes a cell of its own, or with the face's glyph ink its emoji's and its square's boxes (#740).
     test("steps a keycap its advance down a vertical line and a cell down a stacked column, its base in its ring, in Chromium and in WASM", async () => {
-        const pdftotext = Bun.which("pdftotext");
+        const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 
         if (!pdftotext) {
             return console.warn("pdftotext (poppler-utils) not installed: vertical keycaps not compared");
@@ -677,7 +682,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
                 const file = join(dir, "deck.pdf");
 
                 await writeFile(file, pdf);
-                const bbox = Bun.spawnSync([pdftotext, "-bbox", file, "-"]).stdout.toString();
+                const bbox = spawnSync(pdftotext, ["-bbox", file, "-"]).stdout.toString();
 
                 return [...bbox.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map(([, left, top, right, bottom, text]) => ({
                     text,
@@ -761,7 +766,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     // Arial's alias, has the issue's modifier letters, so neither backend falls back for them. U+2011 is left out: see
     // the shortcut at family_stack (crates/pdf-core/src/text/font.rs).
     test("falls back to the CJK face Chromium picks for the run's lang", async () => {
-        const pdffonts = Bun.which("pdffonts");
+        const pdffonts = onPath("pdffonts") ? "pdffonts" : null;
 
         if (!pdffonts) {
             return console.warn("pdffonts (poppler-utils) not installed: CJK fallback faces not compared");
@@ -793,7 +798,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
                 await writeFile(file, bytes);
 
                 return runs.map((_, page) => {
-                    const listing = Bun.spawnSync([pdffonts, "-f", String(page + 1), "-l", String(page + 1), file]).stdout.toString();
+                    const listing = spawnSync(pdffonts, ["-f", String(page + 1), "-l", String(page + 1), file]).stdout.toString();
 
                     const names = new Set<string | undefined>();
 
@@ -1211,7 +1216,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
         expect(ascii(pdf).startsWith("%PDF-")).toBe(true);
         expect(renderer.warnings()).toEqual([]);
-        const pdftotext = Bun.which("pdftotext");
+        const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 
         if (pdftotext) {
             const dir = await mkdtemp(join(tmpdir(), "component-"));
@@ -1219,7 +1224,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             try {
                 await writeFile(join(dir, "deck.pdf"), pdf);
                 expect(
-                    Bun.spawnSync([pdftotext, join(dir, "deck.pdf"), "-"])
+                    spawnSync(pdftotext, [join(dir, "deck.pdf"), "-"])
                         .stdout.toString()
                         .trim(),
                 ).toBe("Badge 42");
@@ -1428,15 +1433,15 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
     test("the html and browser WASM entries produce a PDF in Chromium, loading the .wasm by URL", async () => {
         const bundle = async (entry: string) => {
-            const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, `../packages/${entry}.ts`)], target: "browser", format: "esm" });
+            const build = await esbuild.build({ entryPoints: [resolve(import.meta.dirname, `../packages/${entry}.ts`)], bundle: true, platform: "browser", format: "esm", write: false, logLevel: "silent" });
 
-            expect(build.success).toBe(true);
+            expect(build.errors).toEqual([]);
 
-            return build.outputs[0]!.text();
+            return build.outputFiles[0]!.text;
         };
         const [html, wasm] = await Promise.all([bundle("pptxgenjs/src/html"), bundle("wasm/src/browser")]);
         const files: Record<string, { body: Uint8Array; contentType: string }> = {
-            "https://assets.test/pdf_wasm_bg.wasm": { body: await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).bytes(), contentType: "application/wasm" },
+            "https://assets.test/pdf_wasm_bg.wasm": { body: new Uint8Array(await readFile(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"))), contentType: "application/wasm" },
             "https://assets.test/font.ttf": { body: systemFonts[0]!, contentType: "font/ttf" },
         };
         const result = await withBrowser(async browser => {
@@ -1463,7 +1468,8 @@ describe.skipIf(!canRender)("WASM backend render", () => {
                 await page.setContent("<!DOCTYPE html><html><head></head><body></body></html>");
                 const output = await page.evaluate(
                     async (htmlSource: string, wasmSource: string) => {
-                        const load = (source: string) => import(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+                        // Vitest rewrites an import() in the test file, this function's source included: Chromium gets one Vite does not see.
+                        const load = (source: string) => new Function("url", "return import(url)")(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
                         const [{ default: PuppeteerGen }, { createWasmRenderer }] = await Promise.all([load(htmlSource), load(wasmSource)]);
                         const font = new Uint8Array(await (await fetch("https://assets.test/font.ttf")).arrayBuffer());
                         const renderer = await createWasmRenderer({ fonts: [font], wasm: "https://assets.test/pdf_wasm_bg.wasm" });
@@ -1643,8 +1649,8 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
 });
 
 test("the Rust renderer's MAX_ELEMENT_DEPTH and MAX_TEXT_FIT_STEPS are the model's", async () => {
-    const source = await Bun.file(resolve(import.meta.dir, "../crates/pdf-core/src/profile/dom.rs")).text();
-    const model = await Bun.file(resolve(import.meta.dir, "../crates/pdf-core/src/model.rs")).text();
+    const source = await readFile(resolve(import.meta.dirname, "../crates/pdf-core/src/profile/dom.rs"), "utf8");
+    const model = await readFile(resolve(import.meta.dirname, "../crates/pdf-core/src/model.rs"), "utf8");
 
     expect(Number(/const MAX_ELEMENT_DEPTH: usize = (\d+);/.exec(source)?.[1])).toBe(MAX_ELEMENT_DEPTH);
     expect(Number(/const MAX_TEXT_FIT_STEPS: u32 = (\d+);/.exec(model)?.[1])).toBe(MAX_TEXT_FIT_STEPS);

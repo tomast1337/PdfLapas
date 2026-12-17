@@ -2,7 +2,7 @@
 // to addText(), addTable(), addShape(), addImage() or addChart(), the call and toHtml() either succeed or refuse with
 // one of our documented errors. An error the JavaScript engine raises itself means a value reached code that did not
 // check it, and the caller's objects are never written to; the same deck twice gives byte-identical HTML.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import fc from "fast-check";
 import type PptxGenJS from "pptxgenjs";
 import { UnsupportedChartError } from "../packages/pptxgenjs/src/chart/errors";

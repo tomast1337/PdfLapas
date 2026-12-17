@@ -46,6 +46,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "prepack": "bun ../../scripts/build.ts"
+    "prepack": "node ../../scripts/build.ts"
   }
 }

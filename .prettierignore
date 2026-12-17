@@ -1,0 +1,17 @@
+# Indentation, line endings and the 256-column print width come from .editorconfig. These files are never formatted;
+# .gitignore'd paths (dist/, node_modules/, .visual-parity/, crates/target/) are skipped already.
+# wasm-bindgen output: CI checks it equals a fresh build byte for byte.
+packages/wasm/src/pdf_wasm.js
+packages/wasm/src/pdf_wasm.d.ts
+# Written by scripts/generate-preset-shapes.ts.
+packages/pptxgenjs/src/generatedPresetShapes.ts
+# Written by tests/visual/css/doc.ts; tests/cssSupport.test.ts checks it equals the script's output.
+docs/CSS_SUPPORT.md
+# Written by examples/comparison/build.ts.
+examples/COMPARISON.md
+# Rust and Cargo files: formatted by rustfmt (npm run fmt:rust).
+crates/
+# Written by npm.
+package-lock.json
+# Local scratch work.
+scratch/

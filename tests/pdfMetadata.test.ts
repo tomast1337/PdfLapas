@@ -1,6 +1,6 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pptxgen from "pptxgenjs";
@@ -9,11 +9,13 @@ import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PDF_PRODUCER } from "../packages/model/src/index";
 import { pdfDate, withDocumentInfo } from "../packages/puppeteer/src/pdfInfo";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
+import { existsSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const KEYS = ["author", "company", "revision", "subject", "title"] as const;
 const hasPdfinfo = spawnSync("pdfinfo", ["-v"]).status === 0;
 const hasQpdf = spawnSync("qpdf", ["--version"]).status === 0;
-const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
+const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));
 const systemFonts = wasmBuilt ? await loadSystemFonts().catch(() => []) : [];
 
 afterAll(closeBrowser);
@@ -182,7 +184,7 @@ describe("pdfMetadata option", () => {
 });
 
 test("the Rust renderer's PRODUCER is PDF_PRODUCER", async () => {
-    const source = await Bun.file(resolve(import.meta.dir, "../crates/pdf-core/src/document_info.rs")).text();
+    const source = await readFile(resolve(import.meta.dirname, "../crates/pdf-core/src/document_info.rs"), "utf8");
 
     expect(/const PRODUCER: &str = "([^"]*)";/.exec(source)?.[1]).toBe(PDF_PRODUCER);
 });
@@ -246,7 +248,7 @@ describe("Puppeteer PDF document information", () => {
         const first = await deck();
 
         // Chromium dates its Info dictionary to the second.
-        await Bun.sleep(1100 - (Date.now() % 1000));
+        await sleep(1100 - (Date.now() % 1000));
         expect(await deck()).toEqual(first);
     }, 60_000);
 

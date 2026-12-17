@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Blackline (#731), the package's pdflapas-blackline bin (#789): the second version of a deck with the changes from the
 // first marked, from their model JSON (`getModel()` written with JSON.stringify), as profile HTML or a PDF drawn by
-// the default WASM renderer (--inline: by Chromium, for its PDF comments). In the repository, `bun run blackline` runs this file.
+// the default WASM renderer (--inline: by Chromium, for its PDF comments). In the repository, `npm run blackline` runs this file.
 //
 //   pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list | --summary] [--inline] [--ignore-whitespace]
 //   pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html --side-by-side [--stacked] [--ignore-whitespace]

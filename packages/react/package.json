@@ -47,10 +47,10 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "prepack": "bun ../../scripts/build.ts"
+    "prepack": "node ../../scripts/build.ts"
   },
   "dependencies": {
-    "@pdflapas/pptxgenjs": "workspace:*",
+    "@pdflapas/pptxgenjs": "1.0.0",
     "zod": "^4.6.7"
   },
   "peerDependencies": {

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { px } from "@pdflapas/model";
 import type PptxGenJS from "pptxgenjs";
 import PptxGenJSRuntime from "pptxgenjs";
@@ -81,7 +81,7 @@ describe("getSmartParseNumber lengths (PptxGenJS 4.0.1): a number of 100 or more
         expect(convertToPixels(Number.NaN, px(960))).toBe(px(0));
     });
 
-    test.each([...SMART_VALUES])("places text, shapes, images and the slide number at x, y, w, h = %p as PptxGenJS does", async value => {
+    test.each([...SMART_VALUES])("places text, shapes, images and the slide number at x, y, w, h = %o as PptxGenJS does", async value => {
         const box = { x: value, y: value, w: value, h: value };
         const builders: Array<[string, Build, string]> = [
             ["text", slide => slide.addText("A", box), "<p:sp>"],
@@ -101,7 +101,7 @@ describe("getSmartParseNumber lengths (PptxGenJS 4.0.1): a number of 100 or more
         }
     });
 
-    test.each([...SMART_VALUES])("crops an image with sizing x, y, w, h = %p as PptxGenJS does", async value => {
+    test.each([...SMART_VALUES])("crops an image with sizing x, y, w, h = %o as PptxGenJS does", async value => {
         const build: Build = slide => slide.addImage({ data: PNG, x: 1, y: 1, w: 2, h: 2, sizing: { type: "crop", x: value, y: value, w: value, h: value } });
         const xml = await slideXml(build);
         const [image] = ourObjects(build);
@@ -113,7 +113,7 @@ describe("getSmartParseNumber lengths (PptxGenJS 4.0.1): a number of 100 or more
         expect(geometry(image).slice(2)).toEqual(close(frame(xml, "<p:pic>").slice(2)));
     });
 
-    test.each([...SMART_VALUES])("draws a custGeom point at %p as PptxGenJS does", async value => {
+    test.each([...SMART_VALUES])("draws a custGeom point at %o as PptxGenJS does", async value => {
         const build: Build = slide =>
             // `as`: PptxGenJS accepts "custGeom" at runtime, although SHAPE_NAME leaves it out.
             slide.addShape("custGeom" as PptxGenJS.SHAPE_NAME, { x: 0, y: 0, w: 2, h: 2, points: [{ x: 0, y: 0 }, { x: value, y: value }, { close: true }] });
@@ -124,7 +124,7 @@ describe("getSmartParseNumber lengths (PptxGenJS 4.0.1): a number of 100 or more
         expect(/L (\S+) (\S+)/.exec(path)?.slice(1).map(Number)).toEqual(close(point.map(emu => emuToPixels(Number(emu)))));
     });
 
-    test.each([...SMART_VALUES])("places and sizes a table at x, y, w, h = %p as PptxGenJS does", async value => {
+    test.each([...SMART_VALUES])("places and sizes a table at x, y, w, h = %o as PptxGenJS does", async value => {
         const build: Build = slide => slide.addTable(cells(["A", "B"], ["C", "D"]), { x: value, y: value, w: value, h: value });
         const xml = await slideXml(build);
         const [table] = ourObjects(build);
@@ -146,7 +146,7 @@ describe("inch2Emu lengths (PptxGenJS 4.0.1): a number above 100 is EMU (#280)",
         expect(inch2EmuToPixels("914400")).toBe(px(87782400));
     });
 
-    test.each([...INCH_VALUES])("sizes table columns, rows and cell margins of %p as PptxGenJS does", async value => {
+    test.each([...INCH_VALUES])("sizes table columns, rows and cell margins of %o as PptxGenJS does", async value => {
         for (const options of [{ colW: [value, 1] }, { colW: [1, 1], rowH: [value, 1] }, { colW: [1, 1], rowH: value }, { colW: [1, 1], margin: [0.1, value, 0.1, 0.1] }] satisfies PptxGenJS.TableProps[]) {
             const rows = cells(["A", "B"], ["C", "D"]);
             const xml = await slideXml(slide => slide.addTable(structuredClone(rows), structuredClone(options)));
@@ -160,7 +160,7 @@ describe("inch2Emu lengths (PptxGenJS 4.0.1): a number above 100 is EMU (#280)",
         }
     });
 
-    test.each([...INCH_VALUES])("sets a tab stop and the deprecated inset of %p as PptxGenJS does", async value => {
+    test.each([...INCH_VALUES])("sets a tab stop and the deprecated inset of %o as PptxGenJS does", async value => {
         // `as`: `inset` is deprecated and left off TextPropsOptions, but PptxGenJS 4.0.1 still writes it.
         const options = { x: 1, y: 1, w: 1, h: 1, tabStops: [{ position: value }], inset: value } as PptxGenJS.TextPropsOptions;
         const xml = await slideXml(slide => slide.addText("A", options));

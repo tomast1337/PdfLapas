@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { renderedPage, renderedSlide } from "./renderedPage";
 import { Component, createElement, useEffect, useId } from "react";
 import { z } from "zod";

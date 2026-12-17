@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { JSDOM } from "jsdom";
 import { createNodeDocument, PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { modelToHtml } from "../packages/pptxgenjs/src/render/document";

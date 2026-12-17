@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,8 @@ import { PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
 import { installedAdvances } from "./installedFonts";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
+import { spawnSync } from "node:child_process";
+import { onPath } from "./onPath";
 
 afterAll(closeBrowser);
 
@@ -21,7 +23,7 @@ const CASES = [
 ] as const;
 
 describe("a justified paragraph's leading spaces, in both renderers", () => {
-    const pdftotext = Bun.which("pdftotext");
+    const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
     const ready = pdftotext !== null && installedAdvances("Arial", false, false) !== undefined;
     const deck = (presentation: PuppeteerGenPowerPoint) => {
         for (const { bullet, spaces } of CASES) {
@@ -38,7 +40,7 @@ describe("a justified paragraph's leading spaces, in both renderers", () => {
             const file = join(directory, "deck.pdf");
 
             await writeFile(file, pdf);
-            const html = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", "-enc", "UTF-8", file, "-"]).stdout.toString();
+            const html = spawnSync(pdftotext ?? "pdftotext", ["-bbox", "-enc", "UTF-8", file, "-"]).stdout.toString();
             const pages: { first: number; second: number }[] = [];
 
             for (const page of html.split("<page ").slice(1)) {

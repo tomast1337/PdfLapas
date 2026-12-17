@@ -1,7 +1,7 @@
 // Property-based tests for parseModel() (#661, second piece): model JSON built by mutating getModel() either fails with
 // InvalidModelError, or is a model whose HTML the WASM renderer draws or reports on. A JavaScript-engine error means a
 // value escaped the schema and reached code that did not check it.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { resolve } from "node:path";
 import fc from "fast-check";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
@@ -10,6 +10,7 @@ import { modelToHtml } from "../packages/pptxgenjs/src/render/document";
 import type { WasmRenderer } from "../packages/wasm/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { FUZZ_SEED, fuzzRuns, fuzzTimeout } from "./fuzzConfig";
+import { existsSync } from "node:fs";
 
 const RUNS = fuzzRuns(500);
 
@@ -269,12 +270,12 @@ function mutate(base: unknown, operations: readonly Mutation[]): unknown {
 // --- The property ---------------------------------------------------------------------------------------------
 
 // The binary and fonts the renderer needs; CI's "WASM build" job supplies them (as in tests/wasm.test.ts).
-const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
+const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));
 const systemFonts = wasmBuilt ? await loadSystemFonts().catch(() => []) : [];
 const canRender = wasmBuilt && systemFonts.length > 0;
 
 if (!canRender) {
-    const reason = wasmBuilt ? "no system fonts found" : "packages/wasm/src/pdf_wasm_bg.wasm is not built (bun run build:wasm)";
+    const reason = wasmBuilt ? "no system fonts found" : "packages/wasm/src/pdf_wasm_bg.wasm is not built (npm run build:wasm)";
 
     if (process.env.CI === "true") {
         throw new Error(`parseModel() fuzz cannot run in CI: ${reason}`);

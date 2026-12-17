@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import type { NormalizedSlideObject } from "../packages/model/src/index";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
 

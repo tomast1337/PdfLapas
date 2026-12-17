@@ -3,7 +3,7 @@
 // Chromium through withBrowser); WASM and PDFKit use one long-lived renderer for every request, wasm-pool one
 // long-lived createWasmRendererPool() (wasm-pool-html: with buildHtmlInWorkers), pdfkit-pool one createPdfkitRendererPool();
 // native and native-pool (createNativeRendererPool(), threads in the library, its default thread count) the same over
-// @pdflapas/native (Bun, `bun run build:native`). Prints, every sample
+// @pdflapas/native (`npm run build:native`). Prints, every sample
 // interval, per-render latency (p50, p95, p99), throughput, the process's RSS and heap, and the count and RSS of its
 // child processes (Chromium); after each level, the same once the load has stopped and the idle browser has closed.
 import { readdirSync, readFileSync } from "node:fs";
@@ -112,7 +112,7 @@ function latencyLine(latencies: number[], seconds: number): string {
     return `${sorted.length} renders, ${(sorted.length / seconds).toFixed(2)}/s, p50 ${percentile(sorted, 0.5).toFixed(0)} ms, p95 ${percentile(sorted, 0.95).toFixed(0)} ms, p99 ${percentile(sorted, 0.99).toFixed(0)} ms`;
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     const config = benchLoadConfig();
     const page = PAGE_SIZES.SCREEN_16X9.landscape;
     const png = readFileSync(join(import.meta.dirname, "../tests/visual/wasm/images/badge.png")).subarray(0, BROKEN_PNG_BYTES);
@@ -145,11 +145,11 @@ if (import.meta.main) {
 
             renderer = await createPdfkitRendererPool({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onUnsupported: "warn" });
         } else if (engine === "native") {
-            const [{ createNativeRenderer }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/bun.ts"), import("../packages/wasm/src/node.ts")]);
+            const [{ createNativeRenderer }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/node.ts"), import("../packages/wasm/src/node.ts")]);
 
             renderer = await createNativeRenderer({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onUnsupported: "warn" });
         } else if (engine === "native-pool") {
-            const [{ createNativeRendererPool }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/bun.ts"), import("../packages/wasm/src/node.ts")]);
+            const [{ createNativeRendererPool }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/node.ts"), import("../packages/wasm/src/node.ts")]);
 
             renderer = await createNativeRendererPool({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onUnsupported: "warn" });
         }

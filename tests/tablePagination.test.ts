@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { renderedPage } from "./renderedPage";
 import PptxGenJSRuntime from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
@@ -150,7 +150,7 @@ describe("table auto-pagination", () => {
     // A row moved to a continuation slide is drawn as word runs carrying a copy of the cell options. PptxGenJS 4.0.1
     // genXmlTextBody (step 6 C) fills each unset run option from the cell, so `{ fontSize: undefined }` takes the
     // table's 10pt: its slide 2 XML has sz="1000" on every run, with or without repeated headers.
-    test.each([false, true])("keeps the table font size on rows moved to a continuation slide (repeat header %p)", autoPageRepeatHeader => {
+    test.each([false, true])("keeps the table font size on rows moved to a continuation slide (repeat header %o)", autoPageRepeatHeader => {
         const presentation = new PuppeteerGen(PAGE);
         const input: PptxGenJS.TableRow[] = Array.from({ length: 30 }, (_, index) => [{ text: `Row ${index + 1}`, options: { fontSize: undefined } }, { text: `Value ${index + 1}` }]);
 

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { type CssColor, inches, inchesToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
 import type PptxGenJS from "pptxgenjs";
 import pptxgen from "pptxgenjs";

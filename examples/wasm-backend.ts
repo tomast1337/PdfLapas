@@ -1,5 +1,5 @@
 // The two backends: the same deck drawn by the Rust renderer compiled to WebAssembly (the default) and by Chromium.
-// Run: bun run examples/wasm-backend.ts after `bun run build:wasm` and `bun run build`
+// Run: node examples/wasm-backend.ts after `npm run build:wasm` and `npm run build`
 // (writes wasm-backend-puppeteer.pdf and wasm-backend-wasm.pdf to the working directory). Chromium needs the optional
 // @pdflapas/puppeteer and puppeteer packages installed.
 import pptxgen, { closeBrowser } from "@pdflapas/pptxgenjs";

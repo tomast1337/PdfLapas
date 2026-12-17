@@ -1,10 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 
 // Each rendering target's quirks live in packages/pptxgenjs/src/target/<target>.ts: normalization reads the flags of
 // RenderingTargetProfile and never a target's name, so a new target is one new file plus its RENDERING_TARGETS entry.
-const SRC = resolve(import.meta.dir, "../packages/pptxgenjs/src");
+const SRC = resolve(import.meta.dirname, "../packages/pptxgenjs/src");
 const TARGET_NAME = /["'`](?:powerpoint|libreoffice)["'`]/;
 // The entry classes that pick a target by name (PuppeteerGenLibreOffice, PuppeteerGenPowerPoint).
 const NAMES_TARGET = new Set(["node.ts"]);

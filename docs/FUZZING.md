@@ -31,7 +31,7 @@ cargo install cargo-fuzz --version 0.13.2 --locked
 deck, one document per slide:
 
 ```sh
-bun run scripts/export-fuzz-seeds.ts   # writes crates/fuzz/corpus/render_html/
+node --import ./scripts/sourceHooks.ts scripts/export-fuzz-seeds.ts   # writes crates/fuzz/corpus/render_html/
 ```
 
 `add_font` starts from small real fonts: a TrueType (glyf), a CFF and a colour bitmap (CBDT) face. Subset
@@ -73,15 +73,15 @@ seconds per target and the property scale as inputs). It is not a required check
   The corpus each night grows is kept in the Actions cache, so the next night starts from it.
 - **TypeScript properties.** The fast-check properties in `tests/*.fuzz.test.ts` (PptxGenJS API options,
   `parseModel()`, the image pixel scan, `PdfkitRenderer.render()` over mutated HTML, and the font and image bytes
-  the PDFKit renderer decodes) run with a new seed and 20 times their usual runs. On every `bun test` they use a
+  the PDFKit renderer decodes) run with a new seed and 20 times their usual runs. On every `npm test` they use a
   fixed seed (`tests/fuzzConfig.ts`). They are property tests rather than coverage-guided fuzzing (Jazzer.js):
-  they run under Bun in the test suite, with no Node-only native build, and each mutates the parts of its input a
+  they run under Vitest in the test suite, with no native build, and each mutates the parts of its input a
   decoder reads first.
 
 When a property fails, the log prints its seed. Reproduce it locally:
 
 ```sh
-FUZZ_SEED=<seed> FUZZ_SCALE=20 bun test --timeout 1800000 tests/<file>.fuzz.test.ts
+FUZZ_SEED=<seed> FUZZ_SCALE=20 npx vitest run --testTimeout 1800000 tests/<file>.fuzz.test.ts
 ```
 
 When a Rust target fails, its crash input is uploaded as the `fuzz-crash-<target>` artifact and kept for 7 days.

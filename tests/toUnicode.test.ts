@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { spawnSync } from "node:child_process";
 import { inflateSync } from "node:zlib";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";

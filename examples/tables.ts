@@ -1,5 +1,5 @@
 // Tables: cell styling, a long table split over slides with `autoPage`, and `tableToSlides()` from HTML.
-// Run: bun run examples/tables.ts (writes tables.pdf to the working directory).
+// Run: node examples/tables.ts (writes tables.pdf to the working directory).
 // The PptxGenJS part is built in buildTablesDeck so examples/comparison/build.ts can draw it with PptxGenJS too.
 import pptxgen from "@pdflapas/pptxgenjs";
 
@@ -31,7 +31,7 @@ export function buildTablesDeck(pres: pptxgen): pptxgen {
     return pres;
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     const pres = buildTablesDeck(new pptxgen());
     // tableToSlides: PptxGenJS takes the id of a <table> in the page; PdfLapas also takes HTML markup
     // (parsed with jsdom in Node), so no global `document` is needed here.

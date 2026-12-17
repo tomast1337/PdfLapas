@@ -1,4 +1,4 @@
-// One change as one line of text: what `bun run diff:decks` prints and the side-by-side blackline's summary lists.
+// One change as one line of text: what `npm run diff:decks` prints and the side-by-side blackline's summary lists.
 import type { DeckChange, ObjectRef, SlideRef, TextMoveEnd, TextOp } from "./change";
 import type { ModelValue } from "./value";
 

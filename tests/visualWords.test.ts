@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { readWords } from "./visual/words";
 
 describe("readWords() (visual compare scripts)", () => {

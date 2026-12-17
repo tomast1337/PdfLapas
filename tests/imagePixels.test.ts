@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { checkImagePixels, IMAGE_PIXEL_LIMITS, imagePixelLimits, rasterImageSize } from "../packages/model/src/index";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";

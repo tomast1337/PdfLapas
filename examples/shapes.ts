@@ -1,5 +1,5 @@
 // Shapes and lines: preset shapes, fills with transparency, outlines, a shadow, arrowheads and text in a shape.
-// Run: bun run examples/shapes.ts (writes shapes.pdf to the working directory).
+// Run: node examples/shapes.ts (writes shapes.pdf to the working directory).
 // The deck is built in buildShapesDeck so examples/comparison/build.ts can draw it with PptxGenJS too.
 import pptxgen from "@pdflapas/pptxgenjs";
 
@@ -29,6 +29,6 @@ export function buildShapesDeck(pres: pptxgen): pptxgen {
     return pres;
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     console.log(`Wrote ${await buildShapesDeck(new pptxgen()).writeFile({ fileName: "shapes.pdf" })}`);
 }

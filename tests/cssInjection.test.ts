@@ -1,9 +1,10 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { paragraphAlign, type VerticalAlignSource, verticalAlign } from "../packages/pptxgenjs/src/normalize/alignment";
 import { styleAttribute } from "../packages/pptxgenjs/src/render/css";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
+import { serveFetch } from "./fetchServer";
 
 afterAll(closeBrowser);
 
@@ -175,15 +176,11 @@ describe("inline CSS", () => {
 
 test("the advisory's deck sends no request: refused at the API, and blocked by the print page if it got through", async () => {
     const requests: string[] = [];
-    const server = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        fetch(request) {
-            requests.push(new URL(request.url).pathname);
+    const server = await serveFetch(request => {
+        requests.push(new URL(request.url).pathname);
 
-            return new Response("x");
-        },
-    });
+        return new Response("x");
+    }, "127.0.0.1");
 
     try {
         const origin = `http://127.0.0.1:${server.port}`;
@@ -212,6 +209,6 @@ test("the advisory's deck sends no request: refused at the API, and blocked by t
         expect(new TextDecoder("latin1").decode(pdf.subarray(0, 5))).toBe("%PDF-");
         expect(requests).toEqual([]);
     } finally {
-        await server.stop(true);
+        await server.stop();
     }
 });

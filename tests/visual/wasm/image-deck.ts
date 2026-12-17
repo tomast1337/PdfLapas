@@ -9,7 +9,7 @@ import type { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
 
 export const IMAGE_PAGES = 2;
 
-const image = (name: string) => join(import.meta.dir, "images", name);
+const image = (name: string) => join(import.meta.dirname, "images", name);
 const SAMPLE_PNG = `data:image/png;base64,${readFileSync(image("sample.png")).toString("base64")}`;
 const BADGE_PNG = `data:image/png;base64,${readFileSync(image("badge.png")).toString("base64")}`;
 const SAMPLE_JPG = image("sample.jpg");

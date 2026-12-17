@@ -1,7 +1,7 @@
 // Writes the toHtml() documents of the shared visual fixture and of every WASM visual deck, one
 // document per slide, to crates/fuzz/corpus/render_html/: the seeds of the render_html fuzz target
 // (docs/FUZZING.md). One slide per seed keeps inputs small, so the fuzzer runs more of them per second.
-// `bun run scripts/export-fuzz-seeds.ts`; the corpus is not committed.
+// `node --import ./scripts/sourceHooks.ts scripts/export-fuzz-seeds.ts`; the corpus is not committed.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node.ts";

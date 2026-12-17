@@ -1,8 +1,9 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { resolve } from "node:path";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
 import { buildCrossRuntimeDeck } from "./crossRuntimeDeck";
+import * as esbuild from "esbuild";
 
 // Runs the /html entry in real Chromium; tests/html.test.ts only covers it with an injected jsdom document.
 const PNG_DATA = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
@@ -10,12 +11,12 @@ const PNG_DATA = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1
 afterAll(() => closeBrowser());
 
 async function bundleHtmlEntry(): Promise<string> {
-    const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../packages/pptxgenjs/src/html.ts")], target: "browser", format: "esm" });
+    const build = await esbuild.build({ entryPoints: [resolve(import.meta.dirname, "../packages/pptxgenjs/src/html.ts")], bundle: true, platform: "browser", format: "esm", write: false, logLevel: "silent" });
 
-    expect(build.success).toBe(true);
-    expect(build.outputs).toHaveLength(1);
+    expect(build.errors).toEqual([]);
+    expect(build.outputFiles).toHaveLength(1);
 
-    return build.outputs[0]!.text();
+    return build.outputFiles[0]!.text;
 }
 
 describe("html entry in Chromium", () => {
@@ -46,7 +47,8 @@ describe("html entry in Chromium", () => {
                 const output = await page.evaluate(
                     async (source: string, png: string) => {
                         const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-                        const { default: PuppeteerGen, modelToHtml, PAGE_SIZES } = await import(url);
+                        // Vitest rewrites an import() in the test file, this function's source included: Chromium gets one Vite does not see.
+                        const { default: PuppeteerGen, modelToHtml, PAGE_SIZES } = await new Function("url", "return import(url)")(url);
                         const page = PAGE_SIZES.SCREEN_16X9.landscape;
                         const received: unknown[] = [];
                         const renderer = {
@@ -183,7 +185,8 @@ describe("html entry in Chromium", () => {
                 return await page.evaluate(
                     async (source: string, build: string, png: string) => {
                         const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-                        const { default: Gen } = await import(url);
+                        // Vitest rewrites an import() in the test file, this function's source included: Chromium gets one Vite does not see.
+                        const { default: Gen } = await new Function("url", "return import(url)")(url);
                         const buildDeck = new Function(`return (${build})`)();
 
                         return (await buildDeck(Gen, png).toHtml()).html as string;

@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import { UnsupportedFeatureError } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 
@@ -50,7 +50,7 @@ describe("PptxGenJS methods without a PDF rendering", () => {
 
     // PptxGenJS records sections for PowerPoint's slide list and warns, without throwing, on a missing title.
     test("addSection is accepted, draws nothing and keeps PptxGenJS's warnings", () => {
-        const warn = spyOn(console, "warn").mockImplementation(() => {});
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
         const pres = new PuppeteerGen();
 
         pres.addSection({ title: "Intro" });

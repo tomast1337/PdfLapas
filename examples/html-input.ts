@@ -1,5 +1,5 @@
 // Render stored, edited or hand-written HTML (docs/HTML_PROFILE.md) on both backends.
-// Run: bun run examples/html-input.ts (the WASM half needs `bun run build:wasm` first).
+// Run: node examples/html-input.ts (the WASM half needs `npm run build:wasm` first).
 import { writeFile } from "node:fs/promises";
 import PuppeteerGen, { PAGE_SIZES, pptxHtmlDocument } from "@pdflapas/pptxgenjs";
 // Chromium is optional and discouraged (its exports are @deprecated, still supported): kept here to compare backends.

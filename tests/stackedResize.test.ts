@@ -1,7 +1,7 @@
 // #715: PowerPoint draws a `fit: "resize"` (<a:spAutoFit/>) wordArtVert box at its stored size: its columns wrap at
 // the box's height and, wider than the box, overflow it from the anchor (measured against its PDF export of synthetic
 // decks: the same glyph positions as the boxes without fit, within 0.01pt).
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,11 +10,13 @@ import { POINTS_PER_INCH } from "@pdflapas/model";
 import { PuppeteerGenPowerPoint, readFontWinMetrics } from "../packages/pptxgenjs/src/index";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
+import { spawnSync } from "node:child_process";
+import { onPath } from "./onPath";
 
 afterAll(closeBrowser);
 
 const liberationSans = "/usr/share/fonts/liberation/LiberationSans-Regular.ttf";
-const pdftotext = Bun.which("pdftotext");
+const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 
 test.skipIf(!existsSync(liberationSans) || !pdftotext)("wraps a resize box's columns at its height and overflows them from the anchor in Chromium and in WASM", async () => {
     const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer", fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) } });
@@ -33,7 +35,7 @@ test.skipIf(!existsSync(liberationSans) || !pdftotext)("wraps a resize box's col
             const file = join(dir, "deck.pdf");
 
             await writeFile(file, pdf);
-            const bbox = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"]).stdout.toString();
+            const bbox = spawnSync(pdftotext ?? "pdftotext", ["-bbox", file, "-"]).stdout.toString();
             // Per box (by position: pdftotext's reading order varies between environments), its leftmost glyph from the
             // box's left side and its lowest glyph bottom from the box's top, in pt, and its letter count.
             const boxes = lefts.map(() => ({ left: Infinity, bottom: -Infinity, letters: 0 }));

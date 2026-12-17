@@ -26,7 +26,7 @@ export const CSS_FIXTURE_BOX = { x: 0.5, y: 0.5, w: 4, h: 2.25 } as const;
 /** The root every fixture's markup sits in: the box's size, a padding, and the default face and size. */
 export const wrapFixture = (html: string) => `<div style="height:100%;box-sizing:border-box;padding:8px;font-family:Arial;font-size:14px;color:#222222">${html}</div>`;
 
-const photo = `data:image/jpeg;base64,${readFileSync(join(import.meta.dir, "../wasm/images/tall.jpg")).toString("base64")}`;
+const photo = `data:image/jpeg;base64,${readFileSync(join(import.meta.dirname, "../wasm/images/tall.jpg")).toString("base64")}`;
 const cell = "background:#DDEBF7;padding:4px 6px";
 const swatch = (style: string) => `<div style="width:76px;height:56px;${style}"></div>`;
 

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { assertLinkUrl, type HtmlPresentationDocument } from "../packages/model/src/index";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";

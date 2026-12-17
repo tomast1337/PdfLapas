@@ -18,7 +18,7 @@ async function readWasmBinary(): Promise<Uint8Array> {
     const path = fileURLToPath(new URL("./pdf_wasm_bg.wasm", import.meta.url));
 
     return readFile(path).catch((error: unknown) => {
-        throw new Error(`WASM renderer binary not found at ${path}; build it with \`bun run build:wasm\` or pass { wasm }`, { cause: error });
+        throw new Error(`WASM renderer binary not found at ${path}; build it with \`npm run build:wasm\` or pass { wasm }`, { cause: error });
     });
 }
 

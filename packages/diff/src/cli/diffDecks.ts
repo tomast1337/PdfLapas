@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Blackline check (#730, #732), the package's pdflapas-diff bin (#789): what changed between two versions of a deck,
 // from their model JSON (`getModel()` written with JSON.stringify) or their HTML in the PdfLapas profile (`toHtml()`'s
-// `html`). In the repository, `bun run diff:decks` runs this file.
+// `html`). In the repository, `npm run diff:decks` runs this file.
 //
 //   pdflapas-diff before.json after.json [--json] [--ignore-whitespace]
 //   pdflapas-diff before.html after.html [--json] [--ignore-whitespace]

@@ -52,13 +52,13 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "prepack": "bun ../../scripts/build.ts"
+    "prepack": "node ../../scripts/build.ts"
   },
   "dependencies": {
-    "@pdflapas/model": "workspace:*"
+    "@pdflapas/model": "1.0.0"
   },
   "peerDependencies": {
-    "@pdflapas/pptxgenjs": "workspace:*"
+    "@pdflapas/pptxgenjs": "1.0.0"
   },
   "peerDependenciesMeta": {
     "@pdflapas/pptxgenjs": {

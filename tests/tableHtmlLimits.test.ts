@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { checkTableHtmlLimits, TABLE_HTML_LIMITS } from "../packages/pptxgenjs/src/normalize/table/htmlLimits";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 

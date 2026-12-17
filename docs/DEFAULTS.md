@@ -561,7 +561,7 @@ appends `.pdf` to any other name that does not end in it.
 
 ## Verification
 
-Run fast behavioral checks with `bun test`. Run the renderer comparison with
-`bun run test:visual`. The visual test renders a shared fixture through both
+Run fast behavioral checks with `npm test`. Run the renderer comparison with
+`npm run test:visual`. The visual test renders a shared fixture through both
 PptxGenJS and PuppeteerGen and fails when normalized RMSE exceeds the configured
 threshold.

@@ -216,6 +216,9 @@ export function printHtml(html: string): string {
     // A word span with `data-pieces` (docs/HTML_PROFILE.md, Text) becomes a word span per piece, side by side, each with
     // its own letter-spacing and the piece's source text: CSS has one letter-spacing per element. A separate pass, as
     // every edit below reads the expanded document.
+    // shortcut: Chromium prints each piece as a text object of its own (CSS has no per-glyph offset), where WASM and
+    // PDFKit draw a line's pieces in one, so pdftotext splits words drawn twice (a shadow), right to left or beside a
+    // superscript; upgrade if Chromium gets a way to place glyphs inside one text fragment (#773).
     if (masked.includes(" data-pieces=")) {
         const pieceEdits: SourceEdit[] = [];
         const expanding = parseWithinDepth(defaultTreeAdapter, treeAdapter => parse(masked, { sourceCodeLocationInfo: true, treeAdapter }), "document");

@@ -568,7 +568,10 @@ without its unit. The pieces cover the text exactly, in order, each of at least 
 and a browser draws, so the word keeps its width there. A reader draws the span exactly as the word spans it stands
 for, side by side, one per piece with the piece's text and `letter-spacing`; the Puppeteer print step writes them so
 (Renderer workarounds). The text stays one word in the document, to read and diff, and the HTML a quarter of the size of
-a span per piece.
+a span per piece. The WASM renderer and PDFKit draw a line's pieces in one PDF text object (WASM: one `TJ` with the
+pieces' offsets), so text extraction sees whole words; Chromium prints each piece as a text object of its own, since CSS
+has no per-glyph offset, and `pdftotext` may split or reorder words drawn twice (under a `text-shadow`), right to left or
+beside a raised or lowered run (#773).
 
 **Keycaps** (`NormalizedTextRun.keycap`, measured against PowerPoint's PDF export of synthetic decks). PowerPoint
 draws a keycap emoji with U+FE0F (`1️⃣`, `#️⃣`, `*️⃣`: 0-9, `#` or `*`, U+FE0F, U+20E3) as one outline glyph in

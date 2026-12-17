@@ -407,13 +407,19 @@ const HIGHLIGHT_BAND = Object.freeze({
  * embedded in the deck, with the same pairs as a `kern` table (kerned from 12pt, each pair as given) or as a GPOS `kern`
  * feature of format 1 pairs (as Segoe UI Variable's), format 2, both in one lookup, format 1 in an extension lookup or
  * under `latn` only, are kerned only from the `kern` table, and so is Segoe UI Variable's own static default instance
- * embedded with its format 1 pairs. What sets it apart is being variable, with pair values that vary (ValueFormat
- * XAdvDevice; Sitka's and Bahnschrift's do not), and PowerPoint substitutes embedded variable faces, so no synthetic
- * deck separates the two. Office's cloud faces (Aptos, Aptos Display, Aptos Narrow, Grandview, Tenorite, Seaford,
+ * embedded with its format 1 pairs. Being variable is not the rule either: Sitka Text's own format 1 pairs ("P.", "Av",
+ * "F,", -240, -60 and -170 of 2048) are unkerned at 8 to 24pt. What sets Segoe UI Variable apart is pair values that
+ * vary (ValueFormat XAdvDevice; Sitka's and Bahnschrift's do not) and a `kern` lookup of format 1 subtables only
+ * (theirs mix formats 1 and 2), and PowerPoint substitutes embedded variable faces, so no synthetic deck separates the
+ * two: a variable TrueType face without a `kern` table is kerned from GPOS, from 12pt with its default instance's
+ * pairs, when both hold (gposKernLookups), the faces every reading of the measurements kerns. With version 2.03's
+ * pairs, 12 to 24pt word starts are within 0.22pt of the export's but after "F,", a pair the export machine's version
+ * 2.25 has and 2.03 does not. Office's cloud faces (Aptos, Aptos Display, Aptos Narrow, Grandview, Tenorite, Seaford,
  * Skeena, Bierstadt, Gill Sans MT, Franklin Gothic Book) are kerned from 12pt; Aptos's three by their `kern` table
  * (24pt line ends -21.96 and -19.25pt against -21.97 and -19.28pt).
- * shortcut: Segoe UI Variable stays unkerned, like every TrueType GPOS-only face; its named instances are not resolved
- * to the variable file here, and one family is no rule. Kern it from GPOS when a second face shows the rule. The renderers (Chromium's HarfBuzz and pdf-core's harfrust read the `kern` table only without a GPOS `kern`
+ * shortcut: a variable face with only one of the two traits stays unkerned, Display is kerned as Text, and named
+ * instances ("Segoe UI Variable Text") are not resolved to the variable file here; revisit when an installed face
+ * with one trait is measured. The renderers (Chromium's HarfBuzz and pdf-core's harfrust read the `kern` table only without a GPOS `kern`
  * feature) so draw every run on the advance grid unkerned and its letter-spacing carries the `kern` pairs
  * (`advanceGridWordSpacing`). It
  * adds a paragraph's space after and the next one's space before: measured against its own PDF export of 18pt Arial,

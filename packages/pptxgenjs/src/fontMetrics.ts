@@ -281,27 +281,98 @@ const GPOS_KERN_TAG = 0x6b65726e; // kern
 const GPOS_PAIR_ADJUSTMENT = 2;
 const GPOS_EXTENSION = 9;
 const GPOS_X_ADVANCE = 0x0004;
+// 0x0040 is XAdvDevice: in a variable font, the variation of the XAdvance across the design space.
+const GPOS_X_ADVANCE_DEVICE = 0x0040;
 /** The set bits of `bits`. */
 const popCount = (bits: number): number => bits.toString(2).replaceAll("0", "").length;
 
 /**
+ * The GPOS `kern` lookups PowerPoint kerns a face without a `kern` table from (target/powerpoint.ts), in lookup list
+ * order, or "none" for a face it does not kern from GPOS. A CFF-flavoured face with GPOS is kerned from it whatever its
+ * lookups hold. A TrueType face is kerned from GPOS only when it is variable (fvar) and its `kern` lookups are format 1
+ * pair subtables only, at least one of which varies its XAdvance (XAdvDevice): Segoe UI Variable is, Sitka and
+ * Bahnschrift (format 1 and 2, fixed values) and static faces are not (#861).
+ */
+function gposKernLookups(tables: ReadonlyMap<string, SfntTable>, field: TableField, field32: TableField): { kind: "gpos"; lookups: number[] } | { kind: "none" } {
+    const variable = tables.has("fvar") && !tables.has("CFF ");
+
+    if (tables.has("kern") || !tables.has("GPOS") || !(variable || tables.has("CFF "))) {
+        return { kind: "none" };
+    }
+
+    const lookupList = field("GPOS", GPOS_LOOKUP_LIST, "lookupListOffset");
+    const featureList = field("GPOS", GPOS_FEATURE_LIST, "featureListOffset");
+    const lookups = new Set<number>();
+
+    for (let index = 0; index < field("GPOS", featureList, "featureCount"); index++) {
+        const record = featureList + 2 + index * GPOS_FEATURE_RECORD_SIZE;
+
+        if (field32("GPOS", record, `feature ${index} tag`) !== GPOS_KERN_TAG) {
+            continue;
+        }
+
+        const feature = featureList + field("GPOS", record + 4, `feature ${index} offset`);
+
+        for (let lookup = 0; lookup < field("GPOS", feature + 2, `feature ${index} lookupIndexCount`); lookup++) {
+            lookups.add(field("GPOS", feature + 4 + 2 * lookup, `feature ${index} lookup ${lookup}`));
+        }
+    }
+
+    const lookupCount = field("GPOS", lookupList, "lookupCount");
+    const sorted = [...lookups].filter(index => index < lookupCount).sort((a, b) => a - b);
+
+    if (!variable) {
+        return { kind: "gpos", lookups: sorted };
+    }
+
+    let varies = false;
+
+    for (const index of sorted) {
+        const lookup = lookupList + field("GPOS", lookupList + 2 + 2 * index, `lookup ${index} offset`);
+        const lookupType = field("GPOS", lookup, `lookup ${index} type`);
+
+        for (let sub = 0; sub < field("GPOS", lookup + 4, `lookup ${index} subTableCount`); sub++) {
+            let subtable = lookup + field("GPOS", lookup + 6 + 2 * sub, `lookup ${index} subtable ${sub}`);
+
+            if (lookupType === GPOS_EXTENSION) {
+                if (field("GPOS", subtable + 2, "extensionLookupType") !== GPOS_PAIR_ADJUSTMENT) {
+                    continue;
+                }
+
+                subtable += field32("GPOS", subtable + 4, "extensionOffset");
+            } else if (lookupType !== GPOS_PAIR_ADJUSTMENT) {
+                continue;
+            }
+
+            if (field("GPOS", subtable, "pair adjustment format") !== 1) {
+                return { kind: "none" };
+            }
+
+            varies ||= (field("GPOS", subtable + 4, "valueFormat1") & GPOS_X_ADVANCE_DEVICE) !== 0;
+        }
+    }
+
+    return varies ? { kind: "gpos", lookups: sorted } : { kind: "none" };
+}
+
+/**
  * A font's head.unitsPerEm and OS/2 usWinAscent and usWinDescent, from TrueType or OpenType (CFF) bytes, for the
  * `fontMetrics` option, and `pairKerning`: whether PowerPoint pair-kerns it. PowerPoint kerns from the `kern` table, and
- * from GPOS only in a CFF-flavoured face without one (target/powerpoint.ts), so true only when it is version 0 with a
- * horizontal format 0 subtable holding pairs, or for such a CFF face with a GPOS table: an Apple-format one, or a
- * TrueType face without one, gives false whatever GPOS holds. A TrueType
+ * from GPOS only in a CFF-flavoured face without one or a variable one whose pair values vary (gposKernLookups), so
+ * true only when it is version 0 with a horizontal format 0 subtable holding pairs, or for such a face kerned from GPOS:
+ * an Apple-format one, or any other TrueType face without one, gives false whatever GPOS holds. A TrueType
  * collection (.ttc) gives the face at `faceIndex`, the first by default; a single font has only face 0. WOFF and WOFF2
  * are not read: decompress first.
  */
 export function readFontWinMetrics(bytes: Uint8Array, faceIndex = 0): FontWinMetrics {
-    const { tables, field } = sfntTables(bytes, faceIndex, "readFontWinMetrics");
+    const { tables, field, field32 } = sfntTables(bytes, faceIndex, "readFontWinMetrics");
     const unitsPerEm = field("head", HEAD_UNITS_PER_EM, "unitsPerEm");
     const winAscent = field("OS/2", OS2_WIN_ASCENT, "usWinAscent");
     const winDescent = field("OS/2", OS2_WIN_DESCENT, "usWinDescent");
     // Whether the `kern` table is version 0 (not Apple's version 1.0 format, which PowerPoint does not kern from) with a
     // horizontal format 0 subtable holding pairs; stops at the first.
-    // A CFF-flavoured face without one is kerned from GPOS (readGlyphAdvances); its presence is the evidence.
-    let pairKerning = !tables.has("kern") && tables.has("CFF ") && tables.has("GPOS");
+    // A face without one that PowerPoint kerns from GPOS (gposKernLookups) is kerned; a CFF face's GPOS is the evidence.
+    let pairKerning = gposKernLookups(tables, field, field32).kind === "gpos";
 
     if (tables.has("kern") && field("kern", 0, "its version") === 0) {
         const count = field("kern", KERN_TABLES, "nTables");
@@ -450,8 +521,8 @@ const GLYPH_ADVANCES_RESULT_SCHEMA = z.discriminatedUnion("kind", [z.strictObjec
  * Each character's advance width (hmtx) in font units, keyed by Unicode code point through the font's Unicode cmap
  * (format 12, else format 4), and head.unitsPerEm: what the PowerPoint target lays text out on its advance grid with
  * (RENDERING_TARGETS.advanceGridPt). A character the font does not map is left out, and so is every one of a font
- * without a Unicode cmap (a symbol font). `kerning` holds the pair kerning of a version 0 `kern` table, or of a
- * CFF-flavoured face's GPOS `kern` feature when it has no `kern` table, what PowerPoint kerns a run from 12pt with, keyed as PowerPoint kerns it: a glyph that several code points map is kerned
+ * without a Unicode cmap (a symbol font). `kerning` holds the pair kerning of a version 0 `kern` table, or of the
+ * GPOS `kern` feature of a face PowerPoint kerns from GPOS (gposKernLookups), what PowerPoint kerns a run from 12pt with, keyed as PowerPoint kerns it: a glyph that several code points map is kerned
  * only as the last of them, and as the space; it is left out without one. `underline` (post underlinePosition and
  * underlineThickness) and `strikeout` (OS/2 yStrikeoutPosition and yStrikeoutSize) are the face's decoration bands,
  * left out without the table or a positive thickness. `ink` holds each character's glyph ink (glyf yMin and yMax),
@@ -569,27 +640,14 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvanc
         }
     }
 
-    // A CFF-flavoured face without a `kern` table is kerned from its GPOS `kern` feature instead (target/powerpoint.ts):
-    // each pair adjustment's XAdvance on the first glyph, the first subtable of a lookup covering the pair taking it and
-    // the lookups adding up, keyed by character as the `kern` table's pairs are.
-    if (!tables.has("kern") && tables.has("CFF ") && tables.has("GPOS")) {
+    // A face PowerPoint kerns from GPOS (gposKernLookups: a CFF-flavoured face, or a variable one whose pair values vary,
+    // without a `kern` table) is kerned from its GPOS `kern` feature instead (target/powerpoint.ts): each pair
+    // adjustment's XAdvance on the first glyph (the default instance's), the first subtable of a lookup covering the pair
+    // taking it and the lookups adding up, keyed by character as the `kern` table's pairs are.
+    const kernLookups = gposKernLookups(tables, field, field32);
+
+    if (kernLookups.kind === "gpos") {
         const lookupList = field("GPOS", GPOS_LOOKUP_LIST, "lookupListOffset");
-        const featureList = field("GPOS", GPOS_FEATURE_LIST, "featureListOffset");
-        const kernLookups = new Set<number>();
-
-        for (let index = 0; index < field("GPOS", featureList, "featureCount"); index++) {
-            const record = featureList + 2 + index * GPOS_FEATURE_RECORD_SIZE;
-
-            if (field32("GPOS", record, `feature ${index} tag`) !== GPOS_KERN_TAG) {
-                continue;
-            }
-
-            const feature = featureList + field("GPOS", record + 4, `feature ${index} offset`);
-
-            for (let lookup = 0; lookup < field("GPOS", feature + 2, `feature ${index} lookupIndexCount`); lookup++) {
-                kernLookups.add(field("GPOS", feature + 4 + 2 * lookup, `feature ${index} lookup ${lookup}`));
-            }
-        }
 
         // The glyphs `coverage` covers, each with its coverage index (format 1: a glyph array; format 2: ranges).
         const covered = (coverage: number): Map<number, number> => {
@@ -647,13 +705,7 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvanc
         };
         const byGlyph = new Map<number, Map<number, number>>();
 
-        const lookupCount = field("GPOS", lookupList, "lookupCount");
-
-        for (const index of [...kernLookups].sort((a, b) => a - b)) {
-            if (index >= lookupCount) {
-                continue;
-            }
-
+        for (const index of kernLookups.lookups) {
             const lookup = lookupList + field("GPOS", lookupList + 2 + 2 * index, `lookup ${index} offset`);
             const lookupType = field("GPOS", lookup, `lookup ${index} type`);
             // The pairs this lookup already gave a value, and the first glyphs a class-based subtable settled for all.

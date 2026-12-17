@@ -241,7 +241,9 @@ root=$PWD
 # 2,710,120 -> 2,711,313 B measured; budget = that size.
 # +5,792 B: a variable font's named instances register as the families Windows lists (STAT names) and are shaped and
 # drawn at their location (#861), 2,711,313 -> 2,717,105 B measured; budget = that size.
-GZIP_BUDGET=2717105
+# +483 B: each line's baseline from the faces drawn on it (#754: data-line-extents read by code point and looked up per
+# line in stack_lines), 2,717,105 -> 2,717,588 B measured; budget = that size.
+GZIP_BUDGET=2717588
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

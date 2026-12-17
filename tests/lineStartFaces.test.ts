@@ -85,6 +85,49 @@ describe.skipIf(!installed || !hasPdffonts)("a wrapped line's East Asian face, p
     }
 });
 
+/** The top of each line of words in `pdf`'s first page, in pt, as pdftotext reads its words' boxes. */
+async function lineTops(pdf: Uint8Array): Promise<number[]> {
+    const dir = await mkdtemp(join(tmpdir(), "line-extents-"));
+
+    try {
+        await writeFile(join(dir, "deck.pdf"), pdf);
+        const tops: number[] = [];
+
+        for (const [, top = ""] of spawnSync("pdftotext", ["-bbox", "-f", "1", "-l", "1", join(dir, "deck.pdf"), "-"], { encoding: "utf8" }).stdout.matchAll(/yMax="([\d.]+)">[A-Za-z]/g)) {
+            if (!tops.some(seen => Math.abs(seen - Number(top)) < 1)) {
+                tops.push(Number(top));
+            }
+        }
+
+        return tops;
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}
+
+// Measured against PowerPoint's PDF export of synthetic decks (#754): in 14pt Arial the line holding MS Gothic fallback
+// characters sits 0.24pt lower, and only that line; the next is 16.56pt below it, not the 16.8pt of a 1.2em line.
+describe.skipIf(!installed || !hasPdffonts)("each line's baseline from the faces drawn on it (#754)", () => {
+    const renderers: readonly [string, () => Promise<{ renderer: PresentationRenderer | "puppeteer" }>][] = [
+        ["Chromium", async () => ({ renderer: "puppeteer" })],
+        ["WASM", async () => ({ renderer: await createWasmRenderer({ fonts: await loadSystemFonts() }) })],
+        ["PDFKit", async () => ({ renderer: await createPdfkitRenderer({ fonts: await loadPdfkitFonts({ match: PDFKIT_FONTS }) }) })],
+    ];
+
+    for (const [name, create] of renderers) {
+        test.skipIf(name === "WASM" && !wasmBuilt)(`${name} lowers only the line with MS Gothic characters`, async () => {
+            const presentation = new PuppeteerGenPowerPoint(undefined, await create());
+
+            presentation.addSlide().addText("Lorem 是是 ipsum dolor sit amet consectetur adipiscing elit sed do", { x: 0.5, y: 0.5, w: 2, h: 2, fontFace: "Arial", fontSize: 14, margin: 4, valign: "top" });
+            const [first = 0, second = 0, third = 0] = await lineTops(await presentation.toPdf());
+
+            // Chromium puts a baseline up to 0.04pt off the grid (the measured paragraph top).
+            expect(Math.abs(second - first - 16.56)).toBeLessThan(0.05);
+            expect(Math.abs(third - second - 16.8)).toBeLessThan(0.05);
+        });
+    }
+});
+
 test("Chromium and PDFKit draw a paragraph's valid line start faces and name the object whose list is malformed", async () => {
     const presentation = new PuppeteerGenPowerPoint();
 

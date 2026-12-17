@@ -367,6 +367,27 @@ export type NormalizedTextParagraph = {
      * target picks a fallback face again at each line start (NormalizedLineStartFaces); absent: none.
      */
     lineStartFaces?: readonly NormalizedLineStartFaces[];
+    /**
+     * Where the target sets each line's baseline from the faces drawn on that line (NormalizedLineExtents): every line
+     * then takes it in place of `lineBox.baseline`, `markBaseline` and `breakBaseline`; absent: those.
+     */
+    lineExtents?: NormalizedLineExtents;
+};
+
+/** A line's reach above and below its baseline, in px. */
+export type NormalizedExtent = { readonly ascent: Px; readonly descent: Px };
+
+/**
+ * A line's baseline from what it holds: `stretches` cover the paragraph's text in order (its runs' text, a keycap run's
+ * counting none), `length` code points each, with the extent of the face that draws them; `mark` is the paragraph
+ * mark's, which its last line also holds, and `softBreak` a soft break's, which the line it ends holds. A line whose
+ * largest ascent and largest descent are a `baselines` entry's has that entry's `baseline` px below its top.
+ */
+export type NormalizedLineExtents = {
+    readonly stretches: readonly (NormalizedExtent & { readonly length: number })[];
+    readonly mark?: NormalizedExtent;
+    readonly softBreak?: NormalizedExtent;
+    readonly baselines: readonly (NormalizedExtent & { readonly baseline: Px })[];
 };
 
 /**

@@ -144,6 +144,7 @@ export function layoutBox(paint: Paint, box: TextBox, frame: Frame): { layout: B
                     baseline: moved(paragraph.baseline),
                     markBaseline: moved(paragraph.markBaseline),
                     breakBaseline: moved(paragraph.breakBaseline),
+                    ...(paragraph.lineExtents ? { lineExtents: { ...paragraph.lineExtents, baselines: paragraph.lineExtents.baselines.map(entry => ({ ...entry, baseline: moved(entry.baseline) })) } } : {}),
                     spaceBefore: paragraph.spaceBefore * spacing,
                     spaceAfter: paragraph.spaceAfter * spacing,
                     ...(bullet ? { bullet: { ...bullet, size: scaled(bullet.size) } } : {}),

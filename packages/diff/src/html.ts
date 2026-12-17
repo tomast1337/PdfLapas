@@ -227,6 +227,7 @@ function readParagraphs(content: HtmlElement, selector: string, bag: Map<string,
 
         addElement(child.element, "", paragraphBag);
         const [lineStartFaces] = take(paragraphBag, "[data-line-start-faces]");
+        const lineExtents = take(paragraphBag, "[data-line-extents]", "[data-mark-extent]", "[data-break-extent]", "[data-line-baselines]").filter(value => value !== undefined);
 
         for (const node of childElements(child.element.children)) {
             const run = node.element;
@@ -281,7 +282,7 @@ function readParagraphs(content: HtmlElement, selector: string, bag: Map<string,
             breakBefore = false;
         }
 
-        paragraphs.push({ runs, ...(lineStartFaces === undefined ? {} : { lineStartFaces }), html: Object.fromEntries(paragraphBag) });
+        paragraphs.push({ runs, ...(lineStartFaces === undefined ? {} : { lineStartFaces }), ...(lineExtents.length ? { lineExtents } : {}), html: Object.fromEntries(paragraphBag) });
     }
 
     return paragraphs;

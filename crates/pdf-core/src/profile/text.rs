@@ -1,13 +1,14 @@
 //! Text boxes, paragraphs, bullets and runs (`render/text.ts`), for text objects and table cells.
 
 use super::allow;
+use std::ops::Range;
 
 use super::dom::{Dom, Element, Node, decode};
 use super::object::link;
 use super::style::{Style, font_families, integer, keyword, number, px, shadow, size_px, split_top_level};
 use crate::color::parse_color;
 use crate::model::{
-    Bullet, ColumnCellBox, Decoration, DecorationPiece, DecorationShape, EmBand, Keycap, KeycapBase, LineBox, LineStartFace, LineStartFaces,
+    Bullet, ColumnCellBox, Decoration, DecorationPiece, DecorationShape, EmBand, Keycap, KeycapBase, LineBox, LineExtents, LineStartFace, LineStartFaces,
     MAX_TEXT_FIT_STEPS, Outline, Paragraph, ParagraphAlign, Run, Shadow, ShadowKind, Shrink, ShrinkLevel, ShrinkLine, Synthesis, TabAlign, TabStop, TextBox,
     TextDirection, TextFit, VerticalAlign, WordSpacing, ZigzagLine,
 };
@@ -41,6 +42,10 @@ const PARAGRAPH_ATTRS: &[&str] = &[
     "data-bullet-start",
     "data-bullet-number-type",
     "data-line-start-faces",
+    "data-line-extents",
+    "data-mark-extent",
+    "data-break-extent",
+    "data-line-baselines",
 ];
 // With a bullet, `padding-left` (`padding-inline-start` in stacked columns) and `text-indent` are its indent, derived
 // from the values read here; without one, `padding-left` is the paragraph's margin.
@@ -302,6 +307,10 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
         Some(value) => line_start_faces(dom, &value, &runs, &run_elements).map_err(|e| format!("attribute 'data-line-start-faces': {e}"))?,
         None => Vec::new(),
     };
+    let line_extents = match element.attr("data-line-extents")? {
+        Some(value) => Some(line_extents(dom, element, &value, &runs, &run_elements)?),
+        None => None,
+    };
     let tab_stops = match element.attr("data-tab-stops")? {
         Some(stops) => stops.split(',').map(tab_stop).collect::<Result<_, _>>()?,
         None => Vec::new(),
@@ -394,14 +403,13 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
         },
         bullet,
         line_start_faces,
+        line_extents,
     })
 }
 
-/// `data-line-start-faces` (HTML profile, Text): entries separated by `, `, each a line start's code point in the
-/// paragraph's text (its runs' text, a keycap run's counting none), then one or more `<length> "<face>"`, each with an
-/// optional ` <left>px <top>px` shift, by run and byte of the run's text. A U+2011 drawn as two characters (`data-non-breaking-hyphen`) is one code point.
-fn line_start_faces(dom: &Dom<'_>, value: &str, runs: &[Run], elements: &[&Element<'_>]) -> Result<Vec<LineStartFaces>, String> {
-    // Each code point of the paragraph's text: its run, its byte in the run's text and its length there.
+/// Each code point of a paragraph's text (its runs' text, a keycap run's counting none): its run, its byte in the run's
+/// text and its length there. A U+2011 drawn as two characters (`data-non-breaking-hyphen`) is one code point.
+fn code_points(dom: &Dom<'_>, runs: &[Run], elements: &[&Element<'_>]) -> Result<Vec<(usize, usize, usize)>, String> {
     let mut points: Vec<(usize, usize, usize)> = Vec::new();
     for (index, (run, element)) in runs.iter().zip(elements).enumerate() {
         if run.keycap.is_some() || run.text.is_empty() {
@@ -428,6 +436,79 @@ fn line_start_faces(dom: &Dom<'_>, value: &str, runs: &[Run], elements: &[&Eleme
             }
         }
     }
+    Ok(points)
+}
+
+/// `data-line-extents` (HTML profile, Text): `<length> <ascent> <descent>` stretches of the paragraph's code points
+/// separated by `, `, by run and byte of the run's text; with `data-mark-extent` and `data-break-extent`, each
+/// `<ascent> <descent>`, and `data-line-baselines`, `<ascent> <descent> <baseline>` entries separated by `, `.
+fn line_extents(dom: &Dom<'_>, element: &Element<'_>, value: &str, runs: &[Run], elements: &[&Element<'_>]) -> Result<LineExtents, String> {
+    let numbers = |name: &str, entry: &str, count: usize| -> Result<Vec<f32>, String> {
+        let values = entry
+            .split(' ')
+            .map(number)
+            .collect::<Result<Vec<_>, _>>()
+            .ok()
+            .filter(|v| v.len() == count && v.iter().all(|n| *n >= 0.0));
+        values.ok_or_else(|| format!("attribute '{name}': '{entry}' is not {count} numbers at least 0 separated by spaces"))
+    };
+    let pair = |name: &str| -> Result<Option<(f32, f32)>, String> {
+        match element.attr(name)? {
+            Some(value) => match numbers(name, &value, 2)?.as_slice() {
+                &[ascent, descent] => Ok(Some((ascent, descent))),
+                _ => Err(format!("attribute '{name}': '{value}' is not two numbers")),
+            },
+            None => Ok(None),
+        }
+    };
+    let points = code_points(dom, runs, elements)?;
+    let mut stretches: Vec<(usize, Range<usize>, (f32, f32))> = Vec::new();
+    let mut at = 0usize;
+    for entry in value.split(", ") {
+        let &[length, ascent, descent] = numbers("data-line-extents", entry, 3)?.as_slice() else {
+            return Err(format!("attribute 'data-line-extents': '{entry}' is not three numbers"));
+        };
+        if length < 1.0 || length.fract() != 0.0 {
+            return Err(format!("attribute 'data-line-extents': '{entry}' does not start with a length of 1 or more"));
+        }
+        let end = at
+            .checked_add(length as usize)
+            .ok_or_else(|| format!("attribute 'data-line-extents': '{entry}' is too long"))?;
+        let covered = points
+            .get(at..end)
+            .ok_or_else(|| format!("attribute 'data-line-extents': code points {at} to {end} are past the paragraph's text"))?;
+        // One stretch per run the code points lie in.
+        for &(run, byte, len) in covered {
+            match stretches.last_mut() {
+                Some((last, bytes, reach)) if *last == run && *reach == (ascent, descent) && bytes.end == byte => bytes.end = byte + len,
+                _ => stretches.push((run, byte..byte + len, (ascent, descent))),
+            }
+        }
+        at = end;
+    }
+    let baselines = match element.attr("data-line-baselines")? {
+        Some(value) => value
+            .split(", ")
+            .map(|entry| match numbers("data-line-baselines", entry, 3)?.as_slice() {
+                &[ascent, descent, baseline] => Ok(((ascent, descent), baseline)),
+                _ => Err(format!("attribute 'data-line-baselines': '{entry}' is not three numbers")),
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        None => return Err("attribute 'data-line-extents' without 'data-line-baselines'".to_owned()),
+    };
+    Ok(LineExtents {
+        stretches,
+        mark: pair("data-mark-extent")?,
+        soft_break: pair("data-break-extent")?,
+        baselines,
+    })
+}
+
+/// `data-line-start-faces` (HTML profile, Text): entries separated by `, `, each a line start's code point in the
+/// paragraph's text (its runs' text, a keycap run's counting none), then one or more `<length> "<face>"`, each with an
+/// optional ` <left>px <top>px` shift, by run and byte of the run's text (code_points).
+fn line_start_faces(dom: &Dom<'_>, value: &str, runs: &[Run], elements: &[&Element<'_>]) -> Result<Vec<LineStartFaces>, String> {
+    let points = code_points(dom, runs, elements)?;
     let invalid = || format!("'{value}' is not a list of '<code point> <length> \"<face>\"…' entries separated by ', '");
     let mut entries = Vec::new();
     let mut rest = value;
@@ -1471,6 +1552,39 @@ mod tests {
             r#"1 1 "MS Gothic","#,
         ] {
             assert!(faces(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn reads_the_line_extents_as_bytes_of_each_run_and_rejects_entries_past_the_text() {
+        let extents = |attrs: &str| {
+            let html = format!(
+                r#"<div class="text-paragraph" data-line-baseline="16"{attrs} style="{PARAGRAPH_STYLE}"><span class="text-run" style="{RUN_STYLE}">ab是</span><span class="text-run" style="{RUN_STYLE}">是c</span></div>"#
+            );
+            text_object(&html).map(|o| o.text.map(|mut t| t.paragraphs[0].line_extents.take()))
+        };
+        // The second stretch runs into the next run: one stretch per run.
+        let read = extents(r#" data-line-extents="2 18 4, 2 19 3, 1 18 4" data-mark-extent="17 5" data-line-baselines="18 4 18, 19 4 19, 19 5 18.5""#)
+            .unwrap()
+            .flatten()
+            .expect("extents");
+        assert_eq!(
+            read.stretches,
+            [(0, 0..2, (18.0, 4.0)), (0, 2..5, (19.0, 3.0)), (1, 0..3, (19.0, 3.0)), (1, 3..4, (18.0, 4.0))]
+        );
+        assert_eq!((read.mark, read.soft_break), (Some((17.0, 5.0)), None));
+        assert_eq!(read.baselines, [((18.0, 4.0), 18.0), ((19.0, 4.0), 19.0), ((19.0, 5.0), 18.5)]);
+        assert!(extents("").unwrap().flatten().is_none());
+        for bad in [
+            r#" data-line-extents="6 18 4" data-line-baselines="18 4 18""#,
+            r#" data-line-extents="0 18 4" data-line-baselines="18 4 18""#,
+            r#" data-line-extents="2 18" data-line-baselines="18 4 18""#,
+            r#" data-line-extents="2 18 -4" data-line-baselines="18 4 18""#,
+            r#" data-line-extents="2 18 4""#,
+            r#" data-line-extents="2 18 4" data-line-baselines="18 4""#,
+            r#" data-line-extents="2 18 4" data-line-baselines="18 4 18" data-mark-extent="17""#,
+        ] {
+            assert!(extents(bad).is_err(), "{bad}");
         }
     }
 

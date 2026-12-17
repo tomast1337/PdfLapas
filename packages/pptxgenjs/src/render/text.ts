@@ -538,6 +538,20 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
             lineStarts.push(entry);
         }
 
+        // Each line's baseline from what it holds: the stretches' lengths and extents, the mark's and a soft break's
+        // extents, and the baseline for each largest ascent and descent (docs/HTML_PROFILE.md).
+        const { lineExtents } = paragraph;
+        const extentPairs: string[] = [];
+        const baselinePairs: string[] = [];
+
+        for (const { length, ascent, descent } of lineExtents?.stretches ?? []) {
+            extentPairs.push(`${length} ${ascent} ${descent}`);
+        }
+
+        for (const { ascent, descent, baseline } of lineExtents?.baselines ?? []) {
+            baselinePairs.push(`${ascent} ${descent} ${baseline}`);
+        }
+
         paragraphs.push(
             element(
                 "div",
@@ -560,6 +574,10 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     ["data-bullet-start", bullet ? String(bullet.start) : undefined],
                     ["data-bullet-number-type", bullet?.numberType || undefined],
                     ["data-line-start-faces", lineStarts.length ? lineStarts.join(", ") : undefined],
+                    ["data-line-extents", extentPairs.length ? extentPairs.join(", ") : undefined],
+                    ["data-mark-extent", lineExtents?.mark ? `${lineExtents.mark.ascent} ${lineExtents.mark.descent}` : undefined],
+                    ["data-break-extent", lineExtents?.softBreak ? `${lineExtents.softBreak.ascent} ${lineExtents.softBreak.descent}` : undefined],
+                    ["data-line-baselines", baselinePairs.length ? baselinePairs.join(", ") : undefined],
                     styleAttribute(paragraphCss),
                 ],
                 content,

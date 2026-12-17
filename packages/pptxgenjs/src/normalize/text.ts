@@ -1,11 +1,25 @@
 import type PptxGenJS from "pptxgenjs";
-import { type FontBand, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, type GlyphAdvances, PPTX_DEFAULTS } from "#src/defaults";
+import { type FontBand, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, type GlyphAdvances, type GlyphAdvancesResult, PPTX_DEFAULTS } from "#src/defaults";
 import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget, type StackedInk, UNDERLINE_TYPES, type UnderlineType } from "#src/target/index";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { NormalizedDecorationPiece, NormalizedDecorationShape, NormalizedLineStartFaces, NormalizedTextBox, NormalizedTextBullet, NormalizedTextParagraph, NormalizedTextRun, NormalizedUnderlineBand, NormalizedWordPiece } from "@pdflapas/model";
 import { CSS_PX_PER_INCH, inches, inchesToPixels, LAYOUT_UNITS_PER_PX, pixelsToPoints, pointsToPixels, pt, type Px, px } from "@pdflapas/model";
 import { inch2EmuToPixels } from "#src/units";
-import { advanceGridWordSpacing, BREAK_MARKER, breaksWithoutSpaces, type DeviceTextArea, fallsBackFullWidth, fullWidthStretches, type GridCursor, type GridSpacing, type InWordAdvances, type PairKerning, runPieces, wordAfter } from "./advanceGrid";
+import {
+    advanceGridWordSpacing,
+    BREAK_MARKER,
+    SPACING_DIGITS,
+    breaksWithoutSpaces,
+    type DeviceTextArea,
+    fallsBackFullWidth,
+    fullWidthStretches,
+    type GridCursor,
+    type GridSpacing,
+    type InWordAdvances,
+    type PairKerning,
+    runPieces,
+    wordAfter,
+} from "./advanceGrid";
 import { breakAroundHanPunctuation, hangingMarkRuns, hangingSegments, languageHangingMarks } from "./eastAsianLineBreak";
 import { fallbackChain, type FallbackHold, type FallbackSegment, fallbackSegments, isEastAsian, lineStartFaces } from "./fallback";
 import { normalizeTransform } from "./geometry";
@@ -1352,6 +1366,7 @@ export function normalizeText(
         const { markBaseline: _markBaseline, ...feedLineBox } = lineBox;
         // Where a line start changes the faces the runs draw, after every change to their text (lineStartFaces).
         const startFaces = lineStartFaces(runs, chained, target, fontMetrics);
+        const lineExtents = stackColumns || (options.vert ?? PPTX_DEFAULTS.text.textDirection) !== "horz" ? {} : paragraphLineExtents({ runs, spacing }, target, fontMetrics, themeFontFace, markFontFace, markFontSize, group.endsParagraph);
 
         const tabStops = (first.tabStops ?? [])
             .map(stop => ({
@@ -1485,6 +1500,7 @@ export function normalizeText(
             ...firstSpace,
             ...lastSpace,
             ...(startFaces.length ? { lineStartFaces: startFaces } : {}),
+            ...lineExtents,
         });
     }
 
@@ -1587,7 +1603,10 @@ export function normalizeText(
                         break paragraphs;
                     }
 
-                    const { unitsPerEm, winAscent, winDescent, line = { ascent: winAscent, descent: winDescent } } = found.metrics;
+                    const { unitsPerEm, winAscent, winDescent, line: faceLine = { ascent: winAscent, descent: winDescent } } = found.metrics;
+                    // A renderer lays the upright glyph out with the vertical metrics of the weight it draws (bold Malgun
+                    // Gothic's 1024 units each way, its regular's 1088), in that font's units.
+                    const line = glyphs.advances.vertical ? { ascent: (glyphs.advances.vertical.ascent * unitsPerEm) / glyphs.advances.unitsPerEm, descent: (glyphs.advances.vertical.descent * unitsPerEm) / glyphs.advances.unitsPerEm } : faceLine;
                     const em = run.fontSize / unitsPerEm;
                     const glyphEm = run.fontSize / glyphs.advances.unitsPerEm;
                     // A character the face maps without ink (a space) has none: [0, 0].
@@ -2076,24 +2095,15 @@ export function paragraphLineBox(
     } else if (!fontLineBaseline || !last) {
         box = single;
     } else {
-        // The baseline of a line holding `lineRuns`: their single-spaced one, or spaced closer as above, where a face whose
-        // ascent share is under `closerShare` (Courier New) keeps its own share.
-        const place = (lineRuns: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize">>): Px => {
-            if (closerShare === undefined) {
-                return fontBaseline(lineRuns, single.height, fontMetrics);
-            }
-
-            const singleBaseline = fontBaseline(lineRuns, singleHeight, fontMetrics);
-
-            return px(Math.max(Math.min(closerShare, singleBaseline / singleHeight) * single.height, single.height - singleHeight + singleBaseline));
-        };
+        const place = (lineRuns: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize">>): Px => placeBaseline(singleLineExtents(lineRuns, fontMetrics), single.height, singleHeight, closerShare);
 
         // PowerPoint counts the paragraph mark on the last line and a soft break on the line it ends, at the size of the
         // last run and of the run before the break; in a paragraph with a run it ignores the size PptxGenJS writes on
         // <a:endParaRPr> (a run-less one takes it, normalizeText) but reads its typeface,
         // written only in table cells (markFontFace), else takes the theme font.
         // shortcut: one line box per paragraph, so every line holds all the paragraph's runs and every break the largest
-        // size before one; split it per line when the model gets a line box per line.
+        // size before one; horizontal text gives each line its own faces' baseline (paragraphLineExtents), and the rest
+        // splits it per line when the model gets a line box per line.
         // An East Asian run the face lacks counts in the face that draws it, as a run naming that face does (#942).
         const drawn = runs.map(run => (isEastAsian(NOT_SPACE.exec(run.text)?.[0] ?? "") ? { ...run, fontFace: stackedFace(run, fontMetrics) } : run));
         const baseline = place(drawn);
@@ -2169,6 +2179,143 @@ export function paragraphLineBox(
 }
 
 /**
+ * The baseline of a `height` px line whose characters reach `extents` single-spaced: their single-spaced one
+ * (fontBaseline), or, spaced closer than the `singleHeight` px single line, at least `closerShare` of the line down while
+ * keeping the single-spaced descent below it, where a face whose ascent share is under `closerShare` (Courier New)
+ * keeps its own share.
+ */
+function placeBaseline(extents: { ascent: number; descent: number }, height: number, singleHeight: number, closerShare: number | undefined): Px {
+    const { ascent, descent } = extents;
+    const fit = (room: number) => (ascent + descent > room ? (ascent * room) / (ascent + descent) : ascent);
+
+    if (closerShare === undefined) {
+        return px(fit(height));
+    }
+
+    const singleBaseline = fit(singleHeight);
+
+    return px(Math.max(Math.min(closerShare, singleBaseline / singleHeight) * height, height - singleHeight + singleBaseline));
+}
+
+/**
+ * Where the target sets each line's baseline from the faces drawn on it (RENDERING_TARGETS.fontLineBaseline), in
+ * horizontal single-spaced or closer-spaced text: the paragraph's `lineExtents`, its text's stretches by the face that
+ * draws them (the first of each run's face and fallback faces that has the character), the mark's and a soft break's,
+ * and the baseline for each largest ascent and descent a line can hold, unrounded (the renderers put it on the grid as
+ * they do `baselineGrid`). Measured against PowerPoint's PDF export of synthetic decks (#754): an Arial paragraph
+ * wrapping onto a line with MS Gothic fallback characters moves only that line's baseline down, 0.12pt at 10pt and 0.24pt
+ * at 14 to 28pt, and a Yu Gothic run raises only its own line, up to 1.5pt at 36pt. Nothing where every stretch reaches
+ * as far, which `lineBox` already says.
+ * shortcut: one soft break extent per paragraph, at the runs' size; give each break its own when the model has a line
+ * box per line.
+ * shortcut: a face picked again at a line start (lineStartFaces) keeps the extents of the face its run draws there.
+ */
+function paragraphLineExtents(
+    paragraph: LineBoxInput,
+    target: RenderingTarget,
+    fontMetrics: FontMetricsLookup,
+    themeFontFace: string,
+    markFontFace: string,
+    markFontSize: Px | undefined,
+    endsParagraph: boolean,
+): Pick<NormalizedTextParagraph, "lineExtents"> {
+    const { runs, spacing } = paragraph;
+    const last = runs.at(-1);
+    const lookup = fontMetrics.glyphAdvances;
+    const fontSize = Math.max(...runs.map(run => run.fontSize), markFontSize ?? 0);
+    const singleHeight = PPTX_DEFAULTS.text.singleLineEm * fontSize;
+    const single = lineBoxOf(fontSize, spacing === undefined ? undefined : "exact" in spacing ? spacing.exact : spacing.em * fontSize);
+    const spaced = isSpaced(spacing, fontSize, target);
+    const { fontLineBaseline, spacedLineBaseline } = RENDERING_TARGETS[target];
+
+    // shortcut: a paragraph whose runs differ in size keeps one line box, as PowerPoint sizes each line by its own runs
+    // (a 10pt line after a 20pt run's is 11.76pt tall), which the model has no per-line height for; split it when it has.
+    if (!fontLineBaseline || !last || lookup === undefined || !fontSize || runs.some(run => run.fontSize !== fontSize) || (spaced && !(spacedLineBaseline !== undefined && single.height < singleHeight))) {
+        return {};
+    }
+
+    const closerShare = spaced ? spacedLineBaseline : undefined;
+    // To 10⁻⁶ px, so the HTML writes 19.25, not 19.249999999999996.
+    const rounded = (value: number) => px(Math.round(value * SPACING_DIGITS) / SPACING_DIGITS);
+    const extentOf = (fontFace: string, size: Px) => {
+        const { ascent, descent } = singleLineExtents([{ fontFace, fontSize: size }], fontMetrics);
+
+        return { ascent: rounded(ascent), descent: rounded(descent) };
+    };
+    const fonts = new Map<string, GlyphAdvancesResult>();
+    const stretches: { length: number; ascent: Px; descent: Px }[] = [];
+
+    for (const run of runs) {
+        if (run.keycap) {
+            continue;
+        }
+
+        const faces = [run.fontFace, ...(run.fallbackFaces ?? [])];
+
+        for (const character of run.text) {
+            const codePoint = character.codePointAt(0) ?? 0;
+            let drawn = run.fontFace;
+
+            // As stackedFace: the run's face where its characters are unknown.
+            for (const [index, face] of faces.entries()) {
+                const key = `${run.bold ? "b" : ""}${run.italic ? "i" : ""}|${face}`;
+                const font = fonts.get(key) ?? lookup(face, run.bold, run.italic);
+
+                fonts.set(key, font);
+                if (font.kind !== "advances" && index === 0) {
+                    break;
+                }
+
+                if (font.kind === "advances" && font.advances.advances.has(codePoint)) {
+                    drawn = face;
+                    break;
+                }
+            }
+
+            const extent = extentOf(drawn, run.fontSize);
+            const previous = stretches.at(-1);
+
+            if (previous && previous.ascent === extent.ascent && previous.descent === extent.descent) {
+                previous.length++;
+            } else {
+                stretches.push({ length: 1, ...extent });
+            }
+        }
+    }
+
+    const reaches = new Set<string>();
+
+    for (const { ascent, descent } of stretches) {
+        reaches.add(`${ascent} ${descent}`);
+    }
+
+    if (reaches.size < 2) {
+        return {};
+    }
+
+    const mark = endsParagraph ? extentOf(markFontFace, markFontSize ?? last.fontSize) : undefined;
+    const breakSize = px(Math.max(0, ...runs.map((run, index) => (index > 0 && run.softBreakBefore ? (runs[index - 1]?.fontSize ?? 0) : 0))));
+    const softBreak = breakSize ? extentOf(themeFontFace, breakSize) : undefined;
+    const ascents = new Set<Px>();
+    const descents = new Set<Px>();
+
+    for (const extent of [...stretches, ...(mark ? [mark] : []), ...(softBreak ? [softBreak] : [])]) {
+        ascents.add(extent.ascent);
+        descents.add(extent.descent);
+    }
+
+    const baselines: { ascent: Px; descent: Px; baseline: Px }[] = [];
+
+    for (const ascent of ascents) {
+        for (const descent of descents) {
+            baselines.push({ ascent, descent, baseline: rounded(placeBaseline({ ascent, descent }, single.height, singleHeight, closerShare)) });
+        }
+    }
+
+    return { lineExtents: { stretches, ...(mark ? { mark } : {}), ...(softBreak ? { softBreak } : {}), baselines } };
+}
+
+/**
  * `value` px rounded to the target's baseline grid (RENDERING_TARGETS.baselineGridPerInch), as it is unrounded without
  * one. One division of whole numbers, so the HTML writes 23.36, not 23.359999999999996.
  */
@@ -2185,9 +2332,7 @@ function onBaselineGrid(value: number, target: RenderingTarget): Px {
  * two overflow the line.
  */
 function fontBaseline(runs: ReadonlyArray<Pick<NormalizedTextRun, "fontFace" | "fontSize">>, height: number, fontMetrics: FontMetricsLookup): Px {
-    const { ascent, descent } = singleLineExtents(runs, fontMetrics);
-
-    return px(ascent + descent > height ? (ascent * height) / (ascent + descent) : ascent);
+    return placeBaseline(singleLineExtents(runs, fontMetrics), height, height, undefined);
 }
 
 /**

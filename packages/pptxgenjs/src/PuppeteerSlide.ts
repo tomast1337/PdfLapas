@@ -209,14 +209,19 @@ export class PuppeteerSlide implements PptxSlide {
         // Measured against PowerPoint's PDF export of synthetic decks (#747): PowerPoint takes the ink slots in file
         // order, so a box added to an earlier slide after a later one takes its slot among its own slide's. Text boxes
         // take one unless they hold no character, and so do placeholders, empty ones too: PptxGenJS writes the master's
-        // placeholders a slide leaves unfilled after its objects, then its number, which takes one. Tables (their cells
-        // too), pictures, shapes without text, a layout's own text and a chart (or 8) take none.
-        // shortcut: a chart on a slide after a keycap box also marked the slot before that box in PowerPoint's export
-        // (one bar chart with a title, a legend and both axes), which is not modelled; measure it when a deck needs it.
+        // placeholders a slide leaves unfilled after its objects, then its number, which takes one. Whitespace-only boxes
+        // and shapes with text take one; tables (their cells too), pictures, shapes without text, notes, a layout's own text
+        // and a chart without a title take none, and a chart with one takes its title's. A hidden slide, which the export
+        // leaves out, takes none, and its keycap marks none. All 23 probes of a second export agree: 6 bar charts with a
+        // title (alone, its title holding a keycap, beside a keycap, before it, after a box), 10 without (bar, line, pie,
+        // doughnut, area, scatter, radar, bar3D, two on a slide) and 7 other shapes.
+        // shortcut: two probes of an earlier export (a titled chart after a keycap box, and after a plain box) read one
+        // slot off this; group shapes, which PptxGenJS cannot write, and a chart's axis titles were not measured.
         const target = this.context.target;
+        const carry = this.hidden ? { next: 0, marked: [] } : inkCarry;
 
         for (const ink of this.inkTexts) {
-            const byInk = takeInkSlot(inkCarry, ink.text, target);
+            const byInk = takeInkSlot(carry, ink.text, target);
 
             if (byInk !== ink.byInk) {
                 ink.byInk = byInk;
@@ -226,12 +231,12 @@ export class PuppeteerSlide implements PptxSlide {
 
         for (const name of master?.placeholders.keys() ?? []) {
             if (!this.filledPlaceholders.has(name)) {
-                takeInkSlot(inkCarry, "plain", target);
+                takeInkSlot(carry, "plain", target);
             }
         }
 
         if (this.slideNumberProps) {
-            takeInkSlot(inkCarry, "plain", target);
+            takeInkSlot(carry, "plain", target);
         }
 
         // The slide's own background replaces its master's, picture and color alike, as its <p:bg> replaces the layout's.
@@ -494,7 +499,15 @@ export class PuppeteerSlide implements PptxSlide {
 
         chartSize(style);
 
-        return this.addObject({ kind: "chart", style, chart });
+        const object: NormalizedSlideObject = { kind: "chart", style, chart };
+
+        // A chart showing its title takes one ink slot, its title's, and a title holding U+FE0F or U+20E3 marks it; its
+        // other text takes none (#747, toModel).
+        if (chart.showTitle) {
+            this.inkTexts.push({ index: this.model.objects.length, text: inkSlotText(chart.title), byInk: false, draw: () => object });
+        }
+
+        return this.addObject(object);
     }
 
     addChartEx(input: ChartExtensionInput, options: ChartExtensionOptions): PuppeteerSlide {

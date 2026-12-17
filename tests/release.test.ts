@@ -1,9 +1,9 @@
-import { describe, expect, test } from "bun:test";
-import { readdir } from "node:fs/promises";
+import { describe, expect, test } from "vitest";
+import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { entryPointFiles, installSnippet, type Manifest, parseCommittedHash, parseOptions, releaseOrder, releaseTag, releaseVersion, tarballName, tarballProblems } from "../scripts/release";
 
-const PACKAGES_DIR = resolve(import.meta.dir, "../packages");
+const PACKAGES_DIR = resolve(import.meta.dirname, "../packages");
 const HASH = "a".repeat(64);
 const OTHER_HASH = "b".repeat(64);
 
@@ -16,7 +16,7 @@ describe("release:zip", () => {
     test("releases the workspace's public packages in dependency order", async () => {
         // The workspace's manifests, but the ones marked private.
         const directories = (await readdir(PACKAGES_DIR, { withFileTypes: true })).filter(entry => entry.isDirectory());
-        const manifests = await Promise.all(directories.map(entry => Bun.file(join(PACKAGES_DIR, entry.name, "package.json")).json() as Promise<Manifest>));
+        const manifests = await Promise.all(directories.map(entry => readFile(join(PACKAGES_DIR, entry.name, "package.json"), "utf8").then(text => JSON.parse(text) as Manifest)));
         const order = releaseOrder(manifests.filter(manifest => manifest.private !== true)).map(batch => batch.map(manifest => manifest.name));
 
         // @pdflapas/diff after its command line's optional peer, @pdflapas/pptxgenjs (#789); @pdflapas/pdfkit after its
@@ -40,11 +40,11 @@ describe("release:zip", () => {
     });
 
     test("orders @pdflapas/native's platform packages before it (#458)", async () => {
-        const native = (await Bun.file(join(PACKAGES_DIR, "native/package.json")).json()) as Manifest;
+        const native = JSON.parse(await readFile(join(PACKAGES_DIR, "native/package.json"), "utf8")) as Manifest;
         const platforms: Manifest[] = [];
 
         for (const name of Object.keys(native.optionalDependencies ?? {})) {
-            platforms.push((await Bun.file(join(PACKAGES_DIR, name.replace("@pdflapas/", ""), "package.json")).json()) as Manifest);
+            platforms.push(JSON.parse(await readFile(join(PACKAGES_DIR, name.replace("@pdflapas/", ""), "package.json"), "utf8")) as Manifest);
         }
 
         const order = releaseOrder([native, ...platforms, model]).map(batch => batch.map(manifest => manifest.name));
@@ -101,7 +101,7 @@ describe("release:zip", () => {
 
     test("gives every workspace package the same version (lockstep)", async () => {
         const directories = (await readdir(PACKAGES_DIR, { withFileTypes: true })).filter(entry => entry.isDirectory());
-        const manifests = await Promise.all(directories.map(entry => Bun.file(join(PACKAGES_DIR, entry.name, "package.json")).json() as Promise<Manifest>));
+        const manifests = await Promise.all(directories.map(entry => readFile(join(PACKAGES_DIR, entry.name, "package.json"), "utf8").then(text => JSON.parse(text) as Manifest)));
 
         expect(() => releaseVersion(manifests)).not.toThrow();
     });
@@ -159,10 +159,10 @@ describe("release:zip", () => {
         ]);
     });
 
-    test("reads the committed wasm hash and names tarballs the way bun pm pack does", async () => {
+    test("reads the committed wasm hash and names tarballs the way npm pack does", async () => {
         expect(parseCommittedHash(`${HASH}  pdf_wasm_bg.wasm\n`)).toBe(HASH);
         expect(() => parseCommittedHash("nope")).toThrow("sha256");
-        expect(parseCommittedHash(await Bun.file(join(PACKAGES_DIR, "wasm/src/pdf_wasm_bg.wasm.sha256")).text())).toMatch(/^[0-9a-f]{64}$/);
+        expect(parseCommittedHash(await readFile(join(PACKAGES_DIR, "wasm/src/pdf_wasm_bg.wasm.sha256"), "utf8"))).toMatch(/^[0-9a-f]{64}$/);
         expect(tarballName(wasm)).toBe("pdflapas-wasm-1.2.3.tgz");
     });
 });

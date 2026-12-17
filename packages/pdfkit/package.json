@@ -49,10 +49,10 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "prepack": "bun ../../scripts/build.ts"
+    "prepack": "node ../../scripts/build.ts"
   },
   "dependencies": {
-    "@pdflapas/model": "workspace:*",
+    "@pdflapas/model": "1.0.0",
     "bidi-js": "1.1.0",
     "fontkit": "2.0.4",
     "image-in-browser": "3.8.0",
@@ -61,7 +61,7 @@
     "pdfkit": "0.20.2"
   },
   "peerDependencies": {
-    "@pdflapas/wasm": "workspace:*"
+    "@pdflapas/wasm": "1.0.0"
   },
   "peerDependenciesMeta": {
     "@pdflapas/wasm": {

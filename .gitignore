@@ -1,4 +1,4 @@
-# dependencies (bun install)
+# dependencies (npm install)
 node_modules
 
 # output
@@ -45,9 +45,9 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # Local planning and agent working notes (not committed)
 notes/*
 
-# Built by `bun run build:wasm` (issue #16 builds it in CI)
+# Built by `npm run build:wasm` (issue #16 builds it in CI)
 packages/wasm/src/*.wasm
-# Built by `bun run build:native` into its platform package (CI's "Native build" jobs build them all)
+# Built by `npm run build:native` into its platform package (CI's "Native build" jobs build them all)
 packages/native-*/pdflapas_native.so
 packages/native-*/pdflapas_native.dylib
 packages/native-*/pdflapas_native.dll
@@ -57,5 +57,5 @@ packages/native-*/THIRD_PARTY_NOTICES.md
 # Claude Code agent worktrees (full repo copies with their own node_modules and build output)
 .claude/worktrees/
 
-# The release zip and its tarballs, written by bun run release:zip (scripts/release.ts)
+# The release zip and its tarballs, written by npm run release:zip (scripts/release.ts)
 /release/

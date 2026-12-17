@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import type { NormalizedChart, NormalizedChartPlotArea, NormalizedChartValueAxis, NormalizedGeometry, NormalizedTextBox, NormalizedTextParagraph, NormalizedTextRun, PageSize } from "@pdflapas/model";
 import { cssPx, degreesToRadians, inches, inchesToPixels, inchesToPoints, millimetersToPixels, type Px, pixelsToInches, pixelsToPoints, pointsToInches, pointsToPixels, pt, px, radiansToDegrees } from "@pdflapas/model";
 

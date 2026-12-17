@@ -160,7 +160,7 @@ export function parsePresetShapes(xml: string, presets: readonly string[]): Pars
     return { kind: "parsed", definitions, textRects };
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     const source = process.argv[2];
 
     if (!source) {

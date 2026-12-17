@@ -1,5 +1,6 @@
 import { readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { run } from "./run";
 import { SUPERSAMPLE_DPI } from "./thresholds";
 
 /** Every deck suite's slide, 10 x 5.625 in, on the 96 dpi grid. */
@@ -17,7 +18,7 @@ export async function rasterizeSlides(pdf: string, prefix: string, last?: number
     const source = `${Math.round((SLIDE_PX.w * SUPERSAMPLE_DPI) / 96)}x${Math.round((SLIDE_PX.h * SUPERSAMPLE_DPI) / 96)}`;
     const page = new RegExp(`^${basename(prefix)}-\\d+\\.ppm$`);
 
-    await Bun.$`pdftoppm -r ${SUPERSAMPLE_DPI} ${range} ${pdf} ${prefix}`.quiet();
+    await run(["pdftoppm", "-r", String(SUPERSAMPLE_DPI), ...range, pdf, prefix]);
     for (const file of readdirSync(dirname(prefix))) {
         if (!page.test(file)) {
             continue;
@@ -25,7 +26,7 @@ export async function rasterizeSlides(pdf: string, prefix: string, last?: number
 
         const ppm = join(dirname(prefix), file);
 
-        await Bun.$`magick ${ppm} -background white -extent ${source} -scale ${`${SLIDE_PX.w}x${SLIDE_PX.h}!`} ${ppm.replace(/\.ppm$/, ".png")}`.quiet();
+        await run(["magick", ppm, "-background", "white", "-extent", source, "-scale", `${SLIDE_PX.w}x${SLIDE_PX.h}!`, ppm.replace(/\.ppm$/, ".png")]);
         rmSync(ppm);
     }
 }

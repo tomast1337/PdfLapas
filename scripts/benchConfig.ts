@@ -20,12 +20,12 @@ export function benchRuns(bench: keyof typeof BENCH_RUNS_DEFAULT): number {
     return runs;
 }
 
-/** The renderers `bun run bench:load` can drive. */
+/** The renderers `npm run bench:load` can drive. */
 export const LOAD_ENGINES = ["puppeteer", "wasm", "wasm-pool", "wasm-pool-html", "pdfkit", "pdfkit-pool", "native", "native-pool"] as const;
 
 export type LoadEngine = (typeof LOAD_ENGINES)[number];
 
-/** `bun run bench:load` settings, read from the environment variables of LOAD_DEFAULTS. */
+/** `npm run bench:load` settings, read from the environment variables of LOAD_DEFAULTS. */
 export type LoadConfig = { readonly engines: readonly LoadEngine[]; readonly concurrency: readonly number[]; readonly seconds: number; readonly sampleSeconds: number };
 
 /** The load test's environment variables and their defaults. */

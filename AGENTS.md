@@ -203,15 +203,15 @@ instantiation). Data loaded once stays loaded; do not micro-optimize code that r
 4. **Keep only what is used.** If the code needs the first match, stop at it; do not collect and sort
    all candidates.
 
-Measure before and after on the same deck and machine: `bun run bench` (Puppeteer, `BENCH_RUNS`
-sequential and concurrent), and `bun run bench:renderers` for cold and warm numbers of every renderer
+Measure before and after on the same deck and machine: `npm run bench` (Puppeteer, `BENCH_RUNS`
+sequential and concurrent), and `npm run bench:renderers` for cold and warm numbers of every renderer
 (Puppeteer, WASM, PDFKit; `bench:wasm` is an alias). Put both numbers in the PR. An optimization keeps behavior identical: visual score lines must not change, and the wasm
 hash changes only when Rust code or its pins change.
 
 ## Code style: TypeScript
 
-- **Formatting is a tool's job.** `bun run fmt` formats TypeScript, JavaScript, JSON, YAML and Markdown
-  with `bun fmt` and Rust with rustfmt; `bun run fmt:check` is what CI runs. Never hand-format or
+- **Formatting is a tool's job.** `npm run fmt` formats TypeScript, JavaScript, JSON, YAML and Markdown
+  with Prettier and Rust with rustfmt; `npm run fmt:check` is what CI runs. Never hand-format or
   reformat generated files (`generatedPresetShapes.ts`, the wasm-bindgen glue). Do not mix unrelated
   formatting into a change.
 - **Layout the formatter does not do.** Every `if`, `else`, `for` and `while` body sits in braces on its
@@ -244,7 +244,7 @@ hash changes only when Rust code or its pins change.
   across packages; inside one, `./x` for the same folder or below and `#src/...` for anything else,
   never `../`. Each package's `imports` map lists `source` (read by tsc through `customConditions`),
   then `types` (the published `dist` declarations), then `default`, which points at the sources
-  because Bun reads only `default` when running them; the bundle inlines every `#src/` import, so no
+  because Node (scripts/sourceHooks.ts) and Vitest read only `default` when running them; the bundle inlines every `#src/` import, so no
   published JavaScript reaches it.
 - Match the surrounding code's naming and comment density. Comments say why, not what. A known limit
   gets a `shortcut: <the limit>, <when to fix it>` comment.
@@ -269,7 +269,7 @@ hash changes only when Rust code or its pins change.
 ## Generated, vendored and pinned files
 
 - `packages/wasm/src/pdf_wasm.js`, `.d.ts` and `pdf_wasm_bg.wasm.sha256` are written by
-  `bun run build:wasm`. Never edit them by hand; commit them whenever the build changes them. CI's "WASM
+  `npm run build:wasm`. Never edit them by hand; commit them whenever the build changes them. CI's "WASM
   build" job rebuilds and fails on any difference.
 - `packages/pptxgenjs/src/generatedPresetShapes.ts` is written by `scripts/generate-preset-shapes.ts`;
   change the script, not the output.
@@ -277,9 +277,9 @@ hash changes only when Rust code or its pins change.
   `crates/wasm-toolchain.env` (wasm-pack, wasm-bindgen-cli, binaryen, sha256 sums, Docker image),
   `tests/visual/Dockerfile` (the visual image). Bumping one is its own reviewed change.
 - `tests/visual/wasm/baseline.json` changes only through
-  `WASM_BASELINE_UPDATE=1 bun run test:visual:wasm:docker`, and the PR explains every entry that went up.
-- `tests/visual/css/baseline.json` changes only through `WASM_BASELINE_UPDATE=1 bun run test:visual:css:docker`;
-  `docs/CSS_SUPPORT.md` is written from it by `bun run tests/visual/css/doc.ts`, never by hand.
+  `WASM_BASELINE_UPDATE=1 npm run test:visual:wasm:docker`, and the PR explains every entry that went up.
+- `tests/visual/css/baseline.json` changes only through `WASM_BASELINE_UPDATE=1 npm run test:visual:css:docker`;
+  `docs/CSS_SUPPORT.md` is written from it by `node --import ./scripts/sourceHooks.ts tests/visual/css/doc.ts`, never by hand.
 
 ## Testing requirements
 
@@ -291,19 +291,19 @@ For each compatibility or rendering change:
 4. Run:
 
 ```bash
-bun run fmt:check
-bun run lint
-bun run typecheck
-bun test
-bun run test:visual        # or test:visual:docker, the only environment whose scores count
+npm run fmt:check
+npm run lint
+npm run typecheck
+npm test
+npm run test:visual        # or test:visual:docker, the only environment whose scores count
 git diff --check
 ```
 
 Also run, when the change touches them:
 
 - Rust (`crates/`): `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` in
-  `crates/`, then `bun run build:wasm` and `bun run test:visual:wasm:docker`.
-- Package exports, manifests or entry files: `bun run build` and `bun run test:package`.
+  `crates/`, then `npm run build:wasm` and `npm run test:visual:wasm:docker`.
+- Package exports, manifests or entry files: `npm run build` and `npm run test:package`.
 
 The visual reference is created through PptxGenJS, converted with LibreOffice, and compared with
 PuppeteerGen using rasterized PDFs. Keep whole-slide normalized RMSE at or below `0.12`. Prefer

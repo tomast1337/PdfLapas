@@ -3,7 +3,7 @@
 // and LibreOffice targets, with the RMSE of each PdfLapas page against its reference. Pages are scored like the paged
 // and CSS suites: rasterised at SUPERSAMPLE_DPI and area-averaged onto the 96 dpi grid (tests/visual/thresholds.ts).
 //
-// 1. `bun examples/comparison/build.ts decks <dir>` (after `bun run build`, as for any example) writes <dir>/<deck>.pptx
+// 1. `node examples/comparison/build.ts decks <dir>` (after `npm run build`, as for any example) writes <dir>/<deck>.pptx
 //    from pptxgenjs. PowerPoint's PDF export is not available in CI or Docker: export each one by hand as <deck>.pdf
 //    into .visual-parity/powerpoint/.
 // 2. In the visual Docker image (LibreOffice and the fonts are pinned there; --tsconfig-override lets the examples import
@@ -26,6 +26,7 @@ import { buildMigrationDeck } from "../migration";
 import { buildShapesDeck } from "../shapes";
 import { buildTablesDeck } from "../tables";
 import { buildTextDeck } from "../text";
+import { run } from "../../tests/visual/run";
 
 /** Width in px of the pictures COMPARISON.md shows. */
 const THUMBNAIL_WIDTH = 360;
@@ -61,17 +62,6 @@ const DECKS: readonly { name: string; source: string; build: (pres: PuppeteerGen
     { name: "comprehensive-multiple-slides", source: "comprehensive-example.ts", build: createMultiSlidePresentation },
     { name: "comprehensive-custom-layout", source: "comprehensive-example.ts", build: createCustomLayoutSlide },
 ];
-
-async function run(command: string[], ok = [0]): Promise<string> {
-    const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
-    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-
-    if (!ok.includes(code)) {
-        throw new Error(`${command.join(" ")} failed (${code})\n${stderr || stdout}`);
-    }
-
-    return `${stdout}\n${stderr}`;
-}
 
 /** Writes `<dir>/<deck>.pptx` for every deck, from pptxgenjs. */
 async function writeDecks(dir: string): Promise<void> {
@@ -134,7 +124,7 @@ async function rmse(a: string, b: string): Promise<{ kind: "score"; value: numbe
 async function build(out: string, powerPointPdfs: string | undefined): Promise<void> {
     const images = join(out, "comparison", "images");
     const powerPointPages = join(out, "comparison", "powerpoint");
-    const committedPowerPoint = join(import.meta.dir, "powerpoint");
+    const committedPowerPoint = join(import.meta.dirname, "powerpoint");
 
     mkdirSync(images, { recursive: true });
     mkdirSync(powerPointPages, { recursive: true });
@@ -269,7 +259,7 @@ rm -rf examples/comparison/images examples/comparison/powerpoint && cp -r .visua
 \`\`\`
 
 The PowerPoint column is refreshed by hand, since PowerPoint's PDF export runs in neither CI nor Docker: after
-\`bun run build\`, \`bun examples/comparison/build.ts decks <dir>\` writes each deck's \`.pptx\`; export each one from
+\`npm run build\`, \`node examples/comparison/build.ts decks <dir>\` writes each deck's \`.pptx\`; export each one from
 PowerPoint as \`.visual-parity/powerpoint/<deck>.pdf\`, then run the Docker command above with \`/out/powerpoint\` as its
 last argument.
 
@@ -293,7 +283,7 @@ try {
     } else if (mode === "build" && dir) {
         await build(dir, powerPointPdfs);
     } else {
-        throw new Error("usage: bun examples/comparison/build.ts decks <dir> | build <out-dir> [<powerpoint-pdf-dir>]");
+        throw new Error("usage: node examples/comparison/build.ts decks <dir> | build <out-dir> [<powerpoint-pdf-dir>]");
     }
 } finally {
     rmSync(work, { recursive: true, force: true });

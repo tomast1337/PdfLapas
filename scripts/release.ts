@@ -2,9 +2,9 @@
 // package.json snippet that installs them from the zip. The project publishes no package to a registry (#458): a user
 // unzips the release into their repository and npm installs the tarballs by `file:` path. See CONTRIBUTING.md, "Releases".
 //
-//   bun run release:zip            dry run: builds, packs, verifies, writes release/pdflapas-<version>.zip and installs it
+//   npm run release:zip            dry run: builds, packs, verifies, writes release/pdflapas-<version>.zip and installs it
 //                                  in an empty npm consumer that renders a slide; uploads nothing
-//   bun run release:zip --upload   the same, then attaches the zip to the v<version> GitHub release (the Release workflow)
+//   npm run release:zip -- --upload   the same, then attaches the zip to the v<version> GitHub release (the Release workflow)
 //   --tag v<version>-rc.<n>        names the zip and the GitHub release after a release candidate of <version>, which
 //                                  GitHub marks as a prerelease; the tarballs keep <version>
 //
@@ -25,7 +25,7 @@ const SCOPE = "@pdflapas/";
 const WASM_PACKAGE = "@pdflapas/wasm";
 const WASM_BINARY = "pdf_wasm_bg.wasm";
 const WASM_SOURCE_DIR = resolve(PACKAGES_DIR, "wasm/src");
-/** npm and bun pack every file under this directory of the tarball. */
+/** npm packs every file under this directory of the tarball. */
 const TARBALL_ROOT = "package/";
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 /** spawnSync's output cap: the packed WASM binary is read whole from tar. */
@@ -346,13 +346,13 @@ export async function checkWasmBinary(): Promise<string> {
     const binary = join(WASM_SOURCE_DIR, WASM_BINARY);
 
     if (!existsSync(binary)) {
-        throw new Error(`packages/wasm/src/${WASM_BINARY} is not built; run bun run build:wasm`);
+        throw new Error(`packages/wasm/src/${WASM_BINARY} is not built; run npm run build:wasm`);
     }
 
     const actual = sha256(await readFile(binary));
 
     if (actual !== committed) {
-        throw new Error(`packages/wasm/src/${WASM_BINARY} has sha256 ${actual}, the committed hash is ${committed}; rebuild it with bun run build:wasm (or build:wasm:docker)`);
+        throw new Error(`packages/wasm/src/${WASM_BINARY} has sha256 ${actual}, the committed hash is ${committed}; rebuild it with npm run build:wasm (or build:wasm:docker)`);
     }
 
     return committed;
@@ -382,7 +382,7 @@ export function verifyTarball(manifest: Manifest, tarball: string, committedWasm
     }
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     try {
         const options = parseOptions(process.argv.slice(2));
         const packages = await readPackages();
@@ -420,8 +420,8 @@ if (import.meta.main) {
                 throw new Error(`${manifest.name} vanished from packages/`);
             }
 
-            // Built above, so skip each package's prepack build. bun pm pack rewrites workspace:* to the version.
-            output(["bun", "pm", "pack", "--ignore-scripts", "--quiet", "--destination", bundleDir], pkg.directory);
+            // Built above, so skip each package's prepack build. The manifests pin each other at the shared version.
+            output(["npm", "pack", "--ignore-scripts", "--silent", "--pack-destination", bundleDir], pkg.directory);
             const tarball = join(bundleDir, tarballName(manifest));
 
             verifyTarball(manifest, tarball, committedWasmSha256, options.upload);

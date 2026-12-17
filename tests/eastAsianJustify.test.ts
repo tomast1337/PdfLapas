@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,8 @@ import { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/ppt
 import { installedAdvances } from "./installedFonts";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
+import { spawnSync } from "node:child_process";
+import { onPath } from "./onPath";
 
 afterAll(closeBrowser);
 
@@ -71,7 +73,7 @@ describe("justification on the PowerPoint target", () => {
 });
 
 describe("the measured justified boxes, in both renderers", () => {
-    const pdftotext = Bun.which("pdftotext");
+    const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
     const ready = pdftotext !== null && ["SimSun", "Arial"].every(face => installedAdvances(face, false, false) !== undefined);
     const deck = (presentation: PuppeteerGenPowerPoint) => {
         for (const { runs } of CASES) {
@@ -91,7 +93,7 @@ describe("the measured justified boxes, in both renderers", () => {
             const file = join(directory, "deck.pdf");
 
             await writeFile(file, pdf);
-            const html = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", "-enc", "UTF-8", file, "-"]).stdout.toString();
+            const html = spawnSync(pdftotext ?? "pdftotext", ["-bbox", "-enc", "UTF-8", file, "-"]).stdout.toString();
 
             return html
                 .split("<page ")
@@ -159,7 +161,7 @@ describe("the measured justified boxes, in both renderers", () => {
 });
 
 describe("the spacing pass moves no line break", () => {
-    const pdftotext = Bun.which("pdftotext");
+    const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
     const ready = pdftotext !== null && ["Calibri", "Microsoft JhengHei"].every(face => installedAdvances(face, false, false) !== undefined);
     // Placeholder phrases: Han with 。 and full-width brackets, and runs of two or three English words.
     const HAN_PHRASES = ["這是用於測量", "文字間距的範例", "內容我們需要", "足夠長的一行", "來讀出每個字元的寬度", "以及整行比較。", "範例（內容）", "測量。"];
@@ -187,7 +189,7 @@ describe("the spacing pass moves no line break", () => {
 
             await writeFile(file, pdf);
 
-            return Bun.spawnSync([pdftotext ?? "pdftotext", "-raw", "-enc", "UTF-8", file, "-"])
+            return spawnSync(pdftotext ?? "pdftotext", ["-raw", "-enc", "UTF-8", file, "-"])
                 .stdout.toString()
                 .replaceAll(" ", "")
                 .split("\n");

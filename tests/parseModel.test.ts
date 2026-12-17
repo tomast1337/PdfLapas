@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { pointsToPixels, pt } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { InvalidModelError, parseModel } from "../packages/pptxgenjs/src/modelSchema";

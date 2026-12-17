@@ -2,9 +2,9 @@
 # Build the native renderer (crates/pdf-ffi) into its platform package, packages/native-<target>/pdflapas_native.<ext>
 # (.so, .dylib or .dll, bun:ffi's suffix), where src/bun.ts loads it from (the workspace links every platform
 # package, as an install links the matching one).
-#   bun run build:native                    this host's target (linux-x64-gnu, linux-arm64-gnu, darwin-arm64,
+#   npm run build:native                    this host's target (linux-x64-gnu, linux-arm64-gnu, darwin-arm64,
 #                                           darwin-x64 or win32-x64-msvc; on Windows from Git Bash)
-#   bun run build:native linux-x64-musl     a musl target, in the pinned Alpine Rust image (RUST_MUSL_IMAGE)
+#   npm run build:native linux-x64-musl     a musl target, in the pinned Alpine Rust image (RUST_MUSL_IMAGE)
 # No cross-compiling: the target's CPU must be this host's, so CI builds each target on a runner of its CPU.
 # Host targets use the toolchain from rust-toolchain.toml, through scripts/with-rust.sh.
 set -eu

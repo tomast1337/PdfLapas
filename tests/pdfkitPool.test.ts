@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { Worker } from "node:worker_threads";
 import { type HtmlPresentationDocument, IMAGE_PIXEL_LIMITS } from "@pdflapas/model";
 import { createPdfkitRendererPool as browserCreatePdfkitRendererPool } from "../packages/pdfkit/src/browser";
@@ -8,6 +8,8 @@ import { PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from ".
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { populateParityFixture } from "./visual/fixture";
 import { DECKS } from "./visual/wasm/decks";
+import { spawnSync } from "node:child_process";
+import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 // The faces the decks below draw with, not the whole default set: every worker parses its own.
@@ -173,9 +175,9 @@ describe("createPdfkitRendererPool", () => {
             const pdf = await pool.render(${JSON.stringify(documents[0])});
             console.log(pdf.length > 0 ? "rendered" : "empty");
         `;
-        const child = Bun.spawnSync([process.execPath, "-e", script], { timeout: 30_000 });
+        const child = spawnSync(process.execPath, ["--import", SOURCE_HOOKS, "-e", script], { timeout: 30_000 });
 
         expect(child.stdout.toString().trim()).toBe("rendered");
-        expect(child.exitCode).toBe(0);
+        expect(child.status).toBe(0);
     }, 30_000);
 });

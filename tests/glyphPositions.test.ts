@@ -1,6 +1,6 @@
 // The `glyphPositions` option (#773): glyphs inside a word at the PowerPoint target's device widths, its default, and the
 // `data-pieces` word span every renderer reads as a span per piece.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { resolve } from "node:path";
 import type { NormalizedPresentation } from "@pdflapas/model";
 import { printHtml } from "../packages/puppeteer/src/printWorkarounds";
@@ -8,8 +8,9 @@ import { modelToHtml, PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPo
 import type { GlyphAdvances, PuppeteerGenOptions } from "../packages/pptxgenjs/src/index";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
 import { createWasmRenderer, loadSystemFonts as loadWasmFonts } from "../packages/wasm/src/node";
+import { existsSync } from "node:fs";
 
-const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
+const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));
 const codePoint = (character: string) => character.codePointAt(0) ?? 0;
 // A synthetic face, so no installed font decides the layout: Arial's unitsPerEm and advances for these characters, and
 // "m" and "x" 1px narrower in hdmx at 92 ppem (11pt at 600 dpi) than their advances rounded, as a hinted face has them.

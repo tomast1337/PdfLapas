@@ -94,10 +94,10 @@ export function openLibrary<P, W>(load: (path: string) => NativeLibrary<P, W>): 
     let path: string;
 
     try {
-        // In this repository the workspace links every platform package, and `bun run build:native` builds into it.
+        // In this repository the workspace links every platform package, and `npm run build:native` builds into it.
         path = createRequire(import.meta.url).resolve(`${name}/${NATIVE_LIBRARY}`);
     } catch (error) {
-        throw new Error(`${name}/${NATIVE_LIBRARY}, the library of @pdflapas/native for ${target}, is not installed: reinstall without --omit=optional or --no-optional (in this repository, \`bun run build:native\`), or use @pdflapas/wasm`, {
+        throw new Error(`${name}/${NATIVE_LIBRARY}, the library of @pdflapas/native for ${target}, is not installed: reinstall without --omit=optional or --no-optional (in this repository, \`npm run build:native\`), or use @pdflapas/wasm`, {
             cause: error,
         });
     }

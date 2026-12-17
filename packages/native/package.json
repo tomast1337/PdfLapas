@@ -48,19 +48,19 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "prepack": "bun ../../scripts/build.ts"
+    "prepack": "node ../../scripts/build.ts"
   },
   "dependencies": {
-    "@pdflapas/model": "workspace:*",
+    "@pdflapas/model": "1.0.0",
     "koffi": "^3.5.0"
   },
   "optionalDependencies": {
-    "@pdflapas/native-darwin-arm64": "workspace:*",
-    "@pdflapas/native-darwin-x64": "workspace:*",
-    "@pdflapas/native-linux-arm64-gnu": "workspace:*",
-    "@pdflapas/native-linux-arm64-musl": "workspace:*",
-    "@pdflapas/native-linux-x64-gnu": "workspace:*",
-    "@pdflapas/native-linux-x64-musl": "workspace:*",
-    "@pdflapas/native-win32-x64-msvc": "workspace:*"
+    "@pdflapas/native-darwin-arm64": "1.0.0",
+    "@pdflapas/native-darwin-x64": "1.0.0",
+    "@pdflapas/native-linux-arm64-gnu": "1.0.0",
+    "@pdflapas/native-linux-arm64-musl": "1.0.0",
+    "@pdflapas/native-linux-x64-gnu": "1.0.0",
+    "@pdflapas/native-linux-x64-musl": "1.0.0",
+    "@pdflapas/native-win32-x64-msvc": "1.0.0"
   }
 }

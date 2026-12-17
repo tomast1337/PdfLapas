@@ -8,7 +8,7 @@
 # Toolchain: rustc from rust-toolchain.toml; wasm-pack, wasm-bindgen and wasm-opt from
 # crates/wasm-toolchain.env, downloaded and checksum-verified into crates/target/wasm-tools/.
 # Without rustc 1.95.0 on a linux-x86_64 host, the build reruns itself in the pinned Rust image.
-#   WASM_BUILD=docker  always build in Docker (bun run build:wasm:docker)
+#   WASM_BUILD=docker  always build in Docker (npm run build:wasm:docker)
 #   WASM_BUILD=host    never fall back to Docker (also implied by CI=true)
 # wasm-opt flags (bulk-memory, nontrapping-fptoint, ... that Rust >= 1.87 emits) live in
 # crates/pdf-wasm/Cargo.toml.

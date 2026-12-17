@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import JSZip from "jszip";
 import pptxgen from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
@@ -62,10 +62,10 @@ function textOf(slide: NormalizedSlide | undefined, index: number): string {
     return text;
 }
 
-let warn: ReturnType<typeof spyOn>;
+let warn: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-    warn = spyOn(console, "warn").mockImplementation(() => {});
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 afterEach(() => {

@@ -1,9 +1,9 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { build } from "esbuild";
 
 const PACKAGES = ["model", "diff", "puppeteer", "pptxgenjs", "wasm", "pdfkit", "react", "native"];
@@ -11,6 +11,8 @@ const PACKAGES = ["model", "diff", "puppeteer", "pptxgenjs", "wasm", "pdfkit", "
 const projectRoot = resolve(import.meta.dirname, "..");
 const temporaryRoot = await mkdtemp(join(tmpdir(), "pdflapas-consumer-"));
 const rootMetadata = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8")) as { devDependencies: Record<string, string> };
+// Bun is an optional runtime: each consumer also runs under it when it is installed. CI's jobs run Node only.
+const hasBun = spawnSync("bun", ["--version"]).status === 0;
 
 async function run(command: string[], cwd: string): Promise<void> {
     const child = spawn(command[0]!, command.slice(1), { cwd, stdio: "inherit" });
@@ -45,11 +47,11 @@ try {
         const manifest = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8")) as { name: string; version: string };
 
         // Built once above, so skip each package's prepack build.
-        await run(["bun", "pm", "pack", "--ignore-scripts", "--quiet", "--destination", temporaryRoot], packageDirectory);
+        await run(["npm", "pack", "--ignore-scripts", "--silent", "--pack-destination", temporaryRoot], packageDirectory);
         const tarball = join(temporaryRoot, `${manifest.name.replace(/^@/, "").replace("/", "-")}-${manifest.version}.tgz`);
 
         tarballs[manifest.name] = tarball;
-        // workspace:* must become the real version in the published manifest.
+        // Each @pdflapas/* dependency must name the shared version in the published manifest.
         const packed = JSON.parse(await output(["tar", "-xzOf", tarball, "package/package.json"], temporaryRoot)) as Record<string, unknown>;
         const workspaceDependencies = Object.entries({ ...(packed.dependencies as object), ...(packed.peerDependencies as object) }).filter(([dependency]) => dependency.startsWith("@pdflapas/"));
 
@@ -63,9 +65,9 @@ try {
             throw new Error(`${manifest.name} was packed without its dist`);
         }
 
-        // Consumers never build Rust: the tarball must carry the prebuilt binary (bun run build:wasm, or CI's "WASM build" job).
+        // Consumers never build Rust: the tarball must carry the prebuilt binary (npm run build:wasm, or CI's "WASM build" job).
         if (manifest.name === "@pdflapas/wasm" && !files.includes("package/dist/pdf_wasm_bg.wasm")) {
-            throw new Error("@pdflapas/wasm was packed without dist/pdf_wasm_bg.wasm (run bun run build:wasm first)");
+            throw new Error("@pdflapas/wasm was packed without dist/pdf_wasm_bg.wasm (run npm run build:wasm first)");
         }
 
         // The WASM binary and the native library link MPL-2.0 crates: their notice ships with them (scripts/build.ts).
@@ -80,7 +82,7 @@ try {
         console.log(`packed ${manifest.name}@${manifest.version} (${workspaceDependencies.map(entry => entry.join("@")).join(", ") || "no workspace dependencies"})`);
     }
 
-    // @pdflapas/native's platform packages hold only a library, built for this host by bun run build:native and by CI's
+    // @pdflapas/native's platform packages hold only a library, built for this host by npm run build:native and by CI's
     // "Native build" jobs for all of them. Packed with or without it, so the consumer installs @pdflapas/native from tarballs.
     const native = JSON.parse(await readFile(resolve(projectRoot, "packages/native/package.json"), "utf8")) as { version: string; optionalDependencies: Record<string, string> };
 
@@ -92,7 +94,7 @@ try {
             throw new Error(`packages/${name.replace("@pdflapas/", "")} is ${manifest.name}@${manifest.version}, expected ${name}@${native.version}`);
         }
 
-        await run(["bun", "pm", "pack", "--ignore-scripts", "--quiet", "--destination", temporaryRoot], packageDirectory);
+        await run(["npm", "pack", "--ignore-scripts", "--silent", "--pack-destination", temporaryRoot], packageDirectory);
         const tarball = join(temporaryRoot, `${name.replace(/^@/, "").replace("/", "-")}-${manifest.version}.tgz`);
         const files = (await output(["tar", "-tzf", tarball], temporaryRoot)).split("\n");
 
@@ -104,7 +106,7 @@ try {
         console.log(`packed ${name}@${manifest.version} (${files.some(file => file.startsWith("package/pdflapas_native.")) ? "with" : "without"} its library)`);
     }
 
-    // A clean consumer installs the packed tarballs and typechecks and runs each public entry under Bun and Node.js.
+    // A clean consumer installs the packed tarballs and typechecks and runs each public entry under Node.js (and Bun when installed).
     const consumerDirectory = join(temporaryRoot, "pdflapas-consumer");
     const dependencies = ["@pdflapas/pptxgenjs", "@pdflapas/diff", "@pdflapas/wasm", "@pdflapas/pdfkit", "@pdflapas/react", "@pdflapas/native"];
     // Import specifiers of the four public entries, so the same consumer checks run against @pdflapas/* and the legacy shim.
@@ -118,15 +120,16 @@ try {
                 name: "puppeteer-gen-package-consumer",
                 private: true,
                 type: "module",
-                dependencies: Object.fromEntries(dependencies.map(name => [name, `file:${tarballs[name]}`])),
-                // The @pdflapas/* versions are not on npm yet: resolve them all from the packed tarballs.
-                overrides: Object.fromEntries(Object.entries(tarballs).map(([name, tarball]) => [name, `file:${tarball}`])),
+                dependencies: Object.fromEntries(dependencies.map(name => [name, `file:${relative(consumerDirectory, tarballs[name]!)}`])),
+                // The @pdflapas/* versions are not on npm yet: resolve them all from the packed tarballs. The paths are
+                // relative, as npm saves a later `npm install <name>@file:` spec, so the overrides match it (EOVERRIDE).
+                overrides: Object.fromEntries(Object.entries(tarballs).map(([name, tarball]) => [name, `file:${relative(consumerDirectory, tarball)}`])),
             },
             null,
             2,
         ),
     );
-    await run(["bun", "install", "--ignore-scripts"], consumerDirectory);
+    await run(["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund"], consumerDirectory);
 
     try {
         await access(join(consumerDirectory, "node_modules/pptxgenjs"));
@@ -268,7 +271,11 @@ console.log(\`PDFKit package consumer generated a PDF under \${"Bun" in globalTh
         ),
     );
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run(["bun", "run", consumerSourcePath], consumerDirectory);
+    await run(["node", consumerSourcePath], consumerDirectory);
+
+    if (hasBun) {
+        await run(["bun", "run", consumerSourcePath], consumerDirectory);
+    }
 
     const nodeConsumerSource = `
 import { execFileSync, spawnSync } from "node:child_process";
@@ -400,8 +407,11 @@ console.log("html entry package consumer passed");
     htmlConfig.files.push("html-consumer.ts");
     await writeFile(join(consumerDirectory, "tsconfig.json"), JSON.stringify(htmlConfig, null, 2));
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run(["bun", "run", htmlRunnerPath], consumerDirectory);
-    await run(["node", "--experimental-strip-types", htmlRunnerPath], consumerDirectory);
+    await run(["node", htmlRunnerPath], consumerDirectory);
+
+    if (hasBun) {
+        await run(["bun", "run", htmlRunnerPath], consumerDirectory);
+    }
 
     // The ./wasm entry: its browser condition must stay browser-safe, and it renders under Node and Bun.
     const wasmConsumerSource = `
@@ -454,12 +464,20 @@ console.log(\`WASM package consumer generated a PDF under \${"Bun" in globalThis
     wasmConfig.files.push("wasm-consumer.ts");
     await writeFile(join(consumerDirectory, "tsconfig.json"), JSON.stringify(wasmConfig, null, 2));
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run(["bun", "run", wasmConsumerPath], consumerDirectory);
-    await run(["node", "--experimental-strip-types", wasmConsumerPath], consumerDirectory);
-    await run(["bun", "run", pdfkitConsumerPath], consumerDirectory);
-    await run(["node", "--experimental-strip-types", pdfkitConsumerPath], consumerDirectory);
+    await run(["node", wasmConsumerPath], consumerDirectory);
+
+    if (hasBun) {
+        await run(["bun", "run", wasmConsumerPath], consumerDirectory);
+    }
+
+    await run(["node", pdfkitConsumerPath], consumerDirectory);
+
+    if (hasBun) {
+        await run(["bun", "run", pdfkitConsumerPath], consumerDirectory);
+    }
+
     // The native prototype: Bun (bun:ffi) and Node (koffi) render the WASM bytes when this host's platform package
-    // carries the library (bun run build:native before packing), else name the missing library.
+    // carries the library (npm run build:native before packing), else name the missing library.
     const nativeConsumerSource = `
 import PuppeteerGen, { PAGE_SIZES } from "${names.main}";
 import { createNativeRenderer, createNativeRendererPool } from "@pdflapas/native";
@@ -490,16 +508,20 @@ console.log(\`native package consumer passed under \${"Bun" in globalThis ? "Bun
     nativeConfig.files.push("native-consumer.ts");
     await writeFile(join(consumerDirectory, "tsconfig.json"), JSON.stringify(nativeConfig, null, 2));
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run(["bun", "run", nativeConsumerPath], consumerDirectory);
-    await run(["node", "--experimental-strip-types", nativeConsumerPath], consumerDirectory);
+    await run(["node", nativeConsumerPath], consumerDirectory);
+
+    if (hasBun) {
+        await run(["bun", "run", nativeConsumerPath], consumerDirectory);
+    }
+
     // Puppeteer opted into (#65): the optional peers installed beside the core, Chromium fetched for that version. The
     // "edit the HTML, print with Puppeteer" path: toHtml() into PuppeteerPdfRenderer.render(), and renderer: "puppeteer".
     const puppeteerManifest = JSON.parse(await readFile(resolve(projectRoot, "packages/puppeteer/package.json"), "utf8")) as { dependencies: Record<string, string> };
 
-    await run(["bun", "add", "--ignore-scripts", `@pdflapas/puppeteer@file:${tarballs["@pdflapas/puppeteer"]}`, `puppeteer@${puppeteerManifest.dependencies.puppeteer}`], consumerDirectory);
+    await run(["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", `@pdflapas/puppeteer@file:${relative(consumerDirectory, tarballs["@pdflapas/puppeteer"]!)}`, `puppeteer@${puppeteerManifest.dependencies.puppeteer}`], consumerDirectory);
     // --ignore-scripts skips Puppeteer's browser download, and the consumer resolves the newest puppeteer in that range
     // (not our lockfile's), so fetch the browser that version renders with.
-    await run(["bun", "x", "puppeteer", "browsers", "install", "chrome-headless-shell"], consumerDirectory);
+    await run(["npx", "puppeteer", "browsers", "install", "chrome-headless-shell"], consumerDirectory);
     const puppeteerConsumerSource = `
 import PuppeteerGen, { closeBrowser, modelToPdf, PAGE_SIZES, pptxHtmlDocument } from "${names.main}";
 import { PuppeteerPdfRenderer, printHtml } from "@pdflapas/puppeteer";
@@ -525,10 +547,14 @@ console.log(\`Puppeteer package consumer printed toHtml() and edited HTML under 
     puppeteerConfig.files.push("puppeteer-consumer.ts");
     await writeFile(join(consumerDirectory, "tsconfig.json"), JSON.stringify(puppeteerConfig, null, 2));
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run(["bun", "run", puppeteerConsumerPath], consumerDirectory);
-    await run(["node", "--experimental-strip-types", puppeteerConsumerPath], consumerDirectory);
+    await run(["node", puppeteerConsumerPath], consumerDirectory);
+
+    if (hasBun) {
+        await run(["bun", "run", puppeteerConsumerPath], consumerDirectory);
+    }
+
     // Install React only after the core consumer has been typechecked and run without it.
-    await run(["bun", "add", "--dev", "--ignore-scripts", ...["react", "react-dom", "@types/react", "@types/react-dom"].map(name => `${name}@${rootMetadata.devDependencies[name]}`)], consumerDirectory);
+    await run(["npm", "install", "--save-dev", "--ignore-scripts", "--no-audit", "--no-fund", ...["react", "react-dom", "@types/react", "@types/react-dom"].map(name => `${name}@${rootMetadata.devDependencies[name]}`)], consumerDirectory);
     const reactConsumerSource = `
 import { createElement, useId } from "react";
 import PuppeteerGen from "${names.main}";
@@ -560,8 +586,11 @@ console.log("React adapter package consumer passed");
     config.files.push("react-consumer.ts");
     await writeFile(join(consumerDirectory, "tsconfig.json"), JSON.stringify(config, null, 2));
     await run([resolve(projectRoot, "node_modules/.bin/tsc"), "-p", "tsconfig.json"], consumerDirectory);
-    await run(["bun", "run", reactConsumerPath], consumerDirectory);
-    await run(["node", "--experimental-strip-types", reactConsumerPath], consumerDirectory);
+    await run(["node", reactConsumerPath], consumerDirectory);
+
+    if (hasBun) {
+        await run(["bun", "run", reactConsumerPath], consumerDirectory);
+    }
 
     // The same consumers under Node's own resolution (nodenext), which needs file extensions in every
     // relative import of the shipped declarations (#226), plus a CommonJS file that requires each entry.

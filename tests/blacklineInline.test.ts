@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,6 +14,7 @@ import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { withPdfComments } from "../packages/puppeteer/src/pdfComments";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { createWasmRenderer } from "../packages/wasm/src/node";
+import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 const hasQpdf = spawnSync("qpdf", ["--version"]).status === 0;
 
@@ -518,10 +519,10 @@ describe("the WASM renderer", () => {
     }, 60_000);
 });
 
-describe("bun run blackline --inline", () => {
+describe("npm run blackline --inline", () => {
     test("writes the inline blackline HTML, with the summary on request, and --inline with --side-by-side is a usage error", async () => {
         const directory = await mkdtemp(join(tmpdir(), "blackline-"));
-        const script = resolve(import.meta.dir, "../packages/diff/src/cli/blackline.ts");
+        const script = resolve(import.meta.dirname, "../packages/diff/src/cli/blackline.ts");
 
         try {
             const before = join(directory, "before.json");
@@ -530,15 +531,15 @@ describe("bun run blackline --inline", () => {
 
             await writeFile(before, JSON.stringify(BEFORE));
             await writeFile(after, JSON.stringify(AFTER));
-            expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--inline"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+            expect(spawnSync(process.execPath, ["--import", SOURCE_HOOKS, script, before, after, "--out", out, "--inline"]).status).toBe(0);
             expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineModel(BEFORE, AFTER, { style: "inline" }))).html);
-            expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--inline", "--summary"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+            expect(spawnSync(process.execPath, ["--import", SOURCE_HOOKS, script, before, after, "--out", out, "--inline", "--summary"]).status).toBe(0);
             expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineModel(BEFORE, AFTER, { style: "inline", summary: "component" }), { components: sideBySideComponents() })).html);
             // The summary takes the change list's place, and the side-by-side view always has it.
-            expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--summary", "--no-change-list"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(2);
-            expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--summary", "--side-by-side"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(2);
+            expect(spawnSync(process.execPath, ["--import", SOURCE_HOOKS, script, before, after, "--out", out, "--summary", "--no-change-list"]).status).toBe(2);
+            expect(spawnSync(process.execPath, ["--import", SOURCE_HOOKS, script, before, after, "--out", out, "--summary", "--side-by-side"]).status).toBe(2);
             // The inline style is the marked deck's, not the side-by-side view's.
-            expect(Bun.spawnSync([process.execPath, script, before, after, "--out", out, "--inline", "--side-by-side"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(2);
+            expect(spawnSync(process.execPath, ["--import", SOURCE_HOOKS, script, before, after, "--out", out, "--inline", "--side-by-side"]).status).toBe(2);
         } finally {
             await rm(directory, { recursive: true, force: true });
         }

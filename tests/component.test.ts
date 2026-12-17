@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { MAX_ELEMENT_DEPTH, px } from "@pdflapas/model";
 import { renderedPage, renderedSlide } from "./renderedPage";
 import { z } from "zod";

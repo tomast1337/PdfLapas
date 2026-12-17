@@ -9,13 +9,32 @@ Report vulnerabilities privately as described in the [security policy](.github/S
 
 ## Development setup
 
-This repository is a Bun workspace: each published package lives in
-`packages/<name>/` (see the package table in the README). Bun installs
-dependencies, runs tests, and builds every package.
+This repository is an npm workspace: each published package lives in
+`packages/<name>/` (see the package table in the README). Development needs
+Node.js 22.18 or later and the npm it ships, nothing else: npm installs
+dependencies, Vitest runs the tests, and esbuild with tsc builds every package.
 
 ```bash
-bun install
+npm ci               # the locked dependencies (package-lock.json); npm install after changing a package.json
+npm test             # Vitest: every tests/**/*.test.ts on Node
 ```
+
+The packages pin each other at their shared version (npm has no `workspace:`
+protocol); npm links them from `packages/`. The `@pdflapas/native-*` platform
+packages are not workspaces (npm would refuse the ones for other platforms):
+the root `overrides` link them, by a path relative to `packages/native`.
+
+Scripts, tests and the visual suites import the TypeScript sources directly.
+Vitest resolves them through `vitest.config.ts`; a script you run by hand
+needs the same resolution, which `scripts/sourceHooks.ts` adds:
+`node --import ./scripts/sourceHooks.ts scripts/<name>.ts`. The package
+scripts already do this.
+
+Bun stays supported as a runtime for users, and `@pdflapas/native` has a Bun
+binding (`bun:ffi`). Its test, `tests/bun/native.test.ts`, is the one test that
+needs Bun: run it with `bun test tests/bun` after `npm run build:native`. CI
+runs it in the "Native byte identity" jobs, the only steps that install Bun;
+`npm test` skips that folder.
 
 ## Create a descriptive branch
 
@@ -37,53 +56,44 @@ change.
 
 ## Code style
 
-`bun fmt` formats TypeScript, JavaScript, JSON, YAML and Markdown, and rustfmt
+Prettier formats TypeScript, JavaScript, JSON, YAML and Markdown, and rustfmt
 formats `crates/`. One command runs both:
 
 ```bash
-bun run fmt          # format everything
-bun run fmt:check    # what CI's "Format" job runs; non-zero when a file needs formatting
-bun run lint         # what CI's "Lint" job runs: the AGENTS.md rules bun fmt does not apply
+npm run fmt          # format everything
+npm run fmt:check    # what CI's "Format" job runs; non-zero when a file needs formatting
+npm run lint         # what CI's "Lint" job runs: the AGENTS.md rules Prettier does not apply
 ```
 
 `eslint.config.ts` enforces the AGENTS.md flow, error and layout rules on every
-TypeScript file. Fix layout errors with `bun run lint --fix`, then `bun run fmt`.
+TypeScript file. Fix layout errors with `npm run lint -- --fix`, then `npm run fmt`.
 ESLint runs on Node (22.18 or later), which loads the TypeScript config by
 stripping its types (`--flag unstable_native_nodejs_ts_config`).
 
-`fmt:ts`, `fmt:ts:check`, `fmt:rust` and `fmt:rust:check` run one side. `bun
-fmt` needs Bun >= 1.4.4. The Rust scripts use the toolchain pinned in
+`fmt:ts`, `fmt:ts:check`, `fmt:rust` and `fmt:rust:check` run one side. The Rust scripts use the toolchain pinned in
 `rust-toolchain.toml` and, like `build:wasm`, fall back to the pinned Docker
 image when the host has no matching rustc (`WASM_BUILD=docker` forces it).
 
 Configuration, in one place each:
 
 - `.editorconfig`: four-space indentation (two in JSON/YAML), LF endings and
-  the 256-column line width, read by both `bun fmt` and WebStorm.
-- `bunfig.toml` `[fmt]`: the rest of the style (double quotes, semicolons,
-  trailing commas, `x => x` arrows) and the files never formatted: the
-  wasm-bindgen glue, generated preset shapes and `crates/`.
-  `.gitignore`d paths such as `dist/` are skipped too.
+  the 256-column line width, read by both Prettier and WebStorm.
+- `.prettierrc.json`: the rest of the style (`x => x` arrows; double quotes,
+  semicolons and trailing commas are Prettier's defaults).
+- `.prettierignore`: the files never formatted: the wasm-bindgen glue,
+  generated preset shapes and `crates/`. `.gitignore`d paths such as `dist/`
+  are skipped too.
 - `crates/rustfmt.toml`: Rust (`max_width = 160`, stable options only).
 
 Avoid unrelated formatting changes in the same pull request.
 
 ### WebStorm
 
-WebStorm's own Reformat Code does not match `bun fmt` (it neither adds trailing
-commas nor joins or wraps lines the same way), so let `bun fmt` format files:
-
-1. Settings | Tools | File Watchers | + | Custom.
-2. File type: TypeScript (add one watcher per type you edit: JavaScript, JSON,
-   YAML, Markdown). Scope: Project Files.
-3. Program: `bun`. Arguments: `fmt --no-script $FilePath$`. Output paths to
-   refresh: `$FilePath$`. Working directory: `$ProjectFileDir$`.
-4. Under Advanced Options, untick "Auto-save edited files to trigger the
-   watcher" to format on explicit save (Ctrl+S) only, and untick "Trigger the
-   watcher on external changes".
-
-Pass `--no-script` whenever you call `bun fmt` directly: with a `fmt` script in
-`package.json`, plain `bun fmt` runs that script instead. For Rust, RustRover
+WebStorm's own Reformat Code does not match Prettier (it neither adds trailing
+commas nor joins or wraps lines the same way), so let Prettier format files:
+Settings | Languages & Frameworks | JavaScript | Prettier, pick "Automatic
+Prettier configuration" and tick "Run on save" (it uses the project's
+`node_modules/prettier`). For Rust, RustRover
 and rust-analyzer run rustfmt with `crates/rustfmt.toml`; enable format on save
 there.
 
@@ -94,11 +104,12 @@ Nothing installs hooks for you. To format staged files on commit, save this as
 
 ```sh
 #!/bin/sh
-bun fmt --no-script --staged
+git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 npx prettier --write --ignore-unknown
+git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 git add
 ```
 
-`--staged` formats and re-stages only staged files; a file that also has
-unstaged changes is reported instead of rewritten, and the commit stops.
+It formats and re-stages only staged files. It stages a whole file, so commit
+a file with unstaged changes by hand.
 
 ## Build and test
 
@@ -106,33 +117,33 @@ Run the relevant unit tests while developing. Before submitting a pull request,
 run the complete validation suite:
 
 ```bash
-bun run fmt:check
-bun run lint
-bun run typecheck
-bun test
-bun run build
-bun run test:package
-bun run test:visual
+npm run fmt:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npm run test:package
+npm run test:visual
 git diff --check
 ```
 
-`bun run test:package` needs the built `.wasm` (`bun run build:wasm`) and fails
+`npm run test:package` needs the built `.wasm` (`npm run build:wasm`) and fails
 without it, because a `@pdflapas/wasm` tarball without the binary is broken.
 
-`bun run build` writes each package's bundled ESM entrypoints, source maps, and
+`npm run build` writes each package's bundled ESM entrypoints, source maps, and
 declaration files to `packages/<name>/dist/`. Runtime dependencies, including
 the other `@pdflapas` packages, remain external so Puppeteer can locate its
 installed browser correctly. The pinned PptxGenJS package is used only while
 developing to audit its API types; the build vendors its declaration file and
 license into `@pdflapas/pptxgenjs`, so consumers neither install nor execute
 PptxGenJS. Package tarballs run this build automatically.
-`bun run test:package` verifies the packed packages in clean temporary consumer
+`npm run test:package` verifies the packed packages in clean temporary consumer
 projects.
 
 The visual suite requires LibreOffice, Poppler, and ImageMagick. New or changed
 rendering behavior should include unit coverage and, where useful, a visual
 fixture. Do not increase a visual threshold merely to make a regression pass.
-`bun run test:visual:docker` runs it in the pinned image CI uses
+`npm run test:visual:docker` runs it in the pinned image CI uses
 (`tests/visual/Dockerfile`), which is the only environment whose scores count.
 
 The visual test creates the same presentation through both APIs, converts the
@@ -144,10 +155,10 @@ LibreOffice, `pdftoppm`, and ImageMagick must be available on `PATH`.
 
 LibreOffice's reference output depends on installed fonts, so scores vary
 between machines. The pinned image fixes the Ubuntu digest, an apt snapshot,
-fonts and Bun. Docker runs write their artifacts to `.visual-parity/`.
+fonts and Node.js. Docker runs write their artifacts to `.visual-parity/`.
 CI doesn't rebuild the image on every run. It pulls
 `ghcr.io/tomast1337/puppeteer-gen-visual:<hash>`, where the tag hashes the
-Dockerfile, `package.json` and `bun.lock`, and only builds and publishes a new
+Dockerfile, the `package.json` files and `package-lock.json`, and only builds and publishes a new
 image when one of those changes. To test against a prebuilt image locally, set
 `VISUAL_IMAGE=<image>`.
 
@@ -157,8 +168,8 @@ image when one of those changes. To test against a prebuilt image locally, set
 prebuilt `.wasm` in the npm tarball; contributors build it with one command:
 
 ```bash
-bun run build:wasm          # host toolchain when it matches the pins, else Docker
-bun run build:wasm:docker   # always build in the pinned rust image
+npm run build:wasm          # host toolchain when it matches the pins, else Docker
+npm run build:wasm:docker   # always build in the pinned rust image
 ```
 
 Pins, in one place each:
@@ -187,7 +198,7 @@ build also fails when the binary's gzip size exceeds `GZIP_BUDGET` in
 Rust checks, as CI runs them:
 
 ```bash
-bun run fmt:rust:check   # cargo fmt --all --check with the pinned toolchain
+npm run fmt:rust:check   # cargo fmt --all --check with the pinned toolchain
 cd crates
 cargo clippy --all-targets -- -D warnings
 cargo clippy -p pdf-wasm --target wasm32-unknown-unknown -- -D warnings
@@ -197,8 +208,8 @@ cargo test
 ### WASM visual baseline
 
 ```bash
-bun run build:wasm
-bun run test:visual:wasm:docker          # text and emoji decks; or append `text`
+npm run build:wasm
+npm run test:visual:wasm:docker          # text and emoji decks; or append `text`
 ```
 
 This scores the WASM backend against the same LibreOffice references as the
@@ -213,7 +224,7 @@ output is checked byte for byte; a change that draws differently updates the
 hash in the same PR. To update both deliberately:
 
 ```bash
-WASM_BASELINE_UPDATE=1 bun run test:visual:wasm:docker
+WASM_BASELINE_UPDATE=1 npm run test:visual:wasm:docker
 cp .visual-parity/wasm-parity/baseline.json .visual-parity/wasm-parity/pdf-sha256.json tests/visual/wasm/
 git diff tests/visual/wasm/   # explain every baseline increase and every changed hash in the PR
 ```
@@ -223,7 +234,7 @@ Side-by-side crops (`montage-*.png`) land in `.visual-parity/wasm-parity/<deck>/
 ### CSS fidelity suite
 
 ```bash
-bun run test:visual:css:docker           # or append fixture or group names
+npm run test:visual:css:docker           # or append fixture or group names
 ```
 
 This draws each fixture of `tests/visual/css/fixtures.ts` as one component with
@@ -233,9 +244,9 @@ result (pass, fail or unsupported) must equal its entry in
 When a change moves a result (a fixture now passes, or a new fixture), record it:
 
 ```bash
-WASM_BASELINE_UPDATE=1 bun run test:visual:css:docker
+WASM_BASELINE_UPDATE=1 npm run test:visual:css:docker
 cp .visual-parity/css-fidelity/baseline.json tests/visual/css/
-bun run tests/visual/css/doc.ts   # rewrites docs/CSS_SUPPORT.md from the baseline
+node --import ./scripts/sourceHooks.ts tests/visual/css/doc.ts   # rewrites docs/CSS_SUPPORT.md from the baseline
 git diff tests/visual/css/ docs/CSS_SUPPORT.md   # explain every result that is no longer a pass
 ```
 
@@ -248,7 +259,7 @@ public `@pdflapas/*` package as an npm tarball, a `SHA256SUMS` of them and an `I
 `dependencies` and `overrides` snippet for that version. Users unzip it into `vendor/pdflapas` in their repository
 and `npm install` the tarballs by `file:` path (README, "Install").
 
-`bun run release:zip` (`scripts/release.ts`, on Node.js 22.18 or later, with `zip` and `unzip` on the path) builds
+`npm run release:zip` (`scripts/release.ts`, on Node.js 22.18 or later, with `zip` and `unzip` on the path) builds
 the packages, packs every public one into `release/pdflapas-<version>/` and verifies each tarball (no `workspace:`
 specifiers, `@pdflapas/*` dependencies pinned to the release version, every `main`/`types`/`exports` file present,
 the `.wasm` hash), writes `SHA256SUMS`, `INSTALL.md` and `release/pdflapas-<version>.zip`, then installs the zip in an
@@ -274,7 +285,10 @@ Each release:
    with its PR), then open a PR:
 
     ```bash
-    for package in packages/*/; do (cd "$package" && bun pm version 1.1.0 --no-git-tag-version); done
+    # Every package's version and the exact pins between them, then the lockfile (GNU sed; on macOS, sed -i '').
+    sed -i -E 's/"(version|@pdflapas\/[a-z0-9-]+)": "1\.0\.0"/"\1": "1.1.0"/' packages/*/package.json
+    sed -i -E 's/"(@pdflapas\/[a-z0-9-]+)": "1\.0\.0"/"\1": "1.1.0"/' examples/package.json
+    npm install --package-lock-only
     ```
 
 2. Merge it, then tag the merge commit on `main` and push the tag. The Release workflow builds the zip and

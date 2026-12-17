@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Worker } from "node:worker_threads";
@@ -10,17 +10,20 @@ import { createWasmRenderer, createWasmRendererPool, loadSystemFonts, WasmWorker
 import type { PoolRequest, PoolWorkerData } from "../packages/wasm/src/nodeWorker";
 import { populateParityFixture } from "./visual/fixture";
 import { DECKS } from "./visual/wasm/decks";
+import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
-// Needs the binary from `bun run build:wasm`; CI downloads it from its "WASM build" job, so there a missing one fails.
-const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
+// Needs the binary from `npm run build:wasm`; CI downloads it from its "WASM build" job, so there a missing one fails.
+const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));
 
 if (!wasmBuilt && process.env.CI === "true") {
     throw new Error("WASM pool tests cannot run in CI: packages/wasm/src/pdf_wasm_bg.wasm is not built");
 }
 
 if (!wasmBuilt) {
-    console.warn("Skipping WASM pool tests: packages/wasm/src/pdf_wasm_bg.wasm is not built (bun run build:wasm)");
+    console.warn("Skipping WASM pool tests: packages/wasm/src/pdf_wasm_bg.wasm is not built (npm run build:wasm)");
 } else {
     // The faces the decks below draw with, not the whole default set: every worker holds its own copy.
     const fonts = await loadSystemFonts({ match: /^(?:LiberationSans-.*|DejaVuSans(?:-Bold)?|NotoColorEmoji|NotoSansCJK-Regular)\.(?:ttf|ttc|otf)$/i });
@@ -261,10 +264,10 @@ if (!wasmBuilt) {
             const pdf = await pool.render(${JSON.stringify(documents[0])});
             console.log(pdf.length > 0 ? "rendered" : "empty");
         `;
-            const child = Bun.spawnSync([process.execPath, "-e", script], { timeout: 30_000 });
+            const child = spawnSync(process.execPath, ["--import", SOURCE_HOOKS, "-e", script], { timeout: 30_000 });
 
             expect(child.stdout.toString().trim()).toBe("rendered");
-            expect(child.exitCode).toBe(0);
+            expect(child.status).toBe(0);
         }, 30_000);
     });
 }

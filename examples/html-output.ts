@@ -1,5 +1,5 @@
 // HTML and model output: read, check and diff a deck without opening a PDF. Neither call launches Chromium.
-// Run: bun run examples/html-output.ts (writes html-output.html and html-output.model.json to the working directory).
+// Run: node examples/html-output.ts (writes html-output.html and html-output.model.json to the working directory).
 import { writeFile } from "node:fs/promises";
 import pptxgen from "@pdflapas/pptxgenjs";
 

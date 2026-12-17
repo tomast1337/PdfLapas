@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { format } from "echarts/core";
 import { inchesToPixels, pixelsToPoints, pointsToPixels, inches, pt, px } from "@pdflapas/model";
 import { JSDOM } from "jsdom";

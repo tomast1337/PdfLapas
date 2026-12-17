@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,10 +7,11 @@ import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { alignBaselines, comparePdfs, cubicTurns, joinLetterSpaced, MOVE_TOLERANCE_PT, PIXEL_THRESHOLD, readGraphics, readPages, SHAPE_TOLERANCE_PT, type Word } from "../scripts/compare-pdfs";
 import { type Glyph, readGlyphs } from "../scripts/pdfGlyphs";
+import { onPath } from "./onPath";
 
 const OPTIONS = { moveTolerance: MOVE_TOLERANCE_PT, shapeTolerance: SHAPE_TOLERANCE_PT, pixelThreshold: PIXEL_THRESHOLD };
 const TEXT = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod";
-const ready = ["pdftotext", "pdftocairo", "pdftoppm", "magick"].every(tool => Bun.which(tool) !== null);
+const ready = ["pdftotext", "pdftocairo", "pdftoppm", "magick"].every(tool => onPath(tool));
 
 /** A slide with a wrapped Arial paragraph and a filled rectangle; each variant changes one thing. */
 async function deck(directory: string, name: string, change: { text?: string; textWidth?: number; textY?: number; shapeX?: number; noteY?: number; noteSpacing?: number }): Promise<string> {

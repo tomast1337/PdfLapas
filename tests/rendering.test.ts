@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { pointsToPixels, pt } from "@pdflapas/model";
 import { renderedPage } from "./renderedPage";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";

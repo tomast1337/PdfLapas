@@ -2,7 +2,7 @@
 // cuts a paragraph's first word after its bullet's marker where it reaches the column's end (#749), as any word longer
 // than its column (measured against its PDF export of synthetic decks); Chromium starts a column around an atomic
 // inline (the keycap's <svg>, the marker's inline-block), which the Puppeteer print step takes out of line breaking.
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,11 +10,13 @@ import { join } from "node:path";
 import { PuppeteerGenPowerPoint, readFontWinMetrics } from "../packages/pptxgenjs/src/index";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
+import { spawnSync } from "node:child_process";
+import { onPath } from "./onPath";
 
 afterAll(closeBrowser);
 
 const liberationSans = "/usr/share/fonts/liberation/LiberationSans-Regular.ttf";
-const pdftotext = Bun.which("pdftotext");
+const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 const box = { x: 1, y: 0.5, w: 1, fontFace: "Liberation Sans", fontSize: 18, vert: "wordArtVert", valign: "top" } as const;
 
 type Glyph = { text: string; x: number };
@@ -44,7 +46,7 @@ async function renderedGlyphs({ presentation, html }: Awaited<ReturnType<typeof 
 
             await writeFile(file, pdf);
 
-            for (const [, xMin, xMax, text] of Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"])
+            for (const [, xMin, xMax, text] of spawnSync(pdftotext ?? "pdftotext", ["-bbox", file, "-"])
                 .stdout.toString()
                 .matchAll(/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)<\/word>/g)) {
                 glyphs.push({ text: text ?? "", x: (Number(xMin) + Number(xMax)) / 2 });

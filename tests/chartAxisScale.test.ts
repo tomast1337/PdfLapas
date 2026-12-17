@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import type { NormalizedChartAxisPadding } from "@pdflapas/model";
 import { automaticAxisInterval, automaticAxisScale, bar3DAxisScale, type FixedAxisScale, paddedAxisScale } from "../packages/pptxgenjs/src/chart/axisScale";

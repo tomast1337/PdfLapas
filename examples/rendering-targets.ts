@@ -1,5 +1,5 @@
 // Rendering targets: PowerPoint and LibreOffice draw the same .pptx differently; pick the one to match.
-// Run: bun run examples/rendering-targets.ts
+// Run: node examples/rendering-targets.ts
 // (writes rendering-targets-libreoffice.pdf and rendering-targets-powerpoint.pdf to the working directory).
 import pptxgen, { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "@pdflapas/pptxgenjs";
 

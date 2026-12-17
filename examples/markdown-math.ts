@@ -1,6 +1,6 @@
 // Markdown with LaTeX math to HTML, then to a paginated PDF: marked turns the Markdown into HTML, MathJax turns each
 // `$...$` and `$$...$$` into an SVG of paths (no math fonts to load), and the renderers split it into A5 pages.
-// Run: bun run examples/markdown-math.ts after `bun run build:wasm` and `bun run build`
+// Run: node examples/markdown-math.ts after `npm run build:wasm` and `npm run build`
 // (writes markdown-math.html, markdown-math-wasm.pdf, markdown-math-pdfkit.pdf and markdown-math-puppeteer.pdf).
 import { writeFile } from "node:fs/promises";
 import { MathJaxNewcmFont } from "@mathjax/mathjax-newcm-font/js/svg.js";

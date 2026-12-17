@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { inchesToPixels, millimetersToPixels, pixelsToInches, pixelsToPoints, pointsToPixels, pt, px } from "@pdflapas/model";
 import { inflateSync } from "node:zlib";
 import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";

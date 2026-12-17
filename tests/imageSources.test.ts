@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,62 +6,61 @@ import { PuppeteerGen, resolveImageSource } from "../packages/pptxgenjs/src/node
 import { IMAGE_SOURCE_LIMITS, UnresolvedImageError } from "../packages/pptxgenjs/src/normalize/image";
 import { PuppeteerGen as CorePuppeteerGen } from "../packages/pptxgenjs/src/PuppeteerGen";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
+import { setTimeout as sleep } from "node:timers/promises";
+import { type FetchServer, serveFetch } from "./fetchServer";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 const PNG_DATA = "data:image/png;base64,iVBORw==";
 
 // A local server: no external network.
-let server: ReturnType<typeof Bun.serve>;
+let server: FetchServer;
 let base = "";
 let dir = "";
 const requests: string[] = [];
 
 beforeAll(async () => {
-    server = Bun.serve({
-        port: 0,
-        fetch(request) {
-            const url = new URL(request.url);
-            const path = url.pathname;
+    server = await serveFetch(request => {
+        const url = new URL(request.url);
+        const path = url.pathname;
 
-            requests.push(path);
-            if (path === "/redirect") {
-                return new Response(null, { status: 302, headers: { location: url.searchParams.get("to") ?? "/" } });
-            }
+        requests.push(path);
+        if (path === "/redirect") {
+            return new Response(null, { status: 302, headers: { location: url.searchParams.get("to") ?? "/" } });
+        }
 
-            const image = { "content-type": "image/png" };
+        const image = { "content-type": "image/png" };
 
-            if (path === "/hang") {
-                return new Promise<Response>(() => {});
-            }
+        if (path === "/hang") {
+            return new Promise<Response>(() => {});
+        }
 
-            if (path === "/large-declared") {
-                return new Response(new Uint8Array(64), { headers: image });
-            }
+        if (path === "/large-declared") {
+            return new Response(new Uint8Array(64), { headers: image });
+        }
 
-            if (path === "/large-streamed") {
-                // No content-length: the limit has to hold while reading.
-                const body = new ReadableStream<Uint8Array>({
-                    pull(controller) {
-                        controller.enqueue(new Uint8Array(16));
-                    },
-                });
+        if (path === "/large-streamed") {
+            // No content-length: the limit has to hold while reading.
+            const body = new ReadableStream<Uint8Array>({
+                pull(controller) {
+                    controller.enqueue(new Uint8Array(16));
+                },
+            });
 
-                return new Response(body, { headers: image });
-            }
+            return new Response(body, { headers: image });
+        }
 
-            if (path === "/slow-body") {
-                const body = new ReadableStream<Uint8Array>({
-                    start(controller) {
-                        controller.enqueue(new Uint8Array(1));
-                    },
-                });
+        if (path === "/slow-body") {
+            const body = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(new Uint8Array(1));
+                },
+            });
 
-                return new Response(body, { headers: image });
-            }
+            return new Response(body, { headers: image });
+        }
 
-            return new Response(PNG_BYTES, { headers: image });
-        },
+        return new Response(PNG_BYTES, { headers: image });
     });
     base = `http://localhost:${server.port}`;
     dir = await mkdtemp(join(tmpdir(), "pdflapas-images-"));
@@ -75,7 +74,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-    await server.stop(true);
+    await server.stop();
     await rm(dir, { recursive: true, force: true });
 });
 
@@ -220,7 +219,7 @@ describe("image source limits (#149)", () => {
         let peak = 0;
         const resolveImage = async (_source: string) => {
             peak = Math.max(peak, ++active);
-            await Bun.sleep(5);
+            await sleep(5);
             active--;
 
             return PNG_DATA;

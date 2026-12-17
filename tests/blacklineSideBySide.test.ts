@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,6 +22,8 @@ import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { closeBrowser, PuppeteerPdfRenderer } from "../packages/puppeteer/src/index";
+import { spawnSync } from "node:child_process";
+import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 type SlideBuilder = (slide: PuppeteerSlide) => void;
 
@@ -640,16 +642,16 @@ describe("blacklineSideBySide moves", () => {
     });
 });
 
-describe("bun run blackline --side-by-side", () => {
+describe("npm run blackline --side-by-side", () => {
     test("writes the side-by-side HTML, stacked on request, and exits 2 on a usage error", async () => {
         const directory = await mkdtemp(join(tmpdir(), "blackline-side-by-side-"));
-        const script = resolve(import.meta.dir, "../packages/diff/src/cli/blackline.ts");
+        const script = resolve(import.meta.dirname, "../packages/diff/src/cli/blackline.ts");
 
         try {
             const before = join(directory, "before.json");
             const after = join(directory, "after.json");
             const out = join(directory, "view.html");
-            const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { stdout: "pipe", stderr: "pipe" }).exitCode;
+            const run = (...args: string[]) => spawnSync(process.execPath, ["--import", SOURCE_HOOKS, script, ...args]).status;
 
             await writeFile(before, JSON.stringify(BEFORE));
             await writeFile(after, JSON.stringify(AFTER));

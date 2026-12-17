@@ -10,15 +10,15 @@ Build first, then run any example. Each one writes its output to the working dir
 a scratch directory, as CI does:
 
 ```bash
-bun install
-bun run build:wasm   # the default renderer: every example that writes a PDF
-bun run build
+npm install
+npm run build:wasm   # the default renderer: every example that writes a PDF
+npm run build
 
 mkdir -p /tmp/pdflapas-examples && cd /tmp/pdflapas-examples
-bun run /path/to/pdflapas/examples/migration.ts
+node /path/to/pdflapas/examples/migration.ts
 ```
 
-CI's "Run examples" step runs every `examples/*.ts` this way after `bun run build`. The examples need no
+CI's "Run examples" step runs every `examples/*.ts` this way after `npm run build`. The examples need no
 network access and no files outside this folder.
 
 ## Index
@@ -73,24 +73,24 @@ application runs it as the bins of `@pdflapas/diff`, `npx pdflapas-diff` and `np
 `@pdflapas/pptxgenjs` installed beside it; in this checkout the root scripts run the same commands from source:
 
 ```bash
-bun run diff:decks diff-before.json diff-after.json          # one line per change; --json for the list, --ignore-whitespace
-bun run diff:decks diff-before.html diff-after.html          # the same from stored HTML
-bun run blackline diff-before.json diff-after.json --out blackline.pdf                 # or .html; --no-change-list, --ignore-whitespace
-bun run blackline diff-before.json diff-after.json --out blackline.pdf --inline        # PDF comments, printed by Chromium
-bun run blackline diff-before.json diff-after.json --out view.pdf --side-by-side       # --stacked
+npm run diff:decks -- diff-before.json diff-after.json          # one line per change; --json for the list, --ignore-whitespace
+npm run diff:decks -- diff-before.html diff-after.html          # the same from stored HTML
+npm run blackline -- diff-before.json diff-after.json --out blackline.pdf                 # or .html; --no-change-list, --ignore-whitespace
+npm run blackline -- diff-before.json diff-after.json --out blackline.pdf --inline        # PDF comments, printed by Chromium
+npm run blackline -- diff-before.json diff-after.json --out view.pdf --side-by-side       # --stacked
 ```
 
 `diff:decks` (`pdflapas-diff`) exits 0 when the decks are identical, 1 when they differ and 2 on a usage error or an invalid file, so a
 CI job can fail when a deck changed and keep the blackline for review:
 
 ```bash
-if ! bun run diff:decks expected.json actual.json; then
-  bun run blackline expected.json actual.json --out blackline.pdf
+if ! npm run diff:decks -- expected.json actual.json; then
+  npm run blackline -- expected.json actual.json --out blackline.pdf
   exit 1
 fi
 ```
 
-`bun run blackline` (`pdflapas-blackline`) exits 0 when it wrote the file and 2 on a usage error, an invalid model or an image it cannot read
+`npm run blackline` (`pdflapas-blackline`) exits 0 when it wrote the file and 2 on a usage error, an invalid model or an image it cannot read
 (image paths resolve relative to the model file). See
 [docs/USAGE.md](../docs/USAGE.md#diffing-two-versions-of-a-deck) for the change kinds, the options and the known limits.
 

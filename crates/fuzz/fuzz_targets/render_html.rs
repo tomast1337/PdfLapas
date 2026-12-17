@@ -1,6 +1,6 @@
 //! Mutated profile HTML into one shared `Renderer`, as a server shares one `WasmRenderer`: any
 //! panic is a bug (GHSA-fmx3-qwqc-h37c). An `Err` is the expected answer to invalid HTML.
-//! Seeds: `bun run scripts/export-fuzz-seeds.ts`; how to run: docs/FUZZING.md.
+//! Seeds: `node --import ./scripts/sourceHooks.ts scripts/export-fuzz-seeds.ts`; how to run: docs/FUZZING.md.
 #![no_main]
 
 use std::cell::RefCell;

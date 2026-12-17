@@ -1,15 +1,15 @@
 // Cold start and per-deck time for the text deck on every renderer: Puppeteer, WASM and PDFKit,
-// each through PuppeteerGen.toPdf(), which hands it the toHtml() document. `bun run bench:renderers` spawns
+// each through PuppeteerGen.toPdf(), which hands it the toHtml() document. `npm run bench:renderers` spawns
 // fresh processes for cold numbers, then runs warm loops. Medians over BENCH_RUNS (default 20 warm, 7 cold).
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PdfkitRenderer } from "../packages/pdfkit/src/node.ts";
-import type { NativeRenderer } from "../packages/native/src/bun.ts";
+import type { NativeRenderer } from "../packages/native/src/node.ts";
 import type { WasmRenderer } from "../packages/wasm/src/node.ts";
 import { benchRuns } from "./benchConfig.ts";
 
-// native: @pdflapas/native, Bun only, after `bun run build:native`; BENCH_RENDERERS picks a subset.
+// native: @pdflapas/native (koffi under Node), after `npm run build:native`; BENCH_RENDERERS picks a subset.
 const ALL_ENGINES = ["puppeteer", "wasm", "pdfkit", "native"] as const;
 const ENGINES = process.env.BENCH_RENDERERS ? ALL_ENGINES.filter(engine => process.env.BENCH_RENDERERS?.split(",").includes(engine)) : ALL_ENGINES;
 
@@ -37,7 +37,7 @@ async function setup(engine: Engine): Promise<Backend> {
     }
 
     if (engine === "native") {
-        const [{ createNativeRenderer }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/bun.ts"), import("../packages/wasm/src/node.ts")]);
+        const [{ createNativeRenderer }, { loadSystemFonts }] = await Promise.all([import("../packages/native/src/node.ts"), import("../packages/wasm/src/node.ts")]);
 
         return { kind: "native", renderer: await createNativeRenderer({ fonts: await loadSystemFonts({ dirs: process.env.FONT_DIRS?.split(":") }), onUnsupported: "warn" }) };
     }
@@ -74,7 +74,7 @@ for (const engine of ENGINES) {
     for (let i = 0; i < coldRuns; i++) {
         const start = performance.now();
         // Same runtime as this process: a fresh one per cold run.
-        const child = spawnSync(process.execPath, [import.meta.filename, "cold", engine], { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" });
+        const child = spawnSync(process.execPath, [...process.execArgv, import.meta.filename, "cold", engine], { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" });
         const output = child.stdout;
 
         if (child.status !== 0) {

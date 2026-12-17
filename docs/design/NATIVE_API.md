@@ -329,7 +329,7 @@ Each step is one PR, ships no behavior change, and is gated by `tests/visual/was
 - **Caller input:** specs are deep-frozen; one spec built twice, and for both targets in parallel, gives identical
   results (`tests/callerInput.test.ts` for core).
 - **Determinism:** `toHtml` of the same spec is byte-identical across runs (`tests/htmlDeterminism.test.ts`).
-- **Packages:** browser bundle of core imports no `node:*`; `bun run test:package` installs core alone and with a
+- **Packages:** browser bundle of core imports no `node:*`; `npm run test:package` installs core alone and with a
   renderer.
 
 ## Open questions

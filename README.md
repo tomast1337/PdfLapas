@@ -121,11 +121,11 @@ the registry and fails.
 ```
 
 To update, replace `vendor/pdflapas` with the next release's zip and change the version in every path. To build the
-same zip from a checkout, run `bun run build:wasm` (pinned Rust toolchain, or Docker when it is missing) and then
-`bun run release:zip`: it writes `release/pdflapas-<version>.zip`.
+same zip from a checkout, run `npm run build:wasm` (pinned Rust toolchain, or Docker when it is missing) and then
+`npm run release:zip`: it writes `release/pdflapas-<version>.zip`.
 
-Inside this repository the workspace already resolves `@pdflapas/*`: after `bun install` and
-`bun run build`, `bun run examples/test.ts` uses the built packages as your application would.
+Inside this repository the workspace already resolves `@pdflapas/*`: after `npm install` and
+`npm run build`, `node examples/test.ts` uses the built packages as your application would.
 
 ## Choosing a backend
 
@@ -249,7 +249,7 @@ Scores on `main` (CI run [43343617209](https://github.com/tomast1337/Puppeter-Pp
 | Text deck, Puppeteer / WASM     | 0.076 / 0.056               | 0.123 / 0.082                   |
 | Emoji and CJK, Puppeteer / WASM | 0.144 / 0.107               | 0.137 / 0.120                   |
 
-`bun run test:visual` also draws the full fixture with the default WASM renderer and reports its page and
+`npm run test:visual` also draws the full fixture with the default WASM renderer and reports its page and
 crop scores beside Puppeteer's; they are reported, not gated, and no CI run on `main` has recorded them yet.
 
 Text crops are the weakest area on both backends: in the Puppeteer renderer glyphs sit 1 to 4 px
@@ -274,9 +274,9 @@ PdfLapas reproduces.
   project structure
 
 Runnable examples live in [`examples/`](./examples), a private workspace package that imports
-`@pdflapas/*` by name and runs against the built packages (`bun run build` first): `bun run examples/test.ts`,
-`bun run examples/comprehensive-example.ts`, `bun run examples/react-component.ts` and
-`bun run examples/html-input.ts`. [examples/COMPARISON.md](./examples/COMPARISON.md) shows every page of the
+`@pdflapas/*` by name and runs against the built packages (`npm run build` first): `node examples/test.ts`,
+`node examples/comprehensive-example.ts`, `node examples/react-component.ts` and
+`node examples/html-input.ts`. [examples/COMPARISON.md](./examples/COMPARISON.md) shows every page of the
 examples that use only the PptxGenJS API as PowerPoint, LibreOffice and PdfLapas (on both rendering targets) draw it,
 with the RMSE of each PdfLapas page against its reference.
 

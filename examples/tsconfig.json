@@ -1,6 +1,6 @@
 {
   // No "paths": the examples resolve @pdflapas/* through node_modules and each package's "exports", as an
-  // application does, so they run against the built packages (`bun run build` first).
+  // application does, so they run against the built packages (`npm run build` first).
   "compilerOptions": {
     "lib": ["ESNext", "DOM"],
     "target": "ESNext",
@@ -13,6 +13,6 @@
     "strict": true,
     "skipLibCheck": true,
     "noUncheckedIndexedAccess": true,
-    "types": ["bun"]
+    "types": ["node"]
   }
 }

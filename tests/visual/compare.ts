@@ -7,6 +7,8 @@ import { PuppeteerGen } from "../../packages/pptxgenjs/src/node";
 import { PARITY_REGIONS, populateParityFixture } from "./fixture";
 import { rasterizeSlides } from "./raster";
 import { CROP_TARGET, PAGE_THRESHOLD } from "./thresholds";
+import { onPath } from "../onPath";
+import { run } from "./run";
 
 const threshold = Number(process.env.VISUAL_DIFF_THRESHOLD ?? PAGE_THRESHOLD);
 
@@ -17,20 +19,9 @@ if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
 const requiredTools = ["libreoffice", "pdftoppm", "magick"] as const;
 
 for (const tool of requiredTools) {
-    if (!Bun.which(tool)) {
+    if (!onPath(tool)) {
         throw new Error(`Visual comparison requires '${tool}' on PATH`);
     }
-}
-
-async function run(command: string[], acceptedExitCodes = [0]): Promise<string> {
-    const process = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
-    const [exitCode, stdout, stderr] = await Promise.all([process.exited, new Response(process.stdout).text(), new Response(process.stderr).text()]);
-
-    if (!acceptedExitCodes.includes(exitCode)) {
-        throw new Error(`${command.join(" ")} failed (${exitCode})\n${stderr || stdout}`);
-    }
-
-    return `${stdout}\n${stderr}`.trim();
 }
 
 const artifacts = await mkdtemp(join(tmpdir(), "puppeteer-gen-parity-"));

@@ -27,7 +27,7 @@ rm -rf examples/comparison/images examples/comparison/powerpoint && cp -r .visua
 ```
 
 The PowerPoint column is refreshed by hand, since PowerPoint's PDF export runs in neither CI nor Docker: after
-`bun run build`, `bun examples/comparison/build.ts decks <dir>` writes each deck's `.pptx`; export each one from
+`npm run build`, `node examples/comparison/build.ts decks <dir>` writes each deck's `.pptx`; export each one from
 PowerPoint as `.visual-parity/powerpoint/<deck>.pdf`, then run the Docker command above with `/out/powerpoint` as its
 last argument.
 

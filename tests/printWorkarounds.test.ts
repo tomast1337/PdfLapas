@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,8 @@ import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/
 import { PRINT_ZOOM, printHtml, printZoom } from "../packages/puppeteer/src/printWorkarounds";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { inchesToPixels, inchesToPoints, MAX_ELEMENT_DEPTH, pixelsToInches, pointsToInches, pointsToPixels, inches, pt, px } from "@pdflapas/model";
+import { spawnSync } from "node:child_process";
+import { onPath } from "./onPath";
 
 /** The document Puppeteer prints, parsed for structural assertions. */
 async function printedPage(presentation: PuppeteerGen): Promise<Document> {
@@ -411,7 +413,7 @@ describe("Puppeteer print workarounds", () => {
         expect(printHtml(run("", 'a)\u2060(b <span style="letter-spacing: 1px;">c)&#8288;(d</span>'))).toContain(`>a)${joiner}(b <span style="letter-spacing: 1px;">c)${joiner}(d</span></span>`);
     });
 
-    test.skipIf(Bun.which("pdftotext") === null)("writes no empty paragraph's U+200B and no word joiner into the PDF's text", async () => {
+    test.skipIf(!onPath("pdftotext"))("writes no empty paragraph's U+200B and no word joiner into the PDF's text", async () => {
         const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
         const slide = presentation.addSlide();
 
@@ -426,7 +428,7 @@ describe("Puppeteer print workarounds", () => {
             const file = join(directory, "deck.pdf");
 
             await writeFile(file, await presentation.toPdf());
-            const text = Bun.spawnSync(["pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+            const text = spawnSync("pdftotext", ["-enc", "UTF-8", file, "-"]).stdout.toString();
 
             expect(text).toContain("Lorem ipsum");
             expect(text).toContain("Amet)(elit sed-do");
@@ -1072,7 +1074,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     // In Chromium the copy is filled after layout and prints as an image: every run's text is in the PDF once.
-    test.skipIf(Bun.which("pdftotext") === null)(
+    test.skipIf(!onPath("pdftotext"))(
         "prints a translucent box's glyph shadow without writing its text twice",
         async () => {
             const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
@@ -1084,7 +1086,7 @@ describe("Puppeteer print workarounds", () => {
                 const file = join(directory, "deck.pdf");
 
                 await writeFile(file, await presentation.toPdf());
-                const text = Bun.spawnSync(["pdftotext", "-enc", "UTF-8", file, "-"]).stdout.toString();
+                const text = spawnSync("pdftotext", ["-enc", "UTF-8", file, "-"]).stdout.toString();
 
                 expect(text.match(/Lorem ipsum/g)?.length).toBe(1);
             } finally {

@@ -1,7 +1,7 @@
 // Scores the WASM backend's PDFs (and, for context, the Puppeteer renderer's) against the same
 // LibreOffice reference, with the tests/visual/compare.ts machinery (the 96 dpi grid from a SUPERSAMPLE_DPI
 // raster, raster.ts; ImageMagick RMSE, crops padded like PARITY_REGIONS). Run in the pinned visual image:
-//   bun run test:visual:wasm:docker [text|emoji|shapes|images|tables|effects ...]
+//   npm run test:visual:wasm:docker [text|emoji|shapes|images|tables|effects ...]
 //
 // Gate (WASM only):
 // - every page <= PAGE_THRESHOLD, the AGENTS.md whole-slide limit.
@@ -26,19 +26,9 @@ import { DECKS } from "./decks";
 import { BASELINE_EPSILON, CROP_TARGET, PAGE_THRESHOLD } from "../thresholds";
 import { rasterizeSlides } from "../raster";
 import { readWords } from "../words";
+import { run } from "../run";
 const deckNames = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(DECKS);
 const root = join(tmpdir(), "wasm-parity");
-
-async function run(command: string[], ok = [0]): Promise<string> {
-    const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
-    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-
-    if (!ok.includes(code)) {
-        throw new Error(`${command.join(" ")} failed (${code})\n${stderr || stdout}`);
-    }
-
-    return `${stdout}\n${stderr}`;
-}
 
 async function rmse(a: string, b: string): Promise<number> {
     const output = await run(["magick", "compare", "-metric", "RMSE", a, b, "null:"], [0, 1]);

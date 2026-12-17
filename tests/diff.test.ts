@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -9,6 +9,8 @@ import { BLACKLINE_DEFAULTS, blacklineModel, blacklineSideBySide, changeLine, di
 import type { NormalizedPresentation, NormalizedSlide } from "../packages/model/src/types";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { spawnSync } from "node:child_process";
+import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 const RED = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const GRAY = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
@@ -804,8 +806,8 @@ describe("changeLine", () => {
     });
 });
 
-describe("bun run diff:decks", () => {
-    const script = resolve(import.meta.dir, "../packages/diff/src/cli/diffDecks.ts");
+describe("npm run diff:decks", () => {
+    const script = resolve(import.meta.dirname, "../packages/diff/src/cli/diffDecks.ts");
 
     test("exits 0 for identical decks, 1 with a summary or JSON for changed ones, 2 on invalid input", async () => {
         const directory = await mkdtemp(join(tmpdir(), "diff-decks-"));
@@ -819,9 +821,9 @@ describe("bun run diff:decks", () => {
             await writeFile(after, JSON.stringify(deck([BASE[0]!, title("Incididunt ut labore"), ...BASE.slice(1)])));
             await writeFile(invalid, JSON.stringify({ ...deck(BASE), slides: [{ background: "red" }] }));
             const run = (...args: string[]) => {
-                const child = Bun.spawnSync([process.execPath, script, ...args], { stdout: "pipe", stderr: "pipe" });
+                const child = spawnSync(process.execPath, ["--import", SOURCE_HOOKS, script, ...args]);
 
-                return { exitCode: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
+                return { exitCode: child.status, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
             };
 
             expect(run(before, before)).toEqual({ exitCode: 0, stdout: "The decks are identical.\n", stderr: "" });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { inches, px } from "@pdflapas/model";
 import type { NormalizedSlideObject } from "@pdflapas/model";
 import pptxgen from "pptxgenjs";

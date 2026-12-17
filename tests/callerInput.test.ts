@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { modelToHtml, modelToPdf, PuppeteerGen } from "../packages/pptxgenjs/src/node";
 

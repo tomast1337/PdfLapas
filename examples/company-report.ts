@@ -1,7 +1,7 @@
 // A long slide deck: a fictional company's annual report on 16:9 slides, fourteen of them, with KPI cards,
 // column, line, bar, pie and doughnut charts, a financial table, a roadmap drawn from shapes, images
 // generated in code, a quote and two text columns. The company, people and figures are invented.
-// Run: bun run examples/company-report.ts (writes company-report.pdf and company-report.html to the working directory).
+// Run: node examples/company-report.ts (writes company-report.pdf and company-report.html to the working directory).
 import { writeFile } from "node:fs/promises";
 import pptxgen from "@pdflapas/pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
@@ -573,7 +573,7 @@ export function buildCompanyReport(pres: pptxgen): pptxgen {
     return pres;
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     const deck = buildCompanyReport(new pptxgen());
     const { html } = await deck.toHtml();
 

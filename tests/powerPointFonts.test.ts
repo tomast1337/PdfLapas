@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
@@ -6,7 +6,7 @@ import { checkPowerPointFonts } from "../packages/pptxgenjs/src/node";
 import { POWERPOINT_FACES, RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 
 const names = POWERPOINT_FACES.map(({ name }) => name);
-const USAGE = resolve(import.meta.dir, "../docs/USAGE.md");
+const USAGE = resolve(import.meta.dirname, "../docs/USAGE.md");
 
 describe("POWERPOINT_FACES", () => {
     test("lists the theme defaults, every face of the fallback chains and the emoji face, each once", () => {

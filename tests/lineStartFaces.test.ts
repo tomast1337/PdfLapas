@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,13 +11,14 @@ import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
+import { existsSync } from "node:fs";
 
 afterAll(closeBrowser);
 
 // The Microsoft faces PowerPoint draws these characters in: the test skips itself without them (the visual image has none).
 const installed = installedAdvances("MS Gothic") !== undefined && installedAdvances("Microsoft JhengHei") !== undefined;
 const hasPdffonts = spawnSync("pdffonts", ["-v"]).status === 0;
-const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
+const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));
 const PDFKIT_FONTS = /^(?:arial.*|LiberationSans-.*|msgothic|msjh|YuGothR|msyh|malgun)\.(?:ttf|ttc)$/i;
 
 /** The base font names of `pdf`, without their subset tags. */

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 import baseline from "./visual/css/baseline.json";
 import { CSS_RENDERERS, CSS_SUPPORT_DOC, cssSupportDoc, type CssBaseline } from "./visual/css/doc";

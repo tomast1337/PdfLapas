@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { inches, inchesToPixels, pixelsToPoints, pointsToPixels, pt as points, px } from "@pdflapas/model";
 import { readFileSync } from "node:fs";

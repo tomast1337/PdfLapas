@@ -815,7 +815,7 @@ See the `examples/comprehensive-example.ts` file for complete working examples o
 Run the examples:
 
 ```bash
-bun run examples/comprehensive-example.ts
+node examples/comprehensive-example.ts
 ```
 
 This will generate several PDF files demonstrating different features:
@@ -849,7 +849,7 @@ image sources, options or component props come from users, set these at the serv
 
 ### Load testing
 
-`bun run bench:load` (in a checkout) keeps N renders in flight for a fixed time, each building a deck and calling
+`npm run bench:load` (in a checkout) keeps N renders in flight for a fixed time, each building a deck and calling
 `toPdf()`, as a service does. The decks rotate through text, tables with automatic pagination, images, emoji and East
 Asian text, and preset shapes, plus one request in six whose PNG is cut after its header, which must fail inside the
 renderer without stalling the others. Puppeteer uses the Node entry's `"puppeteer"` renderer (one shared Chromium);
@@ -860,13 +860,13 @@ same after a full collection.
 
 | Variable                    | Default          | Meaning                                                                                                                                                                                                                                 |
 | --------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BENCH_LOAD_ENGINES`        | `puppeteer,wasm` | renderers to load, from `puppeteer`, `wasm`, `wasm-pool`, `wasm-pool-html` (the pool with `buildHtmlInWorkers`), `pdfkit`, `pdfkit-pool`, and the `native` prototype and its threaded `native-pool` (Bun, `bun run build:native` first) |
+| `BENCH_LOAD_ENGINES`        | `puppeteer,wasm` | renderers to load, from `puppeteer`, `wasm`, `wasm-pool`, `wasm-pool-html` (the pool with `buildHtmlInWorkers`), `pdfkit`, `pdfkit-pool`, and the `native` prototype and its threaded `native-pool` (Bun, `npm run build:native` first) |
 | `BENCH_LOAD_CONCURRENCY`    | `1,4,16`         | concurrent requests, one level after another                                                                                                                                                                                            |
 | `BENCH_LOAD_SECONDS`        | `60`             | seconds per level                                                                                                                                                                                                                       |
 | `BENCH_LOAD_SAMPLE_SECONDS` | `10`             | seconds between samples                                                                                                                                                                                                                 |
 
 ```bash
-BENCH_LOAD_ENGINES=puppeteer BENCH_LOAD_CONCURRENCY=16 BENCH_LOAD_SECONDS=600 BENCH_LOAD_SAMPLE_SECONDS=60 bun run bench:load
+BENCH_LOAD_ENGINES=puppeteer BENCH_LOAD_CONCURRENCY=16 BENCH_LOAD_SECONDS=600 BENCH_LOAD_SAMPLE_SECONDS=60 npm run bench:load
 ```
 
 It is not part of CI: run it on the machine, fonts and decks your service uses.
@@ -942,7 +942,7 @@ await renderer.close();
   calling thread is the bottleneck and memory is not; keep the default when RSS matters more, or scale with more
   processes instead.
 
-Measured with `BENCH_LOAD_ENGINES=wasm,wasm-pool BENCH_LOAD_CONCURRENCY=1,4,16,64 BENCH_LOAD_SECONDS=30 bun run bench:load`
+Measured with `BENCH_LOAD_ENGINES=wasm,wasm-pool BENCH_LOAD_CONCURRENCY=1,4,16,64 BENCH_LOAD_SECONDS=30 npm run bench:load`
 (Linux x64, 32 cores, Bun 1.4.4, 8 workers, the mixed decks above; the single renderer measured slower here than in
 the table above, so the two are side by side from the same run):
 
@@ -986,7 +986,7 @@ await renderer.close();
   worker has a heap limit, `workerHeapMb` (default 2048), so such a render rejects with an error naming the limit and
   the pool replaces the worker; Bun does not apply worker resource limits, so there the process runs out of memory.
 
-Measured with `BENCH_LOAD_ENGINES=pdfkit,pdfkit-pool,wasm-pool BENCH_LOAD_CONCURRENCY=1,16 BENCH_LOAD_SECONDS=30 bun run bench:load`
+Measured with `BENCH_LOAD_ENGINES=pdfkit,pdfkit-pool,wasm-pool BENCH_LOAD_CONCURRENCY=1,16 BENCH_LOAD_SECONDS=30 npm run bench:load`
 (Linux x64, 32 cores, Bun 1.4.4, 8 workers, the mixed decks above):
 
 | Renderer           | Concurrency | Renders/s | p50    | p95     | Main thread CPU per request |
@@ -1033,8 +1033,8 @@ await renderer.close();
   the WASM renderer does ([BACKENDS.md](./BACKENDS.md#paginated-html-documents)); the pool paginates without a loader.
 - **Memory.** In `bench:load` (the mix above, 8 threads against 8 WASM workers) the native pool idled at about 0.8 GB
   RSS against 3.1 GB for the WASM pool, at the same renders/s once the calling thread is the limit.
-- **Install.** Not on npm yet (#458). In this repository, `bun run build:native` builds this host's library
-  (`bun run build:native linux-x64-musl` for musl, in Docker; on Windows, run it from Git Bash).
+- **Install.** Not on npm yet (#458). In this repository, `npm run build:native` builds this host's library
+  (`npm run build:native linux-x64-musl` for musl, in Docker; on Windows, run it from Git Bash).
 
 ### Fonts for the PowerPoint target
 
@@ -1081,7 +1081,7 @@ if (missing.length) console.warn(`PowerPoint target: missing fonts ${missing.joi
 ```
 
 Without fontconfig (macOS or Windows without it) every face reports missing. In a checkout,
-`bun run fonts:check "My Brand Sans"` prints the same result, with what goes wrong for each missing face, and
+`npm run fonts:check "My Brand Sans"` prints the same result, with what goes wrong for each missing face, and
 exits with status 1 when one is missing.
 
 **The visual Docker image** (`tests/visual/Dockerfile`) has none of these faces: it installs Carlito, Caladea,
@@ -1161,7 +1161,7 @@ Known limits: a heavily rewritten slide or object that moved may pair badly and 
 From the command line, on model JSON written with `JSON.stringify(pres.getModel())`: `@pdflapas/diff` installs the
 `pdflapas-diff` and `pdflapas-blackline` bins (Node.js 22+ or Bun; `bunx` works as `npx`). They read model JSON and draw
 PDFs through `@pdflapas/pptxgenjs`, an optional peer dependency, so install it beside `@pdflapas/diff` (two `.html`
-files need only `@pdflapas/diff`). In a checkout of this repository, `bun run diff:decks` and `bun run blackline` run
+files need only `@pdflapas/diff`). In a checkout of this repository, `npm run diff:decks` and `npm run blackline` run
 the same commands from source.
 
 ```bash

@@ -10,7 +10,7 @@ import type { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
 
 export const EFFECT_PAGES = 2;
 
-const SAMPLE_PNG = `data:image/png;base64,${readFileSync(join(import.meta.dir, "images", "sample.png")).toString("base64")}`;
+const SAMPLE_PNG = `data:image/png;base64,${readFileSync(join(import.meta.dirname, "images", "sample.png")).toString("base64")}`;
 
 // Spread per call: PptxGenJS mutates the options objects it is given (shadows included).
 const title = { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 } as const;

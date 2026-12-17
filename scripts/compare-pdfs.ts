@@ -2,7 +2,7 @@
 // PdfLapas's, and reports what a reviewer looks for: page count and size, text changes in reading order, lines
 // that break after a different word, words that moved, shapes and images with no match, and a pixel score.
 //
-//   bun run compare:pdfs reference.pdf actual.pdf [--json] [--move-tolerance=1] [--shape-tolerance=2] [--pixel-threshold=0.12] [--diff-dir=<dir>]
+//   npm run compare:pdfs -- reference.pdf actual.pdf [--json] [--move-tolerance=1] [--shape-tolerance=2] [--pixel-threshold=0.12] [--diff-dir=<dir>]
 //
 // With --diff-dir, each page that differs gets an ImageMagick diff image there, page-<n>-diff.png.
 //
@@ -698,7 +698,7 @@ export function formatReport(report: CompareReport): string {
     return lines.join("\n");
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
     const { values, positionals } = parseArgs({
         allowPositionals: true,
         options: {
@@ -713,7 +713,7 @@ if (import.meta.main) {
     const tolerances = { moveTolerance: Number(values["move-tolerance"]), shapeTolerance: Number(values["shape-tolerance"]), pixelThreshold: Number(values["pixel-threshold"]) };
 
     if (!reference || !actual || positionals.length !== 2 || values["diff-dir"] === "" || !Object.values(tolerances).every(value => Number.isFinite(value) && value >= 0)) {
-        console.error("Usage: bun run compare:pdfs <reference.pdf> <actual.pdf> [--json] [--move-tolerance=<pt>] [--shape-tolerance=<pt>] [--pixel-threshold=<rmse>] [--diff-dir=<dir>]");
+        console.error("Usage: npm run compare:pdfs -- <reference.pdf> <actual.pdf> [--json] [--move-tolerance=<pt>] [--shape-tolerance=<pt>] [--pixel-threshold=<rmse>] [--diff-dir=<dir>]");
         process.exit(2);
     }
 

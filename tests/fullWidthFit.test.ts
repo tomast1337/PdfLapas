@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,8 @@ import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { type FitVariant, fullWidthFitCases, fullWidthFitDeck } from "./fullWidthFitCases";
+import { spawnSync } from "node:child_process";
+import { onPath } from "./onPath";
 
 afterAll(() => closeBrowser());
 
@@ -112,7 +114,7 @@ async function drawnLines(pdf: Uint8Array, pages: number, pdftotext: string): Pr
         const file = join(directory, "deck.pdf");
 
         await writeFile(file, pdf);
-        const text = Bun.spawnSync([pdftotext, "-raw", "-enc", "UTF-8", file, "-"]).stdout.toString();
+        const text = spawnSync(pdftotext, ["-raw", "-enc", "UTF-8", file, "-"]).stdout.toString();
 
         return text
             .split("\f")
@@ -138,7 +140,7 @@ async function drawnLines(pdf: Uint8Array, pages: number, pdftotext: string): Pr
 describe("the measured boxes of Han next to digits, Latin words and ASCII parentheses, in both renderers", () => {
     const arial = installedAdvances("Arial", false, false);
     const times = installedAdvances("Times New Roman", false, false);
-    const pdftotext = Bun.which("pdftotext");
+    const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
     const cases = fullWidthFitCases();
     const expected = cases.map(({ label, lines }) => ({ label, lines: [...lines] }));
     const drawn = (lines: number[][]) => cases.map(({ label }, index) => ({ label, lines: lines[index] }));

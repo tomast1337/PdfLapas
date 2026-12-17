@@ -2,7 +2,7 @@
 // createPdfkitRenderer({ fonts }) (fontkit) and images passed to addImage() (PDFKit's PNG and JPEG readers, the GIF and
 // WebP decoders). Mutated bytes either work or are refused with an error that is not a JavaScript-engine error: an
 // engine error means a damaged file reached code that did not check it, as the corrupt PNG of #659 did.
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import fc from "fast-check";
@@ -11,7 +11,7 @@ import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/no
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
 import { FUZZ_SEED, fuzzRuns, fuzzTimeout } from "./fuzzConfig";
 
-const IMAGES = join(import.meta.dir, "visual/wasm/images");
+const IMAGES = join(import.meta.dirname, "visual/wasm/images");
 const MIME: Readonly<Record<string, string>> = { ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 // One TrueType (glyf) and one CFF face, small enough that a run parses it quickly.
 const BASE_FONTS = /^(?:LiberationSans-Regular\.ttf|DejaVuSans\.ttf|NimbusSans-Regular\.otf|NimbusSansNarrow-Bold\.otf)$/;

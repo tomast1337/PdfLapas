@@ -1,7 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
+import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { populateParityFixture } from "./visual/fixture";
+import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 async function fixtureHtml(): Promise<string> {
     const pres = new PuppeteerGen();
@@ -25,15 +27,15 @@ describe("toHtml() determinism", () => {
         await other.toHtml();
         const afterOthers = await fixtureHtml();
 
-        const script = `import { PuppeteerGen } from ${JSON.stringify(resolve(import.meta.dir, "../packages/pptxgenjs/src/node"))};
-import { populateParityFixture } from ${JSON.stringify(resolve(import.meta.dir, "visual/fixture"))};
+        const script = `import { PuppeteerGen } from ${JSON.stringify(resolve(import.meta.dirname, "../packages/pptxgenjs/src/node"))};
+import { populateParityFixture } from ${JSON.stringify(resolve(import.meta.dirname, "visual/fixture"))};
 const pres = new PuppeteerGen();
 populateParityFixture(pres);
 process.stdout.write((await pres.toHtml()).html);`;
-        const fresh = Bun.spawnSync([process.execPath, "-e", script], { cwd: resolve(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe" });
+        const fresh = spawnSync(process.execPath, ["--import", SOURCE_HOOKS, "-e", script], { cwd: resolve(import.meta.dirname, ".."), maxBuffer: Infinity });
 
         expect(fresh.stderr.toString()).toBe("");
-        expect(fresh.exitCode).toBe(0);
+        expect(fresh.status).toBe(0);
         expect(fresh.stdout.toString()).toBe(afterOthers);
     }, 60_000);
 

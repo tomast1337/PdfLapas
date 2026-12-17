@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -6,6 +6,8 @@ import { diffDecks, diffHtml, type DeckChange } from "../packages/diff/src/index
 import { MAX_ELEMENT_DEPTH, readHtmlTree, type HtmlElement } from "../packages/model/src/index";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { spawnSync } from "node:child_process";
+import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 const RED = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const GRAY = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
@@ -268,8 +270,8 @@ describe("diffHtml", () => {
     });
 });
 
-describe("bun run diff:decks on HTML", () => {
-    const script = resolve(import.meta.dir, "../packages/diff/src/cli/diffDecks.ts");
+describe("npm run diff:decks on HTML", () => {
+    const script = resolve(import.meta.dirname, "../packages/diff/src/cli/diffDecks.ts");
 
     test("diffs two profile documents as two models: same lines and exit codes", async () => {
         const directory = await mkdtemp(join(tmpdir(), "diff-html-"));
@@ -291,9 +293,9 @@ describe("bun run diff:decks on HTML", () => {
             }
 
             const run = (...names: string[]) => {
-                const child = Bun.spawnSync([process.execPath, script, ...names.map(name => files[name] ?? name)], { stdout: "pipe", stderr: "pipe" });
+                const child = spawnSync(process.execPath, ["--import", SOURCE_HOOKS, script, ...names.map(name => files[name] ?? name)]);
 
-                return { exitCode: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
+                return { exitCode: child.status, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
             };
             const changed = run("before.html", "after.html");
 

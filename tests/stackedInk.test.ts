@@ -2,7 +2,7 @@
 // holds U+FE0F or U+20E3, and every box that takes its slot later, by glyph ink, each character its face's room above
 // (0.166 of its win height), its glyf ink and a room below (369/2048 em in Arial and Calibri), a keycap its emoji and
 // then its U+20E3 square (RENDERING_TARGETS.powerpoint.stackedText.ink).
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -17,6 +17,8 @@ import { normalizeText, type TextInput } from "../packages/pptxgenjs/src/normali
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
+import { spawnSync } from "node:child_process";
+import { onPath } from "./onPath";
 
 afterAll(closeBrowser);
 
@@ -570,7 +572,7 @@ describe("stacked by glyph ink (#740)", () => {
     // Both renderers step the glyphs where the HTML puts them: from one baseline to the next the first glyph's ink below
     // its baseline, the room below it, the next one's room above and its ink above its baseline; a space adds its rooms.
     const liberationSans = "/usr/share/fonts/liberation/LiberationSans-Regular.ttf";
-    const pdftotext = Bun.which("pdftotext");
+    const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 
     test.skipIf(!existsSync(liberationSans) || !pdftotext)("steps the glyphs by their ink in Chromium and in WASM", async () => {
         const bytes = readFileSync(liberationSans);
@@ -606,7 +608,7 @@ describe("stacked by glyph ink (#740)", () => {
                 const file = join(dir, "deck.pdf");
 
                 await writeFile(file, pdf);
-                const bbox = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"]).stdout.toString();
+                const bbox = spawnSync(pdftotext ?? "pdftotext", ["-bbox", file, "-"]).stdout.toString();
                 const words: { text: string; left: number; bottom: number }[] = [];
 
                 for (const [, left, bottom, text] of bbox.matchAll(/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="[\d.]+" yMax="([\d.]+)">([^<]*)<\/word>/g)) {
@@ -680,7 +682,7 @@ describe("stacked by glyph ink (#740)", () => {
                 const file = join(dir, "deck.pdf");
 
                 await writeFile(file, pdf);
-                const bbox = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"]).stdout.toString();
+                const bbox = spawnSync(pdftotext ?? "pdftotext", ["-bbox", file, "-"]).stdout.toString();
                 const found = new Map<string, number>();
 
                 for (const [, left, right, text] of bbox.matchAll(/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)<\/word>/g)) {
@@ -732,7 +734,7 @@ describe("stacked by glyph ink (#740)", () => {
                 const file = join(dir, "deck.pdf");
 
                 await writeFile(file, pdf);
-                const bbox = Bun.spawnSync([pdftotext ?? "pdftotext", "-bbox", file, "-"]).stdout.toString();
+                const bbox = spawnSync(pdftotext ?? "pdftotext", ["-bbox", file, "-"]).stdout.toString();
                 const [, left, right] = /<word xMin="([\d.]+)" yMin="[\d.]+" xMax="([\d.]+)" yMax="[\d.]+">1/.exec(bbox) ?? [];
 
                 // The keycap centred on the 28.3pt column, not on its emoji's 27.9pt cell.

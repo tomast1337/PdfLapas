@@ -1,5 +1,5 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { create, type Font, type FontCollection } from "fontkit";
@@ -13,10 +13,11 @@ import type { FontFileResult } from "../packages/pptxgenjs/src/defaults";
 import type { PresentationRenderer } from "../packages/model/src/renderer";
 import { createPdfkitRenderer } from "../packages/pdfkit/src/node";
 import { createWasmRenderer } from "../packages/wasm/src/node";
+import { spawnSync } from "node:child_process";
 
 // Installed where the tests run (CI installs both); fc-match finds each distribution's path.
-const liberation = new Uint8Array(readFileSync(Bun.spawnSync(["fc-match", "-f", "%{file}", "Liberation Sans:style=Regular"]).stdout.toString()));
-const cjk = new Uint8Array(readFileSync(Bun.spawnSync(["fc-match", "-f", "%{file}", "Noto Sans CJK JP:style=Regular"]).stdout.toString()));
+const liberation = new Uint8Array(readFileSync(spawnSync("fc-match", ["-f", "%{file}", "Liberation Sans:style=Regular"]).stdout.toString()));
+const cjk = new Uint8Array(readFileSync(spawnSync("fc-match", ["-f", "%{file}", "Noto Sans CJK JP:style=Regular"]).stdout.toString()));
 // A face name no machine has, so the text can only be drawn in it from the HTML.
 const FACE = "Embedded Sans Placeholder";
 const LATIN = "Lorem ipsum office ffi Ä";
@@ -25,7 +26,7 @@ const OS2_FS_TYPE = 8;
 // A synthetic CFF font whose Aacute is a seac of A and acute (see the seac test).
 const SEAC_FONT =
     "T1RUTwAJAIAAAwAQQ0ZGIHseAZIAAAJAAAAAgU9TLzJFhkWWAAABAAAAAGBjbWFwAMgBbAAAAdwAAABEaGVhZC/M+SYAAACcAAAANmhoZWEFrAGVAAAA1AAAACRobXR4CDQAyAAAAsQAAAAQbWF4cAAEUAAAAAD4AAAABm5hbWXTvH2nAAABYAAAAHtwb3N0AAMAAAAAAiAAAAAgAAEAAAABAABBIbwfXw889QADA+gAAAAA50haYQAAAADnSFphAAAAAAImA4QAAAADAAIAAAAAAAAAAQAAA4T/OAAAAlgAAAAAAiYAAQAAAAAAAAAAAAAAAAAAAAQAAFAAAAQAAAADAg0BkAAFAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAA/Pz8/AAAAQQDBA4QAAAAAA4QAyAAAAAAAAAAAAAAAAAAAACAAAAAAAAQANgABAAAAAAABABAAAAABAAAAAAACAAcAEAADAAEECQABACAAFwADAAEECQACAA4AN1NlYWMgUGxhY2Vob2xkZXJSZWd1bGFyAFMAZQBhAGMAIABQAGwAYQBjAGUAaABvAGwAZABlAHIAUgBlAGcAdQBsAGEAcgAAAAACAAAAAwAAABQAAwABAAAAFAAEADAAAAAIAAgAAgAAAEEAtADB//8AAABBALQAwf///8D/Tv9CAAEAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAEAQABAQEQU2VhY1BsYWNlaG9sZGVyAAEBARP4GwKLi/i6+hgF0Q+L9xUS2BEAAQEBEVNlYWMgUGxhY2Vob2xkZXIAAAAAIgB9AKsABAEBDRknLfiIixb4iPlQ/IgGDvjsvRb4iPlQ/IgGDvgk7/mCFfdc9yr7XAYO74vM91YOAAAAAfQAAAJYADIBkABkAlgAMg==";
-const wasmBuilt = await Bun.file(resolve(import.meta.dir, "../packages/wasm/src/pdf_wasm_bg.wasm")).exists();
+const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));
 
 /** The code points of `text`. */
 function codePoints(text: string): number[] {

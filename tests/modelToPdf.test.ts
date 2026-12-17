@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { resolve } from "node:path";
 import type { HtmlPresentationDocument, ModelHtmlRequest, PresentationRenderer } from "@pdflapas/model";
 import { blacklineSideBySide, sideBySideComponents } from "@pdflapas/diff";
@@ -6,7 +6,7 @@ import { modelToHtml as coreModelToHtml, modelToPdf as coreModelToPdf, InvalidMo
 import { modelToHtml, modelToPdf, PuppeteerGen } from "../packages/pptxgenjs/src/node";
 
 // An image by file path: the Node entry resolves it as toHtml() does, the browser-safe entry refuses it.
-const IMAGE_PATH = resolve(import.meta.dir, "visual/wasm/images/sample.png");
+const IMAGE_PATH = resolve(import.meta.dirname, "visual/wasm/images/sample.png");
 const PDF = new TextEncoder().encode("%PDF-fake");
 
 /** Records what it was asked to draw and returns fixed bytes. */

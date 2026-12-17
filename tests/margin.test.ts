@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import PptxGenJSRuntime from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
@@ -50,7 +50,7 @@ describe("table cell margin convention (PptxGenJS 4.0.1 genXmlTextBody: cellMarg
         [0.99, 0.99, "95.04px"],
         [1, pointsToInches(pt(1)), "1.333333px"],
         [1.01, pointsToInches(pt(1.01)), "1.346667px"],
-    ])("reads %p on all sides at the 1-point/1-inch boundary", (margin, inches, css) => {
+    ])("reads %o on all sides at the 1-point/1-inch boundary", (margin, inches, css) => {
         expect(tableMarginInches(margin)).toEqual([inches, inches, inches, inches]);
         expect(tableMarginToCSS(margin)).toBe(`${css} ${css} ${css} ${css}`);
         const cell = normalizeTable([[{ text: "c" }]], { margin }, PAGE).rows[0]?.cells[0];
@@ -97,7 +97,7 @@ describe("slide margin convention (PptxGenJS 4.0.1 getSlidesForTableRows: inches
             [2, 0.5, 0.5, 0.5],
             [13, 10, 7],
         ],
-    ])("paginates slideMargin %p as PptxGenJS does", (slideMargin, rowsPerPage) => {
+    ])("paginates slideMargin %o as PptxGenJS does", (slideMargin, rowsPerPage) => {
         const rows: PptxGenJS.TableRow[] = Array.from({ length: 30 }, (_, index) => [{ text: `Row ${index + 1}` }]);
         // `as`: getSlidesForTableRows reads `slideMargin`, which TableProps does not declare.
         const options = { autoPage: true, y: 1, w: 8, slideMargin } as PptxGenJS.TableProps;
@@ -215,7 +215,7 @@ describe("text margin convention (PptxGenJS 4.0.1 writes lIns, rIns, bIns, tIns 
         [0.99, 1.32],
         [1, 1.333333],
         [1.01, 1.346667],
-    ])("reads %p as points, with no inch boundary", (margin, px) => {
+    ])("reads %o as points, with no inch boundary", (margin, px) => {
         expect(round(textMarginPixels(margin))).toEqual([px, px, px, px]);
         expect(normalizeText("t", { margin }).margin).toEqual(textMarginPixels(margin));
     });
@@ -290,7 +290,7 @@ describe("empty and missing cells (PptxGenJS 4.0.1 addTableDefinition step 2, pa
     const loose = (cells: unknown[][]) => cells as PptxGenJS.TableRow[];
     const lines = (count: number) => Array.from({ length: count }, (_, line) => `Line ${line + 1}`).join("\n");
 
-    test.each([null, undefined])("rejects a %p cell, as PptxGenJS throws on it", cell => {
+    test.each([null, undefined])("rejects a %o cell, as PptxGenJS throws on it", cell => {
         const rows = loose([
             ["A", "B"],
             ["C", cell],

@@ -187,7 +187,7 @@ const wasmBinary = resolve(packagesDirectory, "wasm/src/pdf_wasm_bg.wasm");
 if (existsSync(wasmBinary)) {
     await copyFile(wasmBinary, resolve(packagesDirectory, "wasm/dist/pdf_wasm_bg.wasm"));
 } else {
-    console.warn("packages/wasm/src/pdf_wasm_bg.wasm is not built (bun run build:wasm); @pdflapas/wasm will not work");
+    console.warn("packages/wasm/src/pdf_wasm_bg.wasm is not built (npm run build:wasm); @pdflapas/wasm will not work");
 }
 
 // The WASM binary and the native library link MPL-2.0 crates (Stylo and its Servo crates): every package that ships

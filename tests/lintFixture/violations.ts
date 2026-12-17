@@ -1,4 +1,4 @@
-// One violation of each rule in eslint.config.ts, the errors tests/lint.test.ts expects. `bun run lint` skips this folder.
+// One violation of each rule in eslint.config.ts, the errors tests/lint.test.ts expects. `npm run lint` skips this folder.
 
 export function curly(value: number): number {
     if (value < 0) return -1;
@@ -10,7 +10,7 @@ export function braceStyle(value: number): string {
     if (value < 0) {
         return "negative";
     }
-    // A comment between `}` and `else` is the one split bun fmt keeps.
+    // A comment between `}` and `else` is the one split Prettier keeps.
     else {
         return "positive";
     }

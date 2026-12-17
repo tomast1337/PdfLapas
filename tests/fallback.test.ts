@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import type { FontMetricsLookup, GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
 import { fallbackChain, fallbackSegments } from "../packages/pptxgenjs/src/normalize/fallback";

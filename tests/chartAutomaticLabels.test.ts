@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { pt, radiansToDegrees } from "@pdflapas/model";
 import { normalizeChart } from "../packages/pptxgenjs/src/normalize/chart";

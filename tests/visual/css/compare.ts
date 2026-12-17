@@ -3,7 +3,7 @@
 // (rasterised at SUPERSAMPLE_DPI and area-averaged, see thresholds.ts): ImageMagick RMSE, plus the largest distance between the
 // bottom-left corners of the words pdftotext reads and the words one draws and the other does not. Run in the pinned
 // visual image:
-//   bun run test:visual:css:docker [fixture or group ...]
+//   npm run test:visual:css:docker [fixture or group ...]
 //
 // Each result is pass, fail or unsupported (the renderer threw; its message). The gate: every result equals
 // baseline.json's, so a pass cannot regress and an improvement has to be recorded. WASM_BASELINE_UPDATE=1 writes the
@@ -23,6 +23,7 @@ import { readWords } from "../words";
 import baseline from "./baseline.json";
 import { CSS_RENDERERS, cssSupportDoc, type CssBaseline, type CssRenderer, type CssResult } from "./doc";
 import { CSS_FIXTURE_BOX, CSS_FIXTURES, wrapFixture } from "./fixtures";
+import { run } from "../run";
 
 const selected = process.argv.slice(2);
 const fixtures = selected.length ? CSS_FIXTURES.filter(fixture => selected.includes(fixture.name) || selected.includes(fixture.group)) : CSS_FIXTURES;
@@ -30,17 +31,6 @@ const root = join(tmpdir(), "css-fidelity");
 
 if (!fixtures.length) {
     throw new Error(`no fixture or group named ${selected.join(", ")}`);
-}
-
-async function run(command: string[], ok = [0]): Promise<string> {
-    const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
-    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-
-    if (!ok.includes(code)) {
-        throw new Error(`${command.join(" ")} failed (${code})\n${stderr || stdout}`);
-    }
-
-    return `${stdout}\n${stderr}`;
 }
 
 async function rmse(a: string, b: string): Promise<number> {

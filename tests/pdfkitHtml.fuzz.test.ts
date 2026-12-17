@@ -3,7 +3,7 @@
 // tags and characters), either renders to a PDF or is refused with an error that says what is wrong. A
 // JavaScript-engine error means a value reached code that did not check it, the kind of bug that ended the process in
 // #659. As crates/fuzz/render_html does for pdf-core, without coverage guidance.
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "vitest";
 import fc from "fast-check";
 import type { HtmlPresentationDocument } from "../packages/model/src/index";
 import type { PdfkitRenderer } from "../packages/pdfkit/src/browser";

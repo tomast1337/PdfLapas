@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { existsSync, readFileSync } from "node:fs";
 import { FontFileError, PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readFontWinMetrics } from "../packages/pptxgenjs/src/index";
@@ -6,6 +6,7 @@ import { FONT_WIN_METRICS, type FontMetricsLookup, type FontMetricsResult, type 
 import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
 import { resolveInstalledFontMetrics, resolveInstalledGlyphAdvances } from "../packages/pptxgenjs/src/node";
+import { spawnSync } from "node:child_process";
 
 // The `warn` of a lookup whose resolvers never report an unreadable font file.
 const NO_WARNINGS = (): void => {};
@@ -126,7 +127,7 @@ function ttc(...faces: ((base: number) => Uint8Array)[]): Uint8Array {
 /** The file fontconfig matches `family` to, when it exists. */
 function installedFont(family: string): { kind: "installed"; file: string } | { kind: "missing" } {
     try {
-        const file = Bun.spawnSync(["fc-match", "-f", "%{file}", family]).stdout.toString();
+        const file = spawnSync("fc-match", ["-f", "%{file}", family]).stdout.toString();
 
         return file && existsSync(file) ? { kind: "installed", file } : { kind: "missing" };
     } catch {

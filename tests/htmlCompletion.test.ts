@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { parse } from "parse5";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { completeProfileHtml } from "../packages/pptxgenjs/src/render/completion";

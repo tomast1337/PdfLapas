@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test, vi } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { degreesToRadians, inches, inchesToPixels, millimetersToPixels, pointsToPixels, px, pt } from "@pdflapas/model";
 import { unlink, writeFile } from "node:fs/promises";
@@ -334,7 +334,7 @@ describe("shared object normalization", () => {
 describe("image source normalization", () => {
     test("preserves data URIs and embeds remote images", async () => {
         expect(await resolveImageSource("data:image/png;base64,abc")).toBe("data:image/png;base64,abc");
-        const fetchMock = spyOn(globalThis, "fetch").mockResolvedValue(
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(new Uint8Array([1, 2, 3]), {
                 status: 200,
                 headers: { "content-type": "image/png" },
@@ -362,6 +362,6 @@ describe("image source normalization", () => {
     test("reports the resolved path for missing files", async () => {
         const path = join(tmpdir(), `missing-${crypto.randomUUID()}.png`);
 
-        expect(resolveImageSource(path)).rejects.toThrow(`Image file not found: ${path}`);
+        await expect(resolveImageSource(path)).rejects.toThrow(`Image file not found: ${path}`);
     });
 });

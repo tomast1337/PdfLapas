@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import type { NormalizedFill } from "../packages/model/src/types";
 import { alignToCSS, valignToCSS } from "../packages/pptxgenjs/src/alignment";
 import { colorToCSS } from "../packages/pptxgenjs/src/color";

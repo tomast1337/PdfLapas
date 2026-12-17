@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -9,6 +9,8 @@ import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlide
 import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { spawnSync } from "node:child_process";
+import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 type SlideBuilder = (slide: PuppeteerSlide) => void;
 
@@ -604,16 +606,16 @@ describe("blacklineModel moves", () => {
     });
 });
 
-describe("bun run blackline", () => {
+describe("npm run blackline", () => {
     test("writes the blackline HTML, and exits 2 on a usage error", async () => {
         const directory = await mkdtemp(join(tmpdir(), "blackline-"));
-        const script = resolve(import.meta.dir, "../packages/diff/src/cli/blackline.ts");
+        const script = resolve(import.meta.dirname, "../packages/diff/src/cli/blackline.ts");
 
         try {
             const before = join(directory, "before.json");
             const after = join(directory, "after.json");
             const out = join(directory, "blackline.html");
-            const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { stdout: "pipe", stderr: "pipe" }).exitCode;
+            const run = (...args: string[]) => spawnSync(process.execPath, ["--import", SOURCE_HOOKS, script, ...args]).status;
 
             await writeFile(before, JSON.stringify(BEFORE));
             await writeFile(after, JSON.stringify(AFTER));
@@ -631,7 +633,7 @@ describe("bun run blackline", () => {
 
     test("--ignore-whitespace leaves a spacing change unmarked and still marks a word change", async () => {
         const directory = await mkdtemp(join(tmpdir(), "blackline-"));
-        const script = resolve(import.meta.dir, "../packages/diff/src/cli/blackline.ts");
+        const script = resolve(import.meta.dirname, "../packages/diff/src/cli/blackline.ts");
 
         try {
             const files = { before: join(directory, "before.json"), spaced: join(directory, "spaced.json"), edited: join(directory, "edited.json") };
@@ -643,7 +645,7 @@ describe("bun run blackline", () => {
             }
 
             for (const name of ["spaced", "edited"] as const) {
-                expect(Bun.spawnSync([process.execPath, script, files.before, files[name], "--out", out, "--ignore-whitespace"], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+                expect(spawnSync(process.execPath, ["--import", SOURCE_HOOKS, script, files.before, files[name], "--out", out, "--ignore-whitespace"]).status).toBe(0);
                 expect(await readFile(out, "utf8")).toBe((await modelToHtml(blacklineModel(decks.before, decks[name], { ignoreWhitespace: true }))).html);
             }
 
@@ -656,7 +658,7 @@ describe("bun run blackline", () => {
 
     test("draws a deck of path images relative to the model file to a PDF, and names an image it cannot read", async () => {
         const directory = await mkdtemp(join(tmpdir(), "blackline-"));
-        const script = resolve(import.meta.dir, "../packages/diff/src/cli/blackline.ts");
+        const script = resolve(import.meta.dirname, "../packages/diff/src/cli/blackline.ts");
 
         try {
             // The models and the image sit in a subdirectory; the bin runs from the parent, so a path relative to the
@@ -669,14 +671,14 @@ describe("bun run blackline", () => {
                 };
 
             await mkdir(decks);
-            await copyFile(resolve(import.meta.dir, "visual/wasm/images/sample.png"), join(decks, "sample.png"));
+            await copyFile(resolve(import.meta.dirname, "visual/wasm/images/sample.png"), join(decks, "sample.png"));
             await writeFile(join(decks, "before.json"), JSON.stringify(deck([[text("Lorem ipsum"), image("sample.png")]])));
             await writeFile(join(decks, "after.json"), JSON.stringify(deck([[text("Lorem dolor"), image("sample.png")]])));
             await writeFile(join(decks, "broken.json"), JSON.stringify(deck([[text("Lorem dolor"), image("missing.png")]])));
             const run = (...args: string[]) => {
-                const child = Bun.spawnSync([process.execPath, script, ...args], { cwd: directory, stdout: "pipe", stderr: "pipe" });
+                const child = spawnSync(process.execPath, ["--import", SOURCE_HOOKS, script, ...args], { cwd: directory });
 
-                return { exitCode: child.exitCode, stderr: child.stderr.toString() };
+                return { exitCode: child.status, stderr: child.stderr.toString() };
             };
 
             expect(run("decks/before.json", "decks/after.json", "--out", "blackline.pdf")).toEqual({ exitCode: 0, stderr: "" });

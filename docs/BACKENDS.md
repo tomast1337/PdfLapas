@@ -625,9 +625,9 @@ const pdf = await pres.write({ outputType: "blob" });
 
 The `browser` export condition resolves to a build without `node:*` modules;
 `node`/`bun` resolve to one that reads the `.wasm` from disk. To build the
-binary from this repository, `bun run build:wasm` (pinned Rust toolchain, or
+binary from this repository, `npm run build:wasm` (pinned Rust toolchain, or
 Docker when it is missing; see [CONTRIBUTING.md](../CONTRIBUTING.md)) copies it to
-`packages/wasm/src/`, and `bun run build` ships it in `packages/wasm/dist/`.
+`packages/wasm/src/`, and `npm run build` ships it in `packages/wasm/dist/`.
 Tests that need it skip with a message when it is not built, except in CI.
 
 ## PDFKit backend (`@pdflapas/pdfkit`, experimental, text, images, simple shapes, tables and effects)
@@ -717,5 +717,5 @@ options plus `workers` and renders in worker threads instead, with the same byte
 
 The `browser` export condition resolves to a build without `node:*` modules (`loadSystemFonts()` throws there;
 pass font bytes). The same HTML gives the same PDF bytes: the creation date is fixed at the Unix epoch, since
-PDFKit always writes one and derives the file ID from it. `bun run test:visual:pdfkit:docker` scores it against
+PDFKit always writes one and derives the file ID from it. `npm run test:visual:pdfkit:docker` scores it against
 the LibreOffice references next to the Puppeteer and WASM backends; it has no baseline and gates nothing.

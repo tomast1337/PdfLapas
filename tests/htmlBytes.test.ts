@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { createHash } from "node:crypto";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { completeProfileHtml } from "../packages/pptxgenjs/src/render/completion";

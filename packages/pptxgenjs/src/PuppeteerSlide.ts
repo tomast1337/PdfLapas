@@ -209,14 +209,25 @@ export class PuppeteerSlide implements PptxSlide {
         // Measured against PowerPoint's PDF export of synthetic decks (#747): PowerPoint takes the ink slots in file
         // order, so a box added to an earlier slide after a later one takes its slot among its own slide's. Text boxes
         // take one unless they hold no character, and so do placeholders, empty ones too: PptxGenJS writes the master's
-        // placeholders a slide leaves unfilled after its objects, then its number, which takes one. Whitespace-only boxes
-        // and shapes with text take one; tables (their cells too), pictures, shapes without text, notes, a layout's own text
-        // and a chart without a title take none, and a chart with one takes its title's. A hidden slide, which the export
-        // leaves out, takes none, and its keycap marks none. All 23 probes of a second export agree: 6 bar charts with a
-        // title (alone, its title holding a keycap, beside a keycap, before it, after a box), 10 without (bar, line, pie,
-        // doughnut, area, scatter, radar, bar3D, two on a slide) and 7 other shapes.
-        // shortcut: two probes of an earlier export (a titled chart after a keycap box, and after a plain box) read one
-        // slot off this; group shapes, which PptxGenJS cannot write, and a chart's axis titles were not measured.
+        // placeholders a slide leaves unfilled after its objects, then its number, which takes one. Whitespace-only
+        // boxes and shapes with text take one; tables (their cells too), pictures, shapes without text, notes, a
+        // layout's own text and a chart without a title (or axis titles, below) take none, and a chart with one takes
+        // its title's. A hidden slide, which the export leaves out, takes none, and its keycap marks none. All 23
+        // probes of a second export agree: 6 bar charts with a title (alone, its title holding a keycap, beside a
+        // keycap, before it, after a box), 10 without (bar, line, pie, doughnut, area, scatter, radar, bar3D, two on a
+        // slide) and 7 other shapes; a third export repeats the two probes (a titled chart after a keycap box, and
+        // after a plain box) a first export had read one slot off.
+        // A chart without a title takes a slot for each axis title it shows (1 for either, 2 for both), one with a
+        // title only its title's, even with both axis titles; a keycap in a category or value axis title marks its
+        // slot. A pie's percent labels take one each (2 and 3 points); legends (1 and 2 series, a pie's) take none
+        // (#1006).
+        // A group shape takes none itself, and each child with text its own in file order, nested groups too (2, 3 and
+        // 3 boxes nested took 2, 3 and 3, two textless rectangles none), and a keycap child marks its own slot (#1006);
+        // PptxGenJS writes no groups, so nothing here sees one.
+        // shortcut: bar and line value labels took 0 slots mod 8 for 1 and 2 points but 7 for 3, and keycaps in a bar's
+        // data label, category name or legend mark slots the chart takes none of; a titled pie with labels and a
+        // doughnut's labels, and a keycap in a titled chart's axis title, were not measured. Measure them when a deck
+        // shows a carried box after such a chart.
         const target = this.context.target;
         const carry = this.hidden ? { next: 0, marked: [] } : inkCarry;
 
@@ -502,9 +513,22 @@ export class PuppeteerSlide implements PptxSlide {
         const object: NormalizedSlideObject = { kind: "chart", style, chart };
 
         // A chart showing its title takes one ink slot, its title's, and a title holding U+FE0F or U+20E3 marks it; its
-        // other text takes none (#747, toModel).
+        // other text takes none, axis titles included. Without a title, each axis title it shows takes one, which its
+        // keycap marks, and a pie's data labels one each (#747, #1006, toModel).
+        const index = this.model.objects.length;
+
         if (chart.showTitle) {
-            this.inkTexts.push({ index: this.model.objects.length, text: inkSlotText(chart.title), byInk: false, draw: () => object });
+            this.inkTexts.push({ index, text: inkSlotText(chart.title), byInk: false, draw: () => object });
+        } else if (chart.type !== "pie" && chart.type !== "doughnut") {
+            for (const axis of [chart.categoryAxis, ...chart.valueAxes]) {
+                if (axis.showTitle) {
+                    this.inkTexts.push({ index, text: inkSlotText(axis.title), byInk: false, draw: () => object });
+                }
+            }
+        } else if (chart.type === "pie" && (chart.dataLabels.showValue || chart.dataLabels.showPercent || chart.dataLabels.showCategory || chart.dataLabels.showSeriesName)) {
+            for (let point = 0; point < (chart.series[0]?.values.length ?? 0); point++) {
+                this.inkTexts.push({ index, text: "plain", byInk: false, draw: () => object });
+            }
         }
 
         return this.addObject(object);

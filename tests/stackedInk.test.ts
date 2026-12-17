@@ -405,6 +405,44 @@ describe("stacked by glyph ink (#740)", () => {
         expect(carried).toEqual([[8], [7], [7, 8], [6, 7, 8], [6, 7, 8], [6, 7, 8]]);
     });
 
+    test("an untitled chart takes a slot per axis title, a titled one its title's alone, a pie one per label (#1006)", () => {
+        const bars = [{ name: "Lorem", labels: ["A", "B"], values: [1, 2] }];
+        const at = { x: 3, y: 0.5, w: 5, h: 3 };
+        const axes = { showCatAxisTitle: true, catAxisTitle: "Ipsum", showValAxisTitle: true, valAxisTitle: "Dolor" };
+        const carried = probeDeck([
+            presentation => detectorSlide(presentation),
+            (presentation, slide) => {
+                slide.addChart("bar", bars, { ...at, ...axes });
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addChart("bar", bars, { ...at, ...axes, showTitle: true, title: "Sit" });
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addChart("bar", bars, { ...at, showValAxisTitle: true, valAxisTitle: "Dolor" });
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addChart("pie", [{ name: "Lorem", labels: ["A", "B", "C"], values: [1, 2, 3] }], { ...at, showPercent: true });
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addChart("bar", [...bars, { ...bars[0], name: "Ipsum" }], { ...at, showLegend: true });
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addChart("bar", bars, { ...at, showValAxisTitle: true, valAxisTitle: `${KEYCAP} Dolor` });
+                detectorSlide(presentation);
+            },
+        ]);
+
+        // Each probe after its own keycap, so the marks add up: the slots PowerPoint's export took are 2 for both axis
+        // titles, 1 with a title too, 1 for a value axis title, 3 for a pie's 3 percent labels, none for a legend, and 1
+        // for a keycap value axis title, which marks it.
+        expect(carried).toEqual([[8], [6], [5, 7], [4, 6, 7], [1, 3, 4, 5], [1, 3, 4, 5, 8], [2, 3, 4, 7, 8]]);
+    });
+
     test("draws a carried box from its text as added, not as the caller changes it later (#747)", () => {
         const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
         const slide = presentation.addSlide();

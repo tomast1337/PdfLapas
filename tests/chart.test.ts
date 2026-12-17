@@ -1345,9 +1345,11 @@ describe("chart normalization and rendering", () => {
         ).toEqual(["0", "5", "10", "15", "20"]);
         expect(ticks("powerpoint", { ...arial, h: 3, barGrouping: "clustered" }, [[950, 970, 1000, 985]])).toEqual(["920", "930", "940", "950", "960", "970", "980", "990", "1000"]);
         expect(ticks("powerpoint", { ...arial, h: 4.5, barGrouping: "clustered" }, [[3, -2, 4, 7]])).toEqual(["-2", "-1", "0", "1", "2", "3", "4", "5", "6", "7"]);
-        // shortcut: PowerPoint's export steps the fixture's chart 0..10 by 5 on a 115pt axis (12pt labels), where five
-        // labels fit; no length rule found gives it (target/powerpoint.ts), so it steps 0..8 by 2 here.
-        expect(ticks("powerpoint")).toEqual(["0", "2", "4", "6", "8"]);
+        // The fixture's chart, one series in PptxGenJS's standard grouping: PowerPoint's export steps it 0..10 by 5 on its
+        // flatter box (bar3DBox.singleSeriesHeightRatio, #643), and 0..10 by 10 at 2.4in tall, 0..8 by 2 at 3.6in.
+        expect(ticks("powerpoint")).toEqual(["0", "5", "10"]);
+        expect(ticks("powerpoint", { h: 2.4 })).toEqual(["0", "10"]);
+        expect(ticks("powerpoint", { h: 3.6 })).toEqual(["0", "2", "4", "6", "8"]);
         // valAxisMajorUnit sets the step whatever the target.
         expect(ticks("powerpoint", { valAxisMajorUnit: 1 })).toEqual(["0", "1", "2", "3", "4", "5", "6", "7"]);
     });

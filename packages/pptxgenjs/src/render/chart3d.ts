@@ -163,7 +163,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
     // A manual layout (layoutTarget inner) is the plot area itself. turnedBand is the room turned date labels take
     // below the box beyond the level labels' band.
     const layout = chart.plotLayout;
-    const fitBox = (turnedBand: number) => {
+    const fitBox = (turnedBand: number, flat = true) => {
         const area = layout
             ? { x: layout.x * width, y: layout.y * height, width: layout.w * width, height: layout.h * height }
             : { x: boxLeft + leftBand, y: top + boxVertical / 2, width: width - boxLeft - boxRight - leftBand - rightBand, height: height - top - bottom - turnedBand - boxVertical };
@@ -172,7 +172,9 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         let boxHeight: number;
 
         if (box) {
-            boxHeight = (chart.grouping === "standard" ? box.standardHeightRatio : 1) / aspect;
+            // A standard chart of one series over text categories is flatter (singleSeriesHeightRatio, unless flat is
+            // false); a date axis's keeps the standard shape its floor labels were fitted on (#719).
+            boxHeight = (chart.grouping !== "standard" ? 1 : flat && chart.series.length === 1 && !dateSlots ? box.singleSeriesHeightRatio : box.standardHeightRatio) / aspect;
         } else {
             // The box's screen aspect falls as it grows taller: bisect the height on a log scale.
             let low = Math.log(0.02);
@@ -243,6 +245,42 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         automaticTurn = chart.categoryAxis.labelRotate || spacing >= widest ? 0 : spacing >= automatic.turn45Heights * labelHeight ? 45 : 90;
         // A turned label hangs from 20px below the edge (the level baseline), its length x sin of its angle down.
         turnedBand = automaticTurn && !labelsHigh && !layout ? Math.max(0, 20 + widest * Math.sin(automaticTurn * DEGREE) - categoryLabelBand) : 0;
+    } else if (chart.categoryAxis.automaticLabels && !dateSlots) {
+        // Text categories the target fits to the floor's front edge as to a 2D plot's width (categoryAxis.automaticLabels,
+        // #643): level where each one's widest word fits a category, else every kth, k the least whose spacing takes
+        // them at 90° (turn90Em label sizes), at 45° where it is wide enough (turn45Em), the box rising to make room.
+        // The edge is the standard shape's: on the flatter single-series box 2 of 10 measured charts miss.
+        const fit = chart.categoryAxis.automaticLabels;
+        const levelCamera = fitBox(0, false).camera;
+        const left = levelCamera(0, 0, frontDepth);
+        const right = levelCamera(1, 0, frontDepth);
+        const category = Math.max(1, Math.hypot(right.x - left.x, right.y - left.y)) / categoryCount;
+        const labelFont = `${categoryLabelPx}px ${categoryAxisModel.labelFontFace}`;
+        let widestWord = 0;
+        let widest = 0;
+
+        for (const text of labels) {
+            const number = Number(text);
+            const label = categoryAxisModel.labelFormatCode && text.trim() !== "" && Number.isFinite(number) ? formatChartNumber(number, categoryAxisModel.labelFormatCode) : text;
+
+            widest = Math.max(widest, format.getTextRect(label, labelFont).width);
+
+            for (const word of label.split(" ")) {
+                widestWord = Math.max(widestWord, format.getTextRect(word, labelFont).width);
+            }
+        }
+
+        if (widestWord > category) {
+            let skip = 1;
+
+            while (skip < labels.length && skip * category < fit.turn90Em * categoryLabelPx) {
+                skip++;
+            }
+
+            slotLabels = labels.map((label, slot) => (slot % skip === 0 ? label : ""));
+            automaticTurn = skip * category >= fit.turn45Em * categoryLabelPx ? 45 : 90;
+            turnedBand = !labelsHigh && !layout ? Math.max(0, 20 + widest * Math.sin(automaticTurn * DEGREE) - categoryLabelBand) : 0;
+        }
     }
 
     const { area, camera } = fitBox(turnedBand);
@@ -801,8 +839,8 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
             continue;
         }
 
-        // A date axis labels only the slots its major unit names.
-        if (dateSlots && slotLabels[index] === "") {
+        // A date axis labels only the slots its major unit names, fitted text categories every kth.
+        if (slotLabels !== labels && slotLabels[index] === "") {
             continue;
         }
 
@@ -812,7 +850,7 @@ export function renderBar3DSvg(width: number, height: number, chart: NormalizedC
         const text = labels[index] ?? String(index + 1);
         const number = Number(text);
         const label = categoryAxisModel.labelFormatCode && text.trim() !== "" && Number.isFinite(number) ? formatChartNumber(number, categoryAxisModel.labelFormatCode) : text;
-        // A fitted date label turned 45° or 90° ends below its slot, rising to the right.
+        // A fitted date or category label turned 45° or 90° ends below its slot, rising to the right.
         const rotate: Attribute[] = automaticTurn
             ? [["transform", `rotate(${-automaticTurn} ${n(point.x)} ${n(point.y + 20)})`]]
             : categoryAxisModel.labelRotate

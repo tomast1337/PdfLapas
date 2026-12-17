@@ -1598,6 +1598,7 @@ The chart's options drive ECharts or the 3D bar renderer; the HTML keeps only th
 | `NormalizedChart.bar3DClusteredSideBySide`                       | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.bar3DBox`                                       | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.bar3DBox.standardHeightRatio`                   | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
+| `NormalizedChart.bar3DBox.singleSeriesHeightRatio`               | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.bar3DBox.left`                                  | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.bar3DBox.leftEm`                                | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |
 | `NormalizedChart.bar3DBox.right`                                 | gap     | Not in the HTML: only the drawn SVG (see [Charts](#charts)). |

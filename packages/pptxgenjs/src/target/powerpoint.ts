@@ -1011,8 +1011,9 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // (bar3DBox). That matches 71 of the 73 (was 59), and 68 of 69 on PowerPoint's own axis lengths, where counting
     // steps instead of labels matches 66 at best. The misses: three series of 3, 5, 4, 7 on a 6 x 3in standard chart
     // run 0..10 by 5 where five labels fit, and on 6 x 2.4in 0..10 by 10 where three do.
-    // shortcut: the chartBar3DAxis fixture's single-series standard chart (3.2 x 3in, 12pt labels, legend below) runs
-    // 0..10 by 5 on a 115pt axis, where five labels need 71pt; no length rule found gives it, so it steps 0..8 by 2 here.
+    // A single-series standard chart (PptxGenJS's default grouping) steps by the same room on its flatter box
+    // (bar3DBox.singleSeriesHeightRatio): 31 of 32 synthetic charts match (#643), the chartBar3DAxis fixture's 0..10 by 5
+    // among them, where the standard shape gave 11; eight names at 45° on 4.5 x 2.4in take 0..10 by 10, PowerPoint by 5.
     bar3DLabelHeightsPerStep: 1.06,
     bar3DStepRounding: -1,
     // PowerPoint's PDF export of 200 synthetic chart axes (#589, #616, #619: column, bar, line, area, scatter, bubble and
@@ -1078,9 +1079,15 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // the right and 15pt and 0.84 category-label sizes in all above and below the text bands, the depth one row per
     // series (one on a clustered chart), scaled to fit. On those insets our value axis is within 4.5pt of PowerPoint's
     // on all 124 axes whose scale matches (1.3pt RMS), where a box that fills the plot area was 38pt RMS off.
+    // Its export of 32 synthetic single-series standard charts over text categories (#643: Q1..Q4 on 3.2in, 1.6 to 3.6in
+    // tall, 12pt, theme face and Arial, legend below; six and eight names on 2.2 to 5 x 2.4in, 10pt Arial) draws a
+    // flatter box: 0.45 of the plot area's shape. On it our value axis is within 0.9 to 1.11 of PowerPoint's on the
+    // 3.2in charts (0.45 to 0.75 with 0.771), and 31 of 32 take PowerPoint's step; 0.44 and 0.46 miss three and two
+    // more. Its text category labels are still fitted on the standard shape's front edge (categoryAxisAutomaticLabels).
     // shortcut: a stacked chart's shape and a data table's band are not measured: a stacked box takes the clustered
-    // shape and the table LibreOffice's band; measure them when a deck draws one.
-    bar3DBox: { kind: "plotShape" as const, standardHeightRatio: 0.771, left: pt(23.2), leftEm: 1.72, right: pt(28.5), vertical: pt(15), verticalEm: 0.84 },
+    // shape and the table LibreOffice's band; a single-series date axis keeps 0.771, on which its floor labels were
+    // fitted (#719; 0.45 there loses 10 of 52 step and angle matches); measure them when a deck draws one.
+    bar3DBox: { kind: "plotShape" as const, standardHeightRatio: 0.771, singleSeriesHeightRatio: 0.45, left: pt(23.2), leftEm: 1.72, right: pt(28.5), vertical: pt(15), verticalEm: 0.84 },
     // Its PDF export of a bubble chart with showValue (y 3, 6, 4, 8, sizes 4, 9, 6, 12) prints 3, 6, 4 and 8, and with
     // showSerName "Lorem, 3": the y value, as ECMA-376 21.2.2.189 `showVal` says (`showBubbleSize` is written 0, #565).
     bubbleValueLabelShowsSize: false,
@@ -1167,6 +1174,9 @@ export const POWERPOINT: RenderingTargetProfile = Object.freeze({
     // Its export of 48 more at 7 and 14pt (#702: Lorem n and Lorem ipsum dolor n, 12 to 48 on 2 to 8in) turns them 45°
     // from 1.55 to 1.58 label sizes (14pt: 22.1pt 45°, 19.7pt 90°; 7pt: 11.35pt 45°), inside the 10pt bound, while the
     // 90° bound holds: 1.565 sizes match all 48 and the 56.
+    // A bar3D chart fits them to its floor's front edge on the standard box (#643): of ten single-series charts 2.4in
+    // tall (six "#,##0" serials and eight Lorem n, 2.2 to 5in wide), eight match angle and labels drawn; on 2.2in the
+    // serials are every other at 45° where ours are all at 90°, and on 2.6in at 90° where ours are at 45°.
     // A turned label is cut as TURNED_LABEL_LENGTH says.
     categoryAxisAutomaticLabels: { kind: "fitted" as const, plotBand: { pt: pt(17.5), em: 1.97 }, sideLegend: SIDE_LEGEND_ROOM, turn45Em: 1.565, turn90Em: 1.117, turnedLength: TURNED_LABEL_LENGTH },
     // PowerPoint's PDF export of 177 synthetic daily line charts without catAxisMajorUnit (#643: 10 to 365 days, 2 to

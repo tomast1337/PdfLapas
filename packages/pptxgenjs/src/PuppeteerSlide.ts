@@ -486,6 +486,7 @@ export class PuppeteerSlide implements PptxSlide {
                 ? {
                       bar3DBox: {
                           standardHeightRatio: target.bar3DBox.standardHeightRatio,
+                          singleSeriesHeightRatio: target.bar3DBox.singleSeriesHeightRatio,
                           left: target.bar3DBox.left,
                           leftEm: target.bar3DBox.leftEm,
                           right: target.bar3DBox.right,

@@ -576,7 +576,7 @@ const chart = z.strictObject({
     legendListsPoints: z.boolean().optional(),
     namesSingleDepthSlot: z.boolean().optional(),
     bar3DClusteredSideBySide: z.boolean().optional(),
-    bar3DBox: z.strictObject({ standardHeightRatio: nonNegative, left: nonNegativePt, leftEm: nonNegative, right: nonNegativePt, vertical: nonNegativePt, verticalEm: nonNegative }).optional(),
+    bar3DBox: z.strictObject({ standardHeightRatio: nonNegative, singleSeriesHeightRatio: nonNegative, left: nonNegativePt, leftEm: nonNegative, right: nonNegativePt, vertical: nonNegativePt, verticalEm: nonNegative }).optional(),
     categoriesOnTicks: z.boolean().optional(),
     legendListsAreasFirst: z.boolean().optional(),
     linesAcrossHorizontalBars: z.boolean().optional(),

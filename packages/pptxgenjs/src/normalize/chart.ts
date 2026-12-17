@@ -291,7 +291,7 @@ const SUPPORTED_VALUE_AXIS_OPTIONS = new Set([
 const DATE_AXIS_OPTIONS = ["catAxisBaseTimeUnit", "catAxisMajorTimeUnit", "catAxisMinorTimeUnit", "catAxisMajorUnit", "catAxisMinorUnit", "catAxisMinVal", "catAxisMaxVal"] as const;
 const DATE_AXIS_TYPES = new Set<NormalizedChartType>(["area", "bar", "bar3D", "line", "mixed"]);
 // The chart types whose text category labels a target may fit to the plot (categoryAxisAutomaticLabels).
-const TEXT_LABEL_FIT_TYPES = new Set<NormalizedChartType>(["area", "bar", "line", "mixed"]);
+const TEXT_LABEL_FIT_TYPES = new Set<NormalizedChartType>(["area", "bar", "bar3D", "line", "mixed"]);
 const TIME_UNITS = new Set(["days", "months", "years"]);
 // The category-axis options a chart type does not draw (#566, #582). A radar chart's category axis is its spokes:
 // LibreOffice 26.2.6 draws its labels in catAxisLabel* (none for catAxisHidden or catAxisLabelPos none), runs them
@@ -1519,8 +1519,8 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         labelPosition: normalizedType === "scatter" ? "nextTo" : (options.catAxisLabelPos ?? (options.barDir === "bar" ? catDefaults.barLabelPosition : catDefaults.columnLabelPosition)),
         labelRotate: finiteNumber(options.catAxisLabelRotate, "catAxisLabelRotate", catDefaults.labelRotate),
         ...(labelSkip ? { labelSkip } : radarLabels?.skip ? { labelSkip: radarLabels.skip } : serialSkip ? { labelSkip: serialSkip } : {}),
-        // Text categories the target turns and thins to fit the plot (#643); not measured on bar3D, horizontal bar or
-        // data table charts, nor with catAxisLabelFrequency or catAxisLabelRotate set.
+        // Text categories the target turns and thins to fit the plot (#643), a bar3D chart's along its floor; not
+        // measured on horizontal bar or data table charts, nor with catAxisLabelFrequency or catAxisLabelRotate set.
         ...(fittedCategories.kind === "fitted" &&
         !dateSlots &&
         TEXT_LABEL_FIT_TYPES.has(normalizedType) &&

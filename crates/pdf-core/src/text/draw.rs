@@ -568,8 +568,19 @@ impl Renderer {
     /// which for a CJK face (glyphs on the ideographic em box) is its typo ascent and descent.
     /// shortcut: other CFF faces' subset bounds differ from their typo metrics; write the subset's glyph bounds if a
     /// fixture shows it.
-    pub(crate) fn pdf_font(&mut self, font: &parley::FontData) -> Option<Font> {
-        let key = (font.data.id(), font.index);
+    ///
+    /// `coords` is the run's normalized location: a named instance's (Renderer::instance_locations) is drawn at it, any
+    /// other at the font's default location.
+    /// shortcut: a location fontique synthesizes for a weight (a bold run of a variable font's own family) draws the
+    /// default outlines, as before named instances; map it to user coordinates when a deck shows the difference.
+    pub(crate) fn pdf_font(&mut self, font: &parley::FontData, coords: &[i16]) -> Option<Font> {
+        let location = crate::text::font::coords_key(coords.iter().copied());
+        let user = self
+            .instance_locations
+            .get(&(font.data.id(), location.clone()))
+            .filter(|_| font.index == 0)
+            .cloned();
+        let key = (font.data.id(), font.index, if user.is_some() { location } else { Vec::new() });
         if let Some(f) = self.pdf_fonts.get(&key) {
             return Some(f.clone());
         }
@@ -595,7 +606,7 @@ impl Renderer {
             }
             _ => Arc::new(font.data.clone()),
         };
-        let f = Font::new(Data::from(bytes), font.index)?;
+        let f = Font::new_variable(Data::from(bytes), font.index, user.as_deref().unwrap_or_default())?;
         self.pdf_fonts.insert(key, f.clone());
         Some(f)
     }
@@ -1035,7 +1046,8 @@ impl Renderer {
     /// the glyphs, the fill (synthetic bold and italic as the run's `synthesis` says), their silhouette for a capture,
     /// an outline over them. Empties the gathered glyphs.
     fn draw_glyphs(&mut self, surface: &mut Surface, glyph_run: &GlyphRun<'_, Brush>, paint: &RunPaint, text: &str, (ox, oy): (f32, f32)) {
-        let Some(font) = self.pdf_font(glyph_run.run().font()) else {
+        let coords: Vec<i16> = glyph_run.run().normalized_coords().iter().map(|c| c.to_bits()).collect();
+        let Some(font) = self.pdf_font(glyph_run.run().font(), &coords) else {
             self.warn("font could not be embedded");
             self.positioned.clear();
             self.glyphs.clear();

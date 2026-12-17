@@ -15,6 +15,7 @@ use crate::color::Rgba;
 use crate::effect::Effect;
 use crate::model::{Decoration, EmBand, Keycap, LineBox, ParagraphAlign, ShrinkLevel, ShrinkLine, Synthesis, TextBox, TextDirection, TextFit};
 use crate::text::draw::is_east_asian;
+use crate::text::font::instance_variations;
 use crate::text::tabs::{MAX_TAB_REBREAK_BYTES, RTL_TAB_MARK, TAB_PLACEHOLDER, TabRuler, place_tabs, tab_box};
 
 /// What an empty paragraph holds so it still lays out one line; its glyph is never drawn, so PDF text extraction does
@@ -185,6 +186,9 @@ impl Renderer {
         builder.push_default(StyleProperty::FontFamily(family.as_str().into()));
         builder.push_default(StyleProperty::FontSize(size));
         builder.push_default(StyleProperty::FontWeight(weight));
+        if let Some(variations) = instance_variations(&self.font_instances, face, weight.value() >= FontWeight::BOLD.value()) {
+            builder.push_default(StyleProperty::FontVariations(variations.into()));
+        }
         builder.push_default(StyleProperty::FontStyle(style));
         builder.push_default(StyleProperty::Brush(Brush(0)));
         let mut layout: Layout<Brush> = builder.build(text);
@@ -498,6 +502,9 @@ impl Renderer {
                         StyleProperty::FontWeight(if run.bold { FontWeight::BOLD } else { FontWeight::NORMAL }),
                         r.clone(),
                     );
+                    if let Some(variations) = instance_variations(&self.font_instances, &run.font_face, run.bold) {
+                        builder.push(StyleProperty::FontVariations(variations.into()), r.clone());
+                    }
                     builder.push(
                         StyleProperty::FontStyle(if run.italic { FontStyle::Italic } else { FontStyle::Normal }),
                         r.clone(),

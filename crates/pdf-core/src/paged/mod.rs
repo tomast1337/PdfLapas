@@ -157,7 +157,7 @@ impl Renderer {
         let paged = self.paginate(html, fallback).and_then(|paged| then(self, paged));
         // A loaded font's PDF font is this render's only: its blob is the document's.
         let files = &self.font_files;
-        self.pdf_fonts.retain(|(id, _), _| files.contains(id));
+        self.pdf_fonts.retain(|(id, _, _), _| files.contains(id));
         paged.map_err(|e| {
             let e = e
                 .replace("render this component with Puppeteer", "render this document with Puppeteer")

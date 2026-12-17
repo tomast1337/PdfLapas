@@ -8,7 +8,7 @@ import type { PresentationRenderer } from "@pdflapas/model";
 import { createWasmRenderer, loadSystemFonts, type WasmRenderer } from "@pdflapas/wasm";
 import { JSDOM } from "jsdom";
 import type { FontFileResult, FontMetricsResult, GlyphAdvancesResult, UnreadableFont } from "./defaults";
-import { readFontWinMetrics, readGlyphAdvances } from "./fontMetrics";
+import { type FontVariation, readFontWinMetrics, readGlyphAdvances, readVariableInstances } from "./fontMetrics";
 import { dataUri, IMAGE_SOURCE_LIMITS, type ImageSourceOptions, imageResolver, imageTooLargeError, MIME_TYPES, resolveRemoteImageSource } from "./normalize/image";
 import { resolveFileName } from "./output";
 import { parseModel } from "./modelSchema";
@@ -114,6 +114,8 @@ const FC_MATCH_FORMAT = "%{file}\\n%{index}\\n%{family}";
 const FC_MATCH_TIMEOUT_MS = 10_000;
 // fontconfig's face index keeps a variable font's named instance in its upper 16 bits; the face is the lower 16.
 const FC_FACE_INDEX_MASK = 0xffff;
+// The weight of a family's Bold, which `:bold` asks for.
+const BOLD_WEIGHT = 700;
 // Characters fontconfig's pattern syntax reads (family list, size, properties), escaped to stay part of the name.
 const FC_PATTERN_SPECIAL = /[\\\-:,]/g;
 // fc-list's family names, one font per line, separated by commas (a comma inside a name is escaped).
@@ -152,6 +154,31 @@ function isInstalledFamily(fontFace: string): boolean {
 }
 
 /**
+ * The installed families a named instance's face starts with, longest first ("Segoe UI Variable" of "Segoe UI
+ * Variable Display Semibold"): Windows lists a variable font's named instances as families of their own
+ * (readVariableInstances), fontconfig as styles of the font's family.
+ */
+function instanceFamilies(fontFace: string): string[] {
+    const words = fontFace.split(" ");
+    const families: string[] = [];
+
+    for (let count = words.length - 1; count > 0; count--) {
+        const family = words.slice(0, count).join(" ");
+
+        if (isInstalledFamily(family)) {
+            families.push(family);
+        }
+    }
+
+    return families;
+}
+
+/** Whether fontconfig has `fontFace` as a family, or as the family of a named instance's face (instanceFamilies). */
+function isInstalledFace(fontFace: string): boolean {
+    return isInstalledFamily(fontFace) || instanceFamilies(fontFace).length > 0;
+}
+
+/**
  * Installed fonts' metrics by lower-case face name, unknown when the face is not installed, unreadable when its file cannot be read. Global because the
  * installed fonts are the process's environment, not a deck's, and each lookup spawns fc-match and reads a font file:
  * every presentation in the process shares it. Owned by resolveInstalledFontMetrics(); never released, and bounded by
@@ -168,11 +195,32 @@ const installedGlyphAdvances = new Map<string, GlyphAdvancesResult | UnreadableF
 
 /**
  * The font fontconfig resolves `fontFace` to, in the weight and style `properties` asks for (`:bold:italic`), when its
- * family is `fontFace` itself (not a substitute); "missing" otherwise.
+ * family is `fontFace` itself (not a substitute), or a variable font with `fontFace` as a named instance's family, at
+ * that instance's location (its Bold for `:bold`); "missing" otherwise.
  */
-function installedFontFile(fontFace: string, properties = ""): { kind: "installed"; file: string; index: number } | { kind: "missing" } {
+function installedFontFile(fontFace: string, properties = ""): { kind: "installed"; file: string; index: number; variation: FontVariation } | { kind: "missing" } {
     if (!isInstalledFamily(fontFace)) {
-        return { kind: "missing" };
+        const [family] = instanceFamilies(fontFace);
+        const font = family === undefined ? { kind: "missing" as const } : installedFontFile(family);
+
+        if (font.kind === "missing") {
+            return font;
+        }
+
+        const bold = properties.includes(":bold");
+        let instances;
+
+        try {
+            instances = readVariableInstances(readFileSync(font.file), font.index).filter(instance => instance.family.toLowerCase() === fontFace.toLowerCase());
+        } catch {
+            // An unreadable file or font has no instances to find.
+            return { kind: "missing" };
+        }
+
+        // shortcut: italic is not looked for, as no measured variable font has an ital or slnt axis; add one when one does.
+        const instance = instances.find(({ weight }) => (weight === BOLD_WEIGHT) === bold) ?? instances[0];
+
+        return instance === undefined ? { kind: "missing" } : { ...font, variation: instance.variation };
     }
 
     let output: string;
@@ -192,7 +240,7 @@ function installedFontFile(fontFace: string, properties = ""): { kind: "installe
         return { kind: "missing" };
     }
 
-    return { kind: "installed", file, index: Number(index) & FC_FACE_INDEX_MASK };
+    return { kind: "installed", file, index: Number(index) & FC_FACE_INDEX_MASK, variation: {} };
 }
 
 /**
@@ -204,7 +252,7 @@ function installedFontFile(fontFace: string, properties = ""): { kind: "installe
 export function resolveInstalledFontMetrics(fontFace: string): FontMetricsResult | UnreadableFont {
     const key = fontFace.toLowerCase();
 
-    if (!isInstalledFamily(fontFace)) {
+    if (!isInstalledFace(fontFace)) {
         return { kind: "unknown" };
     }
 
@@ -240,7 +288,7 @@ export function resolveInstalledGlyphAdvances(fontFace: string, bold: boolean, i
     const properties = `${bold ? ":bold" : ""}${italic ? ":italic" : ""}`;
     const key = `${properties}:${fontFace.toLowerCase()}`;
 
-    if (!isInstalledFamily(fontFace)) {
+    if (!isInstalledFace(fontFace)) {
         return { kind: "unknown" };
     }
 
@@ -255,7 +303,7 @@ export function resolveInstalledGlyphAdvances(fontFace: string, bold: boolean, i
 
     if (font.kind === "installed") {
         try {
-            advances = { kind: "advances", advances: readGlyphAdvances(readFileSync(font.file), font.index) };
+            advances = { kind: "advances", advances: readGlyphAdvances(readFileSync(font.file), font.index, font.variation) };
         } catch (error) {
             advances = { kind: "unreadable", face: fontFace, path: font.file, reason: error instanceof Error ? error.message : String(error) };
         }
@@ -274,7 +322,9 @@ export function resolveInstalledGlyphAdvances(fontFace: string, bold: boolean, i
 export function resolveInstalledFontFile(fontFace: string, bold: boolean, italic: boolean): FontFileResult | UnreadableFont {
     const font = installedFontFile(fontFace, `${bold ? ":bold" : ""}${italic ? ":italic" : ""}`);
 
-    if (font.kind === "missing") {
+    // shortcut: a named instance's face is not embedded, as an embedded font carries no location and would be drawn at
+    // the variable font's default one; embed an instance when the HTML profile can say its location.
+    if (font.kind === "missing" || Object.keys(font.variation).length > 0) {
         return { kind: "unknown" };
     }
 
@@ -300,7 +350,7 @@ export type PowerPointFontCheck = {
 export function checkPowerPointFonts(options: { readonly faces?: readonly string[]; readonly installedFamilies?: Iterable<string> } = {}): PowerPointFontCheck {
     const installed = options.installedFamilies === undefined ? undefined : new Set([...options.installedFamilies].map(family => family.toLowerCase()));
     const faces = [...POWERPOINT_FACES.map(({ name }) => name), ...(options.faces ?? [])].filter((face, index, all) => all.findIndex(other => other.toLowerCase() === face.toLowerCase()) === index);
-    const isPresent = (face: string) => (installed ? installed.has(face.toLowerCase()) : isInstalledFamily(face));
+    const isPresent = (face: string) => (installed ? installed.has(face.toLowerCase()) : isInstalledFace(face));
 
     return { present: faces.filter(isPresent), missing: faces.filter(face => !isPresent(face)) };
 }

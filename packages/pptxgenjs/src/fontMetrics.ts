@@ -426,7 +426,7 @@ export function readFontWinMetrics(bytes: Uint8Array, faceIndex = 0): FontWinMet
 
 /** Reads a big-endian unsigned integer at an offset into a named sfnt table, bounds-checked. */
 type TableField = (table: string, offset: number, what: string) => number;
-type FontReader = "readFontWinMetrics" | "readGlyphAdvances" | "subsetFont";
+type FontReader = "readFontWinMetrics" | "readGlyphAdvances" | "readVariableInstances" | "subsetFont";
 /** A table record: where the table starts in the file and how long it says it is (not checked against the file). */
 export type SfntTable = { readonly offset: number; readonly length: number };
 
@@ -528,9 +528,11 @@ const GLYPH_ADVANCES_RESULT_SCHEMA = z.discriminatedUnion("kind", [z.strictObjec
  * left out without the table or a positive thickness. `ink` holds each character's glyph ink (glyf yMin and yMax),
  * for the PowerPoint target's ink stacking (StackedInk), left out without glyf outlines. `deviceWidths` holds the hdmx table's device widths, the ones that differ from the
  * advance scaled to their ppem and rounded, for the PowerPoint target's in-word positions (`inWordDeviceAdvances`). A TrueType collection (.ttc) gives the face at
- * `faceIndex`; WOFF and WOFF2 are not read. Browser-safe: bytes in.
+ * `faceIndex`; WOFF and WOFF2 are not read. A variable font's advances are at `variation` (HVAR, through avar), a named
+ * instance's location from readVariableInstances; its kerning stays the default instance's, as PowerPoint kerns Segoe
+ * UI Variable Text and Small. Browser-safe: bytes in.
  */
-export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvances {
+export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0, variation: FontVariation = {}): GlyphAdvances {
     const { tables, field, field32, field8 } = sfntTables(bytes, faceIndex, "readGlyphAdvances");
     const unitsPerEm = field("head", HEAD_UNITS_PER_EM, "unitsPerEm");
 
@@ -550,8 +552,13 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0): GlyphAdvanc
     const ink = tables.has("glyf") && tables.has("loca") ? new Map<number, readonly [number, number]>() : undefined;
     const longOffsets = ink !== undefined && field("head", HEAD_INDEX_TO_LOC_FORMAT, "indexToLocFormat") !== 0;
 
+    // A variable font's advances at `variation`: hmtx plus HVAR's delta, rounded as an instance's hmtx would be.
+    const location = Object.keys(variation).length && tables.has("fvar") && tables.has("HVAR") ? normalizedLocation(field, fvarAxes(field, field32), variation, tables.has("avar")) : undefined;
+
     for (const [codePoint, glyph] of unicodeGlyphs(field, field32, "readGlyphAdvances")) {
-        advances.set(codePoint, field("hmtx", HMTX_RECORD_SIZE * Math.min(glyph, longMetrics - 1), `glyph ${glyph}'s advanceWidth`));
+        const advance = field("hmtx", HMTX_RECORD_SIZE * Math.min(glyph, longMetrics - 1), `glyph ${glyph}'s advanceWidth`);
+
+        advances.set(codePoint, location ? Math.round(advance + advanceDelta(field, field32, field8, location, glyph)) : advance);
         characters.set(glyph, [...(characters.get(glyph) ?? []), codePoint]);
 
         if (ink) {
@@ -934,4 +941,300 @@ export function unicodeGlyphs(field: TableField, field32: TableField, reader: Fo
     }
 
     return glyphs;
+}
+
+/** A variable font's location in user coordinates, by axis tag: `{ opsz: 36, wght: 400 }`. An axis left out is at its default. */
+export type FontVariation = Readonly<Record<string, number>>;
+
+/**
+ * A variable font's named instance under the family Windows, so PowerPoint, lists it by: the font's typographic family
+ * followed by the STAT names of its location in STAT's axis order, but for an elidable one (Regular) and Bold, which
+ * is the bold of the family without it. `weight` is its `wght` (400 without the axis), `variation` its fvar location.
+ */
+export type VariableInstance = { readonly family: string; readonly weight: number; readonly variation: FontVariation };
+
+// fvar: axesArrayOffset at 4, axisCount at 8, axisSize at 10, instanceCount at 12, instanceSize at 14; an axis record is
+// a tag and Fixed min, default and max; an instance record a subfamilyNameID, flags and a Fixed per axis.
+const FVAR_AXES_OFFSET = 4;
+const FVAR_AXIS_COUNT = 8;
+const FVAR_AXIS_SIZE = 10;
+const FVAR_INSTANCE_COUNT = 12;
+const FVAR_INSTANCE_SIZE = 14;
+// STAT: designAxisSize at 4, designAxisCount at 6, Offset32 designAxesOffset at 8, axisValueCount at 12 and Offset32
+// offsetToAxisValueOffsets at 14; a design axis record is a tag, a nameID and an axisOrdering; an axis value's flag
+// 0x0002 is ELIDABLE_AXIS_VALUE_NAME.
+const STAT_ELIDABLE = 0x0002;
+// name: count at 2, storage offset at 4, 12-byte records from 6 (platformID, encodingID, languageID, nameID, length, offset).
+const NAME_RECORD_SIZE = 12;
+const NAME_TYPOGRAPHIC_FAMILY = 16;
+const NAME_FAMILY = 1;
+const WINDOWS_PLATFORM = 3;
+const WINDOWS_ENGLISH = 0x409;
+const REGULAR_WEIGHT = 400;
+const BOLD_WEIGHT = 700;
+const F2DOT14 = 16384;
+const FIXED = 65536;
+
+const tagName = (value: number): string => String.fromCharCode(value >>> 24, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff);
+const fixed = (value: number): number => (value | 0) / FIXED;
+const f2dot14 = (value: number): number => int16(value) / F2DOT14;
+
+/** fvar's axes in order: tag, min, default and max in user coordinates. */
+function fvarAxes(field: TableField, field32: TableField): { tag: string; min: number; default: number; max: number }[] {
+    const offset = field("fvar", FVAR_AXES_OFFSET, "axesArrayOffset");
+    const size = field("fvar", FVAR_AXIS_SIZE, "axisSize");
+    const axes = [];
+
+    for (let index = 0; index < field("fvar", FVAR_AXIS_COUNT, "axisCount"); index++) {
+        const record = offset + index * size;
+
+        axes.push({
+            tag: tagName(field32("fvar", record, `axis ${index} tag`)),
+            min: fixed(field32("fvar", record + 4, `axis ${index} minValue`)),
+            default: fixed(field32("fvar", record + 8, `axis ${index} defaultValue`)),
+            max: fixed(field32("fvar", record + 12, `axis ${index} maxValue`)),
+        });
+    }
+
+    return axes;
+}
+
+/** A name table string, Windows English first, then any Windows one; "" without either. */
+function nameString(field: TableField, nameId: number): string {
+    const count = field("name", 2, "count");
+    const storage = field("name", 4, "storage offset");
+    let found = -1;
+
+    for (let index = 0; index < count; index++) {
+        const record = 6 + index * NAME_RECORD_SIZE;
+
+        if (field("name", record, "platformID") !== WINDOWS_PLATFORM || field("name", record + 6, "nameID") !== nameId) {
+            continue;
+        }
+
+        if (found < 0 || field("name", record + 4, "languageID") === WINDOWS_ENGLISH) {
+            found = record;
+        }
+    }
+
+    if (found < 0) {
+        return "";
+    }
+
+    const start = storage + field("name", found + 10, "string offset");
+    const units: number[] = [];
+
+    for (let at = 0; at + 1 < field("name", found + 8, "string length"); at += 2) {
+        units.push(field("name", start + at, "string"));
+    }
+
+    return String.fromCharCode(...units);
+}
+
+/**
+ * The named instances of the variable font at `faceIndex` (fvar), each under the family Windows lists it by
+ * (VariableInstance), one per family and weight; empty for a static font or one without STAT or name. Segoe UI
+ * Variable's 15 are "Segoe UI Variable Small", "... Text" and "... Display" at 400 and 700, and "... Display Light",
+ * "... Display Semibold" and so on at their own weights. Browser-safe: bytes in.
+ */
+export function readVariableInstances(bytes: Uint8Array, faceIndex = 0): VariableInstance[] {
+    const { tables, field, field32 } = sfntTables(bytes, faceIndex, "readVariableInstances");
+
+    if (!tables.has("fvar") || !tables.has("STAT") || !tables.has("name")) {
+        return [];
+    }
+
+    const axes = fvarAxes(field, field32);
+    const base = nameString(field, NAME_TYPOGRAPHIC_FAMILY) || nameString(field, NAME_FAMILY);
+    // STAT's axis values of formats 1 to 3: the axis, its order in names, the nominal value and the range it covers.
+    const designAxes = field32("STAT", 8, "designAxesOffset");
+    const designAxisSize = field("STAT", 4, "designAxisSize");
+    const valueOffsets = field32("STAT", 14, "offsetToAxisValueOffsets");
+    const values: { tag: string; order: number; name: string; at: number; min: number; max: number }[] = [];
+
+    for (let index = 0; index < field("STAT", 12, "axisValueCount"); index++) {
+        const value = valueOffsets + field("STAT", valueOffsets + 2 * index, `axis value ${index} offset`);
+        const format = field("STAT", value, `axis value ${index} format`);
+
+        if (format < 1 || format > 3) {
+            continue;
+        }
+
+        const axis = designAxes + field("STAT", value + 2, `axis value ${index} axisIndex`) * designAxisSize;
+        const at = fixed(field32("STAT", value + 8, `axis value ${index} value`));
+        // Format 2 covers a range (nominal, min, max); formats 1 and 3 one value.
+        const [min, max] = format === 2 ? [fixed(field32("STAT", value + 12, `axis value ${index} rangeMinValue`)), fixed(field32("STAT", value + 16, `axis value ${index} rangeMaxValue`))] : [at, at];
+        const elided = (field("STAT", value + 4, `axis value ${index} flags`) & STAT_ELIDABLE) !== 0;
+
+        values.push({
+            tag: tagName(field32("STAT", axis, `axis value ${index} axis tag`)),
+            order: field("STAT", axis + 6, `axis value ${index} axisOrdering`),
+            name: elided ? "" : nameString(field, field("STAT", value + 6, `axis value ${index} valueNameID`)),
+            at,
+            min,
+            max,
+        });
+    }
+
+    values.sort((left, right) => left.order - right.order);
+
+    const instances: VariableInstance[] = [];
+    const offset = field("fvar", FVAR_AXES_OFFSET, "axesArrayOffset") + axes.length * field("fvar", FVAR_AXIS_SIZE, "axisSize");
+    const size = field("fvar", FVAR_INSTANCE_SIZE, "instanceSize");
+
+    for (let index = 0; index < field("fvar", FVAR_INSTANCE_COUNT, "instanceCount"); index++) {
+        const variation: Record<string, number> = {};
+
+        for (const [axis, { tag }] of axes.entries()) {
+            variation[tag] = fixed(field32("fvar", offset + index * size + 4 + 4 * axis, `instance ${index} coordinate ${axis}`));
+        }
+
+        const weight = variation.wght ?? REGULAR_WEIGHT;
+        const parts = [base];
+        // Per axis the value whose range holds the instance with the nearest nominal value.
+        const named = new Map<string, { name: string; distance: number }>();
+
+        for (const { tag, name, at, min, max } of values) {
+            const where = variation[tag];
+            const seen = named.get(tag);
+
+            if (where !== undefined && where >= min && where <= max && (seen === undefined || Math.abs(where - at) < seen.distance)) {
+                named.set(tag, { name: tag === "wght" && weight === BOLD_WEIGHT ? "" : name, distance: Math.abs(where - at) });
+            }
+        }
+
+        for (const { name } of named.values()) {
+            if (name) {
+                parts.push(name);
+            }
+        }
+
+        const family = parts.join(" ");
+
+        if (parts.length > 1 && !instances.some(seen => seen.family === family && seen.weight === weight)) {
+            instances.push({ family, weight, variation });
+        }
+    }
+
+    return instances;
+}
+
+/**
+ * `variation` normalized against `axes` (fvar) and mapped through avar: one F2Dot14-scaled value per axis, in fvar order.
+ */
+function normalizedLocation(field: TableField, axes: readonly { tag: string; min: number; default: number; max: number }[], variation: FontVariation, hasAvar: boolean): number[] {
+    const location: number[] = [];
+    let segments = 8;
+
+    for (const [index, axis] of axes.entries()) {
+        const at = Math.min(axis.max, Math.max(axis.min, variation[axis.tag] ?? axis.default));
+        let normalized = 0;
+
+        if (at < axis.default) {
+            normalized = (at - axis.default) / (axis.default - axis.min);
+        } else if (at > axis.default) {
+            normalized = (at - axis.default) / (axis.max - axis.default);
+        }
+
+        if (hasAvar && index < field("avar", 6, "axisCount")) {
+            const count = field("avar", segments, `axis ${index} positionMapCount`);
+            let previous: [number, number] | undefined;
+
+            for (let map = 0; map < count; map++) {
+                const from = f2dot14(field("avar", segments + 2 + 4 * map, "fromCoordinate"));
+                const to = f2dot14(field("avar", segments + 4 + 4 * map, "toCoordinate"));
+
+                if (normalized <= from) {
+                    normalized = previous === undefined || from === previous[0] ? to : previous[1] + ((normalized - previous[0]) * (to - previous[1])) / (from - previous[0]);
+                    break;
+                }
+
+                previous = [from, to];
+            }
+
+            segments += 2 + 4 * count;
+        }
+
+        location.push(normalized);
+    }
+
+    return location;
+}
+
+/**
+ * The HVAR advance delta of `glyph` at `location` (normalizedLocation): its delta set (through the advance width map,
+ * else the glyph id) in the item variation store, each region's delta scaled by how far `location` is inside it.
+ */
+function advanceDelta(field: TableField, field32: TableField, field8: TableField, location: readonly number[], glyph: number): number {
+    const store = field32("HVAR", 4, "itemVariationStoreOffset");
+    const mapOffset = field32("HVAR", 8, "advanceWidthMappingOffset");
+    let outer = 0;
+    let inner = glyph;
+
+    if (mapOffset !== 0) {
+        const format = field8("HVAR", mapOffset, "map format");
+        const entryFormat = field8("HVAR", mapOffset + 1, "map entryFormat");
+        const count = format === 0 ? field("HVAR", mapOffset + 2, "mapCount") : field32("HVAR", mapOffset + 2, "mapCount");
+        const entrySize = ((entryFormat >> 4) & 3) + 1;
+        const innerBits = (entryFormat & 0xf) + 1;
+        const at = mapOffset + (format === 0 ? 4 : 6) + Math.min(glyph, count - 1) * entrySize;
+        let entry = 0;
+
+        for (let byte = 0; byte < entrySize; byte++) {
+            entry = entry * 256 + field8("HVAR", at + byte, "map entry");
+        }
+
+        outer = Math.floor(entry / 2 ** innerBits);
+        inner = entry % 2 ** innerBits;
+    }
+
+    if (outer >= field("HVAR", store + 6, "itemVariationDataCount")) {
+        return 0;
+    }
+
+    const regions = store + field32("HVAR", store + 2, "variationRegionListOffset");
+    const regionAxes = field("HVAR", regions, "region axisCount");
+    const data = store + field32("HVAR", store + 8 + 4 * outer, `item variation data ${outer} offset`);
+
+    if (inner >= field("HVAR", data, "itemCount")) {
+        return 0;
+    }
+
+    const wordDeltaCount = field("HVAR", data + 2, "wordDeltaCount");
+    const longWords = (wordDeltaCount & 0x8000) !== 0;
+    const words = wordDeltaCount & 0x7fff;
+    const regionCount = field("HVAR", data + 4, "regionIndexCount");
+    const [wide, narrow] = longWords ? [4, 2] : [2, 1];
+    let at = data + 6 + 2 * regionCount + inner * (words * wide + (regionCount - words) * narrow);
+    let delta = 0;
+
+    for (let index = 0; index < regionCount; index++) {
+        const size = index < words ? wide : narrow;
+        let value = size === 4 ? field32("HVAR", at, "delta") | 0 : size === 2 ? int16(field("HVAR", at, "delta")) : (field8("HVAR", at, "delta") << 24) >> 24;
+        const region = regions + 4 + field("HVAR", data + 6 + 2 * index, "regionIndex") * regionAxes * 6;
+
+        at += size;
+
+        for (let axis = 0; axis < regionAxes && value !== 0; axis++) {
+            const start = f2dot14(field("HVAR", region + axis * 6, "startCoord"));
+            const peak = f2dot14(field("HVAR", region + axis * 6 + 2, "peakCoord"));
+            const end = f2dot14(field("HVAR", region + axis * 6 + 4, "endCoord"));
+            const coordinate = location[axis] ?? 0;
+
+            // An axis the region does not peak on, or a malformed one, leaves the scale as it is.
+            if (peak === 0 || start > peak || peak > end || (start < 0 && end > 0) || coordinate === peak) {
+                continue;
+            }
+
+            if (coordinate <= start || coordinate >= end) {
+                value = 0;
+            } else {
+                value *= coordinate < peak ? (coordinate - start) / (peak - start) : (end - coordinate) / (end - peak);
+            }
+        }
+
+        delta += value;
+    }
+
+    return delta;
 }

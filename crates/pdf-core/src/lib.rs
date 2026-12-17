@@ -58,10 +58,18 @@ const PX_PER_IN: f32 = 96.0;
 /// The page is drawn in px under this scale.
 const PT_PER_PX: f32 = PT_PER_IN / PX_PER_IN;
 
+/// A variable font's location in user coordinates, an entry per axis, as krilla takes it.
+type UserLocation = Vec<(krilla::text::Tag, f32)>;
+
 pub struct Renderer {
     fonts: FontContext,
     layout_cx: LayoutContext<Brush>,
-    pdf_fonts: HashMap<(u64, u32), Font>,
+    /// PDF fonts by blob id, face index and the named instance's normalized location (`text::font::coords_key`).
+    pdf_fonts: HashMap<(u64, u32, Vec<i16>), Font>,
+    /// Registered variable fonts' named instances by lower-case family (`text::font::named_instances`).
+    font_instances: HashMap<String, Vec<text::font::NamedInstance>>,
+    /// The user-space location of each named instance by blob id and normalized location, for its PDF font.
+    instance_locations: HashMap<(u64, Vec<i16>), UserLocation>,
     warnings: BTreeSet<String>,
     /// Run faces of the current render that no registered font provides (`text::font`).
     missing_fonts: Vec<MissingFont>,
@@ -128,6 +136,8 @@ impl Renderer {
             fonts,
             layout_cx: LayoutContext::new(),
             pdf_fonts: HashMap::new(),
+            font_instances: HashMap::new(),
+            instance_locations: HashMap::new(),
             warnings: BTreeSet::new(),
             missing_fonts: Vec::new(),
             images: HashMap::new(),
@@ -205,6 +215,29 @@ impl Renderer {
                         ..FontInfoOverride::default()
                     }),
                 );
+            }
+            // Windows lists a variable font's named instances as families of their own, which PowerPoint decks name
+            // ("Segoe UI Variable Display"); a run of one is shaped and drawn at the instance's location.
+            for instance in text::font::named_instances(&font) {
+                self.fonts.collection.register_fonts(
+                    data.clone(),
+                    Some(FontInfoOverride {
+                        family_name: Some(&instance.family),
+                        weight: Some(FontWeight::new(instance.weight)),
+                        ..FontInfoOverride::default()
+                    }),
+                );
+                let location = font
+                    .axes()
+                    .location(instance.variations.iter().map(|v| (skrifa::Tag::new(&v.tag.to_bytes()), v.value)));
+                let user = instance
+                    .variations
+                    .iter()
+                    .map(|v| (krilla::text::Tag::new(&v.tag.to_bytes()), v.value))
+                    .collect();
+                self.instance_locations
+                    .insert((data.id(), text::font::coords_key(location.coords().iter().map(|c| c.to_bits()))), user);
+                self.font_instances.entry(instance.family.to_ascii_lowercase()).or_default().push(instance);
             }
         }
         // parley appends the `emoji` generic family for emoji-presentation clusters.
@@ -290,7 +323,7 @@ impl Renderer {
             .and_then(|faces| then(self, &model, faces));
         self.fonts.collection = registered;
         if let Ok(ids) = &embedded {
-            self.pdf_fonts.retain(|(id, _), _| !ids.contains(id));
+            self.pdf_fonts.retain(|(id, _, _), _| !ids.contains(id));
         }
         drawn
     }

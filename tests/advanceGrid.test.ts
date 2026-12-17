@@ -5,7 +5,7 @@ import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
 import { FontFileError, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readFontWinMetrics, readGlyphAdvances } from "../packages/pptxgenjs/src/index";
 import type { GlyphAdvances, GlyphAdvancesResult } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
-import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
+import { fontMetricsLookup, readVariableInstances } from "../packages/pptxgenjs/src/fontMetrics";
 import { advanceGridWordSpacing, type DeviceTextArea, devicePositions, type GridCursor, type InWordAdvances, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
 import { floorTextWrapWidth, normalizeText } from "../packages/pptxgenjs/src/normalize/text";
 import { installedAdvances } from "./installedFonts";
@@ -630,6 +630,150 @@ describe("readGlyphAdvances", () => {
             expect(readGlyphAdvances(face(variable, valueFormat))).not.toHaveProperty("kerning");
             expect(readFontWinMetrics(face(variable, valueFormat)).pairKerning).toBe(false);
         }
+    });
+
+    test("names a variable font's instances as Windows lists them and reads advances at their location, as PowerPoint lays out Segoe UI Variable Display (#861)", () => {
+        // Axes opsz 6-12-36 and wght 100-400-900. fvar: header, two axis records, four instances (opsz, wght): Text
+        // Regular, Display Regular, Semibold and Bold.
+        const fixed = (value: number) => [value, 0];
+        const fvar = words(
+            1,
+            0,
+            16,
+            2,
+            2,
+            20,
+            4,
+            12,
+            0x6f70,
+            0x737a,
+            ...fixed(6),
+            ...fixed(12),
+            ...fixed(36),
+            0,
+            256,
+            0x7767,
+            0x6874,
+            ...fixed(100),
+            ...fixed(400),
+            ...fixed(900),
+            0,
+            257,
+            ...[
+                [12, 400],
+                [36, 400],
+                [36, 600],
+                [36, 700],
+            ].flatMap(([opsz = 0, wght = 0]) => [258, 0, ...fixed(opsz), ...fixed(wght)]),
+        );
+        // STAT 1.1: design axes wght (ordering 1) then opsz (ordering 0); axis values Text (opsz 6-18) and Display
+        // (18-36), format 2, then Regular (elidable), Semibold and Bold, format 1.
+        const stat = words(
+            1,
+            1,
+            8,
+            2,
+            0,
+            20,
+            5,
+            0,
+            36,
+            2,
+            0x7767,
+            0x6874,
+            257,
+            1,
+            0x6f70,
+            0x737a,
+            256,
+            0,
+            10,
+            30,
+            50,
+            62,
+            74,
+            2,
+            1,
+            0,
+            260,
+            ...fixed(12),
+            ...fixed(6),
+            ...fixed(18),
+            2,
+            1,
+            0,
+            261,
+            ...fixed(36),
+            ...fixed(18),
+            ...fixed(36),
+            1,
+            0,
+            2,
+            2,
+            ...fixed(400),
+            1,
+            0,
+            0,
+            262,
+            ...fixed(600),
+            1,
+            0,
+            0,
+            263,
+            ...fixed(700),
+        );
+        const strings: [number, string][] = [
+            [16, "Lorem Sans"],
+            [2, "Regular"],
+            [260, "Text"],
+            [261, "Display"],
+            [262, "Semibold"],
+            [263, "Bold"],
+        ];
+        const records: number[] = [];
+        const text: number[] = [];
+
+        for (const [id, value] of strings) {
+            records.push(3, 1, 0x409, id, 2 * value.length, 2 * text.length);
+            text.push(...[...value].map(character => character.charCodeAt(0)));
+        }
+
+        const name = words(0, strings.length, 6 + 12 * strings.length, ...records, ...text);
+        // avar maps opsz 0.5 to 0.25; HVAR adds 40 units to glyph 1 ("A") at opsz's max, through one region.
+        const avar = words(1, 0, 0, 2, 4, 0xc000, 0xc000, 0, 0, 0x2000, 0x1000, 0x4000, 0x4000, 3, 0xc000, 0xc000, 0, 0, 0x4000, 0x4000);
+        const hvar = words(1, 0, 0, 20, 0, 0, 0, 0, 0, 0, 1, 0, 12, 1, 0, 28, 2, 1, 0, 0x4000, 0x4000, 0, 0, 0, 4, 0, 1, 0, 0x0028, 0);
+        const font = sfnt({
+            cmap: CMAP_FORMAT_4,
+            advances: [500, 600, 700],
+            glyphs: 4,
+            extra: [
+                { tag: "fvar", bytes: fvar },
+                { tag: "STAT", bytes: stat },
+                { tag: "name", bytes: name },
+                { tag: "avar", bytes: avar },
+                { tag: "HVAR", bytes: hvar },
+            ],
+        });
+
+        expect(readVariableInstances(font)).toEqual([
+            { family: "Lorem Sans Text", weight: 400, variation: { opsz: 12, wght: 400 } },
+            { family: "Lorem Sans Display", weight: 400, variation: { opsz: 36, wght: 400 } },
+            { family: "Lorem Sans Display Semibold", weight: 600, variation: { opsz: 36, wght: 600 } },
+            { family: "Lorem Sans Display", weight: 700, variation: { opsz: 36, wght: 700 } },
+        ]);
+
+        for (const [variation, advance] of [
+            [{}, 600],
+            [{ opsz: 36, wght: 400 }, 640],
+            [{ opsz: 24 }, 610],
+            [{ opsz: 6 }, 600],
+            [{ wght: 900 }, 600],
+        ] as const) {
+            expect(readGlyphAdvances(font, 0, variation).advances.get(65)).toBe(advance);
+        }
+
+        // A static font has no instances.
+        expect(readVariableInstances(sfnt({ cmap: CMAP_FORMAT_4, advances: [500], glyphs: 4 }))).toEqual([]);
     });
 
     test("kerns a glyph several code points map only as the last of them, and as the space, as PowerPoint does (#539)", () => {

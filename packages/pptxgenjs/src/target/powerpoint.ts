@@ -438,9 +438,13 @@ const HIGHLIGHT_BAND = Object.freeze({
  * 2.25 has and 2.03 does not. Office's cloud faces (Aptos, Aptos Display, Aptos Narrow, Grandview, Tenorite, Seaford,
  * Skeena, Bierstadt, Gill Sans MT, Franklin Gothic Book) are kerned from 12pt; Aptos's three by their `kern` table
  * (24pt line ends -21.96 and -19.25pt against -21.97 and -19.28pt).
- * shortcut: a variable face with only one of the two traits stays unkerned, Display is kerned as Text, and named
- * instances ("Segoe UI Variable Text") are not resolved to the variable file here; revisit when an installed face
- * with one trait is measured. The renderers (Chromium's HarfBuzz and pdf-core's harfrust read the `kern` table only without a GPOS `kern`
+ * A named instance's face ("Segoe UI Variable Display") is the variable font at the instance's location
+ * (readVariableInstances): the export's unkerned advances are 2.03's HVAR advances there for Display (opsz 36) and
+ * Text, and its Text and Small pairs the default instance's, which every instance is kerned with. 2.25's Display pairs
+ * are its own (AT -89, Vo -81 of 2048 against 2.03's -147 and -130; 24pt line ends 2.2pt apart), and so are its Small
+ * advances (2.03's at opsz 5, not the instance's 8; 13.7pt narrower at 24pt): neither follows from 2.03's tables.
+ * shortcut: a variable face with only one of the two traits stays unkerned; revisit when an installed face with one
+ * trait is measured. The renderers (Chromium's HarfBuzz and pdf-core's harfrust read the `kern` table only without a GPOS `kern`
  * feature) so draw every run on the advance grid unkerned and its letter-spacing carries the `kern` pairs
  * (`advanceGridWordSpacing`). It
  * adds a paragraph's space after and the next one's space before: measured against its own PDF export of 18pt Arial,

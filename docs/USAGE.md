@@ -573,8 +573,11 @@ The `@pdflapas/pptxgenjs/html` entry has no default resolver.
 break elsewhere. The PowerPoint target adds that rounding to each run's `letter-spacing`, from the advance
 widths of the font the run's face, weight and style resolve to. `options.resolveGlyphAdvances(face, bold,
 italic)` finds them: by default on Node the installed font fontconfig matches (when its family is the face),
-read with `readGlyphAdvances(bytes, faceIndex = 0)`, which is browser-safe and throws `FontFileError` on a
-font it cannot read. It is called at most once per face, weight and style per presentation, never for the
+read with `readGlyphAdvances(bytes, faceIndex = 0, variation = {})`, which is browser-safe and throws `FontFileError` on a
+font it cannot read. A face that names a variable font's named instance as Windows lists it ("Segoe UI Variable
+Display", "Segoe UI Variable Text Semibold") resolves to the variable font, its advances read at the instance's
+location (`variation`, which `readVariableInstances(bytes, faceIndex = 0)` lists by family and weight; its Bold for a
+bold run). It is called at most once per face, weight and style per presentation, never for the
 LibreOffice target. It returns `{ kind: "advances", advances }`, `{ kind: "unknown" }` or `{ kind: "unreadable",
 face, path, reason }` (natural advances, and a `warnings()` line, as for `resolveFontMetrics`); anything else, or
 advances that are not `{ unitsPerEm, advances: Map<codePoint, fontUnits> }` with an optional

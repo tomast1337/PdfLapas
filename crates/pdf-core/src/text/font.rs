@@ -1,9 +1,13 @@
 //! Font family fallback stacks, and the run faces a render could not use.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
+use parley::setting::{FontVariation, Tag};
 use skrifa::raw::FileRef;
 use skrifa::raw::TableProvider;
+use skrifa::raw::tables::stat::{AxisValue, AxisValueTableFlags};
+use skrifa::string::StringId;
+use skrifa::{FontRef, MetadataProvider};
 
 use crate::Renderer;
 use crate::model::{ObjectStyle, Presentation, SlideObject, TextBox};
@@ -173,6 +177,131 @@ impl Renderer {
     }
 }
 
+const WGHT: Tag = Tag::new(b"wght");
+/// The `wght` of a family's Bold, the instance a bold run takes.
+const BOLD_WEIGHT: f32 = 700.0;
+const REGULAR_WEIGHT: f32 = 400.0;
+
+/// A variable font's named instance (fvar) under the family Windows, so PowerPoint, lists it by: the font's typographic
+/// family followed by the STAT names of its location in STAT's axis order, but for an elidable one (Regular) and Bold,
+/// the bold of the family without it ("Segoe UI Variable Display Semibold", "Segoe UI Variable Display" at 400 and
+/// 700). `packages/pptxgenjs/src/fontMetrics.ts`'s readVariableInstances names them alike for the metrics.
+pub(crate) struct NamedInstance {
+    pub(crate) family: String,
+    pub(crate) weight: f32,
+    /// Its location in user coordinates, an entry per fvar axis.
+    pub(crate) variations: Vec<FontVariation>,
+}
+
+/// A normalized location's coordinates (F2Dot14 bits) without its trailing default ones: the key a named instance's
+/// location and a shaped run's are compared by.
+pub(crate) fn coords_key(coords: impl Iterator<Item = i16>) -> Vec<i16> {
+    let mut key: Vec<i16> = coords.collect();
+    while key.last() == Some(&0) {
+        key.pop();
+    }
+    key
+}
+
+/// The location a run of `face` is shaped at when `face` is a named instance's family (`Renderer::font_instances`):
+/// its Bold's for a bold run, else its other one's.
+pub(crate) fn instance_variations<'a>(instances: &'a HashMap<String, Vec<NamedInstance>>, face: &str, bold: bool) -> Option<&'a [FontVariation]> {
+    let family = instances.get(&face.to_ascii_lowercase())?;
+    family
+        .iter()
+        .find(|instance| (instance.weight == BOLD_WEIGHT) == bold)
+        .or(family.first())
+        .map(|instance| instance.variations.as_slice())
+}
+
+/// `font`'s named instances (NamedInstance), one per family and weight; none for a static font or one without STAT.
+pub(crate) fn named_instances(font: &FontRef) -> Vec<NamedInstance> {
+    let (Ok(fvar), Ok(stat)) = (font.fvar(), font.stat()) else {
+        return Vec::new();
+    };
+    let (Ok(axes), Ok(records), Ok(design)) = (fvar.axes(), fvar.instances(), stat.design_axes()) else {
+        return Vec::new();
+    };
+    let string = |id: StringId| font.localized_strings(id).english_or_first().map(|name| name.to_string());
+    let Some(base) = string(StringId::TYPOGRAPHIC_FAMILY_NAME).or_else(|| string(StringId::FAMILY_NAME)) else {
+        return Vec::new();
+    };
+    // STAT's axis values of formats 1 to 3: the axis, its order in names, the name ("" when elidable), the nominal
+    // value and the range it covers (a format 2 range, else the value).
+    let mut values: Vec<(Tag, u16, String, f32, f32, f32)> = Vec::new();
+    if let Some(Ok(array)) = stat.offset_to_axis_values() {
+        for value in array.axis_values().iter().flatten() {
+            let (axis, flags, name, at, min, max) = match &value {
+                AxisValue::Format1(v) => (v.axis_index(), v.flags(), v.value_name_id(), v.value(), v.value(), v.value()),
+                AxisValue::Format2(v) => (
+                    v.axis_index(),
+                    v.flags(),
+                    v.value_name_id(),
+                    v.nominal_value(),
+                    v.range_min_value(),
+                    v.range_max_value(),
+                ),
+                AxisValue::Format3(v) => (v.axis_index(), v.flags(), v.value_name_id(), v.value(), v.value(), v.value()),
+                AxisValue::Format4(_) => continue,
+            };
+            let Some(record) = design.get(usize::from(axis)) else {
+                continue;
+            };
+            let name = if flags.contains(AxisValueTableFlags::ELIDABLE_AXIS_VALUE_NAME) {
+                None
+            } else {
+                string(name)
+            };
+            values.push((
+                Tag::new(&record.axis_tag().to_be_bytes()),
+                record.axis_ordering(),
+                name.unwrap_or_default(),
+                at.to_f32(),
+                min.to_f32(),
+                max.to_f32(),
+            ));
+        }
+    }
+    values.sort_by_key(|value| value.1);
+    let mut instances: Vec<NamedInstance> = Vec::new();
+    for record in records.iter().flatten() {
+        let variations: Vec<FontVariation> = axes
+            .iter()
+            .zip(record.coordinates)
+            .map(|(axis, at)| FontVariation::new(Tag::new(&axis.axis_tag().to_be_bytes()), at.get().to_f32()))
+            .collect();
+        let weight = variations.iter().find(|v| v.tag == WGHT).map_or(REGULAR_WEIGHT, |v| v.value);
+        // Per axis the value whose range holds the instance with the nearest nominal value: (axis, name, distance).
+        let mut named: Vec<(Tag, &str, f32)> = Vec::new();
+        for (tag, _, name, at, min, max) in &values {
+            let Some(here) = variations.iter().find(|v| v.tag == *tag).map(|v| v.value) else {
+                continue;
+            };
+            if here < *min || here > *max {
+                continue;
+            }
+            let name = if *tag == WGHT && weight == BOLD_WEIGHT { "" } else { name.as_str() };
+            let distance = (here - at).abs();
+            match named.iter_mut().find(|seen| seen.0 == *tag) {
+                Some(seen) if distance < seen.2 => *seen = (*tag, name, distance),
+                Some(_) => {}
+                None => named.push((*tag, name, distance)),
+            }
+        }
+        let mut family = base.clone();
+        for (_, name, _) in &named {
+            if !name.is_empty() {
+                family.push(' ');
+                family.push_str(name);
+            }
+        }
+        if family.len() > base.len() && !instances.iter().any(|seen| seen.family == family && seen.weight == weight) {
+            instances.push(NamedInstance { family, weight, variations });
+        }
+    }
+    instances
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,6 +379,121 @@ mod tests {
                 ..build::run("中", "Arial", 30.0)
             };
             assert_eq!(first_glyph_family(&mut r, run).as_deref(), Some(family), "{lang:?}");
+        }
+    }
+
+    /// `font` with `tables` added or replacing its own of the same tag, its table directory rebuilt (checksums 0).
+    fn with_tables(font: &[u8], tables: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let count = usize::from(u16::from_be_bytes([font[4], font[5]]));
+        let mut all: Vec<([u8; 4], Vec<u8>)> = tables.iter().map(|(tag, bytes)| (**tag, bytes.clone())).collect();
+        for record in (0..count).map(|i| 12 + 16 * i) {
+            let tag: [u8; 4] = font[record..record + 4].try_into().expect("a tag");
+            let field = |at: usize| u32::from_be_bytes(font[record + at..record + at + 4].try_into().expect("a field")) as usize;
+            if !all.iter().any(|(seen, _)| *seen == tag) {
+                all.push((tag, font[field(8)..field(8) + field(12)].to_vec()));
+            }
+        }
+        all.sort_by_key(|(tag, _)| *tag);
+        let mut out = font[..4].to_vec();
+        out.extend((all.len() as u16).to_be_bytes());
+        out.extend([0u8; 6]);
+        let mut offset = 12 + 16 * all.len();
+        let mut data = Vec::new();
+        for (tag, bytes) in &all {
+            out.extend(tag);
+            out.extend([0u8; 4]);
+            out.extend((offset as u32).to_be_bytes());
+            out.extend((bytes.len() as u32).to_be_bytes());
+            data.extend(bytes);
+            data.resize(data.len().next_multiple_of(4), 0);
+            offset = 12 + 16 * all.len() + data.len();
+        }
+        out.extend(data);
+        out
+    }
+
+    /// Big-endian 16-bit words.
+    fn words(values: &[i32]) -> Vec<u8> {
+        values.iter().flat_map(|&v| (v as u16).to_be_bytes()).collect()
+    }
+
+    #[test]
+    fn shapes_and_draws_a_named_instance_family_at_its_location() {
+        let Some(sans) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: named instances not checked");
+        };
+        // Liberation Sans made variable in name only: axes opsz 6-12-36 and wght 100-400-900 (no gvar), instances
+        // Display Regular, Semibold and Bold at opsz 36; STAT names opsz 18 and up Display, wght 600 Semibold and 700
+        // Bold, 400 Regular (elidable). Windows lists them as "Lorem Sans Display" (Regular and Bold) and "Lorem Sans
+        // Display Semibold".
+        let fixed = |v: i32| [v, 0];
+        let mut fvar = vec![1, 0, 16, 2, 2, 20, 3, 12, 0x6f70, 0x737a];
+        fvar.extend(fixed(6).iter().chain(&fixed(12)).chain(&fixed(36)));
+        fvar.extend([0, 256, 0x7767, 0x6874]);
+        fvar.extend(fixed(100).iter().chain(&fixed(400)).chain(&fixed(900)));
+        fvar.extend([0, 257]);
+        for wght in [400, 600, 700] {
+            fvar.extend([258, 0]);
+            fvar.extend(fixed(36).iter().chain(&fixed(wght)));
+        }
+        let mut stat = vec![1, 1, 8, 2, 0, 20, 4, 0, 36, 2, 0x6f70, 0x737a, 256, 0, 0x7767, 0x6874, 257, 1, 8, 28, 40, 52];
+        stat.extend([2, 0, 0, 261]);
+        stat.extend(fixed(36).iter().chain(&fixed(18)).chain(&fixed(36)));
+        for (flags, name, wght) in [(2, 2, 400), (0, 262, 600), (0, 263, 700)] {
+            stat.extend([1, 1, flags, name]);
+            stat.extend(fixed(wght));
+        }
+        let names = [
+            (1, "Lorem Sans"),
+            (2, "Regular"),
+            (16, "Lorem Sans"),
+            (261, "Display"),
+            (262, "Semibold"),
+            (263, "Bold"),
+        ];
+        let mut name = vec![0, names.len() as i32, 6 + 12 * names.len() as i32];
+        let mut text: Vec<i32> = Vec::new();
+        for (id, value) in names {
+            name.extend([3, 1, 0x409, id, 2 * value.len() as i32, 2 * text.len() as i32]);
+            text.extend(value.encode_utf16().map(i32::from));
+        }
+        name.extend(text);
+        let variable = with_tables(&sans, &[(b"fvar", words(&fvar)), (b"STAT", words(&stat)), (b"name", words(&name))]);
+        let instances = named_instances(&FontRef::new(&variable).expect("a font"));
+        let listed: Vec<(&str, f32)> = instances.iter().map(|i| (i.family.as_str(), i.weight)).collect();
+        assert_eq!(
+            listed,
+            [
+                ("Lorem Sans Display", 400.0),
+                ("Lorem Sans Display Semibold", 600.0),
+                ("Lorem Sans Display", 700.0)
+            ]
+        );
+
+        let mut r = Renderer::new();
+        r.add_font(sans);
+        r.add_font(variable);
+        // The run's normalized location: opsz at its max (1.0), wght at 0, 0.6 (700) or 0.4 (600), in F2Dot14.
+        for (face, bold, coords) in [
+            ("Lorem Sans Display", false, vec![0x4000]),
+            ("Lorem Sans Display", true, vec![0x4000, 9831]),
+            ("lorem sans display semibold", false, vec![0x4000, 6554]),
+        ] {
+            let mut run = build::run("x", face, 30.0);
+            run.bold = bold;
+            let mut layout = BoxLayout::default();
+            r.fit_text(&build::text_box(vec![build::paragraph(vec![run], 36.0, 30.0)]), 400.0, 100.0, &mut layout);
+            let line = layout.paras[0].layout.lines().next().expect("one line");
+            let Some(parley::PositionedLayoutItem::GlyphRun(glyph_run)) = line.items().next() else {
+                panic!("the line starts with a glyph run");
+            };
+            let shaped: Vec<i16> = glyph_run.run().normalized_coords().iter().map(|c| c.to_bits()).collect();
+            assert_eq!(coords_key(shaped.iter().copied()), coords, "{face} bold {bold}");
+            // Drawn at the instance's location, not the default one.
+            let font = glyph_run.run().font().clone();
+            assert!(r.instance_locations.contains_key(&(font.data.id(), coords.clone())), "{face} bold {bold}");
+            assert!(r.pdf_font(&font, &shaped).is_some());
+            assert!(r.pdf_fonts.keys().any(|(_, _, key)| *key == coords), "{face} bold {bold}");
         }
     }
 

@@ -3,7 +3,7 @@ import { UnsupportedChartError } from "./chart/errors";
 import { API_COMPATIBILITY, CHART_TYPE_COMPATIBILITY, COMPATIBILITY, SHAPE_GEOMETRY_COMPATIBILITY } from "./compatibility";
 import { parseComponentProps } from "./components/schema";
 import { PPTX_DEFAULTS, PPTX_DEFAULTS_VERSION } from "./defaults";
-import { FontFileError, readFontWinMetrics, readGlyphAdvances } from "./fontMetrics";
+import { FontFileError, readFontWinMetrics, readGlyphAdvances, readVariableInstances } from "./fontMetrics";
 import { tableMarginToCSS, textMarginToCSS } from "./normalize/margin";
 import { PuppeteerGen } from "./PuppeteerGen";
 import { UnsupportedFeatureError } from "./UnsupportedFeatureError";
@@ -63,6 +63,8 @@ export {
     readFontWinMetrics,
     // Reads a font file's advance widths for the `resolveGlyphAdvances` option (the PowerPoint advance grid).
     readGlyphAdvances,
+    // A variable font's named instances as Windows lists them, for readGlyphAdvances's `variation` (#861).
+    readVariableInstances,
     pointsToPixels,
     // The faces the PowerPoint target needs installed, with what goes wrong without each (#407).
     POWERPOINT_FACES,
@@ -79,6 +81,7 @@ export {
 };
 export default PuppeteerGen;
 
+export type { FontVariation, VariableInstance } from "./fontMetrics";
 export type { UnsupportedChartDetails, UnsupportedChartReason } from "./chart/errors";
 export type { ChartExtensionInput, ChartExtensionOptions } from "./chart/types";
 export type { ApiEntry, ApiStatus, CompatibilityEntry, CompatibilityStatus } from "./compatibility";

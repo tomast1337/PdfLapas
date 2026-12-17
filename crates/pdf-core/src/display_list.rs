@@ -525,7 +525,7 @@ impl Renderer {
             return;
         }
         let bold = if run.embolden > 0.0 { fonts.bold.get(&bold_key(run)) } else { None };
-        let Some(font) = bold.map(|(font, _)| font.clone()).or_else(|| self.pdf_font(data)) else {
+        let Some(font) = bold.map(|(font, _)| font.clone()).or_else(|| self.pdf_font(data, &[])) else {
             self.warn("font could not be embedded");
             return;
         };

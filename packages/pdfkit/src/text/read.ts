@@ -169,6 +169,8 @@ export type TextBox = {
     readonly direction: TurnedDirection;
     /** `stacked` (`wordArtVert` on the LibreOffice target): every character on a line of its own, as pdf-core's stack_lines. */
     readonly stacked?: true;
+    /** `data-decoration-shift`: along and across its lines, px, its underlines and strikes lie from where its glyphs put them; omitted: 0 0. */
+    readonly decorationShift?: readonly [number, number];
 };
 
 export type TurnedDirection = "horizontal" | "vertical" | "vertical270" | "eastAsianVertical" | "mongolianVertical" | "stackedColumns" | "stackedColumnsRightToLeft";
@@ -410,6 +412,14 @@ function readColumns(paragraph: Element, style: Style, lineHeight: number): Para
  */
 export function readTextBox(box: Element, style: Style, report: Report): ReadTextBox {
     const direction = attribute(box, "data-text-direction", "horizontal");
+    const shiftValue = attribute(box, "data-decoration-shift", "0px 0px");
+    const shiftParts = shiftValue.trim().split(/\s+/).map(px);
+    const [shiftX, shiftY] = shiftParts;
+
+    if (shiftParts.length !== 2 || shiftX?.kind !== "parsed" || shiftY?.kind !== "parsed") {
+        throw new Error(`invalid PdfLapas HTML: a text box's data-decoration-shift '${shiftValue}' is not two finite px lengths`);
+    }
+
     const anchor = take(style, "align-items", "center");
     const whiteSpace = take(style, "white-space", "pre-wrap");
 
@@ -1148,6 +1158,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             mirrored: transform === "scaleX(-1)",
             direction: direction === "stacked" ? "horizontal" : (direction as TurnedDirection), // `as`: checked against TURNED
             ...(direction === "stacked" ? { stacked: true as const } : {}),
+            ...(shiftX.value !== 0 || shiftY.value !== 0 ? { decorationShift: [shiftX.value, shiftY.value] as const } : {}),
         },
     };
 }

@@ -292,6 +292,8 @@ pub(crate) struct TextBox {
     pub(crate) direction: TextDirection,
     /// `.text-content` `transform: scaleX(-1)`: the text mirrors back inside a box flipped one way (HTML_PROFILE).
     pub(crate) mirrored: bool,
+    /// `data-decoration-shift`: right and down, px, the underlines and strikes lie from where the glyphs put them.
+    pub(crate) decoration_shift: [f32; 2],
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -890,6 +892,7 @@ pub(crate) mod build {
             fit: TextFit::None,
             direction: TextDirection::Horizontal,
             mirrored: false,
+            decoration_shift: [0.0; 2],
         }
     }
 }

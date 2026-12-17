@@ -140,7 +140,7 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
                 doc.transform(a, b, c, d, e, f);
             }
 
-            drawLayout(paint, laid.layout, turned.frame.x + turned.box.padding[3], laid.top);
+            drawLayout(paint, laid.layout, turned.frame.x + turned.box.padding[3], laid.top, turned.box.decorationShift);
             if (transformed) {
                 doc.restore();
             }
@@ -332,6 +332,7 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
                 "data-text-fit-scales",
                 "data-text-fit-tolerance",
                 "data-text-direction",
+                "data-decoration-shift",
                 "data-slide",
                 "data-image-sizing",
                 "data-line-dash-array",

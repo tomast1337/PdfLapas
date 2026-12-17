@@ -645,6 +645,12 @@ export type FontWinMetrics = {
      * (RenderingTargetProfile.stackedText). Omitted: winAscent and winDescent, which `readFontWinMetrics` leaves it for.
      */
     readonly line?: { readonly ascent: number; readonly descent: number };
+    /**
+     * A face with vertical metrics: its hhea ascender and minus descender in font units, both not negative, where they
+     * differ from winAscent and winDescent. The PowerPoint target centres an upright run's decorations on its line from
+     * them (#942). Omitted: winAscent and winDescent.
+     */
+    readonly horizontalLine?: { readonly ascent: number; readonly descent: number };
 };
 /** Font metrics keyed by lower-case face name. */
 export type FontMetricsTable = Readonly<Record<string, FontWinMetrics>>;

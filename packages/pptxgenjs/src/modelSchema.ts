@@ -264,6 +264,7 @@ const textBox = z.strictObject({
     fit: z.enum(["none", "shrink", "resize"]),
     direction: z.enum(["horizontal", "vertical", "vertical270", "eastAsianVertical", "mongolianVertical", "stacked", "stackedColumns", "stackedColumnsRightToLeft"]),
     rtl: z.boolean(),
+    decorationShift: z.tuple([pxValue, pxValue]).optional(),
 });
 
 const shape = z.strictObject({

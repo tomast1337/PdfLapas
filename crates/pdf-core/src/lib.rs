@@ -109,6 +109,8 @@ pub struct Renderer {
     positioned: Vec<parley::Glyph>,
     glyphs: Vec<KrillaGlyph>,
     decoration_segments: Vec<crate::text::draw::Segment>,
+    /// The text box being drawn's `decoration_shift`, which its underlines and strikes move by (`draw_text`).
+    decoration_shift: [f32; 2],
     /// The blob of each font file `add_font` registered, in order: a component's face names its file by this order.
     font_files: Vec<u64>,
     /// The font of each face the current render's component display lists name (`lay_out_components`).
@@ -161,6 +163,7 @@ impl Renderer {
             positioned: Vec::new(),
             glyphs: Vec::new(),
             decoration_segments: Vec::new(),
+            decoration_shift: [0.0; 2],
             font_files: Vec::new(),
             component_fonts: Vec::new(),
             resources: paged::Resources::default(),

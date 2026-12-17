@@ -259,7 +259,7 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
                 // the larger of the two winning, as pdf-core's profile/table.rs reads it.
                 height = Math.max(height, checkLength("cell text min-height", takePx(textStyle, "min-height", 0)));
 
-                reportUnread(textBox, textStyle, ["data-text-fit", "data-text-direction"], report, CELL_TEXT_LAYOUT);
+                reportUnread(textBox, textStyle, ["data-text-fit", "data-text-direction", "data-decoration-shift"], report, CELL_TEXT_LAYOUT);
                 reportUnread(cell, cellStyle, CELL_ATTRIBUTES, report, CELL_LAYOUT);
                 cells.push({
                     colspan: readSpan(cell, "colspan"),
@@ -413,7 +413,7 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
             paint.doc.transform(a, b, c, d, e, f);
         }
 
-        drawLayout(paint, layout, turned.frame.x + turned.box.padding[3], anchorTop(turned.box, layout, turned.frame));
+        drawLayout(paint, layout, turned.frame.x + turned.box.padding[3], anchorTop(turned.box, layout, turned.frame), turned.box.decorationShift);
         if (text.direction !== "horizontal") {
             paint.doc.restore();
         }

@@ -110,7 +110,7 @@ function inheritedOptions(parent: PptxGenJS.TextPropsOptions, child: PptxGenJS.T
 
 /**
  * Whether `target` kerns a run: PptxGenJS writes `kern="0"` with `charSpacing`, and inherits 12pt otherwise. PowerPoint
- * kerns only from a face's `kern` table, and from GPOS only in a CFF face without one (target/powerpoint.ts,
+ * kerns only from a face's `kern` table, and from GPOS only in a CFF face or a variable one whose pairs vary without one (target/powerpoint.ts,
  * readGlyphAdvances): a face whose `pairKerning` is false, or
  * whose advances in the run's weight and style are read with no `kern` pairs, is drawn unkerned. A face whose advances
  * are not read (its font is not found or not readable) is kerned only when its metrics say `pairKerning: true`

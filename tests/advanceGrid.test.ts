@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import type PptxGenJS from "pptxgenjs";
 import { existsSync, readFileSync } from "node:fs";
 import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
-import { FontFileError, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readGlyphAdvances } from "../packages/pptxgenjs/src/index";
+import { FontFileError, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readFontWinMetrics, readGlyphAdvances } from "../packages/pptxgenjs/src/index";
 import type { GlyphAdvances, GlyphAdvancesResult } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
@@ -591,6 +591,45 @@ describe("readGlyphAdvances", () => {
         // A TrueType face's GPOS is not read, and a kern table, even Apple's, replaces GPOS.
         expect(face("truetype")).not.toHaveProperty("kerning");
         expect(face("cff", words(1, 0, 0, 0))).not.toHaveProperty("kerning");
+        // A variable TrueType face whose lookups mix formats 1 and 2 is not kerned from GPOS, as Sitka is not (#861).
+        expect(
+            readGlyphAdvances(
+                sfnt({
+                    cmap: CMAP_FORMAT_4,
+                    advances: [500, 600, 700],
+                    glyphs: 4,
+                    extra: [
+                        { tag: "fvar", bytes: words(0) },
+                        { tag: "GPOS", bytes: gpos },
+                    ],
+                }),
+            ),
+        ).not.toHaveProperty("kerning");
+    });
+
+    test("kerns a variable TrueType face from GPOS only when its kern lookups are format 1 with varying values, as PowerPoint kerns Segoe UI Variable (#861)", () => {
+        // GPOS: one "kern" feature with lookup 0, a format 1 pair subtable (A C -50) whose valueFormat1 is `valueFormat`:
+        // 0x44 is XAdvance and XAdvDevice (a VariationIndex offset, 0 here), 0x04 XAdvance alone.
+        const gpos = (valueFormat: number) => words(1, 0, 10, 10, 24, 1, 0x6b65, 0x726e, 8, 0, 1, 0, 1, 4, 2, 0, 1, 8, ...(valueFormat === 0x44 ? [1, 20, 0x44, 0, 1, 12, 1, 3, -50, 0, 1, 1, 1] : [1, 18, 0x04, 0, 1, 12, 1, 3, -50, 1, 1, 1]));
+        const face = (variable: boolean, valueFormat: number) =>
+            sfnt({
+                cmap: CMAP_FORMAT_4,
+                advances: [500, 600, 700],
+                glyphs: 4,
+                extra: [{ tag: "OS/2", bytes: words(...new Array<number>(37).fill(0), 950, 250) }, ...(variable ? [{ tag: "fvar", bytes: words(0) }] : []), { tag: "GPOS", bytes: gpos(valueFormat) }],
+            });
+
+        expect(readGlyphAdvances(face(true, 0x44)).kerning).toEqual(new Map([[65, new Map([[67, -50]])]]));
+        expect(readFontWinMetrics(face(true, 0x44)).pairKerning).toBe(true);
+
+        // Fixed values (Sitka's, Bahnschrift's) or a static face (Segoe UI Variable's own default instance) are not.
+        for (const [variable, valueFormat] of [
+            [true, 0x04],
+            [false, 0x44],
+        ] as const) {
+            expect(readGlyphAdvances(face(variable, valueFormat))).not.toHaveProperty("kerning");
+            expect(readFontWinMetrics(face(variable, valueFormat)).pairKerning).toBe(false);
+        }
     });
 
     test("kerns a glyph several code points map only as the last of them, and as the space, as PowerPoint does (#539)", () => {

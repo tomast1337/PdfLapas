@@ -260,15 +260,21 @@ the tag has none); only the Release workflow passes it.
 
 `.github/workflows/release.yml` (manual, or on a `v*` tag) runs every CI job, rebuilds the `.wasm` in Docker and
 checks it matches CI's build and the committed hash, then runs `scripts/release.ts`. On a tag it first checks every
-package version matches the tag, passes `--upload` with the workflow's own `GITHUB_TOKEN` (no other secret), and
-attests the zip and its tarballs. A manual run only dry-runs and keeps the zip as a workflow artifact.
+package version matches the tag, passes `--upload --tag <tag>` with the workflow's own `GITHUB_TOKEN` (no other
+secret), and attests the zip and its tarballs. A manual run only dry-runs and keeps the zip as a workflow artifact.
+
+**Versions are lockstep.** Every package under `packages/` carries the same version, and
+the release has that version: the packages pin each other exactly and ship together in one zip, so one number says
+which set a user has. `scripts/release.ts` refuses packages with different versions, and `tests/release.test.ts`
+checks the workspace. Bump the major version for any breaking change in any package, and list it in `CHANGELOG.md`.
 
 Each release:
 
-1. On a branch, bump every package (the private ones too, so the versions stay equal) and open a PR:
+1. On a branch, bump every package and add the version's section to `CHANGELOG.md` (breaking changes first, each
+   with its PR), then open a PR:
 
     ```bash
-    for package in packages/*/; do (cd "$package" && bun pm version 0.3.0 --no-git-tag-version); done
+    for package in packages/*/; do (cd "$package" && bun pm version 1.1.0 --no-git-tag-version); done
     ```
 
 2. Merge it, then tag the merge commit on `main` and push the tag. The Release workflow builds the zip and
@@ -276,8 +282,14 @@ Each release:
 
     ```bash
     git switch main && git pull --ff-only
-    git tag -a v0.3.0 -m v0.3.0 && git push origin v0.3.0
+    git tag -a v1.1.0 -m v1.1.0 && git push origin v1.1.0
     ```
+
+**Release candidates.** To try the workflow, the upload and the full zip (with every native library CI builds)
+before a release, tag the same commit `v<version>-rc.<n>` instead, with no version bump: the workflow names the zip
+`pdflapas-<version>-rc.<n>.zip`, marks the GitHub release as a prerelease, and the tarballs inside keep `<version>`.
+Tag `v<version>` once a candidate is good. A candidate is for checking the release, not for users: its tarballs
+have the same names and version as the final release's, with other bytes once anything merged in between.
 
 `@pdflapas/native` and its platform packages (`@pdflapas/native-linux-x64-gnu`, `-linux-arm64-gnu`,
 `-linux-x64-musl`, `-linux-arm64-musl`, `-darwin-arm64`, `-darwin-x64`, `-win32-x64-msvc`) are in the zip; npm

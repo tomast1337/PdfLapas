@@ -1,0 +1,133 @@
+# Changelog
+
+Every `@pdflapas/*` package carries the same version and ships in the same release zip
+(CONTRIBUTING.md, "Releases"). Numbers link the pull request that made the change.
+
+## 1.0.0
+
+The first release. It replaces `puppeteer-pptxgenjs` (0.1.1 on npm, one package that printed with Chromium) and
+the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 0.2.0).
+
+### Packages
+
+| Package                       | What it is                                                                                           |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `@pdflapas/pptxgenjs`         | The PptxGenJS 4.0.1-compatible API (`PuppeteerGen`), option normalization, `toHtml()` and `toPdf()`  |
+| `@pdflapas/model`             | The normalized presentation model (plain JSON data) and the renderer interface                       |
+| `@pdflapas/wasm`              | The default renderer: Rust compiled to WebAssembly, for Node, Bun and browsers                       |
+| `@pdflapas/puppeteer`         | The Chromium renderer, an optional peer, supported but discouraged                                   |
+| `@pdflapas/native`            | A prototype: the same Rust renderer as a native library, for Bun (`bun:ffi`) and Node (koffi)        |
+| `@pdflapas/native-<os>-<cpu>` | The native library for one platform (7 packages); npm installs only the one for the user's machine   |
+| `@pdflapas/pdfkit`            | An experimental pure-JavaScript renderer on PDFKit                                                   |
+| `@pdflapas/react`             | `registerReactComponent`, for React components on slides                                             |
+| `@pdflapas/diff`              | `diffDecks` and `diffHtml` between two versions of a deck, `blacklineModel`, and their command lines |
+
+### Breaking changes
+
+#### Installing
+
+- **The packages are not on a registry.** Each GitHub release carries `pdflapas-<version>.zip`: every package as an
+  npm tarball, their `SHA256SUMS` and an `INSTALL.md` with the `dependencies` and `overrides` to add to your
+  `package.json`. Unzip it into `vendor/pdflapas` and run `npm install` (README, "Install").
+  [#1001](https://github.com/tomast1337/PdfLapas/pull/1001)
+- Keep every entry of `overrides` from `INSTALL.md`: the packages depend on each other by exact version, which npm
+  would otherwise look up on the registry.
+- `@pdflapas/native` and its seven platform packages are in the zip.
+  [#1001](https://github.com/tomast1337/PdfLapas/pull/1001)
+
+#### Package names and imports
+
+- **`puppeteer-pptxgenjs` is now `@pdflapas/pptxgenjs`.** The single package was split into workspace packages
+  [#23](https://github.com/tomast1337/PdfLapas/pull/23), first under `@pdfdeck/*`, then renamed to `@pdflapas/*`
+  [#118](https://github.com/tomast1337/PdfLapas/pull/118). Change the imports:
+
+    | Before                                                | Now                        |
+    | ----------------------------------------------------- | -------------------------- |
+    | `puppeteer-pptxgenjs` (0.1.1)                         | `@pdflapas/pptxgenjs`      |
+    | `puppeteer-pptxgenjs/html` (unpublished, before #23)  | `@pdflapas/pptxgenjs/html` |
+    | `puppeteer-pptxgenjs/react` (unpublished, before #23) | `@pdflapas/react`          |
+    | `puppeteer-pptxgenjs/wasm` (unpublished, before #23)  | `@pdflapas/wasm`           |
+    | `@pdfdeck/<name>` (unpublished, between #23 and #118) | `@pdflapas/<name>`         |
+
+- The re-exporting `puppeteer-pptxgenjs` shim was removed from the repository; 0.1.1 stays on npm and is not
+  updated. [#320](https://github.com/tomast1337/PdfLapas/pull/320)
+- The default export is still the class `PuppeteerGen`; `PuppeteerGenPowerPoint` and `PuppeteerGenLibreOffice`
+  are new subclasses (below).
+
+#### Rendering
+
+- **WASM is the default renderer.** The Node entry draws with one shared `@pdflapas/wasm` renderer per process,
+  created on the first `toPdf()`, `writeFile()` or `modelToPdf()` with the fonts `loadSystemFonts()` finds;
+  `closeDefaultRenderer()` frees it. It throws for content it does not draw (for example a component's CSS
+  `filter`), naming the slide and object, where Chromium printed it. Stored reference PDFs change: positions,
+  kerning and font subsets differ from Chromium's. [#908](https://github.com/tomast1337/PdfLapas/pull/908)
+- **Puppeteer is an optional peer.** `@pdflapas/puppeteer` and `puppeteer` are no longer installed with
+  `@pdflapas/pptxgenjs`. To keep Chromium, add both and pass `{ renderer: "puppeteer" }` or a
+  `PuppeteerPdfRenderer`; without them `renderer: "puppeteer"` throws, naming the packages.
+  `PuppeteerPdfRenderer` and `printHtml` are imported from `@pdflapas/puppeteer`, no longer from
+  `@pdflapas/pptxgenjs` (`closeBrowser()` stays). docs/MIGRATION.md, "Upgrading from 0.x: keeping Puppeteer".
+  [#908](https://github.com/tomast1337/PdfLapas/pull/908)
+- **The Chromium path is soft-deprecated**: `renderer: "puppeteer"`, `closeBrowser()`, `PuppeteerPdfRenderer`,
+  `printHtml` and `PuppeteerLaunchOptions` carry `@deprecated` in their JSDoc. Nothing warns at runtime and no
+  removal is planned. [#917](https://github.com/tomast1337/PdfLapas/pull/917)
+- Chromium prints untagged PDFs by default, a quarter of the size or less for tables; pass
+  `new PuppeteerPdfRenderer({ tagged: true })` to keep the structure tree.
+  [#842](https://github.com/tomast1337/PdfLapas/pull/842)
+- Both renderers write `PdfLapas` as the PDF's Creator and Producer, and Chromium's creation and modification
+  dates are gone, so the same deck gives the same Info dictionary.
+  [#313](https://github.com/tomast1337/PdfLapas/pull/313)
+- `@pdflapas/wasm` reads only the HTML that `toHtml()` writes; its JSON model input was removed.
+  [#82](https://github.com/tomast1337/PdfLapas/pull/82)
+- `toHtml()` writes the `pdflapas-profile` and `pdflapas-page-size` meta names; HTML of profile version 1 keeps
+  the `pdfdeck-` spelling, and each version accepts only its own. [#118](https://github.com/tomast1337/PdfLapas/pull/118)
+
+#### Rendering targets
+
+- **`PuppeteerGenPowerPoint`** (or `new pptxgen(undefined, { target: "powerpoint" })`) lays text out as PowerPoint
+  draws the same PptxGenJS deck: its kerning, advance and baseline grids, line breaking, underlines and East Asian
+  fallback, measured against PowerPoint's PDF export of synthetic decks. The default export and
+  `PuppeteerGenLibreOffice` keep the LibreOffice target, so default output is unchanged by it. An unknown `target`
+  throws a `TypeError`. [#147](https://github.com/tomast1337/PdfLapas/pull/147)
+
+#### Removed or now refused
+
+- `pres.page` is removed. `tableToSlides(id)` looks the id up only in the global `document`, as PptxGenJS does,
+  and also takes the `<table>` element or its HTML. [#113](https://github.com/tomast1337/PdfLapas/pull/113),
+  [#135](https://github.com/tomast1337/PdfLapas/pull/135)
+- `addText({ placeholder })`, `addImage({ placeholder })`, `tableToSlides({ masterSlideName })` and
+  `addSlide({ masterName })` (or `addSlide("name")`) throw `UnsupportedFeatureError`, since they need
+  `defineSlideMaster()`, which throws; the name `"DEFAULT"` and a falsy name are accepted as in PptxGenJS.
+  [#126](https://github.com/tomast1337/PdfLapas/pull/126), [#136](https://github.com/tomast1337/PdfLapas/pull/136)
+- An option of a type PptxGenJS does not declare for it (`fontFace: 5`) throws a `TypeError` naming the method
+  and option, instead of an engine error from inside rendering.
+  [#677](https://github.com/tomast1337/PdfLapas/pull/677)
+
+#### Types and exports
+
+- **Font resolvers return tagged results.** `PuppeteerGenOptions.resolveFontMetrics` and `resolveGlyphAdvances`
+  (and `GlyphAdvanceLookup`) return `FontMetricsResult` and `GlyphAdvancesResult` (`{ kind: ... }`) instead of
+  a value or `undefined`. [#455](https://github.com/tomast1337/PdfLapas/pull/455)
+- `resolveInstalledFontMetrics` and `resolveInstalledGlyphAdvances` may also return `UnreadableFont`
+  (`{ kind: "unreadable", face, path, reason }`) for an installed font file they cannot parse, which is now listed
+  by the new `PuppeteerGen.warnings()` instead of a `console.warn`.
+  [#461](https://github.com/tomast1337/PdfLapas/pull/461)
+- `@pdflapas/model`: `webpSize` and `rasterImageSize` return `ImageHeaderSize` (`{ kind: "size", width, height }`
+  or why there is none) instead of a tuple or `undefined`; `profileMetaPrefix` is removed, use
+  `checkProfileVersion` and `PROFILE_META_PREFIX`. [#453](https://github.com/tomast1337/PdfLapas/pull/453)
+
+### Added
+
+Not breaking, listed so a user of 0.1.1 knows they exist.
+
+- `toHtml()`, the self-contained HTML every renderer draws (docs/HTML_PROFILE.md), and `getModel()` /
+  `parseModel()` for the JSON model (none of them in 0.1.1); `modelToPdf()` renders a model. [#813](https://github.com/tomast1337/PdfLapas/pull/813)
+- Worker pools: `createWasmRendererPool()` [#610](https://github.com/tomast1337/PdfLapas/pull/610) and
+  `createPdfkitRendererPool()` [#656](https://github.com/tomast1337/PdfLapas/pull/656).
+- `@pdflapas/native`, with a threaded pool, under Bun and, through koffi, Node: a prototype; `@pdflapas/wasm`
+  stays the recommended backend. [#613](https://github.com/tomast1337/PdfLapas/pull/613),
+  [#1000](https://github.com/tomast1337/PdfLapas/pull/1000)
+- `@pdflapas/pdfkit`, an experimental pure-JavaScript renderer. [#316](https://github.com/tomast1337/PdfLapas/pull/316)
+- `@pdflapas/diff` with the `diff:decks` and `blackline` command lines.
+  [#764](https://github.com/tomast1337/PdfLapas/pull/764), [#812](https://github.com/tomast1337/PdfLapas/pull/812)
+- Image loading limits: `allowLocalPaths`, `allowedHosts` and `maxRedirects`.
+  [#381](https://github.com/tomast1337/PdfLapas/pull/381)

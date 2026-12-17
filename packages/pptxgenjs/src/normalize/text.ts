@@ -1593,7 +1593,9 @@ export function normalizeText(
                     // A character the face maps without ink (a space) has none: [0, 0].
                     const [yMin, yMax] = glyphs.advances.ink.get(codePoint) ?? [0, 0];
                     const drawnInk = (yMax - yMin) * glyphEm;
-                    const above = emoji === undefined ? (stackColumns.fontHeightScale - 1) * (winAscent + winDescent) * em : emojiAbove * run.fontSize;
+                    // The room above is the face's cell less its win height (`faceCellEm`, Yu Gothic's 1.758em).
+                    const faceCell = Object.hasOwn(stackColumns.faceCellEm, drawn.toLowerCase()) ? stackColumns.faceCellEm[drawn.toLowerCase()] : undefined;
+                    const above = emoji !== undefined ? emojiAbove * run.fontSize : faceCell === undefined ? (stackColumns.fontHeightScale - 1) * (winAscent + winDescent) * em : faceCell * run.fontSize - (winAscent + winDescent) * em;
                     const height = emoji === undefined ? drawnInk : emoji * run.fontSize;
                     const below = (emoji === undefined ? (faceBelow ? faceBelow[run.bold ? "bold" : "regular"] : ink.textBelow) : ink.emojiBelow) * run.fontSize;
 

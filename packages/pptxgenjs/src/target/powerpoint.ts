@@ -121,9 +121,16 @@ const KEYCAP = Object.freeze({
  * Another character the face lacks steps the glyph of the face it is drawn from, with that face's room below: ★ in an
  * 18pt Arial box carried by ink, Segoe UI Symbol's (452 above, its 1434 glyf ink, 305 below), 2197 between o's ink
  * foot and r's room above in the same export, its baseline 0.01pt off the modelled one.
+ * An East Asian character the face lacks steps likewise, its room above its face's cell less its win height (0.166 of
+ * it, Yu Gothic's 1.758em cell less 1.287em) and its room below measured per face: in a third export (Arial at 10, 18
+ * and 28pt, bold and Calibri at 18pt, "A这B", "A是B", "AあB", "A한B", "A够B", "这这是是" and "A这是한B" in boxes carried by
+ * ink, the glyph ink read from the fonts PowerPoint embeds) the room above is 445 to 465 for Microsoft JhengHei and
+ * Malgun Gothic (452 modelled), 334 to 354 for MS Gothic (340) and 955 to 973 for Yu Gothic (964), and below 288 to
+ * 301 for Microsoft JhengHei (307 bold), 282 to 307 for MS Gothic (307 bold), 522 to 535 for Malgun Gothic (520 bold)
+ * and 308 to 327 for Yu Gothic, at 18 and 28pt; 10pt steps are 1/600 in, 25 units, apart.
  * Which shapes take a slot, and in which order, is in `normalize/inkCarry.ts` and `PuppeteerSlide.toModel`.
- * shortcut: an emoji not in `emojiInk` or a character drawn from a face without a measured room below (an East Asian
- * face) keeps the box's cells; measure them when a deck needs them.
+ * shortcut: an emoji not in `emojiInk`, or a character drawn from another face without a measured room below, keeps
+ * the box's cells; measure them when a deck needs them.
  */
 const STACKED_INK = Object.freeze({
     textBelow: 369 / EMOJI_UNITS_PER_EM,
@@ -132,6 +139,11 @@ const STACKED_INK = Object.freeze({
         "times new roman": Object.freeze({ regular: 315 / EMOJI_UNITS_PER_EM, bold: 400 / EMOJI_UNITS_PER_EM }),
         // shortcut: bold unmeasured, its regular room; measure it when a deck stacks a bold ★.
         "segoe ui symbol": Object.freeze({ regular: 305 / EMOJI_UNITS_PER_EM, bold: 305 / EMOJI_UNITS_PER_EM }),
+        "microsoft jhenghei": Object.freeze({ regular: 296 / EMOJI_UNITS_PER_EM, bold: 307 / EMOJI_UNITS_PER_EM }),
+        "ms gothic": Object.freeze({ regular: 295 / EMOJI_UNITS_PER_EM, bold: 307 / EMOJI_UNITS_PER_EM }),
+        "malgun gothic": Object.freeze({ regular: 532 / EMOJI_UNITS_PER_EM, bold: 520 / EMOJI_UNITS_PER_EM }),
+        // shortcut: bold unmeasured, its regular room; measure it when a deck stacks bold Yu Gothic.
+        "yu gothic": Object.freeze({ regular: 318 / EMOJI_UNITS_PER_EM, bold: 318 / EMOJI_UNITS_PER_EM }),
     }),
     emoji: Object.freeze({ winAscent: 2210 / EMOJI_UNITS_PER_EM, winDescent: 514 / EMOJI_UNITS_PER_EM }),
     emojiBelow: 305 / EMOJI_UNITS_PER_EM,

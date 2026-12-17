@@ -53,7 +53,15 @@ describe("stacked by glyph ink (#740)", () => {
     test("the PowerPoint target's values: the rooms below, the emoji's win metrics and room, the U+20E3 square, 8 slots", () => {
         expect(ink).toEqual({
             textBelow: 369 / 2048,
-            faceBelow: { arial: { regular: 369 / 2048, bold: 435 / 2048 }, "times new roman": { regular: 315 / 2048, bold: 400 / 2048 }, "segoe ui symbol": { regular: 305 / 2048, bold: 305 / 2048 } },
+            faceBelow: {
+                arial: { regular: 369 / 2048, bold: 435 / 2048 },
+                "times new roman": { regular: 315 / 2048, bold: 400 / 2048 },
+                "segoe ui symbol": { regular: 305 / 2048, bold: 305 / 2048 },
+                "microsoft jhenghei": { regular: 296 / 2048, bold: 307 / 2048 },
+                "ms gothic": { regular: 295 / 2048, bold: 307 / 2048 },
+                "malgun gothic": { regular: 532 / 2048, bold: 520 / 2048 },
+                "yu gothic": { regular: 318 / 2048, bold: 318 / 2048 },
+            },
             emoji: { winAscent: 2210 / 2048, winDescent: 514 / 2048 },
             emojiBelow: 305 / 2048,
             emojiInk: { "\u263A\uFE0F": 2306 / 2048, "\u2764\uFE0F": 2070 / 2048, "\u2600\uFE0F": 2312 / 2048, "\u2714\uFE0F": 1698 / 2048, "\u2708\uFE0F": 2312 / 2048 },
@@ -128,7 +136,7 @@ describe("stacked by glyph ink (#740)", () => {
     });
 
     test("steps a character its face lacks by its drawn face's ink, an emoji by the target's measured ink (#745)", () => {
-        // Arial lacks ❤, ★ and 語, which these faces have: their win metrics and glyph ink are this test's own.
+        // Arial lacks ❤, ★, 語, 够 and 说, which these faces have: their win metrics and glyph ink are this test's own.
         const fallback = (ink: readonly (readonly [string, number, number])[]): GlyphAdvances => ({
             unitsPerEm: 2048,
             advances: new Map(ink.map(([character]) => [codePoint(character), 1800])),
@@ -142,10 +150,12 @@ describe("stacked by glyph ink (#740)", () => {
                 ["★", 0, 1434],
             ]),
             "MS Gothic": fallback([["語", -100, 1700]]),
+            "Yu Gothic": fallback([["够", -100, 1700]]),
+            "Microsoft YaHei": fallback([["说", -100, 1700]]),
         };
         const win = { unitsPerEm: 2048, winAscent: 2210, winDescent: 514 };
         const fonts = fontMetricsLookup(
-            { "Segoe UI Emoji": win, "Segoe UI Symbol": win, "MS Gothic": win },
+            { "Segoe UI Emoji": win, "Segoe UI Symbol": win, "MS Gothic": win, "Yu Gothic": win, "Microsoft YaHei": win },
             null,
             (face: string) => {
                 const advances = faces[face];
@@ -174,11 +184,20 @@ describe("stacked by glyph ink (#740)", () => {
         expect(step(star)).toBeCloseTo(emojiAbove * 24 + ((1434 + 305) / 2048) * 24, 1);
         expect(star?.baselineOffset).toBeCloseTo(-(emojiAbove * 24 + 1434 * em - 2210 * em), 9);
 
+        // An East Asian character steps its face's room above (its cell less its win height: Yu Gothic's 1.758em cell) and
+        // its measured room below (#747).
+        const gothic = stack("L語o", {}, fonts).paragraphs[0]?.runs[1];
+        const yu = stack("L够o", {}, fonts).paragraphs[0]?.runs[1];
+
+        expect(step(gothic)).toBeCloseTo(emojiAbove * 24 + ((1800 + 295) / 2048) * 24, 1);
+        expect(step(yu)).toBeCloseTo(1.758 * 24 - 2724 * em + ((1800 + 318) / 2048) * 24, 1);
+        expect(yu?.baselineOffset).toBeCloseTo(-(1.758 * 24 - 2724 * em + 1700 * em - 2210 * em), 9);
+
         const celled = (text: string, lookupFonts = fonts) => stack(text, {}, lookupFonts).paragraphs[0]?.lineBox.cellRoom !== undefined;
 
         expect(celled("L❤o")).toBe(false);
-        // A face without a measured room below (MS Gothic), and without the fallback faces (not installed): cells.
-        expect(celled("L語o")).toBe(true);
+        // A face without a measured room below (Microsoft YaHei), and without the fallback faces (not installed): cells.
+        expect(celled("L说o")).toBe(true);
         expect(celled("L❤️o", lookup)).toBe(true);
         expect(celled("Lo★m", lookup)).toBe(true);
     });
@@ -312,8 +331,7 @@ describe("stacked by glyph ink (#740)", () => {
         expect(carried).toEqual([[8], [7], [7, 8], [7, 8], [6, 7], [6, 7, 8]]);
     });
 
-    test("placeholders take a slot, filled or not, a chart and a layout's own text none, and boxes go in file order (#747)", () => {
-        const chart = (slide: PptxGenJS.Slide) => slide.addChart("bar", [{ name: "Lorem", labels: ["A", "B"], values: [1, 2] }], { x: 3, y: 0.5, w: 5, h: 3, showTitle: true, title: "Ipsum", showLegend: true });
+    test("placeholders take a slot, filled or not, a layout's own text none, and boxes go in file order (#747)", () => {
         const carried = probeDeck([
             presentation => detectorSlide(presentation),
             (presentation, slide) => {
@@ -347,22 +365,44 @@ describe("stacked by glyph ink (#740)", () => {
         // read from it, are 0 for the picture and the layout's text, 1 for each placeholder and 3 for the boxes added
         // late, which turn the marks as here.
         expect(carried).toEqual([[8], [8], [8], [7], [6, 7], [3, 4, 5]]);
+    });
 
-        // A box and then a chart on a slide without a keycap: the detectors after are as if the box alone took a slot.
-        // shortcut: after a keycap box on its slide, the same chart also left the slot before that box's marked (its
-        // detectors 7 and 8 stacked by ink, not 8 alone), which PdfLapas does not model; measure more when a deck needs it.
-        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
+    test("a chart takes its title's slot, marked when the title holds a keycap; a hidden slide takes none (#747)", () => {
+        const bars = [{ name: "Lorem", labels: ["A", "B"], values: [1, 2] }];
+        const at = { x: 3, y: 0.5, w: 5, h: 3 };
+        const carried = probeDeck([
+            presentation => detectorSlide(presentation),
+            (presentation, slide) => {
+                slide.addChart("bar", bars, { ...at, showTitle: true, title: "Ipsum", showLegend: true });
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addChart("pie", bars, at);
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addChart("bar", bars, { ...at, showTitle: true, title: `${KEYCAP} Ipsum` });
+                detectorSlide(presentation);
+            },
+            presentation => {
+                const hidden = presentation.addSlide();
 
-        presentation.addSlide().addText(`${KEYCAP}Lo`, { x: 0.2, y: 0.3, w: 0.9, h: 3, ...BOX });
-        detectorSlide(presentation);
-        const slide = presentation.addSlide();
+                hidden.hidden = true;
+                hidden.addText("Lorem", { x: 3, y: 1, w: 3, h: 0.5 });
+                detectorSlide(presentation);
+            },
+            presentation => {
+                const hidden = presentation.addSlide();
 
-        slide.addText("Lorem", { x: 0.2, y: 0.2, w: 2, h: 0.5 });
-        chart(slide);
-        detectorSlide(presentation);
-        const detectors = presentation.getModel().slides[3]?.objects.flatMap(object => (object.kind === "text" && object.text.direction === "stackedColumns" ? [object.text.paragraphs[0]?.lineBox.cellRoom === undefined] : []));
+                hidden.hidden = true;
+                hidden.addText(`${KEYCAP}Lo`, { x: 0.2, y: 0.3, w: 0.9, h: 3, ...BOX });
+                detectorSlide(presentation);
+            },
+        ]);
 
-        expect(detectors?.flatMap((byInk, index) => (byInk ? [index + 1] : []))).toEqual([8]);
+        // As PowerPoint stacked them: the titled chart turns the mark by one, the pie by none, the keycap title marks its
+        // slot, and the hidden slides neither take nor mark one.
+        expect(carried).toEqual([[8], [7], [7, 8], [6, 7, 8], [6, 7, 8], [6, 7, 8]]);
     });
 
     test("draws a carried box from its text as added, not as the caller changes it later (#747)", () => {

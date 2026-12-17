@@ -239,9 +239,12 @@ const DOT_DOT_DASHES = [3, 2, 1, 2, 1, 2];
  * of 234 single strikes, a double's lines that thickness above and below it. The renderers place both from the text
  * block's top (`data-underline-line-band`, `data-strike-grid`): all 8,721 bars in those boxes within 0.1 step of
  * PowerPoint's past the stretch, against 2,839 floored.
- * shortcut: the bars move down with the text stretch (`textStretchInches`, up to 1/600 in at the slide's bottom),
- * PowerPoint's stay on the unstretched block's grid; the renderers need the stretch's move to remove it (0.05pt on
- * average on those decks). A stacked column's band lies where PowerPoint puts it from the column's glyphs (within
+ * The bars stay where the unstretched text puts them, the text stretch's move (`textStretchInches`) up and left of
+ * the glyphs, which the renderers take off (`decorationShift`, #942): on those decks the top and bottom edges of all
+ * 8,721 bars within 0.009pt of PowerPoint's (0.05pt below them on average without it, 4,686 of 17,442 edges within
+ * 0.03pt), and on synthetic decks of left, centred, right and justified Arial at three anchors on 16:9 and 4:3 slides
+ * and in table cells, all 1,440 edges within 0.009pt down and the bars' ends across the move nearer PowerPoint's.
+ * A stacked column's band lies where PowerPoint puts it from the column's glyphs (within
  * 0.05pt at 12, 24 and 48pt); the column's own place is 0.1 to 0.28pt left of PowerPoint's at 14 to 60pt.
  * A run mixing faces is struck in each face's own OS/2 band, the underline staying the run's face's (#798). Measured
  * against its PDF export of a synthetic deck (Arial and Calibri at 12, 20, 32 and 48pt over Chinese drawn in Microsoft

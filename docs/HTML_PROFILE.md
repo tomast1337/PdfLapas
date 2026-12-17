@@ -36,7 +36,8 @@ underlines of one line that look alike join into one segment (#397). A run may a
 highlighted run may also carry, in place, the band its highlight fills ([Text](#text), `data-highlight-band`), which the
 PowerPoint target writes (#819). A struck run may also carry, in place, `data-strike-trim` ([Text](#text)), which
 the PowerPoint target writes (#948); a reader that predates it strikes the spaces at a wrap, as before. A struck run
-may also carry, in place, `data-strike-grid` ([Text](#text), #942), and a `data-underline-line-band` band's top now
+may also carry, in place, `data-strike-grid` ([Text](#text), #942), a text box `data-decoration-shift` ([Text](#text),
+#942; a reader that predates it draws the bars on the glyphs, within 1/600 in), and a `data-underline-line-band` band's top now
 rounds its baseline and its offset to the grid separately rather than flooring their sum; a reader that predates them
 draws the strike off the grid and floors the underline, within a step of the band. [Embedded fonts](#embedded-fonts) were added in place (#688): an optional
 `<style id="pdflapas-fonts">` of `@font-face` rules, written only with `embedFonts: "subset"`, so a document without
@@ -517,6 +518,12 @@ column's: the band of the run with the column's widest underlined character amon
 a tie. Then such an underline segment continues the one before it on its line, as
 one segment, when both runs carry `data-underline-line-band`, the same `data-underline` and the same
 `text-decoration-color`, sit on one baseline and touch, so a dash pattern or zigzag runs on across them.
+A text box (`.slide-text`, `.table-cell-text`) with `data-decoration-shift="<x>px <y>px"`
+(`NormalizedTextBox.decorationShift`) draws every underline and strike of its text x px along and y px across its
+lines (right and down in a horizontal box) from where its glyphs put them, after their bands are on their grids. The
+PowerPoint target writes it on a box whose text it moves by its stretch and that has underlined or struck text: minus
+that move, as PowerPoint draws the bars where the unstretched text puts them (#942). pdf-core and the PDFKit renderer
+read it; the Puppeteer renderer leaves the bars on the glyphs, within the stretch (1/600 in at most).
 
 **Highlight band.** A highlighted run (`background-color`) may state the band its highlight fills in
 `data-highlight-band="<O>em <T>em"` (`NormalizedTextRun.highlightBand`): the same two values as `data-strike-band`, its
@@ -1268,6 +1275,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextBox.fit`                               | profile | `data-text-fit`; a `shrink` box adds its rule, `data-text-fit-scales` and `-tolerance`.                                                    |
 | `NormalizedTextBox.direction`                         | profile | `data-text-direction` (plus `writing-mode`/`text-orientation` on `.text-content`).                                                         |
 | `NormalizedTextBox.rtl`                               | profile | `direction: rtl\|ltr` on the box.                                                                                                          |
+| `NormalizedTextBox.decorationShift`                   | profile | `data-decoration-shift` on the box.                                                                                                        |
 | `NormalizedTextParagraph.runs`                        | profile | `.text-run` children (`span`, or `a` when linked).                                                                                         |
 | `NormalizedTextParagraph.align`                       | profile | `text-align`.                                                                                                                              |
 | `NormalizedTextParagraph.textJustify`                 | profile | `text-justify: inter-word` on the paragraph.                                                                                               |

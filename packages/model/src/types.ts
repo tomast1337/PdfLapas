@@ -411,6 +411,11 @@ export type NormalizedTextBox = {
     fit: "none" | "shrink" | "resize";
     direction: NormalizedTextDirection;
     rtl: boolean;
+    /**
+     * Right and down, px, the text's underlines and strikes lie from where its glyphs put them: the target draws the
+     * glyphs moved by a stretch that leaves the decorations where they were (textStretchInches). Omitted: 0 0.
+     */
+    decorationShift?: [Px, Px];
 };
 
 export type NormalizedTableBorder = {

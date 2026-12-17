@@ -1792,9 +1792,10 @@ export function normalizeText(
     // where Chromium puts the run's baseline (ascent - descent) / 2 of its face's line pair left of the line's middle,
     // an upright glyph centred across that baseline plus its own face's (ascent - descent) / 2, and the upright glyph's
     // baseline its face's line ascent below its pen (the vhea ascender, where the face has one).
-    // shortcut: an upright face's hhea pair is taken as its win pair, as in Microsoft JhengHei, MS Gothic, Microsoft
-    // YaHei, Malgun Gothic and SimSun (Yu Gothic's is 0.01em off it: its `eaVert` underline lies 0.014em, 0.34pt at 24pt,
-    // nearer the line's middle than PowerPoint's, #942); read the hhea pair when a deck needs that closer.
+    // An upright run in its own face centres its decorations from the face's hhea pair (FontWinMetrics.horizontalLine),
+    // its glyphs from its win pair: the two are one in Microsoft JhengHei, MS Gothic, Microsoft YaHei, Malgun Gothic and
+    // SimSun; in Yu Gothic, 0.0125em apart, they put its `eaVert` underline where PowerPoint's is (#942): measured
+    // against its PDF export of a synthetic deck (10 to 60pt), all 26 lone Yu Gothic underlines within 0.12pt, from 3.
     // shortcut: Chromium puts an upright glyph's baseline its vmtx top side bearing plus yMax below its pen, 0.5pt short
     // of its vhea ascender in 28pt Microsoft JhengHei; a run moved by a super- or subscript keeps its central placement.
     let shifted = stacked;
@@ -1919,7 +1920,9 @@ export function normalizeText(
                 const band = drawnBand ?? strikeShape?.band;
                 const decoration = strikeShape && band ? { ...run.decoration, strikeShape: { ...strikeShape, band } } : run.decoration;
 
-                runs.push({ ...run, decoration, ...(highlighted ? { highlightBand } : {}), verticalShift: { x: px(x), y: px(y), decorationX: px(middle - half - under), ...pivot } });
+                const centre = upright && face === run.fontFace && own.horizontalLine ? ((own.horizontalLine.ascent - own.horizontalLine.descent) / 2 / own.unitsPerEm) * run.fontSize : middle;
+
+                runs.push({ ...run, decoration, ...(highlighted ? { highlightBand } : {}), verticalShift: { x: px(x), y: px(y), decorationX: px(centre - half - under), ...pivot } });
             }
 
             // A face a line start picks again places its upright glyphs by its own win metrics, not by those of the face

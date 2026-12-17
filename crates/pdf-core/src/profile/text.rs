@@ -14,7 +14,13 @@ use crate::model::{
 };
 
 /// Attributes of the element that holds a text box.
-pub(crate) const BOX_ATTRS: &[&str] = &["data-text-fit", "data-text-fit-scales", "data-text-fit-tolerance", "data-text-direction"];
+pub(crate) const BOX_ATTRS: &[&str] = &[
+    "data-text-fit",
+    "data-text-fit-scales",
+    "data-text-fit-tolerance",
+    "data-text-direction",
+    "data-decoration-shift",
+];
 /// CSS a text box adds to its element (`renderText`).
 pub(crate) const BOX_CSS: &[&str] = &[
     "padding",
@@ -180,6 +186,13 @@ pub(crate) fn text_box(dom: &Dom<'_>, element: &Element<'_>, style: &Style<'_>, 
     let wrap = one_of("CSS property 'white-space'", style.require("white-space")?, &["pre-wrap", "pre"])? == "pre-wrap";
     let fit = element.attr("data-text-fit")?.ok_or("attribute 'data-text-fit' is missing")?;
     let direction = element.attr("data-text-direction")?.ok_or("attribute 'data-text-direction' is missing")?;
+    let decoration_shift = match element.attr("data-decoration-shift")? {
+        None => [0.0; 2],
+        Some(value) => match value.split_ascii_whitespace().map(px).collect::<Result<Vec<f32>, _>>()?[..] {
+            [x, y] => [x, y],
+            _ => return Err(format!("attribute 'data-decoration-shift': '{value}' is not two px lengths")),
+        },
+    };
 
     if content.name != "div" || !content.has_class("text-content") {
         return Err(format!("expected div.text-content, found <{}>", content.name));
@@ -246,6 +259,7 @@ pub(crate) fn text_box(dom: &Dom<'_>, element: &Element<'_>, style: &Style<'_>, 
             ],
         )?,
         mirrored,
+        decoration_shift,
     })
 }
 
@@ -1251,6 +1265,23 @@ mod tests {
         assert_eq!(content("width: 100%;"), Ok(false));
         assert_eq!(content("width: 100%; transform: scaleX(-1);"), Ok(true));
         assert!(content("width: 100%; transform: rotate(1deg);").unwrap_err().contains("is not scaleX(-1)"));
+    }
+
+    #[test]
+    fn reads_a_decoration_shift_and_rejects_one_that_is_not_two_px_lengths() {
+        let shift = |attribute: &str| {
+            let html = document(&format!(
+                r#"<div class="slide-element slide-text" data-object-name="T" data-text-fit="none" data-text-direction="horizontal" {attribute} style="left: 0px; top: 0px; width: 100px; height: 50px; padding: 0px 0px 0px 0px; align-items: flex-end; white-space: pre-wrap; overflow-wrap: break-word; direction: ltr; border-radius: 0%;"><div class="text-content" style="width: 100%;"></div></div>"#
+            ));
+            parse(&html).map(|mut p| match p.slides.pop().and_then(|mut s| s.objects.pop()) {
+                Some(SlideObject::Text(object)) => object.text.map(|t| t.decoration_shift),
+                _ => None,
+            })
+        };
+        assert_eq!(shift(""), Ok(Some([0.0, 0.0])));
+        assert_eq!(shift(r#"data-decoration-shift="-0.25px -0.5px""#), Ok(Some([-0.25, -0.5])));
+        assert!(shift(r#"data-decoration-shift="-0.25px""#).unwrap_err().contains("is not two px lengths"));
+        assert!(shift(r#"data-decoration-shift="1em 0px""#).unwrap_err().contains("is not a px length"));
     }
 
     #[test]

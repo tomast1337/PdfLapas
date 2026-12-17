@@ -346,14 +346,18 @@ const MAX_GLOWS_PER_BOX = 16;
 
 /**
  * Draws `layout` with its content box's left edge at `left` and top at `top`, each distinct run glow under the
- * runs that glow with it (pdf-core's `draw_layout`).
+ * runs that glow with it (pdf-core's `draw_layout`), its underlines and strikes moved right and down by `shift`
+ * (TextBox.decorationShift).
  */
-export function drawLayout(paint: Paint, layout: BoxLayout, along: number, across: number): void {
+export function drawLayout(paint: Paint, layout: BoxLayout, along: number, across: number, shift: readonly [number, number] = [0, 0]): void {
     // Stacked columns are laid out in the box's own frame, measured in its turned one (turnBox): its sides swap back.
     const [left, top] = layout.columns ? [across, along] : [along, across];
     // A band's top `offset` below the baseline `y`; on a `grid` above 0, from the text block's top, the baseline and the
     // offset each rounded to it, as pdf-core's `draw_decoration` (#794, #942).
     const onGrid = (y: number, offset: number, grid: number) => (grid > 0 ? top + (Math.round((y - top) / grid) + Math.round(offset / grid)) * grid : y + offset);
+    const [shiftX, shiftY] = shift;
+    // A decoration's stretch moved by the shift, once its band is placed on the grid from the unmoved text.
+    const moved = (stretch: Stretch, end: number): Stretch => ({ ...stretch, y: stretch.y + shiftY, start: stretch.start + shiftX, end: end + shiftX });
     const glows: Effect[] = [];
 
     for (const line of layout.lines) {
@@ -646,15 +650,15 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
                 const lineBand = run.underline?.lineBand;
 
                 if (run.underline && underline && eastAsianLine && lineBand?.eastAsian) {
-                    decorate(paint, { ...run.underline, pieces: lineBand.eastAsian, lineBand: { ...lineBand, down: true } }, underline.band, { ...under, end: underline.end });
+                    decorate(paint, { ...run.underline, pieces: lineBand.eastAsian, lineBand: { ...lineBand, down: true } }, underline.band, moved(under, underline.end));
                 } else if (run.underline && underline) {
-                    decorate(paint, run.underline, underline.band, { ...under, end: underline.end });
+                    decorate(paint, run.underline, underline.band, moved(under, underline.end));
                 }
 
                 if (run.strike && stretch.strikeEnd > stretch.start) {
                     const band = decorationBand(run.strike, metrics(face, size).strike, size);
 
-                    decorate(paint, run.strike, { ...band, top: onGrid(stretch.y, band.top, run.strike.grid ?? 0) - stretch.y }, { ...stretch, end: stretch.strikeEnd });
+                    decorate(paint, run.strike, { ...band, top: onGrid(stretch.y, band.top, run.strike.grid ?? 0) - stretch.y }, moved(stretch, stretch.strikeEnd));
                 }
             }
         }
@@ -667,7 +671,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
             const shared = holder?.run.underline?.lineBand ? decorationBand(holder.run.underline, metrics(holder.face, holder.size).underline, holder.size) : undefined;
 
             paint.doc.save();
-            paint.doc.transform(0, 1, -1, 0, left + column.at, top);
+            paint.doc.transform(0, 1, -1, 0, left + column.at + shiftX, top + shiftY);
             for (const { run, face, size, start, end } of column.bands) {
                 const underline = run.underline;
 

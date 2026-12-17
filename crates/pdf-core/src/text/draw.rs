@@ -463,6 +463,9 @@ impl Renderer {
         };
         let mut lines = |r: &mut Self, surface: &mut Surface| {
             surface.push_transform(&frame);
+            // Its underlines and strikes move by the box's shift (#942), along and across its lines: right and down in
+            // a horizontal box or one stacked in columns, whose frame only translates.
+            r.decoration_shift = text.decoration_shift;
             // Highlight bands (`data-highlight-band`, #819) first, under every glyph of the box, as PowerPoint draws
             // them: each glyph run's advance, about its decorations' baseline and from where they start along the line.
             for para in &layout.paras {
@@ -515,6 +518,7 @@ impl Renderer {
                     r.draw_column_underlines(surface, para, &layout.paints, (baselines, across, cells), (u0 + para.x, v0 + para.y));
                 }
             }
+            r.decoration_shift = [0.0; 2];
             surface.pop();
             Ok(())
         };
@@ -711,8 +715,15 @@ impl Renderer {
             }
             let band = line_band(lowest.as_deref().unwrap_or(&segments), paints);
             join_line_band(&mut segments, paints);
+            let [sx, sy] = self.decoration_shift;
             for segment in &segments {
-                self.draw_decoration(surface, paints, segment, band, block);
+                let shifted = Segment {
+                    start: segment.start + sx,
+                    end: segment.end + sx,
+                    baseline: segment.baseline + sy,
+                    ..*segment
+                };
+                self.draw_decoration(surface, paints, &shifted, band, block.map(|block| block + sy));
             }
         }
         self.decoration_segments = segments;
@@ -835,7 +846,8 @@ impl Renderer {
             let paint = paints.get(segment.paint).filter(|paint| paint.decoration.underline_line_band)?;
             Some(segment.band(paint.decoration.underline.as_ref()?))
         });
-        surface.push_transform(&Transform::from_row(0.0, 1.0, -1.0, 0.0, at, 0.0));
+        let [sx, sy] = self.decoration_shift;
+        surface.push_transform(&Transform::from_row(0.0, 1.0, -1.0, 0.0, at + sx, sy));
         for segment in segments {
             self.draw_decoration(surface, paints, segment, band, None);
         }

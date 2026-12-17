@@ -31,6 +31,15 @@ const FONT_WIN_METRICS_SCHEMA = z
                 { error: "must be { ascent, descent } in font units" },
             )
             .optional(),
+        horizontalLine: z
+            .strictObject(
+                {
+                    ascent: integer(0, "a non-negative integer (hhea ascender)"),
+                    descent: integer(0, "a non-negative integer (minus hhea descender)"),
+                },
+                { error: "must be { ascent, descent } in font units" },
+            )
+            .optional(),
     })
     .refine(metrics => metrics.winAscent + metrics.winDescent > 0, { error: "winAscent + winDescent must be greater than 0" });
 
@@ -411,7 +420,11 @@ export function readFontWinMetrics(bytes: Uint8Array, faceIndex = 0): FontWinMet
         ? Math.abs(int16(field("vhea", VHEA_DESCENDER, "vertTypoDescender")))
         : -(typo ? int16(field("OS/2", OS2_TYPO_DESCENDER, "sTypoDescender")) : tables.has("hhea") ? int16(field("hhea", HHEA_DESCENDER, "descender")) : -winDescent);
     const line = lineAscent >= 0 && lineDescent >= 0 && (lineAscent !== winAscent || lineDescent !== winDescent) ? { line: Object.freeze({ ascent: lineAscent, descent: lineDescent }) } : {};
-    const metrics = { unitsPerEm, winAscent, winDescent, pairKerning, ...line };
+    // A face with vertical metrics: its hhea pair too, where it is not its win pair (Yu Gothic, #942).
+    const hheaAscent = vertical && tables.has("hhea") ? int16(field("hhea", HHEA_ASCENDER, "ascender")) : winAscent;
+    const hheaDescent = vertical && tables.has("hhea") ? -int16(field("hhea", HHEA_DESCENDER, "descender")) : winDescent;
+    const horizontalLine = hheaAscent >= 0 && hheaDescent >= 0 && (hheaAscent !== winAscent || hheaDescent !== winDescent) ? { horizontalLine: Object.freeze({ ascent: hheaAscent, descent: hheaDescent }) } : {};
+    const metrics = { unitsPerEm, winAscent, winDescent, pairKerning, ...line, ...horizontalLine };
 
     if (metrics.unitsPerEm === 0) {
         throw new FontFileError("head.unitsPerEm is 0");

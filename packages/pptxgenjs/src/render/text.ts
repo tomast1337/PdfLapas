@@ -586,7 +586,12 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
     }
 
     return {
-        attributes: [["data-text-fit", text.fit], ...(text.fit === "shrink" ? shrinkAttributes() : []), ["data-text-direction", text.direction]],
+        attributes: [
+            ["data-text-fit", text.fit],
+            ...(text.fit === "shrink" ? shrinkAttributes() : []),
+            ["data-text-direction", text.direction],
+            ["data-decoration-shift", text.decorationShift ? `${cssPx(text.decorationShift[0])} ${cssPx(text.decorationShift[1])}` : undefined],
+        ],
         content: element("div", [["class", "text-content"], styleAttribute(contentCss)], paragraphs),
     };
 }

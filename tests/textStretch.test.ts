@@ -234,4 +234,35 @@ describe("text drawn wider than the slide (textStretchInches)", () => {
         // "C" in the second row, anchored in its middle.
         expect(table.table.rows[1]?.cells[0]?.text.margin[0]).toBeCloseTo(down(1.5 + 0.375), 9);
     });
+
+    test("leaves a box's underlines and strikes where the unstretched text puts them, in its HTML too (#942)", async () => {
+        const { powerpoint, libreoffice } = objects(deck => {
+            const slide = deck.addSlide();
+
+            slide.addText("Lorem", { x: 5, y: 1, w: 2, h: 0.5, margin: 9, valign: "top", fontFace: "Arial", fontSize: 12, underline: { style: "sng" } });
+            slide.addText("Lorem", { x: 5, y: 2, w: 2, h: 0.5, margin: 9, valign: "top", fontFace: "Arial", fontSize: 12, strike: "sngStrike" });
+            slide.addText("Lorem", { x: 5, y: 3, w: 2, h: 0.5, margin: 9, valign: "top", fontFace: "Arial", fontSize: 12 });
+        });
+        const [top, right, bottom, left] = textOf(libreoffice[0]).margin;
+        const moved = textOf(powerpoint[0]).margin;
+
+        const [shiftX = 0, shiftY = 0] = textOf(powerpoint[0]).decorationShift ?? [];
+
+        expect(shiftX).toBeLessThan(0);
+        expect(shiftX).toBeCloseTo(left - moved[3], 9);
+        expect(shiftY).toBeCloseTo(top - moved[0], 9);
+        expect(right - moved[1]).toBeCloseTo(moved[3] - left, 9);
+        expect(bottom - moved[2]).toBeCloseTo(moved[0] - top, 9);
+        expect(textOf(powerpoint[1]).decorationShift?.[1]).toBeCloseTo(-(inchesToPixels(inches(2)) + top) * SHARE_Y, 9);
+        // Without a bar, nothing to keep.
+        expect(textOf(powerpoint[2]).decorationShift).toBeUndefined();
+        expect(textOf(libreoffice[0]).decorationShift).toBeUndefined();
+
+        const deck = new PuppeteerGenPowerPoint(undefined, OPTIONS);
+
+        deck.addSlide().addText("Lorem", { x: 5, y: 1, w: 2, h: 0.5, margin: 9, valign: "top", fontFace: "Arial", fontSize: 12, underline: { style: "sng" } });
+        const [x, y] = textOf(deck.getModel().slides[0]?.objects[0]).decorationShift ?? [0, 0];
+
+        expect((await deck.toHtml()).html).toContain(`data-decoration-shift="${x}px ${y}px"`);
+    });
 });

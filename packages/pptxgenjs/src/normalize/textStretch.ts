@@ -1,4 +1,4 @@
-import type { NormalizedSlideObject, NormalizedTextBox, PageSize } from "@pdflapas/model";
+import type { NormalizedSlideObject, NormalizedTextBox, PageSize, Px } from "@pdflapas/model";
 import { px } from "@pdflapas/model";
 import { RENDERING_TARGETS, type RenderingTarget } from "#src/target/index";
 
@@ -13,7 +13,7 @@ import { RENDERING_TARGETS, type RenderingTarget } from "#src/target/index";
  * centred left to right moves right by the share of its lines' end or middle: its text area's right edge or middle.
  * A text box with stacked columns (`wordArtVert`) moves down and right by the shares of its text area's top left corner.
  * The text moves by its insets: the top (left) one grows and the bottom (right) one shrinks by the move, so lines wrap
- * and rows size as before. A text box whose bottom or right inset is
+ * and rows size as before; its underlines and strikes stay where they were (`decorationShift`). A text box whose bottom or right inset is
  * narrower than the move grows by the rest; a table cell moves at most by that inset.
  * shortcut: a table cell's move stops at its bottom or right inset, as its row or column cannot grow; that leaves at
  * most 1/600 in of a margin-0 cell's move out.
@@ -56,8 +56,13 @@ export function stretchSlideText(objects: readonly NormalizedSlideObject[], page
             return { text, growX: 0, growY: 0 };
         }
 
+        // PowerPoint draws the underlines and strikes where the unstretched text puts them (#942): on synthetic decks, its
+        // bars lie the move up and left of ours, to 0.003pt down and 0.007pt across, at every anchor and alignment.
+        const decorated = text.paragraphs.some(paragraph => paragraph.runs.some(run => run.decoration.underline || run.decoration.strike));
+        const shift = decorated ? { decorationShift: [px(-across), px(-down)] satisfies [Px, Px] } : {};
+
         return {
-            text: { ...text, margin: [px(topInset + down), px(Math.max(0, right - across)), px(Math.max(0, bottom - down)), px(inset + across)] },
+            text: { ...text, margin: [px(topInset + down), px(Math.max(0, right - across)), px(Math.max(0, bottom - down)), px(inset + across)], ...shift },
             growX: Math.max(0, across - right),
             growY: Math.max(0, down - bottom),
         };

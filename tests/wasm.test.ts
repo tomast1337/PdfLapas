@@ -1178,19 +1178,22 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         // Off the grid: the box's top 0.0137 in, its inset 5.3pt.
         presentation.addSlide().addText("Lorem ipsum", { x: 1, y: 1.0137, w: 3, h: 1, fontFace: "Arial", fontSize: 24, margin: 5.3, valign: "top", underline: { style: "sng" } });
         const tops: number[] = [];
+        const document = await presentation.toHtml();
+        // The stretch's move, which the bars leave (data-decoration-shift, #942): they start at the unstretched text's start.
+        const [, x = "", y = ""] = /data-decoration-shift="(\S+)px (\S+)px"/.exec(document.html) ?? [];
 
-        // The pieces are drawn in the text area's frame, its top-left at the origin, in CSS px.
-        for (const content of pdfContentStreams(await renderer.render(await presentation.toHtml()))) {
-            // The slide's background starts at 0 0.
-            for (const match of content.matchAll(/ 0 ([\d.]+) m ([\d.]+) \1 l /g)) {
-                if (Number(match[1]) > 0) {
-                    tops.push(Number(match[1]));
+        // The pieces are drawn in the stretched text area's frame, its top-left at the origin, in CSS px.
+        for (const content of pdfContentStreams(await renderer.render(document))) {
+            for (const match of content.matchAll(/ (-?[\d.]+) (-?[\d.]+) m ([\d.]+) \2 l /g)) {
+                if (Math.abs(Number(match[1]) - Number(x)) < 1e-3) {
+                    tops.push(Number(match[2]) - Number(y));
                 }
             }
         }
 
         const grid = 0.16;
 
+        expect(Number(y)).toBeLessThan(0);
         expect(tops).toHaveLength(1);
         expect(Math.abs((tops[0] ?? 0) / grid - Math.round((tops[0] ?? 0) / grid))).toBeLessThan(1e-3);
     });

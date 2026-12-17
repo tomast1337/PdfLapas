@@ -36,6 +36,8 @@ const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;
 const PAGE_HEIGHT_PT = 405;
 // A margin-0, top-anchored text block at 1 in, as the PowerPoint target draws it: moved down by its stretch (textStretchInches).
 const STRETCHED_INCH = 96 * (1 + (RENDERING_TARGETS.powerpoint.textStretchInches ?? 0) / (PAGE_HEIGHT_PT / 72));
+// Its underlines and strikes stay where the unstretched text puts them (data-decoration-shift, #942): that move up.
+const STRETCH_DOWN = STRETCHED_INCH - 96;
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 const GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 /** A 2x1 lossless WebP (ImageMagick 7.1), pdf-core's test picture. */
@@ -2102,7 +2104,7 @@ describe("PDFKit renderer", () => {
         const [gridded, piece] = [Math.round(t / grid) * grid, Math.ceil(t / 2 / grid) * grid];
         // The band's top on the grid from the text block's top, the box's at 1 in (#794): the baseline and the band's
         // offset each rounded to it, as PowerPoint places 390 of 390 underlines on synthetic decks (#942).
-        const onGrid = (baseline: number, offset: number) => STRETCHED_INCH + (Math.round((baseline - STRETCHED_INCH) / grid) + Math.round(offset / grid)) * grid;
+        const onGrid = (baseline: number, offset: number) => STRETCHED_INCH + (Math.round((baseline - STRETCHED_INCH) / grid) + Math.round(offset / grid)) * grid - STRETCH_DOWN;
 
         expect(double.tops).toEqual([expect.closeTo(onGrid(double.baseline, p - gridded), 2), expect.closeTo(onGrid(double.baseline, p - gridded) + 2 * gridded - piece, 2)]);
         expect(double.heights).toEqual([expect.closeTo(piece, 2), expect.closeTo(piece, 2)]);
@@ -2155,14 +2157,14 @@ describe("PDFKit renderer", () => {
                 { text: "中文", options: { underline: { style: "dbl" } } },
             ]),
         ).toEqual([expect.closeTo(8 * grid, 3), expect.closeTo(8 * grid, 3)]);
-        // Its top a whole number of steps from the text block's top, here the box's top and its 5.3pt inset (#794), moved
-        // down by the target's stretch (textStretchInches).
+        // Its top a whole number of steps from the text block's top, here the box's top and its 5.3pt inset (#794), where
+        // the unstretched text puts it (#942).
         const inset = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
 
         inset.addSlide().addText("Lorem ipsum", { x: 1, y: 1.0137, w: 3, h: 1, fontFace: "Arial", fontSize: 24, margin: 5.3, valign: "top", underline: { style: "sng" } });
         // The first rect is the slide background.
         const [, insetTop] = [...(pageContents(await inset.toPdf())[0] ?? "").matchAll(/([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re/g)].map(match => Number(match[2]));
-        const insetSteps = ((insetTop ?? 0) - (STRETCHED_INCH / 96) * (1.0137 * 96 + (5.3 * 96) / 72)) / grid;
+        const insetSteps = ((insetTop ?? 0) - (1.0137 * 96 + (5.3 * 96) / 72)) / grid;
 
         expect(Math.abs(insetSteps - Math.round(insetSteps))).toBeLessThan(1e-3);
         // Dashes under a 24pt then a 12pt run run on as one pattern of 3T on, 2T off in the line's band; a colour change
@@ -2214,7 +2216,7 @@ describe("PDFKit renderer", () => {
         const band = await underlined({ position: -45, thickness: 72 });
         // The band's top on the 1/600 in grid from the text block's top, the box's at 1 in: the baseline and the band's
         // offset each rounded to it (#794, #942).
-        const onGrid = (baseline: number, offset: number) => STRETCHED_INCH + (Math.round((baseline - STRETCHED_INCH) / (96 / 600)) + Math.round(offset / (96 / 600))) * (96 / 600);
+        const onGrid = (baseline: number, offset: number) => STRETCHED_INCH + (Math.round((baseline - STRETCHED_INCH) / (96 / 600)) + Math.round(offset / (96 / 600))) * (96 / 600) - STRETCH_DOWN;
 
         expect(band.tops).toEqual([expect.closeTo(onGrid(band.baseline, p), 2)]);
         // On PowerPoint's 1/600 in grid (#794): T 0.63pt is drawn 0.60, the heavy line's 1.5T (0.90pt) rounded up to 0.96.
@@ -2259,8 +2261,37 @@ describe("PDFKit renderer", () => {
 
         // 11pt: PowerPoint's underline 10 steps below the baseline (post's 9.71 rounded, where flooring gives 9), its
         // strike 24 above it (OS/2's 4.57-step band, centred at the 11.04pt the glyphs are drawn at, 5 steps tall).
-        expect([Number((((underline ?? 0) - STRETCHED_INCH) / step - baseline).toFixed(3)), Number((((strike ?? 0) - STRETCHED_INCH) / step - baseline).toFixed(3))]).toEqual([10, -24]);
+        expect([Number((((underline ?? 0) + STRETCH_DOWN - STRETCHED_INCH) / step - baseline).toFixed(3)), Number((((strike ?? 0) + STRETCH_DOWN - STRETCHED_INCH) / step - baseline).toFixed(3))]).toEqual([10, -24]);
         expect(renderer.warnings()).toEqual([]);
+        await renderer.close();
+    });
+
+    test("moves a box's underlines and strikes by its data-decoration-shift, its glyphs staying put (#942)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: liberationSans });
+        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+
+        pres.addSlide().addText(
+            [
+                { text: "Lorem", options: { strike: "sngStrike" } },
+                { text: " ipsum", options: { underline: { style: "sng" } } },
+            ],
+            { x: 3, y: 3, w: 4, h: 1, fontFace: "Arial", fontSize: 18, margin: 0, valign: "bottom" },
+        );
+        const document = await pres.toHtml();
+        const [, x = "", y = ""] = /data-decoration-shift="(\S+)px (\S+)px"/.exec(document.html) ?? [];
+        const drawn = async (html: string) => {
+            const content = pageContents(await renderer.render({ ...document, html }))[0] ?? "";
+
+            // The first rect is the slide background.
+            return { rects: [...content.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re/g)].slice(1).map(match => match.slice(1, 4).map(Number)), baseline: texts(content)[0]?.baseline };
+        };
+        const [shifted, unshifted] = [await drawn(document.html), await drawn(document.html.replace(/ data-decoration-shift="[^"]*"/, ""))];
+
+        expect(Number(x)).toBeLessThan(0);
+        expect(Number(y)).toBeLessThan(0);
+        expect(shifted.baseline).toBe(unshifted.baseline ?? Number.NaN);
+        expect(shifted.rects.length).toBe(2);
+        expect(shifted.rects).toEqual(unshifted.rects.map(([left = 0, top = 0, width = 0]) => [expect.closeTo(left + Number(x), 3), expect.closeTo(top + Number(y), 3), expect.closeTo(width, 3)]));
         await renderer.close();
     });
 

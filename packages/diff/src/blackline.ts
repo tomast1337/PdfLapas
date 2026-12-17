@@ -147,7 +147,7 @@ export function markText(ops: readonly TextOp[], paragraphs: readonly Normalized
                 const paragraph = paragraphs[index];
 
                 if (paragraph !== undefined) {
-                    const { lineStartFaces, ...properties } = paragraph;
+                    const { lineStartFaces, lineExtents, ...properties } = paragraph;
 
                     marked.push({ ...properties, runs: runs.length > 0 ? runs : paragraph.runs });
                 }

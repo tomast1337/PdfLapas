@@ -570,7 +570,28 @@ export function layoutText(box: TextBox, innerWidth: number, shaper: Shaper, mis
                 for (const [index, draft] of drafts.entries()) {
                     const lastOfChunk = index === drafts.length - 1;
                     const lastOfParagraph = lastOfChunk && chunkIndex === chunks.length - 1;
-                    const baseline = central ? lineHeight / 2 : oneBaseline ? paragraph.baseline : lastOfParagraph ? paragraph.markBaseline : lastOfChunk ? paragraph.breakBaseline : paragraph.baseline;
+                    // The baseline for the largest extent of what the line holds (data-line-extents), where the paragraph has one.
+                    let own: number | undefined;
+
+                    if (paragraph.lineExtents && !central && !oneBaseline) {
+                        const { stretches, mark, softBreak, baselines } = paragraph.lineExtents;
+                        const [from, to] = [Math.min(...draft.pieces.map(({ piece }) => piece.start)), Math.max(...draft.pieces.map(({ piece }) => piece.start + piece.text.length))];
+                        const held = [...(lastOfParagraph && mark ? [mark] : []), ...(lastOfChunk && !lastOfParagraph && softBreak ? [softBreak] : [])];
+
+                        for (const stretch of stretches) {
+                            if (stretch.from < to && from < stretch.to) {
+                                held.push(stretch);
+                            }
+                        }
+
+                        if (held.length) {
+                            const [ascent, descent] = [Math.max(...held.map(extent => extent.ascent)), Math.max(...held.map(extent => extent.descent))];
+
+                            own = baselines.find(entry => entry.ascent === ascent && entry.descent === descent)?.baseline;
+                        }
+                    }
+
+                    const baseline = central ? lineHeight / 2 : oneBaseline ? paragraph.baseline : (own ?? (lastOfParagraph ? paragraph.markBaseline : lastOfChunk ? paragraph.breakBaseline : paragraph.baseline));
                     const lineAvailable = available(index);
                     const alignOffset = paragraph.align === "center" ? (lineAvailable - draft.inkWidth) / 2 : paragraph.align === "right" ? lineAvailable - draft.inkWidth : 0;
                     const left = start(index) + alignOffset;

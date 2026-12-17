@@ -1067,6 +1067,72 @@ describe("text DOM rendering", () => {
         expect(normalizeText([{ text: "あ", options: { fontFace: "MS Gothic", underline: { style: "sng" } } }], { fontFace: "Arial", fontSize: 60 }, "powerpoint", own).paragraphs[0]!.runs[0]?.decoration.underlineShape?.band?.position).toBe(-0.125);
     });
 
+    // #754: measured against PowerPoint's PDF export of synthetic decks, a line's baseline comes from the faces drawn on it.
+    test("gives a horizontal paragraph the extents of the faces that draw its characters, on the PowerPoint target", () => {
+        // The faces' win metrics (font units); coverage stated.
+        const faces: Readonly<Record<string, { unitsPerEm: number; winAscent: number; winDescent: number; text: string }>> = {
+            Arial: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, text: "Lorem " },
+            Calibri: { unitsPerEm: 2048, winAscent: 1950, winDescent: 550, text: "Lorem " },
+            "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, text: "是" },
+        };
+        const fonts: FontMetricsLookup = Object.assign(
+            (face: string) => {
+                const found = faces[face];
+
+                return found ? ({ kind: "metrics", metrics: { unitsPerEm: found.unitsPerEm, winAscent: found.winAscent, winDescent: found.winDescent, pairKerning: false } } as const) : ({ kind: "unknown" } as const);
+            },
+            {
+                glyphAdvances: (face: string) => {
+                    const found = faces[face];
+
+                    return found ? ({ kind: "advances", advances: { unitsPerEm: found.unitsPerEm, advances: new Map([...found.text].map(character => [character.codePointAt(0) ?? 0, found.unitsPerEm])) } } as const) : ({ kind: "unknown" } as const);
+                },
+            },
+        );
+        const paragraph = (text: string, options: PptxGenJS.TextPropsOptions = {}) => normalizeText([{ text }], { fontFace: "Arial", fontSize: 14, ...options }, "powerpoint", fonts).paragraphs[0]!;
+        // 14pt: each face reaches 1.2em (22.4px) split by its win ascent and descent.
+        const reach = (face: string) => {
+            const { winAscent, winDescent } = faces[face]!;
+
+            // To 10⁻⁶ px, as written.
+            return { ascent: px(Number(((22.4 * winAscent) / (winAscent + winDescent)).toFixed(6))), descent: px(Number(((22.4 * winDescent) / (winAscent + winDescent)).toFixed(6))) };
+        };
+        const [arial, gothic, calibri] = [reach("Arial"), reach("MS Gothic"), reach("Calibri")];
+        const extents = paragraph("Lorem 是是 Lorem").lineExtents;
+
+        // The fallback characters inside the Arial run are a stretch of their own; the mark is in the theme's Calibri.
+        expect(extents?.stretches).toEqual([
+            { length: 6, ...arial },
+            { length: 2, ...gothic },
+            { length: 6, ...arial },
+        ]);
+        expect(extents?.mark).toEqual(calibri);
+        expect(extents?.softBreak).toBeUndefined();
+        // Every largest ascent with every largest descent: MS Gothic's ascent and Arial's descent overflow the line and are scaled into it.
+        expect(extents?.baselines).toHaveLength(9);
+        expect(extents?.baselines.find(entry => entry.ascent === gothic.ascent && entry.descent === arial.descent)?.baseline).toBeCloseTo((gothic.ascent * 22.4) / (gothic.ascent + arial.descent), 5);
+        expect(extents?.baselines.find(entry => entry.ascent === arial.ascent && entry.descent === arial.descent)?.baseline).toBe(arial.ascent);
+        // A soft break's extent is the theme font's at the size of the run before it.
+        expect(normalizeText([{ text: "Lorem" }, { text: "是", options: { softBreakBefore: true } }], { fontFace: "Arial", fontSize: 14 }, "powerpoint", fonts).paragraphs[0]!.lineExtents?.softBreak).toEqual(calibri);
+        // None where every character reaches as far, in vertical text, on exactly spaced lines or on LibreOffice.
+        expect(paragraph("Lorem Lorem").lineExtents).toBeUndefined();
+        expect(paragraph("Lorem 是", { vert: "vert" }).lineExtents).toBeUndefined();
+        expect(paragraph("Lorem 是", { lineSpacing: 30 }).lineExtents).toBeUndefined();
+        expect(normalizeText("Lorem 是", { fontFace: "Arial", fontSize: 14 }, "libreoffice", fonts).paragraphs[0]!.lineExtents).toBeUndefined();
+        // Closer spacing keeps them, each baseline at least the target's share of the line down.
+        expect(paragraph("Lorem 是", { lineSpacingMultiple: 0.8 }).lineExtents?.baselines.length).toBeGreaterThan(0);
+
+        // The HTML gives them on the paragraph (docs/HTML_PROFILE.md, Line extents).
+        const box = normalizeText("Lorem 是", { fontFace: "Arial", fontSize: 14 }, "powerpoint", fonts);
+        const html = renderText(new Map(), box, false).content;
+        const written = box.paragraphs[0]!.lineExtents!;
+
+        expect(html).toContain(`data-line-extents="6 ${arial.ascent} ${arial.descent}, 1 ${gothic.ascent} ${gothic.descent}"`);
+        expect(html).toContain(`data-mark-extent="${calibri.ascent} ${calibri.descent}"`);
+        expect(html).toContain(`data-line-baselines="${written.baselines.map(entry => `${entry.ascent} ${entry.descent} ${entry.baseline}`).join(", ")}"`);
+        expect(html).not.toContain("data-break-extent");
+    });
+
     test("rejects an underline style that is not an OOXML one", () => {
         const presentation = new PuppeteerGen();
 

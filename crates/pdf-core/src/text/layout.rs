@@ -352,6 +352,8 @@ impl Renderer {
             // first among its fallback faces; the ones the last layout's line starts asked for, which this one draws.
             // Stacked text has none: normalization draws each stacked character in its own face (#756).
             let mut line_starts: Vec<(usize, Vec<FacedRange>)> = Vec::new();
+            // Each line's baseline from what it holds (data-line-extents), as bytes of `s`, its baselines moved as the line box's.
+            let mut reach: Option<LineReach> = None;
             if !stacked {
                 // A run's text starts after its soft break, and each tab became `tab_bytes` (as `word_spacing` below).
                 let widened = |text: &str| text.len() + text.matches('\t').count() * (tab_bytes - 1);
@@ -373,6 +375,24 @@ impl Renderer {
                         faces.push((from..to, self.run_family_stack(&run.font_face, &fallback, run.language.as_deref()), face.shift));
                     }
                     line_starts.push((start, faces));
+                }
+                if let Some(extents) = paragraph.line_extents.as_ref().filter(|_| horizontal) {
+                    let mut stretches = Vec::with_capacity(extents.stretches.len());
+                    for (run, bytes, extent) in &extents.stretches {
+                        if let (Some(from), Some(to)) = (at(*run, bytes.start), at(*run, bytes.end)) {
+                            stretches.push((from..to, *extent));
+                        }
+                    }
+                    let mut baselines = Vec::with_capacity(extents.baselines.len());
+                    for (extent, baseline) in &extents.baselines {
+                        baselines.push((*extent, moved(*baseline)));
+                    }
+                    reach = Some(LineReach {
+                        stretches,
+                        mark: extents.mark,
+                        soft_break: extents.soft_break,
+                        baselines,
+                    });
                 }
             }
             let mut start_faces: Vec<(Range<usize>, &str, (f32, f32))> = Vec::new();
@@ -734,7 +754,7 @@ impl Renderer {
                 across
             } else {
                 width = width.max(x + layout.width());
-                let stacked = stack_lines(&layout, line_box, y, &mut out.baselines);
+                let stacked = stack_lines(&layout, line_box, reach.as_ref(), y, &mut out.baselines);
                 // Mirrored below: a line's slot from the other side, its baseline as far from the slot's over side.
                 if text.direction == TextDirection::MongolianVertical {
                     for b in out.baselines.iter_mut().skip(first) {
@@ -1079,22 +1099,45 @@ impl Columns<'_> {
     }
 }
 
+/// A paragraph's `LineExtents` as bytes of its laid-out text, each baseline moved as its line box's.
+struct LineReach {
+    stretches: Vec<(Range<usize>, (f32, f32))>,
+    mark: Option<(f32, f32)>,
+    soft_break: Option<(f32, f32)>,
+    baselines: Vec<((f32, f32), f32)>,
+}
+
 /// Stacks the lines of `layout` on the paragraph's line box and pushes each line's baseline (below
 /// the paragraph top) onto `baselines`; returns the paragraph height. The last line takes
 /// `line_box.mark_baseline` and a line ending in a soft break `line_box.break_baseline`. A raised or
 /// lowered run moves only its glyphs: the line box already holds whatever the rendering target grows
 /// a line by for it (normalization, `escapementGrowsLine`). On a baseline grid each baseline lies on it
-/// from the text block's top, `paragraph_top` above the paragraph's (#826).
-fn stack_lines(layout: &Layout<Brush>, line_box: LineBox, paragraph_top: f32, baselines: &mut Vec<f32>) -> f32 {
+/// from the text block's top, `paragraph_top` above the paragraph's (#826). With `reach`, a line takes the baseline
+/// for the largest ascent and descent of what it holds, where `reach` has one.
+fn stack_lines(layout: &Layout<Brush>, line_box: LineBox, reach: Option<&LineReach>, paragraph_top: f32, baselines: &mut Vec<f32>) -> f32 {
     let mut top = 0.0;
     let grid = line_box.baseline_grid;
     for (index, line) in layout.lines().enumerate() {
-        let baseline = if index + 1 == layout.len() {
-            line_box.mark_baseline
-        } else if line.break_reason() == BreakReason::Explicit {
-            line_box.break_baseline
-        } else {
-            line_box.baseline
+        let last = index + 1 == layout.len();
+        let explicit = line.break_reason() == BreakReason::Explicit;
+        let own = reach.and_then(|reach| {
+            let range = line.text_range();
+            let mut held: Vec<(f32, f32)> = Vec::new();
+            for (bytes, extent) in &reach.stretches {
+                if bytes.start < range.end && range.start < bytes.end {
+                    held.push(*extent);
+                }
+            }
+            held.extend(reach.mark.filter(|_| last));
+            held.extend(reach.soft_break.filter(|_| explicit));
+            let most = held.iter().copied().reduce(|(a, d), (ascent, descent)| (a.max(ascent), d.max(descent)))?;
+            reach.baselines.iter().find(|(extent, _)| *extent == most).map(|(_, baseline)| *baseline)
+        });
+        let baseline = match own {
+            Some(baseline) => baseline,
+            None if last => line_box.mark_baseline,
+            None if explicit => line_box.break_baseline,
+            None => line_box.baseline,
         };
         baselines.push(if grid > 0.0 {
             // A half step up, with 1/1,000 step of slack for the float noise of a baseline exactly on one.
@@ -1237,6 +1280,37 @@ mod tests {
             for (baseline, expected) in layout.baselines.iter().zip(expected) {
                 assert!((baseline - expected).abs() < 1e-4, "grid {grid}: {:?}", layout.baselines);
             }
+        }
+    }
+
+    // #754: each line takes the baseline for the largest extent of what it holds, the mark's on the last line; a line
+    // whose extent has no entry keeps the line box's.
+    #[test]
+    fn puts_each_line_on_the_baseline_of_what_it_holds() {
+        let Some(sans) = crate::tests::liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: line extents not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(sans);
+        for (mark, expected) in [
+            (None, [15.0, 23.0 + 17.0]),
+            (Some((11.0, 4.0)), [15.0, 23.0 + 18.0]),
+            (Some((9.0, 9.0)), [15.0, 23.0 + 16.0]),
+        ] {
+            let runs = vec![
+                crate::model::build::run("aaaa ", "Arial", 16.0),
+                crate::model::build::run("bbbb", "Arial", 16.0),
+            ];
+            let mut paragraph = crate::model::build::paragraph(runs, 23.0, 16.0);
+            paragraph.line_extents = Some(crate::model::LineExtents {
+                stretches: vec![(0, 0..5, (10.0, 4.0)), (1, 0..4, (12.0, 3.0))],
+                mark,
+                soft_break: None,
+                baselines: vec![((10.0, 4.0), 15.0), ((12.0, 3.0), 17.0), ((12.0, 4.0), 18.0), ((10.0, 3.0), 14.0)],
+            });
+            let mut layout = BoxLayout::default();
+            r.fit_text(&crate::model::build::text_box(vec![paragraph]), 50.0, 100.0, &mut layout);
+            assert_eq!(layout.baselines, expected, "mark {mark:?}");
         }
     }
 

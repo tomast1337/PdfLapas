@@ -511,6 +511,7 @@ const GLYPH_ADVANCES_SCHEMA = z.strictObject({
     underline: FONT_BAND_SCHEMA.optional(),
     strikeout: FONT_BAND_SCHEMA.optional(),
     ink: z.map(CODE_POINT, z.tuple([z.number().finite(), z.number().finite()]), { error: "must be a Map from code point to the glyph's [yMin, yMax] in font units" }).optional(),
+    vertical: z.strictObject({ ascent: z.number().finite().min(0), descent: z.number().finite().min(0) }).optional(),
     deviceWidths: z.map(integer(1, "a positive integer (a ppem)"), z.map(CODE_POINT, z.int().min(0), { error: DEVICE_WIDTHS_ERROR }), { error: DEVICE_WIDTHS_ERROR }).optional(),
 });
 const GLYPH_ADVANCES_RESULT_SCHEMA = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("advances"), advances: GLYPH_ADVANCES_SCHEMA }), z.strictObject({ kind: z.literal("unknown") }), UNREADABLE_SCHEMA], {
@@ -526,7 +527,7 @@ const GLYPH_ADVANCES_RESULT_SCHEMA = z.discriminatedUnion("kind", [z.strictObjec
  * only as the last of them, and as the space; it is left out without one. `underline` (post underlinePosition and
  * underlineThickness) and `strikeout` (OS/2 yStrikeoutPosition and yStrikeoutSize) are the face's decoration bands,
  * left out without the table or a positive thickness. `ink` holds each character's glyph ink (glyf yMin and yMax),
- * for the PowerPoint target's ink stacking (StackedInk), left out without glyf outlines. `deviceWidths` holds the hdmx table's device widths, the ones that differ from the
+ * for the PowerPoint target's ink stacking (StackedInk), left out without glyf outlines, and `vertical` its vhea pair. `deviceWidths` holds the hdmx table's device widths, the ones that differ from the
  * advance scaled to their ppem and rounded, for the PowerPoint target's in-word positions (`inWordDeviceAdvances`). A TrueType collection (.ttc) gives the face at
  * `faceIndex`; WOFF and WOFF2 are not read. A variable font's advances are at `variation` (HVAR, through avar), a named
  * instance's location from readVariableInstances; its kerning stays the default instance's, as PowerPoint kerns Segoe
@@ -846,6 +847,8 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0, variation: F
     // The face's own underline and strikeout bands, each kept only with a positive thickness.
     const underline = tables.has("post") ? { position: int16(field("post", POST_UNDERLINE_POSITION, "underlinePosition")), thickness: int16(field("post", POST_UNDERLINE_THICKNESS, "underlineThickness")) } : undefined;
     const strikeout = tables.has("OS/2") ? { position: int16(field("OS/2", OS2_STRIKEOUT_POSITION, "yStrikeoutPosition")), thickness: int16(field("OS/2", OS2_STRIKEOUT_SIZE, "yStrikeoutSize")) } : undefined;
+    // The weight's own vertical metrics, as readFontWinMetrics reads the face's (its descender written with either sign).
+    const vertical = tables.has("vhea") ? { ascent: int16(field("vhea", VHEA_ASCENDER, "vertTypoAscender")), descent: Math.abs(int16(field("vhea", VHEA_DESCENDER, "vertTypoDescender"))) } : undefined;
 
     return Object.freeze({
         unitsPerEm,
@@ -855,6 +858,7 @@ export function readGlyphAdvances(bytes: Uint8Array, faceIndex = 0, variation: F
         ...(underline && underline.thickness > 0 ? { underline } : {}),
         ...(strikeout && strikeout.thickness > 0 ? { strikeout } : {}),
         ...(ink ? { ink } : {}),
+        ...(vertical && vertical.ascent >= 0 ? { vertical } : {}),
     });
 }
 

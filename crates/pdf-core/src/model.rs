@@ -396,6 +396,17 @@ pub(crate) struct Paragraph {
     pub(crate) margin_left: f32,
     /// `data-line-start-faces`, in the order of their line starts.
     pub(crate) line_start_faces: Vec<LineStartFaces>,
+    /// `data-line-extents` and its companions: each line's baseline from what it holds; None when the HTML gives none.
+    pub(crate) line_extents: Option<LineExtents>,
+}
+
+/// `NormalizedLineExtents`: each stretch's run, bytes of the run's text and (ascent, descent) in px; the mark's and a
+/// soft break's (ascent, descent); and the baseline for each (ascent, descent) a line can reach at most.
+pub(crate) struct LineExtents {
+    pub(crate) stretches: Vec<(usize, Range<usize>, (f32, f32))>,
+    pub(crate) mark: Option<(f32, f32)>,
+    pub(crate) soft_break: Option<(f32, f32)>,
+    pub(crate) baselines: Vec<((f32, f32), f32)>,
 }
 
 /// `NormalizedLineStartFaces`: a line that starts at byte `byte` of run `run`'s text draws each of `faces` in its face.
@@ -865,6 +876,7 @@ pub(crate) mod build {
             bullet: None,
             margin_left: 0.0,
             line_start_faces: Vec::new(),
+            line_extents: None,
         }
     }
 

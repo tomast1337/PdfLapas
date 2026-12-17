@@ -245,9 +245,13 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     // (data-break-baseline) sit elsewhere in their line box than data-line-baseline, where the print step put every
     // line, or whose lines' baselines lie on a grid (data-baseline-grid), with those baselines as fractions of the line
     // height: read before the text shrinking below scales the line height. `grid` is in line heights too, 0 for none.
-    const marked: { paragraph: HTMLElement; baseline: number; mark: number; soft: number; grid: number }[] = [];
+    // `extents`: data-line-extents and its companions, each stretch from code point `from` to `to` of the runs' text,
+    // its baselines in line heights.
+    type Extent = { ascent: number; descent: number };
+    type Extents = { stretches: (Extent & { from: number; to: number })[]; mark?: Extent; soft?: Extent; baselines: (Extent & { baseline: number })[] };
+    const marked: { paragraph: HTMLElement; baseline: number; mark: number; soft: number; grid: number; extents?: Extents }[] = [];
 
-    for (const paragraph of Array.from(document.querySelectorAll<HTMLElement>(".text-paragraph[data-mark-baseline], .text-paragraph[data-break-baseline], .text-paragraph[data-baseline-grid]"))) {
+    for (const paragraph of Array.from(document.querySelectorAll<HTMLElement>(".text-paragraph[data-mark-baseline], .text-paragraph[data-break-baseline], .text-paragraph[data-baseline-grid], .text-paragraph[data-line-extents]"))) {
         const content = paragraph.parentElement;
 
         if (!content?.classList.contains("text-content") || content.parentElement?.dataset.textDirection !== "horizontal") {
@@ -266,7 +270,53 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             );
         }
 
-        marked.push({ paragraph, baseline: baseline / height, mark: mark / height, soft: soft / height, grid: grid / height });
+        let extents: Extents | undefined;
+
+        if (paragraph.dataset.lineExtents !== undefined) {
+            const { lineExtents, markExtent, breakExtent, lineBaselines = "" } = paragraph.dataset;
+            const entries = (value: string, count: number) => {
+                const list: number[][] = [];
+
+                for (const entry of value.split(", ")) {
+                    const numbers = entry.split(" ").map(Number);
+
+                    if (numbers.length !== count || numbers.some(number => !Number.isFinite(number) || number < 0)) {
+                        const name = paragraph.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed text box";
+
+                        throw new Error(`Cannot print '${name}': ${JSON.stringify(entry)} in data-line-extents or its companions is not ${count} numbers at least 0 (PdfLapas HTML profile)`);
+                    }
+
+                    list.push(numbers);
+                }
+
+                return list;
+            };
+            const stretches: Extents["stretches"] = [];
+            let from = 0;
+
+            for (const [length = 0, ascent = 0, descent = 0] of entries(lineExtents, 3)) {
+                stretches.push({ from, to: from + length, ascent, descent });
+                from += length;
+            }
+
+            const baselines: Extents["baselines"] = [];
+
+            for (const [ascent = 0, descent = 0, line = 0] of entries(lineBaselines, 3)) {
+                baselines.push({ ascent, descent, baseline: line / height });
+            }
+
+            const [markPair] = markExtent === undefined ? [] : entries(markExtent, 2);
+            const [softPair] = breakExtent === undefined ? [] : entries(breakExtent, 2);
+
+            extents = {
+                stretches,
+                ...(markPair ? { mark: { ascent: markPair[0] ?? 0, descent: markPair[1] ?? 0 } } : {}),
+                ...(softPair ? { soft: { ascent: softPair[0] ?? 0, descent: softPair[1] ?? 0 } } : {}),
+                baselines,
+            };
+        }
+
+        marked.push({ paragraph, baseline: baseline / height, mark: mark / height, soft: soft / height, grid: grid / height, ...(extents ? { extents } : {}) });
     }
 
     // Chromium puts a run's 0-height inline box (line-height 0) at its glyphs' middle, (ascent - descent) / 2 above the
@@ -1127,7 +1177,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
         // soft break) below its top, k line heights below the paragraph's; on a grid, that from the text block's top
         // rounded to it (#826). The print step put it at data-line-baseline, on the grid as from a line top on it
         // (printWorkarounds). Only the paragraphs with a line to move are read line by line.
-        for (const { paragraph, baseline, mark, soft, grid } of marked) {
+        for (const { paragraph, baseline, mark, soft, grid, extents } of marked) {
             const height = parseFloat(paragraph.style.lineHeight);
             const content = paragraph.parentElement?.getBoundingClientRect();
             const box = paragraph.getBoundingClientRect();
@@ -1143,7 +1193,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             let moving = false;
 
             for (let line = 0; line < lines && !moving; line++) {
-                moving = [baseline, mark, soft].some(own => Math.abs(by(line, own)) > MOVE_EPSILON);
+                moving = [baseline, mark, soft, ...(extents?.baselines.map(entry => entry.baseline) ?? [])].some(own => Math.abs(by(line, own)) > MOVE_EPSILON);
             }
 
             if (!moving) {
@@ -1153,6 +1203,21 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             const segments = segmentsOf(paragraph);
             const lineMoves: (typeof moves)[number][] = [];
             let line = 0;
+            // Where each node's text starts among the code points data-line-extents counts: a keycap, an empty run and the
+            // joiner the print step draws after a U+2011 count none.
+            const firstPoints = new Map<Text | SVGSVGElement, number>();
+            const counted = new Set<Text>();
+            let points = 0;
+
+            for (const node of segments.flat()) {
+                firstPoints.set(node, points);
+                if (node instanceof Text && !node.parentElement?.closest("[data-hyphen-joiner], [data-empty]")) {
+                    counted.add(node);
+                    points += [...node.data].length;
+                }
+            }
+
+            const pointAt = (node: Text | SVGSVGElement | undefined, offset: number) => (node === undefined ? points : (firstPoints.get(node) ?? points)) + (node instanceof Text && counted.has(node) ? [...node.data.slice(0, offset)].length : 0);
 
             for (const [index, nodes] of segments.entries()) {
                 const starts = lineStartsOf(nodes, height);
@@ -1165,10 +1230,30 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
                 for (const [at, start] of starts.entries()) {
                     const next = starts[at + 1];
-                    const own = next ? baseline : index === segments.length - 1 ? mark : soft;
+                    let own = next ? baseline : index === segments.length - 1 ? mark : soft;
+
+                    // The baseline for the largest extent of what the line holds, where the paragraph has one.
+                    if (extents) {
+                        const from = pointAt(nodes[start.index], start.offset);
+                        const to = next ? pointAt(nodes[next.index], next.offset) : pointAt(nodes.at(-1), Number.MAX_SAFE_INTEGER);
+                        const held = [...(!next && index === segments.length - 1 && extents.mark ? [extents.mark] : []), ...(!next && index < segments.length - 1 && extents.soft ? [extents.soft] : [])];
+
+                        for (const stretch of extents.stretches) {
+                            if (stretch.from < to && from < stretch.to) {
+                                held.push(stretch);
+                            }
+                        }
+
+                        const [ascent, descent] = [Math.max(...held.map(extent => extent.ascent)), Math.max(...held.map(extent => extent.descent))];
+
+                        own = extents.baselines.find(entry => entry.ascent === ascent && entry.descent === descent)?.baseline ?? own;
+                    }
+
                     const move = by(line, own);
 
-                    if (Math.abs(move) > MOVE_EPSILON) {
+                    // With line extents every line is positioned, moved or not: Chromium paints a positioned line after
+                    // the others, out of reading order in the PDF.
+                    if (Math.abs(move) > MOVE_EPSILON || extents) {
                         const bullet = line === 0 ? (paragraph.querySelector<HTMLElement>(":scope > .text-bullet") ?? undefined) : undefined;
 
                         lineMoves.push({ nodes: nodes.slice(start.index, next ? next.index + 1 : nodes.length), offset: start.offset, ...(next ? { end: next.offset } : {}), before: false, property: "top", by: move, bullet });

@@ -23,8 +23,8 @@ export type DiffRun = {
     readonly columnCell?: unknown;
 };
 
-/** A paragraph's runs; its other fields but `lineStartFaces` (derived from the text) are its properties. */
-export type DiffParagraph<Run extends DiffRun> = { readonly runs: readonly Run[]; readonly lineStartFaces?: unknown };
+/** A paragraph's runs; its other fields but `lineStartFaces` and `lineExtents` (derived from the text) are its properties. */
+export type DiffParagraph<Run extends DiffRun> = { readonly runs: readonly Run[]; readonly lineStartFaces?: unknown; readonly lineExtents?: unknown };
 
 /** A run's formatting: what the text diff keeps of it in a TextOp. */
 export type RunFormat<Run extends DiffRun> = Omit<Run, RunTextField>;
@@ -140,8 +140,8 @@ export function diffParagraphs<Run extends DiffRun>(a: readonly DiffParagraph<Ru
         const paragraphB = b[afterIndex];
 
         if (paragraphA !== undefined && paragraphB !== undefined) {
-            const { runs: runsA, lineStartFaces: facesA, ...propertiesA } = paragraphA;
-            const { runs: runsB, lineStartFaces: facesB, ...propertiesB } = paragraphB;
+            const { runs: runsA, lineStartFaces: facesA, lineExtents: extentsA, ...propertiesA } = paragraphA;
+            const { runs: runsB, lineStartFaces: facesB, lineExtents: extentsB, ...propertiesB } = paragraphB;
 
             diffValues(`${path}.paragraphs[${afterIndex}]`, propertiesA, propertiesB, styles);
         }

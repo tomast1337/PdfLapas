@@ -120,8 +120,23 @@ export type Paragraph = {
      * down past the run's place) when given.
      */
     readonly lineStartFaces: ReadonlyMap<number, readonly LineStartFace[]>;
+    /**
+     * `data-line-extents` and its companions: each stretch of the runs' text (`from` to `to`) with its extent, the mark's
+     * and a soft break's, and the baseline for each largest extent a line holds (layout.ts); absent, none.
+     */
+    readonly lineExtents?: LineExtents;
     /** Stacked in columns: the paragraph's column metrics (docs/HTML_PROFILE.md, Text direction). */
     readonly columns?: ParagraphColumns;
+};
+
+/** An extent's ascent and descent in px. */
+export type Extent = { readonly ascent: number; readonly descent: number };
+
+export type LineExtents = {
+    readonly stretches: readonly (Extent & { readonly from: number; readonly to: number })[];
+    readonly mark?: Extent;
+    readonly softBreak?: Extent;
+    readonly baselines: readonly (Extent & { readonly baseline: number })[];
 };
 
 export type ShrinkLine = { readonly kind: "fixed" } | { readonly kind: "bottom" } | { readonly kind: "top"; readonly share: number };
@@ -941,6 +956,60 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             }
         }
 
+        // `data-line-extents="<length> <ascent> <descent>, …"` over the code points, with `data-line-baselines="<ascent>
+        // <descent> <baseline>, …"` and the optional `data-mark-extent` and `data-break-extent`, `<ascent> <descent>`.
+        let lineExtents: LineExtents | undefined;
+        const extentsValue = attribute(paragraphElement, "data-line-extents", "");
+
+        if (extentsValue !== "") {
+            const numbers = (name: string, entry: string, count: number) => {
+                const values = entry.split(" ").map(Number);
+
+                if (values.length !== count || values.some(value => !Number.isFinite(value) || value < 0)) {
+                    throw new Error(`invalid PdfLapas HTML: attribute '${name}': '${entry}' is not ${count} numbers at least 0 separated by spaces`);
+                }
+
+                return values;
+            };
+            const stretches: (Extent & { from: number; to: number })[] = [];
+            let next = 0;
+
+            for (const entry of extentsValue.split(", ")) {
+                const [length = 0, ascent = 0, descent = 0] = numbers("data-line-extents", entry, 3);
+                const [first, last] = [points[next], points[next + length - 1]];
+
+                if (!Number.isInteger(length) || length < 1 || !first || !last) {
+                    throw new Error(`invalid PdfLapas HTML: attribute 'data-line-extents': '${entry}' is not a length of 1 or more within the paragraph's ${points.length} code points`);
+                }
+
+                stretches.push({ from: first.at, to: last.end, ascent, descent });
+                next += length;
+            }
+
+            const baselines: (Extent & { baseline: number })[] = [];
+
+            for (const entry of attribute(paragraphElement, "data-line-baselines", "").split(", ")) {
+                const [ascent = 0, descent = 0, baseline = 0] = numbers("data-line-baselines", entry, 3);
+
+                baselines.push({ ascent, descent, baseline });
+            }
+
+            const companions: { mark?: Extent; softBreak?: Extent } = {};
+
+            for (const [key, name] of [
+                ["mark", "data-mark-extent"],
+                ["softBreak", "data-break-extent"],
+            ] as const) {
+                if (hasAttribute(paragraphElement, name)) {
+                    const [ascent = 0, descent = 0] = numbers(name, attribute(paragraphElement, name, ""), 2);
+
+                    companions[key] = { ascent, descent };
+                }
+            }
+
+            lineExtents = { stretches, ...companions, baselines };
+        }
+
         const markBaseline = optionalBaseline("data-mark-baseline");
         const breakBaseline = optionalBaseline("data-break-baseline");
         // data-baseline-grid="<grid>px": the grid each line's baseline lies on; omitted, none.
@@ -1009,6 +1078,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             textIndent: takePx(paragraphStyle, "text-indent", 0),
             ...(bullet ? { bullet } : {}),
             lineStartFaces,
+            ...(lineExtents ? { lineExtents } : {}),
             ...(columns ? { columns: readColumns(paragraphElement, paragraphStyle, lineHeight) } : {}),
         };
         const bulletAttributes = ["data-bullet-level", "data-bullet-type", "data-bullet-indent", "data-bullet-start", "data-bullet-number-type"];
@@ -1018,7 +1088,21 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         reportUnread(
             paragraphElement,
             paragraphStyle,
-            ["data-line-baseline", "data-mark-baseline", "data-break-baseline", "data-baseline-grid", "data-text-fit-line", "data-tab-stops", "data-line-start-faces", ...bulletAttributes, ...columnAttributes],
+            [
+                "data-line-baseline",
+                "data-mark-baseline",
+                "data-break-baseline",
+                "data-baseline-grid",
+                "data-text-fit-line",
+                "data-tab-stops",
+                "data-line-start-faces",
+                "data-line-extents",
+                "data-mark-extent",
+                "data-break-extent",
+                "data-line-baselines",
+                ...bulletAttributes,
+                ...columnAttributes,
+            ],
             report,
         );
         paragraphs.push(paragraph);

@@ -684,6 +684,11 @@ export type GlyphAdvances = {
      */
     readonly ink?: ReadonlyMap<number, readonly [number, number]>;
     /**
+     * Its vhea ascender and descender in font units, which a renderer lays an upright glyph of this weight out with
+     * (FontWinMetrics.line); omitted without vertical metrics. Bold Malgun Gothic's are 1024 each, its regular's 1088.
+     */
+    readonly vertical?: { readonly ascent: number; readonly descent: number };
+    /**
      * The hdmx table's device widths in whole pixels, by ppem then code point, only those that differ from the advance
      * scaled to the ppem and rounded, which stands for every width left out (`inWordDeviceAdvances`).
      */

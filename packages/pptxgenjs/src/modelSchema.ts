@@ -248,6 +248,14 @@ const textBox = z.strictObject({
                 .optional(),
             marginLeft: nonNegativePx.optional(),
             lineStartFaces: z.array(z.strictObject({ start: integerFrom(0), faces: z.array(z.strictObject({ face: fontFace, length: integerFrom(1), shift: z.strictObject({ x: pxValue, y: pxValue }).optional() })).min(1) })).optional(),
+            lineExtents: z
+                .strictObject({
+                    stretches: z.array(z.strictObject({ length: integerFrom(1), ascent: nonNegativePx, descent: nonNegativePx })).min(1),
+                    mark: z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx }).optional(),
+                    softBreak: z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx }).optional(),
+                    baselines: z.array(z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx, baseline: pxValue })).min(1),
+                })
+                .optional(),
         }),
     ),
     margin: z.tuple([pxValue, pxValue, pxValue, pxValue]),

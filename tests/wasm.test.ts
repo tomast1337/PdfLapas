@@ -15,7 +15,8 @@ import { CORE_SVG_SHAPES } from "../packages/pptxgenjs/src/normalize/shape";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { completeProfileHtml, pptxHtmlDocument } from "../packages/pptxgenjs/src/render/completion";
 import { loadSystemFonts as browserLoadSystemFonts, type MissingFontBinding, type TextPdfBinding, WasmRenderer, type WasmSource } from "../packages/wasm/src/browser";
-import { createWasmRenderer, DOCUMENT_RESOURCE_LIMITS, type DocumentRenderOptions, loadSystemFonts } from "../packages/wasm/src/node";
+import { createWasmRenderer, DOCUMENT_RESOURCE_LIMITS, type DocumentRenderOptions, loadSystemFonts, WasmWorkerPool } from "../packages/wasm/src/node";
+import { Worker } from "node:worker_threads";
 import type { InitInput, Renderer } from "../packages/wasm/src/pdf_wasm.js";
 import { inchesToPoints, MAX_ELEMENT_DEPTH, MAX_TEXT_FIT_STEPS, pixelsToInches, pointsToPixels, pt, px, readDocumentDisplayList } from "@pdflapas/model";
 import { HAND_WRITTEN_OBJECTS, handWrittenDocument } from "./handWrittenHtml";
@@ -190,10 +191,20 @@ describe("font loading", () => {
             await writeFile(join(directory, "NotoColorEmoji.ttf"), new Uint8Array([5]));
             expect(await loadSystemFonts({ dirs: [directory] })).toEqual([new Uint8Array([4]), new Uint8Array([5]), new Uint8Array([1, 2])]);
             expect(await loadSystemFonts({ dirs: [directory], match: /^Unrelated\.ttf$/ })).toEqual([new Uint8Array([3])]);
+            // #1017: a g or y flag would make test() skip the name after each match.
+            expect(await loadSystemFonts({ dirs: [directory], match: /\.ttf$/g })).toHaveLength(4);
             await expect(loadSystemFonts({ dirs: [join(directory, "missing")] })).rejects.toThrow("No font files matching");
         } finally {
             await rm(directory, { recursive: true, force: true });
         }
+    });
+
+    // #1017: a worker that exits before it is ready is not replaced, so the error must not say it was.
+    test("a pool worker that never started rejects its render saying the pool shrank", async () => {
+        const pool = new WasmWorkerPool(() => new Worker("setTimeout(() => process.exit(3), 200)", { eval: true }), 1, "ignore");
+
+        await expect(pool.render({ html: "<p>x</p>", pageSize: PAGE })).rejects.toThrow("the worker failed to start and is not replaced; the pool now has 0 workers");
+        await pool.close();
     });
 
     test("the browser entry's loadSystemFonts is an explicit error", async () => {
@@ -311,6 +322,24 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         // Without a loader nothing is loaded, as before.
         await expect(renderer.render({ html, pageSize: PAGE }, { baseUrl: "https://example.test/" })).rejects.toThrow("is not drawn by the WASM renderer");
         await expect(renderer.render({ html: `<img src="a.png">`, pageSize: PAGE })).rejects.toThrow("a document loads no file or URL");
+    });
+
+    // #1017: another render on the renderer resets its warnings while this one awaits its resources.
+    test("overlapping paginated renders each report their own warnings", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+        const tile = Buffer.from(PNG.slice(PNG.indexOf(",") + 1), "base64");
+        const options = { baseUrl: "https://example.test/", loadResource: async () => tile };
+        const broken = { html: `<p><a href="#nowhere">Lorem</a></p><img src="a.png">`, pageSize: PAGE };
+        const clean = { html: `<p>Lorem</p><img src="a.png">`, pageSize: PAGE };
+
+        for (const order of [
+            [broken, clean],
+            [clean, broken],
+        ]) {
+            const results = await Promise.allSettled(order.map(document => renderer.render(document, options)));
+
+            expect(results.map(result => (result.status === "rejected" ? String(result.reason) : "pdf"))).toEqual(order.map(document => (document === broken ? expect.stringContaining("no element has the id 'nowhere'") : "pdf")));
+        }
     });
 
     test("lays a paginated document out into the display list PDFKit draws", async () => {

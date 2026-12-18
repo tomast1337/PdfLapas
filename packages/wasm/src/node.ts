@@ -13,13 +13,20 @@ export type { DocumentRenderOptions, DocumentResourceKind, MissingFontBinding, S
 export { type MissingFont, MissingFontError, type MissingFontPolicy } from "./browser";
 export { DOCUMENT_RESOURCE_LIMITS, WasmRenderer } from "./browser";
 
-/** The `pdf_wasm_bg.wasm` next to this module. */
-async function readWasmBinary(): Promise<Uint8Array> {
+// Global so every renderer and pool of the process shares one read of the binary, which never changes; owned by
+// readWasmBinary(), which drops a failed read so the next call tries again, and held as long as the module is loaded.
+let wasmBinary: Promise<Uint8Array> | undefined;
+
+/** The `pdf_wasm_bg.wasm` next to this module, read once per process. */
+function readWasmBinary(): Promise<Uint8Array> {
     const path = fileURLToPath(new URL("./pdf_wasm_bg.wasm", import.meta.url));
 
-    return readFile(path).catch((error: unknown) => {
+    wasmBinary ??= readFile(path).catch((error: unknown) => {
+        wasmBinary = undefined;
         throw new Error(`WASM renderer binary not found at ${path}; build it with \`npm run build:wasm\` or pass { wasm }`, { cause: error });
     });
+
+    return wasmBinary;
 }
 
 export async function createWasmRenderer(options: WasmRendererOptions): Promise<WasmRenderer> {
@@ -133,7 +140,10 @@ export class WasmWorkerPool implements WasmRendererPool {
         slot.thread.on("exit", code => {
             this.#slots.splice(this.#slots.indexOf(slot), 1);
             if (slot.job !== undefined) {
-                slot.job.reject(new Error(`A WasmRendererPool worker exited (code ${code}) while rendering this document; the pool replaced the worker, render the document again`, { cause: slot.crash ?? this.#startError }));
+                // A worker that never started is not replaced (below), so the pool keeps one worker fewer from now on.
+                const next = slot.ready ? "the pool replaced the worker, render the document again" : `the worker failed to start and is not replaced; the pool now has ${this.#slots.length} workers`;
+
+                slot.job.reject(new Error(`A WasmRendererPool worker exited (code ${code}) while rendering this document; ${next}`, { cause: slot.crash ?? this.#startError }));
                 slot.job = undefined;
             }
 
@@ -295,9 +305,22 @@ const DEFAULT_FONT_FILES =
 
 async function fontFiles(dir: string, match: RegExp): Promise<string[]> {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-    const nested = await Promise.all(entries.map(entry => (entry.isDirectory() ? fontFiles(join(dir, entry.name), match) : match.test(entry.name) ? [join(dir, entry.name)] : [])));
+    const files: string[] = [];
+    const nested: Promise<string[]>[] = [];
 
-    return nested.flat();
+    for (const entry of entries) {
+        if (entry.isDirectory()) {
+            nested.push(fontFiles(join(dir, entry.name), match));
+        } else if (match.test(entry.name)) {
+            files.push(join(dir, entry.name));
+        }
+    }
+
+    for (const found of await Promise.all(nested)) {
+        files.push(...found);
+    }
+
+    return files;
 }
 
 /** Reads font files from the system font directories, for `createWasmRenderer({ fonts })`. Throws when none match. */
@@ -308,14 +331,25 @@ export async function loadSystemFonts({ dirs: requestedDirs, match = DEFAULT_FON
     if (requestedDirs !== undefined) {
         dirs = requestedDirs;
     } else if (process.platform === "win32") {
-        dirs = [join(process.env.WINDIR ?? "C:\\Windows", "Fonts"), join(process.env.LOCALAPPDATA ?? "", "Microsoft/Windows/Fonts")];
+        // Without LOCALAPPDATA the user directory would be a path relative to the working directory.
+        const user = process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, "Microsoft/Windows/Fonts")] : [];
+
+        dirs = [join(process.env.WINDIR ?? "C:\\Windows", "Fonts"), ...user];
     } else if (process.platform === "darwin") {
         dirs = ["/System/Library/Fonts", "/Library/Fonts", join(homedir(), "Library/Fonts")];
     } else {
         dirs = ["/usr/share/fonts", "/usr/local/share/fonts", join(homedir(), ".local/share/fonts"), join(homedir(), ".fonts")];
     }
 
-    const files = (await Promise.all(dirs.map(dir => fontFiles(dir, match)))).flat().sort();
+    // A g or y flag makes test() stateful, and the directories are scanned at once: copy the pattern without them.
+    const pattern = new RegExp(match.source, match.flags.replace(/[gy]/g, ""));
+    const files: string[] = [];
+
+    for (const found of await Promise.all(dirs.map(dir => fontFiles(dir, pattern)))) {
+        files.push(...found);
+    }
+
+    files.sort();
 
     if (!files.length) {
         throw new Error(`No font files matching ${match} in ${dirs.join(", ")}; install Carlito, Caladea, Liberation and DejaVu fonts or pass { dirs, match }`);

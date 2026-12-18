@@ -147,6 +147,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     private readonly masters = new Map<string, SlideMaster>();
     private readonly renderer: PresentationRenderer | undefined;
     private readonly resolveImage: (source: string) => Promise<string>;
+    /** `imageSources.maxTotalBytes`, checked by imageResolver(); set by the Node entry, which applies `imageSources` itself. */
+    protected maxTotalImageBytes: number | undefined;
     private readonly createDocument: () => Document;
     private readonly target: RenderingTarget;
     private readonly fontMetrics: FontMetricsLookup;
@@ -167,6 +169,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         this.presLayoutName = pageSize === DEFAULT_PAGE_SIZE ? PPTX_DEFAULTS.presentation.layouts.LAYOUT_16x9.presLayoutName : this.pageSize.name;
         this.renderer = options.renderer;
         this.resolveImage = imageResolver(options, resolveRemoteImageSource);
+        this.maxTotalImageBytes = options.imageSources?.maxTotalBytes;
         this.createDocument = options.createDocument ?? createBrowserDocument;
 
         // The constructor's `target`, checked: a misspelled one would otherwise render silently for the default.
@@ -449,7 +452,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         // Not getModel(): its defensive copy was a tenth of a pooled request's main-thread time (#609).
         const model = this.sharedModel();
 
-        return trustedModelToHtml(model, { components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, fontFaces: this.fontFaces(model) });
+        return trustedModelToHtml(model, { components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, fontFaces: this.fontFaces(model), maxTotalImageBytes: this.maxTotalImageBytes });
     }
 
     /** PDF bytes from the configured renderer; nothing is written to disk. */
@@ -457,7 +460,15 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         const renderer = checkedRenderer("toPdf()", this.renderer, 'pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
         const model = this.sharedModel();
 
-        return trustedModelToPdf(model, { renderer, components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, htmlModule: this.htmlModule, fontFaces: this.fontFaces(model) });
+        return trustedModelToPdf(model, {
+            renderer,
+            components: this.components,
+            resolveImage: this.resolveImage,
+            createDocument: this.createDocument,
+            htmlModule: this.htmlModule,
+            fontFaces: this.fontFaces(model),
+            maxTotalImageBytes: this.maxTotalImageBytes,
+        });
     }
 
     /** The `embedFonts` @font-face rules of `model`, empty without the option. Throws for a `resolveFontFile` result that is not one. */

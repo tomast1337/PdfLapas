@@ -43,7 +43,7 @@ const OBJECT_KIND_CLASSES = [
     ["slide-chart", "chartExtension"],
     ["slide-component", "component"],
 ] as const;
-const PX = /^(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)px$/i;
+const PX = /^(-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)px$/i;
 const SLIDE_ID = /^slide-\d+$/;
 const NOT_WHITESPACE = /\S/;
 /** A model path ending in an HtmlAttributes map's key: `html.<key>` or `<owner>.html.<key>`. */

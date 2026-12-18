@@ -25,7 +25,7 @@ export type ComponentBoxes = { readonly kind: "boxes"; readonly boxes: readonly 
 
 /** A component box's `width` or `height`: px, % of its parent's, or 0. */
 function componentLength(value: string, parent: number): Parsed<number> {
-    const percent = /^(\d*\.?\d+)%$/.exec(value)?.[1];
+    const percent = /^(\d+(?:\.\d+)?|\.\d+)%$/.exec(value)?.[1];
 
     if (percent !== undefined) {
         return { kind: "parsed", value: (Number(percent) / 100) * parent };

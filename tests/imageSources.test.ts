@@ -82,7 +82,7 @@ describe("image source limits (#149)", () => {
     test("defaults keep PptxGenJS sources working", async () => {
         expect(await resolveImageSource(`${base}/ok.png`)).toBe(PNG_DATA);
         expect(await resolveImageSource(join(dir, "other.png"))).toBe(PNG_DATA);
-        expect(IMAGE_SOURCE_LIMITS).toEqual({ timeoutMs: 30_000, maxBytes: 50 * 1024 * 1024, concurrency: 8, maxRedirects: 20 });
+        expect(IMAGE_SOURCE_LIMITS).toEqual({ timeoutMs: 30_000, maxBytes: 50 * 1024 * 1024, maxTotalBytes: 1024 * 1024 * 1024, concurrency: 8, maxRedirects: 20 });
     });
 
     test("times out a server that does not answer, or stalls the body", async () => {
@@ -155,6 +155,26 @@ describe("image source limits (#149)", () => {
         await expect(resolveImageSource(`${base}/redirect?to=${encodeURIComponent(other)}`, { allowedHosts: ["localhost"] })).rejects.toThrow("Image host '127.0.0.1' is not in");
         expect(requests).toEqual(["/redirect"]);
         await expect(resolveImageSource(`${base}/redirect?to=${encodeURIComponent("file:///etc/hosts")}`, { allowedHosts: ["localhost"] })).rejects.toThrow("redirected to a file: URL");
+    });
+
+    // #1023: distinct sources were all held at once, so N URLs of maxBytes each took N x 50 MiB.
+    test("maxTotalBytes caps a deck's path and URL images together", async () => {
+        expect(() => new PuppeteerGen(PAGE, { imageSources: { maxTotalBytes: 0 } })).toThrow("`imageSources.maxTotalBytes` must be a positive integer, got 0");
+        const deck = (maxTotalBytes: number) => {
+            const presentation = new PuppeteerGen(PAGE, { imageSources: { maxTotalBytes } });
+            const slide = presentation.addSlide();
+
+            for (let index = 0; index < 3; index++) {
+                slide.addImage({ path: `${base}/ok.png?copy=${index}` });
+            }
+
+            return presentation;
+        };
+
+        // Each copy is the 4 bytes of PNG_BYTES.
+        expect((await deck(12).toHtml()).html).toContain(PNG_DATA);
+        await expect(deck(11).toHtml()).rejects.toThrow("Images are larger than 11 bytes together (12 bytes with");
+        await expect(deck(11).toHtml()).rejects.toThrow("raise the PuppeteerGen option imageSources.maxTotalBytes");
     });
 
     test("maxRedirects caps the redirects one image follows", async () => {

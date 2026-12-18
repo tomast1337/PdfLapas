@@ -120,7 +120,7 @@ const CAPS: ReadonlySet<string> = new Set(["butt", "round", "square"]);
 const JOINS: ReadonlySet<string> = new Set(["miter", "round", "bevel"]);
 /** SVG's initial `stroke-miterlimit`. */
 const SVG_MITER_LIMIT = 4;
-const SVG_NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?(?:px)?$/i;
+const SVG_NUMBER = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?(?:px)?$/i;
 const TRANSFORM = /(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)/g;
 const ALIGN = /^x(Min|Mid|Max)Y(Min|Mid|Max)$/;
 const AXIS: Readonly<Record<string, number>> = { Min: 0, Mid: 0.5, Max: 1 };
@@ -133,6 +133,11 @@ const AREA_TOLERANCE = 1;
  * picture of 100 000 curves makes a few hundred thousand.
  */
 const MAX_RENDER_SVG_POINTS = 1_000_000;
+/**
+ * SVG image elements one render draws or measures, a `<use>` instance counting each time: `<use>` nested in groups of
+ * ten draws 10^depth copies, so a 1 KB picture took seconds per level (#1023). A detailed picture has a few thousand.
+ */
+const MAX_RENDER_SVG_ELEMENTS = 100_000;
 const RGB_CHANNELS = 3;
 /** Texels across a gradient's box (its longer side) for a filter reading its colours: finer than a filter's blur shows. */
 const GRADIENT_TEXELS = 256;
@@ -1391,6 +1396,15 @@ function useGradient(reader: Reader, gradient: Gradient, box: readonly [number, 
  * transforms and `<use>`s but not its own transform.
  */
 function boundingBox(reader: Reader, element: Element, inherited: Inherited, matrix: Matrix, box: [number, number, number, number]): void {
+    const budget = reader.paint.budget;
+
+    budget.svgElements += 1;
+    if (budget.svgElements > MAX_RENDER_SVG_ELEMENTS) {
+        reader.report(`SVG image elements past ${MAX_RENDER_SVG_ELEMENTS} per render, each <use> copy counted, are not drawn`);
+
+        return;
+    }
+
     const css = readStyle(element);
     const own = inherit(reader, element, css, inherited);
     const add = (x: number, y: number) => {
@@ -1419,7 +1433,6 @@ function boundingBox(reader: Reader, element: Element, inherited: Inherited, mat
             }
         }
 
-        const budget = reader.paint.budget;
         const flat = flatten(segments, IDENTITY, Math.max(x1 - x0, y1 - y0) / BOX_STEPS || 1, MAX_RENDER_SVG_POINTS - budget.svgPoints);
 
         if (flat.kind === "too-many") {
@@ -1504,6 +1517,13 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
 
     if (!SHAPES.has(child.tagName) && !["g", "text", "use", "image"].includes(child.tagName)) {
         reader.report(`<${child.tagName}> in an SVG image is not drawn`);
+
+        return;
+    }
+
+    reader.paint.budget.svgElements += 1;
+    if (reader.paint.budget.svgElements > MAX_RENDER_SVG_ELEMENTS) {
+        reader.report(`SVG image elements past ${MAX_RENDER_SVG_ELEMENTS} per render, each <use> copy counted, are not drawn`);
 
         return;
     }

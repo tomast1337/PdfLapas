@@ -21,6 +21,16 @@ describe("htmlDocument() from @pdflapas/model", () => {
         expect(htmlDocument(head(`<style>@page{size:4in 3in}</style>`)).pageSize).toEqual(pageSize(4, 3, "Custom"));
     });
 
+    // #1023: a lazy scan from every unclosed `@page{` took 4.7 s on 240 KB.
+    test("finds the size in the first @page rule that has one, in linear time on unclosed rules", () => {
+        expect(htmlDocument(head(`<style>@page :first { size: 1in 1in } @page{margin:0} @page { size: 4in 3in; }</style>`)).pageSize).toEqual(pageSize(4, 3, "Custom"));
+        expect(htmlDocument(head(`<style>@page { size: 4in 3in;</style>`)).pageSize).toEqual(pageSize(4, 3, "Custom"));
+        const start = performance.now();
+
+        expect(() => htmlDocument(head(`<style>${"@page{".repeat(100_000)}${"size:".repeat(100_000)}</style>`))).toThrow("the stylesheet's @page rule has no 'size: <width>in <height>in'");
+        expect(performance.now() - start).toBeLessThan(1000);
+    });
+
     test("reads only version 2", () => {
         expect(() => htmlDocument(`<meta name="pdflapas-profile" content="1">`)).toThrow(`profile version '1' in <meta name="pdflapas-profile"> is not supported (this library reads <meta name="pdflapas-profile" content="2">)`);
     });

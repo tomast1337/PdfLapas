@@ -31,6 +31,8 @@ export type RenderBudget = {
     decorationPieces: number;
     /** Points SVG image shapes are flattened into to tell a filled area from bare lines (svgImage.ts). */
     svgPoints: number;
+    /** SVG image elements drawn or measured, each `<use>` instance again (svgImage.ts). */
+    svgElements: number;
 };
 
 /** Adds the area the path `trace` builds (filled with `color`, drawn now) to the silhouettes being captured. */

@@ -50,7 +50,7 @@ export async function trustedModelToPdf(model: NormalizedPresentation, options: 
 
     if (htmlModule !== undefined && renderer.renderModelHtml !== undefined && !hasComponents && !html.fontFaces) {
         // The images are resolved here, with the injected resolver; the renderer builds the same HTML toHtml() does.
-        const images = await resolveModelImages(model, new Map(), html.resolveImage ?? resolveRemoteImageSource);
+        const images = await resolveModelImages(model, new Map(), html.resolveImage ?? resolveRemoteImageSource, html.maxTotalImageBytes);
 
         return renderer.renderModelHtml({ model, images, htmlModule });
     }
@@ -74,5 +74,6 @@ export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}
         resolveImage: imageResolver(options, resolveRemoteImageSource),
         createDocument: options.createDocument ?? createBrowserDocument,
         fontFaces: modelFontFaces(parsed, options),
+        maxTotalImageBytes: options.imageSources?.maxTotalBytes,
     });
 }

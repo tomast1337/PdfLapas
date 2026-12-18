@@ -387,7 +387,7 @@ function readFace(element: Element, style: Style): FaceRequest {
 }
 
 /** `text-shadow` entries: commas inside `rgba(...)` do not separate them. */
-const SHADOW_ENTRY = /[^,(]+(?:\([^)]*\)[^,(]*)*/g;
+const SHADOW_ENTRY = /[^,(]+(?:\([^()]*\)[^,(]*)*/g;
 
 /** A paragraph's column metrics, stacked in columns, taken out of its element and `style`. */
 function readColumns(paragraph: Element, style: Style, lineHeight: number): ParagraphColumns {

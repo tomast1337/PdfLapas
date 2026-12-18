@@ -153,6 +153,9 @@ function isInstalledFamily(fontFace: string): boolean {
     return installedFamilies.has(fontFace.toLowerCase());
 }
 
+/** Most words a named instance's style adds to its family's name: Segoe UI Variable's add two ("Display Semibold"). */
+const MAX_INSTANCE_STYLE_WORDS = 4;
+
 /**
  * The installed families a named instance's face starts with, longest first ("Segoe UI Variable" of "Segoe UI
  * Variable Display Semibold"): Windows lists a variable font's named instances as families of their own
@@ -162,7 +165,9 @@ function instanceFamilies(fontFace: string): string[] {
     const words = fontFace.split(" ");
     const families: string[] = [];
 
-    for (let count = words.length - 1; count > 0; count--) {
+    // An instance's style is a word or two ("Display Semibold"); trying every prefix made a face of 10k words cost
+    // 0.5 s per lookup (#1023).
+    for (let count = words.length - 1; count > 0 && count >= words.length - MAX_INSTANCE_STYLE_WORDS; count--) {
         const family = words.slice(0, count).join(" ");
 
         if (isInstalledFamily(family)) {
@@ -367,7 +372,13 @@ export async function modelToHtml(model: unknown, options: ModelToHtmlOptions = 
     const parsed = parseModel(model);
     const fontFaces = modelFontFaces(parsed, { embedFonts: options.embedFonts, resolveFontFile: options.resolveFontFile === undefined ? resolveInstalledFontFile : options.resolveFontFile });
 
-    return trustedModelToHtml(parsed, { components: options.components, resolveImage: imageResolver(options, resolveImageSource), createDocument: options.createDocument ?? createNodeDocument, fontFaces });
+    return trustedModelToHtml(parsed, {
+        components: options.components,
+        resolveImage: imageResolver(options, resolveImageSource),
+        createDocument: options.createDocument ?? createNodeDocument,
+        fontFaces,
+        maxTotalImageBytes: options.imageSources?.maxTotalBytes,
+    });
 }
 
 /**
@@ -479,6 +490,7 @@ export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}
         resolveImage: imageResolver(options, resolveImageSource),
         createDocument: options.createDocument ?? createNodeDocument,
         htmlModule: MODEL_HTML_MODULE,
+        maxTotalImageBytes: options.imageSources?.maxTotalBytes,
         fontFaces: modelFontFaces(parsed, { embedFonts: options.embedFonts, resolveFontFile: options.resolveFontFile === undefined ? resolveInstalledFontFile : options.resolveFontFile }),
     });
 }
@@ -508,6 +520,7 @@ export class PuppeteerGen extends CorePuppeteerGen {
             resolveFontFile: options.resolveFontFile === undefined ? resolveInstalledFontFile : options.resolveFontFile,
         });
         this.htmlModule = MODEL_HTML_MODULE;
+        this.maxTotalImageBytes = options.imageSources?.maxTotalBytes;
     }
 
     /** PptxGenJS `writeFile()`: writes the PDF to disk and returns the file name it used. */

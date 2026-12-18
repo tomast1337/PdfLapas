@@ -180,7 +180,7 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
 
     const registered = new Set<string>();
     const effects = new Effects();
-    const budget: RenderBudget = { decorationPieces: 0, svgPoints: 0 };
+    const budget: RenderBudget = { decorationPieces: 0, svgPoints: 0, svgElements: 0 };
     const numbers = slides.map((slide, index) => Number(SLIDE_ID.exec(attribute(slide, "id", ""))?.[1] ?? index + 1));
 
     for (const element of descendants(slides)) {
@@ -361,7 +361,7 @@ export async function renderDocument(document: HtmlPresentationDocument, options
         opacity: 1,
         registered: new Set(),
         effects: new Effects(),
-        budget: { decorationPieces: 0, svgPoints: 0 },
+        budget: { decorationPieces: 0, svgPoints: 0, svgElements: 0 },
     };
     const destinations = new Map<number, Set<number>>();
 

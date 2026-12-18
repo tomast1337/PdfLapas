@@ -40,7 +40,11 @@ export type ModelToHtmlOptions = {
  * trustedModelToHtml()'s options: the resolver is the one to use, `imageSources` already applied to it, and the
  * `embedFonts` @font-face rules (render/fontFace.ts), if any.
  */
-export type TrustedModelToHtmlOptions = Omit<ModelToHtmlOptions, "imageSources" | "embedFonts" | "resolveFontFile"> & { fontFaces?: string };
+export type TrustedModelToHtmlOptions = Omit<ModelToHtmlOptions, "imageSources" | "embedFonts" | "resolveFontFile"> & {
+    fontFaces?: string;
+    /** `imageSources.maxTotalBytes`, which the deck's images are held to together. Default IMAGE_SOURCE_LIMITS.maxTotalBytes. */
+    maxTotalImageBytes?: number;
+};
 
 /** One document per call, created on first use. */
 export function lazyDocument(createDocument: () => Document): () => Document {
@@ -63,13 +67,19 @@ export function unresolvedModelHtml(model: NormalizedPresentation, components?: 
 export async function modelToHtml(model: unknown, options: ModelToHtmlOptions = {}): Promise<HtmlPresentationDocument> {
     const parsed = parseModel(model);
 
-    return trustedModelToHtml(parsed, { components: options.components, resolveImage: imageResolver(options, resolveRemoteImageSource), createDocument: options.createDocument, fontFaces: modelFontFaces(parsed, options) });
+    return trustedModelToHtml(parsed, {
+        components: options.components,
+        resolveImage: imageResolver(options, resolveRemoteImageSource),
+        createDocument: options.createDocument,
+        fontFaces: modelFontFaces(parsed, options),
+        maxTotalImageBytes: options.imageSources?.maxTotalBytes,
+    });
 }
 
 /** modelToHtml() without the check, for a model our own normalizer built (toHtml()): its values are already branded. */
 export async function trustedModelToHtml(model: NormalizedPresentation, options: TrustedModelToHtmlOptions = {}): Promise<HtmlPresentationDocument> {
     const components = renderComponents(model, options.components, lazyDocument(options.createDocument ?? createBrowserDocument));
-    const images = await resolveModelImages(model, components, options.resolveImage ?? resolveRemoteImageSource);
+    const images = await resolveModelImages(model, components, options.resolveImage ?? resolveRemoteImageSource, options.maxTotalImageBytes);
 
     return { html: presentationHtml(model, { components, images, fontFaces: options.fontFaces }), pageSize: model.pageSize };
 }
@@ -77,17 +87,32 @@ export async function trustedModelToHtml(model: NormalizedPresentation, options:
 /**
  * The data URI of each path and URL image source of the model's shown slides and of its rendered `components`, as
  * `resolveImage` resolves it: what trustedModelToHtml() inlines, and what toPdf() hands a renderer that builds the HTML itself.
+ * Throws once the images are larger than `maxTotalBytes` together, before base64.
  */
-export async function resolveModelImages(model: NormalizedPresentation, components: ReadonlyMap<NormalizedSlideObject, RenderedComponent>, resolveImage: (source: string) => Promise<string>): Promise<Map<string, DataUri>> {
+export async function resolveModelImages(
+    model: NormalizedPresentation,
+    components: ReadonlyMap<NormalizedSlideObject, RenderedComponent>,
+    resolveImage: (source: string) => Promise<string>,
+    maxTotalBytes = IMAGE_SOURCE_LIMITS.maxTotalBytes,
+): Promise<Map<string, DataUri>> {
     const modelSources = model.slides.flatMap(slide => (slide.hidden ? [] : slide.objects).flatMap(object => (object.kind === "image" && object.image.sourceKind !== "data" ? [object.image.source] : [])));
     const sources = new Set([...modelSources, ...Array.from(components.values()).flatMap(componentImageSources)]);
     // Each distinct source is resolved once, IMAGE_SOURCE_LIMITS.concurrency at a time, so a deck of many images
     // does not open as many fetches and file reads at once.
     const images = new Map<string, DataUri>();
     const pending = sources.values();
+    let totalBytes = 0;
     const worker = async () => {
         for (const source of pending) {
-            images.set(source, resolvedImageDataUri(source, await resolveImage(source)));
+            const uri = resolvedImageDataUri(source, await resolveImage(source));
+
+            // The base64 payload's decoded size: 3 bytes per 4 characters, less one per `=` of padding.
+            totalBytes += Math.floor(((uri.length - uri.indexOf(",") - 1) * 3) / 4) - (uri.endsWith("==") ? 2 : uri.endsWith("=") ? 1 : 0);
+            if (totalBytes > maxTotalBytes) {
+                throw new Error(`Images are larger than ${maxTotalBytes} bytes together (${totalBytes} bytes with ${source}); shrink them or raise the PuppeteerGen option imageSources.maxTotalBytes`);
+            }
+
+            images.set(source, uri);
         }
     };
 

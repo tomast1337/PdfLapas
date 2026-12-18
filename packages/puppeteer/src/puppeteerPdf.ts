@@ -1822,7 +1822,7 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
         if (drawn.length) {
             const SVG = "http://www.w3.org/2000/svg";
-            const NUMBER = String.raw`-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?`;
+            const NUMBER = String.raw`-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?`;
             const EM = new RegExp(`^(${NUMBER})em$`);
             const STRIKE_BAND = new RegExp(`^(${NUMBER})em (${NUMBER})em$`);
             const PIECE = new RegExp(`^(line|wave|zigzag)\\(([^()]*)\\)$`);

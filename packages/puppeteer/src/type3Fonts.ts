@@ -255,7 +255,7 @@ const REPLACED_DESCRIPTOR_ENTRIES = /\/(CapHeight|XHeight|FontBBox|Ascent|Descen
 const FLATE = /\/Filter\s*\/FlateDecode\b/;
 const ANY_FILTER = /\/Filter\b/;
 const WHITESPACE_RUN = /\s+/;
-const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const NUMBER = /^[+-]?(\d+(?:\.\d*)?|\.\d+)$/;
 const NOTDEF = "g0"; // Skia names glyph 0 g0 and gives it to the codes of the range no glyph uses
 // Operand counts of the glyph procedure operators an outline glyph uses (ISO 32000-1 8.5.2, 9.6.5).
 const OPERANDS: Readonly<Record<string, number>> = { d1: 6, m: 2, l: 2, c: 6, v: 4, y: 4, re: 4, h: 0, f: 0, F: 0 };

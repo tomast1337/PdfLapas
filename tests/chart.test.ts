@@ -2569,6 +2569,24 @@ describe("chart normalization and rendering", () => {
         expect(chart?.querySelector("use")?.getAttribute("href")).toBe("#slide-1-object-0-s");
         expect(chart?.querySelector("rect[clip-path]")?.getAttribute("clip-path")).toBe("url(#slide-1-object-0-c)");
     });
+
+    // #1023: every attribute was rewritten once per id, so 8,000 self-referencing rects took 15 s.
+    test("renames the ids of extension SVG in time linear in its size", async () => {
+        const presentation = new PuppeteerGen();
+        let inner = "";
+
+        for (let index = 0; index < 20_000; index++) {
+            inner += `<rect id="r${index}" fill="url(#r${index})" width="1" height="1"/>`;
+        }
+
+        const start = performance.now();
+
+        presentation.addSlide().addChartEx({ renderer: "svg", svg: `<svg xmlns="http://www.w3.org/2000/svg">${inner}</svg>` }, { x: 0, y: 0, w: 1, h: 1 });
+        const { html } = await presentation.toHtml();
+
+        expect(performance.now() - start).toBeLessThan(5000);
+        expect(html).toContain('<rect id="slide-1-object-0-r19999" fill="url(#slide-1-object-0-r19999)"');
+    });
 });
 
 describe("chart axis and plot-area options on every chart type (#561, #479)", () => {

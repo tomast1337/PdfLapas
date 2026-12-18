@@ -67,7 +67,7 @@ const NON_BREAKING_HYPHEN_DRAWN: ReadonlyMap<string, string> = new Map([
 // step reads or writes them. It stops at `<` too, so text that only looks like one never spans markup.
 const DATA_URI_PAYLOAD = /(\ssrc="data:[^,"<]*,)[^"<]*/g;
 // A piece of a word span's `data-pieces`: its code points, then its letter-spacing in px as a CSS number.
-const PIECE = /^([1-9]\d*):(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)$/;
+const PIECE = /^([1-9]\d*):(-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)$/;
 // One code point of source text, or a character reference standing for one.
 const SOURCE_CODE_POINT = /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);|[\s\S]/giu;
 // Calibri and Cambria name their metric-compatible faces first, as the WASM renderer's family_stack does

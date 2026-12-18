@@ -56,11 +56,13 @@ function colorValue(value: string): string {
         return HEX_COLOR.test(value) ? value.replace(/^#/, "") : "000000";
     }
 
-    return channels
-        .slice(1, 4)
-        .map(channel => Number(channel).toString(16).padStart(2, "0"))
-        .join("")
-        .toUpperCase();
+    let hex = "";
+
+    for (let index = 1; index <= 3; index++) {
+        hex += Number(channels[index]).toString(16).padStart(2, "0");
+    }
+
+    return hex.toUpperCase();
 }
 
 /** The element if it is a <table> in a document with a window, whose computed styles tableToSlides() reads. */

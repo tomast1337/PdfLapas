@@ -340,6 +340,18 @@ describe('embedFonts: "subset"', () => {
         await expect(modelToHtml(pres.getModel(), { embedFonts: "all" as "subset", resolveFontFile })).rejects.toThrow("embedFonts");
     });
 
+    // #1021: the coverage pass and the embedding loop used to resolve every face twice, each an fc-match by default.
+    test("resolves each face, weight and style once", async () => {
+        const calls: string[] = [];
+        const resolveFontFile = (face: string, bold: boolean): FontFileResult => (calls.push(`${face} ${bold}`), face === FACE ? { kind: "font", bytes: liberation, index: 0 } : { kind: "unknown" });
+        const pres = new PuppeteerGen(undefined, { embedFonts: "subset", resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile });
+
+        pres.addSlide().addText(LATIN, { x: 1, y: 1, w: 8, h: 1, fontFace: FACE });
+        await pres.toHtml();
+        expect(calls.length).toBe(new Set(calls).size);
+        expect(calls).toContain(`${FACE} false`);
+    });
+
     // #1014: a server's font directory layout stays out of warnings().
     test("names an unreadable face, not its file", async () => {
         const resolveFontFile = (face: string) => (face === FACE ? ({ kind: "unreadable", face, path: "/srv/fonts/x.ttf", reason: "truncated" } as const) : ({ kind: "unknown" } as const));

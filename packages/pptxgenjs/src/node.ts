@@ -199,6 +199,13 @@ const installedFontMetrics = new Map<string, FontMetricsResult | UnreadableFont>
 const installedGlyphAdvances = new Map<string, GlyphAdvancesResult | UnreadableFont>();
 
 /**
+ * Which file fontconfig resolves each face to, by weight, style and lower-case face name. Global for the reasons
+ * installedFontMetrics is, owned by resolveInstalledFontFile(), which spawns fc-match once per entry; never released, and
+ * bounded by the installed families as installedFontMetrics is.
+ */
+const installedFontFiles = new Map<string, ReturnType<typeof installedFontFile>>();
+
+/**
  * The font fontconfig resolves `fontFace` to, in the weight and style `properties` asks for (`:bold:italic`), when its
  * family is `fontFace` itself (not a substitute), or a variable font with `fontFace` as a named instance's family, at
  * that instance's location (its Bold for `:bold`); "missing" otherwise.
@@ -325,7 +332,20 @@ export function resolveInstalledGlyphAdvances(fontFace: string, bold: boolean, i
  * Unknown when fontconfig is missing or has no font of that family; `unreadable`, naming the file, when it cannot be read.
  */
 export function resolveInstalledFontFile(fontFace: string, bold: boolean, italic: boolean): FontFileResult | UnreadableFont {
-    const font = installedFontFile(fontFace, `${bold ? ":bold" : ""}${italic ? ":italic" : ""}`);
+    const properties = `${bold ? ":bold" : ""}${italic ? ":italic" : ""}`;
+    const key = `${properties}:${fontFace.toLowerCase()}`;
+
+    if (!isInstalledFace(fontFace)) {
+        return { kind: "unknown" };
+    }
+
+    // The file is read on every call, so the caller owns its bytes; only fc-match's answer is cached.
+    let font = installedFontFiles.get(key);
+
+    if (font === undefined) {
+        font = installedFontFile(fontFace, properties);
+        installedFontFiles.set(key, font);
+    }
 
     // shortcut: a named instance's face is not embedded, as an embedded font carries no location and would be drawn at
     // the variable font's default one; embed an instance when the HTML profile can say its location.
@@ -353,11 +373,37 @@ export type PowerPointFontCheck = {
  * and the caller decides whether to warn or stop. `installedFamilies` replaces fc-list's listing.
  */
 export function checkPowerPointFonts(options: { readonly faces?: readonly string[]; readonly installedFamilies?: Iterable<string> } = {}): PowerPointFontCheck {
-    const installed = options.installedFamilies === undefined ? undefined : new Set([...options.installedFamilies].map(family => family.toLowerCase()));
-    const faces = [...POWERPOINT_FACES.map(({ name }) => name), ...(options.faces ?? [])].filter((face, index, all) => all.findIndex(other => other.toLowerCase() === face.toLowerCase()) === index);
-    const isPresent = (face: string) => (installed ? installed.has(face.toLowerCase()) : isInstalledFace(face));
+    let installed: Set<string> | undefined;
 
-    return { present: faces.filter(isPresent), missing: faces.filter(face => !isPresent(face)) };
+    if (options.installedFamilies !== undefined) {
+        installed = new Set();
+
+        for (const family of options.installedFamilies) {
+            installed.add(family.toLowerCase());
+        }
+    }
+
+    // Each face once, by its first spelling, compared without case.
+    const seen = new Set<string>();
+    const present: string[] = [];
+    const missing: string[] = [];
+
+    for (const face of [...POWERPOINT_FACES.map(({ name }) => name), ...(options.faces ?? [])]) {
+        const lower = face.toLowerCase();
+
+        if (seen.has(lower)) {
+            continue;
+        }
+
+        seen.add(lower);
+        if (installed ? installed.has(lower) : isInstalledFace(face)) {
+            present.push(face);
+        } else {
+            missing.push(face);
+        }
+    }
+
+    return { present, missing };
 }
 
 // The module a pooled renderer's workers build the HTML with: modelHtml.ts beside the sources, modelHtml.js in dist/.

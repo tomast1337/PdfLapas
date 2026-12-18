@@ -29,8 +29,13 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # The job token stays out of .git/config, where any dependency's code run below could read it; only the upload
+      # step gets it. The whole history, so the tag can be checked against main.
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -42,10 +47,15 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       # Fails before the Docker rebuild on a tag that is neither v<version> nor v<version>-rc.<n>; scripts/release.ts
-      # checks the same again, with the packages' shared version, before it uploads.
+      # checks the same again, with the packages' shared version, before it uploads. The tagged commit must be on main,
+      # so a tag on an unreviewed branch publishes nothing.
       - name: Require a matching version tag
         if: github.event_name == 'push'
         run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "$GITHUB_REF_NAME ($GITHUB_SHA) is not on main; tag the merged release commit"
+            exit 1
+          fi
           for manifest in packages/*/package.json; do
             version=$(node -p "require('./$manifest').version")
             case "${GITHUB_REF_NAME}" in

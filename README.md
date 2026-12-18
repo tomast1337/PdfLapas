@@ -120,6 +120,10 @@ the registry and fails.
 }
 ```
 
+Also add `@pdflapas:registry=http://127.0.0.1:9/` to the `.npmrc` next to your package.json, so npm never looks up a
+`@pdflapas/*` package on a registry, where anyone could publish one under that name: a missing or mistyped override
+then fails the install instead.
+
 To update, replace `vendor/pdflapas` with the next release's zip and change the version in every path. To build the
 same zip from a checkout, run `npm run build:wasm` (pinned Rust toolchain, or Docker when it is missing) and then
 `npm run release:zip`: it writes `release/pdflapas-<version>.zip`.

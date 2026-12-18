@@ -454,7 +454,15 @@ These are the @pdflapas/* packages as npm tarballs. Nothing is installed from a 
     ${JSON.stringify(snippet, null, 4).replaceAll("\n", "\n    ")}
     \`\`\`
 
-3. Run \`npm install\`.
+3. Add this line to the \`.npmrc\` next to your package.json (create it if there is none). npm then never looks up a
+   \`@pdflapas/*\` package on a registry, where anyone could publish one under that name: a missing or mistyped
+   override fails the install instead.
+
+    \`\`\`ini
+    @pdflapas:registry=${UNREACHABLE_REGISTRY}
+    \`\`\`
+
+4. Run \`npm install\`.
 
 To update, replace ${VENDOR_DIR} with the next release's zip and change the version in every path.
 `,

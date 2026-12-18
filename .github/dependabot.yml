@@ -5,3 +5,18 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # Advisories and update PRs for the dependencies the release ships: npm (package-lock.json) and cargo (#1020).
+  # pptxgenjs is the compatibility baseline, bumped only with a re-audit (CONTRIBUTING.md, "Compatibility changes").
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: pptxgenjs
+  # wasm-bindgen must equal the wasm-bindgen-cli pinned in crates/wasm-toolchain.env, so it moves with that pin.
+  - package-ecosystem: cargo
+    directory: /crates
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: wasm-bindgen

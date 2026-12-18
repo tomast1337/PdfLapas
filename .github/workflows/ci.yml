@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # Pushes to main only: a pull request's branch runs once, as the pull request.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
   # Release runs every CI job before packing (.github/workflows/release.yml).
@@ -376,21 +378,53 @@ jobs:
   # glibc, darwin and windows with the pinned toolchain on the runner, musl in the pinned Alpine Rust image
   # (build-native.sh, under Git Bash on Windows). Release downloads these artifacts. Not a required check yet: that is
   # the maintainer's choice.
+  #
+  # The platforms "Native build" and "Native byte identity" run on. Every one on main, tags (Release calls this
+  # workflow), manual runs and pull requests that change the Rust code, the native packages, the toolchain or this
+  # workflow; linux-x64-gnu alone on other pull requests, since macOS and Windows runners cost the most minutes.
+  native-targets:
+    name: Native targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - name: Check out repository
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Pick the platforms
+        id: targets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          all='[
+            {"target":"linux-x64-gnu","runner":"ubuntu-latest","library":"pdflapas_native.so"},
+            {"target":"linux-arm64-gnu","runner":"ubuntu-24.04-arm","library":"pdflapas_native.so"},
+            {"target":"linux-x64-musl","runner":"ubuntu-latest","library":"pdflapas_native.so"},
+            {"target":"linux-arm64-musl","runner":"ubuntu-24.04-arm","library":"pdflapas_native.so"},
+            {"target":"darwin-arm64","runner":"macos-latest","library":"pdflapas_native.dylib"},
+            {"target":"darwin-x64","runner":"macos-15-intel","library":"pdflapas_native.dylib"},
+            {"target":"win32-x64-msvc","runner":"windows-latest","library":"pdflapas_native.dll"}
+          ]'
+          one='[{"target":"linux-x64-gnu","runner":"ubuntu-latest","library":"pdflapas_native.so"}]'
+          matrix=$all
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && ! git diff --name-only "$BASE_SHA" HEAD | grep -qE '^(crates/|packages/native|rust-toolchain\.toml$|\.github/workflows/ci\.yml$)'; then
+            matrix=$one
+          fi
+          echo "matrix=$(echo "$matrix" | tr -d ' \n')" >> "$GITHUB_OUTPUT"
+
   native:
     name: Native build (${{ matrix.target }})
+    needs: native-targets
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: linux-x64-gnu, runner: ubuntu-latest, library: pdflapas_native.so }
-          - { target: linux-arm64-gnu, runner: ubuntu-24.04-arm, library: pdflapas_native.so }
-          - { target: linux-x64-musl, runner: ubuntu-latest, library: pdflapas_native.so }
-          - { target: linux-arm64-musl, runner: ubuntu-24.04-arm, library: pdflapas_native.so }
-          - { target: darwin-arm64, runner: macos-latest, library: pdflapas_native.dylib }
-          - { target: darwin-x64, runner: macos-15-intel, library: pdflapas_native.dylib }
-          - { target: win32-x64-msvc, runner: windows-latest, library: pdflapas_native.dll }
+        include: ${{ fromJSON(needs.native-targets.outputs.matrix) }}
     # Git Bash on Windows, so the steps and build-native.sh run as on Linux and macOS.
     defaults:
       run:
@@ -454,21 +488,14 @@ jobs:
   # fonts missing) into a failure.
   native-identity:
     name: Native byte identity (${{ matrix.target }})
-    needs: [wasm, native]
+    needs: [wasm, native-targets, native]
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: linux-x64-gnu, runner: ubuntu-latest }
-          - { target: linux-arm64-gnu, runner: ubuntu-24.04-arm }
-          - { target: linux-x64-musl, runner: ubuntu-latest }
-          - { target: linux-arm64-musl, runner: ubuntu-24.04-arm }
-          - { target: darwin-arm64, runner: macos-latest }
-          - { target: darwin-x64, runner: macos-15-intel }
-          - { target: win32-x64-msvc, runner: windows-latest }
+        include: ${{ fromJSON(needs.native-targets.outputs.matrix) }}
     defaults:
       run:
         shell: bash

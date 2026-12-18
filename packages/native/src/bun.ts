@@ -2,7 +2,7 @@
 // Same surface, options and errors as @pdflapas/wasm's WasmRenderer and WasmRendererPool; the renderer and pool are in
 // library.ts, shared with the Node entry.
 import { dlopen, FFIType, JSCallback, type Pointer, toArrayBuffer } from "bun:ffi";
-import { createLibraryPool, createLibraryRenderer, type NativeLibrary, openLibrary } from "./library";
+import { createLibraryPool, createLibraryRenderer, type NativeLibrary, openLibrary, type OpenedLibrary } from "./library";
 import type { NativeRenderer, NativeRendererOptions, NativeRendererPool, NativeRendererPoolOptions } from "./index";
 
 export type { MissingFont, MissingFontPolicy, NativeRenderer, NativeRendererOptions, NativeRendererPool, NativeRendererPoolOptions } from "./index";
@@ -35,7 +35,7 @@ const SYMBOLS = {
 const IN_FLIGHT_DRAIN_MS = 1000;
 
 /** Loads this platform's library with bun:ffi. */
-function open(): NativeLibrary<Pointer, JSCallback> {
+function open(): OpenedLibrary<Pointer, JSCallback> {
     return openLibrary(path => {
         const library = dlopen(path, SYMBOLS);
 

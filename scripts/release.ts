@@ -30,8 +30,9 @@ const TARBALL_ROOT = "package/";
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 /** spawnSync's output cap: the packed WASM binary is read whole from tar. */
 const MAX_OUTPUT = 256 * 1024 * 1024;
+
 /** @pdflapas/native's platform packages, whose library only CI builds for every OS and CPU. */
-const NATIVE_PLATFORM = /^@pdflapas\/native-(linux|darwin|win32)-/;
+export const NATIVE_PLATFORM = /^@pdflapas\/native-(linux|darwin|win32)-/;
 const DEPENDENCY_FIELDS = ["dependencies", "peerDependencies", "optionalDependencies"] as const;
 /** Where INSTALL.md tells users to unzip the release, relative to their package.json. */
 const VENDOR_DIR = "vendor/pdflapas";
@@ -147,10 +148,16 @@ export function releaseOrder(manifests: readonly Manifest[]): Manifest[][] {
     const names = new Set(manifests.map(manifest => manifest.name));
 
     for (const manifest of manifests) {
-        const unknown = workspaceDependencies(manifest).filter(([name]) => !names.has(name));
+        const unknown: string[] = [];
+
+        for (const [name] of workspaceDependencies(manifest)) {
+            if (!names.has(name)) {
+                unknown.push(name);
+            }
+        }
 
         if (unknown.length) {
-            throw new Error(`${manifest.name} depends on ${unknown.map(([name]) => name).join(", ")}, which is not in the release (private or missing)`);
+            throw new Error(`${manifest.name} depends on ${unknown.join(", ")}, which is not in the release (unpublished or missing)`);
         }
     }
 
@@ -159,7 +166,12 @@ export function releaseOrder(manifests: readonly Manifest[]): Manifest[][] {
     let remaining = [...manifests];
 
     while (remaining.length) {
-        const ready = remaining.filter(manifest => workspaceDependencies(manifest).every(([name]) => done.has(name)));
+        const ready: Manifest[] = [];
+        const waiting: Manifest[] = [];
+
+        for (const manifest of remaining) {
+            (workspaceDependencies(manifest).every(([name]) => done.has(name)) ? ready : waiting).push(manifest);
+        }
 
         if (!ready.length) {
             throw new Error(`Dependency cycle between ${remaining.map(manifest => manifest.name).join(", ")}`);
@@ -171,7 +183,7 @@ export function releaseOrder(manifests: readonly Manifest[]): Manifest[][] {
         }
 
         batches.push(ready);
-        remaining = remaining.filter(manifest => !done.has(manifest.name));
+        remaining = waiting;
     }
 
     return batches;

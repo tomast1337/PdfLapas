@@ -85,12 +85,15 @@ export function nativeTarget(platform: string = process.platform, arch: string =
     return `linux-${arch}-${libc ?? (header?.glibcVersionRuntime ? "gnu" : "musl")}`;
 }
 
+/** This platform's library, or why it could not be loaded: `message` is the error the factories throw. */
+export type OpenedLibrary<P, W> = { readonly kind: "loaded"; readonly library: NativeLibrary<P, W> } | { readonly kind: "unsupported" | "missing" | "unloadable"; readonly message: string; readonly cause?: unknown };
+
 /** Loads this platform's library from its package, an optional dependency of @pdflapas/native, with `load`. */
-export function openLibrary<P, W>(load: (path: string) => NativeLibrary<P, W>): NativeLibrary<P, W> {
+export function openLibrary<P, W>(load: (path: string) => NativeLibrary<P, W>): OpenedLibrary<P, W> {
     const target = nativeTarget();
 
     if (!NATIVE_TARGETS.has(target)) {
-        throw new Error(`@pdflapas/native has no library for ${target}, only for ${[...NATIVE_TARGETS].join(", ")}; use @pdflapas/wasm (createWasmRenderer / createWasmRendererPool) on this platform`);
+        return { kind: "unsupported", message: `@pdflapas/native has no library for ${target}, only for ${[...NATIVE_TARGETS].join(", ")}; use @pdflapas/wasm (createWasmRenderer / createWasmRendererPool) on this platform` };
     }
 
     const name = `@pdflapas/native-${target}`;
@@ -100,15 +103,17 @@ export function openLibrary<P, W>(load: (path: string) => NativeLibrary<P, W>): 
         // In this repository the workspace links every platform package, and `npm run build:native` builds into it.
         path = createRequire(import.meta.url).resolve(`${name}/${NATIVE_LIBRARY}`);
     } catch (error) {
-        throw new Error(`${name}/${NATIVE_LIBRARY}, the library of @pdflapas/native for ${target}, is not installed: reinstall without --omit=optional or --no-optional (in this repository, \`npm run build:native\`), or use @pdflapas/wasm`, {
+        return {
+            kind: "missing",
+            message: `${name}/${NATIVE_LIBRARY}, the library of @pdflapas/native for ${target}, is not installed: reinstall without --omit=optional or --no-optional (in this repository, \`npm run build:native\`), or use @pdflapas/wasm`,
             cause: error,
-        });
+        };
     }
 
     try {
-        return load(path);
+        return { kind: "loaded", library: load(path) };
     } catch (error) {
-        throw new Error(`${name} could not load ${path}; reinstall it, or use @pdflapas/wasm`, { cause: error });
+        return { kind: "unloadable", message: `${name} could not load ${path}; reinstall it, or use @pdflapas/wasm`, cause: error };
     }
 }
 
@@ -234,12 +239,18 @@ class NativeLibraryRenderer<P, W> implements NativeRenderer {
 }
 
 /** Opens the library with `open` and loads the fonts into one renderer. */
-export async function createLibraryRenderer<P, W>(options: NativeRendererOptions, open: () => NativeLibrary<P, W>): Promise<NativeRenderer> {
+export async function createLibraryRenderer<P, W>(options: NativeRendererOptions, open: () => OpenedLibrary<P, W>): Promise<NativeRenderer> {
     if (!options.fonts?.length) {
         throw new Error("createNativeRenderer() requires at least one font: pass { fonts: [Uint8Array, ...] } (@pdflapas/wasm's loadSystemFonts() reads the system's)");
     }
 
-    const library = open();
+    const opened = open();
+
+    if (opened.kind !== "loaded") {
+        throw new Error(opened.message, "cause" in opened ? { cause: opened.cause } : {});
+    }
+
+    const library = opened.library;
     const handle = library.symbols.pdflapas_renderer_new();
 
     if (handle === null) {
@@ -401,7 +412,7 @@ export type PoolDrain<W> = { readonly drainEveryMs: number; readonly wake: (drai
  * Starts `threads` render threads in the library behind one handle, the font files read once and shared by every
  * thread. `render()` returns at once and resolves on the event loop when a thread has drawn the PDF.
  */
-export async function createLibraryPool<P, W>(options: NativeRendererPoolOptions, open: () => NativeLibrary<P, W>, drain: PoolDrain<W>): Promise<NativeRendererPool> {
+export async function createLibraryPool<P, W>(options: NativeRendererPoolOptions, open: () => OpenedLibrary<P, W>, drain: PoolDrain<W>): Promise<NativeRendererPool> {
     if (!options.fonts?.length) {
         throw new Error("createNativeRendererPool() requires at least one font: pass { fonts: [Uint8Array, ...] } (@pdflapas/wasm's loadSystemFonts() reads the system's)");
     }
@@ -413,7 +424,13 @@ export async function createLibraryPool<P, W>(options: NativeRendererPoolOptions
         throw new Error(`createNativeRendererPool() needs a positive integer number of threads, at most ${MAX_POOL_THREADS}, got ${threads}`);
     }
 
-    const library = open();
+    const opened = open();
+
+    if (opened.kind !== "loaded") {
+        throw new Error(opened.message, "cause" in opened ? { cause: opened.cause } : {});
+    }
+
+    const library = opened.library;
     let pool: NativeLibraryPool<P, W> | undefined;
     const handle = library.symbols.pdflapas_pool_new(
         threads,

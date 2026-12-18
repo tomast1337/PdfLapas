@@ -97,7 +97,15 @@ export class PdfkitRenderer implements PresentationRenderer {
             throw new Error(`onUnsupported must be "error" or "warn", got ${JSON.stringify(onUnsupported)}`);
         }
 
-        this.#faces = parseFonts(fonts);
+        // The renderer reads the fonts at every render (and the component layout later still): copied once, so what the
+        // caller writes into its buffers afterwards changes nothing.
+        const owned: Uint8Array[] = [];
+
+        for (const font of fonts) {
+            owned.push(font.slice());
+        }
+
+        this.#faces = parseFonts(owned);
         // Text is shaped in outline faces only; a colour bitmap face only draws what a component's layout puts in it.
         if (!this.#faces.some(face => face.glyphs.kind === "outline")) {
             throw new Error("createPdfkitRenderer() requires at least one font with outline glyphs (TrueType or CFF); colour bitmap fonts draw only the emoji they hold");
@@ -107,7 +115,7 @@ export class PdfkitRenderer implements PresentationRenderer {
         this.#onMissingFont = missingFontPolicy(onMissingFont);
         this.#imageLimits = imagePixelLimits(imageLimits);
         // `as`: the optional package's types are not this package's to depend on; WasmModule states what is used.
-        this.#components = wasmComponentLayout(fonts, async () => (await import("@pdflapas/wasm")) as unknown as WasmModule);
+        this.#components = wasmComponentLayout(owned, async () => (await import("@pdflapas/wasm")) as unknown as WasmModule);
     }
 
     /**

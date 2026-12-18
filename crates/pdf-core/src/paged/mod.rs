@@ -206,7 +206,12 @@ impl Renderer {
             }
         }
         let images = document.query_selector_all("img").map_err(|_| "internal: the image selector does not parse")?;
-        let mut urls: Vec<String> = images.into_iter().filter_map(|id| img_url(&document, id)).collect();
+        let mut urls: Vec<String> = Vec::new();
+        for id in images {
+            if let Some(url) = img_url(&document, id) {
+                urls.push(url);
+            }
+        }
         urls.extend(background_urls(&document));
         for url in urls {
             let key = (ResourceKind::Image, url);
@@ -707,7 +712,12 @@ impl Renderer {
                 };
                 if names.is_empty() {
                     names.push((edge_page(&walk, root, false)?, None));
-                    let mut named: Vec<&Break> = breaks.iter().filter(|b| b.page.is_some()).collect();
+                    let mut named: Vec<&Break> = Vec::new();
+                    for b in &breaks {
+                        if b.page.is_some() {
+                            named.push(b);
+                        }
+                    }
                     named.sort_by(|a, b| a.end.total_cmp(&b.end));
                     for b in named {
                         if let Some((name, id)) = &b.page {
@@ -864,13 +874,18 @@ impl Renderer {
                 Some(id) => at_break(Some(id)).ok_or("internal: a page name's break is not in the layout")?.end,
             };
             let single = names.len() == 1;
-            let breaks: Vec<Break> = l
-                .breaks
-                .iter()
-                .filter(|b| single || (b.page.is_none() && b.end > from && b.end < end))
-                .cloned()
-                .collect();
-            let rows: Vec<Row> = l.rows.iter().filter(|r| single || (r.bottom > from && r.top < end)).cloned().collect();
+            let mut breaks: Vec<Break> = Vec::new();
+            for b in &l.breaks {
+                if single || (b.page.is_none() && b.end > from && b.end < end) {
+                    breaks.push(b.clone());
+                }
+            }
+            let mut rows: Vec<Row> = Vec::new();
+            for r in &l.rows {
+                if single || (r.bottom > from && r.top < end) {
+                    rows.push(r.clone());
+                }
+            }
             let (pages, shifts) = fragment::paginate(&breaks, &rows, (from, end), |index| {
                 run_kinds
                     .get(kind(base + index))
@@ -1828,14 +1843,11 @@ fn collect(walk: &Walk, id: NodeId, avoid: u32, inset: (f64, f64), page: f64, br
                 .unwrap_or(DEFAULT_ORPHANS_WIDOWS)
         };
         let (orphans, widows) = (count("pdflapas-orphans"), count("pdflapas-widows"));
-        let lines: Vec<(f64, f64)> = text
-            .layout
-            .lines()
-            .map(|line| {
-                let m = line.metrics();
-                (y + f64::from(m.block_min_coord), y + f64::from(m.block_max_coord))
-            })
-            .collect();
+        let mut lines: Vec<(f64, f64)> = Vec::new();
+        for line in text.layout.lines() {
+            let m = line.metrics();
+            lines.push((y + f64::from(m.block_min_coord), y + f64::from(m.block_max_coord)));
+        }
         let mut previous: Option<f64> = None;
         for (index, &(top, bottom)) in lines.iter().enumerate() {
             if let Some(end) = previous {

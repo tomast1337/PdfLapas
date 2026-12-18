@@ -1014,6 +1014,24 @@ describe("PDFKit renderer", () => {
         expect(renderer.warnings()).toEqual([]);
     });
 
+    test("draws with the fonts as they were passed, whatever the caller writes into them afterwards (#1021)", async () => {
+        const fonts: Uint8Array[] = [];
+
+        for (const font of liberationSans) {
+            fonts.push(font.slice());
+        }
+
+        const renderer = await createPdfkitRenderer({ fonts });
+        const reference = await createPdfkitRenderer({ fonts: liberationSans });
+        const populate = (pres: PuppeteerGen) => pres.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 4, h: 1, fontFace: "Liberation Sans" });
+
+        for (const font of fonts) {
+            font.fill(0);
+        }
+
+        expect(Buffer.from(await render(renderer, populate)).equals(Buffer.from(await render(reference, populate)))).toBe(true);
+    });
+
     describe("pictures", () => {
         test("draws a GIF's and a WebP's first frame, embedded as PNG", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts });

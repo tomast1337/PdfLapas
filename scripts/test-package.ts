@@ -5,8 +5,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { build } from "esbuild";
-
-const PACKAGES = ["model", "diff", "puppeteer", "pptxgenjs", "wasm", "pdfkit", "react", "native"];
+import { NATIVE_PLATFORM, readPackages } from "./release.ts";
 
 const projectRoot = resolve(import.meta.dirname, "..");
 const temporaryRoot = await mkdtemp(join(tmpdir(), "pdflapas-consumer-"));
@@ -42,9 +41,11 @@ const tarballs: Record<string, string> = {};
 
 try {
     await run([process.execPath, resolve(projectRoot, "scripts/build.ts")], projectRoot);
-    for (const directory of PACKAGES) {
-        const packageDirectory = resolve(projectRoot, "packages", directory);
-        const manifest = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8")) as { name: string; version: string };
+    // Every public package the release zip holds but the native platform ones, which are packed below.
+    for (const { directory: packageDirectory, manifest } of await readPackages()) {
+        if (NATIVE_PLATFORM.test(manifest.name)) {
+            continue;
+        }
 
         // Built once above, so skip each package's prepack build.
         await run(["npm", "pack", "--ignore-scripts", "--silent", "--pack-destination", temporaryRoot], packageDirectory);
@@ -109,7 +110,7 @@ try {
     // A clean consumer installs the packed tarballs and typechecks and runs each public entry under Node.js (and Bun when installed).
     const consumerDirectory = join(temporaryRoot, "pdflapas-consumer");
     const dependencies = ["@pdflapas/pptxgenjs", "@pdflapas/diff", "@pdflapas/wasm", "@pdflapas/pdfkit", "@pdflapas/react", "@pdflapas/native"];
-    // Import specifiers of the four public entries, so the same consumer checks run against @pdflapas/* and the legacy shim.
+    // Import specifiers of the four public entries the consumer checks below import.
     const names = { main: "@pdflapas/pptxgenjs", html: "@pdflapas/pptxgenjs/html", wasm: "@pdflapas/wasm", react: "@pdflapas/react" };
 
     await mkdir(consumerDirectory);

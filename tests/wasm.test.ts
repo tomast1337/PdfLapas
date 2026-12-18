@@ -1649,16 +1649,22 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
         const html = document.html.replace(/<colgroup>[\s\S]*?<\/colgroup>/, `<colgroup>${col.repeat(10_000)}</colgroup>`).replace(row, row.repeat(10_000));
 
         // V8 compiles this path's hot WASM functions on their first use, on background threads; time the bound, not that.
-        // CPU time, not wall time, so other test files sharing the runner's cores do not count. The render takes about
-        // 600 ms of it on a CI runner, up to 1,250 ms with V8's GC threads; laying out the 100 million cells would cost
-        // far more, so 3 seconds still catches a missing bound.
+        // CPU time, not wall time, so other test files sharing the runner's cores do not count. One render takes about
+        // 600 ms of it, but a CI runner has measured 1,250 and 3,040 ms for the same code (V8's GC threads count too), so
+        // the fastest of three renders is held to the bound; laying out the 100 million cells would cost far more.
         await renderer.render({ ...document, html });
-        const start = process.cpuUsage();
+        let fastest = Number.POSITIVE_INFINITY;
 
-        await renderer.render({ ...document, html });
-        const { user, system } = process.cpuUsage(start);
+        for (let run = 0; run < 3; run++) {
+            const start = process.cpuUsage();
 
-        expect((user + system) / 1000).toBeLessThan(3000);
+            await renderer.render({ ...document, html });
+            const { user, system } = process.cpuUsage(start);
+
+            fastest = Math.min(fastest, (user + system) / 1000);
+        }
+
+        expect(fastest).toBeLessThan(3000);
         expect(renderer.warnings()).toEqual(["a table of 10000 rows and 10000 columns, past 1000000 grid cells, is not drawn; split it into several tables (addTable's autoPage)"]);
         await renderer.render(document);
         expect(renderer.warnings()).toEqual([]);

@@ -1104,12 +1104,13 @@ impl<'d> Walk<'d> {
         let inner_radii = [inner(tl, left, top), inner(tr, right, top), inner(br, right, bottom), inner(bl, left, bottom)];
 
         // The box's `transform` about its `transform-origin` (Blitz resolves both against its border box), from its border
-        // box's corner into the component box's space. A transform that flattens the box draws nothing, as in Chromium.
+        // box's corner into the component box's space. A transform that flattens the box draws nothing, as in Chromium;
+        // one past f32 (`scale(1e38) scale(1e38)`) is drawn as nothing too, as its display-list matrix holds no number.
         let transform = node
             .transform()
             .as_deref()
             .map(|t| Affine::translate((origin.0, origin.1)) * *t * Affine::translate((-origin.0, -origin.1)));
-        if transform.is_some_and(|t| t.determinant() == 0.0) {
+        if transform.is_some_and(|t| !t.determinant().is_normal() || t.as_coeffs().iter().any(|&v| !(v as f32).is_finite())) {
             return Ok(());
         }
         // A transform group holds the box's paint and content, under it an opacity group the same, a clip only its
@@ -3917,6 +3918,11 @@ mod tests {
         assert!(matches!(&ops[..], [Op::Transform { .. }]), "{ops:?}");
         // A transform that flattens the box draws nothing.
         assert!(ops_of(r#"<div style="width:4px;height:4px;background:red;transform:scale(0)"></div>"#).is_empty());
+        // One that overflows f32 draws nothing rather than writing `inf` into the display list's JSON (#1018).
+        for transform in ["scale(1e38) scale(1e38)", "scale(1e38) rotate(45deg) scale(1e38)"] {
+            let ops = ops_of(&format!(r#"<div style="width:4px;height:4px;background:red;transform:{transform}"></div>"#));
+            assert!(ops.is_empty(), "{transform}: {ops:?}");
+        }
     }
 
     #[test]

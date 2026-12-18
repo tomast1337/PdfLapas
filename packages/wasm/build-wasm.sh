@@ -245,7 +245,9 @@ root=$PWD
 # on top of #754's per-line baselines, 2,717,588 -> 2,717,985 B measured; budget = that size.
 # +2,456 B: budgets on untrusted input: a paginated document's depth measured on its DOM after a stray end tag, its
 # decorations' pieces, its fonts' unpacked total and its URLs' schemes (#1023), 2,717,985 -> 2,720,441 B; budget = that size.
-GZIP_BUDGET=2720441
+# -1,566 B: a component transform past f32 draws nothing (#1018), and paged/mod.rs's iterator chains are for loops
+# (#1021), 2,720,441 -> 2,718,875 B measured; budget = that size.
+GZIP_BUDGET=2718875
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

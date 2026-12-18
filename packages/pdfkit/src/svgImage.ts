@@ -10,9 +10,9 @@ import { type Color, color as cssColor, readStyle, type Style, take } from "./cs
 import { attribute, children, descendants, type Element, hasAttribute, isElement, parseTree } from "./dom";
 import type { Texture } from "./effect/index";
 import { type FilterInput, type FilterPrimitive, type Light, readsSourceColors, type Subregion, type SvgFilter, type TransferFunction, underSource } from "./effect/svgFilter";
-import { alphaOf, colorsOf, DATA_URI, dataUriBytes, rasterOf } from "./imageData";
+import { alphaOf, colorsOf, DATA_URI, dataUriBytes } from "./imageData";
 import { opacityGroup, softMask } from "./internals";
-import { captureFill, captureStroke, dash, fill, glyphOutline, type Paint, stroke } from "./paint";
+import { captureFill, captureStroke, dash, fill, glyphOutline, type Paint, pictureOf, stroke } from "./paint";
 import { apply, flatten, IDENTITY, invert, type Matrix, multiply, PDF_MITER_LIMIT, record, replay, type Segment, strokeOutline } from "./path";
 import { drawLayout, type Frame } from "./text/draw";
 import { type BoxLayout, layoutText } from "./text/layout";
@@ -1896,7 +1896,7 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
             return;
         }
 
-        const raster = rasterOf(decoded.bytes, mime);
+        const raster = pictureOf(reader.paint, dataUri[0], decoded.bytes, mime);
 
         if (raster.kind === "other" && mime !== "image/svg+xml") {
             reader.report(`an <image> of format '${mime}' in an SVG image is not drawn (not a PNG, JPEG, GIF, WebP or SVG image)`);
@@ -1904,17 +1904,10 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
             return;
         }
 
-        // `as`: PDFKit 0.20's openImage returns the parsed image with its pixel size (@types/pdfkit 0.17 omits it);
-        // a slice owns a fresh ArrayBuffer of exactly its bytes, which PDFKit takes whole.
         let picture = { width: 0, height: 0 };
 
         if (raster.kind !== "other") {
-            try {
-                picture = (doc as unknown as { openImage(src: ArrayBuffer): { width: number; height: number } }).openImage(raster.bytes.slice().buffer as ArrayBuffer);
-            } catch (error) {
-                // PDFKit's JPEG reader throws a bare string ("Invalid JPEG."), not an Error.
-                throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-            }
+            picture = raster.image;
         } else if (width.kind === "auto" || height.kind === "auto") {
             // A nested SVG's own size, as Chromium sizes an <img> of it (CSS's replaced elements): its root's width and
             // height (user units, px), its aspect ratio from them or its viewBox, and CSS's 300 x 150 default object

@@ -236,7 +236,8 @@ function bestFace(faces: readonly Face[], family: string, bold: boolean, italic:
 /** A family's face, or its metric alias's when the family has none: fontconfig aliases only a face it has no font for. */
 function familyFace(faces: readonly Face[], family: string, bold: boolean, italic: boolean): { kind: "face"; face: Face } | { kind: "none" } {
     const name = family.toLowerCase();
-    const alias = METRIC_ALIASES[name];
+    // Own keys only: a family from the HTML such as `constructor` must not find Object's prototype.
+    const alias = Object.hasOwn(METRIC_ALIASES, name) ? METRIC_ALIASES[name] : undefined;
     const own = bestFace(faces, name, bold, italic);
 
     if (own.kind === "face" || !alias) {
@@ -254,7 +255,7 @@ export function faceChain(all: readonly Face[], { family, fallbacks, lang, bold,
     // A bitmap face has no glyphs fontkit can shape: only a component's display list draws in it.
     const faces = all.filter(face => face.glyphs.kind === "outline");
     const own = familyFace(faces, family, bold, italic);
-    const byLang = lang === undefined ? undefined : CJK_FALLBACK_BY_LANG[lang.toLowerCase()];
+    const byLang = lang !== undefined && Object.hasOwn(CJK_FALLBACK_BY_LANG, lang.toLowerCase()) ? CJK_FALLBACK_BY_LANG[lang.toLowerCase()] : undefined;
     const chain: Face[] = own.kind === "face" ? [own.face] : [];
 
     for (const name of [...fallbacks, ...(byLang ? [byLang] : []), ...FALLBACK_FAMILIES]) {

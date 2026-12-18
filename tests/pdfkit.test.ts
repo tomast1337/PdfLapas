@@ -1034,6 +1034,18 @@ describe("PDFKit renderer", () => {
             expect(renderer.warnings()).toEqual([]);
         });
 
+        test("embeds a picture drawn on every slide once (#1015)", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+            const pdf = await render(renderer, pres => {
+                for (let index = 0; index < 3; index++) {
+                    pres.addSlide().addImage({ data: WEBP, x: 1, y: 1, w: 2, h: 1 }).addImage({ data: WEBP, x: 4, y: 1, w: 2, h: 1 });
+                }
+            });
+
+            expect(imageObjects(pdf)).toHaveLength(1);
+            expect(pageContents(pdf).map(content => content.match(/\/I1 Do/g)?.length)).toEqual([2, 2, 2]);
+        });
+
         test("writes the same bytes for the same deck: pictures are embedded in drawing order (#424)", async () => {
             // The WebP deck's pictures go to PDFKit as PNGs with alpha, whose embedding PDFKit finishes after an
             // asynchronous inflate: unordered, the object numbers followed whichever inflate ended first.
@@ -2399,6 +2411,16 @@ describe("PDFKit renderer", () => {
             const chain = faceChain(faces, { family, fallbacks: [], bold: false, italic: false });
 
             expect({ family, found: chain.found, face: chain.faces[0]?.key }).toEqual({ family, found: true, face: "F1" });
+        }
+    });
+
+    test("a family or lang named like an Object prototype key is looked up as any unknown name (#1015)", () => {
+        const faces = parseFonts(liberationSans);
+
+        for (const name of ["constructor", "__proto__", "toString"]) {
+            const chain = faceChain(faces, { family: name, fallbacks: [name], lang: name, bold: false, italic: false });
+
+            expect({ name, found: chain.found, faces: chain.faces.length }).toEqual({ name, found: false, faces: 1 });
         }
     });
 

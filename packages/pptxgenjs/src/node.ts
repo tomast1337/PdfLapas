@@ -274,7 +274,7 @@ export function resolveInstalledFontMetrics(fontFace: string): FontMetricsResult
         try {
             metrics = { kind: "metrics", metrics: readFontWinMetrics(readFileSync(font.file), font.index) };
         } catch (error) {
-            metrics = { kind: "unreadable", face: fontFace, path: font.file, reason: error instanceof Error ? error.message : String(error) };
+            metrics = { kind: "unreadable", face: fontFace, path: font.file, reason: error instanceof Error ? error.message.replaceAll(font.file, "the font file") : String(error) };
         }
     }
 
@@ -310,7 +310,7 @@ export function resolveInstalledGlyphAdvances(fontFace: string, bold: boolean, i
         try {
             advances = { kind: "advances", advances: readGlyphAdvances(readFileSync(font.file), font.index, font.variation) };
         } catch (error) {
-            advances = { kind: "unreadable", face: fontFace, path: font.file, reason: error instanceof Error ? error.message : String(error) };
+            advances = { kind: "unreadable", face: fontFace, path: font.file, reason: error instanceof Error ? error.message.replaceAll(font.file, "the font file") : String(error) };
         }
     }
 
@@ -336,7 +336,7 @@ export function resolveInstalledFontFile(fontFace: string, bold: boolean, italic
     try {
         return { kind: "font", bytes: readFileSync(font.file), index: font.index };
     } catch (error) {
-        return { kind: "unreadable", face: fontFace, path: font.file, reason: error instanceof Error ? error.message : String(error) };
+        return { kind: "unreadable", face: fontFace, path: font.file, reason: error instanceof Error ? error.message.replaceAll(font.file, "the font file") : String(error) };
     }
 }
 

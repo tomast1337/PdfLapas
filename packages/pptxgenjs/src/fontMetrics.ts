@@ -130,9 +130,9 @@ export function fontMetricsLookup(option: unknown, resolve: ((fontFace: string) 
                 }
 
                 if (parsed.data.kind === "unreadable") {
-                    const { face, path, reason } = parsed.data;
+                    const { face, reason } = parsed.data;
 
-                    warn(`cannot read the metrics of ${JSON.stringify(face)} from ${path} (${reason}); the PowerPoint target uses FONT_WIN_METRICS or the font-independent baseline for it.`);
+                    warn(`cannot read the metrics of ${JSON.stringify(face)} (${reason}); the PowerPoint target uses FONT_WIN_METRICS or the font-independent baseline for it.`);
                 }
 
                 metrics = parsed.data.kind === "metrics" ? { kind: "metrics", metrics: Object.freeze(parsed.data.metrics) } : UNKNOWN;
@@ -175,9 +175,9 @@ export function fontMetricsLookup(option: unknown, resolve: ((fontFace: string) 
         }
 
         if (parsed.data.kind === "unreadable") {
-            const { face, path, reason } = parsed.data;
+            const { face, reason } = parsed.data;
 
-            warn(`cannot read the advances of ${JSON.stringify(face)}${bold ? " bold" : ""}${italic ? " italic" : ""} from ${path} (${reason}); the PowerPoint target keeps its natural advances.`);
+            warn(`cannot read the advances of ${JSON.stringify(face)}${bold ? " bold" : ""}${italic ? " italic" : ""} (${reason}); the PowerPoint target keeps its natural advances.`);
         }
 
         const result: GlyphAdvancesResult = parsed.data.kind === "advances" ? { kind: "advances", advances: Object.freeze(parsed.data.advances) } : UNKNOWN;

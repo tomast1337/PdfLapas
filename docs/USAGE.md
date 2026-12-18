@@ -563,7 +563,7 @@ once per presentation (the file is parsed once per process):
 const { html } = await pres.toHtml();
 
 for (const warning of pres.warnings()) {
-    console.warn(warning); // cannot read the metrics of "My Brand Sans" from /usr/share/fonts/… (…); …
+    console.warn(warning); // cannot read the metrics of "My Brand Sans" (…); …
 }
 ```
 

@@ -108,6 +108,8 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 - A line `dashType` PptxGenJS does not define throws naming the valid ones, as an unknown arrow type does,
   instead of drawing a dashed line without its pattern. Image fetch errors name the URL without its query,
   fragment or credentials. [#1013](https://github.com/tomast1337/PdfLapas/issues/1013)
+- Font warnings in `warnings()` name the face and why its file could not be read, not the file's path.
+  [#1014](https://github.com/tomast1337/PdfLapas/issues/1014)
 - Untrusted input has budgets it did not have, each refused with an error or a warning naming the limit
   [#1023](https://github.com/tomast1337/PdfLapas/issues/1023): a paginated document's resource URL that is not
   http: or https: nor of `baseUrl`'s scheme; a paginated document nesting more than 256 elements deep after a

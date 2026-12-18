@@ -13,15 +13,6 @@
     "packages/wasm",
     "examples"
   ],
-  "overrides": {
-    "@pdflapas/native-darwin-arm64": "file:../native-darwin-arm64",
-    "@pdflapas/native-darwin-x64": "file:../native-darwin-x64",
-    "@pdflapas/native-linux-arm64-gnu": "file:../native-linux-arm64-gnu",
-    "@pdflapas/native-linux-arm64-musl": "file:../native-linux-arm64-musl",
-    "@pdflapas/native-linux-x64-gnu": "file:../native-linux-x64-gnu",
-    "@pdflapas/native-linux-x64-musl": "file:../native-linux-x64-musl",
-    "@pdflapas/native-win32-x64-msvc": "file:../native-win32-x64-msvc"
-  },
   "engines": {
     "node": ">=22.18"
   },
@@ -76,5 +67,14 @@
     "typescript": "^5",
     "typescript-eslint": "8.72.1",
     "vitest": "5.1.2"
+  },
+  "optionalDependencies": {
+    "@pdflapas/native-darwin-arm64": "file:packages/native-darwin-arm64",
+    "@pdflapas/native-darwin-x64": "file:packages/native-darwin-x64",
+    "@pdflapas/native-linux-arm64-gnu": "file:packages/native-linux-arm64-gnu",
+    "@pdflapas/native-linux-arm64-musl": "file:packages/native-linux-arm64-musl",
+    "@pdflapas/native-linux-x64-gnu": "file:packages/native-linux-x64-gnu",
+    "@pdflapas/native-linux-x64-musl": "file:packages/native-linux-x64-musl",
+    "@pdflapas/native-win32-x64-msvc": "file:packages/native-win32-x64-msvc"
   }
 }

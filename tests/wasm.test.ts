@@ -1615,10 +1615,16 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
         const [col = "", row = ""] = [/<col [^>]*>/.exec(document.html)?.[0], /<tr[\s\S]*?<\/tr>/.exec(document.html)?.[0]];
         // 10 000 columns and 10 000 rows of two cells each: 100 million grid cells from a few MB of HTML.
         const html = document.html.replace(/<colgroup>[\s\S]*?<\/colgroup>/, `<colgroup>${col.repeat(10_000)}</colgroup>`).replace(row, row.repeat(10_000));
-        const start = performance.now();
+
+        // V8 compiles this path's hot WASM functions on their first use, on background threads; time the bound, not that.
+        // CPU time, not wall time, so other test files sharing the runner's cores do not count.
+        await renderer.render({ ...document, html });
+        const start = process.cpuUsage();
 
         await renderer.render({ ...document, html });
-        expect(performance.now() - start).toBeLessThan(1000);
+        const { user, system } = process.cpuUsage(start);
+
+        expect((user + system) / 1000).toBeLessThan(1000);
         expect(renderer.warnings()).toEqual(["a table of 10000 rows and 10000 columns, past 1000000 grid cells, is not drawn; split it into several tables (addTable's autoPage)"]);
         await renderer.render(document);
         expect(renderer.warnings()).toEqual([]);

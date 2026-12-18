@@ -22,8 +22,9 @@ export default defineConfig({
         // each process registers the source hooks for them.
         pool: "forks",
         execArgv: ["--import", SOURCE_HOOKS],
-        // The heavy files (Chromium, WASM decks, worker pools) take 1-2 GB each: 6 at a time stay under the 16 GB the
-        // full suite is given locally (systemd-run -p MemoryMax=16G) and fit a CI runner's cores.
-        maxWorkers: Math.min(6, availableParallelism()),
+        // The heavy files take 1-2 GB each, so at most 6 run at once (the full suite is given 16 GB locally, systemd-run -p
+        // MemoryMax=16G). Each also keeps about 4 cores busy (Chromium, worker pools, V8 compiling WASM in the background),
+        // and the timed tests (#671) assume it gets them: a 4-core CI runner runs one file at a time, as bun test did.
+        maxWorkers: Math.max(1, Math.min(6, Math.floor(availableParallelism() / 4))),
     },
 });

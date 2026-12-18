@@ -1280,7 +1280,9 @@ npx pdflapas-blackline before.json after.json --out blackline.pdf   # or .html; 
 ```
 
 Image paths in the models (`addImage({ path })`) resolve relative to the directory of the JSON file each model was
-read from, as `toPdf()` resolved them from the deck's directory. `pdflapas-blackline` exits 0 when it wrote the file and
+read from, as `toPdf()` resolved them from the deck's directory, and must stay inside it, so a model from someone else
+cannot pull another file of your machine into the output; `--allow-outside-paths` lifts that for a model you trust.
+`pdflapas-blackline` exits 0 when it wrote the file and
 2 on a usage error, an invalid model, or an image or render error, with a message that names it.
 
 ### Side-by-side blackline

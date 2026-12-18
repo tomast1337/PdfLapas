@@ -8,6 +8,10 @@ export type ReactComponentRegistrar = {
     registerComponent(type: string, version: number, definition: ComponentDefinition): unknown;
 };
 
+/**
+ * `schema` or `parseProps` checks the saved props before the component sees them. With neither, the props are passed as
+ * the model holds them: the component trusts the model, which may be stored or come from someone else.
+ */
 export type ReactComponentOptions<Props extends object> = { schema: z.ZodType<Props>; parseProps?: never } | { schema?: never; parseProps?: (props: ComponentProps) => Props };
 
 /** Register a synchronous React-to-HTML renderer. React code never enters the saved document. */
@@ -26,7 +30,7 @@ export function registerReactComponent<Props extends object, Presentation extend
 
     presentation.registerComponent(type, version, {
         render: (savedProps, context) => {
-            const props = schema ? parseComponentProps(schema, savedProps) : parseProps ? parseProps(savedProps) : (savedProps as unknown as Props);
+            const props = schema ? parseComponentProps(schema, savedProps) : parseProps ? parseProps(savedProps) : (savedProps as unknown as Props); // `as`: unchecked by choice, see ReactComponentOptions
 
             // The object's position gives each static React tree its own useId namespace, the same on every render.
             return renderToStaticMarkup(createElement(component, props), { identifierPrefix: `pptx-react-${context.idPrefix}-` });

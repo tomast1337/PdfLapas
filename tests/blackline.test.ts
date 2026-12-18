@@ -688,6 +688,14 @@ describe("npm run blackline", () => {
             expect(failed.exitCode).toBe(2);
             expect(failed.stderr).toContain("missing.png");
             expect(failed.stderr).not.toContain("    at ");
+            // #1016: a model's image path stays inside its directory unless the model is trusted.
+            await copyFile(join(decks, "sample.png"), join(directory, "outside.png"));
+            await writeFile(join(decks, "escape.json"), JSON.stringify(deck([[text("Lorem dolor"), image("../outside.png")]])));
+            const escaped = run("decks/before.json", "decks/escape.json", "--out", "escape.pdf");
+
+            expect(escaped.exitCode).toBe(2);
+            expect(escaped.stderr).toContain('image "../outside.png" is outside the model file\'s directory; pass --allow-outside-paths');
+            expect(run("decks/before.json", "decks/escape.json", "--out", "escape.pdf", "--allow-outside-paths")).toEqual({ exitCode: 0, stderr: "" });
         } finally {
             await rm(directory, { recursive: true, force: true });
         }

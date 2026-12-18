@@ -7,8 +7,8 @@ import { length, readStyle, take } from "./css";
 import { attribute, children, type Element, hasClass } from "./dom";
 import type { Texture } from "./effect";
 import { opacityGroup } from "./internals";
-import { captureFill, type Paint } from "./paint";
-import { alphaOf, DATA_URI, dataUriBytes, rasterOf } from "./imageData";
+import { captureFill, type Paint, pictureOf } from "./paint";
+import { alphaOf, DATA_URI, dataUriBytes } from "./imageData";
 import { drawSvgImage } from "./svgImage";
 import type { Frame } from "./text/draw";
 import { reportUnread } from "./text/read";
@@ -80,7 +80,7 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
     const [width, height] = [imgWidth.value, imgHeight.value];
 
     const mime = dataUri[1] || "unknown";
-    const raster = rasterOf(bytes, mime);
+    const raster = pictureOf(paint, src, bytes, mime);
     const svg = raster.kind === "other" && mime.toLowerCase() === "image/svg+xml";
 
     if (raster.kind === "other" && !svg) {
@@ -119,13 +119,8 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
     if (raster.kind === "raster") {
         // An image XObject is painted with the fill alpha (ISO 32000-1 11.6.4.4).
         doc.fillOpacity(opacity * paint.opacity);
-        // `as`: a slice owns a fresh ArrayBuffer of exactly its bytes (never shared memory), which PDFKit takes whole.
-        try {
-            doc.image(raster.bytes.slice().buffer as ArrayBuffer, left, top, { width, height });
-        } catch (error) {
-            // PDFKit's JPEG reader throws a bare string ("Invalid JPEG."), not an Error.
-            throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-        }
+        // `as`: the parsed image PDFKit's image() takes as its source.
+        doc.image(raster.image as unknown as ArrayBuffer, left, top, { width, height });
     } else {
         // The picture's area was captured above: what the SVG draws casts no shadow of its own.
         // The picture fades as one, as Chromium composites an `<img>`.

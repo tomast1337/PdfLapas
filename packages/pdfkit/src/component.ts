@@ -6,9 +6,9 @@ import type { ComponentLayout, DocumentLayout } from "./document";
 import { type Color, color, type Parsed, px, readStyle, take } from "./css";
 import { children, type Element, hasAttribute, textContent } from "./dom";
 import type { Face } from "./fonts";
-import { DATA_URI, dataUriBytes, rasterOf } from "./imageData";
+import { DATA_URI, dataUriBytes } from "./imageData";
 import { internals, opacityGroup } from "./internals";
-import { captureFill, captureStroke, fill, type Paint, pdfNumber, stroke, useFace } from "./paint";
+import { captureFill, captureStroke, fill, type Paint, pdfNumber, pictureOf, stroke, useFace } from "./paint";
 import { PDF_MITER_LIMIT } from "./path";
 import { drawSvgImage } from "./svgImage";
 import { bitmapGlyph } from "./text/bitmap";
@@ -169,14 +169,14 @@ export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: read
             }
 
             const mime = dataUri[1] || "unknown";
-            const raster = rasterOf(decoded.bytes, mime);
+            const raster = pictureOf(paint, op.src, decoded.bytes, mime);
 
             if (raster.kind === "raster") {
                 doc.save();
                 // An image XObject is painted with the fill alpha (ISO 32000-1 11.6.4.4).
                 doc.fillOpacity(paint.opacity);
-                // `as`: a slice owns a fresh ArrayBuffer of exactly its bytes (never shared memory), which PDFKit takes whole.
-                doc.image(raster.bytes.slice().buffer as ArrayBuffer, op.x, op.y, { width: op.width, height: op.height });
+                // `as`: the parsed image PDFKit's image() takes as its source.
+                doc.image(raster.image as unknown as ArrayBuffer, op.x, op.y, { width: op.width, height: op.height });
                 doc.restore();
             } else if (mime.toLowerCase() === "image/svg+xml") {
                 // The picture fades as one, as Chromium composites an `<img>`.

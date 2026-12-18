@@ -3,6 +3,7 @@
 import type { Color } from "./css";
 import type { Effect, Effects, Texture } from "./effect/index";
 import type { Face, FaceChain } from "./fonts";
+import { rasterOf } from "./imageData";
 import { internals } from "./internals";
 import { record, type Segment, type StrokeStyle } from "./path";
 import type { Report } from "./text/read";
@@ -19,6 +20,8 @@ export type Paint = {
     readonly opacity: number;
     /** Faces already registered with this document. */
     readonly registered: Set<string>;
+    /** Pictures already decoded for this document, by their data: URI, so one drawn on every slide is embedded once. */
+    readonly pictures: Map<string, Picture>;
     /** The document's shadow and glow captures: what is drawn adds to their silhouettes. */
     readonly effects: Effects;
     /** The render's work counts, shared by every object, each held to its limit. */
@@ -34,6 +37,39 @@ export type RenderBudget = {
     /** SVG image elements drawn or measured, each `<use>` instance again (svgImage.ts). */
     svgElements: number;
 };
+
+/** A picture's raster (as `rasterOf` returns it) and the PDFKit image that embeds it, or `other` for an SVG or unknown format. */
+export type Picture = { readonly kind: "raster"; readonly bytes: Uint8Array; readonly image: { readonly width: number; readonly height: number } } | { readonly kind: "other" };
+
+/** The picture of the data: URI `src` (its payload `bytes`, of type `mime`), decoded and opened once per document. */
+export function pictureOf(paint: Paint, src: string, bytes: Uint8Array, mime: string): Picture {
+    const cached = paint.pictures.get(src);
+
+    if (cached) {
+        return cached;
+    }
+
+    const raster = rasterOf(bytes, mime);
+    let picture: Picture = { kind: "other" };
+
+    if (raster.kind === "raster") {
+        try {
+            // `as`: PDFKit 0.20's openImage returns the parsed image with its pixel size (@types/pdfkit 0.17 omits it);
+            // a slice owns a fresh ArrayBuffer of exactly its bytes, which PDFKit takes whole. Its image() takes the
+            // parsed image as its source and embeds it once, however many pages draw it.
+            const image = (paint.doc as unknown as { openImage(src: ArrayBuffer): { width: number; height: number } }).openImage(raster.bytes.slice().buffer as ArrayBuffer);
+
+            picture = { kind: "raster", bytes: raster.bytes, image };
+        } catch (error) {
+            // PDFKit's JPEG reader throws a bare string ("Invalid JPEG."), not an Error.
+            throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        }
+    }
+
+    paint.pictures.set(src, picture);
+
+    return picture;
+}
 
 /** Adds the area the path `trace` builds (filled with `color`, drawn now) to the silhouettes being captured. */
 export function captureFill(paint: Paint, color: Color, trace: (pen: PDFKit.PDFDocument) => void, texture?: Texture): void {

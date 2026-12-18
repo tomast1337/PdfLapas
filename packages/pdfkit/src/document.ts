@@ -24,7 +24,7 @@ import { type Face, parseFonts, withEmbeddedFaces } from "./fonts";
 import { type ComponentLists, drawSlide } from "./slide";
 import { Effects } from "./effect/index";
 import { embedImagesInOrder } from "./internals";
-import type { Paint, RenderBudget } from "./paint";
+import type { Paint, Picture, RenderBudget } from "./paint";
 import { createShaper } from "./text/shaper";
 
 /**
@@ -179,6 +179,7 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
     }
 
     const registered = new Set<string>();
+    const pictures = new Map<string, Picture>();
     const effects = new Effects();
     const budget: RenderBudget = { decorationPieces: 0, svgPoints: 0, svgElements: 0 };
     const numbers = slides.map((slide, index) => Number(SLIDE_ID.exec(attribute(slide, "id", ""))?.[1] ?? index + 1));
@@ -208,6 +209,7 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
                     doc,
                     shaper,
                     registered,
+                    pictures,
                     effects,
                     budget,
                     report,
@@ -360,6 +362,7 @@ export async function renderDocument(document: HtmlPresentationDocument, options
         missingFace: () => undefined,
         opacity: 1,
         registered: new Set(),
+        pictures: new Map(),
         effects: new Effects(),
         budget: { decorationPieces: 0, svgPoints: 0, svgElements: 0 },
     };

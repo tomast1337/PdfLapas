@@ -209,6 +209,14 @@ export function resolvedImageDataUri(source: string, result: unknown): DataUri {
     throw new UnresolvedImageError(source, result);
 }
 
+/**
+ * An image source as errors name it: an http(s) URL without its query, fragment or user:password, which can hold signed
+ * tokens that logs must not keep; any other source as given.
+ */
+export function shownImageSource(source: string): string {
+    return /^https?:\/\//i.test(source) ? source.replace(/[?#].*$/s, "").replace(/^(https?:\/\/)[^/@]*@/i, "$1") : source;
+}
+
 /** Runtime-neutral image resolution: data URIs and http(s) URLs only. File paths need a runtime adapter. */
 export async function resolveRemoteImageSource(source: string, options: ImageSourceOptions = {}): Promise<string> {
     if (/^data:/i.test(source)) {
@@ -216,8 +224,7 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
     }
 
     if (/^https?:\/\//i.test(source)) {
-        // What errors name: the URL without its query, fragment or user:password, which can hold signed tokens that logs must not keep.
-        const shown = source.replace(/[?#].*$/s, "").replace(/^(https?:\/\/)[^/@]*@/i, "$1");
+        const shown = shownImageSource(source);
 
         if (options.allowRemote === false) {
             throw new Error(`Remote image URLs are not allowed (PuppeteerGen option imageSources.allowRemote is false): ${shown}`);

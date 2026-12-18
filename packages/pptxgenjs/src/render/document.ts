@@ -1,6 +1,6 @@
 import type { DataUri, HtmlPresentationDocument, NormalizedPresentation, NormalizedSlideObject } from "@pdflapas/model";
 import { parseModel } from "#src/modelSchema";
-import { IMAGE_SOURCE_LIMITS, type ImageSourceOptions, imageResolver, resolvedImageDataUri, resolveRemoteImageSource } from "#src/normalize/image";
+import { IMAGE_SOURCE_LIMITS, type ImageSourceOptions, imageResolver, resolvedImageDataUri, resolveRemoteImageSource, shownImageSource } from "#src/normalize/image";
 import { componentImageSources, type RenderedComponent } from "./component";
 import { type FontFileLookup, modelFontFaces } from "./fontFace";
 import { type ComponentLookup, createBrowserDocument, presentationHtml, renderComponents } from "./slide";
@@ -123,7 +123,7 @@ export async function resolveModelImages(
             // The base64 payload's decoded size: 3 bytes per 4 characters, less one per `=` of padding.
             totalBytes += Math.floor(((uri.length - uri.indexOf(",") - 1) * 3) / 4) - (uri.endsWith("==") ? 2 : uri.endsWith("=") ? 1 : 0);
             if (totalBytes > maxTotalBytes) {
-                throw new Error(`Images are larger than ${maxTotalBytes} bytes together (${totalBytes} bytes with ${source}); shrink them or raise the PuppeteerGen option imageSources.maxTotalBytes`);
+                throw new Error(`Images are larger than ${maxTotalBytes} bytes together (${totalBytes} bytes with ${shownImageSource(source)}); shrink them or raise the PuppeteerGen option imageSources.maxTotalBytes`);
             }
 
             images.set(source, uri);

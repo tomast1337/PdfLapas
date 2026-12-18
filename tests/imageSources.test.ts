@@ -188,6 +188,8 @@ describe("image source limits (#149)", () => {
         expect((await deck(12).toHtml()).html).toContain(PNG_DATA);
         await expect(deck(11).toHtml()).rejects.toThrow("Images are larger than 11 bytes together (12 bytes with");
         await expect(deck(11).toHtml()).rejects.toThrow("raise the PuppeteerGen option imageSources.maxTotalBytes");
+        // The URL's query, which can hold a signature, stays out of the error.
+        await expect(deck(11).toHtml()).rejects.toThrow(`(12 bytes with ${base}/ok.png); shrink them`);
     });
 
     test("maxRedirects caps the redirects one image follows", async () => {

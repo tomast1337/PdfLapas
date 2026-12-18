@@ -101,6 +101,10 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 - An option of a type PptxGenJS does not declare for it (`fontFace: 5`) throws a `TypeError` naming the method
   and option, instead of an engine error from inside rendering.
   [#677](https://github.com/tomast1337/PdfLapas/pull/677)
+- `addChartEx({ renderer: "svg" })` and a model's `chartExtension` take drawing elements only: an SVG holding
+  `<script>`, `<style>`, `<image>`, `<a>`, `<foreignObject>`, animation, an `on*` attribute, an `href` that is not
+  `#id` or a CSS `url()` that is not `url(#id)` throws a `TypeError`, since `toHtml()` writes the SVG as it is.
+  [#1022](https://github.com/tomast1337/PdfLapas/issues/1022)
 
 #### Types and exports
 

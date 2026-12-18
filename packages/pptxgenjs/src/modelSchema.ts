@@ -618,7 +618,7 @@ const slideObject = z.discriminatedUnion(
         z.strictObject({ kind: z.literal("image"), style: objectStyle, image }),
         z.strictObject({ kind: z.literal("table"), style: objectStyle, table }),
         z.strictObject({ kind: z.literal("chart"), style: objectStyle, chart }),
-        // The SVG is checked where it is drawn (chartSvg: one <svg> root, no external resources).
+        // The SVG is checked where it is drawn (chartContainer: one <svg> root, drawing elements only, no external resources).
         z.strictObject({ kind: z.literal("chartExtension"), style: objectStyle, svg: z.string(), altText: z.string() }),
         z.strictObject({ kind: z.literal("component"), style: objectStyle, component: z.strictObject({ type: z.string().trim().min(1), version: integerFrom(1), props: componentProps }) }),
     ],

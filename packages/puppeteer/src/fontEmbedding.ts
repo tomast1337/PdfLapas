@@ -108,10 +108,12 @@ async function isRestricted(fontName: string): Promise<boolean> {
 }
 
 /**
- * Each installed face's answer by PostScript name. Global because the installed fonts are the process's environment
- * and every render shares them; bounded by the installed faces, since only faces Chromium drew reach it; never released.
+ * Each face's answer by PostScript name. Global because the installed fonts are the process's environment and every
+ * render shares them. Not bounded by the installed faces: a document's own web fonts reach it too, under names its
+ * author chooses, so it keeps the newest MAX_RESTRICTED_ANSWERS and drops the oldest.
  */
 const restricted = new Map<string, Promise<boolean>>();
+const MAX_RESTRICTED_ANSWERS = 1024;
 
 /** The names among `fontNames` (PDF /FontName values) whose face forbids embedding. */
 export async function restrictedFonts(fontNames: readonly string[]): Promise<ReadonlySet<string>> {
@@ -122,6 +124,13 @@ export async function restrictedFonts(fontNames: readonly string[]): Promise<Rea
         let answer = restricted.get(key);
 
         if (!answer) {
+            const oldest = restricted.keys().next();
+
+            // A Map iterates in insertion order, so the first key is the oldest.
+            if (restricted.size >= MAX_RESTRICTED_ANSWERS && !oldest.done) {
+                restricted.delete(oldest.value);
+            }
+
             answer = isRestricted(key);
             restricted.set(key, answer);
         }

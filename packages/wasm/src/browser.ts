@@ -125,15 +125,16 @@ export class WasmRenderer implements PresentationRenderer {
         const { html } = document;
         const size = [Number(document.pageSize?.width), Number(document.pageSize?.height)] as const;
         const binding = this.#binding;
-        const pdf = isProfileDocument(html) ? binding.renderHtml(html) : await withDocumentResources(binding, html, size, options, "render", () => binding.renderDocument(html, ...size));
-
-        const skipped = this.#binding.warnings();
+        // The warnings and missing fonts are read with the PDF, before any await: another render on this binding resets them.
+        const { pdf, skipped, missing } = isProfileDocument(html)
+            ? { pdf: binding.renderHtml(html), skipped: binding.warnings(), missing: this.missingFonts() }
+            : await withDocumentResources(binding, html, size, options, "render", () => ({ pdf: binding.renderDocument(html, ...size), skipped: binding.warnings(), missing: this.missingFonts() }));
 
         if (skipped.length && this.#onUnsupported !== "warn") {
             throw new Error(`The WASM renderer cannot draw everything in this presentation (pass { onUnsupported: "warn" } to render anyway):\n- ${skipped.join("\n- ")}`);
         }
 
-        reportMissingFonts(this.missingFonts(), this.#onMissingFont);
+        reportMissingFonts(missing, this.#onMissingFont);
 
         return pdf;
     }

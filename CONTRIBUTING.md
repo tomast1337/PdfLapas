@@ -314,6 +314,9 @@ on a runner of its OS and CPU ("Native build" jobs). The Release workflow checks
 checksum and puts it in its package before `scripts/release.ts` runs; `--upload` refuses a platform tarball without
 its library, while a local dry run packs this host's library only.
 
+On a pull request, "Native build" and "Native byte identity" run for linux-x64-gnu only, unless it changes `crates/`,
+`packages/native*`, `rust-toolchain.toml` or `.github/workflows/ci.yml`; main, tags and manual runs build all seven.
+
 ## Compatibility changes
 
 PptxGenJS 4.0.1 is the compatibility baseline. When behavior is unclear,

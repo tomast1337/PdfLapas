@@ -104,7 +104,7 @@ export function checkTableHtmlLimits(markup: string, limits: TableHtmlLimits = {
             TAG.lastIndex = close < 0 ? markup.length : close;
         }
 
-        const implied = IMPLIED_END[name];
+        const implied = Object.hasOwn(IMPLIED_END, name) ? IMPLIED_END[name] : undefined;
 
         if (implied) {
             for (let index = open.length - 1; index >= 0; index--) {

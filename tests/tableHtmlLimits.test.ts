@@ -28,6 +28,11 @@ describe("tableToSlides HTML limits (#359)", () => {
         expect(presentation.getModel().slides).toHaveLength(1);
     });
 
+    // #1013: a tag named after an Object.prototype member is an ordinary element.
+    test("counts tags named after Object.prototype members", () => {
+        expect(() => checkTableHtmlLimits("<table><tr><td>a<constructor>b</constructor><tostring></tostring></td></tr></table>", { maxDepth: 8 })).not.toThrow();
+    });
+
     test("checks the limit options", () => {
         expect(() => new PuppeteerGen().tableToSlides("<table></table>", { htmlLimits: { maxDepth: 0 } })).toThrow("`htmlLimits.maxDepth` must be a positive integer, got 0");
     });

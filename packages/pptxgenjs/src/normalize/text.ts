@@ -1368,13 +1368,19 @@ export function normalizeText(
         const startFaces = lineStartFaces(runs, chained, target, fontMetrics);
         const lineExtents = stackColumns || (options.vert ?? PPTX_DEFAULTS.text.textDirection) !== "horz" ? {} : paragraphLineExtents({ runs, spacing }, target, fontMetrics, themeFontFace, markFontFace, markFontSize, group.endsParagraph);
 
-        const tabStops = (first.tabStops ?? [])
-            .map(stop => ({
-                // PptxGenJS writes `stop.position || 1` and `stop.alignment || "l"`.
+        const tabStops: { position: Px; alignment: NormalizedTextParagraph["tabStops"][number]["alignment"] }[] = [];
+
+        for (const stop of first.tabStops ?? []) {
+            const alignment = stop.alignment ?? "l";
+
+            // PptxGenJS writes `stop.position || 1` and `stop.alignment || "l"`.
+            tabStops.push({
                 position: inch2EmuToPixels(stop.position || 1),
-                alignment: TAB_ALIGNMENT_MAP[stop.alignment ?? "l"] ?? "left",
-            }))
-            .toSorted((a, b) => a.position - b.position);
+                alignment: (Object.hasOwn(TAB_ALIGNMENT_MAP, alignment) ? TAB_ALIGNMENT_MAP[alignment] : undefined) ?? "left",
+            });
+        }
+
+        tabStops.sort((a, b) => a.position - b.position);
         const level = paragraphLevel(first);
         let bullet: NormalizedTextBullet | undefined;
 

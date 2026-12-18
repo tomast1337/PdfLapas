@@ -21,6 +21,13 @@ describe("image normalization", () => {
         expect(() => normalizeImage({ data: PNG_DATA, hyperlink: {} }, PAGE)).toThrow("hyperlink requires either url or slide");
     });
 
+    // #1013: PptxGenJS reads `data || path`, so a null or empty data leaves the path.
+    test("a null or empty data falls back to the path", () => {
+        for (const data of [null, ""]) {
+            expect(normalizeImage({ data, path: "x.png" } as never, PAGE).source).toBe("x.png");
+        }
+    });
+
     test("types a data image's source as a DataUri, which a plain string is not", () => {
         const image = normalizeImage({ data: PNG_DATA }, PAGE);
         // @ts-expect-error a plain string is not a DataUri: only the image normalizer makes one

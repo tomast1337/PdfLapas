@@ -32,6 +32,9 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
   [#1001](https://github.com/tomast1337/PdfLapas/pull/1001)
 - Keep every entry of `overrides` from `INSTALL.md`: the packages depend on each other by exact version, which npm
   would otherwise look up on the registry.
+- Add `@pdflapas:registry=http://127.0.0.1:9/` to your `.npmrc`, as `INSTALL.md` says: npm then never resolves a
+  `@pdflapas/*` package from a registry, where anyone could publish one under that name.
+  [#1020](https://github.com/tomast1337/PdfLapas/issues/1020)
 - `@pdflapas/native` and its seven platform packages are in the zip.
   [#1001](https://github.com/tomast1337/PdfLapas/pull/1001)
 

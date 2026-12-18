@@ -256,9 +256,42 @@ function renderEChartsSvg(width: number, height: number, option: EChartsCoreOpti
     }
 }
 
+// The SVG a chart may hold (#1022): drawing elements only. No script, style, foreignObject, image, a, animation or
+// any other element that runs code, loads a resource or links out, in the document toHtml() writes.
+const CHART_SVG_ELEMENTS = new Set([
+    "svg",
+    "g",
+    "defs",
+    "title",
+    "desc",
+    "path",
+    "rect",
+    "circle",
+    "ellipse",
+    "line",
+    "polyline",
+    "polygon",
+    "text",
+    "tspan",
+    "textPath",
+    "clipPath",
+    "mask",
+    "linearGradient",
+    "radialGradient",
+    "stop",
+    "pattern",
+    "marker",
+    "symbol",
+    "use",
+]);
+// Attributes no browser reads as CSS or as a URL.
+const PLAIN_ATTRIBUTE = /^(?:data-.*|aria-.*|id|class)$/i;
 const RESOURCE_ATTRIBUTE = /^(?:href|src|xlink:href)$/i;
-const EXTERNAL_URL = /^(?:https?:|file:|\/\/)/i;
-const EXTERNAL_CSS_URL = /url\(\s*["']?(?:https?:|file:|\/\/)/i;
+// Only `url(#id)` references stay in the document; image-set() and src() take a bare string URL, and a CSS escape
+// (`\75 rl(`) would spell url( past the check.
+const CSS_URL = /url\(/gi;
+const SAME_DOCUMENT_CSS_URL = /^url\(\s*["']?#/i;
+const OTHER_CSS_FETCH = /image-set\(|\bsrc\(|@import|\\/i;
 
 /** `idScope` is unique per object in the document (slide and object index), so chart ids stay apart and deterministic. */
 function chartContainer(svgSource: string, style: NormalizedObjectStyle, altText: string, idScope: string): Html {
@@ -286,10 +319,36 @@ function chartContainer(svgSource: string, style: NormalizedObjectStyle, altText
 
     const elements = Array.from(descendants(svg));
 
-    for (const element of elements) {
+    for (const element of [svg, ...elements]) {
+        if (element.namespaceURI !== SVG_NAMESPACE || !CHART_SVG_ELEMENTS.has(element.tagName)) {
+            throw new TypeError(`Chart SVG must hold only drawing elements, not <${element.tagName}>`);
+        }
+
         for (const attribute of element.attrs) {
-            if ((RESOURCE_ATTRIBUTE.test(attributeName(attribute)) && EXTERNAL_URL.test(attribute.value)) || EXTERNAL_CSS_URL.test(attribute.value)) {
+            const name = attributeName(attribute);
+
+            if (/^on/i.test(name)) {
+                throw new TypeError(`Chart SVG must not have event handler attributes (${name})`);
+            }
+
+            if (RESOURCE_ATTRIBUTE.test(name) && !attribute.value.trim().startsWith("#")) {
                 throw new TypeError("Chart SVG must not reference external resources");
+            }
+
+            if (PLAIN_ATTRIBUTE.test(name)) {
+                continue;
+            }
+
+            const value = attribute.value;
+
+            if (OTHER_CSS_FETCH.test(value)) {
+                throw new TypeError("Chart SVG must not reference external resources");
+            }
+
+            for (const match of value.matchAll(CSS_URL)) {
+                if (!SAME_DOCUMENT_CSS_URL.test(value.slice(match.index))) {
+                    throw new TypeError("Chart SVG must not reference external resources");
+                }
             }
         }
     }

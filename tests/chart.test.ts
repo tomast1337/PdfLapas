@@ -2529,11 +2529,45 @@ describe("chart normalization and rendering", () => {
             slide.addChartEx(
                 {
                     renderer: "svg",
-                    svg: '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.com/a.png"/></svg>',
+                    svg: '<svg xmlns="http://www.w3.org/2000/svg"><use href="https://example.com/a.svg#s"/></svg>',
                 },
                 { x: 0, y: 0, w: 1, h: 1 },
             ),
         ).toThrow("must not reference external resources");
+    });
+
+    // #1022: the extension SVG goes into toHtml()'s document as it is, so anything that runs code, loads a resource or
+    // links out is refused, however it is spelled.
+    test.each([
+        ["<script>", "<script>alert(1)</script>", "not <script>"],
+        ["an event handler", '<rect onload="alert(1)" width="1" height="1"/>', "event handler attributes (onload)"],
+        ["<style>@import", "<style>@import url(https://example.com/x.css)</style>", "not <style>"],
+        ["an image behind a leading space", '<image href=" https://example.com/a.png"/>', "not <image>"],
+        ["a javascript: link", '<a href="javascript:alert(3)"><rect width="1" height="1"/></a>', "not <a>"],
+        ["foreignObject with an iframe", '<foreignObject><iframe srcdoc="&lt;script&gt;alert(1)&lt;/script&gt;"></iframe></foreignObject>', "not <foreignObject>"],
+        ["animation setting a link", '<set attributeName="href" to="javascript:alert(1)"/>', "not <set>"],
+        ["use of another document", '<use href="https://example.com/s.svg#a"/>', "must not reference external resources"],
+        ["image-set() in a style", '<rect style="fill:image-set(\'https://example.com/a.png\' 1x)" width="1" height="1"/>', "must not reference external resources"],
+        ["a second url() after a local one", '<rect style="fill:url(#a);stroke:url(https://example.com/a)" width="1" height="1"/>', "must not reference external resources"],
+        ["a CSS-escaped url(", '<rect style="fill:\\75 rl(https://example.com/a)" width="1" height="1"/>', "must not reference external resources"],
+        ["an entity-escaped url(", '<rect fill="&#117;rl(https://example.com/a)" width="1" height="1"/>', "must not reference external resources"],
+    ])("refuses %s in extension SVG", (_case, inner, message) => {
+        const slide = new PuppeteerGen().addSlide();
+
+        expect(() => slide.addChartEx({ renderer: "svg", svg: `<svg xmlns="http://www.w3.org/2000/svg">${inner}</svg>` }, { x: 0, y: 0, w: 1, h: 1 })).toThrow(message);
+    });
+
+    test("keeps same-document references in extension SVG", () => {
+        const presentation = new PuppeteerGen();
+        const svg =
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><linearGradient id="g"><stop offset="0" stop-color="#000"/></linearGradient><clipPath id="c"><rect width="5" height="5"/></clipPath><symbol id="s"><circle r="1"/></symbol></defs><rect width="10" height="10" style="fill: url(\'#g\')" clip-path="url(#c)"/><use href="#s"/></svg>';
+
+        presentation.addSlide().addChartEx({ renderer: "svg", svg }, { x: 0, y: 0, w: 1, h: 1 });
+
+        const chart = renderedPage(presentation).querySelector(".slide-chart svg");
+
+        expect(chart?.querySelector("use")?.getAttribute("href")).toBe("#slide-1-object-0-s");
+        expect(chart?.querySelector("rect[clip-path]")?.getAttribute("clip-path")).toBe("url(#slide-1-object-0-c)");
     });
 });
 

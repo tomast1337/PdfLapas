@@ -7,7 +7,7 @@
 // dlopen(path, { fn: { arguments: [...], return } }), suffix and toArrayBuffer(ptr, len, copy), so `opener` below maps
 // almost 1:1. Its registerCallback callback must also run on the thread that created it, so the pool keeps polling as
 // it does here. node:ffi is disabled under the Permission Model unless the process runs with --allow-ffi.
-import { createLibraryPool, createLibraryRenderer, type NativeLibrary, openLibrary } from "./library";
+import { createLibraryPool, createLibraryRenderer, type NativeLibrary, openLibrary, type OpenedLibrary } from "./library";
 import { type NativeRenderer, type NativeRendererOptions, type NativeRendererPool, type NativeRendererPoolOptions, UnsupportedRuntimeError } from "./index";
 
 export type { MissingFont, MissingFontPolicy, NativeRenderer, NativeRendererOptions, NativeRendererPool, NativeRendererPoolOptions } from "./index";
@@ -20,7 +20,7 @@ export { nativeTarget } from "./library";
 const POLL_MS = 1;
 
 /** Loads this platform's library with koffi, imported now: a missing koffi is an UnsupportedRuntimeError. */
-async function opener(): Promise<() => NativeLibrary<bigint, null>> {
+async function opener(): Promise<() => OpenedLibrary<bigint, null>> {
     let koffi: typeof import("koffi").default;
 
     try {

@@ -215,28 +215,8 @@ pub unsafe extern "C" fn pdflapas_pool_start(pool: *mut PdflapasPool) -> i32 {
 /// `pool` is null or from `pdflapas_pool_new`; a non-null `html` points to `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pdflapas_pool_submit(pool: *mut PdflapasPool, id: u64, html: *const u8, len: usize) -> i32 {
-    // SAFETY: the caller guarantees `pool` is null or live.
-    let Some(pool) = (unsafe { pool.as_ref() }) else {
-        return PDFLAPAS_ERROR;
-    };
-    // SAFETY: the caller guarantees `len` readable bytes at a non-null `html`.
-    let Ok(text) = (unsafe { caller_bytes(html, len) }).and_then(|bytes| std::str::from_utf8(bytes).map_err(|error| error.to_string())) else {
-        return PDFLAPAS_ERROR;
-    };
-    match &pool.jobs {
-        Some(jobs)
-            if jobs
-                .send(Job {
-                    id,
-                    html: text.to_owned(),
-                    page: None,
-                })
-                .is_ok() =>
-        {
-            PDFLAPAS_OK
-        }
-        _ => PDFLAPAS_ERROR,
-    }
+    // SAFETY: the caller's guarantees are `submit`'s.
+    unsafe { submit(pool, id, html, len, None) }
 }
 
 /// Queues an HTML document that is not a profile document (UTF-8) as job `id`, to be split into `width` by `height`
@@ -246,6 +226,15 @@ pub unsafe extern "C" fn pdflapas_pool_submit(pool: *mut PdflapasPool, id: u64, 
 /// As `pdflapas_pool_submit`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pdflapas_pool_submit_document(pool: *mut PdflapasPool, id: u64, html: *const u8, len: usize, width: f32, height: f32) -> i32 {
+    // SAFETY: the caller's guarantees are `submit`'s.
+    unsafe { submit(pool, id, html, len, Some((width, height))) }
+}
+
+/// Queues job `id` for both submit functions: a profile document without `page`, a paginated one with it.
+///
+/// # Safety
+/// As `pdflapas_pool_submit`.
+unsafe fn submit(pool: *mut PdflapasPool, id: u64, html: *const u8, len: usize, page: Option<(f32, f32)>) -> i32 {
     // SAFETY: the caller guarantees `pool` is null or live.
     let Some(pool) = (unsafe { pool.as_ref() }) else {
         return PDFLAPAS_ERROR;
@@ -257,7 +246,7 @@ pub unsafe extern "C" fn pdflapas_pool_submit_document(pool: *mut PdflapasPool, 
     let job = Job {
         id,
         html: text.to_owned(),
-        page: Some((width, height)),
+        page,
     };
     match &pool.jobs {
         Some(jobs) if jobs.send(job).is_ok() => PDFLAPAS_OK,

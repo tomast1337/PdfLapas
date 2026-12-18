@@ -182,6 +182,8 @@ type SvgPainter = {
     renderToString(options: { cssAnimation: boolean; cssEmphasis: boolean }): string;
 };
 
+/** A `url(#id)` reference to an element of the same SVG. */
+const ID_REFERENCE = /url\(#([^)]*)\)/g;
 /** zrender prefixes SVG ids with its instance number (zr<N>-), taken from a process-wide counter. */
 const ZRENDER_ID_PREFIX = /^zr\d+-/;
 
@@ -370,15 +372,21 @@ function chartContainer(svgSource: string, style: NormalizedObjectStyle, altText
         setAttribute(element, "id", newId);
     }
 
+    // One pass over each value, each reference looked up: a loop over the ids per attribute took 15 s on 8,000 (#1023).
     for (const element of elements) {
         for (const attribute of element.attrs) {
-            for (const [oldId, newId] of ids) {
-                attribute.value = attribute.value.replaceAll(`url(#${oldId})`, `url(#${newId})`);
+            const whole = ids.get(attribute.value.slice(1));
 
-                if (attribute.value === `#${oldId}`) {
-                    attribute.value = `#${newId}`;
-                }
+            if (attribute.value.startsWith("#") && whole !== undefined) {
+                attribute.value = `#${whole}`;
+                continue;
             }
+
+            attribute.value = attribute.value.replace(ID_REFERENCE, (reference, id: string) => {
+                const newId = ids.get(id);
+
+                return newId === undefined ? reference : `url(#${newId})`;
+            });
         }
     }
 

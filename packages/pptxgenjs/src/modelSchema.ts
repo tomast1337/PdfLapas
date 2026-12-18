@@ -13,7 +13,7 @@ import { KEYCAP_MARK, KEYCAP_RUN } from "#src/normalize/text";
  */
 
 // The forms colorToCSS writes (color.ts): `#RRGGBB`, `rgba(r, g, b, a)` with a JavaScript number alpha, `transparent`.
-const CSS_COLOR = /^(?:#[\da-f]{6}|rgba\(\d{1,3}, \d{1,3}, \d{1,3}, \d*\.?\d+(?:e-\d+)?\)|transparent)$/i;
+const CSS_COLOR = /^(?:#[\da-f]{6}|rgba\(\d{1,3}, \d{1,3}, \d{1,3}, (?:\d+(?:\.\d+)?|\.\d+)(?:e-\d+)?\)|transparent)$/i;
 // SVG path data, transform lists and dash arrays: commands, function names, numbers, separators; nothing that ends an attribute value or opens url().
 const SVG_SYNTAX = /^[a-z\d().,\s+-]*$/i;
 // Written into a quoted CSS string (fontFamilyCSS) and the chart SVG: a control character or `;{}` could end the declaration.

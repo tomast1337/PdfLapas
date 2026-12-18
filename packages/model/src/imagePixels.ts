@@ -132,7 +132,39 @@ export function rasterImageSize(bytes: Uint8Array): ImageHeaderSize {
     }
 
     if (startsWith(bytes, [0x47, 0x49, 0x46, 0x38])) {
-        return headerSize(le(bytes, 6, 2), le(bytes, 8, 2));
+        // Chromium widens the logical screen (width, height, packed flags after the signature) to fit the first frame,
+        // so a 1x1 screen with a 65535x65535 first frame is that large (#1023). Bit 7 of the packed flags marks a
+        // global colour table of 3 << (bits 0-2 + 1) bytes; extensions (0x21, a label, data sub-blocks up to an empty
+        // one) come before the first image descriptor (0x2C, x, y, width, height).
+        const [screenWidth, screenHeight, packed] = [le(bytes, 6, 2), le(bytes, 8, 2), le(bytes, 10, 1)];
+
+        if (screenWidth.kind === "short" || screenHeight.kind === "short" || packed.kind === "short") {
+            return TRUNCATED;
+        }
+
+        let at = 13 + (packed.value & 0x80 ? 3 << ((packed.value & 7) + 1) : 0);
+
+        while (bytes[at] === 0x21) {
+            at += 2;
+            for (let size = bytes[at]; size !== undefined; size = bytes[at]) {
+                at += 1 + size;
+                if (size === 0) {
+                    break;
+                }
+            }
+        }
+
+        if (bytes[at] !== undefined && bytes[at] !== 0x2c) {
+            return MALFORMED;
+        }
+
+        const [x, y, width, height] = [le(bytes, at + 1, 2), le(bytes, at + 3, 2), le(bytes, at + 5, 2), le(bytes, at + 7, 2)];
+
+        if (x.kind === "short" || y.kind === "short" || width.kind === "short" || height.kind === "short") {
+            return TRUNCATED;
+        }
+
+        return { kind: "size", width: Math.max(screenWidth.value, x.value + width.value), height: Math.max(screenHeight.value, y.value + height.value) };
     }
 
     if (startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8)) {
@@ -355,7 +387,8 @@ function scanImages(text: string, depth: number, scan: ImageScan): ScanResult {
                 scan.seen.add(reading.key);
                 let size = rasterImageSize(reading.head);
 
-                if (size.kind !== "size" && startsWith(reading.head, [0xff, 0xd8])) {
+                // A JPEG's frame header or a GIF's first frame can sit past large metadata: read from the whole image.
+                if (size.kind !== "size" && (startsWith(reading.head, [0xff, 0xd8]) || startsWith(reading.head, [0x47, 0x49, 0x46, 0x38]))) {
                     size = rasterImageSize(reading.bytes());
                 }
 

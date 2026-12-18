@@ -5,8 +5,18 @@
 export type EditStep = { kind: "equal"; a: number; b: number } | { kind: "delete"; a: number } | { kind: "insert"; b: number };
 
 /**
+ * Rounds (deletions plus insertions) the search runs before it gives up on the shortest script: the trace grows with
+ * their square, so two 10k-word texts rewritten end to end took 1.7 GB (#1023). 4,096 rounds keep it under 70 MB.
+ */
+// shortcut: past the bound the script keeps only the common prefix and suffix, which over-reports a large rewrite;
+// switch to linear-space divide-and-conquer Myers if such diffs need to be minimal.
+const MAX_EDIT_ROUNDS = 4096;
+
+/**
  * The shortest edit script turning `a` into `b`, in order, elements compared with `===`. Deterministic: of equally
  * short scripts it takes the one the forward greedy search reaches first, which deletes before it inserts at a change.
+ * Past `MAX_EDIT_ROUNDS` changes, the common prefix and suffix are kept and everything between them is deleted, then
+ * inserted.
  */
 export function myersDiff(a: readonly string[], b: readonly string[]): EditStep[] {
     const n = a.length;
@@ -18,7 +28,7 @@ export function myersDiff(a: readonly string[], b: readonly string[]): EditStep[
     const trace: Int32Array[] = [];
     let rounds = -1;
 
-    for (let d = 0; d <= max && rounds < 0; d++) {
+    for (let d = 0; d <= max && d <= MAX_EDIT_ROUNDS && rounds < 0; d++) {
         trace.push(v.slice(max - d, max + d + 1));
         for (let k = -d; k <= d; k += 2) {
             const down = k === -d || (k !== d && (v[k - 1 + max] ?? 0) < (v[k + 1 + max] ?? 0));
@@ -36,6 +46,38 @@ export function myersDiff(a: readonly string[], b: readonly string[]): EditStep[
                 break;
             }
         }
+    }
+
+    if (rounds < 0) {
+        const script: EditStep[] = [];
+        let prefix = 0;
+        let suffix = 0;
+
+        while (prefix < n && prefix < m && a[prefix] === b[prefix]) {
+            prefix++;
+        }
+
+        while (suffix < n - prefix && suffix < m - prefix && a[n - 1 - suffix] === b[m - 1 - suffix]) {
+            suffix++;
+        }
+
+        for (let index = 0; index < prefix; index++) {
+            script.push({ kind: "equal", a: index, b: index });
+        }
+
+        for (let index = prefix; index < n - suffix; index++) {
+            script.push({ kind: "delete", a: index });
+        }
+
+        for (let index = prefix; index < m - suffix; index++) {
+            script.push({ kind: "insert", b: index });
+        }
+
+        for (let index = suffix; index > 0; index--) {
+            script.push({ kind: "equal", a: n - index, b: m - index });
+        }
+
+        return script;
     }
 
     // Walk back from (n, m): each round ends in a diagonal run of equal elements after one deletion or insertion.

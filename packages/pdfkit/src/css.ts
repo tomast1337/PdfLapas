@@ -13,9 +13,9 @@ export type Color = {
 
 const HEX_COLOR = /^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i;
 const RGB_COLOR = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/i;
-const PX_LENGTH = /^(-?\d*\.?\d+(?:e[-+]?\d+)?)px$/i;
-const EM_LENGTH = /^(-?\d*\.?\d+(?:e[-+]?\d+)?)em$/i;
-const PERCENT_LENGTH = /^(-?\d*\.?\d+)%$/;
+const PX_LENGTH = /^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?)px$/i;
+const EM_LENGTH = /^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?)em$/i;
+const PERCENT_LENGTH = /^(-?(?:\d+(?:\.\d+)?|\.\d+))%$/;
 const FULL_ALPHA = 255;
 const SHORT_HEX_LENGTH = 3;
 const TRANSPARENT: Color = { rgb: [0, 0, 0], alpha: 0 };

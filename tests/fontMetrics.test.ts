@@ -514,6 +514,19 @@ describe("resolveInstalledFontMetrics (the Node entry's default)", () => {
         expect(resolveInstalledFontMetrics("Liberation Sans-12")).toEqual({ kind: "unknown" });
     });
 
+    // #1023: every prefix of the face's words was joined and looked up, 0.5 s per lookup at 10k words.
+    test("looks up a face of 50,000 words in linear time", () => {
+        const face = "x ".repeat(50_000).trim();
+
+        // The first lookup reads the installed families.
+        resolveInstalledFontMetrics("Warm Up The Family List");
+        const start = performance.now();
+
+        expect(resolveInstalledFontMetrics(face)).toEqual({ kind: "unknown" });
+        expect(resolveInstalledGlyphAdvances(face, false, false)).toEqual({ kind: "unknown" });
+        expect(performance.now() - start).toBeLessThan(500);
+    });
+
     // Each lookup used to spawn fc-match synchronously: 300 made-up names blocked the event loop for about 7 s.
     test("answers a face that is not installed from the installed families, without spawning fc-match", () => {
         resolveInstalledFontMetrics("Warm Up The Family List");

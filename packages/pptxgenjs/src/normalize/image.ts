@@ -64,6 +64,12 @@ export const IMAGE_SOURCE_LIMITS = Object.freeze({
     timeoutMs: 30_000,
     /** Per image, remote body or file, before base64. */
     maxBytes: 50 * 1024 * 1024,
+    /**
+     * Per deck, every path and URL image together, before base64: many distinct sources at maxBytes each would
+     * otherwise all be held at once (#1023). A deck at the renderers' 2^28-pixel total holds 1 GiB as RGBA, more than
+     * its compressed images.
+     */
+    maxTotalBytes: 1024 * 1024 * 1024,
     /** Image sources modelToHtml() resolves at once. */
     concurrency: 8,
     /** Redirects one fetch follows: the Fetch standard's limit, which fetch() applies without imageSources. */
@@ -80,6 +86,8 @@ export type ImageSourceOptions = {
     timeoutMs?: number;
     /** Reject a remote body or file larger than this many bytes. Default IMAGE_SOURCE_LIMITS.maxBytes. */
     maxBytes?: number;
+    /** Reject a deck whose path and URL images are larger than this many bytes together. Default IMAGE_SOURCE_LIMITS.maxTotalBytes. */
+    maxTotalBytes?: number;
     /** Node entry: resolve relative paths against this directory and reject any path outside it, symlinks followed. */
     baseDir?: string;
     /** false rejects http(s) URLs. Default true. */
@@ -92,7 +100,7 @@ export type ImageSourceOptions = {
     maxRedirects?: number;
 };
 
-const IMAGE_SOURCE_KEYS: ReadonlySet<string> = new Set(["timeoutMs", "maxBytes", "baseDir", "allowRemote", "allowLocalPaths", "allowedHosts", "maxRedirects"]);
+const IMAGE_SOURCE_KEYS: ReadonlySet<string> = new Set(["timeoutMs", "maxBytes", "maxTotalBytes", "baseDir", "allowRemote", "allowLocalPaths", "allowedHosts", "maxRedirects"]);
 
 function checkPositive(name: string, value: unknown, integer: boolean): void {
     if (value === undefined || (typeof value === "number" && value > 0 && Number.isFinite(value) && (!integer || Number.isInteger(value)))) {
@@ -122,10 +130,11 @@ export function imageResolver(options: { resolveImage?: (source: string) => Prom
             throw new TypeError(`PuppeteerGen option \`imageSources\` has unknown key "${unknownKey}"; expected one of ${[...IMAGE_SOURCE_KEYS].join(", ")}`);
         }
 
-        const { timeoutMs, maxBytes, baseDir, allowRemote, allowLocalPaths, allowedHosts, maxRedirects } = sourceOptions as Record<string, unknown>; // `as`: checked it is a non-null object
+        const { timeoutMs, maxBytes, maxTotalBytes, baseDir, allowRemote, allowLocalPaths, allowedHosts, maxRedirects } = sourceOptions as Record<string, unknown>; // `as`: checked it is a non-null object
 
         checkPositive("timeoutMs", timeoutMs, false);
         checkPositive("maxBytes", maxBytes, true);
+        checkPositive("maxTotalBytes", maxTotalBytes, true);
 
         if (baseDir !== undefined && (typeof baseDir !== "string" || !baseDir)) {
             throw new TypeError(`PuppeteerGen option \`imageSources.baseDir\` must be a non-empty directory path, got ${JSON.stringify(baseDir)}`);

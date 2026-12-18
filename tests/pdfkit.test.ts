@@ -27,6 +27,7 @@ import { bitmapGlyph } from "../packages/pdfkit/src/text/bitmap";
 import { faceChain, parseFonts } from "../packages/pdfkit/src/fonts";
 import { wasmComponentLayout } from "../packages/pdfkit/src/component";
 import { renderHtml } from "../packages/pdfkit/src/document";
+import { px } from "../packages/pdfkit/src/css";
 import { populateWebpDeck } from "./visual/wasm/format-deck";
 import { spawnSync } from "node:child_process";
 import { onPath } from "./onPath";
@@ -1389,6 +1390,35 @@ describe("PDFKit renderer", () => {
 
             expect(renderer.warnings()).toEqual([]);
             expect(pageContents(pdf)[0]).toMatch(/ c\n[^]*\nf\n/);
+        });
+
+        // #1023: groups of ten <use> of the level below draw 10^depth copies; six levels took 5.7 s from 1 KB.
+        test("reports and skips SVG elements past the render's element budget, <use> copies counted, in bounded time", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+            let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect id="l0" width="1" height="1"/>`;
+
+            for (let level = 1; level <= 8; level++) {
+                svg += `<g id="l${level}">${`<use href="#l${level - 1}"/>`.repeat(10)}</g>`;
+            }
+
+            const start = performance.now();
+
+            await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${btoa(`${svg}</svg>`)}`, x: 1, y: 1, w: 1, h: 1 }));
+            expect(performance.now() - start).toBeLessThan(5000);
+            expect(renderer.warnings()).toEqual(["slide 1: object 'Image 0': SVG image elements past 100000 per render, each <use> copy counted, are not drawn"]);
+        });
+
+        // #1023: digit runs split two ways between `\d+\.?\d*` made a failed match backtrack quadratically (17 s at 100k digits).
+        test("rejects a 100k-digit SVG number and px length in linear time", async () => {
+            const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+            const digits = "1".repeat(100_000);
+            const start = performance.now();
+
+            expect(px(`${digits}x`)).toEqual({ kind: "invalid" });
+            expect(px("1.5px")).toEqual({ kind: "parsed", value: 1.5 });
+            await render(renderer, pres => pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect x="${digits}x" width="1" height="1"/></svg>`)}`, x: 1, y: 1, w: 1, h: 1 }));
+            expect(performance.now() - start).toBeLessThan(1000);
+            expect(renderer.warnings()).toHaveLength(1);
         });
 
         test("fails the render, not the process, on a corrupt PNG whose pixels PDFKit would decode (GHSA-mc68-2mrj-jwhm)", async () => {

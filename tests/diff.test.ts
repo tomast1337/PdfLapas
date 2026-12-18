@@ -77,6 +77,29 @@ describe("myersDiff", () => {
         ]);
     });
 
+    // #1023: the trace grew with the square of the changes; two disjoint 10k-token texts took 1.7 GB.
+    test("past 4,096 changes keeps the common prefix and suffix and replaces the rest, in bounded time", () => {
+        const a = ["p"];
+        const b = ["p"];
+
+        for (let index = 0; index < 20_000; index++) {
+            a.push(`a${index}`);
+            b.push(`b${index}`);
+        }
+
+        a.push("s");
+        b.push("s");
+        const start = performance.now();
+        const steps = myersDiff(a, b);
+
+        expect(performance.now() - start).toBeLessThan(2000);
+        expect(steps).toHaveLength(40_002);
+        expect(steps[0]).toEqual({ kind: "equal", a: 0, b: 0 });
+        expect(steps[1]).toEqual({ kind: "delete", a: 1 });
+        expect(steps[20_001]).toEqual({ kind: "insert", b: 1 });
+        expect(steps[40_001]).toEqual({ kind: "equal", a: 20_001, b: 20_001 });
+    });
+
     test("pairInOrder pairs kept elements, then changed ones in order inside each stretch", () => {
         expect(pairInOrder(["a", "b", "c"], ["a", "x", "c", "d"])).toEqual([
             [0, 0],

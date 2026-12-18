@@ -10,7 +10,10 @@ export const CUSTOM_PAGE_SIZE_NAME = "Custom";
 /** The prefix of the profile's `<meta>` names (`pdflapas-profile`, `pdflapas-page-size`, ...). */
 export const PROFILE_META_PREFIX = "pdflapas-";
 const PROFILE_META = `<meta name="${PROFILE_META_PREFIX}profile" content="${HTML_PROFILE_VERSION}">`;
-const PAGE_RULE = /@page\s*\{[^}]*?\bsize:\s*([^\s;}]+)in\s+([^\s;}]+)in\s*[;}]/;
+/** An `@page` rule's start, tried at each `@page` in turn (sticky). */
+const PAGE_RULE_START = /@page\s*\{/y;
+/** The size in a rule's body; no `:` in the numbers, so a run of `size:size:...` is not rescanned from each one. */
+const PAGE_SIZE = /\bsize:\s*([^\s;}:]+)in\s+([^\s;}:]+)in\s*[;}]/;
 const CSS_COMMENT = /\/\*[\s\S]*?\*\//g;
 
 /**
@@ -49,10 +52,28 @@ export function htmlDocument(html: string): HtmlPresentationDocument {
 
     checkProfileVersion(metaContent(scan, `${PROFILE_META_PREFIX}profile`));
     // The size of the first `@page` rule in the document's `<style>` elements, outside CSS comments.
+    // Each rule's body is cut at its first `}` and searched once, so `@page{` repeated without one is not rescanned
+    // from every start (#1023).
     let match: RegExpExecArray | null = null;
 
     for (const css of scan.styles) {
-        match = PAGE_RULE.exec(css.replace(CSS_COMMENT, ""));
+        const text = css.replace(CSS_COMMENT, "");
+        let at = text.indexOf("@page");
+
+        while (!match && at >= 0) {
+            PAGE_RULE_START.lastIndex = at;
+            if (!PAGE_RULE_START.test(text)) {
+                at = text.indexOf("@page", at + 1);
+                continue;
+            }
+
+            const close = text.indexOf("}", at);
+
+            match = PAGE_SIZE.exec(close < 0 ? text.slice(at) : text.slice(at, close + 1));
+            // A later `@page` before this rule's `}`, or with no `}` after it, has only a part of this body to search.
+            at = close < 0 ? -1 : text.indexOf("@page", close + 1);
+        }
+
         if (match) {
             break;
         }

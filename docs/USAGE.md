@@ -415,6 +415,7 @@ new PuppeteerGen(undefined, {
 | `maxRedirects`     | 20 (the Fetch standard's) | redirects one image follows; `0` follows none                                         |
 | `timeoutMs`        | 30 000                    | per fetch, headers and body                                                           |
 | `maxBytes`         | 50 MiB                    | per image, remote body or file                                                        |
+| `maxTotalBytes`    | 1 GiB                     | per deck, every path and URL image together                                           |
 
 A file path must name an image (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`), and so must the file
 it resolves to when it is a symlink. Errors name the path or URL as the deck gave it, not where it

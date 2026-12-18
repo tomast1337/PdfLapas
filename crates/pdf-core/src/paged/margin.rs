@@ -156,6 +156,7 @@ impl Renderer {
             clones: None,
             backgrounds: None,
             fixed: None,
+            decoration_pieces: &mut self.decoration_pieces,
         };
         let mut out = Vec::new();
         for ((page, drawn), setup) in pages.into_iter().zip(&placed).zip(setups) {

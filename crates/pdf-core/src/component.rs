@@ -41,7 +41,7 @@ use crate::effect::{Effects, MAX_RENDER_SAMPLES};
 use crate::image::{BASE64, Picture};
 use crate::model::{Presentation, SlideObject, Synthesis};
 use crate::path::{rect_path, to_path};
-use crate::text::draw::glyph_run_clusters;
+use crate::text::draw::{MAX_RENDER_DECORATION_PIECES, glyph_run_clusters};
 use crate::text::font::{CJK_FALLBACK_BY_LANG, FALLBACK_FAMILIES, METRIC_ALIASES};
 use crate::text::outline::{Ink, glyph_ink, glyph_intercepts};
 
@@ -188,6 +188,7 @@ impl Renderer {
                     clones: None,
                     backgrounds: None,
                     fixed: None,
+                    decoration_pieces: &mut self.decoration_pieces,
                 };
                 if let Some(css) = deck_fetches {
                     return Err(at(format!(
@@ -780,6 +781,8 @@ pub(crate) struct Walk<'d> {
     /// it) and the index in `ops` it paints at (none inside an ancestor's group), left out of `ops` to be walked on its
     /// own and repeated on every page, as Chromium prints it. None for a component, which draws them where they are.
     pub(crate) fixed: Option<Vec<FixedBox>>,
+    /// The render's decoration pieces, against `text::draw::MAX_RENDER_DECORATION_PIECES` (`Renderer::decoration_pieces`).
+    pub(crate) decoration_pieces: &'d mut usize,
 }
 
 /// A box fixed to the viewport (`Walk::fixed`): its id, its parent's border box, and the index in `ops` it paints at.
@@ -2030,7 +2033,7 @@ impl<'d> Walk<'d> {
     /// underlines and overlines, drawn under the text, and the line-throughs, drawn over it. `base` is the run's baseline
     /// as Chromium places it, in device px; `hanging` is the width of the run's trailing spaces that end its line, left
     /// undecorated.
-    fn decorations(&self, run: &GlyphRun<'_, TextBrush>, at: (f64, f64), base: f64, hanging: f32) -> Result<(Vec<Op>, Vec<Op>), String> {
+    fn decorations(&mut self, run: &GlyphRun<'_, TextBrush>, at: (f64, f64), base: f64, hanging: f32) -> Result<(Vec<Op>, Vec<Op>), String> {
         let (mut under, mut over) = (Vec::new(), Vec::new());
         let glyphs = run.run();
         let (metrics, size) = (glyphs.font_metrics(), glyphs.font_size());
@@ -2080,6 +2083,23 @@ impl<'d> Walk<'d> {
                     let top = top.round();
                     let stripe = Rect::new(x0, top / z, x1, (top + whole) / z);
                     let height = stripe.height();
+                    // Half waves and dashes against the render's budget, which the slide path shares (text::draw): a
+                    // huge letter-spacing makes millions, and a wave's x stops growing past 1e16 (#1023). A dash and
+                    // its gap are at least two thicknesses, and a line of more than MAX_DASHES is solid.
+                    let pieces = match style {
+                        DecorationStyle::Wavy => ((x1 - x0) / (3.0 * height)).ceil(),
+                        DecorationStyle::Dotted | DecorationStyle::Dashed => ((x1 - x0) / (2.0 * height)).min(MAX_DASHES).ceil(),
+                        _ => 0.0,
+                    };
+                    let total = *self.decoration_pieces as f64 + pieces;
+                    if !total.is_finite() || total > MAX_RENDER_DECORATION_PIECES as f64 {
+                        return Err(format!(
+                            "CSS property 'text-decoration' on {} is not drawn by the WASM renderer: the render's underlines and strikes pass {MAX_RENDER_DECORATION_PIECES} dashes and waves",
+                            self.name(id)?
+                        ));
+                    }
+                    // A whole count within the budget, so the cast is exact.
+                    *self.decoration_pieces = total as usize;
                     let (path, band) = match style {
                         DecorationStyle::Double => {
                             let second = stripe + kurbo::Vec2::new(0.0, ((top + away * (thickness + 1.0)).round() - top) / z);

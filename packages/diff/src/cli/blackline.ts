@@ -3,31 +3,42 @@
 // first marked, from their model JSON (`getModel()` written with JSON.stringify), as profile HTML or a PDF drawn by
 // the default WASM renderer (--inline: by Chromium, for its PDF comments). In the repository, `npm run blackline` runs this file.
 //
-//   pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list | --summary] [--inline] [--ignore-whitespace]
-//   pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html --side-by-side [--stacked] [--ignore-whitespace]
+//   pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list | --summary] [--inline] [--ignore-whitespace] [--allow-outside-paths]
+//   pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html --side-by-side [--stacked] [--ignore-whitespace] [--allow-outside-paths]
 //
 // --inline marks inserted text green and deleted text red, and puts each change on its object as a PDF comment (#776);
 // the WASM renderer writes no PDF comments, so an --inline PDF needs @pdflapas/puppeteer and puppeteer installed.
 // --summary ends the marked deck with the side-by-side view's summary (default template) instead of the change list.
 // --side-by-side draws each slide pair old | new on one page (--stacked: old above new), then summary slides (#775).
 // --ignore-whitespace compares text without its spacing, so a change of spaces, tabs or line breaks alone is not marked.
-// Image paths in a model (addImage({ path })) resolve relative to the directory of the model JSON file they came from.
+// Image paths in a model (addImage({ path })) resolve relative to the directory of the model JSON file they came from,
+// and must stay inside it: --allow-outside-paths lifts that for a model you trust.
 //
 // Exits 0 when written, 2 on a usage error, a file that is not a valid model, an image or render error, or
 // @pdflapas/pptxgenjs (an optional peer dependency: it checks the models, builds the HTML and draws the PDF) not
 // installed.
 import { readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { blacklineModel, blacklineSideBySide, sideBySideComponents } from "#src/index";
 
-const USAGE = "usage: pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list | --summary] [--inline] | --side-by-side [--stacked]; both take --ignore-whitespace";
+const USAGE = "usage: pdflapas-blackline before.json after.json --out blackline.pdf|blackline.html [--no-change-list | --summary] [--inline] | --side-by-side [--stacked]; both take --ignore-whitespace and --allow-outside-paths";
 
-let options: { values: { out?: string; "no-change-list"?: boolean; inline?: boolean; summary?: boolean; "side-by-side"?: boolean; stacked?: boolean; "ignore-whitespace"?: boolean }; positionals: string[] };
+let options: { values: { out?: string; "no-change-list"?: boolean; inline?: boolean; summary?: boolean; "side-by-side"?: boolean; stacked?: boolean; "ignore-whitespace"?: boolean; "allow-outside-paths"?: boolean }; positionals: string[] };
 
 try {
     options = parseArgs({
-        options: { out: { type: "string" }, "no-change-list": { type: "boolean" }, inline: { type: "boolean" }, summary: { type: "boolean" }, "side-by-side": { type: "boolean" }, stacked: { type: "boolean" }, "ignore-whitespace": { type: "boolean" } },
+        options: {
+            out: { type: "string" },
+            "no-change-list": { type: "boolean" },
+            inline: { type: "boolean" },
+            summary: { type: "boolean" },
+            "side-by-side": { type: "boolean" },
+            stacked: { type: "boolean" },
+            "ignore-whitespace": { type: "boolean" },
+            "allow-outside-paths": { type: "boolean" },
+        },
         allowPositionals: true,
     });
 } catch (error) {
@@ -75,15 +86,35 @@ for (const file of options.positionals) {
 
         // A path image keeps the string addImage() was given; it resolves against the model file's directory, not the
         // working directory, so the blackline finds the images that toPdf() found beside the deck.
-        decks.push({
-            ...deck,
-            slides: deck.slides.map(slide => ({
-                ...slide,
-                objects: slide.objects.map(object =>
-                    object.kind === "image" && object.image.sourceKind === "path" && !object.image.source.startsWith("file:") ? { ...object, image: { ...object.image, source: resolve(base, object.image.source) } } : object,
-                ),
-            })),
-        });
+        // A model from someone else must not pull another file of this machine into the output, so a path that resolves
+        // outside the model file's directory is refused unless --allow-outside-paths is given.
+        // shortcut: symlinks are not followed; resolve them with realpath if models with links inside the directory matter.
+        const slides = [];
+
+        for (const slide of deck.slides) {
+            const objects = [];
+
+            for (const object of slide.objects) {
+                if (object.kind !== "image" || object.image.sourceKind !== "path") {
+                    objects.push(object);
+                    continue;
+                }
+
+                const fileUrl = object.image.source.startsWith("file:");
+                const path = fileUrl ? fileURLToPath(object.image.source) : resolve(base, object.image.source);
+                const inside = relative(base, path);
+
+                if (!options.values["allow-outside-paths"] && (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))) {
+                    throw new Error(`image ${JSON.stringify(object.image.source)} is outside the model file's directory; pass --allow-outside-paths if the model is trusted`);
+                }
+
+                objects.push(fileUrl ? object : { ...object, image: { ...object.image, source: path } });
+            }
+
+            slides.push({ ...slide, objects });
+        }
+
+        decks.push({ ...deck, slides });
     } catch (error) {
         console.error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(2);

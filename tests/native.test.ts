@@ -244,6 +244,9 @@ describe.skipIf(!canRender)("native backend render", () => {
         await expect(inFlight).rejects.toThrow("closed before this document rendered");
         await expect(pool.render(await big.toHtml())).rejects.toThrow("This native renderer pool is closed");
         await expect(createNativeRendererPool({ fonts: systemFonts, threads: 0 })).rejects.toThrow("positive integer number of threads");
+        // 2 ** 32 would wrap to 0 in the library's u32, and 100,000 threads would each take a stack (#1019).
+        await expect(createNativeRendererPool({ fonts: systemFonts, threads: 2 ** 32 })).rejects.toThrow("at most 256, got 4294967296");
+        await expect(createNativeRendererPool({ fonts: systemFonts, threads: 100_000 })).rejects.toThrow("at most 256, got 100000");
         await expect(createNativeRendererPool({ fonts: [new Uint8Array([1, 2, 3])] })).rejects.toThrow("Font #0 contains no usable font faces");
     });
 
@@ -273,6 +276,11 @@ describe.skipIf(!canRender)("native backend render", () => {
         pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1, fontFace: "No Such Face", objectName: "Body" });
         await expect(native.render(await pres.toHtml())).rejects.toThrow("No Such Face");
         expect(native.missingFonts()).toMatchObject([{ face: "No Such Face", objects: ["slide 1 'Body'"] }]);
+        // A failed render reports nothing of the one before, as WasmRenderer's report (#1019).
+        const { html, pageSize } = await pres.toHtml();
+
+        await expect(native.render({ html: html.replace('style="left: 96px;', 'style="filter: blur(2px); left: 96px;'), pageSize })).rejects.toThrow("CSS property 'filter'");
+        expect([native.warnings(), native.missingFonts()]).toEqual([[], []]);
     });
 
     test("rejects fonts it cannot use and renders nothing once closed", async () => {

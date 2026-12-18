@@ -175,10 +175,22 @@ const pdf = await renderer.render(
     { html, pageSize },
     {
         baseUrl: "https://example.com/report/",
-        loadResource: async (url, kind) => new Uint8Array(await (await fetch(url)).arrayBuffer()),
+        loadResource: async (url, kind) => {
+            // The document chooses the URLs: fetch only from origins you trust.
+            if (new URL(url).origin !== "https://example.com") {
+                throw new Error(`not loading ${url}`);
+            }
+
+            return new Uint8Array(await (await fetch(url, { redirect: "error" })).arrayBuffer());
+        },
     },
 );
 ```
+
+- **Who is asked.** The URLs are the document's, so a document from user input can name an internal host or a
+  cloud metadata address: the loader must check each URL against the origins it trusts, as above. Only http: and
+  https: URLs, and those of `baseUrl`'s own scheme (a `file:` base loads `file:` URLs), reach the loader; any
+  other, from a `<base href>` or not, throws naming it.
 
 - **What is loaded.** `<img src>`, `url()` in `background-image` (and `background`), `<link rel="stylesheet" href>`,
   `@import` in a `<style>` or a loaded stylesheet, and `url()` sources of `@font-face`. `kind` is `"image"`,

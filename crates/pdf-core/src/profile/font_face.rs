@@ -22,12 +22,16 @@ const SFNT_HEADER_SIZE: usize = 12;
 const SFNT_RECORD_SIZE: usize = 16;
 /// The largest font a WOFF may unpack to, so a small `data:` URI cannot claim gigabytes: above any single face.
 const MAX_WOFF_SFNT_SIZE: usize = 128 << 20;
+/// The most bytes a document's fonts unpack to together: every WOFF table record may point at one small deflate stream,
+/// so twenty rules of a few hundred KB claimed gigabytes (#1023). `toHtml()` subsets the fonts it embeds to a few MB.
+const MAX_DOCUMENT_FONT_SIZE: usize = 256 << 20;
 /// A CSS escape holds at most six hex digits.
 const MAX_ESCAPE_DIGITS: usize = 6;
 
 /// The fonts of the `@font-face` rules in `css`, in order.
 pub(crate) fn read_font_faces(css: &str) -> Result<Vec<EmbeddedFont>, String> {
     let mut fonts = Vec::new();
+    let mut total = 0_usize;
     let mut rest = css.trim_ascii();
     while !rest.is_empty() {
         let body = rest
@@ -36,7 +40,12 @@ pub(crate) fn read_font_faces(css: &str) -> Result<Vec<EmbeddedFont>, String> {
             .and_then(|r| r.strip_prefix('{'))
             .ok_or("<style id=\"pdflapas-fonts\"> holds something other than @font-face { … } rules")?;
         let end = top_level(body, '}').next().ok_or("an @font-face rule is not closed by '}'")?;
-        fonts.push(font_face(body.get(..end).unwrap_or_default())?);
+        let font = font_face(body.get(..end).unwrap_or_default())?;
+        total = total.saturating_add(font.data.len());
+        if total > MAX_DOCUMENT_FONT_SIZE {
+            return Err(format!("the @font-face fonts unpack to more than {MAX_DOCUMENT_FONT_SIZE} bytes together"));
+        }
+        fonts.push(font);
         rest = body.get(end + 1..).unwrap_or_default().trim_ascii_start();
     }
     Ok(fonts)
@@ -251,6 +260,23 @@ mod tests {
             assert!(message.contains(error), "{error}: {message}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn refuses_fonts_that_unpack_past_the_document_total() {
+        // Three WOFF tables of 40 MiB of zeros, a few KB deflated, unpack each font to 120 MiB: two fit, three do not.
+        let zeros = fdeflate::compress_to_vec(&vec![0; 40 << 20]);
+        let woff = woff(&[(b"aaaa", &zeros, 40 << 20), (b"bbbb", &zeros, 40 << 20), (b"cccc", &zeros, 40 << 20)]);
+        let rule = format!(
+            "@font-face {{ font-family: \"A\"; font-style: normal; font-weight: 400; src: url(data:font/woff;base64,{}); }}",
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &woff)
+        );
+        assert_eq!(read_font_faces(&rule.repeat(2)).map(|fonts| fonts.len()), Ok(2));
+        let message = read_font_faces(&rule.repeat(3)).err().unwrap_or_default();
+        assert_eq!(
+            message,
+            format!("the @font-face fonts unpack to more than {MAX_DOCUMENT_FONT_SIZE} bytes together")
+        );
     }
 
     #[test]

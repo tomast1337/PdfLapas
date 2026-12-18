@@ -299,6 +299,26 @@ mod tests {
     }
 
     #[test]
+    fn refuses_schemes_the_caller_did_not_choose() {
+        // #1023: a `<base href>` or an absolute URL handed the loader file:///etc/passwd.
+        let mut r = loading();
+        for (html, url) in [
+            (r#"<base href="file:///"><img src="etc/passwd">"#, "file:///etc/passwd"),
+            (r#"<img src="ftp://example.test/a.png">"#, "ftp://example.test/a.png"),
+            (r#"<link rel="stylesheet" href="file:///a.css">"#, "file:///a.css"),
+        ] {
+            let error = r.document_resources(html, (4.0, 3.0)).unwrap_err();
+            assert!(error.contains(&format!("{url} is not loaded: only http: and https: URLs")), "{error}");
+        }
+        // A caller whose base URL is a file: URL loads the files it names.
+        r.set_resources(Some("file:///srv/docs/"), true).unwrap();
+        assert_eq!(
+            names(r.document_resources(r#"<img src="a.png">"#, (4.0, 3.0)).unwrap()),
+            ["image file:///srv/docs/a.png"]
+        );
+    }
+
+    #[test]
     fn draws_loaded_images_stylesheets_and_fonts() {
         let mut r = loading();
         r.add_resource(Image, "https://example.test/docs/a.png", png(40, 20));

@@ -190,7 +190,8 @@ impl Renderer {
     /// The resources an HTML document names that `add_resource` has not added, each once: the stylesheets and fonts in
     /// the order Blitz requests them (a loaded stylesheet's imports and fonts included), then the images of its
     /// `<img>` elements and `background-image`s in document order. Neither data: URLs nor URLs that do not resolve are
-    /// listed. Empty without a loader.
+    /// listed. Empty without a loader. A URL that is not http: or https:, nor of the caller's base URL's scheme, is an
+    /// error: a document cannot name `file:` or another scheme the caller did not choose, with a `<base href>` or not.
     pub fn document_resources(&mut self, html: &str, fallback: (f32, f32)) -> Result<Vec<(ResourceKind, String)>, String> {
         self.reset();
         if !self.resources.loader {
@@ -213,6 +214,16 @@ impl Renderer {
                 wanted.push(key);
             }
         }
+        let caller = self.resources.base.as_ref().map(Url::scheme);
+        for (kind, url) in &wanted {
+            let scheme = Url::parse(url).map(|url| url.scheme().to_owned()).unwrap_or_default();
+            if !["http", "https"].contains(&scheme.as_str()) && caller != Some(scheme.as_str()) {
+                return Err(format!(
+                    "HTML document: the {} {url} is not loaded: only http: and https: URLs, and those of the base URL's scheme, are",
+                    kind.name()
+                ));
+            }
+        }
         Ok(wanted)
     }
 
@@ -224,7 +235,10 @@ impl Renderer {
             return Err(format!("the page size {}x{} in is not a size", fallback.0, fallback.1));
         }
         // Blitz recurses once per level, so a deep document would exhaust the stack: the profile parser's limit first.
-        if let Err(DomError::TooDeep) = dom::parse(html) {
+        // It stops at the first markup a browser repairs (a stray end tag), before it counts any depth; such a document
+        // is measured on the DOM Blitz builds, below.
+        let strict = dom::parse(html);
+        if let Err(DomError::TooDeep) = strict {
             return Err(format!("elements nest deeper than {MAX_ELEMENT_DEPTH} levels"));
         }
         // With a loader, relative URLs resolve against the document's first `<base href>`, itself resolved against the
@@ -261,6 +275,20 @@ impl Renderer {
             ..DocumentConfig::default()
         };
         let mut document = HtmlDocument::from_html(html, config);
+        // Building the DOM does not recurse; styling and laying it out do. Measured without recursion (#1023).
+        // shortcut: html5ever looks through every open element at each start tag, so building a DOM 100,000 deep took
+        // 70 s before this refuses it; count the depth leniently before parsing if such documents reach a server.
+        if strict.is_err() {
+            let mut stack = vec![(document.root_node().id, 0_usize)];
+            while let Some((id, depth)) = stack.pop() {
+                let Some(node) = document.get_node(id) else { continue };
+                let depth = depth + usize::from(node.is_element());
+                if depth > MAX_ELEMENT_DEPTH {
+                    return Err(format!("elements nest deeper than {MAX_ELEMENT_DEPTH} levels"));
+                }
+                stack.extend(node.children.iter().map(|&child| (child, depth)));
+            }
+        }
         // Puppeteer prints a document that names a viewport unit, in its markup or a stylesheet, unzoomed, so Chromium
         // lays it out on whole px (`printZoom` in @pdflapas/puppeteer's printWorkarounds.ts).
         if css::names_viewport_unit(html.as_bytes()) || provider.as_ref().is_some_and(|p| p.stylesheets().any(|(_, css)| css::names_viewport_unit(css))) {
@@ -618,6 +646,7 @@ impl Renderer {
                     clones: Some(Vec::new()),
                     backgrounds: provider.is_some().then_some(&backgrounds),
                     fixed: Some(Vec::new()),
+                    decoration_pieces: &mut self.decoration_pieces,
                 };
                 if laid.is_none() {
                     walk.check(root)?;
@@ -2736,6 +2765,27 @@ mod tests {
     }
 
     #[test]
+    fn refuses_text_decorations_past_the_render_budget() {
+        // #1023: a wave of half waves three thicknesses long across a 1e8 px letter-spacing is tens of millions of
+        // curves, and past x of 1e16 a half wave no longer moves x.
+        if liberation_sans().is_none() {
+            return;
+        }
+        let start = std::time::Instant::now();
+        let error = paginate("", "<span style=\"text-decoration: wavy underline; letter-spacing: 100000000px\">ab</span>")
+            .err()
+            .unwrap_or_default();
+        assert!(
+            error.contains(
+                "CSS property 'text-decoration' on <span> is not drawn by the WASM renderer: the render's underlines and strikes pass 1000000 dashes and waves"
+            ),
+            "{error}"
+        );
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+        assert!(paginate("", "<span style=\"text-decoration: wavy underline\">ab</span>").is_ok());
+    }
+
+    #[test]
     fn writes_margin_box_text_a_pdf_reader_extracts() {
         let mut r = Renderer::new();
         let Some(font) = liberation_sans() else { return };
@@ -2952,6 +3002,14 @@ mod tests {
             r.render_document(&deep, (4.0, 3.0)).unwrap_err(),
             "HTML document: elements nest deeper than 256 levels"
         );
+        // A stray end tag stops the strict parser before it counts any depth (#1023).
+        let repaired = format!("</p>{}", "<div>".repeat(2_000));
+        assert_eq!(
+            r.render_document(&repaired, (4.0, 3.0)).unwrap_err(),
+            "HTML document: elements nest deeper than 256 levels"
+        );
+        // Shallow: a debug build lays out a few hundred nested blocks past the test thread's 2 MiB stack.
+        assert!(r.render_document(&format!("</p>{}", "<div>".repeat(20)), (4.0, 3.0)).is_ok());
         let long = r.render_document("<div style=\"height: 10000000px\"></div>", (4.0, 3.0)).unwrap_err();
         assert_eq!(long, "HTML document: it lays out to more than the 10000 pages the WASM renderer draws");
         let pdf = r.render_document("<p>hello</p>", (4.0, 3.0)).unwrap();

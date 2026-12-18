@@ -295,8 +295,9 @@ jobs:
     needs: wasm
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    # Generous for the rare run that must rebuild the image from snapshot.ubuntu.com.
-    timeout-minutes: 45
+    # Generous for the rare run that must rebuild the image from snapshot.ubuntu.com, which can serve the apt layer's
+    # 254 MB at ~140 kB/s (30 minutes); the suites take ~12 more.
+    timeout-minutes: 75
     permissions:
       contents: read
       packages: write
@@ -318,6 +319,7 @@ jobs:
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           echo "ref=ghcr.io/${owner}/puppeteer-gen-visual:${{ hashFiles('tests/visual/Dockerfile', 'package.json', 'packages/*/package.json', 'examples/package.json', 'package-lock.json') }}" >> "$GITHUB_OUTPUT"
+          echo "cache=ghcr.io/${owner}/puppeteer-gen-visual:cache" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
         if: env.CAN_PUSH == 'true'
@@ -331,15 +333,20 @@ jobs:
       - name: Pull or build pinned image
         env:
           IMAGE: ${{ steps.image.outputs.ref }}
+          CACHE: ${{ steps.image.outputs.cache }}
         run: |
           if docker pull "$IMAGE"; then exit 0; fi
+          # The last published image carries its layers' cache (BUILDKIT_INLINE_CACHE), so a change to the package
+          # manifests rebuilds only the npm layers and reuses the slow apt layer.
+          docker pull "$CACHE" || echo "No $CACHE yet; building every layer"
           # apt drops stalled snapshot.ubuntu.com connections after 30s and retries 5 times (see the
           # Dockerfile); if a fetch still fails, retry the build once, reusing any finished layers.
-          docker build --tag "$IMAGE" --file tests/visual/Dockerfile . \
-            || docker build --tag "$IMAGE" --file tests/visual/Dockerfile .
+          set -- --tag "$IMAGE" --cache-from "$CACHE" --build-arg BUILDKIT_INLINE_CACHE=1 --file tests/visual/Dockerfile .
+          docker build "$@" || docker build "$@"
           # Publishing only speeds up later runs; this run already has the image it built.
           if [ "$CAN_PUSH" = true ]; then
             docker push "$IMAGE" || echo "::warning::Could not publish $IMAGE; later runs will rebuild it"
+            docker tag "$IMAGE" "$CACHE" && docker push "$CACHE" || echo "::warning::Could not publish $CACHE"
           fi
 
       - name: Run visual comparison in pinned image

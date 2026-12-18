@@ -22,7 +22,9 @@ npm test             # Vitest: every tests/**/*.test.ts on Node
 The packages pin each other at their shared version (npm has no `workspace:`
 protocol); npm links them from `packages/`. The `@pdflapas/native-*` platform
 packages are not workspaces (npm would refuse the ones for other platforms):
-the root `overrides` link them, by a path relative to `packages/native`.
+the root `optionalDependencies` link them, and npm installs only this
+platform's. (npm 10 and 11 read an `overrides` path from different
+directories, so an `overrides` entry would only work with one of them.)
 
 Scripts, tests and the visual suites import the TypeScript sources directly.
 Vitest resolves them through `vitest.config.ts`; a script you run by hand

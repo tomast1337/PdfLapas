@@ -95,8 +95,22 @@ export async function resolveModelImages(
     resolveImage: (source: string) => Promise<string>,
     maxTotalBytes = IMAGE_SOURCE_LIMITS.maxTotalBytes,
 ): Promise<Map<string, DataUri>> {
-    const modelSources = model.slides.flatMap(slide => (slide.hidden ? [] : slide.objects).flatMap(object => (object.kind === "image" && object.image.sourceKind !== "data" ? [object.image.source] : [])));
-    const sources = new Set([...modelSources, ...Array.from(components.values()).flatMap(componentImageSources)]);
+    const sources = new Set<string>();
+
+    for (const slide of model.slides) {
+        for (const object of slide.hidden ? [] : slide.objects) {
+            if (object.kind === "image" && object.image.sourceKind !== "data") {
+                sources.add(object.image.source);
+            }
+        }
+    }
+
+    for (const component of components.values()) {
+        for (const source of componentImageSources(component)) {
+            sources.add(source);
+        }
+    }
+
     // Each distinct source is resolved once, IMAGE_SOURCE_LIMITS.concurrency at a time, so a deck of many images
     // does not open as many fetches and file reads at once.
     const images = new Map<string, DataUri>();

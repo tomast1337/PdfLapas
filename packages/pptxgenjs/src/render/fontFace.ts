@@ -69,6 +69,19 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
             }
         }
     };
+    // Each face, weight and style resolved once, by its exact name: the coverage pass and the embedding loop share it.
+    const resolved = new Map<string, ReturnType<FontFileLookup>>();
+    const resolveOnce = (face: string, bold: boolean, italic: boolean) => {
+        const key = `${face}\u0000${bold}\u0000${italic}`;
+        let found = resolved.get(key);
+
+        if (found === undefined) {
+            found = resolve(face, bold, italic);
+            resolved.set(key, found);
+        }
+
+        return found;
+    };
     // The code points each face, weight and style's font maps, by the same key; none for a face left to the renderer.
     const coverage = new Map<string, ReadonlyMap<number, number>>();
     const boxes: NormalizedTextBox[] = [];
@@ -108,7 +121,7 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
                 let cmap = coverage.get(key);
 
                 if (cmap === undefined) {
-                    const found = resolve(face, run.bold, run.italic);
+                    const found = resolveOnce(face, run.bold, run.italic);
 
                     cmap = new Map();
                     try {
@@ -250,7 +263,7 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
     const style = (bold: boolean, italic: boolean) => (bold ? (italic ? "bold italic" : "bold") : italic ? "italic" : "regular");
 
     for (const { face, bold, italic, characters } of sorted) {
-        const found = resolve(face, bold, italic);
+        const found = resolveOnce(face, bold, italic);
 
         if (typeof found !== "object" || found === null || !["font", "unknown", "unreadable"].includes(found.kind)) {
             return {

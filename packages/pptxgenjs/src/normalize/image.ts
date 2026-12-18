@@ -216,12 +216,15 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
     }
 
     if (/^https?:\/\//i.test(source)) {
+        // What errors name: the URL without its query, fragment or user:password, which can hold signed tokens that logs must not keep.
+        const shown = source.replace(/[?#].*$/s, "").replace(/^(https?:\/\/)[^/@]*@/i, "$1");
+
         if (options.allowRemote === false) {
-            throw new Error(`Remote image URLs are not allowed (PuppeteerGen option imageSources.allowRemote is false): ${source}`);
+            throw new Error(`Remote image URLs are not allowed (PuppeteerGen option imageSources.allowRemote is false): ${shown}`);
         }
 
         const timeoutMs = options.timeoutMs ?? IMAGE_SOURCE_LIMITS.timeoutMs;
-        const timeoutError = (error: unknown) => new Error(`Image fetch timed out after ${timeoutMs} ms: ${source}; check the server or raise the PuppeteerGen option imageSources.timeoutMs`, { cause: error });
+        const timeoutError = (error: unknown) => new Error(`Image fetch timed out after ${timeoutMs} ms: ${shown}; check the server or raise the PuppeteerGen option imageSources.timeoutMs`, { cause: error });
         let response: Response;
 
         try {
@@ -240,18 +243,18 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
                 for (let redirects = 0; ; redirects++) {
                     // Throw unless `url`, `source` itself or a redirect from it, is an http(s) URL on an allowed host.
                     if (url.protocol !== "http:" && url.protocol !== "https:") {
-                        throw new Error(`Image fetch redirected to a ${url.protocol} URL: ${source}`);
+                        throw new Error(`Image fetch redirected to a ${url.protocol} URL: ${shown}`);
                     }
 
                     if (allowedHosts && !allowedHosts.some(host => host.toLowerCase() === url.hostname)) {
-                        throw new Error(`Image host '${url.hostname}' is not in the PuppeteerGen option imageSources.allowedHosts: ${source}; add the host or embed the image as a data URI`);
+                        throw new Error(`Image host '${url.hostname}' is not in the PuppeteerGen option imageSources.allowedHosts: ${shown}; add the host or embed the image as a data URI`);
                     }
 
                     const hop = await fetch(url, { signal, redirect: "manual" });
 
                     // A browser hides a manual redirect's target (an opaque redirect), so it cannot be checked.
                     if (hop.type === "opaqueredirect") {
-                        throw new Error(`Image fetch was redirected and this runtime cannot check the target against imageSources: ${source}`);
+                        throw new Error(`Image fetch was redirected and this runtime cannot check the target against imageSources: ${shown}`);
                     }
 
                     const location = hop.headers.get("location");
@@ -265,7 +268,7 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
                     const limit = maxRedirects ?? IMAGE_SOURCE_LIMITS.maxRedirects;
 
                     if (redirects >= limit) {
-                        throw new Error(`Image fetch was redirected more than ${limit} times: ${source}; raise the PuppeteerGen option imageSources.maxRedirects`);
+                        throw new Error(`Image fetch was redirected more than ${limit} times: ${shown}; raise the PuppeteerGen option imageSources.maxRedirects`);
                     }
 
                     url = new URL(location, url);
@@ -276,21 +279,21 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
                 throw timeoutError(error);
             }
 
-            if (error instanceof Error && error.message.includes(source)) {
+            if (error instanceof Error && error.message.includes(shown)) {
                 throw error;
             }
 
-            throw new Error(`Unable to fetch image: ${source}`, { cause: error });
+            throw new Error(`Unable to fetch image: ${shown}`, { cause: error });
         }
 
         if (!response.ok) {
-            throw new Error(`Unable to fetch image (${response.status}): ${source}`);
+            throw new Error(`Unable to fetch image (${response.status}): ${shown}`);
         }
 
         const mime = response.headers.get("content-type")?.split(";")[0]?.trim();
 
         if (!mime?.startsWith("image/")) {
-            throw new Error(`Remote resource is not an image: ${source}`);
+            throw new Error(`Remote resource is not an image: ${shown}`);
         }
 
         try {
@@ -299,7 +302,7 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
             const length = Number(response.headers.get("content-length"));
 
             if (length > maxBytes) {
-                throw imageTooLargeError(source, length, maxBytes);
+                throw imageTooLargeError(shown, length, maxBytes);
             }
 
             const chunks: Uint8Array[] = [];
@@ -311,7 +314,7 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
 
                 if (total > maxBytes) {
                     await reader.cancel();
-                    throw imageTooLargeError(source, total, maxBytes);
+                    throw imageTooLargeError(shown, total, maxBytes);
                 }
 
                 chunks.push(read.value);
@@ -339,7 +342,8 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
 }
 
 export function normalizeImage(options: PptxGenJS.ImageProps, pageSize: PageSize): NormalizedImage {
-    const raw = options.data ?? options.path;
+    // PptxGenJS reads both with `||`: an empty or null `data` leaves the path.
+    const raw = options.data || options.path;
 
     if (!raw) {
         throw new Error("addImage() requires either 'data' or 'path'");
@@ -349,7 +353,7 @@ export function normalizeImage(options: PptxGenJS.ImageProps, pageSize: PageSize
         throw new Error("Image source must be a string");
     }
 
-    const source: NormalizedImageSource = options.data !== undefined ? { source: imageDataUri(raw, options.path), sourceKind: "data" } : { source: raw, sourceKind: /^https?:\/\//i.test(raw) ? "remote" : "path" };
+    const source: NormalizedImageSource = options.data ? { source: imageDataUri(raw, options.path), sourceKind: "data" } : { source: raw, sourceKind: /^https?:\/\//i.test(raw) ? "remote" : "path" };
     const sizing = options.sizing;
     const pageWidth = inchesToPixels(pageSize.width);
     const pageHeight = inchesToPixels(pageSize.height);

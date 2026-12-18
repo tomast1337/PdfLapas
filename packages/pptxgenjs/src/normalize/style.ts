@@ -121,7 +121,7 @@ export function arrowHeadPath(arrow: string, width: number): string {
             [0, 100 - half * 1.5],
         ],
     };
-    const points = percent[arrow];
+    const points = Object.hasOwn(percent, arrow) ? percent[arrow] : undefined;
 
     if (!points) {
         throw new Error(`Unknown line arrow type '${arrow}': use one of none, arrow, diamond, oval, stealth or triangle`);
@@ -200,7 +200,14 @@ export function normalizeLine(value?: PptxGenJS.ShapeLineProps, outline: LineOut
     const width = pointsToPixels(pt(checkedSize(value.width ?? PPTX_DEFAULTS.shape.line.widthPt, "line.width", PPTX_DEFAULTS.limits.lineWidthPt)));
     const beginArrow = value.beginArrowType ?? "none";
     const endArrow = value.endArrowType ?? "none";
-    const pattern = width > 0 ? PPTX_DEFAULTS.shape.dashPatterns[dash]?.map(part => part * width) : undefined;
+    const dashPattern = Object.hasOwn(PPTX_DEFAULTS.shape.dashPatterns, dash) ? PPTX_DEFAULTS.shape.dashPatterns[dash] : undefined;
+
+    // PptxGenJS writes any other name into <a:prstDash>, which Office rejects.
+    if (dash !== "solid" && !dashPattern) {
+        throw new Error(`Unknown line dashType '${dash}': use one of solid, ${Object.keys(PPTX_DEFAULTS.shape.dashPatterns).join(", ")}`);
+    }
+
+    const pattern = width > 0 ? dashPattern?.map(part => part * width) : undefined;
     const trimmed = outline.kind === "straight" && (beginArrow !== "none" || endArrow !== "none");
 
     // shaftDashes writes one entry per dash and gap along the shaft, so a hair-thin or very long dashed line would

@@ -215,6 +215,10 @@ describe("shared object normalization", () => {
         // Thin lines size heads from a 0.7mm line.
         expect(points(arrowHeadPath("triangle", 1))[1]![0]).toBeCloseTo(-millimetersToPixels(3 * 0.7), 9);
         expect(() => arrowHeadPath("hook", 3)).toThrow("Unknown line arrow type 'hook'");
+        // #1013: inherited names reach the same errors, not an engine TypeError.
+        expect(() => normalizeLine({ endArrowType: "toString" as never })).toThrow("Unknown line arrow type 'toString'");
+        expect(() => normalizeLine({ dashType: "constructor" as never })).toThrow("Unknown line dashType 'constructor': use one of solid, dash, dashDot");
+        expect(() => normalizeLine({ dashType: "bogus" as never })).toThrow("Unknown line dashType 'bogus'");
         const line = normalizeLine({ width: 2.25, beginArrowType: "oval", endArrowType: "triangle" });
 
         expect(line.beginHeadPath).toBe(arrowHeadPath("oval", 3));

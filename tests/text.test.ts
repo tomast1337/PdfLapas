@@ -203,6 +203,13 @@ describe("text normalization", () => {
         expect(paragraph.defaultTabStop).toBe(px(96));
     });
 
+    // #1013: an Object.prototype name is an unknown alignment, not a function in the model.
+    test("reads an inherited name as an unknown tab alignment", () => {
+        const paragraph = normalizeText("a\tb", { tabStops: [{ position: 1, alignment: "constructor" as never }] }).paragraphs[0]!;
+
+        expect(paragraph.tabStops).toEqual([{ position: px(96), alignment: "left" }]);
+    });
+
     // PptxGenJS 4.0.1 writes [[" ", "Item"], ["Next"]] with a box align and [[" "], ["Item", "Next"]] without.
     test("groups bullet runs as PptxGenJS does with and without align", () => {
         const runs = [

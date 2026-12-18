@@ -132,6 +132,19 @@ describe("image source limits (#149)", () => {
         }
     });
 
+    // #1013: a pre-signed URL's query, fragment and user:password must not reach logs.
+    test("URL errors leave out the query, fragment and credentials", async () => {
+        const secret = "http://user:pass@cdn.example.com/a.png?X-Amz-Signature=abc#frag";
+
+        for (const options of [{ allowRemote: false }, { allowedHosts: ["other.example.com"] }]) {
+            const error = await resolveImageSource(secret, options).catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(Error);
+            expect((error as Error).message).toContain("http://cdn.example.com/a.png"); // `as`: checked above
+            expect((error as Error).message).not.toMatch(/Signature|frag|pass/); // `as`: checked above
+        }
+    });
+
     test("reads a symlink only when its target has an image extension too", async () => {
         await expect(resolveImageSource("disguised.png", { baseDir: join(dir, "tenant") })).rejects.toThrow("Unsupported image type 'application/octet-stream': disguised.png");
     });

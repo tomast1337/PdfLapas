@@ -113,6 +113,8 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
   together (`imageSources.maxTotalBytes`); PDFKit SVG images past 100,000 drawn elements, each `<use>` copy
   counted; and, in the Puppeteer and PDFKit pixel check, a GIF whose first frame is larger than its screen is
   sized as Chromium sizes it.
+- `createNativeRendererPool({ threads })` takes at most 256 threads: a larger count would wrap in the library's
+  32-bit argument or start threads until memory runs out. [#1019](https://github.com/tomast1337/PdfLapas/issues/1019)
 
 #### Types and exports
 

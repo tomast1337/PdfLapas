@@ -1028,8 +1028,8 @@ await renderer.close();
   Node the pool polls for finished renders every millisecond while renders are in flight instead of being woken by the
   library, which adds up to that much latency per render. Node's own `node:ffi` replaces koffi once it is stable
   (#612). Elsewhere (Deno, browsers) the factories throw `UnsupportedRuntimeError`; use `createWasmRendererPool()`.
-- **Options.** `fonts`, `onUnsupported` and `onMissingFont` as in `createWasmRenderer()`; the pool adds `threads`,
-  one per core but one, at most 8. `createNativeRenderer()` is a single renderer whose renders block the event loop,
+- **Options.** `fonts`, `onUnsupported` and `onMissingFont` as in `createWasmRenderer()`; the pool adds `threads`
+  (at most 256), by default one per core but one, at most 8. `createNativeRenderer()` is a single renderer whose renders block the event loop,
   as a `WasmRenderer`'s do. Its `render(document, { baseUrl, loadResource })` paginates any other HTML document as
   the WASM renderer does ([BACKENDS.md](./BACKENDS.md#paginated-html-documents)); the pool paginates without a loader.
 - **Memory.** In `bench:load` (the mix above, 8 threads against 8 WASM workers) the native pool idled at about 0.8 GB

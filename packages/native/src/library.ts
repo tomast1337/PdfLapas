@@ -50,6 +50,9 @@ const COMPLETION_FIELDS = 8;
 // Caps the default thread count. Threads share the font bytes, so the cap is not about memory as the WASM pool's is;
 // past 8 the bench:load mix is bound by the event loop building the HTML, not by rendering.
 const MAX_DEFAULT_POOL_THREADS = 8;
+// Caps an explicit thread count: the library takes a u32, and each thread has an 8 MiB stack and its own parsed
+// fonts, so a typo such as 100000 would exhaust memory or the process limit before the library could refuse it.
+const MAX_POOL_THREADS = 256;
 /** The platform packages of @pdflapas/native's optionalDependencies, by nativeTarget(). */
 const NATIVE_TARGETS: ReadonlySet<string> = new Set(["linux-x64-gnu", "linux-arm64-gnu", "linux-x64-musl", "linux-arm64-musl", "darwin-arm64", "darwin-x64", "win32-x64-msvc"]);
 /** The library in each platform package: `.so`, `.dylib` or `.dll`, as the OS names one (bun:ffi's `suffix`). */
@@ -156,6 +159,10 @@ class NativeLibraryRenderer<P, W> implements NativeRenderer {
         const size = [Number(document.pageSize?.width), Number(document.pageSize?.height)] as const;
         const { symbols, take } = this.#library;
         const out = this.#out;
+
+        // A failed render reports nothing of the one before, as WasmRenderer's warnings() and missingFonts() do.
+        this.#warnings = [];
+        this.#missingFonts = [];
         // One call into the library on the open renderer (the loader may close it between rounds): its output, or its error thrown.
         const call = (run: (handle: P) => number): Uint8Array => {
             const handle = this.#handle;
@@ -402,8 +409,8 @@ export async function createLibraryPool<P, W>(options: NativeRendererPoolOptions
     // One thread per core but one, which is left to the event loop that builds the HTML.
     const threads = options.threads ?? Math.max(1, Math.min(availableParallelism() - 1, MAX_DEFAULT_POOL_THREADS));
 
-    if (!Number.isInteger(threads) || threads < 1) {
-        throw new Error(`createNativeRendererPool() needs a positive integer number of threads, got ${threads}`);
+    if (!Number.isInteger(threads) || threads < 1 || threads > MAX_POOL_THREADS) {
+        throw new Error(`createNativeRendererPool() needs a positive integer number of threads, at most ${MAX_POOL_THREADS}, got ${threads}`);
     }
 
     const library = open();

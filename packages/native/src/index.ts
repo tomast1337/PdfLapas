@@ -32,7 +32,7 @@ export type NativeRenderer = PresentationRenderer & {
 };
 
 export type NativeRendererPoolOptions = NativeRendererOptions & {
-    /** Render threads, all sharing one copy of `fonts`. Default: one per core but one, at most 8. */
+    /** Render threads, all sharing one copy of `fonts`, at most 256. Default: one per core but one, at most 8. */
     threads?: number;
 };
 

@@ -465,7 +465,7 @@ describe("resolveFontMetrics option", () => {
     });
 
     // #456: the default resolvers used to report a font file they could not parse only with console.warn.
-    test("an unreadable font file lays the face out as unknown and is listed once in warnings(), naming the face and file", async () => {
+    test("an unreadable font file lays the face out as unknown and is listed once in warnings(), naming the face, not the file", async () => {
         const unreadable = { kind: "unreadable", face: "My Brand Sans", path: "/fonts/MyBrandSans.woff", reason: "WOFF is not read" } as const;
         const calls: string[] = [];
         const resolveFontMetrics = (face: string) => (calls.push(face), face === "My Brand Sans" ? unreadable : ({ kind: "unknown" } as const));
@@ -478,8 +478,8 @@ describe("resolveFontMetrics option", () => {
         await presentation.toHtml();
         expect(calls.filter(face => face === "My Brand Sans")).toHaveLength(1);
         expect(presentation.warnings()).toEqual([
-            'cannot read the metrics of "My Brand Sans" from /fonts/MyBrandSans.woff (WOFF is not read); the PowerPoint target uses FONT_WIN_METRICS or the font-independent baseline for it.',
-            'cannot read the advances of "My Brand Sans" from /fonts/MyBrandSans.woff (WOFF is not read); the PowerPoint target keeps its natural advances.',
+            'cannot read the metrics of "My Brand Sans" (WOFF is not read); the PowerPoint target uses FONT_WIN_METRICS or the font-independent baseline for it.',
+            'cannot read the advances of "My Brand Sans" (WOFF is not read); the PowerPoint target keeps its natural advances.',
         ]);
         // Each presentation has its own list.
         expect(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics }).warnings()).toEqual([]);

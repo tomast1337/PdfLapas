@@ -9,6 +9,7 @@ import { subsetFont } from "../packages/pptxgenjs/src/fontSubset";
 import { woff2Font } from "../packages/pptxgenjs/src/fontWoff2";
 import { modelToHtml as coreModelToHtml } from "../packages/pptxgenjs/src/html";
 import { modelToHtml, PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { fontFamilyCSS } from "../packages/pptxgenjs/src/render/text";
 import type { FontFileResult } from "../packages/pptxgenjs/src/defaults";
 import type { PresentationRenderer } from "../packages/model/src/renderer";
 import { createPdfkitRenderer } from "../packages/pdfkit/src/node";
@@ -337,6 +338,21 @@ describe('embedFonts: "subset"', () => {
         expect((await modelToHtml(pres.getModel())).html).not.toContain("@font-face");
         await expect(coreModelToHtml(pres.getModel(), { embedFonts: "subset" })).rejects.toThrow("resolveFontFile");
         await expect(modelToHtml(pres.getModel(), { embedFonts: "all" as "subset", resolveFontFile })).rejects.toThrow("embedFonts");
+    });
+
+    // #1014: a server's font directory layout stays out of warnings().
+    test("names an unreadable face, not its file", async () => {
+        const resolveFontFile = (face: string) => (face === FACE ? ({ kind: "unreadable", face, path: "/srv/fonts/x.ttf", reason: "truncated" } as const) : ({ kind: "unknown" } as const));
+        const pres = new PuppeteerGen(undefined, { embedFonts: "subset", resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile });
+
+        pres.addSlide().addText(LATIN, { x: 1, y: 1, w: 8, h: 1, fontFace: FACE });
+        await pres.toHtml();
+        expect(pres.warnings()).toEqual([`embedFonts: the regular font of "${FACE}" is not embedded: its file could not be read (truncated)`]);
+    });
+
+    // #1014: chart SVG face names skip the FONT_FACE check, so a line break must not end the CSS string.
+    test("hex-escapes control characters in a font-family string", () => {
+        expect(fontFamilyCSS('a\n}b"\\', ["c\f"])).toBe('"a\\a }b\\"\\\\", "c\\c "');
     });
 
     test("leaves out a face whose licence forbids embedding, naming it and the bit", async () => {

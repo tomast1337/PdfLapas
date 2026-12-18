@@ -264,7 +264,7 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
         }
 
         if (found.kind === "unreadable") {
-            warn(`embedFonts: the ${style(bold, italic)} font of "${face}" is not embedded: ${found.path} could not be read (${found.reason})`);
+            warn(`embedFonts: the ${style(bold, italic)} font of "${face}" is not embedded: its file could not be read (${found.reason})`);
             continue;
         }
 

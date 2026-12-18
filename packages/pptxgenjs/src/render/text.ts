@@ -43,7 +43,19 @@ function shadowCSS(shadow?: NormalizedShadow): { kind: "shadow"; css: string } |
 
 /** The face, then the run's fallback faces; the Puppeteer print step appends Chromium's own fallback list (docs/HTML_PROFILE.md). */
 export function fontFamilyCSS(fontFace: string, fallbackFaces: readonly string[] = []): string {
-    return [fontFace, ...fallbackFaces].map(face => `"${face.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`).join(", ");
+    const quoted: string[] = [];
+
+    for (const face of [fontFace, ...fallbackFaces]) {
+        // A control character, a line break above all, would end the CSS string and let the rest read as rules: hex-escape it.
+        const escaped = face
+            .replaceAll("\\", "\\\\")
+            .replaceAll('"', '\\"')
+            .replace(/[\0-\x1f\x7f]/g, char => `\\${char.charCodeAt(0).toString(16)} `);
+
+        quoted.push(`"${escaped}"`);
+    }
+
+    return quoted.join(", ");
 }
 
 export function alignItemsCSS(verticalAlign: NormalizedTextBox["verticalAlign"]): string {

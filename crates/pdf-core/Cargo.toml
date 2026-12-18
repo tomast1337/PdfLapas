@@ -33,7 +33,7 @@ icu_properties = { version = "2.3.0", default-features = false, features = ["com
 icu_collections = { version = "2.3.0", default-features = false }
 # Already in the tree through krilla (same versions and features): glyph outlines and strokes for
 # the silhouettes shadows and glow are blurred from.
-skrifa = "0.42.1"
+skrifa = "0.49.0"
 tiny-skia-path = "0.12.0"
 # An embedded font's WOFF2 (#845): Brotli (brotli-decompressor) and the glyf/loca and hmtx transforms, a port of
 # Google's woff2 decoder. Default features off: its WOFF 1.0 path needs flate2, and pdf-core reads WOFF 1.0 itself.

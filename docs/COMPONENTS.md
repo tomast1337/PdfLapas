@@ -119,11 +119,11 @@ await presentation.writeFile({ fileName: "react-metrics.pdf" });
 `registerReactComponent` returns the presentation and uses the existing versioned
 component registry. Prefer `schema` with a shared Zod definition: its output type
 must match the React props, and its defaults/refinements run before rendering.
-The legacy `parseProps` callback remains supported; provide either `schema` or
-`parseProps`. Without either, props are passed through without schema validation:
-the component then trusts the model, so a stored or received model can hand it any
-value, such as a `javascript:` URL for an `href`. Leave both out only for models you
-produce yourself.
+The `parseProps` callback remains supported. One of `schema` or `parseProps` is
+required: the props come from the model, and a stored or received model can hand the
+component any value, such as a `javascript:` URL for an `href`. A component that
+only ever renders models you produce can say so with
+`parseProps: props => props as MetricProps`.
 
 HTML `registerComponent` also accepts `schema`, inferring `render` and `validate`
 props from its output. A legacy `validate` callback can add checks after parsing.

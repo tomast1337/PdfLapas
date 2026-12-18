@@ -91,6 +91,9 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 
 #### Removed or now refused
 
+- `registerReactComponent()` requires `schema` or `parseProps`, since the props come from the model; a component
+  that trusts its model passes `parseProps: props => props as Props`.
+  [#1031](https://github.com/tomast1337/PdfLapas/pull/1031)
 - `pres.page` is removed. `tableToSlides(id)` looks the id up only in the global `document`, as PptxGenJS does,
   and also takes the `<table>` element or its HTML. [#113](https://github.com/tomast1337/PdfLapas/pull/113),
   [#135](https://github.com/tomast1337/PdfLapas/pull/135)

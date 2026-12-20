@@ -34,10 +34,13 @@ export function dataUriBytes(dataUri: RegExpExecArray): { readonly kind: "bytes"
     }
 }
 
-/** The bytes PDFKit embeds for an image file: `raster`, or `other` when it is no PNG, JPEG, GIF or WebP (an SVG, say). */
-export type Raster = { readonly kind: "raster"; readonly bytes: Uint8Array } | { readonly kind: "other" };
+/** Image data that cannot be decoded: `message` says why, for the renderer's error. */
+export type InvalidImage = { readonly kind: "invalid"; readonly message: string; readonly cause?: unknown };
 
-/** The raster of `bytes` (sniffed by their magic bytes; `mime` names them in errors); throws when they are corrupt. */
+/** The bytes PDFKit embeds for an image file: `raster`, or `other` when it is no PNG, JPEG, GIF or WebP (an SVG, say). */
+export type Raster = { readonly kind: "raster"; readonly bytes: Uint8Array } | { readonly kind: "other" } | InvalidImage;
+
+/** The raster of `bytes` (sniffed by their magic bytes; `mime` names them in errors); `invalid` when they are corrupt. */
 export function rasterOf(bytes: Uint8Array, mime: string): Raster {
     // By magic bytes, as browsers sniff: a mislabelled PNG still draws.
 
@@ -51,11 +54,11 @@ export function rasterOf(bytes: Uint8Array, mime: string): Raster {
         try {
             image = decodePng({ data: bytes });
         } catch (error) {
-            throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+            return { kind: "invalid", message: `cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, cause: error };
         }
 
         if (!image) {
-            throw new Error(`cannot decode ${mime} data: its PNG data is corrupt`);
+            return { kind: "invalid", message: `cannot decode ${mime} data: its PNG data is corrupt` };
         }
 
         return { kind: "raster", bytes: encodePng({ image, singleFrame: true }) };
@@ -71,7 +74,7 @@ export function rasterOf(bytes: Uint8Array, mime: string): Raster {
             const size = view.getUint32(at);
 
             if (size > bytes.length - at - PNG_CHUNK_OVERHEAD) {
-                throw new Error(`cannot decode ${mime} data: a chunk at byte ${at} is ${size} bytes long, past the end of the ${bytes.length}-byte file`);
+                return { kind: "invalid", message: `cannot decode ${mime} data: a chunk at byte ${at} is ${size} bytes long, past the end of the ${bytes.length}-byte file` };
             }
 
             ended = String.fromCharCode(bytes[at + 4] ?? 0, bytes[at + 5] ?? 0, bytes[at + 6] ?? 0, bytes[at + 7] ?? 0) === "IEND";
@@ -82,7 +85,7 @@ export function rasterOf(bytes: Uint8Array, mime: string): Raster {
         const depths = PNG_BIT_DEPTHS[bytes[25] ?? -1];
 
         if (!ended || depths === undefined || !depths.includes(bytes[24] ?? 0)) {
-            throw new Error(`cannot decode ${mime} data: ${ended ? `its header names colour type ${bytes[25]} at bit depth ${bytes[24]}, which PNG does not have` : "it ends before its IEND chunk"}`);
+            return { kind: "invalid", message: `cannot decode ${mime} data: ${ended ? `its header names colour type ${bytes[25]} at bit depth ${bytes[24]}, which PNG does not have` : "it ends before its IEND chunk"}` };
         }
 
         return { kind: "raster", bytes };
@@ -130,20 +133,20 @@ export function rasterOf(bytes: Uint8Array, mime: string): Raster {
             const [frameX, frameY, frameW, frameH] = [word(at + 1), word(at + 3), word(at + 5), word(at + 7)];
 
             if (bytes[at] !== 0x2c || [frameX, frameY, frameW, frameH, sw, sh].includes(undefined)) {
-                throw new Error("cannot decode image/gif data: no image descriptor");
+                return { kind: "invalid", message: "cannot decode image/gif data: no image descriptor" };
             }
 
             if (frameX !== 0 || frameY !== 0 || frameW !== sw || frameH !== sh) {
-                throw new Error(`the GIF's first frame (${frameW}x${frameH} at ${frameX},${frameY}) does not fill its ${sw}x${sh} screen; save it with a full first frame`);
+                return { kind: "invalid", message: `the GIF's first frame (${frameW}x${frameH} at ${frameX},${frameY}) does not fill its ${sw}x${sh} screen; save it with a full first frame` };
             }
         } else if (webpSize(bytes).kind !== "size") {
-            throw new Error(`cannot decode ${mime} data: no image size in its header`);
+            return { kind: "invalid", message: `cannot decode ${mime} data: no image size in its header` };
         }
 
         const image = gif ? decodeGif({ data: bytes, frameIndex: 0 }) : decodeWebP({ data: bytes, frameIndex: 0 });
 
         if (!image) {
-            throw new Error(`cannot decode ${mime} data`);
+            return { kind: "invalid", message: `cannot decode ${mime} data` };
         }
 
         return { kind: "raster", bytes: encodePng({ image, singleFrame: true }) };
@@ -156,7 +159,7 @@ export function rasterOf(bytes: Uint8Array, mime: string): Raster {
  * The alpha channel of a `rasterOf` raster, for the shadow a picture casts from it; `opaque` when it has none (JPEG,
  * or a PNG without transparency). Its pixels were checked against the renderer's imageLimits before render() began.
  */
-export function alphaOf(raster: Uint8Array, mime: string): { readonly kind: "alpha"; readonly alpha: Alpha } | { readonly kind: "opaque" } {
+export function alphaOf(raster: Uint8Array, mime: string): { readonly kind: "alpha"; readonly alpha: Alpha } | { readonly kind: "opaque" } | InvalidImage {
     if (!startsWith(raster, PNG_SIGNATURE)) {
         return { kind: "opaque" };
     }
@@ -166,7 +169,7 @@ export function alphaOf(raster: Uint8Array, mime: string): { readonly kind: "alp
     try {
         image = decodePng({ data: raster });
     } catch (error) {
-        throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        return { kind: "invalid", message: `cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, cause: error };
     }
 
     if (!image?.hasAlpha) {
@@ -184,17 +187,17 @@ export function alphaOf(raster: Uint8Array, mime: string): { readonly kind: "alp
 }
 
 /** The colours (three sRGB bytes a pixel) and alpha of a `rasterOf` raster, for an SVG filter that reads them. */
-export function colorsOf(raster: Uint8Array, mime: string): { readonly alpha: Alpha; readonly rgb: Uint8Array } {
+export function colorsOf(raster: Uint8Array, mime: string): { readonly kind: "colors"; readonly alpha: Alpha; readonly rgb: Uint8Array } | InvalidImage {
     let image: ReturnType<typeof decodePng>;
 
     try {
         image = startsWith(raster, PNG_SIGNATURE) ? decodePng({ data: raster }) : decodeJpg({ data: raster });
     } catch (error) {
-        throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        return { kind: "invalid", message: `cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, cause: error };
     }
 
     if (!image) {
-        throw new Error(`cannot decode ${mime} data`);
+        return { kind: "invalid", message: `cannot decode ${mime} data` };
     }
 
     const rgba = image.convert({ format: Format.uint8, numChannels: 4 }).getBytes();
@@ -207,5 +210,5 @@ export function colorsOf(raster: Uint8Array, mime: string): { readonly alpha: Al
         rgb[index * 3 + 2] = rgba[index * 4 + 2] ?? 0;
     }
 
-    return { alpha: { width: image.width, height: image.height, data }, rgb };
+    return { kind: "colors", alpha: { width: image.width, height: image.height, data }, rgb };
 }

@@ -44,8 +44,7 @@
     "bun"
   ],
   "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
+    "registry": "http://127.0.0.1:9/"
   },
   "scripts": {
     "prepack": "node ../../scripts/build.ts"

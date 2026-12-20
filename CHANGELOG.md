@@ -35,6 +35,9 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 - Add `@pdflapas:registry=http://127.0.0.1:9/` to your `.npmrc`, as `INSTALL.md` says: npm then never resolves a
   `@pdflapas/*` package from a registry, where anyone could publish one under that name.
   [#1020](https://github.com/tomast1337/PdfLapas/issues/1020)
+- Every package's `publishConfig` names that same unreachable registry, so a stray `npm publish` in a package
+  directory fails instead of putting the code on the public registry.
+  [#1020](https://github.com/tomast1337/PdfLapas/issues/1020)
 - `@pdflapas/native` and its seven platform packages are in the zip.
   [#1001](https://github.com/tomast1337/PdfLapas/pull/1001)
 

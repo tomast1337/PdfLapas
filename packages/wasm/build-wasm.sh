@@ -247,7 +247,9 @@ root=$PWD
 # decorations' pieces, its fonts' unpacked total and its URLs' schemes (#1023), 2,717,985 -> 2,720,441 B; budget = that size.
 # -1,566 B: a component transform past f32 draws nothing (#1018), and paged/mod.rs's iterator chains are for loops
 # (#1021), 2,720,441 -> 2,718,875 B measured; budget = that size.
-GZIP_BUDGET=2718875
+# +886 B: the display-list writers refuse a number that is not finite instead of writing inf or NaN (#1018),
+# 2,718,875 -> 2,719,761 B measured; budget = that size.
+GZIP_BUDGET=2719761
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

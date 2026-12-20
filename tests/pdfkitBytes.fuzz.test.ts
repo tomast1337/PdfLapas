@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { create } from "fontkit";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";

@@ -14,13 +14,13 @@ blitz-traits = { version = "=0.3.0-beta.6", default-features = false }
 # Already in the tree through blitz-dom (same version and features): the computed values of component markup.
 style = { package = "stylo", version = "0.24.0" }
 # Already in the tree through krilla (same version): image data-URI payloads.
-base64 = "0.22.1"
+base64 = "0.23.1"
 # Already in the tree through png (same version): the zlib-compressed tables of an embedded WOFF font.
 fdeflate = "0.3.7"
 # Already in the tree through krilla's raster-images (same versions): the alpha channel a picture's
 # drop-shadow() is cast from.
 gif = "0.14.2"
-image-webp = "0.2.4"
+image-webp = "0.2.5"
 png = "0.18.1"
 # raster-images: needed to draw CBDT bitmap glyphs (Noto Color Emoji) in colour.
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }

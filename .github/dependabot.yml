@@ -13,6 +13,9 @@ updates:
       interval: weekly
     ignore:
       - dependency-name: pptxgenjs
+      # jsdom 31 moves about 20 text tests; a major jsdom upgrade is its own PR (#1042).
+      - dependency-name: jsdom
+        update-types: ["version-update:semver-major"]
   # wasm-bindgen must equal the wasm-bindgen-cli pinned in crates/wasm-toolchain.env, so it moves with that pin.
   - package-ecosystem: cargo
     directory: /crates
@@ -20,3 +23,10 @@ updates:
       interval: weekly
     ignore:
       - dependency-name: wasm-bindgen
+      # pdf-core shares skrifa with the vendored krilla (0.42): a newer one links a second copy, +58 KB gzipped of WASM.
+      - dependency-name: skrifa
+    # One PR a week for every crate: any crate bump changes the committed WASM binary's sha256, which a maintainer
+    # rebuilds (npm run build:wasm:docker) and commits on the PR before it can pass.
+    groups:
+      crates:
+        patterns: ["*"]

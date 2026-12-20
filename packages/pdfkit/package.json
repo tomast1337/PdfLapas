@@ -54,7 +54,7 @@
     "@pdflapas/model": "1.0.0",
     "bidi-js": "1.1.0",
     "fontkit": "2.0.4",
-    "image-in-browser": "3.8.0",
+    "image-in-browser": "3.9.1",
     "linebreak": "1.1.0",
     "parse5": "8.1.1",
     "pdfkit": "0.20.2"

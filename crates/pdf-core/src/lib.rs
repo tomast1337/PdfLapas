@@ -298,7 +298,7 @@ impl Renderer {
                     }
                 }
             }
-            Ok(display_list::DisplayList { faces, components }.to_json())
+            display_list::finite_json(display_list::DisplayList { faces, components }.to_json())
         })
     }
 

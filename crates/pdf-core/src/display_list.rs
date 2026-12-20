@@ -298,6 +298,30 @@ pub(crate) fn ops_json(out: &mut String, ops: &[Op]) {
     out.push(']');
 }
 
+/// `json` back if it holds no non-finite number. Rust writes those as `inf` and `NaN`, which JSON has no token for,
+/// so the PDFKit backend's JSON.parse would fail with an error that names nothing; the caller's error says what broke.
+pub(crate) fn finite_json(json: String) -> Result<String, String> {
+    let mut in_string = false;
+    let mut escaped = false;
+    for byte in json.bytes() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+        } else if byte == b'"' {
+            in_string = true;
+        } else if byte == b'i' || byte == b'N' {
+            // Outside strings JSON has only true, false and null: an `i` or `N` starts `inf` or `NaN`.
+            return Err("internal: the display list holds a number that is not finite".to_string());
+        }
+    }
+    Ok(json)
+}
+
 fn color_json(out: &mut String, Rgba(r, g, b, a): Rgba) {
     let _ = write!(out, "[{r},{g},{b},{a}]");
 }
@@ -564,6 +588,15 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn finite_json_refuses_inf_and_nan_outside_strings() {
+        let ok = r#"{"family":"inf NaN \" i","matrix":[1,0,-0.5,1e-7,0,0],"title":null,"evenOdd":true}"#;
+        assert_eq!(super::finite_json(ok.to_string()).as_deref(), Ok(ok));
+        for bad in [format!("[{}]", f32::INFINITY), format!("[{}]", f32::NEG_INFINITY), format!("[{}]", f32::NAN)] {
+            assert!(super::finite_json(bad).is_err());
+        }
+    }
+
     use super::{Component, DisplayList, Face, Glyph, Gradient, Op, TextRun, VERSION};
     use crate::Renderer;
     use crate::color::Rgba;

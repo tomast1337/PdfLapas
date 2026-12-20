@@ -147,7 +147,7 @@ impl Renderer {
                 out += "]}";
             }
             out += "]}";
-            Ok(out)
+            display_list::finite_json(out)
         })
     }
 

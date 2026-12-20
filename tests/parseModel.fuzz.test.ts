@@ -3,7 +3,7 @@
 // value escaped the schema and reached code that did not check it.
 import { describe, expect, test } from "vitest";
 import { resolve } from "node:path";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
 import { InvalidModelError, parseModel } from "../packages/pptxgenjs/src/modelSchema";
 import { modelToHtml } from "../packages/pptxgenjs/src/render/document";

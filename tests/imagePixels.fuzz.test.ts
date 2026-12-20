@@ -1,7 +1,7 @@
 // Property-based tests for checkImagePixels() (#661): whatever an attacker writes, the check either reads every image
 // or refuses with one of its documented errors, never crashes, hangs or lets an over-limit image through.
 import { describe, expect, test } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { checkImagePixels, IMAGE_PIXEL_LIMITS } from "../packages/model/src/index";
 import { FUZZ_SEED, fuzzRuns } from "./fuzzConfig";
 

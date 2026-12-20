@@ -16,6 +16,9 @@ updates:
       # jsdom 31 moves about 20 text tests; a major jsdom upgrade is its own PR (#1042).
       - dependency-name: jsdom
         update-types: ["version-update:semver-major"]
+      # typescript-eslint 8 accepts TypeScript below 6.1 only, so a major TypeScript bump cannot install.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   # wasm-bindgen must equal the wasm-bindgen-cli pinned in crates/wasm-toolchain.env, so it moves with that pin.
   - package-ecosystem: cargo
     directory: /crates

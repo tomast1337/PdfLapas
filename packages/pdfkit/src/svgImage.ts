@@ -1975,7 +1975,17 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
             // What a filter around the image reads of it: its pixels within the viewport, or their alpha alone.
             if (reader.filtering !== "none") {
                 const colors = reader.filtering === "colors" ? colorsOf(raster.bytes, mime) : undefined;
+
+                if (colors?.kind === "invalid") {
+                    throw new Error(colors.message, { cause: colors.cause });
+                }
+
                 const cast = colors ? { kind: "alpha" as const, alpha: colors.alpha } : alphaOf(raster.bytes, mime);
+
+                if (cast.kind === "invalid") {
+                    throw new Error(cast.message, { cause: cast.cause });
+                }
+
                 const toPixels: Matrix = cast.kind === "alpha" ? [cast.alpha.width / width, 0, 0, cast.alpha.height / height, (-left * cast.alpha.width) / width, (-top * cast.alpha.height) / height] : IDENTITY;
                 const texture: Texture | undefined = cast.kind === "alpha" ? { alpha: cast.alpha, toPixels, ...(colors ? { rgb: colors.rgb } : {}) } : undefined;
                 const [l, t] = [Math.max(left, viewport.x), Math.max(top, viewport.y)];

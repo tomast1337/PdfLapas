@@ -101,6 +101,10 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
 
     const cast = raster.kind === "raster" && shadowFromAlpha && paint.effects.capturing() ? alphaOf(raster.bytes, mime) : undefined;
 
+    if (cast?.kind === "invalid") {
+        throw new Error(cast.message, { cause: cast.cause });
+    }
+
     if (cast?.kind === "alpha") {
         // User space onto the picture's pixels: it is drawn at (left, top), width by height px.
         const [sx, sy] = [cast.alpha.width / width, cast.alpha.height / height];

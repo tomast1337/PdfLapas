@@ -50,6 +50,11 @@ export function pictureOf(paint: Paint, src: string, bytes: Uint8Array, mime: st
     }
 
     const raster = rasterOf(bytes, mime);
+
+    if (raster.kind === "invalid") {
+        throw new Error(raster.message, { cause: raster.cause });
+    }
+
     let picture: Picture = { kind: "other" };
 
     if (raster.kind === "raster") {

@@ -129,6 +129,10 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
   sized as Chromium sizes it.
 - `createNativeRendererPool({ threads })` takes at most 256 threads: a larger count would wrap in the library's
   32-bit argument or start threads until memory runs out. [#1019](https://github.com/tomast1337/PdfLapas/issues/1019)
+- A paginated document's `<base href>` on another origin than `baseUrl` (or, without `baseUrl`, not http: or https:)
+  is not applied, with a warning. A paginated document nesting too deep is refused before it is parsed, not after
+  a minute of parsing, and one with hundreds of unclosed `<li>` or `<p>` renders instead of being refused as too
+  deep. A WOFF font whose tables overlap is refused as malformed. [#1030](https://github.com/tomast1337/PdfLapas/issues/1030)
 
 #### Types and exports
 

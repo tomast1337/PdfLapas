@@ -425,6 +425,357 @@ fn push(dom: &mut Dom<'_>, open: &[usize], node: Node) -> Result<(), String> {
     }
 }
 
+/// Start tags html5ever's "in body" mode treats in ways `nests_too_deep` does not follow: tables, forms, scope markers,
+/// select, ruby, foreign content, templates, framesets, `<noscript>` (which depends on scripting) and `<plaintext>`.
+const UNFOLLOWED: [&str; 19] = [
+    "applet",
+    "button",
+    "form",
+    "frameset",
+    "marquee",
+    "math",
+    "noscript",
+    "object",
+    "optgroup",
+    "option",
+    "plaintext",
+    "rb",
+    "rp",
+    "rt",
+    "rtc",
+    "select",
+    "svg",
+    "table",
+    "template",
+];
+/// Start tags that close an open `<p>` and are then inserted (html5ever 0.40's "in body" rules).
+const P_CLOSERS: [&str; 27] = [
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "center",
+    "details",
+    "dialog",
+    "dir",
+    "div",
+    "dl",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "header",
+    "hgroup",
+    "listing",
+    "main",
+    "menu",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "search",
+    "section",
+    "summary",
+    "ul",
+];
+/// Start tags that add nothing to the open elements: void elements, and those "in body" ignores.
+const LEAVES: [&str; 30] = [
+    "area", "base", "basefont", "bgsound", "body", "br", "caption", "col", "colgroup", "embed", "frame", "head", "hr", "html", "image", "img", "input",
+    "keygen", "link", "meta", "param", "source", "tbody", "td", "tfoot", "th", "thead", "tr", "track", "wbr",
+];
+const HEADINGS: [&str; 6] = ["h1", "h2", "h3", "h4", "h5", "h6"];
+/// Formatting elements: the adoption agency moves elements when one closes past a special element.
+const FORMATTING: [&str; 14] = ["a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u"];
+/// html5ever's special elements (`special_tag`), where a generic end tag and a list item stop looking.
+const SPECIAL: [&str; 82] = [
+    "address",
+    "applet",
+    "area",
+    "article",
+    "aside",
+    "base",
+    "basefont",
+    "bgsound",
+    "blockquote",
+    "body",
+    "br",
+    "button",
+    "caption",
+    "center",
+    "col",
+    "colgroup",
+    "dd",
+    "details",
+    "dir",
+    "div",
+    "dl",
+    "dt",
+    "embed",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "frame",
+    "frameset",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "header",
+    "hgroup",
+    "hr",
+    "html",
+    "iframe",
+    "img",
+    "input",
+    "isindex",
+    "li",
+    "link",
+    "listing",
+    "main",
+    "marquee",
+    "menu",
+    "meta",
+    "nav",
+    "noembed",
+    "noframes",
+    "noscript",
+    "object",
+    "ol",
+    "p",
+    "param",
+    "plaintext",
+    "pre",
+    "script",
+    "section",
+    "select",
+    "source",
+    "style",
+    "summary",
+    "table",
+    "tbody",
+    "td",
+    "template",
+    "textarea",
+    "tfoot",
+    "th",
+    "thead",
+    "title",
+    "tr",
+    "track",
+    "ul",
+    "wbr",
+    "xmp",
+];
+
+/// Whether the elements of `html` nest deeper than `MAX_ELEMENT_DEPTH` in the DOM html5ever builds, counted by
+/// following its tree construction exactly for the tags of ordinary documents, so html5ever is not handed a deep
+/// document it builds in quadratic time (#1030). `None` for a document with a tag it does not follow, or where the
+/// adoption agency would move elements: it never counts more than html5ever builds.
+pub(crate) fn nests_too_deep(html: &str) -> Option<bool> {
+    let bytes = html.as_bytes();
+    let is_space = |b: u8| matches!(b, b'\t' | b'\n' | b'\x0c' | b'\r' | b' ');
+    let find = |from: usize, needle: &[u8]| -> Option<usize> { bytes.get(from..)?.windows(needle.len()).position(|w| w == needle).map(|at| from + at) };
+    let is_in = |names: &[&str], name: &str| names.iter().any(|n| n.eq_ignore_ascii_case(name));
+    // The open elements below `<body>`, innermost last: html5ever's stack, as no tag here moves an element.
+    let mut open: Vec<&str> = Vec::new();
+    // Pops the open elements from `from` up; false if that pops a formatting element above `kept`, which html5ever would
+    // reopen (the one an end tag or the adoption agency closes is not).
+    let pop = |open: &mut Vec<&str>, from: usize, kept: usize| {
+        let reopened = open.get(kept..).is_some_and(|above| above.iter().any(|n| is_in(&FORMATTING, n)));
+        open.truncate(from);
+        !reopened
+    };
+    let special_above = |open: &[&str], i: usize| open.get(i + 1..).is_some_and(|above| above.iter().any(|n| is_in(&SPECIAL, n)));
+    let mut no_dash_after: Option<usize> = None;
+    let mut at = 0_usize;
+    while let Some(lt) = find(at, b"<") {
+        at = lt + 1;
+        let next = bytes.get(at).copied();
+        if bytes.get(at..at + 3) == Some(b"!--") {
+            // `<!-->` and `<!--->` end at once; otherwise the first `-->` or `--!>` ends the comment.
+            let body = at + 3;
+            at = if bytes.get(body) == Some(&b'>') {
+                body + 1
+            } else if bytes.get(body..body + 2) == Some(b"->") {
+                body + 2
+            } else {
+                // Neither search reads past the other's end, nor again past a `-->` not found: many comments are read
+                // in linear time.
+                let dash = if no_dash_after.is_some_and(|after| after <= body) {
+                    None
+                } else {
+                    find(body, b"-->")
+                };
+                if dash.is_none() {
+                    no_dash_after = Some(body);
+                }
+                let bang = bytes
+                    .get(..dash.map_or(bytes.len(), |d| d + 3))
+                    .and_then(|head| head.get(body..)?.windows(4).position(|w| w == b"--!>").map(|b| body + b));
+                match (dash, bang) {
+                    (_, Some(b)) => b + 4,
+                    (Some(a), None) => a + 3,
+                    (None, None) => return Some(false),
+                }
+            };
+            continue;
+        }
+        let end_tag = next == Some(b'/');
+        let name_start = at + usize::from(end_tag);
+        if !bytes.get(name_start).is_some_and(u8::is_ascii_alphabetic) {
+            // `<!doctype>`, `<![CDATA[`, `<?x>` and `</ x>` are bogus comments up to the next `>`; `a < b` is text.
+            if matches!(next, Some(b'!' | b'?' | b'/')) {
+                let Some(end) = find(at, b">") else { return Some(false) };
+                at = end + 1;
+            }
+            continue;
+        }
+        let mut cursor = name_start;
+        while bytes.get(cursor).is_some_and(|&b| !is_space(b) && b != b'/' && b != b'>') {
+            cursor += 1;
+        }
+        let name = html.get(name_start..cursor)?;
+        // The attributes, up to the tag's `>`: a quote only opens a value after `=`.
+        loop {
+            while bytes.get(cursor).is_some_and(|&b| is_space(b) || b == b'/') {
+                cursor += 1;
+            }
+            match bytes.get(cursor) {
+                None => return Some(false),
+                Some(b'>') => break,
+                Some(_) => cursor += 1,
+            }
+            while bytes.get(cursor).is_some_and(|&b| !is_space(b) && !matches!(b, b'/' | b'>' | b'=')) {
+                cursor += 1;
+            }
+            while bytes.get(cursor).is_some_and(|&b| is_space(b)) {
+                cursor += 1;
+            }
+            if bytes.get(cursor) != Some(&b'=') {
+                continue;
+            }
+            cursor += 1;
+            while bytes.get(cursor).is_some_and(|&b| is_space(b)) {
+                cursor += 1;
+            }
+            if let Some(&quote @ (b'"' | b'\'')) = bytes.get(cursor) {
+                let Some(end) = find(cursor + 1, &[quote]) else { return Some(false) };
+                cursor = end + 1;
+            } else {
+                while bytes.get(cursor).is_some_and(|&b| !is_space(b) && b != b'>') {
+                    cursor += 1;
+                }
+            }
+        }
+        at = cursor + 1;
+        let is = |names: &[&str]| is_in(names, name);
+        let nearest = |open: &[&str], names: &[&str]| open.iter().rposition(|n| is_in(names, n));
+        if end_tag {
+            let target = if is(&["p", "dd", "dt"]) || is(&P_CLOSERS) {
+                nearest(&open, &[name])
+            } else if is(&["li"]) {
+                // List item scope: an `<ol>` or `<ul>` hides the item.
+                nearest(&open, &["li", "ol", "ul"]).filter(|&i| open.get(i).is_some_and(|n| n.eq_ignore_ascii_case("li")))
+            } else if is(&HEADINGS) {
+                nearest(&open, &HEADINGS)
+            } else if is(&FORMATTING) {
+                // The adoption agency only pops when no special element is open above the formatting element.
+                let target = nearest(&open, &[name]);
+                if target.is_some_and(|i| special_above(&open, i)) {
+                    return None;
+                }
+                target
+            } else {
+                // Any other end tag: the nearest open element of its name, unless a special element is nearer.
+                nearest(&open, &[name]).filter(|&i| !special_above(&open, i))
+            };
+            if let Some(i) = target
+                && !pop(&mut open, i, i + usize::from(is(&FORMATTING)))
+            {
+                return None;
+            }
+            continue;
+        }
+        if is(&UNFOLLOWED) {
+            return None;
+        }
+        // "Close a p element" in button scope: no button-scope boundary is followed, so any open `<p>`.
+        if (is(&P_CLOSERS) || is(&HEADINGS) || is(&["hr", "xmp"]))
+            && let Some(i) = nearest(&open, &["p"])
+            && !pop(&mut open, i, i)
+        {
+            return None;
+        }
+        if is(&RAW_TEXT_ELEMENTS) {
+            // Its content is text up to its end tag, which the next turn reads.
+            let mut from = at;
+            let end = loop {
+                let Some(end) = find(from, b"</") else { return Some(false) };
+                let after = end + 2 + name.len();
+                let named = html.get(end + 2..after).is_some_and(|n| n.eq_ignore_ascii_case(name));
+                if named && bytes.get(after).is_none_or(|&b| is_space(b) || b == b'/' || b == b'>') {
+                    break end;
+                }
+                from = end + 2;
+            };
+            // A comment in a script can hide its end tag (script data double escaped).
+            if name.eq_ignore_ascii_case("script") && bytes.get(at..end).is_some_and(|text| text.windows(4).any(|w| w == b"<!--")) {
+                return None;
+            }
+            at = end;
+            continue;
+        }
+        if is(&LEAVES) {
+            continue;
+        }
+        if is(&HEADINGS) && open.last().is_some_and(|n| is_in(&HEADINGS, n)) {
+            open.pop();
+        } else if is(&["li", "dd", "dt"]) {
+            // An item closes the open one of its list, unless a special element other than `<address>`, `<div>` or
+            // `<p>` is nearer; then it closes a `<p>`.
+            let items: &[&str] = if is(&["li"]) { &["li"] } else { &["dd", "dt"] };
+            for (i, n) in open.iter().enumerate().rev() {
+                if is_in(items, n) {
+                    if !pop(&mut open, i, i) {
+                        return None;
+                    }
+                    break;
+                }
+                if is_in(&SPECIAL, n) && !is_in(&["address", "div", "p"], n) {
+                    break;
+                }
+            }
+            if let Some(i) = nearest(&open, &["p"])
+                && !pop(&mut open, i, i)
+            {
+                return None;
+            }
+        } else if is(&FORMATTING) {
+            // A fourth of a kind leaves the list of active formatting elements (Noah's Ark) and closes differently; a
+            // second `<a>` or `<nobr>` runs the adoption agency on the open one.
+            if open.iter().filter(|n| n.eq_ignore_ascii_case(name)).count() >= 3 {
+                return None;
+            }
+            if is(&["a", "nobr"])
+                && let Some(i) = nearest(&open, &[name])
+                && (special_above(&open, i) || !pop(&mut open, i, i + 1))
+            {
+                return None;
+            }
+        }
+        open.push(name);
+        if open.len() > MAX_ELEMENT_DEPTH {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,6 +844,47 @@ mod tests {
 
     fn nested(open: &str, depth: usize, close: &str) -> String {
         format!("{}{}", open.repeat(depth), close.repeat(depth))
+    }
+
+    #[test]
+    fn counts_depth_leniently_without_counting_more_than_a_browser_builds() {
+        let start = std::time::Instant::now();
+        assert_eq!(nests_too_deep(&format!("</b>{}", "<div>".repeat(100_000))), Some(true));
+        assert_eq!(nests_too_deep(&"<!-- x --!><script>x</script>".repeat(100_000)), Some(false));
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+        for deep in [
+            "<div>".repeat(257),
+            "<ul><li>".repeat(257),
+            "<h1><div>".repeat(129),
+            "<dl><dt><div>".repeat(129),
+            format!("<!-- <p> --><b title=\"<p>\"><p>{}", "<span class=x><p>x</p>".repeat(300)),
+        ] {
+            assert_eq!(nests_too_deep(&deep), Some(true), "{deep}");
+        }
+        // What a browser closes or reads as text, and what the count does not follow: each repeated far past the
+        // limit, none deep in a DOM (the tables and the rest are not followed).
+        for shallow in [
+            "<div>".repeat(256),
+            "<p>x".repeat(1_000),
+            "<li>x<li><div>y".repeat(1_000),
+            "<ul><li>x<li>y</ul>".repeat(1_000),
+            "<dd>x<dt>y".repeat(1_000),
+            "<h1>x<h2>y".repeat(1_000),
+            "<p><span>x<div>".repeat(200),
+            "<a>x</a><b>y</b><span>z</span></div>".repeat(1_000),
+            "<br><img src=x><input/><hr><wbr>".repeat(1_000),
+            format!("<div><!--{}--></div>", "<div>".repeat(1_000)),
+            format!("<script>{}</script><textarea>{}</textarea>", "<div>".repeat(1_000), "<div>".repeat(1_000)),
+            format!("<script><!--<script></script>{}</script>", "<div>".repeat(1_000)),
+            format!("<div title='<div>{}'>", "<div>".repeat(1_000)),
+            format!("<plaintext>{}", "<div>".repeat(1_000)),
+            "<table><tr><td><div>x</tr>".repeat(1_000),
+            "<div><svg></div></svg>".repeat(1_000),
+            "<select><div><span>".repeat(1_000),
+            "<html><head><body><form>".repeat(1_000),
+        ] {
+            assert_ne!(nests_too_deep(&shallow), Some(true), "{}", preview(&shallow));
+        }
     }
 
     #[test]

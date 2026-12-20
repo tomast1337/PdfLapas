@@ -198,7 +198,10 @@ const pdf = await renderer.render(
   decoded as it is, a stylesheet or font in one throws.
 - **Base URL.** Relative URLs resolve as a browser resolves them: against the document's first `<base href>`
   (itself resolved against `baseUrl`), else `baseUrl`, which must be absolute; a stylesheet's against its own
-  URL. A relative URL with neither does not resolve, and its element throws.
+  URL. A relative URL with neither does not resolve, and its element throws. A `<base href>` whose origin is not
+  `baseUrl`'s, or without `baseUrl` one that is not http: or https:, is not applied, with a warning in
+  `warnings()`: relative URLs keep to the caller's origin. Absolute URLs in the document can still name any
+  origin, so the loader's own check stands.
 - **Order.** The renderer parses the document and lists its URLs, the loader is called for all of them at once,
   then for the stylesheets and fonts the loaded stylesheets name, and so on; then the document is laid out with
   every byte in hand. The bytes are applied in the order the URLs were listed, so the PDF does not depend on which

@@ -303,7 +303,6 @@ mod tests {
         // #1023: a `<base href>` or an absolute URL handed the loader file:///etc/passwd.
         let mut r = loading();
         for (html, url) in [
-            (r#"<base href="file:///"><img src="etc/passwd">"#, "file:///etc/passwd"),
             (r#"<img src="ftp://example.test/a.png">"#, "ftp://example.test/a.png"),
             (r#"<link rel="stylesheet" href="file:///a.css">"#, "file:///a.css"),
         ] {
@@ -315,6 +314,42 @@ mod tests {
         assert_eq!(
             names(r.document_resources(r#"<img src="a.png">"#, (4.0, 3.0)).unwrap()),
             ["image file:///srv/docs/a.png"]
+        );
+    }
+
+    #[test]
+    fn applies_a_base_href_only_on_the_base_urls_origin() {
+        // #1030: a `<base href>` on another origin is not applied, so relative URLs stay on the caller's.
+        let mut r = loading();
+        for href in [
+            "file:///",
+            "https://other.test/",
+            "//other.test/",
+            "http://example.test/",
+            "https://example.test:8443/",
+        ] {
+            let html = format!(r#"<base href="{href}"><img src="a.png">"#);
+            assert_eq!(
+                names(r.document_resources(&html, (4.0, 3.0)).unwrap()),
+                ["image https://example.test/docs/a.png"]
+            );
+            assert_eq!(r.warnings(), [format!("<base href> '{href}' not applied: its origin is not the base URL's")]);
+        }
+        let html = r#"<base href="https://example.test/other/"><img src="a.png">"#;
+        assert_eq!(
+            names(r.document_resources(html, (4.0, 3.0)).unwrap()),
+            ["image https://example.test/other/a.png"]
+        );
+        assert!(r.warnings().is_empty());
+        // Without a base URL, an http: or https: `<base href>` is applied as before, and no other.
+        r.set_resources(None, true).unwrap();
+        let html = r#"<base href="https://cdn.example.test/"><img src="a.png">"#;
+        assert_eq!(names(r.document_resources(html, (4.0, 3.0)).unwrap()), ["image https://cdn.example.test/a.png"]);
+        let html = r#"<base href="file:///etc/"><img src="passwd">"#;
+        assert!(r.document_resources(html, (4.0, 3.0)).unwrap().is_empty());
+        assert_eq!(
+            r.warnings(),
+            ["<base href> 'file:///etc/' not applied: without a base URL only an http: or https: one is"]
         );
     }
 

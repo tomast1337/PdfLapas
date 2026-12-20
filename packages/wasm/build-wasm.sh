@@ -251,7 +251,9 @@ root=$PWD
 # 2,718,875 -> 2,719,761 B measured; budget = that size.
 # -2,172 B: base64 0.23 and image-webp 0.2.5 (Dependabot #1033, #1036), 2,719,761 -> 2,717,589 B measured;
 # budget = that size.
-GZIP_BUDGET=2717589
+# +5,142 B: a paginated document's depth counted as html5ever builds it before it is parsed, a <base href> kept to the
+# base URL's origin and overlapping WOFF tables refused (#1030), 2,717,589 -> 2,722,731 B measured; budget = that size.
+GZIP_BUDGET=2722731
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

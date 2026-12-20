@@ -240,14 +240,20 @@ impl Renderer {
             return Err(format!("the page size {}x{} in is not a size", fallback.0, fallback.1));
         }
         // Blitz recurses once per level, so a deep document would exhaust the stack: the profile parser's limit first.
-        // It stops at the first markup a browser repairs (a stray end tag), before it counts any depth; such a document
-        // is measured on the DOM Blitz builds, below.
+        // It stops at the first markup a browser repairs (a stray end tag) and counts elements a browser closes
+        // (unclosed `<li>`s), and html5ever builds a deep DOM in quadratic time (100,000 levels took 70 s), so a
+        // document it refuses is counted as html5ever would build it (#1030); its own count stands for one that count
+        // does not follow. A document neither refuses is measured on the DOM Blitz builds, below.
         let strict = dom::parse(html);
-        if let Err(DomError::TooDeep) = strict {
-            return Err(format!("elements nest deeper than {MAX_ELEMENT_DEPTH} levels"));
+        if strict.is_err() {
+            let counted = dom::nests_too_deep(html);
+            if counted == Some(true) || (counted.is_none() && matches!(strict, Err(DomError::TooDeep))) {
+                return Err(format!("elements nest deeper than {MAX_ELEMENT_DEPTH} levels"));
+            }
         }
         // With a loader, relative URLs resolve against the document's first `<base href>`, itself resolved against the
         // caller's base URL, else against the caller's (HTML §2.4.1, "document base URL"); Blitz reads no `<base>`.
+        // A `<base href>` stays on the caller's origin, or on http: or https: without a base URL (#1030).
         let mut base = self.resources.base.clone();
         if self.resources.loader && html.to_ascii_lowercase().contains("<base") {
             let probe = HtmlDocument::from_html(html, DocumentConfig::default());
@@ -259,11 +265,17 @@ impl Renderer {
                 .and_then(|node| node.attr(local_name!("href")))
                 .map(|href| href.trim().to_owned());
             if let Some(href) = href {
-                let resolved = match &base {
-                    Some(base) => base.join(&href),
-                    None => Url::parse(&href),
-                };
-                base = resolved.ok().or(base);
+                let origin = |url: &Url| (url.scheme().to_owned(), url.host_str().map(str::to_owned), url.port_or_known_default());
+                match (&base, base.as_ref().map_or_else(|| Url::parse(&href), |base| base.join(&href))) {
+                    (Some(caller), Ok(resolved)) if origin(&resolved) != origin(caller) => {
+                        self.warn(format!("<base href> '{href}' not applied: its origin is not the base URL's"));
+                    }
+                    (None, Ok(resolved)) if !["http", "https"].contains(&resolved.scheme()) => {
+                        self.warn(format!("<base href> '{href}' not applied: without a base URL only an http: or https: one is"));
+                    }
+                    (_, Ok(resolved)) => base = Some(resolved),
+                    (_, Err(_)) => {}
+                }
             }
         }
         let provider = self.resources.loader.then(|| Arc::new(Preloaded::new(&self.resources)));
@@ -280,9 +292,8 @@ impl Renderer {
             ..DocumentConfig::default()
         };
         let mut document = HtmlDocument::from_html(html, config);
-        // Building the DOM does not recurse; styling and laying it out do. Measured without recursion (#1023).
-        // shortcut: html5ever looks through every open element at each start tag, so building a DOM 100,000 deep took
-        // 70 s before this refuses it; count the depth leniently before parsing if such documents reach a server.
+        // Building the DOM does not recurse; styling and laying it out do. Measured without recursion (#1023): the
+        // lenient count above refuses only what surely nests too deep.
         if strict.is_err() {
             let mut stack = vec![(document.root_node().id, 0_usize)];
             while let Some((id, depth)) = stack.pop() {
@@ -2095,7 +2106,7 @@ fn table(walk: &Walk, id: NodeId, avoid: u32, inset: (f64, f64), page: f64, brea
 
 #[cfg(test)]
 mod tests {
-    use super::{DrawnPage, LinkTarget, Paged};
+    use super::{DocumentConfig, DrawnPage, HtmlDocument, LinkTarget, MAX_ELEMENT_DEPTH, Paged, dom};
     use crate::Renderer;
     use crate::color::Rgba;
     use crate::display_list::Op;
@@ -3003,6 +3014,90 @@ mod tests {
     }
 
     #[test]
+    fn counts_depth_leniently_no_deeper_than_html5ever_builds() {
+        // Tag soup: each document the lenient count refuses nests too deep in the DOM html5ever builds.
+        const TAGS: [&str; 44] = [
+            "<div>",
+            "</div>",
+            "<span>",
+            "</span>",
+            "<b>",
+            "</b>",
+            "<i>",
+            "</i>",
+            "<p>",
+            "</p>",
+            "<li>",
+            "</li>",
+            "<ul>",
+            "</ul>",
+            "<dd>",
+            "<dt>",
+            "</dd>",
+            "<dl>",
+            "<h1>",
+            "<h2>",
+            "</h3>",
+            "<a>",
+            "</a>",
+            "<em>",
+            "<br>",
+            "<hr>",
+            "<section>",
+            "</section>",
+            "<nobr>",
+            "<!-->",
+            "<!-- </div> -->",
+            "<x-y>",
+            "</x-y>",
+            "<title></div></title>",
+            "<pre>",
+            "</pre>",
+            "<img>",
+            "<address>",
+            "</address>",
+            "<!doctype html>",
+            "</br>",
+            "<b title='</b>'>",
+            "</body>",
+            "<menu>",
+        ];
+        let (mut seed, mut refused) = (0x2545_f491_u32, 0);
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize
+        };
+        for _ in 0..200 {
+            // A few tags per document, so some of them nest deep.
+            let mut tags = Vec::new();
+            for _ in 0..5 {
+                tags.push(TAGS[next() % TAGS.len()]);
+            }
+            let mut html = String::from("</x>");
+            for _ in 0..500 {
+                html += tags[next() % tags.len()];
+                html += "<div>";
+            }
+            if dom::nests_too_deep(&html) != Some(true) {
+                continue;
+            }
+            refused += 1;
+            let document = HtmlDocument::from_html(&html, DocumentConfig::default());
+            let (mut stack, mut deepest) = (vec![(document.root_node().id, 0_usize)], 0);
+            while let Some((id, depth)) = stack.pop() {
+                let Some(node) = document.get_node(id) else { continue };
+                let depth = depth + usize::from(node.is_element());
+                deepest = deepest.max(depth);
+                stack.extend(node.children.iter().map(|&child| (child, depth)));
+            }
+            assert!(deepest > MAX_ELEMENT_DEPTH, "{deepest}: {html}");
+        }
+        assert!(refused > 0);
+    }
+
+    #[test]
     fn refuses_what_it_does_not_draw_and_renders_a_pdf() {
         let mut r = Renderer::new();
         let error = r
@@ -3020,8 +3115,19 @@ mod tests {
             r.render_document(&repaired, (4.0, 3.0)).unwrap_err(),
             "HTML document: elements nest deeper than 256 levels"
         );
+        // Counted before html5ever builds it, which took 70 s at this depth (#1030).
+        let start = std::time::Instant::now();
+        let deep = format!("</p>{}", "<div>".repeat(100_000));
+        assert_eq!(
+            r.render_document(&deep, (4.0, 3.0)).unwrap_err(),
+            "HTML document: elements nest deeper than 256 levels"
+        );
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
         // Shallow: a debug build lays out a few hundred nested blocks past the test thread's 2 MiB stack.
         assert!(r.render_document(&format!("</p>{}", "<div>".repeat(20)), (4.0, 3.0)).is_ok());
+        // Unclosed paragraphs and list items close each other: hundreds of them render.
+        let items = r.render_document(&format!("<ul>{}</ul>{}", "<li>x".repeat(400), "<p>y".repeat(400)), (4.0, 3.0));
+        assert!(items.is_ok(), "{items:?}");
         let long = r.render_document("<div style=\"height: 10000000px\"></div>", (4.0, 3.0)).unwrap_err();
         assert_eq!(long, "HTML document: it lays out to more than the 10000 pages the WASM renderer draws");
         let pdf = r.render_document("<p>hello</p>", (4.0, 3.0)).unwrap();

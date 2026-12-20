@@ -160,6 +160,17 @@ fn sfnt_from_woff(woff: &[u8]) -> Result<Vec<u8>, String> {
     for field in [count16, 16 << selector, selector, count16.wrapping_mul(16).wrapping_sub(16 << selector)] {
         sfnt.extend_from_slice(&field.to_be_bytes());
     }
+    // Tables that share compressed bytes would inflate the same bytes again for each (#1030): the spec forbids it.
+    let mut spans = Vec::with_capacity(count);
+    for index in 0..count {
+        let record = WOFF_HEADER_SIZE + WOFF_RECORD_SIZE * index;
+        let (offset, compressed) = (u32_at(record + 4).ok_or_else(truncated)?, u32_at(record + 8).ok_or_else(truncated)?);
+        spans.push((u64::from(offset), u64::from(offset) + u64::from(compressed)));
+    }
+    spans.sort_unstable();
+    if spans.windows(2).any(|pair| matches!(pair, [(_, end), (start, _)] if start < end)) {
+        return Err("the WOFF font's tables overlap".into());
+    }
     let mut at = SFNT_HEADER_SIZE + SFNT_RECORD_SIZE * count;
     sfnt.resize(at, 0);
     for index in 0..count {
@@ -249,12 +260,17 @@ mod tests {
         want.extend_from_slice(&b"abcd".repeat(4));
         want.extend_from_slice(b"xyz\0");
         assert_eq!(sfnt, want);
-        // A table that inflates to other than its length, a record past the end, and a claim past the limit.
+        // A table that inflates to other than its length, a record past the end, a claim past the limit, and two
+        // records naming the same deflated bytes.
+        let mut overlapping = woff(&[(b"abcd", &DEFLATED, 16), (b"efgh", &DEFLATED, 16)]);
+        let first = overlapping[WOFF_HEADER_SIZE + 4..WOFF_HEADER_SIZE + 8].to_vec();
+        overlapping[WOFF_HEADER_SIZE + WOFF_RECORD_SIZE + 4..WOFF_HEADER_SIZE + WOFF_RECORD_SIZE + 8].copy_from_slice(&first);
         for (bad, error) in [
             (woff(&[(b"abcd", &DEFLATED, 15)]), "does not inflate"),
             (woff(&[(b"abcd", &DEFLATED, 17)]), "does not inflate"),
             (woff(&[(b"abcd", &DEFLATED, 16)])[..50].to_vec(), "truncated"),
             (woff(&[(b"abcd", &DEFLATED, u32::MAX)]), "unpacks to more than"),
+            (overlapping, "tables overlap"),
         ] {
             let message = sfnt_from_woff(&bad).err().unwrap_or_default();
             assert!(message.contains(error), "{error}: {message}");

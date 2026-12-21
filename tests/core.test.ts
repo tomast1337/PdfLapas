@@ -1,11 +1,15 @@
-// The experimental core spec API (#459, phases 1 and 2): validation, inheritance, and equivalence with the compatibility layer.
+// The experimental core spec API (#459, phases 1 to 3): validation, inheritance, and equivalence with the compatibility layer.
 import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { resolve } from "node:path";
 import * as esbuild from "esbuild";
-import { CORE_DEFAULTS, CoreValidationError, type DocumentSpec, image, shape, table, text, toHtml, toModel } from "../packages/pptxgenjs/src/core/browser";
+import { createElement } from "react";
+import { z } from "zod";
+import { component, CORE_DEFAULTS, type CoreOptions, CoreValidationError, type DocumentSpec, image, shape, svg, table, text, toHtml, toModel } from "../packages/pptxgenjs/src/core/browser";
 import { toHtml as nodeToHtml, toModel as nodeToModel } from "../packages/pptxgenjs/src/core/node";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { type ComponentDefinition, modelToHtml, parseModel, PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { registerReactComponent } from "../packages/react/src/index";
+import { ComponentRegistry } from "../packages/pptxgenjs/src/components/registry";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import type { RenderingTarget } from "../packages/pptxgenjs/src/target/index";
 
@@ -163,6 +167,35 @@ function compatMediaDeck(target: RenderingTarget): PuppeteerGen {
     return deck;
 }
 
+const BADGE: ComponentDefinition<{ label: string }> = { schema: z.object({ label: z.string() }), render: ({ label }, { idPrefix }) => `<p id="${idPrefix}-badge">${label}</p>` };
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="5" fill="#2E75B6"/><text x="1" y="9">Hi</text></svg>';
+const COMPONENTS: CoreOptions["components"] = registrar => {
+    registrar.registerComponent("badge", 1, BADGE);
+};
+
+/** Components and SVG objects, a component frame as a share of the page. */
+const COMPONENT_SPEC: DocumentSpec = {
+    version: 1,
+    pageSize: "16:9",
+    pages: [
+        {
+            objects: [component({ x: "50%", y: 1, w: 3, h: 2 }, { type: "badge", version: 1, props: { label: "Revenue" } }), svg({ x: "10%", y: 3, w: 2, h: 2 }, SVG, { altText: "Bar" }), svg({ x: 0.5, y: 0.5, w: 1, h: 1 }, SVG)],
+        },
+    ],
+};
+
+/** The same components and SVG objects through the PptxGenJS-compatible API. */
+function compatComponentDeck(target: RenderingTarget): PuppeteerGen {
+    const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { target });
+    const slide = deck.registerComponent("badge", 1, BADGE).addSlide();
+
+    slide.addComponent({ type: "badge", version: 1, props: { label: "Revenue" } }, { x: 5, y: 1, w: 3, h: 2 });
+    slide.addChartEx({ renderer: "svg", svg: SVG }, { x: "10%", y: 3, w: 2, h: 2, altText: "Bar" });
+    slide.addChartEx({ renderer: "svg", svg: SVG }, { x: 0.5, y: 0.5, w: 1, h: 1 });
+
+    return deck;
+}
+
 function deepFreeze<T>(value: T): T {
     if (typeof value === "object" && value !== null) {
         for (const child of Object.values(value)) {
@@ -179,7 +212,7 @@ function deepFreeze<T>(value: T): T {
 function issuesOf(spec: unknown): { path: string; message: string }[] {
     try {
         // `as`: the point is to pass what the types refuse.
-        toModel(spec as DocumentSpec);
+        toModel(spec as DocumentSpec, { components: COMPONENTS });
     } catch (error) {
         expect(error).toBeInstanceOf(CoreValidationError);
 
@@ -208,6 +241,35 @@ describe("core spec API", () => {
         expect(model).toEqual(deck.getModel());
         expect(warnings).toEqual([]);
         expect((await toHtml(MEDIA_SPEC, { target })).value.html).toBe((await deck.toHtml()).html);
+    });
+
+    test.each(TARGETS)("components and SVG objects give the compatibility layer's model and HTML for the same deck (%s)", async target => {
+        const deck = compatComponentDeck(target);
+        const { value: model, warnings } = toModel(COMPONENT_SPEC, { target, components: COMPONENTS });
+
+        expect(model).toEqual(deck.getModel());
+        expect(warnings).toEqual([]);
+        expect((await toHtml(COMPONENT_SPEC, { target, components: COMPONENTS })).value.html).toBe((await deck.toHtml()).html);
+    });
+
+    test("a component's model survives JSON and draws the same HTML through modelToHtml", async () => {
+        const model = JSON.parse(JSON.stringify(toModel(COMPONENT_SPEC, { components: COMPONENTS }).value)) as unknown;
+        const html = (await toHtml(COMPONENT_SPEC, { components: COMPONENTS })).value.html;
+
+        expect(parseModel(model)).toEqual(model);
+        expect(html).toContain('-badge">Revenue</p>');
+        const registry = new ComponentRegistry();
+
+        registry.register("badge", 1, BADGE);
+        expect((await modelToHtml(model, { components: registry })).html).toBe(html);
+    });
+
+    test("the React adapter registers a component of a core deck", async () => {
+        const spec: DocumentSpec = { version: 1, pageSize: "4:3", pages: [{ objects: [component({ x: 1, y: 1, w: 3, h: 1 }, { type: "metric", version: 2, props: { value: 42 } })] }] };
+        const Metric = ({ value }: { value: number }) => createElement("strong", null, `Value ${value}`);
+        const { value } = await toHtml(spec, { components: registrar => registerReactComponent(registrar, "metric", 2, Metric, { schema: z.object({ value: z.number() }) }) });
+
+        expect(value.html).toContain("<strong>Value 42</strong>");
     });
 
     test("a paginated table repeats its header rows on every new page", () => {
@@ -289,13 +351,18 @@ describe("core spec API", () => {
         const builtTable = table(frame, rows);
         const source = { data: PNG };
         const builtImage = image(frame, source);
+        const input = { type: "badge", version: 1, props: { label: "a" } };
+        const builtComponent = component(frame, input);
 
         frame.x = 5;
         rows[0]![0] = "c";
         source.data = "";
+        input.props.label = "b";
         expect(built).toEqual({ kind: "shape", frame: { x: 1, y: 1, w: 2, h: 1 }, geometry: { preset: "rect" } });
         expect(builtTable.rows).toEqual([["a", "b"]]);
         expect(builtImage).toEqual({ kind: "image", frame: { x: 1, y: 1, w: 2, h: 1 }, source: { data: PNG } });
+        expect(builtComponent).toEqual({ kind: "component", frame: { x: 1, y: 1, w: 2, h: 1 }, component: { type: "badge", version: 1, props: { label: "a" } } });
+        expect(svg(frame, SVG, { altText: "a" })).toEqual({ kind: "svg", frame: { x: 5, y: 1, w: 2, h: 1 }, svg: SVG, altText: "a" });
     });
 
     test("styles inherit core defaults, then the box, the paragraph and the run", () => {
@@ -344,7 +411,15 @@ describe("core spec API", () => {
             ["a colour that is not #RRGGBB", base({ kind: "shape", frame, geometry: { preset: "rect" }, style: { fill: "red" } }), "pages[1].objects[0].style.fill", '"#RRGGBB"'],
             ["a value out of range", base({ kind: "text", frame, content: [{ runs: [{ text: "a", size: 5000 }] }] }), "pages[1].objects[0].content[0].runs[0].size", "<=4000"],
             ["an unknown preset", base({ kind: "shape", frame, geometry: { preset: "blob" } }), "pages[1].objects[0].geometry.preset", "preset shape name"],
-            ["an unknown kind", base({ kind: "chart", frame }), "pages[1].objects[0].kind", 'kind "text", "shape", "image" or "table"'],
+            ["an unknown kind", base({ kind: "chart", frame }), "pages[1].objects[0].kind", 'kind "text", "shape", "image", "table", "component" or "svg"'],
+            ["an unregistered component", base({ kind: "component", frame, component: { type: "chart", version: 1, props: {} } }), "pages[1].objects[0].component", "no component chart@1 is registered"],
+            ["component props that are not an object", base({ kind: "component", frame, component: { type: "badge", version: 1, props: [1] } }), "pages[1].objects[0].component.props", "Component props must be an object"],
+            ["a component version of 0", base({ kind: "component", frame, component: { type: "badge", version: 0, props: {} } }), "pages[1].objects[0].component.version", ">=1"],
+            ["a blank component type", base({ kind: "component", frame, component: { type: " ", version: 1, props: {} } }), "pages[1].objects[0].component.type", "component type name"],
+            ["a rotated component", base({ kind: "component", frame: { ...frame, rotate: 90 }, component: { type: "badge", version: 1, props: {} } }), "pages[1].objects[0].frame", 'Unrecognized key: "rotate"'],
+            ["SVG markup without an <svg> root", base({ kind: "svg", frame, svg: "<div></div>" }), "pages[1].objects[0].svg", "SVG root"],
+            ["SVG markup that references a file", base({ kind: "svg", frame, svg: '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.com/a.png"/></svg>' }), "pages[1].objects[0].svg", "only drawing elements"],
+            ["empty SVG markup", base({ kind: "svg", frame, svg: "" }), "pages[1].objects[0].svg", "markup of an <svg> element"],
             ["image data that is not a data URI", base({ kind: "image", frame, source: { data: "image/png;base64,iVBORw0KGgo=" } }), "pages[1].objects[0].source.data", "expected a data URI"],
             ["an image source of neither kind", base({ kind: "image", frame, source: { file: "a.png" } }), "pages[1].objects[0].source", "{ path }"],
             ["an unknown sizing", base({ kind: "image", frame, source: { data: PNG }, sizing: { type: "fill", w: 1, h: 1 } }), "pages[1].objects[0].sizing.type", 'sizing of type "contain", "cover" or "crop"'],
@@ -381,7 +456,7 @@ describe("core spec API", () => {
             const issues = issuesOf(spec);
 
             expect(issues).toContainEqual({ path, message: expect.stringContaining(message) });
-            expect(() => toModel(spec as DocumentSpec)).toThrow(path);
+            expect(() => toModel(spec as DocumentSpec, { components: COMPONENTS })).toThrow(path);
         });
 
         test("every problem is listed at once", () => {

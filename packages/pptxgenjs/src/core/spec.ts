@@ -1,4 +1,5 @@
 // The experimental core document spec (#459): plain, JSON-serializable data and the builders that copy it. Browser-safe.
+import type { ComponentInput } from "@pdflapas/model";
 
 /**
  * A position or size on the page: a number is inches, as PptxGenJS `x`, `y`, `w` and `h` are; `"50%"` is that share of
@@ -184,11 +185,34 @@ export type TableSpec = {
 };
 
 /**
+ * Where a component or an SVG object sits: as Frame, without rotation or flips.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type BoxFrame = { x: Coord; y: Coord; w: Coord; h: Coord };
+
+/**
+ * A component, as PuppeteerGen addComponent() takes it: the `type` and `version` of a definition registered through
+ * CoreOptions `components`, and `props`, JSON values its definition renders into HTML inside the frame.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type ComponentSpec = { kind: "component"; frame: BoxFrame; component: ComponentInput };
+
+/**
+ * An SVG drawing: `svg` is the markup of one `<svg>` root holding only drawing elements and no external references,
+ * scaled to the frame, as PuppeteerGen addChartEx() draws an SVG. `altText` describes it.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type SvgSpec = { kind: "svg"; frame: BoxFrame; svg: string; altText?: string };
+
+/**
  * What a page holds, drawn in order.
  *
  * @experimental The core spec may change in a minor release.
  */
-export type ObjectSpec = TextSpec | ShapeSpec | ImageSpec | TableSpec;
+export type ObjectSpec = TextSpec | ShapeSpec | ImageSpec | TableSpec | ComponentSpec | SvgSpec;
 
 /**
  * One page.
@@ -246,4 +270,22 @@ export function image(frame: Frame, source: ImageSpec["source"], options: Omit<I
  */
 export function table(frame: TableFrame, rows: TableSpec["rows"], options: Omit<TableSpec, "kind" | "frame" | "rows"> = {}): TableSpec {
     return structuredClone({ ...options, kind: "table", frame, rows });
+}
+
+/**
+ * A component spec: a copy of its arguments with `kind: "component"`.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export function component(frame: BoxFrame, input: ComponentInput): ComponentSpec {
+    return structuredClone({ kind: "component", frame, component: input });
+}
+
+/**
+ * An SVG object spec: a copy of its arguments with `kind: "svg"`.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export function svg(frame: BoxFrame, markup: string, options: Omit<SvgSpec, "kind" | "frame" | "svg"> = {}): SvgSpec {
+    return structuredClone({ ...options, kind: "svg", frame, svg: markup });
 }

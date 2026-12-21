@@ -1173,28 +1173,29 @@ object-valued field covers the field's presence; its own fields have their own r
 
 ### Presentation and slides
 
-| Field                                   | Status  | HTML                                                                         |
-| --------------------------------------- | ------- | ---------------------------------------------------------------------------- |
-| `NormalizedPresentation.pageSize`       | profile | Stylesheet `@page` and `.slide-container` size.                              |
-| `PageSize.width`                        | profile | `@page { size: <width>in … }`; `.slide-container { width: <width × 96>px }`. |
-| `PageSize.height`                       | profile | `@page { size: … <height>in }`; `.slide-container { height }`.               |
-| `PageSize.name`                         | profile | `<meta name="pdflapas-page-size" content="<name>">` in the head.             |
-| `NormalizedPresentation.slides`         | profile | One `div.slide-container#slide-N` per slide that is not hidden, in order.    |
-| `NormalizedPresentation.metadata`       | profile | The [document properties](#document-properties) in the head (version 2).     |
-| `PresentationMetadata.title`            | profile | `<title>`.                                                                   |
-| `PresentationMetadata.author`           | profile | `<meta name="author" content>`.                                              |
-| `PresentationMetadata.subject`          | profile | `<meta name="description" content>`.                                         |
-| `PresentationMetadata.company`          | profile | `<meta name="pdflapas-company" content>`.                                    |
-| `PresentationMetadata.revision`         | profile | `<meta name="pdflapas-revision" content>`.                                   |
-| `PresentationMetadata.keywords`         | profile | `<meta name="keywords" content>`.                                            |
-| `PresentationMetadata.creator`          | profile | `<meta name="pdflapas-creator" content>`.                                    |
-| `PresentationMetadata.producer`         | profile | `<meta name="pdflapas-producer" content>`.                                   |
-| `PresentationMetadata.creationDate`     | profile | `<meta name="pdflapas-creation-date" content>` (UTC ISO).                    |
-| `PresentationMetadata.modificationDate` | profile | `<meta name="pdflapas-modification-date" content>` (UTC ISO).                |
-| `NormalizedSlide.background`            | profile | `.slide-container` `background-color`.                                       |
-| `NormalizedSlide.color`                 | profile | `.slide-container` custom property `--slide-text-color` (verbatim).          |
-| `NormalizedSlide.hidden`                | profile | A hidden slide has no `.slide-container`; the others keep their number N.    |
-| `NormalizedSlide.objects`               | profile | The container's `.slide-element` children, in paint order.                   |
+| Field                                   | Status       | HTML                                                                         |
+| --------------------------------------- | ------------ | ---------------------------------------------------------------------------- |
+| `NormalizedPresentation.version`        | not drawable | The model JSON's version (`MODEL_VERSION`); the profile has its own.         |
+| `NormalizedPresentation.pageSize`       | profile      | Stylesheet `@page` and `.slide-container` size.                              |
+| `PageSize.width`                        | profile      | `@page { size: <width>in … }`; `.slide-container { width: <width × 96>px }`. |
+| `PageSize.height`                       | profile      | `@page { size: … <height>in }`; `.slide-container { height }`.               |
+| `PageSize.name`                         | profile      | `<meta name="pdflapas-page-size" content="<name>">` in the head.             |
+| `NormalizedPresentation.slides`         | profile      | One `div.slide-container#slide-N` per slide that is not hidden, in order.    |
+| `NormalizedPresentation.metadata`       | profile      | The [document properties](#document-properties) in the head (version 2).     |
+| `PresentationMetadata.title`            | profile      | `<title>`.                                                                   |
+| `PresentationMetadata.author`           | profile      | `<meta name="author" content>`.                                              |
+| `PresentationMetadata.subject`          | profile      | `<meta name="description" content>`.                                         |
+| `PresentationMetadata.company`          | profile      | `<meta name="pdflapas-company" content>`.                                    |
+| `PresentationMetadata.revision`         | profile      | `<meta name="pdflapas-revision" content>`.                                   |
+| `PresentationMetadata.keywords`         | profile      | `<meta name="keywords" content>`.                                            |
+| `PresentationMetadata.creator`          | profile      | `<meta name="pdflapas-creator" content>`.                                    |
+| `PresentationMetadata.producer`         | profile      | `<meta name="pdflapas-producer" content>`.                                   |
+| `PresentationMetadata.creationDate`     | profile      | `<meta name="pdflapas-creation-date" content>` (UTC ISO).                    |
+| `PresentationMetadata.modificationDate` | profile      | `<meta name="pdflapas-modification-date" content>` (UTC ISO).                |
+| `NormalizedSlide.background`            | profile      | `.slide-container` `background-color`.                                       |
+| `NormalizedSlide.color`                 | profile      | `.slide-container` custom property `--slide-text-color` (verbatim).          |
+| `NormalizedSlide.hidden`                | profile      | A hidden slide has no `.slide-container`; the others keep their number N.    |
+| `NormalizedSlide.objects`               | profile      | The container's `.slide-element` children, in paint order.                   |
 
 ### Slide object variants
 

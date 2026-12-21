@@ -1002,7 +1002,14 @@ export type PresentationMetadata = {
     modificationDate?: string;
 };
 
+/**
+ * The version of the model's JSON form. getModel() writes it and parseModel() accepts only it, so model JSON stored by
+ * one release is refused by name, not misread, by a release whose model changed. It never reaches the HTML or the PDF.
+ */
+export const MODEL_VERSION = 1;
+
 export type NormalizedPresentation = {
+    version: typeof MODEL_VERSION;
     pageSize: PageSize;
     metadata?: PresentationMetadata;
     slides: NormalizedSlide[];

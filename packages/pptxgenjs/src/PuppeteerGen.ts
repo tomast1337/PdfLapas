@@ -1,5 +1,5 @@
 import type PptxGenJS from "pptxgenjs";
-import type { NormalizedPresentation, PresentationMetadata } from "@pdflapas/model";
+import { MODEL_VERSION, type NormalizedPresentation, type PresentationMetadata } from "@pdflapas/model";
 import { ComponentRegistry } from "./components/registry";
 import type { ComponentDefinition, ComponentProps } from "./components/types";
 import { type FontFileResult, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, type GlyphAdvancesResult, PPTX_DEFAULTS, PPTXGENJS_VERSION, type UnreadableFont } from "./defaults";
@@ -422,7 +422,12 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         const grid = RENDERING_TARGETS[this.target].pageGrid;
 
         // The PDF page the target draws the slides on; the slides are laid out on the slide's own size.
-        return { pageSize: grid ? gridPageSize(this.pageSize, grid) : this.pageSize, metadata: { ...this.metadata, ...this.pdfMetadata }, slides: this.slides.map(slide => slide.toModel(this.pageSize, this.masterSlideNumber, writtenMargins, inkCarry)) };
+        return {
+            version: MODEL_VERSION,
+            pageSize: grid ? gridPageSize(this.pageSize, grid) : this.pageSize,
+            metadata: { ...this.metadata, ...this.pdfMetadata },
+            slides: this.slides.map(slide => slide.toModel(this.pageSize, this.masterSlideNumber, writtenMargins, inkCarry)),
+        };
     }
 
     /**

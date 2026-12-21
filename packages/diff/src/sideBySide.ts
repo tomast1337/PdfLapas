@@ -2,7 +2,7 @@
 // marked on each side, then summary slides listing every change (#775). Text stays text: each side is its slide's own
 // objects, so every renderer draws it with no renderer code.
 import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTable } from "@pdflapas/model";
-import { inchesToPixels, pixelsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
+import { inchesToPixels, MODEL_VERSION, pixelsToInches, pointsToPixels, pt, px } from "@pdflapas/model";
 import type { DeckChange, DiffOptions, SlideRef } from "./change";
 import { blacklineColors, deletedRun, editTableRuns, faded, insertedRun, markText, outlineShape, withMovedText, type BlacklineColors } from "./blackline";
 import { BLACKLINE_DEFAULTS } from "./blacklineDefaults";
@@ -532,6 +532,7 @@ export function blacklineSideBySide(a: NormalizedPresentation, b: NormalizedPres
     slides.push(...summary.slides);
 
     return {
+        version: MODEL_VERSION,
         pageSize: { width: pixelsToInches(px(pageWidth)), height: pixelsToInches(px(pageHeight)), name: "side-by-side" },
         ...(b.metadata === undefined ? {} : { metadata: b.metadata }),
         slides,

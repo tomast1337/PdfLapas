@@ -1,4 +1,4 @@
-import { type CssColor, type DataUri, inches, LINK_URL_SCHEME, type NormalizedPresentation, pointsToPixels, pt, px } from "@pdflapas/model";
+import { type CssColor, type DataUri, inches, LINK_URL_SCHEME, MODEL_VERSION, type NormalizedPresentation, pointsToPixels, pt, px } from "@pdflapas/model";
 import { z } from "zod";
 import { cloneComponentProps } from "#src/components/normalize";
 import { PPTX_DEFAULTS } from "#src/defaults";
@@ -635,6 +635,7 @@ const pageLength = z.number({ error: PAGE_LENGTH_ERROR }).positive({ error: PAGE
 
 // The annotation makes tsc check that every parsed value is a NormalizedPresentation.
 const presentation: z.ZodType<NormalizedPresentation> = z.strictObject({
+    version: z.literal(MODEL_VERSION, { error: `must be ${MODEL_VERSION}, the model version this release reads; getModel() writes it` }),
     pageSize: z.strictObject({ width: pageLength, height: pageLength, name: z.string() }),
     metadata: z
         .strictObject({

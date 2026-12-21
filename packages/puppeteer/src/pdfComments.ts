@@ -34,10 +34,27 @@ export function withPdfComments(pdf: Uint8Array, comments: readonly PdfComment[]
     }
 
     const text = pdfText(pdf);
-    const trailer = readTrailer(text, commentError);
-    const offsets = objectOffsets(text, commentError);
-    const catalog = Number(REF_NUMBER.exec(trailer.root)?.[1]);
-    const pagesRoot = PAGES_REF.exec(object(text, offsets, catalog, commentError).dictionary)?.[1];
+    const read = readTrailer(text);
+
+    if (read.kind === "unexpected-shape") {
+        throw commentError(read.problem);
+    }
+
+    const trailer = read.trailer;
+    const offsetsRead = objectOffsets(text);
+
+    if (offsetsRead.kind === "unexpected-shape") {
+        throw commentError(offsetsRead.problem);
+    }
+
+    const offsets = offsetsRead.offsets;
+    const catalog = object(text, offsets, Number(REF_NUMBER.exec(trailer.root)?.[1]));
+
+    if (catalog.kind === "unexpected-shape") {
+        throw commentError(catalog.problem);
+    }
+
+    const pagesRoot = PAGES_REF.exec(catalog.dictionary)?.[1];
 
     if (pagesRoot === undefined) {
         throw commentError("its catalog has no /Pages");
@@ -48,7 +65,13 @@ export function withPdfComments(pdf: Uint8Array, comments: readonly PdfComment[]
     const nodes = [Number(pagesRoot)];
 
     for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
-        const dictionary = object(text, offsets, node, commentError).dictionary;
+        const nodeObject = object(text, offsets, node);
+
+        if (nodeObject.kind === "unexpected-shape") {
+            throw commentError(nodeObject.problem);
+        }
+
+        const dictionary = nodeObject.dictionary;
         const kids = KIDS.exec(dictionary)?.[1];
 
         if (kids !== undefined) {
@@ -74,7 +97,13 @@ export function withPdfComments(pdf: Uint8Array, comments: readonly PdfComment[]
             continue;
         }
 
-        const dictionary = object(text, offsets, page, commentError).dictionary;
+        const pageObject = object(text, offsets, page);
+
+        if (pageObject.kind === "unexpected-shape") {
+            throw commentError(pageObject.problem);
+        }
+
+        const dictionary = pageObject.dictionary;
         const box = MEDIA_BOX.exec(dictionary);
 
         if (!box) {

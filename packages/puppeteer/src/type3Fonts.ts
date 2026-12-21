@@ -20,8 +20,20 @@ export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string>
         return pdf;
     }
 
-    const offsets = objectOffsets(text, fontError);
-    const trailer = readTrailer(text, fontError);
+    const offsetsRead = objectOffsets(text);
+
+    if (offsetsRead.kind === "unexpected-shape") {
+        throw fontError(offsetsRead.problem);
+    }
+
+    const offsets = offsetsRead.offsets;
+    const read = readTrailer(text);
+
+    if (read.kind === "unexpected-shape") {
+        throw fontError(read.problem);
+    }
+
+    const trailer = read.trailer;
     const objects: PdfObject[] = [];
     let next = trailer.size;
 
@@ -63,7 +75,13 @@ export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string>
 
         for (const [, name = "", number = ""] of procedures.matchAll(CHAR_PROC)) {
             // The glyph procedure of the CharProcs stream, decoded.
-            const { dictionary, data } = object(text, offsets, Number(number), fontError);
+            const procedureObject = object(text, offsets, Number(number));
+
+            if (procedureObject.kind === "unexpected-shape") {
+                throw fontError(procedureObject.problem);
+            }
+
+            const { dictionary, data } = procedureObject;
 
             if (data === undefined) {
                 throw fontError(`glyph procedure ${Number(number)} is not a stream`);
@@ -152,7 +170,13 @@ export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string>
 
         const [llx = 0, lly = 0, urx = 0, ury = 0] = bbox;
         const box = [Math.min(llx * scale.x, urx * scale.x), Math.min(lly * scale.y, ury * scale.y), Math.max(llx * scale.x, urx * scale.x), Math.max(lly * scale.y, ury * scale.y)];
-        const descriptor = object(text, offsets, descriptorNumber, fontError).dictionary;
+        const descriptorObject = object(text, offsets, descriptorNumber);
+
+        if (descriptorObject.kind === "unexpected-shape") {
+            throw fontError(descriptorObject.problem);
+        }
+
+        const descriptor = descriptorObject.dictionary;
         const fontName = FONT_NAME.exec(descriptor)?.[1];
 
         if (fontName === undefined || !descriptor.endsWith(">>")) {
@@ -196,7 +220,13 @@ export function type3FontNames(pdf: Uint8Array): string[] {
         return [];
     }
 
-    const offsets = objectOffsets(text, fontError);
+    const offsetsRead = objectOffsets(text);
+
+    if (offsetsRead.kind === "unexpected-shape") {
+        throw fontError(offsetsRead.problem);
+    }
+
+    const offsets = offsetsRead.offsets;
     const names = new Set<string>();
 
     for (const match of text.matchAll(TYPE3_ALL)) {
@@ -218,7 +248,13 @@ function descriptorFontName(text: string, offsets: ReadonlyMap<number, number>, 
         throw fontError(`its Type 3 font ${font.number} has no /FontDescriptor`);
     }
 
-    const fontName = FONT_NAME.exec(object(text, offsets, descriptorNumber, fontError).dictionary)?.[1];
+    const descriptor = object(text, offsets, descriptorNumber);
+
+    if (descriptor.kind === "unexpected-shape") {
+        throw fontError(descriptor.problem);
+    }
+
+    const fontName = FONT_NAME.exec(descriptor.dictionary)?.[1];
 
     if (fontName === undefined) {
         throw fontError(`the descriptor of its Type 3 font ${font.number} has no /FontName`);

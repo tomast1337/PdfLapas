@@ -45,7 +45,13 @@ export function withDocumentInfo(pdf: Uint8Array, info: DocumentInfo): Uint8Arra
     const strings = Object.entries({ ...text, Creator: text.Creator || PDF_PRODUCER, Producer: text.Producer || PDF_PRODUCER }).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "");
     const dates = created && modified ? `/CreationDate ${pdfDate(created)}/ModDate ${pdfDate(modified)}` : "";
     const source = pdfText(pdf);
-    const trailer = readTrailer(source, pdfError);
+    const read = readTrailer(source);
+
+    if (read.kind === "unexpected-shape") {
+        throw pdfError(read.problem);
+    }
+
+    const trailer = read.trailer;
     const reference = trailer.info ?? { number: trailer.size, generation: 0 };
     let entries = "";
 

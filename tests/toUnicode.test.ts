@@ -53,11 +53,22 @@ describe("unifiedIdeographCmap", () => {
 /** Every ToUnicode destination of `pdf`'s newest CMaps, as text. */
 function toUnicodeText(pdf: Uint8Array): string {
     const text = pdfText(pdf);
-    const offsets = objectOffsets(text, problem => new Error(problem));
+    const read = objectOffsets(text);
+
+    if (read.kind === "unexpected-shape") {
+        throw new Error(read.problem);
+    }
+
     let destinations = "";
 
     for (const [, number] of text.matchAll(/\/ToUnicode\s+(\d+)\s+\d+\s+R/g)) {
-        const { data = "" } = object(text, offsets, Number(number), problem => new Error(problem));
+        const cmap = object(text, read.offsets, Number(number));
+
+        if (cmap.kind === "unexpected-shape") {
+            throw new Error(cmap.problem);
+        }
+
+        const data = cmap.data ?? "";
 
         for (const [, unicode = ""] of inflateSync(Buffer.from(data, "latin1"))
             .toString("latin1")

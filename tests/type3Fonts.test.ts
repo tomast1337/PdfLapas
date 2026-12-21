@@ -24,8 +24,13 @@ function fontDictionaries(pdf: Uint8Array): string[] {
     const text = pdfText(pdf);
 
     const fonts: string[] = [];
+    const read = objectOffsets(text);
 
-    for (const offset of objectOffsets(text, problem => new Error(problem)).values()) {
+    if (read.kind === "unexpected-shape") {
+        throw new Error(read.problem);
+    }
+
+    for (const offset of read.offsets.values()) {
         const body = text.slice(offset, text.indexOf("endobj", offset));
 
         if (/\/Type \/Font\b/.test(body)) {

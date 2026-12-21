@@ -341,8 +341,8 @@ puts each change there (`@pdflapas/diff`, `docs/USAGE.md`).
 
 `data-spec-id` holds the core spec `id` (`docs/CORE.md`, Ids) of a `.slide-element`
 (`NormalizedObjectStyle.id`), a `.text-paragraph` (`NormalizedTextParagraph.id`), a table `tr`
-(`NormalizedTableRow.id`) or a `td` (`NormalizedTableCell.id`): a letter, then letters, digits, `_`, `.`, `:`
-and `-`. It is written only when the node has one, so a deck without ids writes the same bytes, and no renderer
+(`NormalizedTableRow.id`) or a `td` (`NormalizedTableCell.id`): a letter, then letters, digits, `_`, `.`, `:`,
+`/` and `-`. It is written only when the node has one, so a deck without ids writes the same bytes, and no renderer
 draws it; it lets a page's elements be found by their spec node.
 
 ### Text

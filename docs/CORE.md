@@ -27,7 +27,7 @@ arguments with a `kind`, and an object literal with the same fields is the same 
 
 ## The spec
 
-- `DocumentSpec`: `{ version: 1, pageSize, pages: [{ objects, background? }] }`. `pageSize` is `"16:9"`, `"16:10"`, `"4:3"`,
+- `DocumentSpec`: `{ version: 1, pageSize, pages: [{ id?, objects, background?, pageNumber? }] }`. `pageSize` is `"16:9"`, `"16:10"`, `"4:3"`,
   `"A4"`, `"letter"` (landscape) or `{ width, height }` in inches.
 - `text(frame, content, options?)` / `{ kind: "text", ... }`: `content` is a string (one paragraph per `"\n"`) or
   paragraphs `{ runs, ...paragraph style, ...text style }`; a run is a string or `{ text, ...text style }`, and a
@@ -82,6 +82,11 @@ style?, start? }` (a PptxGenJS `numberType` name such as `"arabicPeriod"`, `"alp
   `"center"`, `"right"` or `"decimal"`; a `"\t"` in a run moves to the next stop.
 - A page's `background` is `{ color }` or `{ image }`, a picture as an image `source` (read within `imageSources`)
   stretched over the page; without one the page is white.
+- A page's `pageNumber` is `{ frame: { x, y, w, h }, style?: { font, size, color, bold }, align?, valign?, inset? }`:
+  the page's number, from 1, drawn over everything on the page as PptxGenJS `slide.slideNumber` draws it (font, size,
+  colour, bold, align, valign and inset default as for text). It counts pages as links to a page do, continuation pages
+  included; a paginated table's continuation pages do not draw one. A page's `id`, unique among all ids, names it in
+  the ids of its template's objects ([Templates, blocks and data](#templates-blocks-and-data)).
 
 **Units are PptxGenJS's:** frame `x`, `y`, `w`, `h` are inches, or `"50%"` of the page; image `sizing`, table
 `columns`, `rowHeights` and `startY` are inches; `size`, `letterSpacing`, spacing, `inset` and line and border `width`
@@ -103,10 +108,66 @@ line and border `width` up to 1,584pt; `lineSpacing.multiple` up to 9.99; `exact
 `inset` and a bullet's `indent` up to 1,584pt; a list's `start` up to 32,767; tab stops and table `columns`, `rowHeights` and `startY` up to 56 inches; `transparency` from 0 to 100. Images
 and image paths have the limits of `imageSources`.
 
+## Templates, blocks and data
+
+A document may be written with templates, blocks and data, which `expandSpec(spec, { data, blocks })` turns into
+the plain `DocumentSpec` it stands for; `toModel()`, `toHtml()` and `toPdf()` take the same `data` and `blocks` options
+and draw that spec, and `expandSpec()` is exported so a caller or a snapshot can see it. It is pure: the spec, the data
+and the blocks are copied, never modified, and the same input gives the same spec. The types are `DocumentInput`,
+`PageInput`, `ObjectInput`, `TemplateSpec`, `SlotSpec`, `BlockSpec`, `BlockDefinition`, `BlockLibrary`, `Bind`,
+`Param` and `Repeat`.
+
+- **Templates**: `templates: { [name]: { objects, slots?, background?, pageNumber? } }` at the document's top level.
+  A page names one with `template: "name"` and fills its slots with `slots: { [slot]: objects }`. A template's
+  `objects` may hold `{ kind: "slot", name }` markers; a slot the page does not fill draws the template's default,
+  `slots: { [slot]: objects }` in the template, or nothing. A template's objects are drawn under the page's own
+  `objects` (a slot's objects where the marker stands), and its `background` and `pageNumber` are the page's unless
+  the page sets its own.
+- **Blocks**: `{ kind: "block", id?, use: "name@version", params? }` anywhere an object goes, replaced by the objects
+  of the block `name@version` of the `blocks` option, `{ "name@version": { params?: { [name]: { type?, default? } },
+objects } }`. `type` is `"string"`, `"number"` or `"boolean"`; a parameter without a `default` is required. Inside
+  a block's objects, `{ param: "name" }` stands for a parameter's value, anywhere a value goes. A block may use other
+  blocks, up to 8 deep. Blocks come in an option, not the document, because a library is code the caller ships and
+  versions; the document only names what it uses, and two versions of a block live side by side.
+- **Data**: `{ bind: "path" }` anywhere a value goes (a run's text, an image's `source.data` or `path`, a cell's
+  `content`, an id, a block's parameter) stands for the value at `path` in the `data` option; `{ repeat: "path",
+as?: "item", each }` in a list (pages, objects, paragraphs, runs, rows, cells) stands for one copy of `each` per item
+  of the list at `path`, which reads the item as `as` (default `"item"`) inside it. A path is keys and list indexes,
+  `client.name` or `rows[0].total`, and nothing else: no expressions, no `length`, no inherited keys,
+  never `__proto__`, `constructor` or `prototype`. It reads the data's own keys of plain objects and the items of
+  lists. A repeat's name is read before the data, so a nested repeat reads the outer item. The value replaces the node
+  as it is, a JSON value copied, so its type must be what the spec takes there (a string for a run's text, a number
+  for a size); a value that is not JSON (a `Date`, a `Map`) is an error. Component `props` are the component's own and
+  are never bound: give a component its data in the props.
+
+**Order.** Per page, the page is placed (a repeat of pages stamps one per item), takes its template, then its nodes
+are filled: binds and repeats from the data, and blocks expanded where they stand. A block's parameters are bound
+before the block expands, so a repeat can stamp a block per item and a parameter's type is checked on the bound
+value; a block's own objects read only its parameters, never the data, so a library block means the same in every
+document. The expanded spec is then checked as a `DocumentSpec`.
+
+**Ids.** Every id in the expanded spec must still be unique. Expansion composes them with `/`, so a spec that keeps
+its own ids free of `/` never clashes with a composed one:
+
+- a template's object or slot default `x` on a page becomes `<page id>/x`, or `page<n>/x` for a page without an id,
+  `n` its place in the expanded document from 0; a slot filled by the page keeps the page's ids;
+- a block's object `x` becomes `<use id>/x`; a block whose objects have ids needs an `id` on its use;
+- a node `x` inside a repeat becomes `x/<index>`, the item's place from 0, after the rules above; an id given as
+  `{ bind }` is used as it is.
+
+Regions report the expanded ids at their paths in the expanded spec.
+
+**Errors.** Expansion problems and the expanded spec's problems are one `CoreValidationError`, each at the path the
+input has it: a template's object at `templates.<name>.objects[i]`, named once however many pages use it; a block's
+object at the use and the block, `pages[0].objects[1] > legal@2 > objects[0].frame.w`; a bound value with its data
+path, `pages[0].objects[0].content[0].runs[0].text (data "client.name")`. An unknown template, slot, block, version or
+parameter, a missing or wrongly typed parameter, a missing binding (`no data at "client.phone": "client" has no key
+"phone"`), a path that is not a data path and a repeat of what is not a list are errors at their spec paths.
+
 ## Ids
 
 Every object, paragraph, table row and table cell may carry an `id`, a string that names it for code that edits or
-inspects the document: a letter, then letters, digits, `_`, `.`, `:` or `-` (`^[A-Za-z][A-Za-z0-9_.:-]*$`), such as
+inspects the document: a letter, then letters, digits, `_`, `.`, `:`, `/` or `-` (`^[A-Za-z][A-Za-z0-9_.:/-]*$`), such as
 `"summary.total"`. `text()`, `image()`, `table()` and `svg()` take it in their options, `shape(frame, preset, style,
 { id })` and `component(frame, input, { id })` in a last argument, a paragraph and an object cell as a field, a row as
 `{ cells, id }`. An id is unique in the whole document: a second use is a `CoreValidationError` at its path, naming
@@ -226,4 +287,6 @@ Use `PuppeteerGen` for these meanwhile:
   that no rowspan of a paginated table crosses a page break, cell text direction, `tableToSlides()`.
 - Charts (`addChart()`, `addChartEx()` with ECharts options): they wait for an agreed chart spec.
 - Slide masters, placeholders, notes, rotation and flips of components and SVG objects.
+- A total-pages field: the page count is known only once paginated tables are laid out, after expansion. Template
+  objects on a paginated table's continuation pages.
 - Units other than inches, points and page percentages: they come later as separate methods, not in this spec.

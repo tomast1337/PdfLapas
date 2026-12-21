@@ -11,8 +11,9 @@ import type { PuppeteerGen, TextMeasurement } from "#src/PuppeteerGen";
 import { CORE_RENDERING_TARGET, type RenderingTarget } from "#src/target/index";
 import { PARAGRAPH_ID, ROW_ID, SPEC_ID } from "#src/normalize/specId";
 import { specRegions, type SpecRegion } from "./regions";
+import { checkedExpansion, type ExpandOptions } from "./expand";
 import { checkedSpec, CoreValidationError, rowCells, specIdIndex } from "./schema";
-import type { BoxStyle, CellLine, Coord, DocumentSpec, Frame, Link, Paragraph, ParagraphStyle, TextSpec, TextStyle } from "./spec";
+import type { BoxStyle, CellLine, Coord, DocumentInput, DocumentSpec, Frame, Link, Paragraph, ParagraphStyle, TextSpec, TextStyle } from "./spec";
 
 /**
  * What CoreOptions `components` registers definitions with, as PuppeteerGen registerComponent() does; the React adapter's
@@ -63,7 +64,7 @@ export const CORE_DEFAULTS = Object.freeze({
  *
  * @experimental The core spec may change in a minor release.
  */
-export type CoreOptions = {
+export type CoreOptions = ExpandOptions & {
     /** Whose rendering the layout matches: "powerpoint" (the default) or "libreoffice". */
     target?: RenderingTarget;
     /** Draws the HTML in toPdf(). Default under Node: the shared WASM renderer; the browser build needs one. */
@@ -289,15 +290,16 @@ export async function measureSpecText<T extends PuppeteerGen>(
 }
 
 /**
- * The spec checked and drawn into a new `Deck` (the core or the Node PuppeteerGen), for toModel(), toHtml() and toPdf(),
- * which let its CoreValidationError, listing every problem, through to the caller.
+ * The spec expanded (expandSpec), checked and drawn into a new `Deck` (the core or the Node PuppeteerGen), for toModel(),
+ * toHtml() and toPdf(), which let its CoreValidationError, listing every problem, through to the caller; with the
+ * expanded spec, whose paths the regions name.
  */
 export function specDeck<T extends PuppeteerGen>(
-    input: DocumentSpec,
+    input: DocumentInput,
     options: CoreOptions,
     Deck: new (pageSize: PageSizeInput, options: { target: RenderingTarget; renderer?: PresentationRenderer; imageSources?: ImageSourceOptions; layoutErrors?: readonly LayoutWarningCode[] }) => T,
-): T {
-    const checked = checkedSpec(input);
+): { deck: T; spec: DocumentSpec } {
+    const checked = checkedExpansion(input, options);
 
     if (checked.kind === "invalid") {
         throw new CoreValidationError(checked.issues);
@@ -342,10 +344,28 @@ export function specDeck<T extends PuppeteerGen>(
     // Every page and object of the spec, each value resolved through core's inheritance chain.
     for (const [pageIndex, page] of spec.pages.entries()) {
         const slide = deck.addSlide();
-        const { background } = page;
+        const { background, pageNumber } = page;
 
         if (background !== undefined) {
             slide.background = "color" in background ? { color: background.color.slice(1) } : { ...background.image };
+        }
+
+        if (pageNumber !== undefined) {
+            const { frame, style = {}, align = CORE_DEFAULTS.align, valign = CORE_DEFAULTS.valign, inset = CORE_DEFAULTS.inset } = pageNumber;
+            const [top, right, bottom, left] = typeof inset === "number" ? [inset, inset, inset, inset] : inset;
+
+            // Every option given, so nothing is taken from the slide number another page set (PptxGenJS writes the last one
+            // to the master). `margin` is read as [top, right, bottom, left] in points (slideNumberMargin).
+            slide.slideNumber = {
+                ...frame,
+                fontFace: style.font ?? CORE_DEFAULTS.font,
+                fontSize: style.size ?? CORE_DEFAULTS.size,
+                color: (style.color ?? CORE_DEFAULTS.color).slice(1),
+                bold: style.bold ?? CORE_DEFAULTS.bold,
+                align,
+                valign,
+                margin: [top, right, bottom, left],
+            };
         }
 
         for (const [objectIndex, object] of page.objects.entries()) {
@@ -487,5 +507,5 @@ export function specDeck<T extends PuppeteerGen>(
         }
     }
 
-    return deck;
+    return { deck, spec };
 }

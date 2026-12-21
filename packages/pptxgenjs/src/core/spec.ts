@@ -3,7 +3,7 @@ import type { ComponentInput } from "@pdflapas/model";
 
 /**
  * A node's identity (#1064), on an object, a paragraph, a table row or a cell: a letter, then letters, digits, `_`,
- * `.`, `:` and `-`, unique across the whole document. It reaches the model (`id`), the HTML (`data-spec-id`) and the
+ * `.`, `:`, `/` and `-`, unique across the whole document. It reaches the model (`id`), the HTML (`data-spec-id`) and the
  * regions toPdf() returns, and diffDecks() pairs objects by it. Optional; a node without one draws the same.
  *
  * @experimental The core spec may change in a minor release.
@@ -296,11 +296,27 @@ export type ObjectSpec = TextSpec | ShapeSpec | ImageSpec | TableSpec | Componen
 export type BackgroundSpec = { color: Color } | { image: { data: string } | { path: string } };
 
 /**
- * One page: its objects, drawn in order over its `background` (white by default).
+ * A page's number, drawn as PptxGenJS `slide.slideNumber` draws it: the page's position from 1, counting a paginated
+ * table's continuation pages, in a box over every other object of the page. Unset, a value is core's default (Calibri
+ * 18pt black, not bold, left, top, PowerPoint's Normal inset), not PptxGenJS's.
  *
  * @experimental The core spec may change in a minor release.
  */
-export type PageSpec = { objects: readonly ObjectSpec[]; background?: BackgroundSpec };
+export type PageNumberSpec = {
+    frame: BoxFrame;
+    style?: { font?: string; size?: number; color?: Color; bold?: boolean };
+    align?: "left" | "center" | "right";
+    valign?: "top" | "middle" | "bottom";
+    inset?: number | readonly [number, number, number, number];
+};
+
+/**
+ * One page: its objects, drawn in order over its `background` (white by default), and its `pageNumber`. `id` names the
+ * page: the ids of its template's nodes start with it (docs/CORE.md, "Templates"); it is not drawn.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type PageSpec = { id?: SpecId; objects: readonly ObjectSpec[]; background?: BackgroundSpec; pageNumber?: PageNumberSpec };
 
 /**
  * A named page size (landscape), or one in inches.
@@ -316,6 +332,113 @@ export type PageSizeSpec = "16:9" | "16:10" | "4:3" | "A4" | "letter" | { width:
  * @experimental The core spec may change in a minor release.
  */
 export type DocumentSpec = { version: 1; pageSize: PageSizeSpec; pages: readonly PageSpec[] };
+
+/**
+ * A value read from CoreOptions `data` by a path such as `"client.name"` or `"rows[0].total"`: keys and list indexes,
+ * no expressions. Inside a `repeat`, a path may start with the repeat's `as` name, the item.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type Bind = { bind: string };
+
+/**
+ * A block parameter's value, inside a block's objects (BlockDefinition).
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type Param = { param: string };
+
+/**
+ * In a list (pages, objects, paragraphs, runs, rows, cells), `each` once per item of the data list at `repeat`, the item
+ * named `as` (default `"item"`) for the paths inside it.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type Repeat<T> = { repeat: string; as?: string; each: T };
+
+/** `T` with `Leaf` allowed for any value and Repeat for any list item; `kind` and component props stay as they are. */
+type Expandable<T, Leaf> = T extends string | number | boolean
+    ? T | Leaf
+    : T extends ComponentInput
+      ? T
+      : T extends readonly (infer Item)[]
+        ? readonly (Expandable<Item, Leaf> | Repeat<Expandable<Item, Leaf>>)[]
+        : T extends object
+          ? { [Key in keyof T]: Key extends "kind" ? T[Key] : Expandable<T[Key], Leaf> }
+          : T;
+
+/**
+ * A use of a block from CoreOptions `blocks`: `use` is `"name@version"`, `params` its parameters' values. It expands
+ * into the block's objects, where it stands. Their ids start with the use's `id` (docs/CORE.md, "Blocks").
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type BlockSpec = { kind: "block"; id?: SpecId | Bind; use: string; params?: Readonly<Record<string, unknown>> };
+
+/**
+ * Where a template's slot is drawn: the objects the page fills it with, else the template's default for it.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type SlotSpec = { kind: "slot"; name: string };
+
+/**
+ * An object as a document spec may write it: with Bind and Repeat nodes, or a block.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type ObjectInput = Expandable<ObjectSpec, Bind> | BlockSpec;
+
+/**
+ * A page as a document spec may write it: on a `template`, filling its `slots` by name.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type PageInput = Omit<Expandable<PageSpec, Bind>, "objects"> & {
+    objects?: readonly (ObjectInput | Repeat<ObjectInput>)[];
+    template?: string;
+    slots?: Readonly<Record<string, readonly (ObjectInput | Repeat<ObjectInput>)[]>>;
+};
+
+/**
+ * A page template: `objects` drawn under the objects of each page on it, with `{ kind: "slot", name }` where a slot's
+ * objects go, `slots` the default objects of each slot, and the `background` and `pageNumber` of a page that sets none.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type TemplateSpec = {
+    objects: readonly (ObjectInput | SlotSpec | Repeat<ObjectInput>)[];
+    slots?: Readonly<Record<string, readonly (ObjectInput | Repeat<ObjectInput>)[]>>;
+    background?: Expandable<BackgroundSpec, Bind>;
+    pageNumber?: Expandable<PageNumberSpec, Bind>;
+};
+
+/**
+ * A document as toModel(), toHtml(), toPdf() and expandSpec() take it: a DocumentSpec with `templates`, pages on them,
+ * Bind and Repeat nodes and blocks. expandSpec() gives the DocumentSpec it stands for.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type DocumentInput = Omit<Expandable<DocumentSpec, Bind>, "pages"> & { pages: readonly (PageInput | Repeat<PageInput>)[]; templates?: Readonly<Record<string, TemplateSpec>> };
+
+/**
+ * A block of CoreOptions `blocks`: its `objects`, where Param nodes stand for the use's parameters, and the parameters it
+ * takes, each of a `type` (any JSON value when unset) and with a `default` (required when unset). A block reads only its
+ * parameters, not CoreOptions `data`.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type BlockDefinition = {
+    params?: Readonly<Record<string, { type?: "string" | "number" | "boolean"; default?: unknown }>>;
+    objects: readonly (Expandable<ObjectSpec, Param> | BlockSpec)[];
+};
+
+/**
+ * Blocks by `"name@version"`, such as `"disclaimer@2"`.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type BlockLibrary = Readonly<Record<string, BlockDefinition>>;
 
 /**
  * A text box spec: a copy of its arguments with `kind: "text"`.

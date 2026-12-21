@@ -36,7 +36,7 @@ const ptValue = z.number().transform(pt);
 const nonNegativePt = nonNegative.transform(pt);
 const integerFrom = (minimum: number) => z.number().int().min(minimum);
 // A core spec id (#1064), written into `data-spec-id`.
-const specId = z.string().regex(SPEC_ID_PATTERN, { error: 'must be a core spec id: a letter, then letters, digits, "_", ".", ":" or "-"' }).optional();
+const specId = z.string().regex(SPEC_ID_PATTERN, { error: 'must be a core spec id: a letter, then letters, digits, "_", ".", ":", "/" or "-"' }).optional();
 // NormalizedChartTurnedLabelLength.
 const turnedLabelLength = z.strictObject({ height: z.number().positive(), em: nonNegative, lineEm: nonNegative });
 // NormalizedChartSideLegendRoom.

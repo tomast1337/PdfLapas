@@ -7,16 +7,17 @@ import { PuppeteerGen } from "#src/PuppeteerGen";
 import { type Built, built, CORE_DEFAULTS, type CoreOptions, measureSpecText, type MeasureTextOptions, specDeck } from "./deck";
 import { CoreValidationError } from "./schema";
 import type { MeasuredLine, TextMeasurement } from "#src/PuppeteerGen";
-import type { DocumentSpec, TextSpec } from "./spec";
+import type { DocumentInput, TextSpec } from "./spec";
 
 /**
  * The normalized model of a document spec, as PuppeteerGen getModel() returns it: modelToHtml() and modelToPdf() take it.
- * Throws CoreValidationError for an invalid spec; the spec is copied, never modified.
+ * Expands the document (expandSpec) first. Throws CoreValidationError for an invalid spec; the spec is copied, never
+ * modified.
  *
  * @experimental The core spec may change in a minor release.
  */
-export function toModel(spec: DocumentSpec, options: CoreOptions = {}): Built<NormalizedPresentation> {
-    const deck = specDeck(spec, options, PuppeteerGen);
+export function toModel(input: DocumentInput, options: CoreOptions = {}): Built<NormalizedPresentation> {
+    const { deck, spec } = specDeck(input, options, PuppeteerGen);
     const value = deck.getModel();
 
     return built(value, deck, spec, options, layoutWarnings(value));
@@ -27,8 +28,8 @@ export function toModel(spec: DocumentSpec, options: CoreOptions = {}): Built<No
  *
  * @experimental The core spec may change in a minor release.
  */
-export async function toHtml(spec: DocumentSpec, options: CoreOptions = {}): Promise<Built<HtmlPresentationDocument>> {
-    const deck = specDeck(spec, options, PuppeteerGen);
+export async function toHtml(input: DocumentInput, options: CoreOptions = {}): Promise<Built<HtmlPresentationDocument>> {
+    const { deck, spec } = specDeck(input, options, PuppeteerGen);
     const value = await deck.toHtml();
 
     return built(value, deck, spec, options, deck.layoutWarnings());
@@ -39,8 +40,8 @@ export async function toHtml(spec: DocumentSpec, options: CoreOptions = {}): Pro
  *
  * @experimental The core spec may change in a minor release.
  */
-export async function toPdf(spec: DocumentSpec, options: CoreOptions = {}): Promise<Built<Uint8Array>> {
-    const deck = specDeck(spec, options, PuppeteerGen);
+export async function toPdf(input: DocumentInput, options: CoreOptions = {}): Promise<Built<Uint8Array>> {
+    const { deck, spec } = specDeck(input, options, PuppeteerGen);
     const value = await deck.toPdf();
 
     return built(value, deck, spec, options, deck.layoutWarnings());
@@ -52,8 +53,8 @@ export async function toPdf(spec: DocumentSpec, options: CoreOptions = {}): Prom
  *
  * @experimental The core spec may change in a minor release.
  */
-export async function snapshot(spec: DocumentSpec, options: CoreOptions = {}): Promise<DocumentSnapshot> {
-    return deckSnapshot(specDeck(spec, options, PuppeteerGen));
+export async function snapshot(input: DocumentInput, options: CoreOptions = {}): Promise<DocumentSnapshot> {
+    return deckSnapshot(specDeck(input, options, PuppeteerGen).deck);
 }
 
 export type { DocumentSnapshot, SnapshotChange, SnapshotComparison, SnapshotField, SnapshotSet } from "#src/snapshot";
@@ -73,12 +74,17 @@ export async function measureText(content: TextSpec["content"], options: Measure
 
 export { compareSnapshots, CORE_DEFAULTS, CoreValidationError, LayoutError };
 export { component, image, shape, svg, table, text } from "./spec";
+export { expandSpec, type ExpandOptions } from "./expand";
 export type { Built, ComponentRegistrar, CoreOptions, MeasureTextOptions } from "./deck";
 export type { MeasuredLine, TextMeasurement };
 export type { SpecRegion } from "./regions";
 export type { CoreValidationIssue } from "./schema";
 export type {
     BackgroundSpec,
+    Bind,
+    BlockDefinition,
+    BlockLibrary,
+    BlockSpec,
     BoxFrame,
     BoxStyle,
     Bullet,
@@ -88,25 +94,33 @@ export type {
     Color,
     ComponentSpec,
     Coord,
+    DocumentInput,
     DocumentSpec,
     Frame,
     ImageSpec,
     LineDash,
     Link,
     NumberStyle,
+    ObjectInput,
     ObjectSpec,
+    PageInput,
+    PageNumberSpec,
     PageSizeSpec,
     PageSpec,
     Paragraph,
+    Param,
+    Repeat,
     ParagraphStyle,
     RowSpec,
     Run,
     ShapeSpec,
+    SlotSpec,
     SpecId,
     SvgSpec,
     TableFrame,
     TableSpec,
     TabStop,
+    TemplateSpec,
     TextSpec,
     TextStyle,
 } from "./spec";

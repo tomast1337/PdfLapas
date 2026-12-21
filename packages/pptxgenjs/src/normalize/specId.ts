@@ -9,10 +9,10 @@ export const PARAGRAPH_ID = Symbol("paragraphId");
 export const ROW_ID = Symbol("rowId");
 
 /**
- * What an id is: a letter, then letters, digits, `_`, `.`, `:` and `-`. It goes into the HTML as `data-spec-id` as it
- * is, and reads well in a path or a selector.
+ * What an id is: a letter, then letters, digits, `_`, `.`, `:`, `/` and `-`. It goes into the HTML as `data-spec-id` as
+ * it is, and reads well in a path or a selector. `/` joins the parts of the ids a spec's expansion makes (core/expand.ts).
  */
-export const SPEC_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
+export const SPEC_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.:/-]*$/;
 
 /** The id under `key` on an options object, if the core spec set one; PptxGenJS input may pass any value, `null` too. */
 export function specId(options: unknown, key: typeof SPEC_ID | typeof PARAGRAPH_ID | typeof ROW_ID): { id: string } | Record<string, never> {

@@ -4,5 +4,6 @@ pub(crate) mod draw;
 pub(crate) mod embolden;
 pub(crate) mod font;
 pub(crate) mod layout;
+pub(crate) mod measure;
 pub(crate) mod outline;
 pub(crate) mod tabs;

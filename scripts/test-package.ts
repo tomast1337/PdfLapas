@@ -164,7 +164,7 @@ import PuppeteerGen, {
     type PptxTextPropsOptions,
 } from "${names.main}";
 import { blacklineModel, blacklineSideBySide, changeLine, diffDecks, diffHtml, sideBySideComponents } from "@pdflapas/diff";
-import { CoreValidationError, table, text, toModel as coreToModel, toPdf as coreToPdf } from "@pdflapas/pptxgenjs/core";
+import { CoreValidationError, measureText, table, text, toModel as coreToModel, toPdf as coreToPdf, type TextMeasurement } from "@pdflapas/pptxgenjs/core";
 
 const options: PptxTextPropsOptions = {
     x: 1, y: 1, w: 3, h: 1,
@@ -219,6 +219,10 @@ const coreSpec = { version: 1, pageSize: "16:9", pages: [{ objects: [text({ x: 1
 if (coreToModel(coreSpec).value.slides[0]?.objects.map(object => object.kind).join() !== "text,table") throw new Error("Built core subpath did not lay out a text box and a table");
 if (new TextDecoder("latin1").decode((await coreToPdf(coreSpec)).value.subarray(0, 5)) !== "%PDF-") throw new Error("Built core subpath did not draw with the default renderer");
 if (!(await Promise.resolve().then(() => coreToModel({ ...coreSpec, version: 2 } as never)).then(() => false, error => error instanceof CoreValidationError))) throw new Error("Built core subpath accepted spec version 2");
+// measureText (#1063) through the shared default renderer: the lines of a box too narrow for one, and on PuppeteerGen.
+const measured: TextMeasurement = await measureText("Core spec measured in the packed package", { width: 1.5, style: { font: "Arial", size: 18 } });
+if (measured.lines.length < 2 || measured.lines.map(line => line.text).join("") !== "Core spec measured in the packed package" || !(measured.height > 0)) throw new Error(\`Built core subpath measured \${JSON.stringify(measured)}\`);
+if ((await new PuppeteerGen().measureText("Measured", { w: 3, fontFace: "Arial" })).lines.length !== 1) throw new Error("Built PuppeteerGen.measureText() did not measure one line");
 await closeBrowser();
 await closeDefaultRenderer();
 console.log("standalone package consumer passed");

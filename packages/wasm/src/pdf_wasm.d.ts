@@ -44,6 +44,11 @@ export class Renderer {
      */
     documentResources(html: string, width: number, height: number): string[];
     /**
+     * Every text box of a PdfLapas HTML profile document laid out as `renderHtml` lays it out, its lines reported
+     * instead of drawn, as JSON (`measureText`, docs/CORE.md "Measuring text").
+     */
+    measureText(html: string): string;
+    /**
      * The run faces of the last render no registered font provides.
      */
     missingFonts(): MissingFont[];
@@ -80,6 +85,7 @@ export interface InitOutput {
     readonly renderer_componentDisplayList: (a: number, b: number, c: number, d: number) => void;
     readonly renderer_documentDisplayList: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly renderer_documentResources: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly renderer_measureText: (a: number, b: number, c: number, d: number) => void;
     readonly renderer_missingFonts: (a: number, b: number) => void;
     readonly renderer_new: () => number;
     readonly renderer_renderDocument: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

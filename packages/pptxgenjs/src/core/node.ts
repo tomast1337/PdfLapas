@@ -5,9 +5,10 @@ import { compareSnapshots, type DocumentSnapshot, snapshot as deckSnapshot } fro
 import { LayoutError } from "#src/LayoutError";
 // The package's main entry, which the build keeps an import of, so the shared WASM renderer is one per process.
 import { PuppeteerGen } from "#src/index";
-import { type Built, built, CORE_DEFAULTS, type CoreOptions, specDeck } from "./deck";
+import { type Built, built, CORE_DEFAULTS, type CoreOptions, measureSpecText, type MeasureTextOptions, specDeck } from "./deck";
 import { CoreValidationError } from "./schema";
-import type { DocumentSpec } from "./spec";
+import type { MeasuredLine, TextMeasurement } from "#src/PuppeteerGen";
+import type { DocumentSpec, TextSpec } from "./spec";
 
 /**
  * The normalized model of a document spec, as PuppeteerGen getModel() returns it: modelToHtml() and modelToPdf() take it.
@@ -56,11 +57,25 @@ export async function snapshot(spec: DocumentSpec, options: CoreOptions = {}): P
     return deckSnapshot(specDeck(spec, options, PuppeteerGen));
 }
 
-export { compareSnapshots, CORE_DEFAULTS, CoreValidationError, LayoutError };
 export type { DocumentSnapshot, SnapshotChange, SnapshotComparison, SnapshotField, SnapshotSet } from "#src/snapshot";
 export type { LayoutWarning, LayoutWarningCode } from "@pdflapas/model";
+
+/**
+ * The lines of `content` in a top-aligned text box `options.width` inches wide, as toPdf() draws a text spec of that
+ * content, `style`, `inset` and `wrap`, measured by the layout that draws it (#1063): line breaks and positions are the
+ * render's own. Needs a renderer that measures text (the WASM renderer; the Node entry's default); throws for PDFKit
+ * and Chromium, whose layouts differ. Throws CoreValidationError for invalid content or options.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export async function measureText(content: TextSpec["content"], options: MeasureTextOptions): Promise<TextMeasurement> {
+    return measureSpecText(content, options, PuppeteerGen);
+}
+
+export { compareSnapshots, CORE_DEFAULTS, CoreValidationError, LayoutError };
 export { component, image, shape, svg, table, text } from "./spec";
-export type { Built, ComponentRegistrar, CoreOptions } from "./deck";
+export type { Built, ComponentRegistrar, CoreOptions, MeasureTextOptions } from "./deck";
+export type { MeasuredLine, TextMeasurement };
 export type { SpecRegion } from "./regions";
 export type { CoreValidationIssue } from "./schema";
 export type {

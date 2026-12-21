@@ -87,6 +87,13 @@ impl Renderer {
         self.0.document_display_list(html, (width, height)).map_err(|e| JsError::new(&e))
     }
 
+    /// Every text box of a PdfLapas HTML profile document laid out as `renderHtml` lays it out, its lines reported
+    /// instead of drawn, as JSON (`measureText`, docs/CORE.md "Measuring text").
+    #[wasm_bindgen(js_name = measureText)]
+    pub fn measure_text(&mut self, html: &str) -> Result<String, JsError> {
+        self.0.measure_text(html).map_err(|e| JsError::new(&e))
+    }
+
     pub fn warnings(&self) -> Vec<String> {
         self.0.warnings()
     }

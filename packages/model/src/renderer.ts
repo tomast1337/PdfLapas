@@ -1,3 +1,4 @@
+import type { MissingFont } from "./missingFont";
 import type { DataUri, NormalizedPresentation, PageSizeInput } from "./types";
 
 /**
@@ -24,7 +25,37 @@ export interface PresentationRenderer {
      * when it is present and the deck has no components; the PDF must be the same bytes render() gives.
      */
     renderModelHtml?(request: ModelHtmlRequest): Promise<Uint8Array>;
+    /**
+     * Optional: lays out every text box of a profile document as render() lays it out and reports its lines instead of
+     * drawing them (`measureText`, #1063). Only a renderer whose measurement is its own layout implements it.
+     */
+    measureText?(document: HtmlPresentationDocument): Promise<TextBoxMeasurements>;
 }
+
+/**
+ * One line of a measured text box, in CSS px from the box's top-left corner, its insets included: its paragraph's index,
+ * its text, where its glyphs start and how wide they are without the spaces it ends in, its baseline, and the top and
+ * bottom of the slot it takes down its paragraph.
+ */
+export type MeasuredTextLine = {
+    readonly paragraph: number;
+    readonly text: string;
+    readonly x: number;
+    readonly width: number;
+    readonly baseline: number;
+    readonly top: number;
+    readonly bottom: number;
+};
+
+/**
+ * A text box as PresentationRenderer.measureText() reports it, in CSS px: `height` holds every line and the insets (the
+ * height `fit: "resize"` grows the box to). A box whose lines do not run left to right across it (vertical or stacked
+ * text) is `horizontal: false` and has no lines.
+ */
+export type MeasuredTextBox = { readonly name: string; readonly horizontal: boolean; readonly height: number; readonly lines: readonly MeasuredTextLine[] };
+
+/** What PresentationRenderer.measureText() returns: the document's text boxes in slide and object order, and what the layout could not do as asked. */
+export type TextBoxMeasurements = { readonly boxes: readonly MeasuredTextBox[]; readonly warnings: readonly string[]; readonly missingFonts: readonly MissingFont[] };
 
 /** What toPdf() hands PresentationRenderer.renderModelHtml(): plain data, cloned into another thread as it is. */
 export type ModelHtmlRequest = {

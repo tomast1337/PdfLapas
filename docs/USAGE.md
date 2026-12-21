@@ -683,6 +683,12 @@ WASM also writes them to the XMP packet; Puppeteer writes no XMP.
 - `defineSlideMaster(props: SlideMasterProps): void`
     - Defines a slide master that `addSlide({ masterName })` adds slides on; see [Slide Masters](#slide-masters)
 
+- `measureText(text: TextInput, options?: TextPropsOptions): Promise<TextMeasurement>`
+    - Lays out the text box `addText(text, options)` would add, as the renderer draws it, and returns its `height` and
+      `lines` (text, `x`, `width`, `baseline`, `top`, `bottom`, in inches from the box's top-left corner) and
+      `warnings`, without adding it. Needs the WASM renderer (the default); throws for PDFKit and Chromium, whose
+      layouts differ. See [CORE.md, "Measuring text"](CORE.md#measuring-text)
+
 - `setPageSize(pageSize: PageSize): void`
     - Changes the page size of the presentation
 
@@ -728,7 +734,8 @@ producer, pass `imageSources: { baseDir }` to confine them or `{ allowLocalPaths
 
 `toModel`, `toHtml` and `toPdf` from `@pdflapas/pptxgenjs/core` take a whole document as plain JSON-serializable data
 (text boxes, preset shapes, images, tables, components and SVG objects for now) and return `{ value, warnings }`, with PptxGenJS's units, explicit paragraphs
-and one `CoreValidationError` listing every problem. See [CORE.md](CORE.md).
+and one `CoreValidationError` listing every problem. `measureText(content, { width, style })` returns the lines a
+text box of that content breaks into and their positions, as the WASM renderer draws them. See [CORE.md](CORE.md).
 
 ### PuppeteerSlide Class
 

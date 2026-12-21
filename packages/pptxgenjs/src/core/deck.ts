@@ -13,6 +13,8 @@ import { PARAGRAPH_ID, ROW_ID, SPEC_ID } from "#src/normalize/specId";
 import { specRegions, type SpecRegion } from "./regions";
 import { checkedExpansion, type ExpandOptions } from "./expand";
 import { checkedSpec, CoreValidationError, rowCells, specIdIndex } from "./schema";
+import { type FlowLayout, layoutFlows } from "./flow";
+import { LayoutError } from "#src/LayoutError";
 import type { BoxStyle, CellLine, Coord, DocumentInput, DocumentSpec, Frame, Link, Paragraph, ParagraphStyle, TextSpec, TextStyle } from "./spec";
 
 /**
@@ -92,11 +94,55 @@ export type CoreOptions = ExpandOptions & {
  *
  * @experimental The core spec may change in a minor release.
  */
-export type Built<T> = { value: T; warnings: readonly string[]; layoutWarnings: readonly LayoutWarning[]; regions?: readonly SpecRegion[] };
+export type Built<T> = { value: T; warnings: readonly string[]; layoutWarnings: readonly LayoutWarning[]; regions?: readonly SpecRegion[]; flows?: readonly FlowLayout[] };
 
-/** `value` with the deck's warnings, its layout warnings and, when asked, the regions of the spec's ids. */
-export function built<T>(value: T, deck: PuppeteerGen, spec: DocumentSpec, options: CoreOptions, layoutWarnings: readonly LayoutWarning[]): Built<T> {
-    return { value, warnings: deck.warnings(), layoutWarnings, ...(options.regions ? { regions: specRegions(deck.getModel(), specIdIndex(spec)) } : {}) };
+/** A document's flows as layoutFlows() laid them out. */
+type Layout = { flows: FlowLayout[]; continued: ReadonlyMap<string, string> };
+
+/**
+ * `value` with the deck's warnings, its layout warnings and, when asked, the regions of the spec's ids; with the
+ * document's flows when it has any, their overflow in the layout warnings.
+ */
+export function built<T>(value: T, deck: PuppeteerGen, spec: DocumentSpec, options: CoreOptions, layoutWarnings: readonly LayoutWarning[], layout?: Layout): Built<T> {
+    return {
+        value,
+        warnings: deck.warnings(),
+        layoutWarnings: layout ? withFlowWarnings(layoutWarnings, deck, layout) : layoutWarnings,
+        ...(options.regions ? { regions: specRegions(deck.getModel(), specIdIndex(spec), layout?.continued) } : {}),
+        ...(layout ? { flows: layout.flows } : {}),
+    };
+}
+
+/**
+ * `warnings` with a `textOverflow` for each flow whose text did not all fit, on its last box, in page and paint order.
+ * The box is found in the model, where a paginated table's continuation pages count.
+ */
+export function withFlowWarnings(warnings: readonly LayoutWarning[], deck: PuppeteerGen, layout: Layout): LayoutWarning[] {
+    const merged = [...warnings];
+    const slides = deck.getModel().slides;
+
+    for (const flow of layout.flows) {
+        const last = flow.boxes.at(-1);
+
+        if (flow.overflow.length === 0 || last === undefined) {
+            continue;
+        }
+
+        for (const [slide, { objects }] of slides.entries()) {
+            const object = objects.findIndex(drawn => drawn.style.id === last.id);
+
+            if (object < 0) {
+                continue;
+            }
+
+            const warning: LayoutWarning = { code: "textOverflow", page: slide + 1, object, id: last.id };
+            const at = merged.findIndex(other => other.page > warning.page || (other.page === warning.page && other.object > object));
+
+            merged.splice(at < 0 ? merged.length : at, 0, warning);
+        }
+    }
+
+    return merged;
 }
 
 const PAGE_SIZE_NAMES = {
@@ -289,24 +335,112 @@ export async function measureSpecText<T extends PuppeteerGen>(
     return deck.measureText(runs, textOptions);
 }
 
-/**
- * The spec expanded (expandSpec), checked and drawn into a new `Deck` (the core or the Node PuppeteerGen), for toModel(),
- * toHtml() and toPdf(), which let its CoreValidationError, listing every problem, through to the caller; with the
- * expanded spec, whose paths the regions name.
- */
-export function specDeck<T extends PuppeteerGen>(
-    input: DocumentInput,
-    options: CoreOptions,
-    Deck: new (pageSize: PageSizeInput, options: { target: RenderingTarget; renderer?: PresentationRenderer; imageSources?: ImageSourceOptions; layoutErrors?: readonly LayoutWarningCode[] }) => T,
-): { deck: T; spec: DocumentSpec } {
+/** The constructor of the core or the Node PuppeteerGen, with the options the core passes it. */
+type DeckClass<T extends PuppeteerGen> = new (pageSize: PageSizeInput, options: { target: RenderingTarget; renderer?: PresentationRenderer; imageSources?: ImageSourceOptions; layoutErrors?: readonly LayoutWarningCode[] }) => T;
+
+/** The document expanded (expandSpec) and checked. Throws its CoreValidationError, listing every problem. */
+export function checkedDocument(input: DocumentInput, options: CoreOptions): DocumentSpec {
     const checked = checkedExpansion(input, options);
 
     if (checked.kind === "invalid") {
         throw new CoreValidationError(checked.issues);
     }
 
-    const spec = checked.spec;
-    const pageSize = typeof spec.pageSize === "string" ? PAGE_SIZE_NAMES[spec.pageSize] : { ...spec.pageSize, name: "Custom" };
+    return checked.spec;
+}
+
+/** The page size of a spec as PuppeteerGen takes it. */
+function deckPageSize(spec: DocumentSpec): PageSizeInput & { width: number; height: number } {
+    return typeof spec.pageSize === "string" ? PAGE_SIZE_NAMES[spec.pageSize] : { ...spec.pageSize, name: "Custom" };
+}
+
+/**
+ * The checked document with its flows laid out (layoutFlows()), measured by the `Deck`'s measureText() on the
+ * document's target: by `options.renderer` when it measures, else by the Deck's default. The laid-out spec is checked
+ * again, for ids its continuation pages name. Without flows, the spec as it is.
+ */
+export async function laidOutSpec<T extends PuppeteerGen>(spec: DocumentSpec, options: CoreOptions, Deck: DeckClass<T>): Promise<{ spec: DocumentSpec; layout?: Layout }> {
+    let flows = false;
+
+    for (const page of spec.pages) {
+        for (const object of page.objects) {
+            flows ||= object.kind === "flow";
+        }
+    }
+
+    if (!flows) {
+        return { spec };
+    }
+
+    const pageSize = deckPageSize(spec);
+    const renderer = options.renderer?.measureText ? { renderer: options.renderer } : {};
+    const measurer = new Deck(pageSize, { target: options.target ?? CORE_RENDERING_TARGET, ...renderer });
+    const laid = await layoutFlows(spec, { page: pageSize, inset: CORE_DEFAULTS.inset }, async box => {
+        const { runs, options: textOptions } = textBox(box);
+
+        return (await measurer.measureText(runs, textOptions)).lines;
+    });
+    const checked = checkedSpec(laid.spec);
+
+    if (checked.kind === "invalid") {
+        throw new CoreValidationError(checked.issues);
+    }
+
+    return { spec: checked.spec, layout: { flows: laid.flows, continued: laid.continued } };
+}
+
+/**
+ * The document expanded, checked, its flows laid out and drawn into a new `Deck`, for toHtml(), toPdf() and snapshot().
+ * Throws the LayoutError of `options.layoutErrors` for a flow's overflow here, with the deck's own warnings of those
+ * codes, since the deck does not see it.
+ */
+export async function laidOutDeck<T extends PuppeteerGen>(input: DocumentInput, options: CoreOptions, Deck: DeckClass<T>): Promise<{ deck: T; spec: DocumentSpec; layout?: Layout }> {
+    const { spec, layout } = await laidOutSpec(checkedDocument(input, options), options, Deck);
+    const deck = specDeck(spec, options, Deck);
+
+    if (layout && options.layoutErrors?.length) {
+        const errors = [];
+
+        for (const warning of withFlowWarnings(deck.layoutWarnings(), deck, layout)) {
+            if (options.layoutErrors.includes(warning.code)) {
+                errors.push(warning);
+            }
+        }
+
+        if (errors.length) {
+            throw new LayoutError(errors);
+        }
+    }
+
+    return { deck, spec, ...(layout ? { layout } : {}) };
+}
+
+/** Refuses a document with flows where the layout cannot measure: toModel(), which is synchronous. */
+export function refuseFlows(spec: DocumentSpec): void {
+    const issues = [];
+
+    for (const [pageIndex, page] of spec.pages.entries()) {
+        for (const [objectIndex, object] of page.objects.entries()) {
+            if (object.kind === "flow") {
+                issues.push({
+                    path: `pages[${pageIndex}].objects[${objectIndex}]`,
+                    message: "a flow is laid out by measuring its text, which is asynchronous: pass the spec of await layoutSpec(spec, options) to toModel(), or use toHtml(), toPdf() or snapshot(), which lay it out",
+                });
+            }
+        }
+    }
+
+    if (issues.length) {
+        throw new CoreValidationError(issues);
+    }
+}
+
+/**
+ * The checked, flow-free spec drawn into a new `Deck` (the core or the Node PuppeteerGen), for toModel(), toHtml() and
+ * toPdf(), which let its CoreValidationError through to the caller.
+ */
+export function specDeck<T extends PuppeteerGen>(spec: DocumentSpec, options: CoreOptions, Deck: DeckClass<T>): T {
+    const pageSize = deckPageSize(spec);
     const deck = new Deck(pageSize, {
         target: options.target ?? CORE_RENDERING_TARGET,
         ...(options.renderer ? { renderer: options.renderer } : {}),
@@ -500,6 +634,8 @@ export function specDeck<T extends PuppeteerGen>(
 
                     throw error;
                 }
+            } else if (object.kind === "flow") {
+                throw new Error("specDeck(): lay a document's flows out (laidOutSpec) before drawing it");
             } else {
                 // `as`: the schema accepts only names of CORE_SVG_SHAPES, PptxGenJS's own ShapeType values.
                 slide.addShape(object.geometry.preset as PptxGenJS.SHAPE_NAME, { ...placed(object.frame, object.style), ...(object.allowOverlap ? { allowOverlap: true } : {}), ...objectId });
@@ -507,5 +643,5 @@ export function specDeck<T extends PuppeteerGen>(
         }
     }
 
-    return { deck, spec };
+    return deck;
 }

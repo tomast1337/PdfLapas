@@ -5,7 +5,7 @@ import { CORE_SVG_SHAPES } from "#src/normalize/shape/index";
 import { RESOLVED_IMAGE } from "#src/normalize/image";
 import { cloneComponentProps } from "#src/components/normalize";
 import { SPEC_ID_PATTERN } from "#src/normalize/specId";
-import type { CellSpec, Color, Coord, DocumentSpec, Paragraph, RowSpec, TableSpec } from "./spec";
+import type { CellSpec, Color, Coord, DocumentSpec, FlowSpec, Paragraph, RowSpec, TableSpec } from "./spec";
 
 const { fontSizePt, charSpacingPt, lineWidthPt } = PPTX_DEFAULTS.limits;
 // The page sides PowerPoint allows, in inches.
@@ -135,7 +135,8 @@ const paragraphStyleFields = {
 
 const runObjectSchema = z.strictObject({ text: z.string(), ...textStyleFields });
 const runSchema = shaped(value => (typeof value === "string" ? z.string() : runObjectSchema));
-const paragraphsSchema = z.array(z.strictObject({ runs: z.array(runSchema).min(1, { error: 'a paragraph needs at least one run; write [""] for an empty one' }), id: idSchema, ...paragraphStyleFields, ...textStyleFields })).min(1);
+const paragraphFields = { runs: z.array(runSchema).min(1, { error: 'a paragraph needs at least one run; write [""] for an empty one' }), id: idSchema, ...paragraphStyleFields, ...textStyleFields };
+const paragraphsSchema = z.array(z.strictObject(paragraphFields)).min(1);
 const contentSchema = shaped(value => (typeof value === "string" ? z.string() : paragraphsSchema));
 const valignSchema = z.enum(["top", "middle", "bottom"]).optional();
 const insetSchema = z.union([points(MAX_SPACING_PT), z.tuple([points(MAX_SPACING_PT), points(MAX_SPACING_PT), points(MAX_SPACING_PT), points(MAX_SPACING_PT)])]).optional();
@@ -332,6 +333,64 @@ const componentSchema = z.strictObject({
 
 const svgSchema = z.strictObject({ kind: z.literal("svg"), id: idSchema, frame: boxFrameSchema, svg: z.string().min(1, { error: "expected the markup of an <svg> element" }), altText: z.string().optional(), allowOverlap: z.boolean().optional() });
 
+const backgroundSchema = z.union([z.strictObject({ color }), z.strictObject({ image: imageSourceSchema })], { error: "expected a background { color } or { image }" });
+const pageNumberSchema = z.strictObject({
+    frame: boxFrameSchema,
+    style: z.strictObject({ font: textStyleFields.font, size: textStyleFields.size, color: textStyleFields.color, bold: textStyleFields.bold }).optional(),
+    align: z.enum(["left", "center", "right"]).optional(),
+    valign: valignSchema,
+    inset: insetSchema,
+});
+const fixedObjectSchema = z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema, componentSchema, svgSchema], { error: 'expected an object with kind "text", "shape", "image", "table", "component" or "svg"' });
+
+// More columns than this is a typo, not a layout.
+const MAX_COLUMNS = 16;
+const lineCount = z.int().min(1).max(MAX_SPACING_PT);
+const flowControlFields = { keepTogether: z.boolean().optional(), orphans: lineCount.optional(), widows: lineCount.optional() };
+const columnsSchema = z.int().min(1).max(MAX_COLUMNS).optional();
+const gapSchema = z.number().min(0).max(MAX_COORD_INCHES).optional();
+const flowParagraphsSchema = z.array(z.strictObject({ ...paragraphFields, ...flowControlFields, keepWithNext: z.boolean().optional(), breakBefore: z.enum(["column", "page"]).optional() })).min(1);
+
+const flowSchema = z
+    .strictObject({
+        kind: z.literal("flow"),
+        id: z.string().regex(SPEC_ID_PATTERN, { error: 'expected an id: a letter, then letters, digits, "_", ".", ":", "/" or "-"; a flow needs one, which names its boxes' }),
+        frame: boxFrameSchema,
+        columns: columnsSchema,
+        gap: gapSchema,
+        content: shaped(value => (typeof value === "string" ? z.string() : flowParagraphsSchema)),
+        style: z.strictObject({ ...textStyleFields, ...paragraphStyleFields, ...flowControlFields }).optional(),
+        inset: insetSchema,
+        box: boxStyleSchema.optional(),
+        allowOverlap: z.boolean().optional(),
+        continue: z
+            .strictObject({
+                frame: boxFrameSchema.optional(),
+                columns: columnsSchema,
+                gap: gapSchema,
+                under: z.array(fixedObjectSchema).optional(),
+                over: z.array(fixedObjectSchema).optional(),
+                background: backgroundSchema.optional(),
+                pageNumber: pageNumberSchema.optional(),
+            })
+            .optional(),
+    })
+    .superRefine((flow: FlowSpec, context) => {
+        // A number counts on from the paragraph before it in the same box, so a list split between boxes would restart.
+        // shortcut: numbered paragraphs are refused; carry each box's first number as its `start` when a flow needs lists.
+        const refuse = (path: (string | number)[]) => context.addIssue({ code: "custom", path, message: 'a flow\'s paragraphs take bullet characters ({ type: "bullet" }), not numbers, which would restart in each box' });
+
+        if (flow.style?.bullet && flow.style.bullet.type === "number") {
+            refuse(["style", "bullet"]);
+        }
+
+        for (const [index, paragraph] of (typeof flow.content === "string" ? [] : flow.content).entries()) {
+            if (paragraph.bullet && paragraph.bullet.type === "number") {
+                refuse(["content", index, "bullet"]);
+            }
+        }
+    });
+
 const pageSide = z.number().min(MIN_PAGE_INCHES).max(MAX_PAGE_INCHES);
 
 const documentSchema: z.ZodType<DocumentSpec> = z
@@ -340,22 +399,29 @@ const documentSchema: z.ZodType<DocumentSpec> = z
         pageSize: z.union([z.enum(["16:9", "16:10", "4:3", "A4", "letter"]), z.strictObject({ width: pageSide, height: pageSide })]),
         pages: z.array(
             z.strictObject({
-                objects: z.array(z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema, componentSchema, svgSchema], { error: 'expected an object with kind "text", "shape", "image", "table", "component" or "svg"' })),
-                background: z.union([z.strictObject({ color }), z.strictObject({ image: imageSourceSchema })], { error: "expected a background { color } or { image }" }).optional(),
+                objects: z.array(
+                    z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema, componentSchema, svgSchema, flowSchema], { error: 'expected an object with kind "text", "shape", "image", "table", "component", "svg" or "flow"' }),
+                ),
+                background: backgroundSchema.optional(),
                 id: idSchema,
-                pageNumber: z
-                    .strictObject({
-                        frame: boxFrameSchema,
-                        style: z.strictObject({ font: textStyleFields.font, size: textStyleFields.size, color: textStyleFields.color, bold: textStyleFields.bold }).optional(),
-                        align: z.enum(["left", "center", "right"]).optional(),
-                        valign: valignSchema,
-                        inset: insetSchema,
-                    })
-                    .optional(),
+                pageNumber: pageNumberSchema.optional(),
             }),
         ),
     })
     .superRefine((spec: DocumentSpec, context) => {
+        // A flow's new pages follow its page, so two flows of one page cannot both go on.
+        for (const [pageIndex, page] of spec.pages.entries()) {
+            let continuing = false;
+
+            for (const [objectIndex, object] of page.objects.entries()) {
+                if (object.kind === "flow" && object.continue && continuing) {
+                    context.addIssue({ code: "custom", path: ["pages", pageIndex, "objects", objectIndex, "continue"], message: "another flow of this page already continues onto new pages; one flow per page may" });
+                }
+
+                continuing ||= object.kind === "flow" && object.continue !== undefined;
+            }
+        }
+
         // Each id once in the whole document: a second use names the first.
         const seen = new Map<string, string>();
 
@@ -404,7 +470,7 @@ function specIdPaths(spec: DocumentSpec): { id: string; path: (string | number)[
                 found.push({ id: object.id, path });
             }
 
-            if (object.kind === "text") {
+            if (object.kind === "text" || object.kind === "flow") {
                 paragraphs(object.content, path);
             }
 

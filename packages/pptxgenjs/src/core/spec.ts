@@ -281,12 +281,70 @@ export type ComponentSpec = { kind: "component"; id?: SpecId; frame: BoxFrame; c
 export type SvgSpec = { kind: "svg"; id?: SpecId; frame: BoxFrame; svg: string; altText?: string; allowOverlap?: boolean };
 
 /**
+ * How a flow breaks around a paragraph. `keepWithNext` keeps the paragraph in the box where the next one starts;
+ * `keepTogether` keeps all of its lines in one box; `breakBefore` starts it in a new column, or on a new page; a
+ * paragraph split between boxes leaves at least `orphans` lines (default 1) in the first and `widows` (default 1) in
+ * the next. A flow's `style` may set `keepTogether`, `orphans` and `widows` for every paragraph.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type FlowControls = { keepWithNext?: boolean; keepTogether?: boolean; breakBefore?: "column" | "page"; orphans?: number; widows?: number };
+
+/**
+ * A paragraph of a flow: a text box's paragraph with the flow's break controls.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type FlowParagraph = Paragraph & FlowControls;
+
+/**
+ * Where a flow goes on when its first page is full: new pages after that one, each with its text in `frame`, `columns`
+ * and `gap` (default: the flow's own), drawn over `under` and under `over`, with `background` and `pageNumber`. A
+ * document input names a `template` instead of `under` and `over`: its objects before the `slot` named go under the
+ * flow, those after it over it, every other slot holds its default objects (docs/CORE.md, "Flowing text"). The ids of
+ * `under` and `over` are named `<flow id>/<page>/<id>` on each page.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type FlowContinue = {
+    frame?: BoxFrame;
+    columns?: number;
+    gap?: number;
+    under?: readonly Exclude<ObjectSpec, FlowSpec>[];
+    over?: readonly Exclude<ObjectSpec, FlowSpec>[];
+    background?: BackgroundSpec;
+    pageNumber?: PageNumberSpec;
+};
+
+/**
+ * Text that flows through `columns` (default 1) of its frame, `gap` inches apart, and, with `continue`, onto new pages.
+ * It is laid out into one text box per column with lines broken by the target's own text metrics (layoutSpec()), so
+ * each box draws what a text spec of the same text draws. `id` names the boxes `<id>/<page>/<column>`, both from 1.
+ * `style`, `inset` and `box` are each box's; the boxes are top-aligned and wrap.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type FlowSpec = {
+    kind: "flow";
+    id: SpecId;
+    frame: BoxFrame;
+    columns?: number;
+    gap?: number;
+    content: string | readonly FlowParagraph[];
+    style?: TextStyle & ParagraphStyle & Pick<FlowControls, "keepTogether" | "orphans" | "widows">;
+    inset?: number | readonly [number, number, number, number];
+    box?: BoxStyle;
+    allowOverlap?: boolean;
+    continue?: FlowContinue;
+};
+
+/**
  * What a page holds, drawn in order. Every object takes `allowOverlap: true` when it is meant to overlap others, so the
  * layout warnings report no `overlap` for it (docs/SNAPSHOTS.md); it changes nothing drawn.
  *
  * @experimental The core spec may change in a minor release.
  */
-export type ObjectSpec = TextSpec | ShapeSpec | ImageSpec | TableSpec | ComponentSpec | SvgSpec;
+export type ObjectSpec = TextSpec | ShapeSpec | ImageSpec | TableSpec | ComponentSpec | SvgSpec | FlowSpec;
 
 /**
  * A page's background: a colour, or a picture (as ImageSpec `source`) stretched over the whole page.
@@ -387,7 +445,14 @@ export type SlotSpec = { kind: "slot"; name: string };
  *
  * @experimental The core spec may change in a minor release.
  */
-export type ObjectInput = Expandable<ObjectSpec, Bind> | BlockSpec;
+export type ObjectInput = Expandable<Exclude<ObjectSpec, FlowSpec>, Bind> | FlowInput | BlockSpec;
+
+/**
+ * A flow as a document spec may write it: its `continue` may name a page `template` and the `slot` the flow fills.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type FlowInput = Expandable<Omit<FlowSpec, "continue">, Bind> & { continue?: Expandable<FlowContinue, Bind> & { template?: string; slot?: string } };
 
 /**
  * A page as a document spec may write it: on a `template`, filling its `slots` by name.
@@ -492,4 +557,13 @@ export function component(frame: BoxFrame, input: ComponentInput, options: Pick<
  */
 export function svg(frame: BoxFrame, markup: string, options: Omit<SvgSpec, "kind" | "frame" | "svg"> = {}): SvgSpec {
     return structuredClone({ ...options, kind: "svg", frame, svg: markup });
+}
+
+/**
+ * A flow spec: a copy of its arguments with `kind: "flow"`. `options` holds its `id`.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export function flow(frame: BoxFrame, content: FlowSpec["content"], options: Omit<FlowSpec, "kind" | "frame" | "content">): FlowSpec {
+    return structuredClone({ ...options, kind: "flow", frame, content });
 }

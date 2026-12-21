@@ -411,7 +411,7 @@ describe("core spec API", () => {
             ["a colour that is not #RRGGBB", base({ kind: "shape", frame, geometry: { preset: "rect" }, style: { fill: "red" } }), "pages[1].objects[0].style.fill", '"#RRGGBB"'],
             ["a value out of range", base({ kind: "text", frame, content: [{ runs: [{ text: "a", size: 5000 }] }] }), "pages[1].objects[0].content[0].runs[0].size", "<=4000"],
             ["an unknown preset", base({ kind: "shape", frame, geometry: { preset: "blob" } }), "pages[1].objects[0].geometry.preset", "preset shape name"],
-            ["an unknown kind", base({ kind: "chart", frame }), "pages[1].objects[0].kind", 'kind "text", "shape", "image", "table", "component" or "svg"'],
+            ["an unknown kind", base({ kind: "chart", frame }), "pages[1].objects[0].kind", 'kind "text", "shape", "image", "table", "component", "svg" or "flow"'],
             ["an unregistered component", base({ kind: "component", frame, component: { type: "chart", version: 1, props: {} } }), "pages[1].objects[0].component", "no component chart@1 is registered"],
             ["component props that are not an object", base({ kind: "component", frame, component: { type: "badge", version: 1, props: [1] } }), "pages[1].objects[0].component.props", "Component props must be an object"],
             ["a component version of 0", base({ kind: "component", frame, component: { type: "badge", version: 0, props: {} } }), "pages[1].objects[0].component.version", ">=1"],

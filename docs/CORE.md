@@ -4,8 +4,9 @@
 `PuppeteerGen` gives for the same deck. It is **experimental**: the spec types may change in a minor release. Design
 and plan: [#459](https://github.com/tomast1337/PdfLapas/issues/459), [design/NATIVE_API.md](design/NATIVE_API.md).
 
-It covers **text boxes, preset shapes, images and tables** (phases 1 and 2). What it does not cover yet is listed under
-[Not yet](#not-yet); use `PuppeteerGen` for it meanwhile.
+It covers **text boxes, preset shapes, images, tables, components and SVG objects**. What it does not cover yet is
+listed under [Not yet](#not-yet); use `PuppeteerGen` for it meanwhile. A runnable example with every kind of object:
+[`examples/core-api.ts`](../examples/core-api.ts).
 
 ```ts
 import { shape, text, toPdf } from "@pdflapas/pptxgenjs/core";
@@ -20,6 +21,9 @@ const { value: pdf, warnings } = await toPdf({
     ],
 });
 ```
+
+A spec is plain JSON: every builder (`text`, `shape`, `image`, `table`, `component`, `svg`) returns a copy of its
+arguments with a `kind`, and an object literal with the same fields is the same spec.
 
 ## The spec
 
@@ -52,6 +56,15 @@ const { value: pdf, warnings } = await toPdf({
       the top (default 0.5). Rows are split as PptxGenJS `autoPage` estimates them (characters per line from the font
       size), not by measuring the text; the runs keep their spaces and line breaks. A paginated table takes no frame
       `h` or `rowHeights`.
+- `component(frame, { type, version, props })` / `{ kind: "component", frame, component }`: a component as
+  `addComponent()` draws it ([COMPONENTS.md](COMPONENTS.md)). `props` are JSON values; the definition that renders them
+  is code, registered for each build through `options.components` (see [Output](#output)). The frame is
+  `{ x, y, w, h }`, without rotation or flips.
+- `svg(frame, markup, { altText }?)` / `{ kind: "svg", frame, svg, altText }`: an SVG drawing, scaled to the frame
+  `{ x, y, w, h }` as `addChartEx({ renderer: "svg" })` draws it. The markup stays SVG in the HTML. It must be one
+  `<svg>` root of drawing elements (shapes, paths, text, gradients, clip paths, ...) nesting at most 256 deep, with no
+  event handler attributes and no external references; anything else is a `CoreValidationError` at its `svg` path. The
+  WASM renderer draws the [SVG subset](HTML_PROFILE.md#parsing-wasm) and names an element outside it.
 - Text style: `font`, `size`, `color`, `bold`, `italic`, `underline`, `strike` (`"single"`, `"double"`), `baseline`
   (`"super"`, `"sub"`), `letterSpacing`, `highlight`, `link: { url }`. Paragraph style: `align`, `lineSpacing`
   (`{ multiple }` or `{ exact }`), `spaceBefore`, `spaceAfter`.
@@ -61,29 +74,56 @@ const { value: pdf, warnings } = await toPdf({
 `columns`, `rowHeights` and `startY` are inches; `size`, `letterSpacing`, spacing, `inset` and line and border `width`
 are points. Colours are `"#RRGGBB"`. `rotate` is in degrees.
 
-**Inheritance:** `CORE_DEFAULTS` (Calibri 18pt black, left-aligned, single spacing, top-aligned box with PowerPoint's
-Normal inset, wrapping), then the box's `style`, the paragraph, the run. A table cell starts from the same defaults (so
-18pt, not PptxGenJS's 12pt, and no border), then the table's `style`, the cell, the paragraph, the run. A value the spec leaves out is never
-PptxGenJS's default, and no options object is shared between runs.
+**Defaults and inheritance:** `CORE_DEFAULTS` holds every value a spec may leave out: Calibri 18pt black, not bold,
+italic, underlined or struck, normal baseline, left-aligned, single spacing with no space before or after, a
+top-aligned box with PowerPoint's Normal inset (3.6pt top and bottom, 7.2pt left and right), wrapping, and a paginated
+table that repeats no header rows and continues 0.5in from the top. A text box inherits `CORE_DEFAULTS`, then its
+`style`, the paragraph, the run. A table cell starts from the same defaults (so 18pt, not PptxGenJS's 12pt, and no
+border), then the table's `style`, the cell, the paragraph, the run. A shape or text box without `fill` or `line` has
+none; an image without `sizing` is stretched to its frame; a frame without `rotate`, `flipH` or `flipV` is upright. A
+value the spec leaves out is never PptxGenJS's default, and no options object is shared between runs.
+
+**Limits:** page sides from 1 to 56 inches; positions from -1,000 to 1,000 inches and sizes from 0 to 1,000 (or the
+same as a percentage); `rotate` from -360 to 360; `size` from 1 to 4,000pt; `letterSpacing` from -4,000 to 4,000pt;
+line and border `width` up to 1,584pt; `lineSpacing.multiple` up to 9.99; `exact`, `spaceBefore`, `spaceAfter` and
+`inset` up to 1,584pt; table `columns`, `rowHeights` and `startY` up to 56 inches; `transparency` from 0 to 100. Images
+and image paths have the limits of `imageSources`.
 
 ## Output
 
-`toModel(spec, options?)`, `toHtml(spec, options?)` and `toPdf(spec, options?)` return `{ value, warnings }`.
+`toModel(spec, options?)`, `toHtml(spec, options?)` and `toPdf(spec, options?)` return `{ value, warnings }`: the
+model (with `version: 1`, as `getModel()` writes it), the HTML document, or the PDF bytes, and what was laid out
+differently than asked without failing.
 `options.target` is `"powerpoint"` (default) or `"libreoffice"`. `options.renderer` draws the PDF; under Node and Bun
 it defaults to the shared WASM renderer of `@pdflapas/pptxgenjs` (`closeDefaultRenderer()` frees it); the browser
 build needs one, such as `createWasmRenderer({ fonts })`. `options.imageSources` confines and limits the image paths and
 URLs a spec reads, as the PuppeteerGen option does: a server that builds specs it did not write sets `baseDir` or
-`allowLocalPaths: false`, and `allowedHosts`. The model works with `modelToHtml` and `modelToPdf`.
+`allowLocalPaths: false`, and `allowedHosts`. `options.components` is called once per build with a registrar whose
+`registerComponent(type, version, definition)` is PuppeteerGen's, so `registerReactComponent()` of `@pdflapas/react`
+takes it as it takes a presentation:
+
+```ts
+import { component, toPdf } from "@pdflapas/pptxgenjs/core";
+import { registerReactComponent } from "@pdflapas/react";
+
+await toPdf(spec, { components: registrar => registerReactComponent(registrar, "acme/metric", 1, Metric, { schema }) });
+```
+
+The model works with `modelToHtml` and `modelToPdf`; a model with components needs their definitions there too
+(`components`, a `ComponentRegistry` or any `{ get(type, version) }`).
 
 ## Errors
 
 The spec is checked whole before anything is laid out. Unknown keys, wrong types, values out of range, unknown
 presets, image data that is not a data URI, unknown sizing types, table cells outside or short of the grid, column
-widths or row heights of another count, and other spec versions throw one `CoreValidationError` whose `issues` list
+widths or row heights of another count, component props that are not JSON, components that `options.components` did
+not register, and other spec versions throw one `CoreValidationError` whose `issues` list
 every problem as `{ path, message }`, with paths such as `pages[1].objects[0].frame.w` or
-`pages[0].objects[2].rows[1][0].colspan`. A paginated table whose first row does not fit below its `y` throws one too,
-when it is laid out. Errors reading an image (`UnresolvedImageError`, a missing file, a refused URL) come from
-`toHtml()` and `toPdf()` as they do for PuppeteerGen. The spec is copied, never modified.
+`pages[0].objects[2].rows[1][0].colspan`. A paginated table whose first row does not fit below its `y`, and SVG markup
+that is not one drawable `<svg>` root, throw one too, when the object is laid out. Errors reading an image
+(`UnresolvedImageError`, a missing file, a refused URL), a component's own validation and rendering errors, a
+registration that fails (a type registered twice), and the renderer's errors (`UnsupportedFeatureError`,
+`MissingFontError`) come through as they do for PuppeteerGen. The spec is copied, never modified.
 
 ## Not yet
 
@@ -93,5 +133,6 @@ Use `PuppeteerGen` for these meanwhile:
   lines, line heads, rounded image corners (`rounding`), image shadows, links to a page, link tooltips.
 - Table: `autoPageLineWeight` and `autoPageCharWeight`, a paginated table's bottom margin (fixed at 0.5in), a check
   that no rowspan of a paginated table crosses a page break, cell text direction, `tableToSlides()`.
-- Components, SVG objects, charts, slide masters, placeholders, backgrounds, slide numbers, notes.
+- Charts (`addChart()`, `addChartEx()` with ECharts options): they wait for an agreed chart spec.
+- Slide masters, placeholders, backgrounds, slide numbers, notes, rotation and flips of components and SVG objects.
 - Units other than inches, points and page percentages: they come later as separate methods, not in this spec.

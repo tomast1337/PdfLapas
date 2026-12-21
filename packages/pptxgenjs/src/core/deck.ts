@@ -1,7 +1,8 @@
 // The core spec drawn through the compatibility layer (#459, phase 1): each spec value resolved through core's
 // inheritance chain and handed to PuppeteerGen as an explicit PptxGenJS option, so no PptxGenJS default or quirk decides it.
 import type PptxGenJS from "pptxgenjs";
-import { POINTS_PER_INCH, type PresentationRenderer } from "@pdflapas/model";
+import { type ComponentProps, POINTS_PER_INCH, type PresentationRenderer } from "@pdflapas/model";
+import type { ComponentDefinition } from "#src/components/types";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import type { ImageSourceOptions } from "#src/normalize/image";
 import { KEEP_RUN_TEXT } from "#src/normalize/table/pagination";
@@ -10,6 +11,16 @@ import type { PuppeteerGen } from "#src/PuppeteerGen";
 import { CORE_RENDERING_TARGET, type RenderingTarget } from "#src/target/index";
 import { checkedSpec, CoreValidationError } from "./schema";
 import type { BoxStyle, CellLine, Coord, DocumentSpec, Frame, Paragraph, ParagraphStyle, TextStyle } from "./spec";
+
+/**
+ * What CoreOptions `components` registers definitions with, as PuppeteerGen registerComponent() does; the React adapter's
+ * registerReactComponent() takes it.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type ComponentRegistrar = {
+    registerComponent<Props extends object = ComponentProps>(type: string, version: number, definition: ComponentDefinition<Props>): ComponentRegistrar;
+};
 
 /**
  * The values a spec leaves unset, before a text box's `style`, the paragraph and the run override them. A text box is
@@ -53,6 +64,11 @@ export type CoreOptions = {
      * `allowRemote`, `allowedHosts` and the size and time limits. A server building specs it did not write sets them.
      */
     imageSources?: ImageSourceOptions;
+    /**
+     * Registers the definitions of the spec's components, called once per build. A component whose type and version it
+     * does not register is a CoreValidationError.
+     */
+    components?: (registrar: ComponentRegistrar) => void;
 };
 
 /**
@@ -71,6 +87,11 @@ const PAGE_SIZE_NAMES = {
 } as const;
 
 const LINE_FEED = /\r\n?|\n/;
+
+/** Inches of a frame value: a percentage is of `page` inches, as PptxGenJS reads it. */
+function inches(value: Coord, page: number): number {
+    return typeof value === "number" ? value : (Number.parseFloat(value) / 100) * page;
+}
 const STRIKES = { single: "sngStrike", double: "dblStrike" } as const;
 
 /** A frame and box style as PptxGenJS options; a fill and line only when the spec has them. */
@@ -168,6 +189,33 @@ export function specDeck<T extends PuppeteerGen>(input: DocumentSpec, options: C
     const spec = checked.spec;
     const pageSize = typeof spec.pageSize === "string" ? PAGE_SIZE_NAMES[spec.pageSize] : { ...spec.pageSize, name: "Custom" };
     const deck = new Deck(pageSize, { target: options.target ?? CORE_RENDERING_TARGET, ...(options.renderer ? { renderer: options.renderer } : {}), ...(options.imageSources ? { imageSources: options.imageSources } : {}) });
+    const registered = new Set<string>();
+    const registrar: ComponentRegistrar = {
+        registerComponent(type, version, definition) {
+            deck.registerComponent(type, version, definition);
+            registered.add(`${type}@${version}`);
+
+            return registrar;
+        },
+    };
+
+    options.components?.(registrar);
+    // Every component the spec draws must be registered, checked before any page is laid out.
+    const unregistered = [];
+
+    for (const [pageIndex, page] of spec.pages.entries()) {
+        for (const [objectIndex, object] of page.objects.entries()) {
+            const name = object.kind === "component" ? `${object.component.type}@${object.component.version}` : "";
+
+            if (object.kind === "component" && !registered.has(name)) {
+                unregistered.push({ path: `pages[${pageIndex}].objects[${objectIndex}].component`, message: `no component ${name} is registered; register it through the "components" option` });
+            }
+        }
+    }
+
+    if (unregistered.length) {
+        throw new CoreValidationError(unregistered);
+    }
 
     // Every page and object of the spec, each value resolved through core's inheritance chain.
     for (const [pageIndex, page] of spec.pages.entries()) {
@@ -204,7 +252,6 @@ export function specDeck<T extends PuppeteerGen>(input: DocumentSpec, options: C
             } else if (object.kind === "table") {
                 const { frame, rows, columns, rowHeights, style: tableStyle = {}, paginate } = object;
                 const inherited = setFields(tableStyle);
-                const inches = (value: Coord, page: number) => (typeof value === "number" ? value : (Number.parseFloat(value) / 100) * page);
                 let columnCount = 0;
 
                 for (const cell of rows[0] ?? []) {
@@ -273,6 +320,21 @@ export function specDeck<T extends PuppeteerGen>(input: DocumentSpec, options: C
                         throw new CoreValidationError([
                             { path: `pages[${pageIndex}].objects[${objectIndex}].frame.y`, message: "the first row of a paginated table does not fit between its y and 0.5in above the page's bottom; move the table up or lower the first row's inset" },
                         ]);
+                    }
+
+                    throw error;
+                }
+            } else if (object.kind === "component") {
+                const { frame } = object;
+
+                slide.addComponent(object.component, { x: inches(frame.x, pageSize.width), y: inches(frame.y, pageSize.height), w: inches(frame.w, pageSize.width), h: inches(frame.h, pageSize.height) });
+            } else if (object.kind === "svg") {
+                // addChartEx() checks the markup: an <svg> root, drawing elements only, no external references.
+                try {
+                    slide.addChartEx({ renderer: "svg", svg: object.svg }, { ...object.frame, altText: object.altText ?? "" });
+                } catch (error) {
+                    if (error instanceof TypeError) {
+                        throw new CoreValidationError([{ path: `pages[${pageIndex}].objects[${objectIndex}].svg`, message: error.message }]);
                     }
 
                     throw error;

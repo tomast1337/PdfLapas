@@ -3,6 +3,7 @@ import { z } from "zod";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { CORE_SVG_SHAPES } from "#src/normalize/shape/index";
 import { RESOLVED_IMAGE } from "#src/normalize/image";
+import { cloneComponentProps } from "#src/components/normalize";
 import type { Color, Coord, DocumentSpec, TableSpec } from "./spec";
 
 const { fontSizePt, charSpacingPt, lineWidthPt } = PPTX_DEFAULTS.limits;
@@ -217,12 +218,37 @@ const tableSchema = z
         }
     });
 
+const boxFrameSchema = z.strictObject({ x: coord, y: coord, w: size, h: size });
+
+const componentSchema = z.strictObject({
+    kind: z.literal("component"),
+    frame: boxFrameSchema,
+    component: z.strictObject({
+        type: z.string().refine(type => type.trim().length > 0, { error: "expected a component type name" }),
+        version: z.int().min(1),
+        // addComponent()'s own check and copy, so the props reach it as they would through PuppeteerGen.
+        props: z.unknown().transform((props, context) => {
+            try {
+                return cloneComponentProps(props);
+            } catch (error) {
+                context.addIssue({ code: "custom", message: `expected props of JSON values: ${error instanceof Error ? error.message : String(error)}` });
+
+                return z.NEVER;
+            }
+        }),
+    }),
+});
+
+const svgSchema = z.strictObject({ kind: z.literal("svg"), frame: boxFrameSchema, svg: z.string().min(1, { error: "expected the markup of an <svg> element" }), altText: z.string().optional() });
+
 const pageSide = z.number().min(MIN_PAGE_INCHES).max(MAX_PAGE_INCHES);
 
 const documentSchema: z.ZodType<DocumentSpec> = z.strictObject({
     version: z.literal(1, { error: "expected version 1, the only spec version" }),
     pageSize: z.union([z.enum(["16:9", "16:10", "4:3", "A4", "letter"]), z.strictObject({ width: pageSide, height: pageSide })]),
-    pages: z.array(z.strictObject({ objects: z.array(z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema], { error: 'expected an object with kind "text", "shape", "image" or "table"' })) })),
+    pages: z.array(
+        z.strictObject({ objects: z.array(z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema, componentSchema, svgSchema], { error: 'expected an object with kind "text", "shape", "image", "table", "component" or "svg"' })) }),
+    ),
 });
 
 /**

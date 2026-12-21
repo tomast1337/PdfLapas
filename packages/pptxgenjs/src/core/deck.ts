@@ -12,7 +12,7 @@ import { CORE_RENDERING_TARGET, type RenderingTarget } from "#src/target/index";
 import { PARAGRAPH_ID, ROW_ID, SPEC_ID } from "#src/normalize/specId";
 import { specRegions, type SpecRegion } from "./regions";
 import { checkedSpec, CoreValidationError, rowCells, specIdIndex } from "./schema";
-import type { BoxStyle, CellLine, Coord, DocumentSpec, Frame, Paragraph, ParagraphStyle, TextSpec, TextStyle } from "./spec";
+import type { BoxStyle, CellLine, Coord, DocumentSpec, Frame, Link, Paragraph, ParagraphStyle, TextSpec, TextStyle } from "./spec";
 
 /**
  * What CoreOptions `components` registers definitions with, as PuppeteerGen registerComponent() does; the React adapter's
@@ -28,7 +28,8 @@ export type ComponentRegistrar = {
  * The values a spec leaves unset, before a text box's `style`, the paragraph and the run override them. A text box is
  * top-aligned with PowerPoint's Normal inset (top, right, bottom, left, in points), wraps, and has no fill or line; a
  * table cell takes the same text style, `valign` and `inset`, and has no fill or border. A paginated table repeats no
- * header rows and continues 0.5in from the top of each new page.
+ * header rows and continues 0.5in from the top of each new page. A bullet is "•", a number "1." counting from 1, both
+ * with a 27pt hanging indent at level 0; a tab stop is left-aligned.
  *
  * @experimental The core spec may change in a minor release.
  */
@@ -49,6 +50,12 @@ export const CORE_DEFAULTS = Object.freeze({
     inset: Object.freeze(PPTX_DEFAULTS.text.marginIn.map(side => side * POINTS_PER_INCH)) as readonly [number, number, number, number],
     wrap: true,
     paginate: Object.freeze({ headerRows: 0, startY: PPTX_DEFAULTS.slide.marginIn }),
+    bulletChar: PPTX_DEFAULTS.bullet.character,
+    numberStyle: PPTX_DEFAULTS.bullet.numberType,
+    numberStart: PPTX_DEFAULTS.bullet.numberStartAt,
+    bulletIndent: PPTX_DEFAULTS.bullet.indentPt,
+    bulletLevel: 0,
+    tabAlign: "left",
 } as const);
 
 /**
@@ -106,6 +113,12 @@ function inches(value: Coord, page: number): number {
     return typeof value === "number" ? value : (Number.parseFloat(value) / 100) * page;
 }
 const STRIKES = { single: "sngStrike", double: "dblStrike" } as const;
+const TAB_ALIGNMENTS = { left: "l", center: "ctr", right: "r", decimal: "dec" } as const;
+
+/** A link as a PptxGenJS `hyperlink`. */
+function hyperlink(link: Link): PptxGenJS.HyperlinkProps {
+    return "url" in link ? { url: link.url } : { slide: link.page };
+}
 
 /** A frame and box style as PptxGenJS options; a fill and line only when the spec has them. */
 function placed(frame: Frame, box: BoxStyle | undefined): PptxGenJS.ShapeProps {
@@ -139,7 +152,7 @@ function setFields<T extends object>(style: T): Partial<T> {
 }
 
 /** Content as addText() runs: one per piece of text, each with its own options object holding every inherited value (no #645 sharing). */
-function textRuns(content: string | readonly Paragraph[], base: Required<Omit<TextStyle, "letterSpacing" | "highlight" | "link"> & ParagraphStyle> & TextStyle): PptxGenJS.TextProps[] {
+function textRuns(content: string | readonly Paragraph[], base: Required<Omit<TextStyle & ParagraphStyle, "letterSpacing" | "highlight" | "link" | "bullet" | "tabStops">> & TextStyle & ParagraphStyle): PptxGenJS.TextProps[] {
     // A string is one paragraph per line feed.
     const paragraphs: readonly Paragraph[] = typeof content === "string" ? content.split(LINE_FEED).map(line => ({ runs: [line] })) : content;
     const runs: PptxGenJS.TextProps[] = [];
@@ -147,6 +160,22 @@ function textRuns(content: string | readonly Paragraph[], base: Required<Omit<Te
     for (const [paragraphIndex, { runs: paragraphRuns, id, ...paragraphStyle }] of paragraphs.entries()) {
         const inherited = { ...base, ...setFields(paragraphStyle) };
         const lastParagraph = paragraphIndex === paragraphs.length - 1;
+        const { bullet, tabStops } = inherited;
+        // A bullet and tab stops as PptxGenJS reads them, only when set, so a paragraph without them is drawn from the
+        // options it always was. PptxGenJS 4.0.1 reads a number's style from `style`, not `numberType`, and writes no
+        // bullet at all for an object with `type: "bullet"`, so a character bullet goes without a type.
+        const paragraphOptions: PptxGenJS.TextPropsOptions = {
+            ...(bullet
+                ? {
+                      bullet:
+                          bullet.type === "number"
+                              ? { type: "number", style: bullet.style ?? CORE_DEFAULTS.numberStyle, numberStartAt: bullet.start ?? CORE_DEFAULTS.numberStart, indent: bullet.indent ?? CORE_DEFAULTS.bulletIndent }
+                              : { characterCode: (bullet.char ?? CORE_DEFAULTS.bulletChar).charCodeAt(0).toString(16).toUpperCase().padStart(4, "0"), indent: bullet.indent ?? CORE_DEFAULTS.bulletIndent },
+                      indentLevel: bullet.level ?? CORE_DEFAULTS.bulletLevel,
+                  }
+                : {}),
+            ...(tabStops === undefined ? {} : { tabStops: tabStops.map(stop => ({ position: stop.position, alignment: TAB_ALIGNMENTS[stop.align ?? CORE_DEFAULTS.tabAlign] })) }),
+        };
 
         for (const [runIndex, run] of paragraphRuns.entries()) {
             const { text, ...runStyle } = typeof run === "string" ? { text: run } : run;
@@ -178,7 +207,8 @@ function textRuns(content: string | readonly Paragraph[], base: Required<Omit<Te
                         // Absent means none; PptxGenJS writes kern="0" for any charSpacing, so 0 is not the same as unset.
                         ...(style.letterSpacing === undefined ? {} : { charSpacing: style.letterSpacing }),
                         ...(style.highlight === undefined ? {} : { highlight: style.highlight.slice(1) }),
-                        ...(style.link === undefined ? {} : { hyperlink: { url: style.link.url } }),
+                        ...(style.link === undefined ? {} : { hyperlink: hyperlink(style.link) }),
+                        ...paragraphOptions,
                         ...(id === undefined ? {} : { [PARAGRAPH_ID]: id }),
                     },
                 });
@@ -312,6 +342,11 @@ export function specDeck<T extends PuppeteerGen>(
     // Every page and object of the spec, each value resolved through core's inheritance chain.
     for (const [pageIndex, page] of spec.pages.entries()) {
         const slide = deck.addSlide();
+        const { background } = page;
+
+        if (background !== undefined) {
+            slide.background = "color" in background ? { color: background.color.slice(1) } : { ...background.image };
+        }
 
         for (const [objectIndex, object] of page.objects.entries()) {
             // The object's id, on the options it is drawn with (normalizeObjectStyle).
@@ -338,7 +373,7 @@ export function specDeck<T extends PuppeteerGen>(
                     transparency,
                     rounding: false,
                     ...(altText === undefined ? {} : { altText }),
-                    ...(link === undefined ? {} : { hyperlink: { url: link.url } }),
+                    ...(link === undefined ? {} : { hyperlink: hyperlink(link) }),
                     ...(object.allowOverlap ? { allowOverlap: true } : {}),
                     ...objectId,
                 });

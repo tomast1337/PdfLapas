@@ -16,6 +16,9 @@ const MAX_LINE_MULTIPLE = 9.99;
 const MAX_SPACING_PT = 1584;
 // A bound on positions, in inches, so a typo such as 1e300 is refused instead of laid out.
 const MAX_COORD_INCHES = 1000;
+// PowerPoint's paragraph levels (lvl 0 to 8) and the highest number it starts a list at.
+const MAX_LEVEL = 8;
+const MAX_LIST_START = 32767;
 const PERCENT = /^-?\d+(\.\d+)?%$/;
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 // custGeom needs points, which the spec has no field for yet.
@@ -36,7 +39,7 @@ const idSchema = z.string().regex(SPEC_ID_PATTERN, { error: 'expected an id: a l
 
 const frameSchema = z.strictObject({ x: coord, y: coord, w: extent, h: extent, rotate: z.number().min(-360).max(360).optional(), flipH: z.boolean().optional(), flipV: z.boolean().optional() });
 
-const linkSchema = z.strictObject({ url: z.string().min(1) }).optional();
+const linkSchema = z.union([z.strictObject({ url: z.string().min(1) }), z.strictObject({ page: z.int().min(1) })], { error: "expected a link: { url } or { page }, a page number from 1" }).optional();
 
 const boxStyleSchema = z.strictObject({
     fill: color.optional(),
@@ -57,11 +60,77 @@ const textStyleFields = {
     link: linkSchema,
 };
 
+const bulletSchema = z.discriminatedUnion(
+    "type",
+    [
+        z.strictObject({
+            type: z.literal("bullet"),
+            // PptxGenJS writes a bullet character as 4 hex digits, so one character of the Basic Multilingual Plane.
+            char: z
+                .string()
+                .refine(char => char.length === 1 && !/[\uD800-\uDFFF]/.test(char), { error: "expected one character from U+0000 to U+FFFF" })
+                .optional(),
+            indent: z.number().gt(0).max(MAX_SPACING_PT).optional(),
+            level: z.int().min(0).max(MAX_LEVEL).optional(),
+        }),
+        z.strictObject({
+            type: z.literal("number"),
+            style: z
+                .enum([
+                    "alphaLcParenBoth",
+                    "alphaLcParenR",
+                    "alphaLcPeriod",
+                    "alphaUcParenBoth",
+                    "alphaUcParenR",
+                    "alphaUcPeriod",
+                    "arabicParenBoth",
+                    "arabicParenR",
+                    "arabicPeriod",
+                    "arabicPlain",
+                    "romanLcParenBoth",
+                    "romanLcParenR",
+                    "romanLcPeriod",
+                    "romanUcParenBoth",
+                    "romanUcParenR",
+                    "romanUcPeriod",
+                ])
+                .optional(),
+            start: z.int().min(1).max(MAX_LIST_START).optional(),
+            indent: z.number().gt(0).max(MAX_SPACING_PT).optional(),
+            level: z.int().min(0).max(MAX_LEVEL).optional(),
+        }),
+    ],
+    { error: 'expected a bullet of type "bullet" or "number", or false' },
+);
+
 const paragraphStyleFields = {
     align: z.enum(["left", "center", "right", "justify"]).optional(),
     lineSpacing: z.union([z.strictObject({ multiple: z.number().gt(0).max(MAX_LINE_MULTIPLE) }), z.strictObject({ exact: z.number().gt(0).max(MAX_SPACING_PT) })]).optional(),
     spaceBefore: points(MAX_SPACING_PT).optional(),
     spaceAfter: points(MAX_SPACING_PT).optional(),
+    // `false` beside the bullets without a union, which would hide where inside a paragraph the problem is: zod reports a
+    // union with no match as "Invalid input" at the paragraph list, so the bullet's own issues are passed on, not aborting.
+    bullet: z
+        .unknown()
+        .transform((value, context) => {
+            if (value === false) {
+                return false as const;
+            }
+
+            const result = bulletSchema.safeParse(value);
+
+            if (result.success) {
+                return result.data;
+            }
+
+            for (const issue of result.error.issues) {
+                context.addIssue({ code: "custom", path: issue.path, message: issue.message, continue: true });
+            }
+
+            return z.NEVER;
+        })
+        .optional(),
+    tabStops: z.array(z.strictObject({ position: z.number().gt(0).max(MAX_PAGE_INCHES), align: z.enum(["left", "center", "right", "decimal"]).optional() })).optional(),
 };
 
 const runSchema = z.union([z.string(), z.strictObject({ text: z.string(), ...textStyleFields })]);
@@ -92,16 +161,17 @@ const shapeSchema = z.strictObject({
 });
 
 const imageInches = z.number().gt(0).max(MAX_COORD_INCHES);
+const imageSourceSchema = z.union(
+    [z.strictObject({ data: z.string().regex(RESOLVED_IMAGE, { error: 'expected a data URI such as "data:image/png;base64,iVBORw0KGgo…"' }) }), z.strictObject({ path: z.string().min(1, { error: "expected a file path or an http(s) URL" }) })],
+    { error: "expected { data } with a data URI or { path } with a file path or an http(s) URL" },
+);
 const cropOffset = z.number().min(0).max(MAX_COORD_INCHES);
 
 const imageSchema = z.strictObject({
     kind: z.literal("image"),
     id: idSchema,
     frame: frameSchema.extend({ w: size, h: size }),
-    source: z.union(
-        [z.strictObject({ data: z.string().regex(RESOLVED_IMAGE, { error: 'expected a data URI such as "data:image/png;base64,iVBORw0KGgo…"' }) }), z.strictObject({ path: z.string().min(1, { error: "expected a file path or an http(s) URL" }) })],
-        { error: "expected { data } with a data URI or { path } with a file path or an http(s) URL" },
-    ),
+    source: imageSourceSchema,
     sizing: z
         .discriminatedUnion("type", [z.strictObject({ type: z.enum(["contain", "cover"]), w: imageInches, h: imageInches }), z.strictObject({ type: z.literal("crop"), w: imageInches, h: imageInches, x: cropOffset, y: cropOffset })], {
             error: 'expected sizing of type "contain", "cover" or "crop"',
@@ -268,6 +338,7 @@ const documentSchema: z.ZodType<DocumentSpec> = z
         pages: z.array(
             z.strictObject({
                 objects: z.array(z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema, componentSchema, svgSchema], { error: 'expected an object with kind "text", "shape", "image", "table", "component" or "svg"' })),
+                background: z.union([z.strictObject({ color }), z.strictObject({ image: imageSourceSchema })], { error: "expected a background { color } or { image }" }).optional(),
             }),
         ),
     })

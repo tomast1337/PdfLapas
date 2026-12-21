@@ -99,7 +99,7 @@ export { compareSnapshots, snapshot, type DocumentSnapshot, type SnapshotChange,
 export type { ImageSourceOptions } from "./normalize/image";
 export type { PdfMetadataOptions } from "./normalize/pdfMetadata";
 export type { TableHtmlLimits } from "./normalize/table/htmlLimits";
-export type { PuppeteerGenOptions } from "./PuppeteerGen";
+export type { MeasuredLine, PuppeteerGenOptions, TextMeasurement } from "./PuppeteerGen";
 export type { PuppeteerSlide } from "./PuppeteerSlide";
 export type { Orientation, PageLayout, PageSize, PageSizeInput, PageSizeName } from "./pageLayouts";
 export type { PptxGenJSLike, PptxShapeProps, PptxSlide, PptxTableProps, PptxTableRow, PptxTextProps, PptxTextPropsOptions, PptxWriteFileProps, PptxWriteProps } from "./pptx";

@@ -11,6 +11,7 @@ import {
     missingFontPolicy,
     type PresentationRenderer,
     reportMissingFonts,
+    type TextBoxMeasurements,
     withDocumentResources,
 } from "@pdflapas/model";
 import init, { Renderer } from "./pdf_wasm.js";
@@ -35,6 +36,7 @@ export interface TextPdfBinding {
     addResource(kind: string, url: string, bytes: Uint8Array): void;
     documentResources(html: string, widthIn: number, heightIn: number): string[];
     componentDisplayList(html: string): string;
+    measureText(html: string): string;
     documentDisplayList(html: string, widthIn: number, heightIn: number): string;
     warnings(): string[];
     missingFonts(): MissingFontBinding[];
@@ -147,6 +149,24 @@ export class WasmRenderer implements PresentationRenderer {
         assertHtmlPresentationDocument(document);
 
         return this.#binding.componentDisplayList(document.html);
+    }
+
+    /**
+     * Every text box of a profile document laid out as render() lays it out, its lines reported instead of drawn
+     * (`measureText`, docs/CORE.md "Measuring text"). Its missing fonts are returned, not passed to `onMissingFont`.
+     */
+    async measureText(document: HtmlPresentationDocument): Promise<TextBoxMeasurements> {
+        assertHtmlPresentationDocument(document);
+        const binding = this.#binding;
+
+        if (!isProfileDocument(document.html)) {
+            throw new Error("measureText(): only a PdfLapas profile document (toHtml()) has text boxes to measure");
+        }
+
+        // `as`: the JSON is pdf-core's measure_text output, whose shape TextBoxMeasurements["boxes"] states.
+        const { boxes } = JSON.parse(binding.measureText(document.html)) as Pick<TextBoxMeasurements, "boxes">;
+
+        return { boxes, warnings: binding.warnings(), missingFonts: this.missingFonts() };
     }
 
     /**

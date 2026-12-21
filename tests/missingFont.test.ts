@@ -71,6 +71,7 @@ function fakeBinding(missing: { face: string; used?: string; objects: string[] }
         warnings: () => [],
         missingFonts: (): MissingFontBinding[] => missing.map(entry => ({ ...entry, free: () => {} })),
         componentDisplayList: () => "",
+        measureText: () => '{"boxes":[]}',
         documentDisplayList: () => "",
         free: () => {},
     };

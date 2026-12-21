@@ -1,5 +1,5 @@
 import type PptxGenJS from "pptxgenjs";
-import { LAYOUT_WARNING_CODES, type LayoutWarning, type LayoutWarningCode, layoutWarnings, MODEL_VERSION, type NormalizedPresentation, type PresentationMetadata } from "@pdflapas/model";
+import { CSS_PX_PER_INCH, LAYOUT_WARNING_CODES, type LayoutWarning, type LayoutWarningCode, layoutWarnings, MODEL_VERSION, type NormalizedPresentation, type PresentationMetadata } from "@pdflapas/model";
 import { ComponentRegistry } from "./components/registry";
 import type { ComponentDefinition, ComponentProps } from "./components/types";
 import { type FontFileResult, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, type GlyphAdvancesResult, PPTX_DEFAULTS, PPTXGENJS_VERSION, type UnreadableFont } from "./defaults";
@@ -15,6 +15,7 @@ import { paginateTableRows } from "./normalize/table/pagination";
 import { convertPdfOutput, downloadPdf, resolveFileName, resolveOutputType } from "./output";
 import type { PageSize, PageSizeInput } from "./pageLayouts";
 import { checkedPageSize, DEFAULT_PAGE_SIZE, gridPageSize, PPTX_LAYOUT_PAGE_SIZES } from "./pageLayouts";
+import type { TextInput } from "./normalize/text";
 import type { PptxAddSlideProps, PptxGenJSLike, PptxSectionProps, PptxSlideMasterProps, PptxTableToSlidesProps, PptxWriteBaseProps, PptxWriteFileProps, PptxWriteProps } from "./pptx";
 import { PuppeteerSlide } from "./PuppeteerSlide";
 import type { MasterPlaceholder, PlaceholderMargin, SlideContext, SlideMaster } from "./slideContext";
@@ -118,6 +119,21 @@ export type PuppeteerGenOptions = {
      */
     layoutErrors?: readonly LayoutWarningCode[];
 };
+
+/**
+ * One line of a measured text box (measureText()), in inches from the box's top-left corner, its insets included: its
+ * paragraph's index, its text (its trailing spaces kept, its line break left out), where its glyphs start (`x`) and how
+ * wide they are without the spaces it ends in, its baseline, and the top and bottom of the slot it takes down its
+ * paragraph: the next line's slot starts at this one's bottom, the next paragraph's after its spacing.
+ */
+export type MeasuredLine = { paragraph: number; text: string; x: number; width: number; baseline: number; top: number; bottom: number };
+
+/**
+ * A text box as measureText() lays it out: `height` (inches) is the box height that holds every line and the insets,
+ * the height `fit: "resize"` grows it to; `warnings` says what the layout could not do as asked, such as a face the
+ * renderer does not have, whose text is measured, and drawn, in a fallback face.
+ */
+export type TextMeasurement = { height: number; lines: MeasuredLine[]; warnings: string[] };
 
 // PptxGenJS 4.0.1 declares `PlaceholderType` but its instance has no such member (it reads undefined), so neither has this one.
 export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
@@ -522,6 +538,79 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
             fontFaces: this.fontFaces(model),
             maxTotalImageBytes: this.maxTotalImageBytes,
         });
+    }
+
+    /**
+     * Lays out the text box `addText(text, options)` would add, as the renderer draws it, and reports its lines instead of
+     * drawing them (#1063): a measurement never disagrees with the render, because it is the render's own layout. The
+     * deck is not changed. Needs a renderer that measures text: the WASM renderer (the Node entry's default, or
+     * createWasmRenderer() from @pdflapas/wasm). PDFKit and Chromium lay text out with their own engines, so this throws
+     * for them rather than return another engine's lines. Throws as well for text that does not run left to right across
+     * the box (`vert`).
+     */
+    async measureText(text: TextInput, options: PptxGenJS.TextPropsOptions = {}): Promise<TextMeasurement> {
+        const renderer = checkedRenderer("measureText()", this.renderer, 'pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
+
+        if (typeof renderer.measureText !== "function") {
+            throw new Error(
+                "measureText() needs a renderer that measures text with the layout it draws: the WASM renderer (the Node entry's default, or createWasmRenderer() from @pdflapas/wasm). PDFKit, Chromium and the renderer pools lay text out elsewhere and do not measure it",
+            );
+        }
+
+        // The box on a slide of its own, which no slide of the deck sees: its warnings and the run options PptxGenJS
+        // writes onto are its own, so measuring changes nothing the deck draws.
+        const warnings = new Set<string>();
+        const slide = new PuppeteerSlide({
+            ...this.slideContext(0, null),
+            warn: message => warnings.add(message),
+            sharedRunOptions: new WeakMap(),
+            shadowsSeen: new WeakSet(),
+            chartOptionsSeen: new WeakSet(),
+            continuationSlide: () => {
+                throw new Error("measureText() measures one text box; it adds no slides");
+            },
+            setMasterSlideNumber: () => {},
+        });
+
+        slide.addText(text, options);
+        // shortcut: the box takes the first slot of stacking by glyph ink (#740), as a deck's first text box does; a
+        // later box whose text holds U+FE0F can stack differently. Carry the deck's slots when a caller measures that.
+        const model: NormalizedPresentation = { version: MODEL_VERSION, pageSize: this.pageSize, metadata: {}, slides: [slide.toModel(this.pageSize, null, new Map(), { next: 0, marked: [] })] };
+        const document = await trustedModelToHtml(model, { components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, fontFaces: this.fontFaces(model), maxTotalImageBytes: this.maxTotalImageBytes });
+        const measured = await renderer.measureText(document);
+        const box = measured.boxes[0];
+
+        if (!box) {
+            throw new Error("measureText(): the renderer measured no text box");
+        }
+
+        if (!box.horizontal) {
+            throw new Error("measureText() measures text whose lines run left to right across the box; leave `vert` out");
+        }
+
+        const lines: MeasuredLine[] = [];
+
+        for (const line of box.lines) {
+            lines.push({
+                paragraph: line.paragraph,
+                text: line.text,
+                x: line.x / CSS_PX_PER_INCH,
+                width: line.width / CSS_PX_PER_INCH,
+                baseline: line.baseline / CSS_PX_PER_INCH,
+                top: line.top / CSS_PX_PER_INCH,
+                bottom: line.bottom / CSS_PX_PER_INCH,
+            });
+        }
+
+        for (const message of measured.warnings) {
+            warnings.add(message);
+        }
+
+        for (const { face, usedFace } of measured.missingFonts) {
+            warnings.add(`font face ${JSON.stringify(face)} is not available to the renderer: its text is measured, and drawn, in ${usedFace ? JSON.stringify(usedFace) : "a fallback face"}`);
+        }
+
+        return { height: box.height / CSS_PX_PER_INCH, lines, warnings: [...warnings] };
     }
 
     /** The `embedFonts` @font-face rules of `model`, empty without the option. Throws for a `resolveFontFile` result that is not one. */

@@ -85,6 +85,9 @@ class FakeBinding implements TextPdfBinding {
     componentDisplayList(): string {
         return "";
     }
+    measureText(): string {
+        return '{"boxes":[]}';
+    }
     documentDisplayList(html: string, width: number, height: number): string {
         this.rendered.push(`list ${width}x${height}: ${html}`);
 

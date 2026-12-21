@@ -165,6 +165,9 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
 - Core spec ids: an optional unique `id` on objects, paragraphs, table rows and cells, carried to the model and the
   HTML (`data-spec-id`), paired first by `diffDecks()`, and mapped to page boxes with `regions: true` (docs/CORE.md,
   "Ids"). [#1064](https://github.com/tomast1337/PdfLapas/issues/1064)
+- `measureText()` in `@pdflapas/pptxgenjs/core` and on `PuppeteerGen` (with `addText()`'s text and options): a text
+  box's lines and height, laid out by the WASM renderer's own text layout, so they are the lines it draws (docs/CORE.md,
+  "Measuring text"). [#1063](https://github.com/tomast1337/PdfLapas/issues/1063)
 - `toHtml()`, the self-contained HTML every renderer draws (docs/HTML_PROFILE.md), and `getModel()` /
   `parseModel()` for the JSON model (none of them in 0.1.1); `modelToPdf()` renders a model. [#813](https://github.com/tomast1337/PdfLapas/pull/813)
 - Worker pools: `createWasmRendererPool()` [#610](https://github.com/tomast1337/PdfLapas/pull/610) and

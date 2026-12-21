@@ -148,6 +148,47 @@ makes chosen codes errors (`LayoutError`), and `snapshot(spec, options?)` record
 The model works with `modelToHtml` and `modelToPdf`; a model with components needs their definitions there too
 (`components`, a `ComponentRegistry` or any `{ get(type, version) }`).
 
+## Measuring text
+
+`measureText(content, options)` lays out a text box and returns its lines instead of drawing them, so a caller that
+splits long text over columns or pages knows where each line goes without counting lines by hand:
+
+```ts
+import { measureText } from "@pdflapas/pptxgenjs/core";
+
+const { height, lines, warnings } = await measureText([{ runs: ["Long legal text..."] }], { width: 4.5, style: { font: "Arial", size: 9 } });
+// lines: [{ paragraph: 0, text: "Long legal ", x: 0.1, width: 0.62, baseline: 0.18, top: 0.05, bottom: 0.2 }, ...]
+```
+
+`content` is a text box's `content` (a string or paragraphs); `options` holds its `width` in inches and its `style`,
+`inset` and `wrap`, as a text spec has them, and `target` and `renderer` as `toPdf()` takes them. The box is
+top-aligned. The result, in inches from the box's top-left corner (insets included):
+
+- `height`: the box height that holds every line and both insets; a text spec of that height holds the text.
+- `lines`: each line's paragraph index, its text (its trailing spaces kept, a line break left out), where its glyphs
+  start (`x`) and how wide they are without its trailing spaces, its baseline, and the `top` and `bottom` of the slot it
+  takes down its paragraph. The next line of the paragraph starts at `bottom`; the next paragraph after its spacing.
+- `warnings`: what the layout could not do as asked, such as a face the renderer does not have (the text is measured,
+  and drawn, in its fallback face).
+
+`PuppeteerGen` has the same method for PptxGenJS-style code: `pres.measureText(text, options)` takes `addText()`'s
+text and options and measures the box `addText()` would add, as drawn (its `valign`, insets and `fit` included),
+without adding it or changing the presentation.
+
+**Which renderers agree.** A measurement is the renderer's own layout run without drawing, so it agrees exactly with
+what that renderer draws, line breaks and positions, for both targets:
+
+| Renderer                                                  | Measures | Agreement                                                                                        |
+| --------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| `@pdflapas/wasm` (`createWasmRenderer`, the Node default) | yes      | exact: the same `pdf-core` layout as `render()`                                                  |
+| `@pdflapas/pdfkit`                                        | no       | its own TypeScript layout: `measureText` throws rather than return the WASM renderer's lines     |
+| `@pdflapas/puppeteer` (Chromium)                          | no       | Chromium's layout, which the WASM layout follows but does not always match: `measureText` throws |
+| Renderer pools (`createWasmRendererPool`, PDFKit, native) | no       | throws; measure with a `createWasmRenderer()` renderer holding the same fonts                    |
+
+To draw with PDFKit or Chromium and still measure, measure with a WASM renderer holding the same fonts, knowing its
+lines can break elsewhere than the renderer that draws them. Lines that do not run left to right across the box
+(`vert` on `PuppeteerGen`) are not measured: `measureText` throws.
+
 ## Errors
 
 The spec is checked whole before anything is laid out. Unknown keys, wrong types, values out of range, unknown
@@ -155,7 +196,8 @@ presets, image data that is not a data URI, unknown sizing types, table cells ou
 widths or row heights of another count, component props that are not JSON, components that `options.components` did
 not register, and other spec versions throw one `CoreValidationError` whose `issues` list
 every problem as `{ path, message }`, with paths such as `pages[1].objects[0].frame.w` or
-`pages[0].objects[2].rows[1][0].colspan`. A paginated table whose first row does not fit below its `y`, and SVG markup
+`pages[0].objects[2].rows[1][0].colspan` (for `measureText`, paths in its arguments: `width`, `content[0].runs[1].size`,
+`style.font`). A paginated table whose first row does not fit below its `y`, and SVG markup
 that is not one drawable `<svg>` root, throw one too, when the object is laid out. Errors reading an image
 (`UnresolvedImageError`, a missing file, a refused URL), a component's own validation and rendering errors, a
 registration that fails (a type registered twice), and the renderer's errors (`UnsupportedFeatureError`,

@@ -123,6 +123,8 @@ pub(crate) struct ParaLayout {
     pub(crate) y: f32,
     /// This paragraph's line baselines in `BoxLayout::baselines`, below `y`.
     pub(crate) baselines: Range<usize>,
+    /// The slot each line takes down the paragraph (stack_lines); 0 when stacked in columns.
+    pub(crate) line_height: f32,
     pub(crate) marker: Option<BulletMarker>,
     /// Stacked in columns: each column's width; 0 otherwise.
     pub(crate) column: f32,
@@ -769,6 +771,7 @@ impl Renderer {
                 x: if columns { 0.0 } else { x },
                 y: if columns { 0.0 } else { y },
                 baselines: first..out.baselines.len(),
+                line_height: if columns { 0.0 } else { line_box.height },
                 marker,
                 column: if columns { column_width } else { 0.0 },
                 cell_room: line_box.cell_room,

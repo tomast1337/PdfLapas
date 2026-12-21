@@ -435,21 +435,25 @@ export async function modelToHtml(model: unknown, options: ModelToHtmlOptions = 
  */
 let defaultWasmRenderer: Promise<WasmRenderer> | undefined;
 
+/** The default WASM renderer, created on first use; throws, naming the fix, when it cannot start. */
+async function startedDefaultRenderer(): Promise<WasmRenderer> {
+    const creating = (defaultWasmRenderer ??= loadSystemFonts().then(fonts => createWasmRenderer({ fonts })));
+
+    try {
+        return await creating;
+    } catch (error) {
+        // A font installed later is found by the next render.
+        if (defaultWasmRenderer === creating) {
+            defaultWasmRenderer = undefined;
+        }
+
+        throw new Error(`The default WASM renderer could not start: ${error instanceof Error ? error.message : String(error)}. Pass { renderer }: createWasmRenderer({ fonts }) from @pdflapas/wasm with your fonts, or "puppeteer"`, { cause: error });
+    }
+}
+
 const DEFAULT_RENDERER: PresentationRenderer = {
     async render(document) {
-        const creating = (defaultWasmRenderer ??= loadSystemFonts().then(fonts => createWasmRenderer({ fonts })));
-        let renderer: WasmRenderer;
-
-        try {
-            renderer = await creating;
-        } catch (error) {
-            // A font installed later is found by the next render.
-            if (defaultWasmRenderer === creating) {
-                defaultWasmRenderer = undefined;
-            }
-
-            throw new Error(`The default WASM renderer could not start: ${error instanceof Error ? error.message : String(error)}. Pass { renderer }: createWasmRenderer({ fonts }) from @pdflapas/wasm with your fonts, or "puppeteer"`, { cause: error });
-        }
+        const renderer = await startedDefaultRenderer();
 
         try {
             return await renderer.render(document);
@@ -463,6 +467,9 @@ const DEFAULT_RENDERER: PresentationRenderer = {
 
             throw error;
         }
+    },
+    async measureText(document) {
+        return (await startedDefaultRenderer()).measureText(document);
     },
 };
 

@@ -7,12 +7,12 @@ import { PPTX_DEFAULTS } from "#src/defaults";
 import type { ImageSourceOptions } from "#src/normalize/image";
 import { KEEP_RUN_TEXT } from "#src/normalize/table/pagination";
 import { PAGE_SIZES, type PageSizeInput } from "#src/pageLayouts";
-import type { PuppeteerGen } from "#src/PuppeteerGen";
+import type { PuppeteerGen, TextMeasurement } from "#src/PuppeteerGen";
 import { CORE_RENDERING_TARGET, type RenderingTarget } from "#src/target/index";
 import { PARAGRAPH_ID, ROW_ID, SPEC_ID } from "#src/normalize/specId";
 import { specRegions, type SpecRegion } from "./regions";
 import { checkedSpec, CoreValidationError, rowCells, specIdIndex } from "./schema";
-import type { BoxStyle, CellLine, Coord, DocumentSpec, Frame, Paragraph, ParagraphStyle, TextStyle } from "./spec";
+import type { BoxStyle, CellLine, Coord, DocumentSpec, Frame, Paragraph, ParagraphStyle, TextSpec, TextStyle } from "./spec";
 
 /**
  * What CoreOptions `components` registers definitions with, as PuppeteerGen registerComponent() does; the React adapter's
@@ -189,6 +189,75 @@ function textRuns(content: string | readonly Paragraph[], base: Required<Omit<Te
     return runs;
 }
 
+/** A text box spec as addText()'s runs and options, each value resolved through core's inheritance chain. */
+function textBox(object: TextSpec): { runs: PptxGenJS.TextProps[]; options: PptxGenJS.TextPropsOptions } {
+    const { frame, content, style: boxStyle = {}, valign = CORE_DEFAULTS.valign, inset = CORE_DEFAULTS.inset, wrap = CORE_DEFAULTS.wrap, box } = object;
+    const base = { ...CORE_DEFAULTS, ...setFields(boxStyle) };
+    const [top, right, bottom, left] = typeof inset === "number" ? [inset, inset, inset, inset] : inset;
+
+    // The box's size, face and colour mark its empty paragraphs; PptxGenJS writes them onto runs that leave them
+    // falsy, which no run does. `margin` is read as [left, right, bottom, top] in points (textMarginPixels).
+    return { runs: textRuns(content, base), options: { ...placed(frame, box), fontFace: base.font, fontSize: base.size, color: base.color.slice(1), valign, margin: [left, right, bottom, top], wrap, fit: "none" } };
+}
+
+/**
+ * Options of measureText(): the text box's `width` in inches (a number, not a percentage), and its `style`, `inset`
+ * and `wrap` as a text spec has them, with the `target` and `renderer` of toPdf().
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type MeasureTextOptions = Pick<TextSpec, "style" | "inset" | "wrap"> & Pick<CoreOptions, "target" | "renderer"> & { width: number };
+
+/**
+ * The lines of `content` in a top-aligned text box `options.width` inches wide, as toPdf() draws a text spec of that
+ * content and options: the spec checked, then measured by the deck (PuppeteerGen measureText()). Throws
+ * CoreValidationError for invalid content or options.
+ */
+export async function measureSpecText<T extends PuppeteerGen>(
+    content: TextSpec["content"],
+    options: MeasureTextOptions,
+    Deck: new (pageSize: PageSizeInput, options: { target: RenderingTarget; renderer?: PresentationRenderer }) => T,
+): Promise<TextMeasurement> {
+    const { width, style, inset, wrap, target, renderer } = options;
+    // The box is as tall as the page; top-aligned and never shrunk, its height moves none of its lines.
+    const height = PAGE_SIZE_NAMES["16:9"].height;
+    const object: TextSpec = { kind: "text", frame: { x: 0, y: 0, w: width, h: height }, content, ...(style === undefined ? {} : { style }), ...(inset === undefined ? {} : { inset }), ...(wrap === undefined ? {} : { wrap }) };
+    const checked = checkedSpec({ version: 1, pageSize: { width, height }, pages: [{ objects: [object] }] });
+
+    if (checked.kind === "invalid") {
+        // Each problem named by the argument it is in: the box's `content`, `style`, `inset` or `wrap`, or the `width`.
+        const issues = [];
+
+        for (const { path, message } of checked.issues) {
+            const inBox = "pages[0].objects[0].";
+            let named = path;
+
+            if (path === `${inBox}frame.w` || path === "pageSize.width") {
+                named = "width";
+            } else if (path.startsWith(inBox)) {
+                named = path.slice(inBox.length);
+            }
+
+            issues.push({ path: named, message });
+        }
+
+        throw new CoreValidationError(issues);
+    }
+
+    const [page] = checked.spec.pages;
+    const [checkedObject] = page?.objects ?? [];
+
+    // The checked copy of the spec holds the one text box it was given.
+    if (checkedObject?.kind !== "text") {
+        throw new Error("measureText(): the checked spec lost its text box");
+    }
+
+    const deck = new Deck({ width, height, name: "Custom" }, { target: target ?? CORE_RENDERING_TARGET, ...(renderer ? { renderer } : {}) });
+    const { runs, options: textOptions } = textBox(checkedObject);
+
+    return deck.measureText(runs, textOptions);
+}
+
 /**
  * The spec checked and drawn into a new `Deck` (the core or the Node PuppeteerGen), for toModel(), toHtml() and toPdf(),
  * which let its CoreValidationError, listing every problem, through to the caller.
@@ -249,24 +318,9 @@ export function specDeck<T extends PuppeteerGen>(
             const objectId = object.id === undefined ? {} : { [SPEC_ID]: object.id };
 
             if (object.kind === "text") {
-                const { frame, content, style: boxStyle = {}, valign = CORE_DEFAULTS.valign, inset = CORE_DEFAULTS.inset, wrap = CORE_DEFAULTS.wrap, box } = object;
-                const base = { ...CORE_DEFAULTS, ...setFields(boxStyle) };
-                const [top, right, bottom, left] = typeof inset === "number" ? [inset, inset, inset, inset] : inset;
+                const { runs, options: textOptions } = textBox(object);
 
-                // The box's size, face and colour mark its empty paragraphs; PptxGenJS writes them onto runs that leave them
-                // falsy, which no run does. `margin` is read as [left, right, bottom, top] in points (textMarginPixels).
-                slide.addText(textRuns(content, base), {
-                    ...placed(frame, box),
-                    fontFace: base.font,
-                    fontSize: base.size,
-                    color: base.color.slice(1),
-                    valign,
-                    margin: [left, right, bottom, top],
-                    wrap,
-                    fit: "none",
-                    ...(object.allowOverlap ? { allowOverlap: true } : {}),
-                    ...objectId,
-                });
+                slide.addText(runs, { ...textOptions, ...(object.allowOverlap ? { allowOverlap: true } : {}), ...objectId });
             } else if (object.kind === "image") {
                 const { frame, source, sizing, transparency = 0, altText, link } = object;
 

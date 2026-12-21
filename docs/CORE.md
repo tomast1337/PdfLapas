@@ -50,8 +50,8 @@ const { value: pdf, warnings } = await toPdf({
     - `paginate: { headerRows, startY }`: the rows that do not fit above the page's bottom 0.5in continue on new pages
       right after this one, the first `headerRows` rows (default 0) repeated at the top, the table `startY` inches from
       the top (default 0.5). Rows are split as PptxGenJS `autoPage` estimates them (characters per line from the font
-      size), not by measuring the text. A paginated table takes no frame `h` or `rowHeights`, and its runs no spaces
-      at their ends nor line breaks inside them: autoPage would drop or move them.
+      size), not by measuring the text; the runs keep their spaces and line breaks. A paginated table takes no frame
+      `h` or `rowHeights`.
 - Text style: `font`, `size`, `color`, `bold`, `italic`, `underline`, `strike` (`"single"`, `"double"`), `baseline`
   (`"super"`, `"sub"`), `letterSpacing`, `highlight`, `link: { url }`. Paragraph style: `align`, `lineSpacing`
   (`{ multiple }` or `{ exact }`), `spaceBefore`, `spaceAfter`.

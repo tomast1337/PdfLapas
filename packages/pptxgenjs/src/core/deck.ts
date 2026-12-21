@@ -4,6 +4,7 @@ import type PptxGenJS from "pptxgenjs";
 import { POINTS_PER_INCH, type PresentationRenderer } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import type { ImageSourceOptions } from "#src/normalize/image";
+import { KEEP_RUN_TEXT } from "#src/normalize/table/pagination";
 import { PAGE_SIZES, type PageSizeInput } from "#src/pageLayouts";
 import type { PuppeteerGen } from "#src/PuppeteerGen";
 import { CORE_RENDERING_TARGET, type RenderingTarget } from "#src/target/index";
@@ -263,7 +264,7 @@ export function specDeck<T extends PuppeteerGen>(input: DocumentSpec, options: C
                         y: frame.y,
                         colW,
                         ...(rowH ? { rowH } : {}),
-                        ...(paginate ? { autoPage: true, autoPageRepeatHeader: headerRows > 0, autoPageHeaderRows: Math.max(1, headerRows), autoPageSlideStartY: paginate.startY ?? CORE_DEFAULTS.paginate.startY } : {}),
+                        ...(paginate ? { autoPage: true, autoPageRepeatHeader: headerRows > 0, autoPageHeaderRows: Math.max(1, headerRows), autoPageSlideStartY: paginate.startY ?? CORE_DEFAULTS.paginate.startY, [KEEP_RUN_TEXT]: true } : {}),
                     });
                 } catch (error) {
                     // paginateTableRows throws this when the first row's insets and one line do not fit between the table's

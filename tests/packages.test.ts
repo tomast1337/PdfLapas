@@ -131,8 +131,7 @@ describe("workspace packages", () => {
             sourcesOfBins.push(`diff/src/${entry}.ts`);
         }
 
-        // shortcut: the snapshot command line (#1062) is built but has no bin yet; drop this filter when it gets one.
-        expect(sourcesOfBins.sort()).toEqual(DIFF_CLI.filter(file => file !== "diff/src/cli/snapshot.ts"));
+        expect(sourcesOfBins.sort()).toEqual(DIFF_CLI);
         expect(manifest.peerDependenciesMeta).toEqual({ "@pdflapas/pptxgenjs": { optional: true } });
     });
 

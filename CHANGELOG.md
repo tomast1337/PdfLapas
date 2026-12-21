@@ -178,7 +178,7 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
 - `@pdflapas/pdfkit`, an experimental pure-JavaScript renderer. [#316](https://github.com/tomast1337/PdfLapas/pull/316)
 - `@pdflapas/diff` with the `diff:decks` and `blackline` command lines.
   [#764](https://github.com/tomast1337/PdfLapas/pull/764), [#812](https://github.com/tomast1337/PdfLapas/pull/812)
-- Snapshots for regression checks: `snapshot()` and `compareSnapshots()`, and a `write` / `check` command line that
+- Snapshots for regression checks: `snapshot()` and `compareSnapshots()`, and a `pdflapas-snapshot` command line (`write` / `check`) that
   writes a side-by-side report for each changed document; layout warnings as objects (`textOverflow`, `overlap`,
   `offPage`) from `layoutWarnings()`, `allowOverlap: true` for intended overlap, and the `layoutErrors` option that makes
   chosen codes errors (docs/SNAPSHOTS.md). `warnings()` is unchanged. [#1062](https://github.com/tomast1337/PdfLapas/issues/1062)

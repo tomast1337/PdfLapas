@@ -33,12 +33,11 @@ change of `html` is drawn. A hash says that something changed, not what: the
 
 ### The snapshot command line
 
-`packages/diff/src/cli/snapshot.ts` (built to `@pdflapas/diff`'s `dist/cli/snapshot.js`; it needs
-`@pdflapas/pptxgenjs`) checks a batch of documents against a committed snapshot:
+`@pdflapas/diff`'s `pdflapas-snapshot` bin (Node.js 22+ or Bun; it needs `@pdflapas/pptxgenjs`) checks a batch of documents against a committed snapshot:
 
 ```sh
-node node_modules/@pdflapas/diff/dist/cli/snapshot.js write documents.ts snapshots/ --models
-node node_modules/@pdflapas/diff/dist/cli/snapshot.js check documents.ts snapshots/ --report report/
+npx pdflapas-snapshot write documents.ts snapshots/ --models
+npx pdflapas-snapshot check documents.ts snapshots/ --report report/
 ```
 
 `documents.ts`, any module Node imports, exports the documents by name as `default` or `documents`: an object, or a

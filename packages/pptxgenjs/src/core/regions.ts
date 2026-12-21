@@ -41,26 +41,36 @@ function paragraphsHeight(text: NormalizedTextBox): { heights: number[]; gaps: n
     return { heights, gaps, total };
 }
 
-/** The regions of every node of `model` that has an id, its path from `paths` (specIdIndex), in paint order. */
-export function specRegions(model: NormalizedPresentation, paths: ReadonlyMap<string, string>): SpecRegion[] {
+/**
+ * The regions of every node of `model` that has an id, its path from `paths` (specIdIndex), in paint order. `continued`
+ * names the paragraph whose rest a flow's box starts with, by the box's id: its first paragraph takes that id.
+ */
+export function specRegions(model: NormalizedPresentation, paths: ReadonlyMap<string, string>, continued: ReadonlyMap<string, string> = new Map()): SpecRegion[] {
     const regions: SpecRegion[] = [];
-    const add = (id: string | undefined, page: number, x: number, y: number, w: number, h: number): void => {
-        const path = id === undefined ? undefined : paths.get(id);
-
+    const add = (id: string | undefined, page: number, x: number, y: number, w: number, h: number, path = id === undefined ? undefined : paths.get(id)): void => {
         if (id !== undefined && path !== undefined) {
             regions.push({ id, path, page, x: x / CSS_PX_PER_INCH, y: y / CSS_PX_PER_INCH, w: w / CSS_PX_PER_INCH, h: h / CSS_PX_PER_INCH });
         }
     };
     // A text box's paragraphs inside the box (x, y, w, h), placed by its insets and vertical anchor.
-    const addParagraphs = (text: NormalizedTextBox, page: number, x: number, y: number, w: number, h: number): void => {
+    const addParagraphs = (text: NormalizedTextBox, page: number, x: number, y: number, w: number, h: number, boxId?: string): void => {
         const [top, right, bottom, left] = text.margin;
         const { heights, gaps, total } = paragraphsHeight(text);
         const free = h - top - bottom - total;
         let at = y + top + { top: 0, middle: free / 2, bottom: free }[text.verticalAlign];
 
+        const rest = boxId === undefined ? undefined : continued.get(boxId);
+        const boxPath = boxId === undefined ? undefined : paths.get(boxId);
+
         for (const [index, paragraph] of text.paragraphs.entries()) {
             at += gaps[index] ?? 0;
-            add(paragraph.id, page, x + left, at, w - left - right, heights[index] ?? 0);
+
+            if (index === 0 && rest !== undefined && boxPath !== undefined) {
+                add(rest, page, x + left, at, w - left - right, heights[index] ?? 0, `${boxPath}.content[0]`);
+            } else {
+                add(paragraph.id, page, x + left, at, w - left - right, heights[index] ?? 0);
+            }
+
             at += heights[index] ?? 0;
         }
     };
@@ -73,7 +83,7 @@ export function specRegions(model: NormalizedPresentation, paths: ReadonlyMap<st
                 const h = height ?? paragraphsHeight(object.text).total + object.text.margin[0] + object.text.margin[2];
 
                 add(object.style.id, page, x, y, width, h);
-                addParagraphs(object.text, page, x, y, width, h);
+                addParagraphs(object.text, page, x, y, width, h, object.style.id);
                 continue;
             }
 

@@ -172,6 +172,10 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
   templates with slots, versioned blocks with parameters, and data binding (`bind`, `repeat`), expanded by the new
   `expandSpec()` and the `data` and `blocks` options (docs/CORE.md, "Templates, blocks and data").
   [#1066](https://github.com/tomast1337/PdfLapas/issues/1066)
+- Core spec flows: text that continues over columns and pages on a continuation template, with `keepWithNext`,
+  `keepTogether`, `breakBefore`, `orphans` and `widows`, its lines broken by the target's own text metrics; laid out
+  by `toHtml()`, `toPdf()`, `snapshot()` and the new `layoutSpec()`, which report each flow's boxes and the text that
+  did not fit (docs/CORE.md, "Flowing text"). [#1065](https://github.com/tomast1337/PdfLapas/issues/1065)
 - `toHtml()`, the self-contained HTML every renderer draws (docs/HTML_PROFILE.md), and `getModel()` /
   `parseModel()` for the JSON model (none of them in 0.1.1); `modelToPdf()` renders a model. [#813](https://github.com/tomast1337/PdfLapas/pull/813)
 - Worker pools: `createWasmRendererPool()` [#610](https://github.com/tomast1337/PdfLapas/pull/610) and

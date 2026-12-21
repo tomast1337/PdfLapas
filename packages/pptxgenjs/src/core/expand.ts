@@ -255,6 +255,8 @@ function expandDocument(input: unknown, options: ExpandOptions): { document: unk
 
             if (key === "id" && typeof value === "string") {
                 entries.push([key, context.idOf(value)]);
+            } else if (key === "continue" && node.kind === "flow" && isPlain(value)) {
+                entries.push([key, flowContinue(value, src ? `${src}.${key}` : key, keyDst, context)]);
             } else if (key === "component" && node.kind === "component") {
                 // Component props are the component's own JSON, never expanded; the schema copies them.
                 entries.push([key, value]);
@@ -264,6 +266,82 @@ function expandDocument(input: unknown, options: ExpandOptions): { document: unk
         }
 
         return Object.fromEntries(entries);
+    };
+
+    /**
+     * A flow's `continue` with its `template` expanded: the template's objects before the flow's `slot` as `under`, those
+     * after it as `over`, other slots with their defaults, and the template's background and page number unless it sets
+     * its own. Their ids stay as the template has them; the layout names them after each page (docs/CORE.md).
+     */
+    const flowContinue = (node: Plain, src: string, dst: string, context: Context): unknown => {
+        const { template: name, slot, ...fields } = node;
+
+        if (name === undefined) {
+            if (slot !== undefined) {
+                issue(`${src}.slot`, "a slot is a template's: name the template too");
+            }
+
+            return walk(fields, src, dst, context);
+        }
+
+        const template = typeof name === "string" ? templates.get(name) : undefined;
+
+        if (template === undefined) {
+            issue(`${src}.template`, `no template ${JSON.stringify(name)}; the document has ${names([...templates.keys()])}`);
+
+            return walk(fields, src, dst, context);
+        }
+
+        for (const key of ["under", "over"]) {
+            if (Object.hasOwn(fields, key)) {
+                issue(`${src}.${key}`, `the objects of template ${name} are the continuation's; leave out "${key}"`);
+            }
+        }
+
+        const templateSrc = `templates.${name}`;
+        // The template reads the data the flow reads, even in a block; its ids are named per page when it is laid out.
+        const templateContext: Context = { ...context, block: undefined, idOf: id => id };
+        const under: Entry[] = [];
+        const over: Entry[] = [];
+        const markers: string[] = [];
+        let into = under;
+
+        // `as`: the templates map holds only templates whose `objects` is a list, checked when it was read.
+        for (const [index, object] of (template.objects as unknown[]).entries()) {
+            if (!isPlain(object) || object.kind !== "slot" || typeof object.name !== "string") {
+                into.push({ node: object, src: `${templateSrc}.objects[${index}]`, context: templateContext });
+                continue;
+            }
+
+            markers.push(object.name);
+
+            if (object.name === slot) {
+                into = over;
+                continue;
+            }
+
+            const fill = isPlain(template.slots) && Object.hasOwn(template.slots, object.name) ? template.slots[object.name] : [];
+
+            for (const [fillIndex, fillObject] of (Array.isArray(fill) ? fill : []).entries()) {
+                into.push({ node: fillObject, src: `${templateSrc}.slots.${object.name}[${fillIndex}]`, context: templateContext });
+            }
+        }
+
+        if (slot !== undefined && !markers.includes(String(slot))) {
+            issue(`${src}.slot`, `template ${name} has no slot ${JSON.stringify(slot)}; it has ${names(markers)}`);
+        }
+
+        const pageFields: [string, unknown][] = [];
+
+        for (const field of TEMPLATE_PAGE_FIELDS) {
+            if (!Object.hasOwn(fields, field) && Object.hasOwn(template, field)) {
+                sources.set(`${dst}.${field}`, `${templateSrc}.${field}`);
+                pageFields.push([field, walk(template[field], `${templateSrc}.${field}`, `${dst}.${field}`, templateContext)]);
+            }
+        }
+
+        // `as`: walk() of a plain object gives a plain object.
+        return { ...(walk(fields, src, dst, context) as Plain), ...Object.fromEntries(pageFields), under: walkList(under, `${dst}.under`, walk), over: walkList(over, `${dst}.over`, walk) };
     };
 
     /** The objects a block use stands for, each with its source path and the block's context. */

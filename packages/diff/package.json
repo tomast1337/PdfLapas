@@ -8,7 +8,8 @@
   "types": "./dist/index.d.ts",
   "bin": {
     "pdflapas-diff": "./dist/cli/diffDecks.js",
-    "pdflapas-blackline": "./dist/cli/blackline.js"
+    "pdflapas-blackline": "./dist/cli/blackline.js",
+    "pdflapas-snapshot": "./dist/cli/snapshot.js"
   },
   "exports": {
     ".": {

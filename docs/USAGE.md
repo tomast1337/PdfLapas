@@ -1178,7 +1178,8 @@ From the command line, on model JSON written with `JSON.stringify(pres.getModel(
 `pdflapas-diff` and `pdflapas-blackline` bins (Node.js 22+ or Bun; `bunx` works as `npx`). They read model JSON and draw
 PDFs through `@pdflapas/pptxgenjs`, an optional peer dependency, so install it beside `@pdflapas/diff` (two `.html`
 files need only `@pdflapas/diff`). In a checkout of this repository, `npm run diff:decks` and `npm run blackline` run
-the same commands from source.
+the same commands from source. Its third bin, `pdflapas-snapshot`, checks a batch of documents against a committed
+snapshot ([SNAPSHOTS.md](SNAPSHOTS.md#the-snapshot-command-line)).
 
 ```bash
 npx pdflapas-diff before.json after.json         # one line per change, slides 1-based

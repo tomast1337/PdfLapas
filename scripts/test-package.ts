@@ -366,7 +366,7 @@ if (blackline.status !== 0 || (await readFile(blacklinePath)).subarray(0, 4).toS
     throw new Error(\`pdflapas-blackline under Node.js: \${blackline.stderr}\`);
 }
 // Snapshots (#1062): the same deck twice is unchanged, a spec is snapshotted, and the built snapshot command line
-// writes and checks a batch (it has no bin; it runs from the package's dist).
+// writes and checks a batch through its pdflapas-snapshot bin.
 const snapshotDeck = () => {
     const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
     deck.addSlide().addText("Snapshot", { x: 1, y: 1, w: 3, h: 1 });
@@ -378,7 +378,7 @@ if (compareSnapshots({ deck: await snapshot(snapshotDeck()) }, { deck: await sna
 }
 const documentsPath = join(process.cwd(), "documents.mjs");
 await writeFile(documentsPath, 'import PuppeteerGen from "@pdflapas/pptxgenjs";\\nexport default { deck: () => { const deck = new PuppeteerGen(); deck.addSlide().addText(process.env.TITLE ?? "Title", { x: 1, y: 1, w: 3, h: 1 }); return deck; } };\\n');
-const snapshotCli = (env, ...args) => spawnSync("node", [join(process.cwd(), "node_modules/@pdflapas/diff/dist/cli/snapshot.js"), ...args], { encoding: "utf8", cwd: process.cwd(), env: { ...process.env, ...env } });
+const snapshotCli = (env, ...args) => spawnSync("node", [join(process.cwd(), "node_modules/.bin/pdflapas-snapshot"), ...args], { encoding: "utf8", cwd: process.cwd(), env: { ...process.env, ...env } });
 const snapshotsPath = join(process.cwd(), "snapshots");
 const written = snapshotCli({}, "write", documentsPath, snapshotsPath, "--models");
 const unchanged = snapshotCli({}, "check", documentsPath, snapshotsPath);

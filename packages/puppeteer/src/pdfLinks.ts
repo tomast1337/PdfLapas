@@ -79,7 +79,17 @@ export function withLinkUris(pdf: Uint8Array, uris: readonly string[]): Uint8Arr
         objects.push({ number: Number(header[1]), generation: Number(header[2]), body: withUris });
     }
 
-    return objects.length ? appendObjects(pdf, readTrailer(text, linkError), objects) : pdf;
+    if (!objects.length) {
+        return pdf;
+    }
+
+    const read = readTrailer(text);
+
+    if (read.kind === "unexpected-shape") {
+        throw linkError(read.problem);
+    }
+
+    return appendObjects(pdf, read.trailer, objects);
 }
 
 function linkError(problem: string): Error {

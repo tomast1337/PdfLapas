@@ -19,7 +19,13 @@ export function withUnifiedIdeographs(pdf: Uint8Array, drawnText: string): Uint8
     }
 
     const text = pdfText(pdf);
-    const offsets = objectOffsets(text, cmapError);
+    const offsetsRead = objectOffsets(text);
+
+    if (offsetsRead.kind === "unexpected-shape") {
+        throw cmapError(offsetsRead.problem);
+    }
+
+    const offsets = offsetsRead.offsets;
     const numbers = new Set<number>();
 
     for (const match of text.matchAll(TO_UNICODE_ALL)) {
@@ -29,7 +35,13 @@ export function withUnifiedIdeographs(pdf: Uint8Array, drawnText: string): Uint8
     const objects: PdfObject[] = [];
 
     for (const number of numbers) {
-        const { dictionary, data } = object(text, offsets, number, cmapError);
+        const cmapObject = object(text, offsets, number);
+
+        if (cmapObject.kind === "unexpected-shape") {
+            throw cmapError(cmapObject.problem);
+        }
+
+        const { dictionary, data } = cmapObject;
 
         // A CMap that is not a stream, or is filtered otherwise than Skia does, is not one Skia wrote: it stays.
         if (data === undefined || (ANY_FILTER.test(dictionary) && (!FLATE.test(dictionary) || dictionary.includes("/DecodeParms")))) {
@@ -50,7 +62,13 @@ export function withUnifiedIdeographs(pdf: Uint8Array, drawnText: string): Uint8
         return pdf;
     }
 
-    return appendObjects(pdf, readTrailer(text, cmapError), objects);
+    const read = readTrailer(text);
+
+    if (read.kind === "unexpected-shape") {
+        throw cmapError(read.problem);
+    }
+
+    return appendObjects(pdf, read.trailer, objects);
 }
 
 /**

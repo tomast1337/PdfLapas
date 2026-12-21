@@ -8,6 +8,7 @@ import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PDF_PRODUCER } from "../packages/model/src/index";
 import { pdfDate, withDocumentInfo } from "../packages/puppeteer/src/pdfInfo";
+import { readTrailer } from "../packages/puppeteer/src/pdfUpdate";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -194,6 +195,8 @@ describe("Puppeteer PDF document information", () => {
         const bytes = new TextEncoder().encode("not a pdf");
 
         expect(() => withDocumentInfo(bytes, { Title: "T" })).toThrow("Chromium's PDF is not in the shape expected (its startxref does not point at a cross-reference table)");
+        // Internally a value, thrown only where the update is made (#1021).
+        expect(readTrailer("not a pdf")).toEqual({ kind: "unexpected-shape", problem: "its startxref does not point at a cross-reference table" });
     });
 
     test("Chromium's per-run dates and /ID do not reach the bytes; the new /ID is the MD5 of the content (#321)", () => {

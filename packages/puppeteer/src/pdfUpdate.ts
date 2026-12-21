@@ -1,7 +1,7 @@
 /**
  * Incremental updates (ISO 32000-1, 7.5.6) to the PDF Chromium prints: the original bytes stay as they are and the
  * changed objects are appended with a cross-reference section for them. Chromium writes a cross-reference table, not
- * a stream; a PDF in another shape throws rather than being written wrong.
+ * a stream; a PDF in another shape is `unexpected-shape`, which the caller turns into its error rather than writing it wrong.
  */
 
 /** The newest cross-reference section and its trailer. */
@@ -22,6 +22,9 @@ export type PdfReference = {
     readonly number: number;
     readonly generation: number;
 };
+
+/** A PDF the update cannot read: `problem` says what is not as Chromium writes it, for the caller's error. */
+export type UnexpectedShape = { readonly kind: "unexpected-shape"; readonly problem: string };
 
 /** An object written by an update: `body` is what goes between `obj` and `endobj`, one character per byte. */
 export type PdfObject = {
@@ -47,45 +50,60 @@ export function pdfText(pdf: Uint8Array): string {
     return Buffer.from(pdf.buffer, pdf.byteOffset, pdf.byteLength).toString("latin1");
 }
 
-/** The newest cross-reference section of `text` (from `pdfText`); `fail` makes the error for a PDF in another shape. */
-export function readTrailer(text: string, fail: (problem: string) => Error): PdfTrailer {
+/** The newest cross-reference section of `text` (from `pdfText`). */
+export function readTrailer(text: string): { readonly kind: "trailer"; readonly trailer: PdfTrailer } | UnexpectedShape {
     const xrefOffset = Number(STARTXREF.exec(text.slice(-TAIL_BYTES))?.[1] ?? Number.NaN);
 
     if (!(xrefOffset < text.length) || !text.startsWith("xref", xrefOffset)) {
-        throw fail("its startxref does not point at a cross-reference table");
+        return { kind: "unexpected-shape", problem: "its startxref does not point at a cross-reference table" };
     }
 
-    const { offsets, end } = crossReference(text, xrefOffset + "xref".length, fail);
+    const section = crossReference(text, xrefOffset + "xref".length);
+
+    if (section.kind === "unexpected-shape") {
+        return section;
+    }
+
+    const { offsets, end } = section;
     const trailer = TRAILER.exec(text.slice(end))?.[1];
 
     if (trailer === undefined) {
-        throw fail("it has no trailer after its cross-reference table");
+        return { kind: "unexpected-shape", problem: "it has no trailer after its cross-reference table" };
     }
 
     const size = Number(SIZE.exec(trailer)?.[1] ?? Number.NaN);
     const root = ROOT_REF.exec(trailer)?.[0];
 
     if (!Number.isInteger(size) || root === undefined) {
-        throw fail("its trailer has no /Size or /Root");
+        return { kind: "unexpected-shape", problem: "its trailer has no /Size or /Root" };
     }
 
     const info = INFO_REF.exec(trailer);
 
-    return { xrefOffset, offsets, size, root, info: info ? { number: Number(info[1]), generation: Number(info[2]) } : undefined, id: ID.exec(trailer)?.[0] ?? "" };
+    return { kind: "trailer", trailer: { xrefOffset, offsets, size, root, info: info ? { number: Number(info[1]), generation: Number(info[2]) } : undefined, id: ID.exec(trailer)?.[0] ?? "" } };
 }
 
 /** The offset of every in-use object of `text`, following the sections' /Prev chain: a newer section's entry wins. */
-export function objectOffsets(text: string, fail: (problem: string) => Error): Map<number, number> {
+export function objectOffsets(text: string): { readonly kind: "offsets"; readonly offsets: Map<number, number> } | UnexpectedShape {
     const offsets = new Map<number, number>();
     const visited = new Set<number>();
+    const newest = readTrailer(text);
 
-    for (let xrefOffset: number | undefined = readTrailer(text, fail).xrefOffset; xrefOffset !== undefined;) {
+    if (newest.kind === "unexpected-shape") {
+        return newest;
+    }
+
+    for (let xrefOffset: number | undefined = newest.trailer.xrefOffset; xrefOffset !== undefined;) {
         if (visited.has(xrefOffset) || !text.startsWith("xref", xrefOffset)) {
-            throw fail(`its /Prev ${xrefOffset} does not point at a new cross-reference table`);
+            return { kind: "unexpected-shape", problem: `its /Prev ${xrefOffset} does not point at a new cross-reference table` };
         }
 
         visited.add(xrefOffset);
-        const section = crossReference(text, xrefOffset + "xref".length, fail);
+        const section = crossReference(text, xrefOffset + "xref".length);
+
+        if (section.kind === "unexpected-shape") {
+            return section;
+        }
 
         for (const [number, offset] of section.offsets) {
             if (!offsets.has(number)) {
@@ -98,15 +116,15 @@ export function objectOffsets(text: string, fail: (problem: string) => Error): M
         xrefOffset = prev ? Number(prev[1]) : undefined;
     }
 
-    return offsets;
+    return { kind: "offsets", offsets };
 }
 
 /** The dictionary of object `number` of `text` (offsets from `objectOffsets`), and its stream's data when it has one (still filtered). */
-export function object(text: string, offsets: ReadonlyMap<number, number>, number: number, fail: (problem: string) => Error): { dictionary: string; data?: string } {
+export function object(text: string, offsets: ReadonlyMap<number, number>, number: number): { readonly kind: "object"; readonly dictionary: string; readonly data?: string } | UnexpectedShape {
     const offset = offsets.get(number);
 
     if (offset === undefined) {
-        throw fail(`object ${number} is not in its cross-reference table`);
+        return { kind: "unexpected-shape", problem: `object ${number} is not in its cross-reference table` };
     }
 
     const start = text.indexOf("obj", offset) + "obj".length;
@@ -114,19 +132,19 @@ export function object(text: string, offsets: ReadonlyMap<number, number>, numbe
     const streamAt = text.indexOf("stream", start);
 
     if (streamAt < 0 || streamAt > end) {
-        return { dictionary: text.slice(start, end).trim() };
+        return { kind: "object", dictionary: text.slice(start, end).trim() };
     }
 
     const dictionary = text.slice(start, streamAt).trim();
     const length = Number(STREAM_LENGTH.exec(dictionary)?.[1] ?? Number.NaN);
 
     if (!Number.isInteger(length)) {
-        throw fail(`stream object ${number} has no direct /Length`);
+        return { kind: "unexpected-shape", problem: `stream object ${number} has no direct /Length` };
     }
 
     const dataStart = streamAt + "stream".length + (text.startsWith("\r\n", streamAt + "stream".length) ? 2 : 1);
 
-    return { dictionary, data: text.slice(dataStart, dataStart + length) };
+    return { kind: "object", dictionary, data: text.slice(dataStart, dataStart + length) };
 }
 
 /** `pdf` with `objects` appended as an update after `trailer` (read from `pdf`), its Info dictionary set to `info`. */
@@ -154,7 +172,7 @@ export function appendObjects(pdf: Uint8Array, trailer: PdfTrailer, objects: rea
 }
 
 /** The in-use object offsets of the cross-reference table starting at `start`, and where the table ends. */
-function crossReference(text: string, start: number, fail: (problem: string) => Error): { offsets: Map<number, number>; end: number } {
+function crossReference(text: string, start: number): { readonly kind: "section"; readonly offsets: Map<number, number>; readonly end: number } | UnexpectedShape {
     const offsets = new Map<number, number>();
     let position = start;
 
@@ -166,7 +184,7 @@ function crossReference(text: string, start: number, fail: (problem: string) => 
         const subsection = XREF_SUBSECTION.exec(text.slice(position, position + 32));
 
         if (!subsection) {
-            return { offsets, end: position };
+            return { kind: "section", offsets, end: position };
         }
 
         position += subsection[0].length;
@@ -174,7 +192,7 @@ function crossReference(text: string, start: number, fail: (problem: string) => 
         const count = Number(subsection[2]);
 
         if (position + count * XREF_ENTRY_BYTES > text.length) {
-            throw fail("its cross-reference table is cut short");
+            return { kind: "unexpected-shape", problem: "its cross-reference table is cut short" };
         }
 
         for (let index = 0; index < count; index++) {

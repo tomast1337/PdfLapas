@@ -445,6 +445,30 @@ describe("stacked by glyph ink (#740)", () => {
         expect(carried).toEqual([[8], [6], [5, 7], [4, 6, 7], [1, 3, 4, 5], [1, 3, 4, 5, 8], [2, 3, 4, 7, 8]]);
     });
 
+    test("a titled pie takes its title's slot and one per label, and a doughnut one per label (#1006)", () => {
+        const points = [{ name: "Lorem", labels: ["A", "B", "C"], values: [1, 2, 3] }];
+        const at = { x: 3, y: 0.5, w: 5, h: 3 };
+        const carried = probeDeck([
+            presentation => detectorSlide(presentation),
+            (presentation, slide) => {
+                slide.addChart("pie", [{ ...points[0], labels: ["A", "B"], values: [1, 2] }], { ...at, showTitle: true, title: "Sit", showPercent: true });
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addChart("doughnut", points, { ...at, showPercent: true });
+                detectorSlide(presentation);
+            },
+            (presentation, slide) => {
+                slide.addChart("doughnut", points, { ...at, showPercent: false, showValue: false });
+                detectorSlide(presentation);
+            },
+        ]);
+
+        // As PowerPoint's export took them: 3 slots for a titled pie's title and 2 labels, 3 for a doughnut's 3
+        // labels, none for a doughnut without labels.
+        expect(carried).toEqual([[8], [5], [2, 5], [2, 5, 8]]);
+    });
+
     test("draws a carried box from its text as added, not as the caller changes it later (#747)", () => {
         const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
         const slide = presentation.addSlide();

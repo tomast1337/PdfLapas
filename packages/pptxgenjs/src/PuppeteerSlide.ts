@@ -219,15 +219,18 @@ export class PuppeteerSlide implements PptxSlide {
         // after a plain box) a first export had read one slot off.
         // A chart without a title takes a slot for each axis title it shows (1 for either, 2 for both), one with a
         // title only its title's, even with both axis titles; a keycap in a category or value axis title marks its
-        // slot. A pie's percent labels take one each (2 and 3 points); legends (1 and 2 series, a pie's) take none
-        // (#1006).
+        // slot. A pie's percent labels take one each (2 and 3 points), after the title's in a titled pie (2 and 3 points
+        // took 3 and 4), and so do a doughnut's (2 and 3; none without labels); legends (1 and 2 series, a pie's) take
+        // none, and a secondary value axis's title takes one as the primary's does (1 for either, 2 for both) (#1006).
+        // Line value labels take none (1, 2 and 3 points).
         // A group shape takes none itself, and each child with text its own in file order, nested groups too (2, 3 and
         // 3 boxes nested took 2, 3 and 3, two textless rectangles none), and a keycap child marks its own slot (#1006);
         // PptxGenJS writes no groups, so nothing here sees one.
-        // shortcut: bar and line value labels took 0 slots mod 8 for 1 and 2 points but 7 for 3, and keycaps in a bar's
-        // data label, category name or legend mark slots the chart takes none of; a titled pie with labels and a
-        // doughnut's labels, and a keycap in a titled chart's axis title, were not measured. Measure them when a deck
-        // shows a carried box after such a chart.
+        // shortcut: bar value labels follow no count found (1 to 4 points took 0, 1, 7 and 3 slots mod 8; 3 points took
+        // 2 with both axes hidden and 0 with the value axis hidden, and 2 points 0 in another export), a titled chart
+        // with an axis title took 1 in one export and 2 in another, and a keycap in a bar's data label, category name,
+        // legend or a titled chart's axis title marks slots that change with the ring's place; all are left unmodelled
+        // until a rule fits.
         const target = this.context.target;
         const carry = this.hidden ? { next: 0, marked: [] } : inkCarry;
 
@@ -523,21 +526,25 @@ export class PuppeteerSlide implements PptxSlide {
         const object: NormalizedSlideObject = { kind: "chart", style, chart };
 
         // A chart showing its title takes one ink slot, its title's, and a title holding U+FE0F or U+20E3 marks it; its
-        // other text takes none, axis titles included. Without a title, each axis title it shows takes one, which its
-        // keycap marks, and a pie's data labels one each (#747, #1006, toModel).
+        // axis titles then take none. Without a title, each axis title it shows takes one, which its keycap marks. A pie's
+        // or doughnut's data labels take one each, after the title's (#747, #1006, toModel).
         const index = this.model.objects.length;
 
         if (chart.showTitle) {
             this.inkTexts.push({ index, text: inkSlotText(chart.title), byInk: false, draw: () => object });
-        } else if (chart.type !== "pie" && chart.type !== "doughnut") {
+        }
+
+        if (chart.type === "pie" || chart.type === "doughnut") {
+            if (chart.dataLabels.showValue || chart.dataLabels.showPercent || chart.dataLabels.showCategory || chart.dataLabels.showSeriesName) {
+                for (let point = 0; point < (chart.series[0]?.values.length ?? 0); point++) {
+                    this.inkTexts.push({ index, text: "plain", byInk: false, draw: () => object });
+                }
+            }
+        } else if (!chart.showTitle) {
             for (const axis of [chart.categoryAxis, ...chart.valueAxes]) {
                 if (axis.showTitle) {
                     this.inkTexts.push({ index, text: inkSlotText(axis.title), byInk: false, draw: () => object });
                 }
-            }
-        } else if (chart.type === "pie" && (chart.dataLabels.showValue || chart.dataLabels.showPercent || chart.dataLabels.showCategory || chart.dataLabels.showSeriesName)) {
-            for (let point = 0; point < (chart.series[0]?.values.length ?? 0); point++) {
-                this.inkTexts.push({ index, text: "plain", byInk: false, draw: () => object });
             }
         }
 

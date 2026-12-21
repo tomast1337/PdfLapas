@@ -152,6 +152,8 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 - `@pdflapas/model`: `webpSize` and `rasterImageSize` return `ImageHeaderSize` (`{ kind: "size", width, height }`
   or why there is none) instead of a tuple or `undefined`; `profileMetaPrefix` is removed, use
   `checkProfileVersion` and `PROFILE_META_PREFIX`. [#453](https://github.com/tomast1337/PdfLapas/pull/453)
+- `@pdflapas/model`: `assertLinkUrl` is replaced by `linkUrlCheck`, which returns `{ kind: "ok" }` or
+  `{ kind: "invalid", message }` instead of throwing. [#1021](https://github.com/tomast1337/PdfLapas/issues/1021)
 
 ### Added
 

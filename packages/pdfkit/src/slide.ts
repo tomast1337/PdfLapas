@@ -1,6 +1,6 @@
 // Draws one slide container: its background, then each object in paint order with the common box
 // (docs/HTML_PROFILE.md "Slide objects"): position, size, rotation, flips, opacity, fill and line.
-import { assertLinkUrl, degreesToRadians, type DisplayListComponent } from "@pdflapas/model";
+import { degreesToRadians, linkUrlCheck, type DisplayListComponent } from "@pdflapas/model";
 import { componentBoxes, drawComponent, type ListFace } from "./component";
 import { color, px, readStyle, type Style, take, takePx } from "./css";
 import { attribute, children, type Element, hasAttribute, hasClass } from "./dom";
@@ -201,7 +201,12 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
     } else if (hasAttribute(element, "href") && element.tagName === "a") {
         const href = attribute(element, "href", "");
 
-        assertLinkUrl(href, `'${attribute(element, "data-object-name", "unnamed object")}'`);
+        const checked = linkUrlCheck(href, `'${attribute(element, "data-object-name", "unnamed object")}'`);
+
+        if (checked.kind === "invalid") {
+            throw new Error(checked.message);
+        }
+
         doc.link(box.x, box.y, box.width, box.height, href);
     }
 

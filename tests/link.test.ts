@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { assertLinkUrl, type HtmlPresentationDocument } from "../packages/model/src/index";
+import { linkUrlCheck, type HtmlPresentationDocument } from "../packages/model/src/index";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
 import { normalizeImage } from "../packages/pptxgenjs/src/normalize/image";
@@ -52,13 +52,13 @@ describe("hyperlink normalization", () => {
 });
 
 describe("link schemes in the renderers", () => {
-    test("assertLinkUrl accepts http, https and mailto and names the object otherwise", () => {
+    test("linkUrlCheck accepts http, https and mailto and names the object otherwise", () => {
         for (const href of ["https://example.com", "HTTP://example.com", "mailto:a@example.com"]) {
-            expect(() => assertLinkUrl(href, "'Box'")).not.toThrow();
+            expect(linkUrlCheck(href, "'Box'")).toEqual({ kind: "ok" });
         }
 
         for (const href of ["file:///etc/hosts", "javascript:void(0)", " https://example.com", "#slide-2"]) {
-            expect(() => assertLinkUrl(href, "'Box'")).toThrow(`Cannot link 'Box' to '${href}': a link must be an http:, https: or mailto: URL`);
+            expect(linkUrlCheck(href, "'Box'")).toEqual({ kind: "invalid", message: `Cannot link 'Box' to '${href}': a link must be an http:, https: or mailto: URL, or a slide link (PdfLapas HTML profile)` });
         }
     });
 

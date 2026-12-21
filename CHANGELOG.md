@@ -97,6 +97,9 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 
 #### Removed or now refused
 
+- Model JSON carries `version: 1` (`MODEL_VERSION`): `getModel()` writes it, and `parseModel()` and `modelToHtml()`
+  refuse a model without it or with another version. Add `"version": 1` to model JSON stored by a release
+  candidate. [#459](https://github.com/tomast1337/PdfLapas/issues/459)
 - `registerReactComponent()` requires `schema` or `parseProps`, since the props come from the model; a component
   that trusts its model passes `parseProps: props => props as Props`.
   [#1031](https://github.com/tomast1337/PdfLapas/pull/1031)

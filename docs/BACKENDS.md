@@ -22,8 +22,11 @@ input, so `modelToHtml` first checks it with `parseModel`, which accepts plain J
 `modelToPdf` renders such a model with an injected renderer, through the same pipeline as `toPdf()`
 ([USAGE.md](./USAGE.md#rendering-a-model-modeltopdf-modeltohtml)).
 Colors must be in the forms `colorToCSS` writes, page sizes finite and positive, links http(s), mailto or
-`#slide-<n>`, data images `data:image/...;base64,` URIs, and objects carry no unknown keys. `toHtml()` skips
-the check: its model comes from the normalizer.
+`#slide-<n>`, data images `data:image/...;base64,` URIs, and objects carry no unknown keys. The model JSON
+carries `version: 1` (`MODEL_VERSION`, from `@pdflapas/model`): `getModel()` writes it, and `parseModel`
+refuses a model without it or with another version, so JSON stored by one release is never misread by a release
+whose model changed. The version stays in the JSON; the HTML profile has its own and the PDF carries neither.
+`toHtml()` skips the check: its model comes from the normalizer.
 
 ```typescript
 import { modelToHtml, parseModel } from "@pdflapas/pptxgenjs/html";

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { pointsToPixels, pt } from "@pdflapas/model";
+import { MODEL_VERSION, pointsToPixels, pt } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { InvalidModelError, parseModel } from "../packages/pptxgenjs/src/modelSchema";
 import { createNodeDocument, PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
@@ -106,6 +106,16 @@ describe("parseModel()", () => {
 
         expect(error.message).toContain("model.slides[0].objects[0].text.paragraphs[0].runs[0].color: is not a CssColor");
         expect(rejection(["slides", 0, "background"], "#FF0000; color: red").issues).toEqual([{ path: "model.slides[0].background", message: expect.stringContaining("colorToCSS") }]);
+    });
+
+    test("getModel() writes MODEL_VERSION and parseModel() refuses a model without it or with another version", () => {
+        const model = smallModel() as Json;
+
+        expect(model.version).toBe(MODEL_VERSION);
+        expect(parseModel(model).version).toBe(MODEL_VERSION);
+        expect(rejection(["version"], 2).issues).toEqual([{ path: "model.version", message: "must be 1, the model version this release reads; getModel() writes it" }]);
+        delete model.version;
+        expect(invalid(model).issues[0]?.path).toBe("model.version");
     });
 
     test("rejects a page size that is NaN, negative, zero or infinite", () => {

@@ -101,6 +101,7 @@ const objectStyle = z.strictObject({
     shadow: shadow.optional(),
     objectName: z.string(),
     comments: z.array(z.string().regex(ONE_LINE, { error: "holds a line break or is empty: write each comment as its own non-empty entry" })).optional(),
+    allowOverlap: z.literal(true).optional(),
 });
 
 // A decoration's pieces in band thicknesses and its band in em (docs/HTML_PROFILE.md, `data-underline`).

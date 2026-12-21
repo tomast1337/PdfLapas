@@ -21,12 +21,12 @@ const ALLOWED: Record<string, string[]> = {
     react: ["@pdflapas/pptxgenjs"],
     native: ["@pdflapas/model"],
     // Diffs model values only (#730): a model producer's types or defaults would make it a second compat layer.
-    // Its command line (#789) reads model JSON and draws PDFs through the compat layer, an optional peer dependency.
+    // Its command lines (#789, #1062) read model JSON, build documents and draw through the compat layer, an optional peer dependency.
     diff: ["@pdflapas/model", "@pdflapas/pptxgenjs"],
 };
 const NODE_ONLY: Record<string, string[]> = { "@pdflapas/puppeteer": ["pptxgenjs/src/node.ts"] };
 // The diff library itself stays on model values: only its command line imports the compat layer.
-const DIFF_CLI = ["diff/src/cli/blackline.ts", "diff/src/cli/diffDecks.ts"];
+const DIFF_CLI = ["diff/src/cli/blackline.ts", "diff/src/cli/diffDecks.ts", "diff/src/cli/snapshot.ts"];
 
 async function sources(directory: string): Promise<string[]> {
     const entries = await readdir(directory, { withFileTypes: true });
@@ -131,7 +131,8 @@ describe("workspace packages", () => {
             sourcesOfBins.push(`diff/src/${entry}.ts`);
         }
 
-        expect(sourcesOfBins.sort()).toEqual(DIFF_CLI);
+        // shortcut: the snapshot command line (#1062) is built but has no bin yet; drop this filter when it gets one.
+        expect(sourcesOfBins.sort()).toEqual(DIFF_CLI.filter(file => file !== "diff/src/cli/snapshot.ts"));
         expect(manifest.peerDependenciesMeta).toEqual({ "@pdflapas/pptxgenjs": { optional: true } });
     });
 

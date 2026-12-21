@@ -1,7 +1,7 @@
 // The core spec drawn through the compatibility layer (#459, phase 1): each spec value resolved through core's
 // inheritance chain and handed to PuppeteerGen as an explicit PptxGenJS option, so no PptxGenJS default or quirk decides it.
 import type PptxGenJS from "pptxgenjs";
-import { type ComponentProps, POINTS_PER_INCH, type PresentationRenderer } from "@pdflapas/model";
+import { type ComponentProps, type LayoutWarning, type LayoutWarningCode, POINTS_PER_INCH, type PresentationRenderer } from "@pdflapas/model";
 import type { ComponentDefinition } from "#src/components/types";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import type { ImageSourceOptions } from "#src/normalize/image";
@@ -69,14 +69,17 @@ export type CoreOptions = {
      * does not register is a CoreValidationError.
      */
     components?: (registrar: ComponentRegistrar) => void;
+    /** Layout warning codes that are errors: toHtml() and toPdf() throw a LayoutError listing them (PuppeteerGen `layoutErrors`). */
+    layoutErrors?: readonly LayoutWarningCode[];
 };
 
 /**
- * A result and what was laid out differently than asked without failing (PuppeteerGen `warnings()`).
+ * A result, what was laid out differently than asked without failing (PuppeteerGen `warnings()`), and the layout that
+ * is clearly broken (PuppeteerGen `layoutWarnings()`, docs/SNAPSHOTS.md).
  *
  * @experimental The core spec may change in a minor release.
  */
-export type Built<T> = { value: T; warnings: readonly string[] };
+export type Built<T> = { value: T; warnings: readonly string[]; layoutWarnings: readonly LayoutWarning[] };
 
 const PAGE_SIZE_NAMES = {
     "16:9": PAGE_SIZES.SCREEN_16X9.landscape,
@@ -179,7 +182,11 @@ function textRuns(content: string | readonly Paragraph[], base: Required<Omit<Te
  * The spec checked and drawn into a new `Deck` (the core or the Node PuppeteerGen), for toModel(), toHtml() and toPdf(),
  * which let its CoreValidationError, listing every problem, through to the caller.
  */
-export function specDeck<T extends PuppeteerGen>(input: DocumentSpec, options: CoreOptions, Deck: new (pageSize: PageSizeInput, options: { target: RenderingTarget; renderer?: PresentationRenderer; imageSources?: ImageSourceOptions }) => T): T {
+export function specDeck<T extends PuppeteerGen>(
+    input: DocumentSpec,
+    options: CoreOptions,
+    Deck: new (pageSize: PageSizeInput, options: { target: RenderingTarget; renderer?: PresentationRenderer; imageSources?: ImageSourceOptions; layoutErrors?: readonly LayoutWarningCode[] }) => T,
+): T {
     const checked = checkedSpec(input);
 
     if (checked.kind === "invalid") {
@@ -188,7 +195,12 @@ export function specDeck<T extends PuppeteerGen>(input: DocumentSpec, options: C
 
     const spec = checked.spec;
     const pageSize = typeof spec.pageSize === "string" ? PAGE_SIZE_NAMES[spec.pageSize] : { ...spec.pageSize, name: "Custom" };
-    const deck = new Deck(pageSize, { target: options.target ?? CORE_RENDERING_TARGET, ...(options.renderer ? { renderer: options.renderer } : {}), ...(options.imageSources ? { imageSources: options.imageSources } : {}) });
+    const deck = new Deck(pageSize, {
+        target: options.target ?? CORE_RENDERING_TARGET,
+        ...(options.renderer ? { renderer: options.renderer } : {}),
+        ...(options.imageSources ? { imageSources: options.imageSources } : {}),
+        ...(options.layoutErrors ? { layoutErrors: options.layoutErrors } : {}),
+    });
     const registered = new Set<string>();
     const registrar: ComponentRegistrar = {
         registerComponent(type, version, definition) {
@@ -229,7 +241,17 @@ export function specDeck<T extends PuppeteerGen>(input: DocumentSpec, options: C
 
                 // The box's size, face and colour mark its empty paragraphs; PptxGenJS writes them onto runs that leave them
                 // falsy, which no run does. `margin` is read as [left, right, bottom, top] in points (textMarginPixels).
-                slide.addText(textRuns(content, base), { ...placed(frame, box), fontFace: base.font, fontSize: base.size, color: base.color.slice(1), valign, margin: [left, right, bottom, top], wrap, fit: "none" });
+                slide.addText(textRuns(content, base), {
+                    ...placed(frame, box),
+                    fontFace: base.font,
+                    fontSize: base.size,
+                    color: base.color.slice(1),
+                    valign,
+                    margin: [left, right, bottom, top],
+                    wrap,
+                    fit: "none",
+                    ...(object.allowOverlap ? { allowOverlap: true } : {}),
+                });
             } else if (object.kind === "image") {
                 const { frame, source, sizing, transparency = 0, altText, link } = object;
 
@@ -248,6 +270,7 @@ export function specDeck<T extends PuppeteerGen>(input: DocumentSpec, options: C
                     rounding: false,
                     ...(altText === undefined ? {} : { altText }),
                     ...(link === undefined ? {} : { hyperlink: { url: link.url } }),
+                    ...(object.allowOverlap ? { allowOverlap: true } : {}),
                 });
             } else if (object.kind === "table") {
                 const { frame, rows, columns, rowHeights, style: tableStyle = {}, paginate } = object;
@@ -311,6 +334,7 @@ export function specDeck<T extends PuppeteerGen>(input: DocumentSpec, options: C
                         y: frame.y,
                         colW,
                         ...(rowH ? { rowH } : {}),
+                        ...(object.allowOverlap ? { allowOverlap: true } : {}),
                         ...(paginate ? { autoPage: true, autoPageRepeatHeader: headerRows > 0, autoPageHeaderRows: Math.max(1, headerRows), autoPageSlideStartY: paginate.startY ?? CORE_DEFAULTS.paginate.startY, [KEEP_RUN_TEXT]: true } : {}),
                     });
                 } catch (error) {
@@ -327,11 +351,17 @@ export function specDeck<T extends PuppeteerGen>(input: DocumentSpec, options: C
             } else if (object.kind === "component") {
                 const { frame } = object;
 
-                slide.addComponent(object.component, { x: inches(frame.x, pageSize.width), y: inches(frame.y, pageSize.height), w: inches(frame.w, pageSize.width), h: inches(frame.h, pageSize.height) });
+                slide.addComponent(object.component, {
+                    x: inches(frame.x, pageSize.width),
+                    y: inches(frame.y, pageSize.height),
+                    w: inches(frame.w, pageSize.width),
+                    h: inches(frame.h, pageSize.height),
+                    ...(object.allowOverlap ? { allowOverlap: true } : {}),
+                });
             } else if (object.kind === "svg") {
                 // addChartEx() checks the markup: an <svg> root, drawing elements only, no external references.
                 try {
-                    slide.addChartEx({ renderer: "svg", svg: object.svg }, { ...object.frame, altText: object.altText ?? "" });
+                    slide.addChartEx({ renderer: "svg", svg: object.svg }, { ...object.frame, altText: object.altText ?? "", ...(object.allowOverlap ? { allowOverlap: true } : {}) });
                 } catch (error) {
                     if (error instanceof TypeError) {
                         throw new CoreValidationError([{ path: `pages[${pageIndex}].objects[${objectIndex}].svg`, message: error.message }]);
@@ -341,7 +371,7 @@ export function specDeck<T extends PuppeteerGen>(input: DocumentSpec, options: C
                 }
             } else {
                 // `as`: the schema accepts only names of CORE_SVG_SHAPES, PptxGenJS's own ShapeType values.
-                slide.addShape(object.geometry.preset as PptxGenJS.SHAPE_NAME, placed(object.frame, object.style));
+                slide.addShape(object.geometry.preset as PptxGenJS.SHAPE_NAME, { ...placed(object.frame, object.style), ...(object.allowOverlap ? { allowOverlap: true } : {}) });
             }
         }
     }

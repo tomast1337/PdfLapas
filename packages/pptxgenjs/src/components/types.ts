@@ -11,6 +11,8 @@ export type ComponentOptions = {
     w: number;
     h: number;
     objectName?: string;
+    /** Meant to overlap other objects: layoutWarnings() reports no `overlap` for it (docs/SNAPSHOTS.md). */
+    allowOverlap?: boolean;
 };
 export type ComponentContext = {
     /** Created on first read, one per toHtml(); a component that returns HTML text does not need it. */

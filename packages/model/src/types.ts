@@ -99,6 +99,11 @@ export type NormalizedObjectStyle = {
      * change there.
      */
     comments?: readonly string[];
+    /**
+     * `true`: the object is meant to overlap others, so layoutWarnings() reports no `overlap` for it (docs/SNAPSHOTS.md).
+     * It never reaches the HTML or the PDF. Omitted: checked.
+     */
+    allowOverlap?: true;
 };
 
 /**

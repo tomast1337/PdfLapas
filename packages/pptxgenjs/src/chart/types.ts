@@ -13,4 +13,6 @@ export type ChartExtensionInput =
 export type ChartExtensionOptions = PptxGenJS.PositionProps & {
     objectName?: string;
     altText?: string;
+    /** Meant to overlap other objects: layoutWarnings() reports no `overlap` for it (docs/SNAPSHOTS.md). */
+    allowOverlap?: boolean;
 };

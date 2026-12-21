@@ -90,6 +90,12 @@ export type { FontFileResult, FontMetricsResult, FontWinMetrics, FourSideMargin,
 export type { PowerPointFace, PowerPointFaceRole, RenderingTarget } from "./target";
 export type { MissingFont, MissingFontPolicy, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject } from "@pdflapas/model";
 export { MissingFontError } from "@pdflapas/model";
+// Snapshots and layout warnings for regression checks (#1062, docs/SNAPSHOTS.md).
+export type { LayoutWarning, LayoutWarningCode } from "@pdflapas/model";
+export { LAYOUT_WARNING_CODES, layoutWarnings } from "@pdflapas/model";
+export { LayoutError } from "./LayoutError";
+export type { LayoutOptions } from "./normalize/object";
+export { compareSnapshots, snapshot, type DocumentSnapshot, type SnapshotChange, type SnapshotComparison, type SnapshotField, type SnapshotSet } from "./snapshot";
 export type { ImageSourceOptions } from "./normalize/image";
 export type { PdfMetadataOptions } from "./normalize/pdfMetadata";
 export type { TableHtmlLimits } from "./normalize/table/htmlLimits";

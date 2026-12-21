@@ -289,7 +289,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import PuppeteerGen, { PAGE_SIZES, PuppeteerGenPowerPoint } from "${names.main}";
+import PuppeteerGen, { compareSnapshots, PAGE_SIZES, PuppeteerGenPowerPoint, snapshot } from "${names.main}";
+import { snapshot as specSnapshot } from "@pdflapas/pptxgenjs/core";
 
 if (typeof globalThis.Bun !== "undefined") {
     throw new Error("Node compatibility test unexpectedly ran under Bun");
@@ -359,6 +360,27 @@ const blacklinePath = join(process.cwd(), "blackline.pdf");
 const blackline = bin("pdflapas-blackline", before, after, "--out", blacklinePath);
 if (blackline.status !== 0 || (await readFile(blacklinePath)).subarray(0, 4).toString() !== "%PDF") {
     throw new Error(\`pdflapas-blackline under Node.js: \${blackline.stderr}\`);
+}
+// Snapshots (#1062): the same deck twice is unchanged, a spec is snapshotted, and the built snapshot command line
+// writes and checks a batch (it has no bin; it runs from the package's dist).
+const snapshotDeck = () => {
+    const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+    deck.addSlide().addText("Snapshot", { x: 1, y: 1, w: 3, h: 1 });
+    return deck;
+};
+const specSnap = await specSnapshot({ version: 1, pageSize: "16:9", pages: [{ objects: [] }] });
+if (compareSnapshots({ deck: await snapshot(snapshotDeck()) }, { deck: await snapshot(snapshotDeck()) }).changes.length !== 0 || specSnap.pages !== 1) {
+    throw new Error("Packed @pdflapas/pptxgenjs snapshots differ for the same deck under Node.js");
+}
+const documentsPath = join(process.cwd(), "documents.mjs");
+await writeFile(documentsPath, 'import PuppeteerGen from "@pdflapas/pptxgenjs";\\nexport default { deck: () => { const deck = new PuppeteerGen(); deck.addSlide().addText(process.env.TITLE ?? "Title", { x: 1, y: 1, w: 3, h: 1 }); return deck; } };\\n');
+const snapshotCli = (env, ...args) => spawnSync("node", [join(process.cwd(), "node_modules/@pdflapas/diff/dist/cli/snapshot.js"), ...args], { encoding: "utf8", cwd: process.cwd(), env: { ...process.env, ...env } });
+const snapshotsPath = join(process.cwd(), "snapshots");
+const written = snapshotCli({}, "write", documentsPath, snapshotsPath, "--models");
+const unchanged = snapshotCli({}, "check", documentsPath, snapshotsPath);
+const changed = snapshotCli({ TITLE: "Retitled" }, "check", documentsPath, snapshotsPath, "--report", join(process.cwd(), "report"));
+if (written.status !== 0 || unchanged.status !== 0 || changed.status !== 1 || !(await readFile(join(process.cwd(), "report", "deck.html"), "utf8")).includes("Retitled")) {
+    throw new Error(\`snapshot command line under Node.js: \${JSON.stringify([written, unchanged, changed])}\`);
 }
 console.log("Node.js package consumer generated a PDF and ran the diff bins");
 `;

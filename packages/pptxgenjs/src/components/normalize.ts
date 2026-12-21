@@ -99,8 +99,12 @@ export function normalizeComponent(input: ComponentInput, options: ComponentOpti
         throw new Error("Component objectName must be a string");
     }
 
+    if (options.allowOverlap !== undefined && typeof options.allowOverlap !== "boolean") {
+        throw new Error("Component allowOverlap must be true or false");
+    }
+
     for (const key of Object.keys(options)) {
-        if (!["x", "y", "w", "h", "objectName"].includes(key)) {
+        if (!["x", "y", "w", "h", "objectName", "allowOverlap"].includes(key)) {
             throw new Error(`Unsupported component option: ${key}`);
         }
     }

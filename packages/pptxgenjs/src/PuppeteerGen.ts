@@ -1,5 +1,5 @@
 import type PptxGenJS from "pptxgenjs";
-import { MODEL_VERSION, type NormalizedPresentation, type PresentationMetadata } from "@pdflapas/model";
+import { LAYOUT_WARNING_CODES, type LayoutWarning, type LayoutWarningCode, layoutWarnings, MODEL_VERSION, type NormalizedPresentation, type PresentationMetadata } from "@pdflapas/model";
 import { ComponentRegistry } from "./components/registry";
 import type { ComponentDefinition, ComponentProps } from "./components/types";
 import { type FontFileResult, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics, type GlyphAdvancesResult, PPTX_DEFAULTS, PPTXGENJS_VERSION, type UnreadableFont } from "./defaults";
@@ -22,6 +22,7 @@ import { type HtmlPresentationDocument, lazyDocument, type PresentationRenderer,
 import { checkedRenderer, trustedModelToPdf } from "./render/pdf";
 import { createBrowserDocument } from "./render/slide";
 import { embeddedFontFaces, type FontFileLookup } from "./render/fontFace";
+import { LayoutError } from "./LayoutError";
 
 /**
  * PptxGenJS's enum objects. Each one is a plain object with the enum's keys and values, which tests/presentation.test.ts
@@ -111,6 +112,11 @@ export type PuppeteerGenOptions = {
      * makes text-heavy output larger: `"layout"` keeps it smaller.
      */
     glyphPositions?: "layout" | "device";
+    /**
+     * Layout warning codes that are errors: toHtml() and toPdf() (and so write(), writeFile() and stream()) throw a
+     * LayoutError listing the deck's layoutWarnings() of these codes, so a CI build fails on them. Default: none.
+     */
+    layoutErrors?: readonly LayoutWarningCode[];
 };
 
 // PptxGenJS 4.0.1 declares `PlaceholderType` but its instance has no such member (it reads undefined), so neither has this one.
@@ -151,6 +157,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     protected maxTotalImageBytes: number | undefined;
     private readonly createDocument: () => Document;
     private readonly target: RenderingTarget;
+    /** The `layoutErrors` option, checked. */
+    private readonly layoutErrors: ReadonlySet<LayoutWarningCode>;
     private readonly fontMetrics: FontMetricsLookup;
     /** Where `embedFonts: "subset"` reads the deck's fonts from; none when the option is unset. */
     private readonly fontFiles: FontFileLookup | undefined;
@@ -195,6 +203,14 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
             throw new TypeError(`PuppeteerGen option \`glyphPositions: "device"\` needs a target that draws glyphs inside a word at device widths, and target "${this.target}" does not; use PuppeteerGenPowerPoint, or leave the option out`);
         }
 
+        // `layoutErrors`, checked: a misspelled code would otherwise never fail the build.
+        const layoutErrors = options.layoutErrors ?? [];
+
+        if (!Array.isArray(layoutErrors) || !layoutErrors.every(code => LAYOUT_WARNING_CODES.includes(code))) {
+            throw new TypeError(`PuppeteerGen option \`layoutErrors\` must be an array of ${LAYOUT_WARNING_CODES.map(code => `"${code}"`).join(", ")}; got ${JSON.stringify(options.layoutErrors)}`);
+        }
+
+        this.layoutErrors = new Set(layoutErrors);
         this.pdfMetadata = normalizePdfMetadata(options.pdfMetadata);
         const fontMetrics = fontMetricsLookup(options.fontMetrics, options.resolveFontMetrics, options.resolveGlyphAdvances, message => this.warningLines.add(message));
 
@@ -440,6 +456,34 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         return [...this.warningLines];
     }
 
+    /**
+     * Layout that is clearly broken, as objects: text taller than its box (`textOverflow`), objects that overlap
+     * (`overlap`) and objects past the page's edge (`offPage`), found on the model (layoutWarnings() of
+     * `@pdflapas/model`, docs/SNAPSHOTS.md). warnings() is unchanged by them; `layoutErrors` makes chosen codes errors.
+     */
+    layoutWarnings(): LayoutWarning[] {
+        return layoutWarnings(this.sharedModel());
+    }
+
+    /** Throws the LayoutError of `model`'s warnings whose codes `layoutErrors` names, if it has any. */
+    private checkLayout(model: NormalizedPresentation): void {
+        if (this.layoutErrors.size === 0) {
+            return;
+        }
+
+        const errors = [];
+
+        for (const warning of layoutWarnings(model)) {
+            if (this.layoutErrors.has(warning.code)) {
+                errors.push(warning);
+            }
+        }
+
+        if (errors.length) {
+            throw new LayoutError(errors);
+        }
+    }
+
     /** PptxGenJS `stream()`: the PDF as a Node Buffer. `compression` is ignored (zip-only). */
     async stream(_props?: PptxWriteBaseProps | undefined): Promise<string | ArrayBuffer | Blob | Uint8Array> {
         return convertPdfOutput(await this.toPdf(), "STREAM");
@@ -457,6 +501,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         // Not getModel(): its defensive copy was a tenth of a pooled request's main-thread time (#609).
         const model = this.sharedModel();
 
+        this.checkLayout(model);
+
         return trustedModelToHtml(model, { components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, fontFaces: this.fontFaces(model), maxTotalImageBytes: this.maxTotalImageBytes });
     }
 
@@ -464,6 +510,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     async toPdf(): Promise<Uint8Array> {
         const renderer = checkedRenderer("toPdf()", this.renderer, 'pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
         const model = this.sharedModel();
+
+        this.checkLayout(model);
 
         return trustedModelToPdf(model, {
             renderer,

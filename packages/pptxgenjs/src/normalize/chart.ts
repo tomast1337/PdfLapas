@@ -92,6 +92,7 @@ export const SUPPORTED_CHART_OPTIONS = Object.freeze([
     "w",
     "h",
     "objectName",
+    "allowOverlap",
     "altText",
     "chartColors",
     "chartColorsOpacity",

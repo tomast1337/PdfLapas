@@ -50,11 +50,83 @@ const textObject = record({
     box: optional(box),
 });
 const shapeObject = record({ kind: fc.constant("shape"), frame: or(frame), geometry: or(record({ preset: or(fc.constantFrom("rect", "roundRect", "line", "custGeom", "toString", "heart")) })), style: optional(box) });
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const inches = fc.double({ min: -1, max: 12, noNaN: true });
+const imageObject = record({
+    kind: fc.constant("image"),
+    frame: or(frame),
+    // Data URIs only: toModel() reads no image, and a path would only be read by toHtml().
+    source: or(fc.oneof(record({ data: fc.constantFrom(PNG, "image/png;base64,iVBORw0KGgo=", "data:text/plain;base64,aGk=") }), record({ path: fc.constantFrom("a.png", "https://example.com/a.png", "") }))),
+    sizing: optional(record({ type: or(fc.constantFrom("contain", "cover", "crop", "stretch")), w: or(inches), h: or(inches), x: optional(inches), y: optional(inches) })),
+    transparency: optional(fc.double({ min: -10, max: 110, noNaN: true })),
+    altText: optional(fc.string()),
+    link: optional(record({ url: or(fc.webUrl()) })),
+});
+const line = record({ color: or(color), width: or(fc.double({ min: -1, max: 30, noNaN: true })), dash: optional(fc.constantFrom("solid", "sysDash", "dash")) });
+const cellStyle = {
+    ...style,
+    valign: optional(fc.constantFrom("top", "middle", "bottom")),
+    fill: optional(color),
+    border: optional(fc.oneof(line, record({ top: optional(line), left: optional(line) }))),
+    inset: optional(fc.oneof(fc.double({ min: -1, max: 20, noNaN: true }), fc.array(fc.double({ min: 0, max: 20, noNaN: true }), { minLength: 4, maxLength: 4 }))),
+};
+const cell = fc.oneof(fc.string(), record({ content: or(fc.oneof(fc.string(), fc.array(or(paragraph), { maxLength: 2 }))), colspan: optional(fc.integer({ min: 0, max: 3 })), rowspan: optional(fc.integer({ min: 0, max: 3 })), ...cellStyle }));
+const tableObject = record({
+    kind: fc.constant("table"),
+    frame: or(record({ x: or(coord), y: or(coord), w: optional(coord), h: optional(coord) })),
+    rows: or(fc.array(fc.array(or(cell), { minLength: 1, maxLength: 3 }), { minLength: 1, maxLength: 4 })),
+    columns: optional(fc.array(inches, { minLength: 1, maxLength: 3 })),
+    rowHeights: optional(fc.array(inches, { minLength: 1, maxLength: 4 })),
+    style: optional(record(cellStyle)),
+    paginate: optional(record({ headerRows: optional(fc.integer({ min: -1, max: 3 })), startY: optional(inches) })),
+});
 const spec = record({
     version: or(fc.constant(1)),
     pageSize: or(fc.oneof(fc.constantFrom("16:9", "4:3", "A4", "letter"), record({ width: or(fc.double({ min: -1, max: 60, noNaN: true })), height: or(fc.double({ min: -1, max: 60, noNaN: true })) }))),
-    pages: or(fc.array(record({ objects: or(fc.array(or(fc.oneof(textObject, shapeObject)), { maxLength: 3 })) }), { maxLength: 2 })),
+    pages: or(fc.array(record({ objects: or(fc.array(or(fc.oneof(textObject, shapeObject, imageObject, tableObject)), { maxLength: 3 })) }), { maxLength: 2 })),
 });
+
+// Near-valid images and tables: valid by construction but for the odd span outside the grid, a space a paginated table
+// refuses, a first row that does not fit, or one field of random JSON, so most reach the layout code.
+const size = fc.double({ min: 0.1, max: 6, noNaN: true });
+const someColor = fc.constantFrom("#000000", "#FF0000", "#2e75b6");
+const maybe = <T>(value: fc.Arbitrary<T>) => fc.option(value, { nil: undefined });
+const someLine = record({ color: someColor, width: fc.double({ min: 0, max: 6, noNaN: true }), dash: maybe(fc.constantFrom("solid", "sysDash")) });
+const someCellStyle = {
+    font: maybe(fc.constantFrom("Calibri", "Arial")),
+    size: maybe(fc.double({ min: 6, max: 40, noNaN: true })),
+    bold: maybe(fc.boolean()),
+    align: maybe(fc.constantFrom("left", "center", "right")),
+    valign: maybe(fc.constantFrom("top", "middle", "bottom")),
+    fill: maybe(someColor),
+    border: maybe(fc.oneof(someLine, record({ top: maybe(someLine), bottom: maybe(someLine) }))),
+    inset: maybe(fc.oneof(fc.double({ min: 0, max: 12, noNaN: true }), fc.tuple(size, size, size, size))),
+};
+const someContent = fc.oneof(fc.string({ maxLength: 40 }), fc.constant([{ runs: ["a", { text: "b", bold: true }] }, { runs: [""], align: "center" }]));
+const someTable = fc.integer({ min: 1, max: 3 }).chain(columns =>
+    record({
+        kind: fc.constant("table"),
+        frame: or(record({ x: fc.double({ min: 0, max: 5, noNaN: true }), y: fc.double({ min: 0, max: 5.5, noNaN: true }), w: size })),
+        rows: or(
+            fc.array(fc.array(fc.oneof(someContent, record({ content: someContent, colspan: maybe(fc.integer({ min: 1, max: 2 })), rowspan: maybe(fc.integer({ min: 1, max: 2 })), ...someCellStyle })), { minLength: columns, maxLength: columns }), {
+                minLength: 1,
+                maxLength: 12,
+            }),
+        ),
+        style: maybe(record(someCellStyle)),
+        paginate: maybe(record({ headerRows: maybe(fc.integer({ min: 0, max: 2 })), startY: maybe(fc.double({ min: 0, max: 3, noNaN: true })) })),
+    }),
+);
+const someImage = record({
+    kind: fc.constant("image"),
+    frame: or(record({ x: fc.double({ min: 0, max: 8, noNaN: true }), y: fc.double({ min: 0, max: 5, noNaN: true }), w: size, h: size, rotate: maybe(fc.double({ min: -360, max: 360, noNaN: true })), flipH: maybe(fc.boolean()) })),
+    source: fc.constant({ data: PNG }),
+    sizing: maybe(fc.oneof(record({ type: fc.constantFrom("contain", "cover"), w: size, h: size }), record({ type: fc.constant("crop"), w: size, h: size, x: fc.double({ min: 0, max: 2, noNaN: true }), y: fc.double({ min: 0, max: 2, noNaN: true }) }))),
+    transparency: maybe(fc.double({ min: 0, max: 100, noNaN: true })),
+    altText: maybe(fc.string()),
+    link: maybe(record({ url: fc.webUrl() })),
+});
+const nearSpec = record({ version: fc.constant(1), pageSize: fc.constant("16:9"), pages: fc.array(record({ objects: fc.array(fc.oneof(someImage, someTable), { minLength: 1, maxLength: 3 }) }), { minLength: 1, maxLength: 2 }) });
 
 /** Builds `input`: a model parseModel() accepts (true), or CoreValidationError (false); anything else fails the property. */
 function buildsOrRefuses(input: unknown): boolean {
@@ -105,6 +177,23 @@ describe("core spec fuzzing", () => {
             );
             // The generator must reach the layout code, not only the schema.
             expect(built).toBeGreaterThan(RUNS / 20);
+        },
+        fuzzTimeout(60_000),
+    );
+
+    test(
+        "near-valid images and tables build or throw CoreValidationError",
+        () => {
+            let built = 0;
+
+            fc.assert(
+                fc.property(nearSpec, input => {
+                    built += buildsOrRefuses(input) ? 1 : 0;
+                }),
+                { seed: FUZZ_SEED, numRuns: RUNS },
+            );
+            // About one spec in seven builds: each object has its own chance of a span, space or row the schema refuses.
+            expect(built).toBeGreaterThan(RUNS / 10);
         },
         fuzzTimeout(60_000),
     );

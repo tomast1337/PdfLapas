@@ -109,11 +109,86 @@ export type TextSpec = {
 export type ShapeSpec = { kind: "shape"; frame: Frame; geometry: { preset: string }; style?: BoxStyle };
 
 /**
+ * A picture. `source` is a `"data:image/<type>;base64,<data>"` URI, or a `path`: a file path (Node entry) or an http(s)
+ * URL, read before the PDF is drawn within CoreOptions `imageSources`. The frame is the picture's box on the page;
+ * without `sizing` the picture is stretched to it. `sizing.w` and `sizing.h` are the picture's own size in inches:
+ * `"contain"` and `"cover"` scale it into the box keeping that aspect ratio, `"crop"` draws it at that size with the
+ * frame's top left `x` and `y` inches into it. `transparency` is in percent.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type ImageSpec = {
+    kind: "image";
+    frame: Frame;
+    source: { data: string } | { path: string };
+    sizing?: { type: "contain" | "cover"; w: number; h: number } | { type: "crop"; w: number; h: number; x: number; y: number };
+    transparency?: number;
+    altText?: string;
+    link?: { url: string };
+};
+
+/**
+ * A table cell's border side: `width` in points; `"sysDash"` is the dash PowerPoint draws for a dashed cell border.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type CellLine = { color: Color; width: number; dash?: "solid" | "sysDash" };
+
+/**
+ * How a table cell is drawn: its text and paragraph style, and `valign`, `fill`, `border` (one line for every side, or
+ * per side; a side left out has none) and `inset` (points, one value or `[top, right, bottom, left]`). Unset, a value is
+ * inherited: core defaults, then the table's `style`, the cell.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type CellStyle = TextStyle &
+    ParagraphStyle & {
+        valign?: "top" | "middle" | "bottom";
+        fill?: Color;
+        border?: CellLine | { top?: CellLine; right?: CellLine; bottom?: CellLine; left?: CellLine };
+        inset?: number | readonly [number, number, number, number];
+    };
+
+/**
+ * A table cell: its content as a text box's, the columns and rows it spans, and its style. A string is a cell with that
+ * content.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type CellSpec = string | ({ content: string | readonly Paragraph[]; colspan?: number; rowspan?: number } & CellStyle);
+
+/**
+ * Where a table sits: `x` and `y` as in Frame; `w`, shared evenly by the columns, unless the table gives `columns`; `h`,
+ * shared evenly by the rows, unless it gives `rowHeights` or neither (rows as tall as their text).
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type TableFrame = { x: Coord; y: Coord; w?: Coord; h?: Coord };
+
+/**
+ * A table: rows of cells that cover the grid exactly once, the first row setting the column count. `columns` and
+ * `rowHeights` are in inches; a row is at least its height and grows to fit its text. `paginate` continues the rows that
+ * do not fit above the page's bottom 0.5in on new pages after this one, as PptxGenJS `autoPage` splits them, repeating
+ * the first `headerRows` rows at `startY` inches from the top of each new page.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type TableSpec = {
+    kind: "table";
+    frame: TableFrame;
+    rows: readonly (readonly CellSpec[])[];
+    columns?: readonly number[];
+    rowHeights?: readonly number[];
+    style?: CellStyle;
+    paginate?: { headerRows?: number; startY?: number };
+};
+
+/**
  * What a page holds, drawn in order.
  *
  * @experimental The core spec may change in a minor release.
  */
-export type ObjectSpec = TextSpec | ShapeSpec;
+export type ObjectSpec = TextSpec | ShapeSpec | ImageSpec | TableSpec;
 
 /**
  * One page.
@@ -153,4 +228,22 @@ export function text(frame: Frame, content: TextSpec["content"], options: Omit<T
  */
 export function shape(frame: Frame, geometry: ShapeSpec["geometry"], style?: BoxStyle): ShapeSpec {
     return structuredClone({ kind: "shape", frame, geometry, ...(style ? { style } : {}) });
+}
+
+/**
+ * A picture spec: a copy of its arguments with `kind: "image"`.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export function image(frame: Frame, source: ImageSpec["source"], options: Omit<ImageSpec, "kind" | "frame" | "source"> = {}): ImageSpec {
+    return structuredClone({ ...options, kind: "image", frame, source });
+}
+
+/**
+ * A table spec: a copy of its arguments with `kind: "table"`.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export function table(frame: TableFrame, rows: TableSpec["rows"], options: Omit<TableSpec, "kind" | "frame" | "rows"> = {}): TableSpec {
+    return structuredClone({ ...options, kind: "table", frame, rows });
 }

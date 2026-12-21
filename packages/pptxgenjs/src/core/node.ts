@@ -79,8 +79,10 @@ export type { MeasuredLine, TextMeasurement };
 export type { SpecRegion } from "./regions";
 export type { CoreValidationIssue } from "./schema";
 export type {
+    BackgroundSpec,
     BoxFrame,
     BoxStyle,
+    Bullet,
     CellLine,
     CellSpec,
     CellStyle,
@@ -91,6 +93,8 @@ export type {
     Frame,
     ImageSpec,
     LineDash,
+    Link,
+    NumberStyle,
     ObjectSpec,
     PageSizeSpec,
     PageSpec,
@@ -103,6 +107,7 @@ export type {
     SvgSpec,
     TableFrame,
     TableSpec,
+    TabStop,
     TextSpec,
     TextStyle,
 } from "./spec";

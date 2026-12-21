@@ -64,12 +64,61 @@ export type TextStyle = {
     baseline?: "normal" | "super" | "sub";
     letterSpacing?: number;
     highlight?: Color;
-    link?: { url: string };
+    link?: Link;
 };
 
 /**
+ * Where a link goes: a `url` (http:, https: or mailto:), or a `page` of the document, from 1, as PptxGenJS
+ * `hyperlink: { slide }` counts slides: a paginated table's continuation pages count.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type Link = { url: string } | { page: number };
+
+/**
+ * A numbered list's style, PptxGenJS `<a:buAutoNum>` type names: `arabicPeriod` is "1.", `alphaLcParenR` "a)",
+ * `romanUcParenBoth` "(I)", `arabicPlain` "1".
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type NumberStyle =
+    | "alphaLcParenBoth"
+    | "alphaLcParenR"
+    | "alphaLcPeriod"
+    | "alphaUcParenBoth"
+    | "alphaUcParenR"
+    | "alphaUcPeriod"
+    | "arabicParenBoth"
+    | "arabicParenR"
+    | "arabicPeriod"
+    | "arabicPlain"
+    | "romanLcParenBoth"
+    | "romanLcParenR"
+    | "romanLcPeriod"
+    | "romanUcParenBoth"
+    | "romanUcParenR"
+    | "romanUcPeriod";
+
+/**
+ * A paragraph's bullet: a `char` (one character, default "•"), or a number in `style` counting from `start`, as
+ * PptxGenJS `bullet` draws them. `indent` is the hanging indent in points, the space from the bullet to the text
+ * (default 27); `level` (0 to 8) indents the paragraph by `indent` more per level, and numbered paragraphs count per
+ * level, as PptxGenJS `indentLevel` does.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type Bullet = { type: "bullet"; char?: string; indent?: number; level?: number } | { type: "number"; style?: NumberStyle; start?: number; indent?: number; level?: number };
+
+/**
+ * A tab stop, `position` in inches from the text's left edge, as PptxGenJS `tabStops`.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type TabStop = { position: number; align?: "left" | "center" | "right" | "decimal" };
+
+/**
  * How a paragraph is laid out: `exact` line spacing, `spaceBefore` and `spaceAfter` in points; `multiple` of the single
- * line. Inherited like TextStyle.
+ * line; its `bullet` (`false` for none, over an inherited one) and `tabStops`. Inherited like TextStyle.
  *
  * @experimental The core spec may change in a minor release.
  */
@@ -78,6 +127,8 @@ export type ParagraphStyle = {
     lineSpacing?: { multiple: number } | { exact: number };
     spaceBefore?: number;
     spaceAfter?: number;
+    bullet?: Bullet | false;
+    tabStops?: readonly TabStop[];
 };
 
 /**
@@ -137,7 +188,7 @@ export type ImageSpec = {
     sizing?: { type: "contain" | "cover"; w: number; h: number } | { type: "crop"; w: number; h: number; x: number; y: number };
     transparency?: number;
     altText?: string;
-    link?: { url: string };
+    link?: Link;
     allowOverlap?: boolean;
 };
 
@@ -238,11 +289,18 @@ export type SvgSpec = { kind: "svg"; id?: SpecId; frame: BoxFrame; svg: string; 
 export type ObjectSpec = TextSpec | ShapeSpec | ImageSpec | TableSpec | ComponentSpec | SvgSpec;
 
 /**
- * One page.
+ * A page's background: a colour, or a picture (as ImageSpec `source`) stretched over the whole page.
  *
  * @experimental The core spec may change in a minor release.
  */
-export type PageSpec = { objects: readonly ObjectSpec[] };
+export type BackgroundSpec = { color: Color } | { image: { data: string } | { path: string } };
+
+/**
+ * One page: its objects, drawn in order over its `background` (white by default).
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type PageSpec = { objects: readonly ObjectSpec[]; background?: BackgroundSpec };
 
 /**
  * A named page size (landscape), or one in inches.

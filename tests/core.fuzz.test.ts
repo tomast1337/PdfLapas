@@ -32,10 +32,19 @@ const style = {
     baseline: optional(fc.constantFrom("normal", "super", "sub")),
     letterSpacing: optional(fc.double({ min: -5000, max: 5000, noNaN: true })),
     highlight: optional(color),
-    link: optional(record({ url: or(fc.webUrl()) })),
+    link: optional(fc.oneof(record({ url: or(fc.webUrl()) }), record({ page: or(fc.integer({ min: -1, max: 4 })) }))),
     align: optional(fc.constantFrom("left", "center", "right", "justify", "middle")),
     lineSpacing: optional(fc.oneof(record({ multiple: or(fc.double({ min: -1, max: 12, noNaN: true })) }), record({ exact: or(fc.double({ min: -1, max: 2000, noNaN: true })) }))),
     spaceBefore: optional(fc.double({ min: -1, max: 2000, noNaN: true })),
+    // Bullets, levels and tab stops (#1066).
+    bullet: optional(
+        fc.oneof(
+            fc.constant(false),
+            record({ type: fc.constant("bullet"), char: optional(fc.constantFrom("-", "▪", "ab", "😀", "")), indent: optional(fc.double({ min: -1, max: 2000, noNaN: true })), level: optional(fc.integer({ min: -1, max: 9 })) }),
+            record({ type: or(fc.constant("number")), style: optional(fc.constantFrom("arabicPeriod", "romanUcParenR", "alphaLcPeriod", "greek")), start: optional(fc.integer({ min: -1, max: 40000 })), level: optional(fc.integer({ min: 0, max: 9 })) }),
+        ),
+    ),
+    tabStops: optional(fc.array(record({ position: or(fc.double({ min: -1, max: 60, noNaN: true })), align: optional(fc.constantFrom("left", "center", "right", "decimal", "middle")) }), { maxLength: 3 })),
 };
 // Ids (#1064): a few shared names (so duplicates), names that are no id, and unique ones.
 const id = optional(
@@ -107,7 +116,15 @@ const COMPONENTS: CoreOptions["components"] = registrar => {
 const spec = record({
     version: or(fc.constant(1)),
     pageSize: or(fc.oneof(fc.constantFrom("16:9", "4:3", "A4", "letter"), record({ width: or(fc.double({ min: -1, max: 60, noNaN: true })), height: or(fc.double({ min: -1, max: 60, noNaN: true })) }))),
-    pages: or(fc.array(record({ objects: or(fc.array(or(fc.oneof(textObject, shapeObject, imageObject, tableObject, componentObject, svgObject)), { maxLength: 3 })) }), { maxLength: 2 })),
+    pages: or(
+        fc.array(
+            record({
+                objects: or(fc.array(or(fc.oneof(textObject, shapeObject, imageObject, tableObject, componentObject, svgObject)), { maxLength: 3 })),
+                background: optional(fc.oneof(record({ color: or(color) }), record({ image: or(record({ data: fc.constantFrom(PNG, "data:text/plain;base64,aGk=") })) }))),
+            }),
+            { maxLength: 2 },
+        ),
+    ),
 });
 
 // Near-valid images, tables, components and SVG objects: valid by construction but for the odd span outside the grid, a first row that does not

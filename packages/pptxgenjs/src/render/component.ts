@@ -28,7 +28,7 @@ function images(content: DefaultTreeAdapterTypes.DocumentFragment): FragmentElem
  * unique and stable. `getDocument` is called only when the component reads `context.document`, so a component
  * that returns HTML text needs no DOM.
  */
-export function renderComponent(component: ReturnType<typeof normalizeComponent>, definition: ComponentDefinition, idScope: string, getDocument: () => Document): RenderedComponent {
+export function renderComponent(component: ReturnType<typeof normalizeComponent>, definition: ComponentDefinition, idScope: string, getDocument: () => Document): { kind: "rendered"; component: RenderedComponent } | { kind: "invalid"; reason: string } {
     const { input, style } = component;
     // A copy, so a definition that changes its props cannot change the model: toHtml() renders the presentation's own.
     const props = structuredClone(input.props);
@@ -60,7 +60,7 @@ export function renderComponent(component: ReturnType<typeof normalizeComponent>
     } else if ((result as Node | undefined)?.ownerDocument && result.ownerDocument === getDocument() && result.namespaceURI === HTML_NAMESPACE) {
         markup = result.outerHTML;
     } else {
-        throw new Error("Component render must return HTML text or an HTMLElement from the supplied document");
+        return { kind: "invalid", reason: "Component render must return HTML text or an HTMLElement from the supplied document" };
     }
 
     // Parsed as the host's innerHTML, so the markup is normalized as a DOM would have it.
@@ -68,16 +68,17 @@ export function renderComponent(component: ReturnType<typeof normalizeComponent>
     const parsed = parseMarkup(markup, "div", maxDepth);
 
     if (parsed.kind === "too-deep") {
-        throw new Error(
-            `Component '${input.type}' version ${input.version} rendered markup whose elements nest deeper than ${maxDepth} levels (the deck's HTML allows ${MAX_ELEMENT_DEPTH}, and the slide takes ${COMPONENT_CONTENT_ANCESTORS}); flatten its markup`,
-        );
+        return {
+            kind: "invalid",
+            reason: `Component '${input.type}' version ${input.version} rendered markup whose elements nest deeper than ${maxDepth} levels (the deck's HTML allows ${MAX_ELEMENT_DEPTH}, and the slide takes ${COMPONENT_CONTENT_ANCESTORS}); flatten its markup`,
+        };
     }
 
     const content = parsed.root;
 
     for (const image of images(content)) {
         if (getAttribute(image, "srcset").kind === "value") {
-            throw new Error("Component images do not support srcset; use a single src");
+            return { kind: "invalid", reason: "Component images do not support srcset; use a single src" };
         }
 
         const src = getAttribute(image, "src");
@@ -89,7 +90,7 @@ export function renderComponent(component: ReturnType<typeof normalizeComponent>
         }
     }
 
-    return { attributes, content };
+    return { kind: "rendered", component: { attributes, content } };
 }
 
 /** The image source a component still has to resolve: `data-source-path`, then `data-source-url`; "none" when empty. */

@@ -70,6 +70,7 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 - **Puppeteer is an optional peer.** `@pdflapas/puppeteer` and `puppeteer` are no longer installed with
   `@pdflapas/pptxgenjs`. To keep Chromium, add both and pass `{ renderer: "puppeteer" }` or a
   `PuppeteerPdfRenderer`; without them `renderer: "puppeteer"` throws, naming the packages.
+  Puppeteer 25 (from 25.18.1) and 26 (from 26.3.0) are both accepted.
   `PuppeteerPdfRenderer` and `printHtml` are imported from `@pdflapas/puppeteer`, no longer from
   `@pdflapas/pptxgenjs` (`closeBrowser()` stays). docs/MIGRATION.md, "Upgrading from 0.x: keeping Puppeteer".
   [#908](https://github.com/tomast1337/PdfLapas/pull/908)

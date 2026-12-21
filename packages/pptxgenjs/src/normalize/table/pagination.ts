@@ -18,6 +18,13 @@ type TextPiece = {
 
 const LINE_HEIGHT_MODIFIER = 1.67;
 
+/**
+ * Set on an autoPage table's options by the core spec (#459), never by PptxGenJS input: paginateTableRows then keeps each
+ * run's text as written (no trim) and a run's `softBreakBefore` on its first word only, where PptxGenJS trims every run
+ * and copies a run's options onto each of its words. Measuring and breaking stay autoPage's.
+ */
+export const KEEP_RUN_TEXT = Symbol("keepRunText");
+
 // --- UTILITIES ---
 
 /** getSlidesForTableRows reads the table `y` and `h` through getSmartParseNumber: a number of 100 or more is EMU. */
@@ -34,8 +41,14 @@ function cloneRows(rows: PptxGenJS.TableRow[]): PptxGenJS.TableRow[] {
  * with no break between them (only a piece's own `breakLine` ends a paragraph), and a cell left without words gets one
  * empty run. So `"Hello " + "world"` reads `Helloworld` and a non-string run is gone, as in the slide XML.
  */
-function cellFromLines(cell: PptxGenJS.TableCell, lines: TextPiece[][]): PptxGenJS.TableCell {
+function cellFromLines(cell: PptxGenJS.TableCell, lines: TextPiece[][], keepRunText: boolean): PptxGenJS.TableCell {
     const pieces = lines.flat();
+    const first = pieces[0];
+
+    // A row continued on a new page starts there, not after a line break.
+    if (keepRunText && first?.options?.softBreakBefore) {
+        pieces[0] = { ...first, options: { ...first.options, softBreakBefore: false } };
+    }
 
     return { text: pieces.length ? pieces : [{ text: "" }], options: cell.options };
 }
@@ -67,6 +80,7 @@ export function paginateTableRows(inputRows: PptxGenJS.TableRow[], options: Pptx
     }
 
     const rows = inputRows.map((row, rowIndex) => tableRow(row, rowIndex).map((cell, column) => tableCell(cell, rowIndex, column)));
+    const keepRunText = (options as PptxGenJS.TableProps & { [KEEP_RUN_TEXT]?: boolean })[KEEP_RUN_TEXT] === true;
 
     const normalized = normalizeTable(rows, options, pageSize);
     const extendedOptions = options as PptxGenJS.TableProps & { slideMargin?: PptxGenJS.Margin };
@@ -135,7 +149,7 @@ export function paginateTableRows(inputRows: PptxGenJS.TableRow[], options: Pptx
 
                 const runLines = run.text.split("\n");
 
-                return runLines.length > 1 ? runLines.map(line => ({ text: line, options: { ...run.options, breakLine: true } })) : [{ text: run.text.trim(), options: run.options }];
+                return runLines.length > 1 ? runLines.map(line => ({ text: line, options: { ...run.options, breakLine: true } })) : [{ text: keepRunText ? run.text : run.text.trim(), options: run.options }];
             });
             const cellLines: TextPiece[][] = [];
 
@@ -151,13 +165,20 @@ export function paginateTableRows(inputRows: PptxGenJS.TableRow[], options: Pptx
                     const last = wordIndex + 1 === words.length;
                     const wordText = last ? word : `${word} `;
 
+                    // A kept run that ends in a space leaves an empty last word, which adds nothing.
+                    if (keepRunText && wordText === "" && wordIndex > 0) {
+                        continue;
+                    }
+
                     if (length + wordText.length > charactersPerLine) {
                         cellLines.push(line);
                         line = [];
                         length = 0;
                     }
 
-                    line.push({ text: wordText, options: piece.options?.breakLine ? { ...piece.options, breakLine: last } : piece.options });
+                    const options = piece.options?.breakLine ? { ...piece.options, breakLine: last } : piece.options;
+
+                    line.push({ text: wordText, options: keepRunText && wordIndex > 0 && options?.softBreakBefore ? { ...options, softBreakBefore: false } : options });
                     length += wordText.length;
                 }
 
@@ -216,7 +237,7 @@ export function paginateTableRows(inputRows: PptxGenJS.TableRow[], options: Pptx
         const uncounted = (lines.at(-1)?.length ?? 0) < cycles ? perLine : 0;
 
         if (used + rowHeight <= available()) {
-            pages.at(-1)!.rows.push(row.map((cell, index) => cellFromLines(cell, lines[index] ?? [])));
+            pages.at(-1)!.rows.push(row.map((cell, index) => cellFromLines(cell, lines[index] ?? [], keepRunText)));
             used += rowHeight - uncounted;
             continue;
         }
@@ -249,7 +270,7 @@ export function paginateTableRows(inputRows: PptxGenJS.TableRow[], options: Pptx
             const capacity = perLine > 0 ? Math.max(1, Math.floor((available() - used - countedMargins) / perLine)) : cycles - firstLine;
             const count = Math.min(capacity, cycles - firstLine);
             // `lines` is `row.map(...)` above, so every cell index has an entry.
-            const fragment = row.map((cell, index) => cellFromLines(cell, lines[index]!.slice(firstLine, firstLine + count)));
+            const fragment = row.map((cell, index) => cellFromLines(cell, lines[index]!.slice(firstLine, firstLine + count), keepRunText));
 
             pages.at(-1)!.rows.push(fragment);
             used += countedMargins + count * perLine;

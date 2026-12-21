@@ -3,7 +3,7 @@ import { z } from "zod";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { CORE_SVG_SHAPES } from "#src/normalize/shape/index";
 import { RESOLVED_IMAGE } from "#src/normalize/image";
-import type { CellSpec, Color, Coord, DocumentSpec, Paragraph, TableSpec } from "./spec";
+import type { Color, Coord, DocumentSpec, TableSpec } from "./spec";
 
 const { fontSizePt, charSpacingPt, lineWidthPt } = PPTX_DEFAULTS.limits;
 // The page sides PowerPoint allows, in inches.
@@ -116,31 +116,6 @@ const cellStyleFields = {
 const span = z.number().int().min(1);
 const tableInches = z.number().gt(0).max(MAX_PAGE_INCHES);
 
-/** The text of a paginated table's runs, each line with the place an issue about it points at. */
-function paginatedLines(cell: CellSpec): { path: (string | number)[]; line: string }[] {
-    const content: string | readonly Paragraph[] = typeof cell === "string" ? cell : cell.content;
-    const at: (string | number)[] = typeof cell === "string" ? [] : ["content"];
-    const lines: { path: (string | number)[]; line: string }[] = [];
-
-    if (typeof content === "string") {
-        for (const line of content.split(/\r\n?|\n/)) {
-            lines.push({ path: at, line });
-        }
-
-        return lines;
-    }
-
-    for (const [paragraphIndex, paragraph] of content.entries()) {
-        for (const [runIndex, run] of paragraph.runs.entries()) {
-            const text = typeof run === "string" ? run : run.text;
-
-            lines.push({ path: [...at, paragraphIndex, "runs", runIndex], line: text });
-        }
-    }
-
-    return lines;
-}
-
 const tableSchema = z
     .strictObject({
         kind: z.literal("table"),
@@ -239,20 +214,6 @@ const tableSchema = z
 
         if ((paginate.headerRows ?? 0) > rows.length) {
             issue(["paginate", "headerRows"], `expected at most the table's ${rows.length} rows`);
-        }
-
-        // PptxGenJS autoPage rebuilds every row from its words: it trims each run and starts a line at every word of a
-        // run that follows a line break, so a paginated table refuses the text those would change.
-        for (const [rowIndex, row] of rows.entries()) {
-            for (const [cellIndex, cell] of row.entries()) {
-                for (const { path, line } of paginatedLines(cell)) {
-                    if (line !== line.trim()) {
-                        issue(["rows", rowIndex, cellIndex, ...path], "a paginated table drops the spaces at the ends of a run, as PptxGenJS autoPage does; remove them or leave out paginate");
-                    } else if (path.at(-2) === "runs" && /[\r\n]/.test(line)) {
-                        issue(["rows", rowIndex, cellIndex, ...path], "a paginated table cannot break a line inside a run; start a new paragraph instead");
-                    }
-                }
-            }
         }
     });
 

@@ -439,7 +439,8 @@ export function diffHtml(a: string | HtmlPresentationDocument, b: string | HtmlP
                     }
                 }
 
-                const style = { geometry: frame, objectName };
+                const [id] = take(bag, "[data-spec-id]");
+                const style = { geometry: frame, objectName, ...(id === undefined ? {} : { id }) };
                 let object: HtmlObject;
 
                 if (kind === "text" || kind === "shape") {

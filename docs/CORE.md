@@ -42,7 +42,8 @@ arguments with a `kind`, and an object literal with the same fields is the same 
     - `sizing: { type: "crop", w, h, x, y }`: the picture drawn `w` by `h` inches, the box showing it from `x`, `y`
       inches in;
     - `transparency` (percent), `altText`, `link: { url }`; `rotate`, `flipH` and `flipV` in the frame.
-- `table(frame, rows, options?)` / `{ kind: "table", ... }`: `rows` of cells; a cell is a string or
+- `table(frame, rows, options?)` / `{ kind: "table", ... }`: `rows` of cells, or of `{ cells, id }` for a row with an
+  [id](#ids); a cell is a string or
   `{ content, colspan, rowspan, ...cell style }`, `content` as a text box's. The cells cover the grid exactly once:
   each takes the first column of its row no rowspan from above holds, and the first row sets the column count.
     - `frame: { x, y, w?, h? }`: the table's width is frame `w` shared evenly, or `columns` (inches each), one of the two.
@@ -89,12 +90,42 @@ line and border `width` up to 1,584pt; `lineSpacing.multiple` up to 9.99; `exact
 `inset` up to 1,584pt; table `columns`, `rowHeights` and `startY` up to 56 inches; `transparency` from 0 to 100. Images
 and image paths have the limits of `imageSources`.
 
+## Ids
+
+Every object, paragraph, table row and table cell may carry an `id`, a string that names it for code that edits or
+inspects the document: a letter, then letters, digits, `_`, `.`, `:` or `-` (`^[A-Za-z][A-Za-z0-9_.:-]*$`), such as
+`"summary.total"`. `text()`, `image()`, `table()` and `svg()` take it in their options, `shape(frame, preset, style,
+{ id })` and `component(frame, input, { id })` in a last argument, a paragraph and an object cell as a field, a row as
+`{ cells, id }`. An id is unique in the whole document: a second use is a `CoreValidationError` at its path, naming
+the first, as `id "total" is already used at pages[0].objects[2]`. Ids change nothing that is drawn.
+
+They go everywhere the node goes:
+
+- the model, as optional `id` fields on the object's style, the paragraph, the table row and the cell; a paginated
+  table's continuation pages share its id, and a row it splits or repeats as a header keeps its id on each page. The
+  model stays `version: 1`: a model without ids is unchanged, and an older `parseModel()`, whose schema refuses unknown
+  keys, refuses one with ids by name instead of misreading it;
+- the HTML, as `data-spec-id` on the object's element, the paragraph, the `<tr>` and the `<td>`; a document without ids
+  is byte for byte what it was;
+- `diffDecks()`, which pairs objects and table rows with the same id first, so an object that moved and was rewritten
+  is one moved object, not a removal and an addition;
+- the regions: with `options.regions: true`, `toModel()`, `toHtml()` and `toPdf()` also return
+  `regions: { id, path, page, x, y, w, h }[]`, one for each node with an id on each page it is on (`page` from 0, the
+  box in inches from the page's top left, `path` as in [Errors](#errors)). Boxes come from the model, not from the
+  renderer: an object's is its frame, unrotated; a table's is the sum of its rows; rows, cells and paragraphs are laid
+  out from the model's row heights, insets, spacing and vertical anchors, one line per paragraph plus one per line
+  break. Text that wraps onto more lines is drawn taller than its region.
+
+Not done: PptxGenJS `objectName` stays the display name it is (not unique, `"Text 0"` by default) and is not an id; the
+PDF carries no ids, since only the Chromium renderer tags PDFs and its structure tree has no place for them; nodes
+without an id have no region.
+
 ## Output
 
 `toModel(spec, options?)`, `toHtml(spec, options?)` and `toPdf(spec, options?)` return `{ value, warnings }`: the
 model (with `version: 1`, as `getModel()` writes it), the HTML document, or the PDF bytes, and what was laid out
 differently than asked without failing.
-`options.target` is `"powerpoint"` (default) or `"libreoffice"`. `options.renderer` draws the PDF; under Node and Bun
+`options.regions` adds `regions` ([Ids](#ids)). `options.target` is `"powerpoint"` (default) or `"libreoffice"`. `options.renderer` draws the PDF; under Node and Bun
 it defaults to the shared WASM renderer of `@pdflapas/pptxgenjs` (`closeDefaultRenderer()` frees it); the browser
 build needs one, such as `createWasmRenderer({ fonts })`. `options.imageSources` confines and limits the image paths and
 URLs a spec reads, as the PuppeteerGen option does: a server that builds specs it did not write sets `baseDir` or

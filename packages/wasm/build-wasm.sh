@@ -255,7 +255,9 @@ root=$PWD
 # base URL's origin and overlapping WOFF tables refused (#1030), 2,717,589 -> 2,722,731 B measured; budget = that size.
 # +7,648 B: kurbo 0.13.2, arrayvec 0.7.9 and smallvec 1.16.7 (Dependabot #1050), 2,722,731 -> 2,730,379 B measured;
 # budget = that size.
-GZIP_BUDGET=2730379
+# +49 B: data-spec-id allowed on objects, paragraphs, table rows and cells (#1064), 2,730,379 -> 2,730,428 B measured;
+# budget = that size.
+GZIP_BUDGET=2730428
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

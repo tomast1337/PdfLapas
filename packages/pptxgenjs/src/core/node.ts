@@ -5,7 +5,7 @@ import { compareSnapshots, type DocumentSnapshot, snapshot as deckSnapshot } fro
 import { LayoutError } from "#src/LayoutError";
 // The package's main entry, which the build keeps an import of, so the shared WASM renderer is one per process.
 import { PuppeteerGen } from "#src/index";
-import { type Built, CORE_DEFAULTS, type CoreOptions, specDeck } from "./deck";
+import { type Built, built, CORE_DEFAULTS, type CoreOptions, specDeck } from "./deck";
 import { CoreValidationError } from "./schema";
 import type { DocumentSpec } from "./spec";
 
@@ -19,7 +19,7 @@ export function toModel(spec: DocumentSpec, options: CoreOptions = {}): Built<No
     const deck = specDeck(spec, options, PuppeteerGen);
     const value = deck.getModel();
 
-    return { value, warnings: deck.warnings(), layoutWarnings: layoutWarnings(value) };
+    return built(value, deck, spec, options, layoutWarnings(value));
 }
 
 /**
@@ -31,7 +31,7 @@ export async function toHtml(spec: DocumentSpec, options: CoreOptions = {}): Pro
     const deck = specDeck(spec, options, PuppeteerGen);
     const value = await deck.toHtml();
 
-    return { value, warnings: deck.warnings(), layoutWarnings: deck.layoutWarnings() };
+    return built(value, deck, spec, options, deck.layoutWarnings());
 }
 
 /**
@@ -43,7 +43,7 @@ export async function toPdf(spec: DocumentSpec, options: CoreOptions = {}): Prom
     const deck = specDeck(spec, options, PuppeteerGen);
     const value = await deck.toPdf();
 
-    return { value, warnings: deck.warnings(), layoutWarnings: deck.layoutWarnings() };
+    return built(value, deck, spec, options, deck.layoutWarnings());
 }
 
 /**
@@ -61,6 +61,7 @@ export type { DocumentSnapshot, SnapshotChange, SnapshotComparison, SnapshotFiel
 export type { LayoutWarning, LayoutWarningCode } from "@pdflapas/model";
 export { component, image, shape, svg, table, text } from "./spec";
 export type { Built, ComponentRegistrar, CoreOptions } from "./deck";
+export type { SpecRegion } from "./regions";
 export type { CoreValidationIssue } from "./schema";
 export type {
     BoxFrame,
@@ -80,8 +81,10 @@ export type {
     PageSpec,
     Paragraph,
     ParagraphStyle,
+    RowSpec,
     Run,
     ShapeSpec,
+    SpecId,
     SvgSpec,
     TableFrame,
     TableSpec,

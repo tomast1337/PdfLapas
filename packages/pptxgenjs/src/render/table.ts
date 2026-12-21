@@ -73,7 +73,7 @@ function renderCell(cell: NormalizedTableCell, rowHeight: RowHeight, slack: numb
     const text = renderText(textCss, textBox, false);
     const textElement = element("div", [["class", "table-cell-text"], ...text.attributes, styleAttribute(textCss)], text.content);
 
-    return element("td", [["colspan", String(cell.colspan)], ["rowspan", String(cell.rowspan)], ...dashArrays, styleAttribute(css)], textElement);
+    return element("td", [["colspan", String(cell.colspan)], ["rowspan", String(cell.rowspan)], ...dashArrays, ["data-spec-id", cell.id], styleAttribute(css)], textElement);
 }
 
 export function renderTable(table: NormalizedTable): Html {
@@ -119,7 +119,7 @@ export function renderTable(table: NormalizedTable): Html {
             rows.push(
                 element(
                     "tr",
-                    [],
+                    [["data-spec-id", row.id]],
                     row.cells.map(cell => renderCell(cell, "auto", 0, height)),
                 ),
             );
@@ -129,7 +129,7 @@ export function renderTable(table: NormalizedTable): Html {
         const rowHeight: RowHeight = height !== undefined ? "fixed" : "auto";
         const cells = row.cells.map(cell => renderCell(cell, rowHeight, table.contentRowSlack ?? 0));
 
-        rows.push(element("tr", [styleAttribute(new Map(height !== undefined ? [["height", cssPx(height)]] : []))], cells));
+        rows.push(element("tr", [["data-spec-id", row.id], styleAttribute(new Map(height !== undefined ? [["height", cssPx(height)]] : []))], cells));
     }
 
     return element("table", [["class", "slide-table"], styleAttribute(css)], rows);

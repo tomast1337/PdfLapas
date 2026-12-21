@@ -4,6 +4,7 @@ import { cloneComponentProps } from "#src/components/normalize";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { isSpaces, isWord, runPieces } from "#src/normalize/advanceGrid";
 import { RESOLVED_IMAGE } from "#src/normalize/image";
+import { SPEC_ID_PATTERN } from "#src/normalize/specId";
 import { KEYCAP_MARK, KEYCAP_RUN } from "#src/normalize/text";
 
 /**
@@ -34,6 +35,8 @@ const nonNegativePx = nonNegative.transform(px);
 const ptValue = z.number().transform(pt);
 const nonNegativePt = nonNegative.transform(pt);
 const integerFrom = (minimum: number) => z.number().int().min(minimum);
+// A core spec id (#1064), written into `data-spec-id`.
+const specId = z.string().regex(SPEC_ID_PATTERN, { error: 'must be a core spec id: a letter, then letters, digits, "_", ".", ":" or "-"' }).optional();
 // NormalizedChartTurnedLabelLength.
 const turnedLabelLength = z.strictObject({ height: z.number().positive(), em: nonNegative, lineEm: nonNegative });
 // NormalizedChartSideLegendRoom.
@@ -102,6 +105,7 @@ const objectStyle = z.strictObject({
     objectName: z.string(),
     comments: z.array(z.string().regex(ONE_LINE, { error: "holds a line break or is empty: write each comment as its own non-empty entry" })).optional(),
     allowOverlap: z.literal(true).optional(),
+    id: specId,
 });
 
 // A decoration's pieces in band thicknesses and its band in em (docs/HTML_PROFILE.md, `data-underline`).
@@ -257,6 +261,7 @@ const textBox = z.strictObject({
                     baselines: z.array(z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx, baseline: pxValue })).min(1),
                 })
                 .optional(),
+            id: specId,
         }),
     ),
     margin: z.tuple([pxValue, pxValue, pxValue, pxValue]),
@@ -296,7 +301,8 @@ const table = z.strictObject({
     rows: z.array(
         z.strictObject({
             height: pxValue.optional(),
-            cells: z.array(z.strictObject({ text: textBox, colspan: integerFrom(1), rowspan: integerFrom(1), fill: fill.optional(), borders: z.tuple([border, border, border, border]) })),
+            cells: z.array(z.strictObject({ text: textBox, colspan: integerFrom(1), rowspan: integerFrom(1), fill: fill.optional(), borders: z.tuple([border, border, border, border]), id: specId })),
+            id: specId,
         }),
     ),
     contentRowSlack: pxValue.optional(),

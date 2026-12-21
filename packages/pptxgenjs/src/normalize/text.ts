@@ -30,6 +30,7 @@ import { recordSharedRun, type SharedRunOptions, sharedRunOptions } from "./shar
 import { checkedSize } from "./size";
 import { normalizeColor, normalizeShadow } from "./style";
 import { OOXML_PERCENT } from "./shape/path";
+import { PARAGRAPH_ID, specId } from "./specId";
 
 export type TextInput = string | number | PptxGenJS.TextProps[];
 
@@ -1519,6 +1520,7 @@ export function normalizeText(
             ...lastSpace,
             ...(startFaces.length ? { lineStartFaces: startFaces } : {}),
             ...lineExtents,
+            ...specId(group.paragraph, PARAGRAPH_ID),
         });
     }
 

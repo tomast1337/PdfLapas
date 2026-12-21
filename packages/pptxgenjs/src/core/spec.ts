@@ -2,6 +2,15 @@
 import type { ComponentInput } from "@pdflapas/model";
 
 /**
+ * A node's identity (#1064), on an object, a paragraph, a table row or a cell: a letter, then letters, digits, `_`,
+ * `.`, `:` and `-`, unique across the whole document. It reaches the model (`id`), the HTML (`data-spec-id`) and the
+ * regions toPdf() returns, and diffDecks() pairs objects by it. Optional; a node without one draws the same.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type SpecId = string;
+
+/**
  * A position or size on the page: a number is inches, as PptxGenJS `x`, `y`, `w` and `h` are; `"50%"` is that share of
  * the page width (`x`, `w`) or height (`y`, `h`).
  *
@@ -83,7 +92,7 @@ export type Run = string | ({ text: string } & TextStyle);
  *
  * @experimental The core spec may change in a minor release.
  */
-export type Paragraph = { runs: readonly Run[] } & ParagraphStyle & TextStyle;
+export type Paragraph = { runs: readonly Run[]; id?: SpecId } & ParagraphStyle & TextStyle;
 
 /**
  * A text box. `content` as a string is one paragraph per `"\n"`. `inset` is in points: one value for every side, or
@@ -93,6 +102,7 @@ export type Paragraph = { runs: readonly Run[] } & ParagraphStyle & TextStyle;
  */
 export type TextSpec = {
     kind: "text";
+    id?: SpecId;
     frame: Frame;
     content: string | readonly Paragraph[];
     style?: TextStyle & ParagraphStyle;
@@ -108,7 +118,7 @@ export type TextSpec = {
  *
  * @experimental The core spec may change in a minor release.
  */
-export type ShapeSpec = { kind: "shape"; frame: Frame; geometry: { preset: string }; style?: BoxStyle; allowOverlap?: boolean };
+export type ShapeSpec = { kind: "shape"; id?: SpecId; frame: Frame; geometry: { preset: string }; style?: BoxStyle; allowOverlap?: boolean };
 
 /**
  * A picture. `source` is a `"data:image/<type>;base64,<data>"` URI, or a `path`: a file path (Node entry) or an http(s)
@@ -121,6 +131,7 @@ export type ShapeSpec = { kind: "shape"; frame: Frame; geometry: { preset: strin
  */
 export type ImageSpec = {
     kind: "image";
+    id?: SpecId;
     frame: Frame;
     source: { data: string } | { path: string };
     sizing?: { type: "contain" | "cover"; w: number; h: number } | { type: "crop"; w: number; h: number; x: number; y: number };
@@ -158,7 +169,14 @@ export type CellStyle = TextStyle &
  *
  * @experimental The core spec may change in a minor release.
  */
-export type CellSpec = string | ({ content: string | readonly Paragraph[]; colspan?: number; rowspan?: number } & CellStyle);
+export type CellSpec = string | ({ content: string | readonly Paragraph[]; colspan?: number; rowspan?: number; id?: SpecId } & CellStyle);
+
+/**
+ * A table row: its cells, or `{ cells, id }` to give the row an id.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type RowSpec = readonly CellSpec[] | { cells: readonly CellSpec[]; id?: SpecId };
 
 /**
  * Where a table sits: `x` and `y` as in Frame; `w`, shared evenly by the columns, unless the table gives `columns`; `h`,
@@ -178,8 +196,9 @@ export type TableFrame = { x: Coord; y: Coord; w?: Coord; h?: Coord };
  */
 export type TableSpec = {
     kind: "table";
+    id?: SpecId;
     frame: TableFrame;
-    rows: readonly (readonly CellSpec[])[];
+    rows: readonly RowSpec[];
     columns?: readonly number[];
     rowHeights?: readonly number[];
     style?: CellStyle;
@@ -200,7 +219,7 @@ export type BoxFrame = { x: Coord; y: Coord; w: Coord; h: Coord };
  *
  * @experimental The core spec may change in a minor release.
  */
-export type ComponentSpec = { kind: "component"; frame: BoxFrame; component: ComponentInput; allowOverlap?: boolean };
+export type ComponentSpec = { kind: "component"; id?: SpecId; frame: BoxFrame; component: ComponentInput; allowOverlap?: boolean };
 
 /**
  * An SVG drawing: `svg` is the markup of one `<svg>` root holding only drawing elements and no external references,
@@ -208,7 +227,7 @@ export type ComponentSpec = { kind: "component"; frame: BoxFrame; component: Com
  *
  * @experimental The core spec may change in a minor release.
  */
-export type SvgSpec = { kind: "svg"; frame: BoxFrame; svg: string; altText?: string; allowOverlap?: boolean };
+export type SvgSpec = { kind: "svg"; id?: SpecId; frame: BoxFrame; svg: string; altText?: string; allowOverlap?: boolean };
 
 /**
  * What a page holds, drawn in order. Every object takes `allowOverlap: true` when it is meant to overlap others, so the
@@ -254,8 +273,8 @@ export function text(frame: Frame, content: TextSpec["content"], options: Omit<T
  *
  * @experimental The core spec may change in a minor release.
  */
-export function shape(frame: Frame, geometry: ShapeSpec["geometry"], style?: BoxStyle): ShapeSpec {
-    return structuredClone({ kind: "shape", frame, geometry, ...(style ? { style } : {}) });
+export function shape(frame: Frame, geometry: ShapeSpec["geometry"], style?: BoxStyle, options: Pick<ShapeSpec, "id" | "allowOverlap"> = {}): ShapeSpec {
+    return structuredClone({ ...options, kind: "shape", frame, geometry, ...(style ? { style } : {}) });
 }
 
 /**
@@ -281,8 +300,8 @@ export function table(frame: TableFrame, rows: TableSpec["rows"], options: Omit<
  *
  * @experimental The core spec may change in a minor release.
  */
-export function component(frame: BoxFrame, input: ComponentInput): ComponentSpec {
-    return structuredClone({ kind: "component", frame, component: input });
+export function component(frame: BoxFrame, input: ComponentInput, options: Pick<ComponentSpec, "id" | "allowOverlap"> = {}): ComponentSpec {
+    return structuredClone({ ...options, kind: "component", frame, component: input });
 }
 
 /**

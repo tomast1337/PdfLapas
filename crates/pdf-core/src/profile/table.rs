@@ -9,6 +9,8 @@ use crate::model::{FillModel, Table, TableBorder, TableCell, TableRow, TextFit};
 
 const TABLE_CSS: &[&str] = &["width", "height", "table-layout", "border-collapse", "border-spacing"];
 const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
+/// The core spec's id (#1064) a row or cell may carry; not drawn.
+const SPEC_ID_ATTRS: &[&str] = &["data-spec-id"];
 const CELL_ATTRS: &[&str] = &[
     "colspan",
     "rowspan",
@@ -77,7 +79,7 @@ fn read_row(dom: &Dom<'_>, row: &Element<'_>) -> Result<TableRow, String> {
         return Err(format!("expected <tr>, found <{}>", row.name));
     }
     let style = Style::of(row)?;
-    allow(row, &style, &[], &[&["height"]])?;
+    allow(row, &style, &[SPEC_ID_ATTRS], &[&["height"]])?;
     let mut height = style.px("height")?;
     let mut cells = Vec::new();
     for (i, cell) in dom.elements_of(&row.children)?.into_iter().enumerate() {
@@ -98,7 +100,7 @@ fn read_cell(dom: &Dom<'_>, cell: &Element<'_>) -> Result<(TableCell, Option<f32
         return Err(format!("expected <td>, found <{}>", cell.name));
     }
     let style = Style::of(cell)?;
-    allow(cell, &style, &[CELL_ATTRS], &[CELL_CSS])?;
+    allow(cell, &style, &[CELL_ATTRS, SPEC_ID_ATTRS], &[CELL_CSS])?;
     // The margins are the cell text's padding. Without its own `padding: 0px` the td takes the shared
     // stylesheet's `.slide-table td` padding in Chromium, which this renderer would not draw (#291).
     let padding = style.require("padding")?;
@@ -198,6 +200,16 @@ mod tests {
 
     const BORDERS: &str =
         "border-top: 2px dashed #C00000; border-right: 0px none transparent; border-bottom: 1px solid rgba(0, 0, 0, 0.5); border-left: 0px none transparent;";
+
+    #[test]
+    fn reads_spec_ids_on_rows_and_cells() {
+        let rows = format!(
+            r#"<tr data-spec-id="r1">{}{}</tr>"#,
+            cell(r#"colspan="1" rowspan="1" data-spec-id="c1""#, BORDERS),
+            cell(r#"colspan="1" rowspan="1""#, BORDERS)
+        );
+        assert_eq!(table(&rows).map(|object| object.table.rows.len()), Ok(1));
+    }
 
     #[test]
     fn reads_grid_rows_cells_and_borders() {

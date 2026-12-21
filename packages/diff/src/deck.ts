@@ -8,7 +8,7 @@ import { diffParagraphs, textWords, type DiffParagraph, type DiffRun, type RunFo
 import { canonicalJson, contentHash, diffValues, type PropertyChange } from "./value";
 
 /** What the diff reads of an object's style: its frame and name; every other field is a property. */
-type DiffStyle = { readonly geometry: { readonly x: number; readonly y: number; readonly width?: number; readonly height?: number }; readonly objectName: string };
+type DiffStyle = { readonly geometry: { readonly x: number; readonly y: number; readonly width?: number; readonly height?: number }; readonly objectName: string; readonly id?: string };
 
 /** What the diff reads of a shape: its name and geometry kind (its size repeats the frame's). */
 type DiffShape = { readonly name: string; readonly width?: number; readonly height?: number; readonly geometry: { readonly kind: string } };
@@ -27,7 +27,7 @@ export type DiffObject<Run extends DiffRun> = { readonly style: DiffStyle; reado
           readonly kind: "table";
           readonly table: {
               readonly columns?: readonly number[];
-              readonly rows: readonly { readonly height?: number; readonly cells: readonly { readonly text: DiffTextBox<Run>; readonly colspan?: number; readonly rowspan?: number; readonly html?: HtmlAttributes }[] }[];
+              readonly rows: readonly { readonly height?: number; readonly id?: string; readonly cells: readonly { readonly text: DiffTextBox<Run>; readonly colspan?: number; readonly rowspan?: number; readonly html?: HtmlAttributes }[] }[];
           };
       }
     | { readonly kind: "chart"; readonly chart: unknown }
@@ -150,6 +150,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
 
                 items.push({
                     group: object.kind,
+                    ...(object.style.id === undefined ? {} : { id: object.style.id }),
                     exact: canonicalJson(whole),
                     content,
                     tokens,
@@ -459,7 +460,7 @@ export function diffDeckValues<Run extends DiffRun>(a: DiffDeck<Run>, b: DiffDec
                     const columnItems: PairingItem[] = [];
 
                     for (const [index, row] of rows.entries()) {
-                        rowItems.push(item("row", row, words[index] ?? []));
+                        rowItems.push({ ...item("row", row, words[index] ?? []), ...(row.id === undefined ? {} : { id: row.id }) });
                     }
 
                     for (let column = 0; column < grid.columns; column++) {

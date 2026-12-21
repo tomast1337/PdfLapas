@@ -168,6 +168,7 @@ export function renderShape(shape: NormalizedShape, style: NormalizedObjectStyle
             ["class", "slide-element slide-shape"],
             styleAttribute(css),
             ["data-object-name", style.objectName],
+            ["data-spec-id", style.id],
             pdfCommentAttribute(style),
             ["data-shape", shape.name],
             ["href", link?.href],

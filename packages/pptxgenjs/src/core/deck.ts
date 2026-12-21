@@ -9,7 +9,9 @@ import { KEEP_RUN_TEXT } from "#src/normalize/table/pagination";
 import { PAGE_SIZES, type PageSizeInput } from "#src/pageLayouts";
 import type { PuppeteerGen } from "#src/PuppeteerGen";
 import { CORE_RENDERING_TARGET, type RenderingTarget } from "#src/target/index";
-import { checkedSpec, CoreValidationError } from "./schema";
+import { PARAGRAPH_ID, ROW_ID, SPEC_ID } from "#src/normalize/specId";
+import { specRegions, type SpecRegion } from "./regions";
+import { checkedSpec, CoreValidationError, rowCells, specIdIndex } from "./schema";
 import type { BoxStyle, CellLine, Coord, DocumentSpec, Frame, Paragraph, ParagraphStyle, TextStyle } from "./spec";
 
 /**
@@ -71,15 +73,23 @@ export type CoreOptions = {
     components?: (registrar: ComponentRegistrar) => void;
     /** Layout warning codes that are errors: toHtml() and toPdf() throw a LayoutError listing them (PuppeteerGen `layoutErrors`). */
     layoutErrors?: readonly LayoutWarningCode[];
+    /** Also return `regions`: where each spec node with an `id` lies on the pages (SpecRegion). Default false. */
+    regions?: boolean;
 };
 
 /**
- * A result, what was laid out differently than asked without failing (PuppeteerGen `warnings()`), and the layout that
- * is clearly broken (PuppeteerGen `layoutWarnings()`, docs/SNAPSHOTS.md).
+ * A result, what was laid out differently than asked without failing (PuppeteerGen `warnings()`), the layout that is
+ * clearly broken (PuppeteerGen `layoutWarnings()`, docs/SNAPSHOTS.md) and, with CoreOptions `regions`, where each spec
+ * node with an `id` lies on the pages.
  *
  * @experimental The core spec may change in a minor release.
  */
-export type Built<T> = { value: T; warnings: readonly string[]; layoutWarnings: readonly LayoutWarning[] };
+export type Built<T> = { value: T; warnings: readonly string[]; layoutWarnings: readonly LayoutWarning[]; regions?: readonly SpecRegion[] };
+
+/** `value` with the deck's warnings, its layout warnings and, when asked, the regions of the spec's ids. */
+export function built<T>(value: T, deck: PuppeteerGen, spec: DocumentSpec, options: CoreOptions, layoutWarnings: readonly LayoutWarning[]): Built<T> {
+    return { value, warnings: deck.warnings(), layoutWarnings, ...(options.regions ? { regions: specRegions(deck.getModel(), specIdIndex(spec)) } : {}) };
+}
 
 const PAGE_SIZE_NAMES = {
     "16:9": PAGE_SIZES.SCREEN_16X9.landscape,
@@ -134,7 +144,7 @@ function textRuns(content: string | readonly Paragraph[], base: Required<Omit<Te
     const paragraphs: readonly Paragraph[] = typeof content === "string" ? content.split(LINE_FEED).map(line => ({ runs: [line] })) : content;
     const runs: PptxGenJS.TextProps[] = [];
 
-    for (const [paragraphIndex, { runs: paragraphRuns, ...paragraphStyle }] of paragraphs.entries()) {
+    for (const [paragraphIndex, { runs: paragraphRuns, id, ...paragraphStyle }] of paragraphs.entries()) {
         const inherited = { ...base, ...setFields(paragraphStyle) };
         const lastParagraph = paragraphIndex === paragraphs.length - 1;
 
@@ -169,6 +179,7 @@ function textRuns(content: string | readonly Paragraph[], base: Required<Omit<Te
                         ...(style.letterSpacing === undefined ? {} : { charSpacing: style.letterSpacing }),
                         ...(style.highlight === undefined ? {} : { highlight: style.highlight.slice(1) }),
                         ...(style.link === undefined ? {} : { hyperlink: { url: style.link.url } }),
+                        ...(id === undefined ? {} : { [PARAGRAPH_ID]: id }),
                     },
                 });
             }
@@ -234,6 +245,9 @@ export function specDeck<T extends PuppeteerGen>(
         const slide = deck.addSlide();
 
         for (const [objectIndex, object] of page.objects.entries()) {
+            // The object's id, on the options it is drawn with (normalizeObjectStyle).
+            const objectId = object.id === undefined ? {} : { [SPEC_ID]: object.id };
+
             if (object.kind === "text") {
                 const { frame, content, style: boxStyle = {}, valign = CORE_DEFAULTS.valign, inset = CORE_DEFAULTS.inset, wrap = CORE_DEFAULTS.wrap, box } = object;
                 const base = { ...CORE_DEFAULTS, ...setFields(boxStyle) };
@@ -251,6 +265,7 @@ export function specDeck<T extends PuppeteerGen>(
                     wrap,
                     fit: "none",
                     ...(object.allowOverlap ? { allowOverlap: true } : {}),
+                    ...objectId,
                 });
             } else if (object.kind === "image") {
                 const { frame, source, sizing, transparency = 0, altText, link } = object;
@@ -271,13 +286,14 @@ export function specDeck<T extends PuppeteerGen>(
                     ...(altText === undefined ? {} : { altText }),
                     ...(link === undefined ? {} : { hyperlink: { url: link.url } }),
                     ...(object.allowOverlap ? { allowOverlap: true } : {}),
+                    ...objectId,
                 });
             } else if (object.kind === "table") {
                 const { frame, rows, columns, rowHeights, style: tableStyle = {}, paginate } = object;
                 const inherited = setFields(tableStyle);
                 let columnCount = 0;
 
-                for (const cell of rows[0] ?? []) {
+                for (const cell of rowCells(rows[0])) {
                     columnCount += typeof cell === "string" ? 1 : (cell.colspan ?? 1);
                 }
 
@@ -288,9 +304,11 @@ export function specDeck<T extends PuppeteerGen>(
 
                 for (const row of rows) {
                     const cells: PptxGenJS.TableCell[] = [];
+                    // A row's id goes on each of its cells' options, so the pages a paginated table splits it across keep it.
+                    const rowId = "cells" in row && row.id !== undefined ? { [ROW_ID]: row.id } : {};
 
-                    for (const cell of row) {
-                        const { content, colspan, rowspan, ...cellStyle } = typeof cell === "string" ? { content: cell } : cell;
+                    for (const cell of rowCells(row)) {
+                        const { content, colspan, rowspan, id, ...cellStyle } = typeof cell === "string" ? { content: cell } : cell;
                         const { valign = CORE_DEFAULTS.valign, inset = CORE_DEFAULTS.inset, fill, border, ...textStyle } = { ...inherited, ...setFields(cellStyle) };
                         const base = { ...CORE_DEFAULTS, ...textStyle };
                         const insets = typeof inset === "number" ? [inset, inset, inset, inset] : [...inset];
@@ -318,6 +336,8 @@ export function specDeck<T extends PuppeteerGen>(
                                 // A span of 1 is left out: autoPage skips the line height of any cell with a `rowspan`.
                                 ...(colspan === undefined || colspan === 1 ? {} : { colspan }),
                                 ...(rowspan === undefined || rowspan === 1 ? {} : { rowspan }),
+                                ...(id === undefined ? {} : { [SPEC_ID]: id }),
+                                ...rowId,
                             },
                         });
                     }
@@ -335,6 +355,7 @@ export function specDeck<T extends PuppeteerGen>(
                         colW,
                         ...(rowH ? { rowH } : {}),
                         ...(object.allowOverlap ? { allowOverlap: true } : {}),
+                        ...objectId,
                         ...(paginate ? { autoPage: true, autoPageRepeatHeader: headerRows > 0, autoPageHeaderRows: Math.max(1, headerRows), autoPageSlideStartY: paginate.startY ?? CORE_DEFAULTS.paginate.startY, [KEEP_RUN_TEXT]: true } : {}),
                     });
                 } catch (error) {
@@ -357,11 +378,12 @@ export function specDeck<T extends PuppeteerGen>(
                     w: inches(frame.w, pageSize.width),
                     h: inches(frame.h, pageSize.height),
                     ...(object.allowOverlap ? { allowOverlap: true } : {}),
+                    ...objectId,
                 });
             } else if (object.kind === "svg") {
                 // addChartEx() checks the markup: an <svg> root, drawing elements only, no external references.
                 try {
-                    slide.addChartEx({ renderer: "svg", svg: object.svg }, { ...object.frame, altText: object.altText ?? "", ...(object.allowOverlap ? { allowOverlap: true } : {}) });
+                    slide.addChartEx({ renderer: "svg", svg: object.svg }, { ...object.frame, altText: object.altText ?? "", ...(object.allowOverlap ? { allowOverlap: true } : {}), ...objectId });
                 } catch (error) {
                     if (error instanceof TypeError) {
                         throw new CoreValidationError([{ path: `pages[${pageIndex}].objects[${objectIndex}].svg`, message: error.message }]);
@@ -371,7 +393,7 @@ export function specDeck<T extends PuppeteerGen>(
                 }
             } else {
                 // `as`: the schema accepts only names of CORE_SVG_SHAPES, PptxGenJS's own ShapeType values.
-                slide.addShape(object.geometry.preset as PptxGenJS.SHAPE_NAME, { ...placed(object.frame, object.style), ...(object.allowOverlap ? { allowOverlap: true } : {}) });
+                slide.addShape(object.geometry.preset as PptxGenJS.SHAPE_NAME, { ...placed(object.frame, object.style), ...(object.allowOverlap ? { allowOverlap: true } : {}), ...objectId });
             }
         }
     }

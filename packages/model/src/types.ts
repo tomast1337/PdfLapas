@@ -104,6 +104,8 @@ export type NormalizedObjectStyle = {
      * It never reaches the HTML or the PDF. Omitted: checked.
      */
     allowOverlap?: true;
+    /** The core spec `id` of the object (`data-spec-id`); absent without one. A paginated table's pages share it. */
+    id?: string;
 };
 
 /**
@@ -377,6 +379,8 @@ export type NormalizedTextParagraph = {
      * then takes it in place of `lineBox.baseline`, `markBaseline` and `breakBaseline`; absent: those.
      */
     lineExtents?: NormalizedLineExtents;
+    /** The core spec `id` of the paragraph (`data-spec-id`); absent without one. */
+    id?: string;
 };
 
 /** A line's reach above and below its baseline, in px. */
@@ -438,11 +442,18 @@ export type NormalizedTableCell = {
     rowspan: number;
     fill?: NormalizedFill;
     borders: [NormalizedTableBorder, NormalizedTableBorder, NormalizedTableBorder, NormalizedTableBorder];
+    /** The core spec `id` of the cell (`data-spec-id`); absent without one. */
+    id?: string;
 };
 
 export type NormalizedTableRow = {
     height?: Px;
     cells: NormalizedTableCell[];
+    /**
+     * The core spec `id` of the row (`data-spec-id`); absent without one. A row a paginated table splits across pages,
+     * or repeats as a header, keeps it on each.
+     */
+    id?: string;
 };
 
 export type NormalizedTable = {

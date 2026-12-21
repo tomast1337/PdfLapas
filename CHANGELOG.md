@@ -162,6 +162,9 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
 - Experimental `@pdflapas/pptxgenjs/core`: a document as plain data (text boxes, preset shapes, images, tables, components and SVG objects) to `toModel()`,
   `toHtml()` and `toPdf()`, checked whole with one `CoreValidationError` (docs/CORE.md).
   [#459](https://github.com/tomast1337/PdfLapas/issues/459)
+- Core spec ids: an optional unique `id` on objects, paragraphs, table rows and cells, carried to the model and the
+  HTML (`data-spec-id`), paired first by `diffDecks()`, and mapped to page boxes with `regions: true` (docs/CORE.md,
+  "Ids"). [#1064](https://github.com/tomast1337/PdfLapas/issues/1064)
 - `toHtml()`, the self-contained HTML every renderer draws (docs/HTML_PROFILE.md), and `getModel()` /
   `parseModel()` for the JSON model (none of them in 0.1.1); `modelToPdf()` renders a model. [#813](https://github.com/tomast1337/PdfLapas/pull/813)
 - Worker pools: `createWasmRendererPool()` [#610](https://github.com/tomast1337/PdfLapas/pull/610) and

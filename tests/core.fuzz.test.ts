@@ -37,10 +37,18 @@ const style = {
     lineSpacing: optional(fc.oneof(record({ multiple: or(fc.double({ min: -1, max: 12, noNaN: true })) }), record({ exact: or(fc.double({ min: -1, max: 2000, noNaN: true })) }))),
     spaceBefore: optional(fc.double({ min: -1, max: 2000, noNaN: true })),
 };
+// Ids (#1064): a few shared names (so duplicates), names that are no id, and unique ones.
+const id = optional(
+    fc.oneof(
+        fc.constantFrom("a", "b.1", "c:d", "9x", "", "a b"),
+        fc.uuid().map(uuid => `n${uuid}`),
+    ),
+);
 const run = fc.oneof(fc.string(), record({ text: or(fc.string()), ...style }));
-const paragraph = record({ runs: or(fc.array(or(run), { maxLength: 4 })), ...style });
+const paragraph = record({ runs: or(fc.array(or(run), { maxLength: 4 })), id, ...style });
 const textObject = record({
     kind: fc.constant("text"),
+    id,
     frame: or(frame),
     content: or(fc.oneof(fc.string(), fc.array(or(paragraph), { maxLength: 4 }))),
     style: optional(record(style)),
@@ -49,11 +57,12 @@ const textObject = record({
     wrap: optional(fc.boolean()),
     box: optional(box),
 });
-const shapeObject = record({ kind: fc.constant("shape"), frame: or(frame), geometry: or(record({ preset: or(fc.constantFrom("rect", "roundRect", "line", "custGeom", "toString", "heart")) })), style: optional(box) });
+const shapeObject = record({ kind: fc.constant("shape"), id, frame: or(frame), geometry: or(record({ preset: or(fc.constantFrom("rect", "roundRect", "line", "custGeom", "toString", "heart")) })), style: optional(box) });
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const inches = fc.double({ min: -1, max: 12, noNaN: true });
 const imageObject = record({
     kind: fc.constant("image"),
+    id,
     frame: or(frame),
     // Data URIs only: toModel() reads no image, and a path would only be read by toHtml().
     source: or(fc.oneof(record({ data: fc.constantFrom(PNG, "image/png;base64,iVBORw0KGgo=", "data:text/plain;base64,aGk=") }), record({ path: fc.constantFrom("a.png", "https://example.com/a.png", "") }))),
@@ -70,11 +79,13 @@ const cellStyle = {
     border: optional(fc.oneof(line, record({ top: optional(line), left: optional(line) }))),
     inset: optional(fc.oneof(fc.double({ min: -1, max: 20, noNaN: true }), fc.array(fc.double({ min: 0, max: 20, noNaN: true }), { minLength: 4, maxLength: 4 }))),
 };
-const cell = fc.oneof(fc.string(), record({ content: or(fc.oneof(fc.string(), fc.array(or(paragraph), { maxLength: 2 }))), colspan: optional(fc.integer({ min: 0, max: 3 })), rowspan: optional(fc.integer({ min: 0, max: 3 })), ...cellStyle }));
+const cell = fc.oneof(fc.string(), record({ content: or(fc.oneof(fc.string(), fc.array(or(paragraph), { maxLength: 2 }))), colspan: optional(fc.integer({ min: 0, max: 3 })), rowspan: optional(fc.integer({ min: 0, max: 3 })), id, ...cellStyle }));
+const cells = fc.array(or(cell), { minLength: 1, maxLength: 3 });
 const tableObject = record({
     kind: fc.constant("table"),
+    id,
     frame: or(record({ x: or(coord), y: or(coord), w: optional(coord), h: optional(coord) })),
-    rows: or(fc.array(fc.array(or(cell), { minLength: 1, maxLength: 3 }), { minLength: 1, maxLength: 4 })),
+    rows: or(fc.array(fc.oneof(cells, record({ cells: or(cells), id })), { minLength: 1, maxLength: 4 })),
     columns: optional(fc.array(inches, { minLength: 1, maxLength: 3 })),
     rowHeights: optional(fc.array(inches, { minLength: 1, maxLength: 4 })),
     style: optional(record(cellStyle)),
@@ -84,10 +95,11 @@ const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><circle c
 const boxFrame = record({ x: or(coord), y: or(coord), w: or(coord), h: or(coord) });
 const componentObject = record({
     kind: fc.constant("component"),
+    id,
     frame: or(boxFrame),
     component: or(record({ type: or(fc.constantFrom("box", "other", " ")), version: or(fc.integer({ min: 0, max: 2 })), props: fc.jsonValue() })),
 });
-const svgObject = record({ kind: fc.constant("svg"), frame: or(boxFrame), svg: or(fc.constantFrom(SVG, "<div></div>", "", '<svg xmlns="http://www.w3.org/2000/svg"><image href="a.png"/></svg>')), altText: optional(fc.string()) });
+const svgObject = record({ kind: fc.constant("svg"), id, frame: or(boxFrame), svg: or(fc.constantFrom(SVG, "<div></div>", "", '<svg xmlns="http://www.w3.org/2000/svg"><image href="a.png"/></svg>')), altText: optional(fc.string()) });
 /** A component that renders any props, so whatever reaches it is drawn. */
 const COMPONENTS: CoreOptions["components"] = registrar => {
     registrar.registerComponent("box", 1, { render: () => "<div></div>" });
@@ -114,16 +126,24 @@ const someCellStyle = {
     border: maybe(fc.oneof(someLine, record({ top: maybe(someLine), bottom: maybe(someLine) }))),
     inset: maybe(fc.oneof(fc.double({ min: 0, max: 12, noNaN: true }), fc.tuple(size, size, size, size))),
 };
+// Unique ids, on some nodes only, so most near-valid specs still build.
+const someId = maybe(fc.uuid().map(uuid => `n${uuid}`));
 const someContent = fc.oneof(fc.string({ maxLength: 40 }), fc.constant([{ runs: ["a ", { text: "b\nc d", bold: true }] }, { runs: [""], align: "center" }]));
 const someTable = fc.integer({ min: 1, max: 3 }).chain(columns =>
     record({
         kind: fc.constant("table"),
+        id: someId,
         frame: or(record({ x: fc.double({ min: 0, max: 5, noNaN: true }), y: fc.double({ min: 0, max: 5.5, noNaN: true }), w: size })),
         rows: or(
-            fc.array(fc.array(fc.oneof(someContent, record({ content: someContent, colspan: maybe(fc.integer({ min: 1, max: 2 })), rowspan: maybe(fc.integer({ min: 1, max: 2 })), ...someCellStyle })), { minLength: columns, maxLength: columns }), {
-                minLength: 1,
-                maxLength: 12,
-            }),
+            fc.array(
+                fc
+                    .array(fc.oneof(someContent, record({ content: someContent, colspan: maybe(fc.integer({ min: 1, max: 2 })), rowspan: maybe(fc.integer({ min: 1, max: 2 })), id: someId, ...someCellStyle })), { minLength: columns, maxLength: columns })
+                    .chain(row => fc.oneof(fc.constant<unknown>(row), record({ cells: fc.constant(row), id: someId }))),
+                {
+                    minLength: 1,
+                    maxLength: 12,
+                },
+            ),
         ),
         style: maybe(record(someCellStyle)),
         paginate: maybe(record({ headerRows: maybe(fc.integer({ min: 0, max: 2 })), startY: maybe(fc.double({ min: 0, max: 3, noNaN: true })) })),
@@ -148,7 +168,14 @@ function buildsOrRefuses(input: unknown): boolean {
 
     try {
         // `as`: the point is to pass what the types refuse.
-        model = toModel(input as DocumentSpec, { components: COMPONENTS }).value;
+        const built = toModel(input as DocumentSpec, { components: COMPONENTS, regions: true });
+
+        model = built.value;
+        // Every region is a box of finite inches on a page of the model.
+        for (const region of built.regions ?? []) {
+            expect([region.x, region.y, region.w, region.h].every(Number.isFinite)).toBe(true);
+            expect(region.page).toBeLessThan(built.value.slides.length);
+        }
     } catch (error) {
         if (error instanceof CoreValidationError) {
             expect(error.issues.length).toBeGreaterThan(0);

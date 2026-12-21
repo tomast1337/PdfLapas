@@ -4,6 +4,7 @@ import type { PageSize } from "#src/pageLayouts";
 import { normalizeGeometry, normalizeTransform, type PositionOptions, type TransformOptions } from "./geometry";
 import { normalizeFill, normalizeLine, normalizeShadow } from "./style";
 import { DEFAULT_RENDERING_TARGET, type RenderingTarget } from "#src/target/index";
+import { SPEC_ID, specId } from "./specId";
 
 /**
  * PdfLapas options of every slide object beyond PptxGenJS's: `allowOverlap: true` marks an object meant to overlap others,
@@ -37,5 +38,6 @@ export function normalizeObjectStyle(options: ObjectStyleOptions, defaults: Posi
         shadow: flags.shadow ? normalizeShadow(options.shadow, transform, target) : undefined,
         objectName: options.objectName ?? objectName,
         ...(options.allowOverlap === true ? { allowOverlap: true } : {}),
+        ...specId(options, SPEC_ID),
     };
 }

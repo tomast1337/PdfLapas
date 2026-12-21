@@ -590,6 +590,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     ["data-mark-extent", lineExtents?.mark ? `${lineExtents.mark.ascent} ${lineExtents.mark.descent}` : undefined],
                     ["data-break-extent", lineExtents?.softBreak ? `${lineExtents.softBreak.ascent} ${lineExtents.softBreak.descent}` : undefined],
                     ["data-line-baselines", baselinePairs.length ? baselinePairs.join(", ") : undefined],
+                    ["data-spec-id", paragraph.id],
                     styleAttribute(paragraphCss),
                 ],
                 content,

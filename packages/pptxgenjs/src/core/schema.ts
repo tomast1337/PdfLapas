@@ -4,7 +4,8 @@ import { PPTX_DEFAULTS } from "#src/defaults";
 import { CORE_SVG_SHAPES } from "#src/normalize/shape/index";
 import { RESOLVED_IMAGE } from "#src/normalize/image";
 import { cloneComponentProps } from "#src/components/normalize";
-import type { Color, Coord, DocumentSpec, TableSpec } from "./spec";
+import { SPEC_ID_PATTERN } from "#src/normalize/specId";
+import type { CellSpec, Color, Coord, DocumentSpec, Paragraph, RowSpec, TableSpec } from "./spec";
 
 const { fontSizePt, charSpacingPt, lineWidthPt } = PPTX_DEFAULTS.limits;
 // The page sides PowerPoint allows, in inches.
@@ -31,6 +32,7 @@ const extent = coordFrom(0);
 const size = extent.refine(value => Number.parseFloat(String(value)) > 0, { error: "expected a size above 0" });
 const color = z.custom<Color>(value => typeof value === "string" && HEX_COLOR.test(value), { error: 'expected a colour as "#RRGGBB"' });
 const points = (max: number) => z.number().min(0).max(max);
+const idSchema = z.string().regex(SPEC_ID_PATTERN, { error: 'expected an id: a letter, then letters, digits, "_", ".", ":" or "-"' }).optional();
 
 const frameSchema = z.strictObject({ x: coord, y: coord, w: extent, h: extent, rotate: z.number().min(-360).max(360).optional(), flipH: z.boolean().optional(), flipV: z.boolean().optional() });
 
@@ -63,12 +65,13 @@ const paragraphStyleFields = {
 };
 
 const runSchema = z.union([z.string(), z.strictObject({ text: z.string(), ...textStyleFields })]);
-const contentSchema = z.union([z.string(), z.array(z.strictObject({ runs: z.array(runSchema).min(1, { error: 'a paragraph needs at least one run; write [""] for an empty one' }), ...paragraphStyleFields, ...textStyleFields })).min(1)]);
+const contentSchema = z.union([z.string(), z.array(z.strictObject({ runs: z.array(runSchema).min(1, { error: 'a paragraph needs at least one run; write [""] for an empty one' }), id: idSchema, ...paragraphStyleFields, ...textStyleFields })).min(1)]);
 const valignSchema = z.enum(["top", "middle", "bottom"]).optional();
 const insetSchema = z.union([points(MAX_SPACING_PT), z.tuple([points(MAX_SPACING_PT), points(MAX_SPACING_PT), points(MAX_SPACING_PT), points(MAX_SPACING_PT)])]).optional();
 
 const textSchema = z.strictObject({
     kind: z.literal("text"),
+    id: idSchema,
     frame: frameSchema,
     content: contentSchema,
     style: z.strictObject({ ...textStyleFields, ...paragraphStyleFields }).optional(),
@@ -81,6 +84,7 @@ const textSchema = z.strictObject({
 
 const shapeSchema = z.strictObject({
     kind: z.literal("shape"),
+    id: idSchema,
     frame: frameSchema,
     geometry: z.strictObject({ preset: z.string().refine(name => PRESETS.has(name), { error: 'expected a preset shape name of PptxGenJS ShapeType, such as "rect" or "roundRect"' }) }),
     style: boxStyleSchema.optional(),
@@ -92,6 +96,7 @@ const cropOffset = z.number().min(0).max(MAX_COORD_INCHES);
 
 const imageSchema = z.strictObject({
     kind: z.literal("image"),
+    id: idSchema,
     frame: frameSchema.extend({ w: size, h: size }),
     source: z.union(
         [z.strictObject({ data: z.string().regex(RESOLVED_IMAGE, { error: 'expected a data URI such as "data:image/png;base64,iVBORw0KGgo…"' }) }), z.strictObject({ path: z.string().min(1, { error: "expected a file path or an http(s) URL" }) })],
@@ -118,13 +123,20 @@ const cellStyleFields = {
     inset: insetSchema,
 };
 const span = z.number().int().min(1);
+
+/** A row's cells: the row itself, or its `cells`. */
+export function rowCells(row: RowSpec | undefined): readonly CellSpec[] {
+    return row === undefined ? [] : "cells" in row ? row.cells : row;
+}
+const cellsSchema = z.array(z.union([z.string(), z.strictObject({ content: contentSchema, colspan: span.optional(), rowspan: span.optional(), id: idSchema, ...cellStyleFields })]));
 const tableInches = z.number().gt(0).max(MAX_PAGE_INCHES);
 
 const tableSchema = z
     .strictObject({
         kind: z.literal("table"),
+        id: idSchema,
         frame: z.strictObject({ x: coord, y: coord, w: size.optional(), h: size.optional() }),
-        rows: z.array(z.array(z.union([z.string(), z.strictObject({ content: contentSchema, colspan: span.optional(), rowspan: span.optional(), ...cellStyleFields })]))).min(1),
+        rows: z.array(z.union([cellsSchema, z.strictObject({ cells: cellsSchema, id: idSchema })], { error: "expected a row: an array of cells, or { cells, id }" })).min(1),
         columns: z.array(tableInches).min(1).optional(),
         rowHeights: z.array(tableInches).min(1).optional(),
         style: z.strictObject(cellStyleFields).optional(),
@@ -136,7 +148,7 @@ const tableSchema = z
         const { rows, frame, columns, rowHeights, paginate } = table;
         let columnCount = 0;
 
-        for (const cell of rows[0] ?? []) {
+        for (const cell of rowCells(rows[0])) {
             columnCount += typeof cell === "string" ? 1 : (cell.colspan ?? 1);
         }
 
@@ -164,13 +176,13 @@ const tableSchema = z
             // After a misplaced cell the rest of the row is not checked: every later cell would be misplaced too.
             let misplaced = false;
 
-            for (const [cellIndex, cell] of row.entries()) {
+            for (const [cellIndex, cell] of rowCells(row).entries()) {
                 while (taken.has(`${rowIndex},${column}`)) {
                     column++;
                 }
 
                 const { colspan = 1, rowspan = 1 } = typeof cell === "string" ? {} : cell;
-                const at = ["rows", rowIndex, cellIndex];
+                const at = "cells" in row ? ["rows", rowIndex, "cells", cellIndex] : ["rows", rowIndex, cellIndex];
 
                 if (column + colspan > columnCount) {
                     issue(colspan > 1 ? [...at, "colspan"] : at, `ends at column ${column + colspan}, outside the table's ${columnCount} columns`);
@@ -226,6 +238,7 @@ const boxFrameSchema = z.strictObject({ x: coord, y: coord, w: size, h: size });
 
 const componentSchema = z.strictObject({
     kind: z.literal("component"),
+    id: idSchema,
     frame: boxFrameSchema,
     component: z.strictObject({
         type: z.string().refine(type => type.trim().length > 0, { error: "expected a component type name" }),
@@ -244,17 +257,110 @@ const componentSchema = z.strictObject({
     allowOverlap: z.boolean().optional(),
 });
 
-const svgSchema = z.strictObject({ kind: z.literal("svg"), frame: boxFrameSchema, svg: z.string().min(1, { error: "expected the markup of an <svg> element" }), altText: z.string().optional(), allowOverlap: z.boolean().optional() });
+const svgSchema = z.strictObject({ kind: z.literal("svg"), id: idSchema, frame: boxFrameSchema, svg: z.string().min(1, { error: "expected the markup of an <svg> element" }), altText: z.string().optional(), allowOverlap: z.boolean().optional() });
 
 const pageSide = z.number().min(MIN_PAGE_INCHES).max(MAX_PAGE_INCHES);
 
-const documentSchema: z.ZodType<DocumentSpec> = z.strictObject({
-    version: z.literal(1, { error: "expected version 1, the only spec version" }),
-    pageSize: z.union([z.enum(["16:9", "16:10", "4:3", "A4", "letter"]), z.strictObject({ width: pageSide, height: pageSide })]),
-    pages: z.array(
-        z.strictObject({ objects: z.array(z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema, componentSchema, svgSchema], { error: 'expected an object with kind "text", "shape", "image", "table", "component" or "svg"' })) }),
-    ),
-});
+const documentSchema: z.ZodType<DocumentSpec> = z
+    .strictObject({
+        version: z.literal(1, { error: "expected version 1, the only spec version" }),
+        pageSize: z.union([z.enum(["16:9", "16:10", "4:3", "A4", "letter"]), z.strictObject({ width: pageSide, height: pageSide })]),
+        pages: z.array(
+            z.strictObject({
+                objects: z.array(z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema, componentSchema, svgSchema], { error: 'expected an object with kind "text", "shape", "image", "table", "component" or "svg"' })),
+            }),
+        ),
+    })
+    .superRefine((spec: DocumentSpec, context) => {
+        // Each id once in the whole document: a second use names the first.
+        const seen = new Map<string, string>();
+
+        for (const { id, path } of specIdPaths(spec)) {
+            const first = seen.get(id);
+
+            if (first === undefined) {
+                seen.set(id, pathText(path));
+            } else {
+                context.addIssue({ code: "custom", path: [...path, "id"], message: `id "${id}" is already used at ${first}` });
+            }
+        }
+    });
+
+/** `pages[1].objects[0].frame.w` from its keys. */
+function pathText(keys: readonly PropertyKey[]): string {
+    let path = "";
+
+    for (const key of keys) {
+        path += typeof key === "number" ? `[${key}]` : `${path ? "." : ""}${String(key)}`;
+    }
+
+    return path;
+}
+
+/** Every node of the spec that has an id, in document order, with its path. */
+function specIdPaths(spec: DocumentSpec): { id: string; path: (string | number)[] }[] {
+    const found: { id: string; path: (string | number)[] }[] = [];
+    const paragraphs = (content: string | readonly Paragraph[], path: (string | number)[]): void => {
+        for (const [index, paragraph] of (typeof content === "string" ? [] : content).entries()) {
+            if (paragraph.id !== undefined) {
+                found.push({ id: paragraph.id, path: [...path, "content", index] });
+            }
+        }
+    };
+
+    for (const [pageIndex, page] of spec.pages.entries()) {
+        for (const [objectIndex, object] of page.objects.entries()) {
+            const path = ["pages", pageIndex, "objects", objectIndex];
+
+            if (object.id !== undefined) {
+                found.push({ id: object.id, path });
+            }
+
+            if (object.kind === "text") {
+                paragraphs(object.content, path);
+            }
+
+            if (object.kind !== "table") {
+                continue;
+            }
+
+            for (const [rowIndex, row] of object.rows.entries()) {
+                const rowPath = [...path, "rows", rowIndex];
+
+                if ("cells" in row && row.id !== undefined) {
+                    found.push({ id: row.id, path: rowPath });
+                }
+
+                for (const [cellIndex, cell] of rowCells(row).entries()) {
+                    const cellPath = "cells" in row ? [...rowPath, "cells", cellIndex] : [...rowPath, cellIndex];
+
+                    if (typeof cell === "string") {
+                        continue;
+                    }
+
+                    if (cell.id !== undefined) {
+                        found.push({ id: cell.id, path: cellPath });
+                    }
+
+                    paragraphs(cell.content, cellPath);
+                }
+            }
+        }
+    }
+
+    return found;
+}
+
+/** The path of each id in a valid spec, as CoreValidationIssue writes paths. */
+export function specIdIndex(spec: DocumentSpec): Map<string, string> {
+    const index = new Map<string, string>();
+
+    for (const { id, path } of specIdPaths(spec)) {
+        index.set(id, pathText(path));
+    }
+
+    return index;
+}
 
 /**
  * One problem in a document spec: where (`pages[1].objects[0].frame.w`) and what.
@@ -289,13 +395,7 @@ export function checkedSpec(input: unknown): { kind: "valid"; spec: DocumentSpec
     const issues: CoreValidationIssue[] = [];
 
     for (const issue of result.error.issues) {
-        let path = "";
-
-        for (const key of issue.path) {
-            path += typeof key === "number" ? `[${key}]` : `${path ? "." : ""}${String(key)}`;
-        }
-
-        issues.push({ path: path || "(document)", message: issue.message });
+        issues.push({ path: pathText(issue.path) || "(document)", message: issue.message });
     }
 
     return { kind: "invalid", issues };

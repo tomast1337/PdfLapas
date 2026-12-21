@@ -87,8 +87,8 @@ A layout warning is `{ code, page, object, id?, by? }`:
 - `page`: the slide's number, 1-based, hidden slides counted as slide numbers count them.
 - `object`: the object's index in that slide's objects, 0-based in paint order: `getModel().slides[page - 1].objects[object]`.
 - `by`: for `overlap`, the index of the other object, painted before it.
-- `id`: the object's stable ID, once the model has them ([#1064](https://github.com/tomast1337/PdfLapas/issues/1064));
-  absent until then.
+- `id`: the object's core spec id ([CORE.md, "Ids"](CORE.md#ids)), so a warning names the spec node to fix; absent
+  when the object has none.
 
 **Where they come from.** `layoutWarnings(model)` of `@pdflapas/model` finds them on the normalized model, the data
 every renderer draws, so they are the same for the WASM, Chromium and PDFKit backends and for any producer of a model.

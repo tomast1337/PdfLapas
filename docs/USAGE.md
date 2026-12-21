@@ -727,7 +727,7 @@ producer, pass `imageSources: { baseDir }` to confine them or `{ allowLocalPaths
 ### Documents as data (`@pdflapas/pptxgenjs/core`, experimental)
 
 `toModel`, `toHtml` and `toPdf` from `@pdflapas/pptxgenjs/core` take a whole document as plain JSON-serializable data
-(text boxes and preset shapes for now) and return `{ value, warnings }`, with PptxGenJS's units, explicit paragraphs
+(text boxes, preset shapes, images and tables for now) and return `{ value, warnings }`, with PptxGenJS's units, explicit paragraphs
 and one `CoreValidationError` listing every problem. See [CORE.md](CORE.md).
 
 ### PuppeteerSlide Class

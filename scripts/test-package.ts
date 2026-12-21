@@ -164,7 +164,7 @@ import PuppeteerGen, {
     type PptxTextPropsOptions,
 } from "${names.main}";
 import { blacklineModel, blacklineSideBySide, changeLine, diffDecks, diffHtml, sideBySideComponents } from "@pdflapas/diff";
-import { CoreValidationError, text, toModel as coreToModel, toPdf as coreToPdf } from "@pdflapas/pptxgenjs/core";
+import { CoreValidationError, table, text, toModel as coreToModel, toPdf as coreToPdf } from "@pdflapas/pptxgenjs/core";
 
 const options: PptxTextPropsOptions = {
     x: 1, y: 1, w: 3, h: 1,
@@ -215,8 +215,8 @@ if (new TextDecoder("latin1").decode(pdf.subarray(0, 5)) !== "%PDF-") throw new 
 const missing = await new PuppeteerGen(undefined, { renderer: "puppeteer" }).toPdf().then(() => "", (error: Error) => error.message);
 if (!missing.startsWith('renderer "puppeteer" needs the optional packages @pdflapas/puppeteer and puppeteer: add @pdflapas/puppeteer from the release zip (its INSTALL.md) and puppeteer to your dependencies')) throw new Error(\`renderer "puppeteer" without Puppeteer: \${missing}\`);
 // The experimental core subpath (#459): its Node condition draws with the main entry's shared default renderer.
-const coreSpec = { version: 1, pageSize: "16:9", pages: [{ objects: [text({ x: 1, y: 1, w: 3, h: 1 }, "Core spec")] }] } as const;
-if (coreToModel(coreSpec).value.slides[0]?.objects[0]?.kind !== "text") throw new Error("Built core subpath did not lay out a text box");
+const coreSpec = { version: 1, pageSize: "16:9", pages: [{ objects: [text({ x: 1, y: 1, w: 3, h: 1 }, "Core spec"), table({ x: 1, y: 2, w: 4 }, [["A", "B"], [{ content: "C", colspan: 2 }]])] }] } as const;
+if (coreToModel(coreSpec).value.slides[0]?.objects.map(object => object.kind).join() !== "text,table") throw new Error("Built core subpath did not lay out a text box and a table");
 if (new TextDecoder("latin1").decode((await coreToPdf(coreSpec)).value.subarray(0, 5)) !== "%PDF-") throw new Error("Built core subpath did not draw with the default renderer");
 if (!(await Promise.resolve().then(() => coreToModel({ ...coreSpec, version: 2 } as never)).then(() => false, error => error instanceof CoreValidationError))) throw new Error("Built core subpath accepted spec version 2");
 await closeBrowser();

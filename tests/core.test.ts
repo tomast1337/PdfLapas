@@ -1,9 +1,10 @@
-// The experimental core spec API (#459, phase 1): validation, inheritance, and equivalence with the compatibility layer.
+// The experimental core spec API (#459, phases 1 and 2): validation, inheritance, and equivalence with the compatibility layer.
 import { describe, expect, test } from "vitest";
+import type PptxGenJS from "pptxgenjs";
 import { resolve } from "node:path";
 import * as esbuild from "esbuild";
-import { CORE_DEFAULTS, CoreValidationError, type DocumentSpec, shape, text, toHtml, toModel } from "../packages/pptxgenjs/src/core/browser";
-import { toModel as nodeToModel } from "../packages/pptxgenjs/src/core/node";
+import { CORE_DEFAULTS, CoreValidationError, type DocumentSpec, image, shape, table, text, toHtml, toModel } from "../packages/pptxgenjs/src/core/browser";
+import { toHtml as nodeToHtml, toModel as nodeToModel } from "../packages/pptxgenjs/src/core/node";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import type { RenderingTarget } from "../packages/pptxgenjs/src/target/index";
@@ -75,6 +76,93 @@ function compatDeck(target: RenderingTarget): PuppeteerGen {
     return deck;
 }
 
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const LONG_ROWS = Array.from({ length: 24 }, (_, index) => [`Row ${index + 1}`, `Value ${index + 1}`]);
+
+/** Images in every sizing, and tables: spans, borders, insets, and one that paginates with a repeated header. */
+const MEDIA_SPEC: DocumentSpec = {
+    version: 1,
+    pageSize: "16:9",
+    pages: [
+        {
+            objects: [
+                image({ x: 0.5, y: 0.5, w: 2, h: 1.5 }, { data: PNG }),
+                image({ x: 3, y: 0.5, w: 2, h: 1.5, rotate: 15, flipV: true }, { data: PNG }, { sizing: { type: "contain", w: 4, h: 2 }, transparency: 40, altText: "Logo", link: { url: "https://example.com" } }),
+                image({ x: "60%", y: 0.5, w: 2, h: 2 }, { data: PNG }, { sizing: { type: "cover", w: 1, h: 2 } }),
+                image({ x: 0.5, y: 3, w: 1.5, h: 1 }, { data: PNG }, { sizing: { type: "crop", w: 3, h: 2, x: 0.5, y: 0.25 } }),
+            ],
+        },
+        {
+            objects: [
+                table(
+                    { x: 0.5, y: 0.5, w: 6 },
+                    [
+                        [
+                            { content: "Region", colspan: 2, bold: true, fill: "#DDDDDD" },
+                            { content: "Q1", align: "right" },
+                        ],
+                        [{ content: "North", rowspan: 2 }, "a", "12"],
+                        ["b", { content: [{ runs: ["1", { text: "3", color: "#FF0000" }] }] }],
+                    ],
+                    { style: { font: "Arial", size: 12, border: { color: "#999999", width: 1 } }, rowHeights: [0.5, 0.4, 0.4] },
+                ),
+                table({ x: 0.5, y: 3, w: "50%", h: 1 }, [
+                    [
+                        { content: "x", border: { top: { color: "#FF0000", width: 2, dash: "sysDash" }, bottom: { color: "#0000FF", width: 1 } }, inset: [2, 4, 2, 4], valign: "middle" },
+                        { content: "y", inset: 0 },
+                    ],
+                ]),
+            ],
+        },
+        { objects: [table({ x: 0.5, y: 4 }, [["Name", "Value"], ...LONG_ROWS], { columns: [2, 2.5], style: { size: 14 }, paginate: { headerRows: 1 } })] },
+    ],
+};
+
+/** The same images and tables through the PptxGenJS-compatible API, cell options inherited from the table. */
+function compatMediaDeck(target: RenderingTarget): PuppeteerGen {
+    const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { target });
+    const first = deck.addSlide();
+
+    first.addImage({ data: PNG, x: 0.5, y: 0.5, w: 2, h: 1.5 });
+    first.addImage({ data: PNG, x: 3, y: 0.5, w: 4, h: 2, rotate: 15, flipV: true, sizing: { type: "contain", w: 2, h: 1.5 }, transparency: 40, altText: "Logo", hyperlink: { url: "https://example.com" } });
+    first.addImage({ data: PNG, x: "60%", y: 0.5, w: 1, h: 2, sizing: { type: "cover", w: 2, h: 2 } });
+    first.addImage({ data: PNG, x: 0.5, y: 3, w: 3, h: 2, sizing: { type: "crop", w: 1.5, h: 1, x: 0.5, y: 0.25 } });
+    const second = deck.addSlide();
+    // Core's cell defaults: Calibri 18pt black, top-aligned, PowerPoint's Normal inset in points.
+    const cell: PptxGenJS.TableProps & PptxGenJS.TableCellProps = { fontFace: "Calibri", fontSize: 18, color: "000000", valign: "top", margin: [3.6, 7.2, 3.6, 7.2] };
+
+    second.addTable(
+        [
+            [
+                { text: "Region", options: { colspan: 2, bold: true, fill: { color: "DDDDDD" } } },
+                { text: "Q1", options: { align: "right" } },
+            ],
+            [{ text: "North", options: { rowspan: 2 } }, { text: "a" }, { text: "12" }],
+            [{ text: "b" }, { text: [{ text: "1" }, { text: "3", options: { color: "FF0000" } }] }],
+        ],
+        { ...cell, x: 0.5, y: 0.5, colW: [2, 2, 2], rowH: [0.5, 0.4, 0.4], fontFace: "Arial", fontSize: 12, border: { type: "solid", color: "999999", pt: 1 } },
+    );
+    second.addTable(
+        [
+            [
+                {
+                    text: "x",
+                    options: { valign: "middle", margin: [2, 4, 2, 4], border: [{ type: "dash", color: "FF0000", pt: 2 }, { type: "none" }, { type: "solid", color: "0000FF", pt: 1 }, { type: "none" }] },
+                },
+                { text: "y", options: { margin: [0, 0, 0, 0] } },
+            ],
+        ],
+        { ...cell, x: 0.5, y: 3, colW: [2.5, 2.5], rowH: [1] },
+    );
+    // autoPage reads a table-level margin as inches whatever its size, so each cell gives its own.
+    deck.addSlide().addTable(
+        [["Name", "Value"], ...LONG_ROWS].map(row => row.map(value => ({ text: value, options: { margin: cell.margin } }))),
+        { ...cell, fontSize: 14, x: 0.5, y: 4, colW: [2, 2.5], autoPage: true, autoPageRepeatHeader: true, autoPageHeaderRows: 1, autoPageSlideStartY: 0.5 },
+    );
+
+    return deck;
+}
+
 function deepFreeze<T>(value: T): T {
     if (typeof value === "object" && value !== null) {
         for (const child of Object.values(value)) {
@@ -111,6 +199,31 @@ describe("core spec API", () => {
         expect((await toHtml(SPEC, { target })).value.html).toBe((await deck.toHtml()).html);
     });
 
+    test.each(TARGETS)("images and tables give the compatibility layer's model and HTML for the same deck (%s)", async target => {
+        const deck = compatMediaDeck(target);
+        const { value: model, warnings } = toModel(MEDIA_SPEC, { target });
+
+        // The paginated table continues on new pages after its own.
+        expect(model.slides.length).toBeGreaterThan(MEDIA_SPEC.pages.length);
+        expect(model).toEqual(deck.getModel());
+        expect(warnings).toEqual([]);
+        expect((await toHtml(MEDIA_SPEC, { target })).value.html).toBe((await deck.toHtml()).html);
+    });
+
+    test("a paginated table repeats its header rows on every new page", () => {
+        const slides = toModel(MEDIA_SPEC).value.slides.slice(2);
+        const firstCells: string[] = [];
+
+        for (const slide of slides) {
+            const [object] = slide.objects;
+
+            firstCells.push(object?.kind === "table" ? object.table.rows[0]!.cells[0]!.text.paragraphs[0]!.runs[0]!.text : "");
+        }
+
+        expect(firstCells.length).toBeGreaterThan(1);
+        expect(firstCells).toEqual(Array<string>(firstCells.length).fill("Name"));
+    });
+
     test("defaults to the PowerPoint target", () => {
         expect(toModel(SPEC).value).toEqual(toModel(SPEC, { target: "powerpoint" }).value);
         expect(toModel(SPEC).value).not.toEqual(toModel(SPEC, { target: "libreoffice" }).value);
@@ -127,9 +240,17 @@ describe("core spec API", () => {
     test("builders copy their arguments", () => {
         const frame = { x: 1, y: 1, w: 2, h: 1 };
         const built = shape(frame, { preset: "rect" });
+        const rows = [["a", "b"]];
+        const builtTable = table(frame, rows);
+        const source = { data: PNG };
+        const builtImage = image(frame, source);
 
         frame.x = 5;
+        rows[0]![0] = "c";
+        source.data = "";
         expect(built).toEqual({ kind: "shape", frame: { x: 1, y: 1, w: 2, h: 1 }, geometry: { preset: "rect" } });
+        expect(builtTable.rows).toEqual([["a", "b"]]);
+        expect(builtImage).toEqual({ kind: "image", frame: { x: 1, y: 1, w: 2, h: 1 }, source: { data: PNG } });
     });
 
     test("styles inherit core defaults, then the box, the paragraph and the run", () => {
@@ -161,6 +282,12 @@ describe("core spec API", () => {
         expect(nodeToModel(SPEC).value.slides.length).toBe(2);
     });
 
+    test("imageSources confines the image paths a spec may read", async () => {
+        const spec: DocumentSpec = { version: 1, pageSize: "16:9", pages: [{ objects: [image({ x: 0, y: 0, w: 1, h: 1 }, { path: "picture.png" })] }] };
+
+        await expect(nodeToHtml(spec, { imageSources: { allowLocalPaths: false } })).rejects.toThrow("imageSources.allowLocalPaths is false");
+    });
+
     describe("validation: one CoreValidationError listing every problem with its path", () => {
         const base = (object: unknown): unknown => ({ version: 1, pageSize: "16:9", pages: [{ objects: [] }, { objects: [object] }] });
         const frame = { x: 1, y: 1, w: 1, h: 1 };
@@ -172,7 +299,43 @@ describe("core spec API", () => {
             ["a colour that is not #RRGGBB", base({ kind: "shape", frame, geometry: { preset: "rect" }, style: { fill: "red" } }), "pages[1].objects[0].style.fill", '"#RRGGBB"'],
             ["a value out of range", base({ kind: "text", frame, content: [{ runs: [{ text: "a", size: 5000 }] }] }), "pages[1].objects[0].content[0].runs[0].size", "<=4000"],
             ["an unknown preset", base({ kind: "shape", frame, geometry: { preset: "blob" } }), "pages[1].objects[0].geometry.preset", "preset shape name"],
-            ["an unknown kind", base({ kind: "chart", frame }), "pages[1].objects[0].kind", 'kind "text" or "shape"'],
+            ["an unknown kind", base({ kind: "chart", frame }), "pages[1].objects[0].kind", 'kind "text", "shape", "image" or "table"'],
+            ["image data that is not a data URI", base({ kind: "image", frame, source: { data: "image/png;base64,iVBORw0KGgo=" } }), "pages[1].objects[0].source.data", "expected a data URI"],
+            ["an image source of neither kind", base({ kind: "image", frame, source: { file: "a.png" } }), "pages[1].objects[0].source", "{ path }"],
+            ["an unknown sizing", base({ kind: "image", frame, source: { data: PNG }, sizing: { type: "fill", w: 1, h: 1 } }), "pages[1].objects[0].sizing.type", 'sizing of type "contain", "cover" or "crop"'],
+            ["crop offsets on contain", base({ kind: "image", frame, source: { data: PNG }, sizing: { type: "contain", w: 1, h: 1, x: 0 } }), "pages[1].objects[0].sizing", 'Unrecognized key: "x"'],
+            ["an image of size 0", base({ kind: "image", frame: { ...frame, w: 0 }, source: { data: PNG } }), "pages[1].objects[0].frame.w", "above 0"],
+            ["a colspan outside the grid", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a", "b"], [{ content: "c", colspan: 3 }]] }), "pages[1].objects[0].rows[1][0].colspan", "outside the table's 2 columns"],
+            ["a rowspan outside the grid", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [[{ content: "a", rowspan: 3 }, "b"], ["c"]] }), "pages[1].objects[0].rows[0][0].rowspan", "outside the table's 2 rows"],
+            [
+                "a cell past the last column",
+                base({
+                    kind: "table",
+                    frame: { x: 1, y: 1, w: 2 },
+                    rows: [
+                        ["a", "b"],
+                        ["c", "d", "e"],
+                    ],
+                }),
+                "pages[1].objects[0].rows[1][2]",
+                "outside the table's 2 columns",
+            ],
+            ["cells that overlap", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a", { content: "b", rowspan: 2 }], [{ content: "c", colspan: 2 }]] }), "pages[1].objects[0].rows[1][0]", "overlaps the cell"],
+            ["a row short of the grid", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a", "b"], ["c"]] }), "pages[1].objects[0].rows[1]", "covers 1 of the table's 2 columns"],
+            ["a span of 0", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [[{ content: "a", colspan: 0 }]] }), "pages[1].objects[0].rows[0][0].colspan", ">=1"],
+            ["column widths of another count", base({ kind: "table", frame: { x: 1, y: 1 }, rows: [["a", "b"]], columns: [1] }), "pages[1].objects[0].columns", "expected 2 widths"],
+            ["a table without a width", base({ kind: "table", frame: { x: 1, y: 1 }, rows: [["a"]] }), "pages[1].objects[0].frame.w", 'frame "w" or as "columns"'],
+            ["row heights of another count", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a"], ["b"]], rowHeights: [1] }), "pages[1].objects[0].rowHeights", "expected 2 heights"],
+            ["a paginated table with row heights", base({ kind: "table", frame: { x: 1, y: 1, w: 2, h: 2 }, rows: [["a"]], paginate: {} }), "pages[1].objects[0].paginate", "as tall as their text"],
+            ["more header rows than rows", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a"]], paginate: { headerRows: 2 } }), "pages[1].objects[0].paginate.headerRows", "at most the table's 1 rows"],
+            [
+                "spaces a paginated table would drop",
+                base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a"], [{ content: [{ runs: ["Quarterly ", { text: "results", bold: true }] }] }]], paginate: {} }),
+                "pages[1].objects[0].rows[1][0].content[0].runs[0]",
+                "drops the spaces",
+            ],
+            ["a paginated table whose first row does not fit", base({ kind: "table", frame: { x: 1, y: 5.5, w: 2 }, rows: [["a"], ["b"]], paginate: {} }), "pages[1].objects[0].frame.y", "does not fit"],
+            ["a line break in a paginated table's run", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [[{ content: [{ runs: ["a\nb"] }] }]], paginate: {} }), "pages[1].objects[0].rows[0][0].content[0].runs[0]", "start a new paragraph"],
             ["a missing field", base({ kind: "shape", geometry: { preset: "rect" } }), "pages[1].objects[0].frame", "expected object"],
             ["an empty paragraph", base({ kind: "text", frame, content: [{ runs: [] }] }), "pages[1].objects[0].content[0].runs", "at least one run"],
             ["another spec version", { version: 2, pageSize: "16:9", pages: [] }, "version", "version 1"],

@@ -24,7 +24,7 @@ import { record, strokeOutline } from "../packages/pdfkit/src/path";
 import { layoutText } from "../packages/pdfkit/src/text/layout";
 import { createShaper } from "../packages/pdfkit/src/text/shaper";
 import { bitmapGlyph } from "../packages/pdfkit/src/text/bitmap";
-import { faceChain, parseFonts } from "../packages/pdfkit/src/fonts";
+import { type Face, faceChain, parseFonts, withEmbeddedFaces } from "../packages/pdfkit/src/fonts";
 import { wasmComponentLayout } from "../packages/pdfkit/src/component";
 import { renderHtml } from "../packages/pdfkit/src/document";
 import { px } from "../packages/pdfkit/src/css";
@@ -49,6 +49,17 @@ const liberationSans = await loadSystemFonts({ match: /^LiberationSans-Regular\.
 const cjkSans = await loadSystemFonts({ match: /^NotoSansCJK-Regular\.ttc$/ }).catch(() => []);
 const emojiFont = await loadSystemFonts({ match: /^NotoColorEmoji\.ttf$/ }).catch(() => []);
 const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
+
+/** The faces of font files the test knows to be intact. */
+function facesOf(files: readonly Uint8Array[]): Face[] {
+    const parsed = parseFonts(files);
+
+    if (parsed.kind === "invalid") {
+        throw new Error(parsed.message, { cause: parsed.cause });
+    }
+
+    return parsed.faces;
+}
 
 /** The inflated content streams of every page, in page order (PDFKit starts each with its y flip). */
 function pageContents(pdf: Uint8Array): string[] {
@@ -432,7 +443,7 @@ describe("PDFKit renderer", () => {
     });
 
     test.skipIf(!pdftotext || !emojiFont.length)("draws a component's colour emoji as a Type 3 font of PNG glyphs, with the word box WASM's has (#880)", async () => {
-        const [cbdtFont] = parseFonts(emojiFont);
+        const [cbdtFont] = facesOf(emojiFont);
         const glyphs = cbdtFont?.glyphs;
 
         // Noto Color Emoji's one strike: 136 x 128 px PNGs at 109 ppem.
@@ -665,7 +676,7 @@ describe("PDFKit renderer", () => {
     });
 
     test("loads @pdflapas/wasm only for a component it cannot draw as boxes, and reports by name when it is not installed (#871)", async () => {
-        const faces = parseFonts(liberationSans);
+        const faces = facesOf(liberationSans);
         const html = async (markup: string | undefined) => {
             const deck = new NodePuppeteerGen(PAGE);
 
@@ -2423,7 +2434,7 @@ describe("PDFKit renderer", () => {
             }
         }
 
-        const faces = parseFonts([source, renamed]);
+        const faces = facesOf([source, renamed]);
 
         for (const family of ["Lorem Sans", "Lorem Sans Light", "lorem sans light book"]) {
             const chain = faceChain(faces, { family, fallbacks: [], bold: false, italic: false });
@@ -2433,7 +2444,7 @@ describe("PDFKit renderer", () => {
     });
 
     test("a family or lang named like an Object prototype key is looked up as any unknown name (#1015)", () => {
-        const faces = parseFonts(liberationSans);
+        const faces = facesOf(liberationSans);
 
         for (const name of ["constructor", "__proto__", "toString"]) {
             const chain = faceChain(faces, { family: name, fallbacks: [name], lang: name, bold: false, italic: false });
@@ -2443,7 +2454,7 @@ describe("PDFKit renderer", () => {
     });
 
     test("aligns wrapping text on a right, center or decimal stop by its part on the stop's line, as pdf-core (#649)", () => {
-        const faces = parseFonts(liberationSans);
+        const faces = facesOf(liberationSans);
         const color = { rgb: [0, 0, 0], alpha: 1 } as const;
         const run = { text: "", face: { family: "Liberation Sans", fallbacks: [], bold: false, italic: false }, size: 24, color, letterSpacing: 0, kerning: true, shift: 0, softBreakBefore: false, synthesis: { boldStroke: 0, italicShear: 0 } };
         const paragraph = {
@@ -2497,7 +2508,7 @@ describe("PDFKit renderer", () => {
     });
 
     test("puts each line's baseline on data-baseline-grid from the block's top, as pdf-core (#826)", () => {
-        const faces = parseFonts(liberationSans);
+        const faces = facesOf(liberationSans);
         const color = { rgb: [0, 0, 0], alpha: 1 } as const;
         const run = { text: "Lorem", face: { family: "Liberation Sans", fallbacks: [], bold: false, italic: false }, size: 16, color, letterSpacing: 0, kerning: true, shift: 0, softBreakBefore: false, synthesis: { boldStroke: 0, italicShear: 0 } };
         const paragraph = {
@@ -2653,7 +2664,7 @@ describe("PDFKit renderer", () => {
             textIndent: 0,
             lineStartFaces: new Map(),
         } as const;
-        const shaper = createShaper(parseFonts(liberationSans));
+        const shaper = createShaper(facesOf(liberationSans));
         // The fragments of `text` laid out in 300 px, left to right.
         const lay = (text: string, options: { rtl?: boolean; align?: "left" | "right"; tabStops?: readonly { position: number; alignment: "left" }[] } = {}) =>
             layoutText(
@@ -2721,6 +2732,13 @@ describe("PDFKit renderer", () => {
     test("needs font bytes, and reads system fonts only under Node/Bun", async () => {
         await expect(createBrowserPdfkitRenderer({ fonts: [] })).rejects.toThrow("createPdfkitRenderer() requires at least one font");
         await expect(createBrowserPdfkitRenderer({ fonts: [new Uint8Array([1, 2, 3])] })).rejects.toThrow("Font #0 is not a TTF, OTF or TTC font file");
+        // Internally a value, thrown only by the renderer's constructor (#1021).
+        expect(parseFonts([new Uint8Array([1, 2, 3])])).toMatchObject({ kind: "invalid", message: "Font #0 is not a TTF, OTF or TTC font file" });
+        expect(withEmbeddedFaces("p { color: red; }", [])).toMatchObject({ kind: "invalid", message: expect.stringContaining("not an @font-face rule of the profile's form") });
+        expect(withEmbeddedFaces('@font-face { font-family: "X"; font-style: normal; font-weight: 400; src: url(data:font/ttf;base64,AQID); }', [])).toMatchObject({
+            kind: "invalid",
+            message: 'invalid PdfLapas HTML: the @font-face font of "X" cannot be drawn: Font #0 is not a TTF, OTF or TTC font file',
+        });
         await expect(browserLoadSystemFonts()).rejects.toThrow("only available under Node/Bun");
         await expect(createBrowserPdfkitRenderer({ fonts: systemFonts, onUnsupported: "ignore" as never })).rejects.toThrow('onUnsupported must be "error" or "warn"');
     });

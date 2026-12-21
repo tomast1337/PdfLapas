@@ -81,6 +81,11 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
 
     const mime = dataUri[1] || "unknown";
     const raster = pictureOf(paint, src, bytes, mime);
+
+    if (raster.kind === "invalid") {
+        throw new Error(raster.message, { cause: raster.cause });
+    }
+
     const svg = raster.kind === "other" && mime.toLowerCase() === "image/svg+xml";
 
     if (raster.kind === "other" && !svg) {

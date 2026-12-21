@@ -128,7 +128,13 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
     const warnings = new Set<string>();
     const missing = new Map<string, { objects: Set<string>; used: string | undefined }>();
     const fontStyle = head && children(head).find(element => element.tagName === "style" && attribute(element, "id", "") === "pdflapas-fonts");
-    const drawn = fontStyle ? withEmbeddedFaces(textContent(fontStyle), faces) : faces;
+    const embedded = fontStyle ? withEmbeddedFaces(textContent(fontStyle), faces) : { kind: "faces" as const, faces };
+
+    if (embedded.kind === "invalid") {
+        throw new Error(embedded.message, { cause: embedded.cause });
+    }
+
+    const drawn = embedded.faces;
     const shaper = createShaper(drawn);
     const componentElements: Element[] = [];
 
@@ -336,12 +342,10 @@ export async function renderDocument(document: HtmlPresentationDocument, options
             let parsed = resourceFaces.get(listFace.url);
 
             if (parsed === undefined) {
-                try {
-                    parsed = parseFonts([loaded.get(listFace.url) ?? new Uint8Array()]).map((each, index) => ({ ...each, key: `R${resourceFaces.size}_${index}` }));
-                } catch {
-                    // A face PDFKit cannot draw (a bitmap colour font): its runs are reported.
-                    parsed = [];
-                }
+                const resource = parseFonts([loaded.get(listFace.url) ?? new Uint8Array()]);
+
+                // A face PDFKit cannot draw (a bitmap colour font): its runs are reported.
+                parsed = resource.kind === "faces" ? resource.faces.map((each, index) => ({ ...each, key: `R${resourceFaces.size}_${index}` })) : [];
 
                 resourceFaces.set(listFace.url, parsed);
             }

@@ -3,7 +3,7 @@
 import type { Color } from "./css";
 import type { Effect, Effects, Texture } from "./effect/index";
 import type { Face, FaceChain } from "./fonts";
-import { rasterOf } from "./imageData";
+import { type InvalidImage, rasterOf } from "./imageData";
 import { internals } from "./internals";
 import { record, type Segment, type StrokeStyle } from "./path";
 import type { Report } from "./text/read";
@@ -41,8 +41,8 @@ export type RenderBudget = {
 /** A picture's raster (as `rasterOf` returns it) and the PDFKit image that embeds it, or `other` for an SVG or unknown format. */
 export type Picture = { readonly kind: "raster"; readonly bytes: Uint8Array; readonly image: { readonly width: number; readonly height: number } } | { readonly kind: "other" };
 
-/** The picture of the data: URI `src` (its payload `bytes`, of type `mime`), decoded and opened once per document. */
-export function pictureOf(paint: Paint, src: string, bytes: Uint8Array, mime: string): Picture {
+/** The picture of the data: URI `src` (its payload `bytes`, of type `mime`), decoded and opened once per document; `invalid` when corrupt. */
+export function pictureOf(paint: Paint, src: string, bytes: Uint8Array, mime: string): Picture | InvalidImage {
     const cached = paint.pictures.get(src);
 
     if (cached) {
@@ -52,7 +52,7 @@ export function pictureOf(paint: Paint, src: string, bytes: Uint8Array, mime: st
     const raster = rasterOf(bytes, mime);
 
     if (raster.kind === "invalid") {
-        throw new Error(raster.message, { cause: raster.cause });
+        return raster;
     }
 
     let picture: Picture = { kind: "other" };
@@ -67,7 +67,7 @@ export function pictureOf(paint: Paint, src: string, bytes: Uint8Array, mime: st
             picture = { kind: "raster", bytes: raster.bytes, image };
         } catch (error) {
             // PDFKit's JPEG reader throws a bare string ("Invalid JPEG."), not an Error.
-            throw new Error(`cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+            return { kind: "invalid", message: `cannot decode ${mime} data: ${error instanceof Error ? error.message : String(error)}`, cause: error };
         }
     }
 

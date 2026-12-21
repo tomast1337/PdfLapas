@@ -246,7 +246,15 @@ export function normalizeTextRun(
           : options.superscript
             ? PPTX_DEFAULTS.text.superscriptBaseline
             : undefined;
-    const link = options.hyperlink ? normalizeHyperlink(options.hyperlink) : undefined;
+    const hyperlink = options.hyperlink ? normalizeHyperlink(options.hyperlink) : undefined;
+
+    // shortcut: this normalizer still throws its own input errors, so the link's error is thrown here too; move it to
+    // the PuppeteerSlide method when this function returns its errors (#1021).
+    if (hyperlink?.kind === "invalid") {
+        throw new Error(hyperlink.message);
+    }
+
+    const link = hyperlink?.link;
     const defaultColor = link && options.color === undefined ? PPTX_DEFAULTS.theme.colors.hyperlink : PPTX_DEFAULTS.text.color;
     const bold = options.bold ?? PPTX_DEFAULTS.text.bold;
     const italic = options.italic ?? PPTX_DEFAULTS.text.italic;

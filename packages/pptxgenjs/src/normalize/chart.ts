@@ -726,7 +726,7 @@ function normalizeDataLabels(type: NormalizedChartType, options: PptxGenJS.IChar
 
 type ChartInputType = PptxGenJS.CHART_NAME | PptxGenJS.IChartMulti[];
 
-export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.OptsChartData[], requestedOptions: PptxGenJS.IChartOpts = {}, target: RenderingTarget = DEFAULT_RENDERING_TARGET): NormalizedChart {
+export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.OptsChartData[], requestedOptions: PptxGenJS.IChartOpts = {}, target: RenderingTarget = DEFAULT_RENDERING_TARGET): NormalizedChart & { warnings: string[] } {
     const profile = RENDERING_TARGETS[target];
     const mixed = Array.isArray(type);
     const chartTypes = mixed ? type.map(chart => chart.type) : [type];
@@ -1712,6 +1712,8 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
     // Each value that is not a number in 0..1 is dropped (with PptxGenJS's warning), then `|| default`: a 0 width or
     // height becomes the full frame, as PptxGenJS writes it.
     let plotLayout: NormalizedChart["plotLayout"];
+    // Lines for the presentation's warnings(), which addChart adds.
+    const warnings: string[] = [];
 
     if (options.layout) {
         const resolved: NonNullable<NormalizedChart["plotLayout"]> = { ...PPTX_DEFAULTS.chart.plotLayout };
@@ -1720,7 +1722,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
             const value = Number(options.layout[key]);
 
             if (Number.isNaN(value) || value < 0 || value > 1) {
-                console.warn(`addChart: layout.${key} is ${JSON.stringify(options.layout[key])}, not a fraction of the chart frame from 0 to 1, so it is dropped and ${PPTX_DEFAULTS.chart.plotLayout[key]} is used, as PptxGenJS does.`);
+                warnings.push(`addChart: layout.${key} is ${JSON.stringify(options.layout[key])}, not a fraction of the chart frame from 0 to 1, so it is dropped and ${PPTX_DEFAULTS.chart.plotLayout[key]} is used, as PptxGenJS does.`);
                 continue;
             }
 
@@ -1783,6 +1785,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         dataLabels,
         plotArea,
         ...(plotLayout ? { plotLayout } : {}),
+        warnings,
         // PptxGenJS writes `<c:crossBetween val="midCat"/>` on a combo chart with an area type (on an area chart alone,
         // "between"), so the categories sit on the ticks; the rendering target may keep a bar combo's between them.
         ...(mixed && type.some(chart => chart.type === "area") ? { categoriesOnTicks: true } : {}),

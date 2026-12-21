@@ -738,20 +738,13 @@ describe("chart normalization and rendering", () => {
         // DEF_CHART_BORDER fills a border without pt or color; a fill without a color writes <a:noFill/>.
         expect(normalizeChart("bar", categoricalData, { plotArea: { border: {}, fill: { transparency: 50 } } }).plotArea).toMatchObject({ fill: { visible: false }, borderVisible: true, borderColor: "#363636", borderWidth: 1 });
 
-        // Out-of-range values are dropped with PptxGenJS's warning, then `|| default`: w 0 is the full width.
-        const warn = console.warn;
-        const warnings: unknown[] = [];
+        // Out-of-range values are dropped with PptxGenJS's warning in warnings(), then `|| default`: w 0 is the full width.
+        const presentation = new PuppeteerGen();
 
-        console.warn = (message: unknown) => warnings.push(message);
-
-        try {
-            expect(normalizeChart("bar", categoricalData, { layout: { x: 2, y: 0.1, w: 0, h: -1 } }).plotLayout).toEqual({ x: 0, y: 0.1, w: 1, h: 1 });
-        } finally {
-            console.warn = warn;
-        }
-
-        expect(warnings).toHaveLength(2);
-        expect(String(warnings[0])).toContain("layout.x is 2");
+        presentation.addSlide().addChart("bar", categoricalData, { layout: { x: 2, y: 0.1, w: 0, h: -1 } });
+        expect(normalizeChart("bar", categoricalData, { layout: { x: 2, y: 0.1, w: 0, h: -1 } }).plotLayout).toEqual({ x: 0, y: 0.1, w: 1, h: 1 });
+        expect(presentation.warnings()).toHaveLength(2);
+        expect(presentation.warnings()[0]).toContain("layout.x is 2");
     });
 
     test("rejects plot-area options the chart type does not draw and unknown plot-area keys", () => {

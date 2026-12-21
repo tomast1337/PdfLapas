@@ -137,6 +137,8 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
   is not applied, with a warning. A paginated document nesting too deep is refused before it is parsed, not after
   a minute of parsing, and one with hundreds of unclosed `<li>` or `<p>` renders instead of being refused as too
   deep. A WOFF font whose tables overlap is refused as malformed. [#1030](https://github.com/tomast1337/PdfLapas/issues/1030)
+- An `addChart` `layout` value outside 0 to 1 is listed by `warnings()` instead of a `console.warn`.
+  [#1021](https://github.com/tomast1337/PdfLapas/issues/1021)
 
 #### Types and exports
 

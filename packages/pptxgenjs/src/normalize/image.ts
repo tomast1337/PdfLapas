@@ -390,7 +390,15 @@ export function normalizeImage(options: PptxGenJS.ImageProps, pageSize: PageSize
     }
 
     const transparency = Math.max(0, Math.min(100, options.transparency ?? PPTX_DEFAULTS.image.transparency));
-    const link = options.hyperlink ? normalizeHyperlink(options.hyperlink) : undefined;
+    const hyperlink = options.hyperlink ? normalizeHyperlink(options.hyperlink) : undefined;
+
+    // shortcut: this normalizer still throws its own input errors, so the link's error is thrown here too; move it to
+    // the PuppeteerSlide method when this function returns its errors (#1021).
+    if (hyperlink?.kind === "invalid") {
+        throw new Error(hyperlink.message);
+    }
+
+    const link = hyperlink?.link;
 
     return {
         ...source,

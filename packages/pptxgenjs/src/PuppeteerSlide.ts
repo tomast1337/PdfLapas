@@ -355,12 +355,16 @@ export class PuppeteerSlide implements PptxSlide {
         const target = RENDERING_TARGETS[this.context.target];
         // PptxGenJS writes `<c:holeSize>`, but not every target reads it (readsDoughnutHoleSize).
         const holeSize = target.readsDoughnutHoleSize ? chartOptions.holeSize : undefined;
-        const { categoriesOnTicks, ...normalized } = normalizeChart(
+        const { categoriesOnTicks, warnings, ...normalized } = normalizeChart(
             type,
             Array.isArray(data) ? (data as PptxGenJS.OptsChartData[]) : [],
             { ...chartOptions, holeSize, legendFontFace: chartOptions.legendFontFace ?? this.context.bodyFontFace() },
             this.context.target,
         );
+
+        for (const warning of warnings) {
+            this.context.warn(warning);
+        }
 
         // PptxGenJS 4.0.1 keeps the options object of every addChart() and writes its defaults onto it in place (chart
         // type, grouping, colors, label format, a marker outline width multiplied by 12700 each call), then writes every

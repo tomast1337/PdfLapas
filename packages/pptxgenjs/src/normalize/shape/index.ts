@@ -59,7 +59,15 @@ export function normalizeShape(shapeName: CustomShapeName, options: PptxGenJS.Sh
         throw innerShadowError(`shape "${shapeName}"`);
     }
 
-    const link = options.hyperlink ? normalizeHyperlink(options.hyperlink) : undefined;
+    const hyperlink = options.hyperlink ? normalizeHyperlink(options.hyperlink) : undefined;
+
+    // shortcut: this normalizer still throws its own input errors, so the link's error is thrown here too; move it to
+    // the PuppeteerSlide method when this function returns its errors (#1021).
+    if (hyperlink?.kind === "invalid") {
+        throw new Error(hyperlink.message);
+    }
+
+    const link = hyperlink?.link;
 
     const drawn = geometry(width, height, options, pageSize);
     // The roundRect corner is the only adjustment PdfLapas reads (rectRadius in inches, as the `adj` PptxGenJS writes).

@@ -18,7 +18,7 @@ const PACKAGES = [
     { name: "puppeteer", entrypoints: ["index"] },
     // Before pptxgenjs: its Node entry's default renderer.
     { name: "wasm", entrypoints: ["browser", "node", "nodeWorker"] },
-    { name: "pptxgenjs", entrypoints: ["index", "html", "modelHtml"] },
+    { name: "pptxgenjs", entrypoints: ["index", "html", "modelHtml", "core/browser", "core/node"] },
     // After pptxgenjs: its command line (the package's bins, #789) imports it, an optional peer dependency.
     { name: "diff", entrypoints: ["index", "cli/diffDecks", "cli/blackline"] },
     { name: "pdfkit", entrypoints: ["browser", "node", "nodeWorker"] },
@@ -33,7 +33,7 @@ const BUN_ONLY = ["native/dist/bun.js"];
 const RELATIVE_SPECIFIER = /(\bfrom\s*|\bimport\(\s*)(["'])(\.{1,2}\/[^"']*)\2/g;
 
 /** Bundles that must load in a browser: no puppeteer, jsdom or node:* imports. */
-const BROWSER_SAFE = ["model/dist/index.js", "diff/dist/index.js", "pptxgenjs/dist/html.js", "pptxgenjs/dist/modelHtml.js", "wasm/dist/browser.js", "pdfkit/dist/browser.js"];
+const BROWSER_SAFE = ["model/dist/index.js", "diff/dist/index.js", "pptxgenjs/dist/html.js", "pptxgenjs/dist/modelHtml.js", "pptxgenjs/dist/core/browser.js", "wasm/dist/browser.js", "pdfkit/dist/browser.js"];
 
 async function declarationFiles(directory: string): Promise<string[]> {
     const entries = await readdir(directory, { withFileTypes: true });
@@ -78,7 +78,18 @@ try {
                 {
                     name: "inline-src-imports",
                     setup: build => {
-                        build.onResolve({ filter: /^#src\// }, ({ path, importer }) => ({ path: createRequire(importer).resolve(path) }));
+                        build.onResolve({ filter: /^#src\// }, ({ path, importer }) => {
+                            const resolved = createRequire(importer).resolve(path);
+                            const mainEntry = resolve(packageDirectory, "src/index.ts");
+
+                            // Another entry that imports the main one (pptxgenjs/core/node) imports its bundle, so module
+                            // state such as the shared default renderer is not duplicated. dist/ mirrors src/.
+                            if (resolved === mainEntry && entrypoints.includes("index")) {
+                                return { path: relative(dirname(importer), mainEntry).replaceAll("\\", "/").replace(/\.ts$/, ".js"), external: true };
+                            }
+
+                            return { path: resolved };
+                        });
                     },
                 },
             ],

@@ -724,6 +724,12 @@ in the model resolve as `addImage({ path })` does, relative to the working direc
 producer, pass `imageSources: { baseDir }` to confine them or `{ allowLocalPaths: false }` to refuse them. The
 `@pdflapas/pptxgenjs/html` versions are browser-safe and resolve only data URIs and http(s) URLs.
 
+### Documents as data (`@pdflapas/pptxgenjs/core`, experimental)
+
+`toModel`, `toHtml` and `toPdf` from `@pdflapas/pptxgenjs/core` take a whole document as plain JSON-serializable data
+(text boxes and preset shapes for now) and return `{ value, warnings }`, with PptxGenJS's units, explicit paragraphs
+and one `CoreValidationError` listing every problem. See [CORE.md](CORE.md).
+
 ### PuppeteerSlide Class
 
 #### Methods

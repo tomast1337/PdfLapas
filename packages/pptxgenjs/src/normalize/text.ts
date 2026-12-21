@@ -399,7 +399,11 @@ export function normalizeTextRun(
     // which keeps the breaks only where the lines start where those runs predict them.
     // shortcut: punctuation (whose line-break rules move a line's start), other text and the runs after a run in its
     // own face keep the layout in a box that wraps, as they broke boxes that fit the layout exactly
-    // (tests/eastAsianLineBreak.test.ts); track the line start across every run to take them too.
+    // (tests/eastAsianLineBreak.test.ts); track the line start across every run to take them too. Measured against
+    // PowerPoint's PDF export of synthetic decks (#754: Han with commas or brackets, kana with commas, Han with Latin or
+    // Hangul, 8 to 28pt), such lines break where the layout does and step their glyphs at the in-word device widths
+    // all the same, so the layout drifts 1/3 px (600 dpi) a glyph from them where the size's ppem is not whole (8, 10
+    // and 11pt) and not at all at 9 and 12pt.
     let drawing: GlyphAdvances | undefined;
     let drawingFace = "";
     const wide = advances?.kind === "advances" ? [...drawn].find(character => fallsBackFullWidth(character, advances.advances)) : undefined;

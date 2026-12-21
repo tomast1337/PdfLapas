@@ -80,6 +80,9 @@ The Node entry draws with one WASM renderer per process, created on the first `t
 
 Moving existing PptxGenJS code over: [docs/MIGRATION.md](./docs/MIGRATION.md).
 
+New code that builds documents as data can use the experimental `@pdflapas/pptxgenjs/core`: a whole document as one
+JSON spec with PptxGenJS's units, checked at once ([docs/CORE.md](./docs/CORE.md), `examples/core-api.ts`).
+
 ### Install
 
 The packages are not on a registry. Each GitHub release carries `pdflapas-<version>.zip`, which holds every

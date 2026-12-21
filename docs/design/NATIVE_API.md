@@ -1,13 +1,16 @@
 # Native `@pdflapas/core` API (design)
 
-Status: proposal for #459, from #22. The [open questions](#open-questions) need the maintainer's answer before any code;
-the rest is the recommended shape, to be changed by those answers.
+Status: #459, from #22. Phases 1 to 4 are done: the experimental `@pdflapas/pptxgenjs/core` subpath draws text boxes,
+preset shapes, images, tables, components and SVG objects, documented in [CORE.md](../CORE.md) with
+`examples/core-api.ts`. Phase 5, the `Resolved*` seam and the `@pdflapas/core` package split below, is deferred until
+the subpath has users. Phase 6, charts, waits for an agreed chart spec. The rest of this page is the design as
+proposed; the decisions below override it where they differ.
 
 **Order changed (#459 decisions).** The spec ships first, as the experimental subpath `@pdflapas/pptxgenjs/core`
 ([CORE.md](../CORE.md)), drawn through an internal `PuppeteerGen` with every option explicit; the `Resolved*` seam and
 the package split below come after it has users. Its units are PptxGenJS's (a number is inches for positions and
 points for sizes, `"50%"` of the page); other units come later through separate methods. It defaults to the PowerPoint
-target and the shared WASM renderer. Phase 1 covers text boxes and preset shapes.
+target and the shared WASM renderer. The model JSON carries `version: 1`, and so does the spec.
 
 The priority order stays as AGENTS.md states it: API compatibility, then HTML fidelity, then backends, then this API.
 No step below may change a PDF or HTML byte that `@pdflapas/pptxgenjs` writes today.

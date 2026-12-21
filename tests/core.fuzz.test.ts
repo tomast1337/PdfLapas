@@ -3,7 +3,7 @@
 // schema to code that did not expect it.
 import { describe, expect, test } from "vitest";
 import * as fc from "fast-check";
-import { CoreValidationError, type DocumentSpec, toModel } from "../packages/pptxgenjs/src/core/browser";
+import { type CoreOptions, CoreValidationError, type DocumentSpec, toModel } from "../packages/pptxgenjs/src/core/browser";
 import { parseModel } from "../packages/pptxgenjs/src/modelSchema";
 import { FUZZ_SEED, fuzzRuns, fuzzTimeout } from "./fuzzConfig";
 
@@ -80,13 +80,25 @@ const tableObject = record({
     style: optional(record(cellStyle)),
     paginate: optional(record({ headerRows: optional(fc.integer({ min: -1, max: 3 })), startY: optional(inches) })),
 });
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><circle cx="2" cy="2" r="2"/></svg>';
+const boxFrame = record({ x: or(coord), y: or(coord), w: or(coord), h: or(coord) });
+const componentObject = record({
+    kind: fc.constant("component"),
+    frame: or(boxFrame),
+    component: or(record({ type: or(fc.constantFrom("box", "other", " ")), version: or(fc.integer({ min: 0, max: 2 })), props: fc.jsonValue() })),
+});
+const svgObject = record({ kind: fc.constant("svg"), frame: or(boxFrame), svg: or(fc.constantFrom(SVG, "<div></div>", "", '<svg xmlns="http://www.w3.org/2000/svg"><image href="a.png"/></svg>')), altText: optional(fc.string()) });
+/** A component that renders any props, so whatever reaches it is drawn. */
+const COMPONENTS: CoreOptions["components"] = registrar => {
+    registrar.registerComponent("box", 1, { render: () => "<div></div>" });
+};
 const spec = record({
     version: or(fc.constant(1)),
     pageSize: or(fc.oneof(fc.constantFrom("16:9", "4:3", "A4", "letter"), record({ width: or(fc.double({ min: -1, max: 60, noNaN: true })), height: or(fc.double({ min: -1, max: 60, noNaN: true })) }))),
-    pages: or(fc.array(record({ objects: or(fc.array(or(fc.oneof(textObject, shapeObject, imageObject, tableObject)), { maxLength: 3 })) }), { maxLength: 2 })),
+    pages: or(fc.array(record({ objects: or(fc.array(or(fc.oneof(textObject, shapeObject, imageObject, tableObject, componentObject, svgObject)), { maxLength: 3 })) }), { maxLength: 2 })),
 });
 
-// Near-valid images and tables: valid by construction but for the odd span outside the grid, a first row that does not
+// Near-valid images, tables, components and SVG objects: valid by construction but for the odd span outside the grid, a first row that does not
 // fit, or one field of random JSON, so most reach the layout code.
 const size = fc.double({ min: 0.1, max: 6, noNaN: true });
 const someColor = fc.constantFrom("#000000", "#FF0000", "#2e75b6");
@@ -126,7 +138,9 @@ const someImage = record({
     altText: maybe(fc.string()),
     link: maybe(record({ url: fc.webUrl() })),
 });
-const nearSpec = record({ version: fc.constant(1), pageSize: fc.constant("16:9"), pages: fc.array(record({ objects: fc.array(fc.oneof(someImage, someTable), { minLength: 1, maxLength: 3 }) }), { minLength: 1, maxLength: 2 }) });
+const someComponent = record({ kind: fc.constant("component"), frame: record({ x: size, y: size, w: size, h: size }), component: record({ type: fc.constant("box"), version: fc.constant(1), props: fc.dictionary(fc.string(), fc.jsonValue()) }) });
+const someSvg = record({ kind: fc.constant("svg"), frame: record({ x: size, y: size, w: size, h: size }), svg: fc.constant(SVG), altText: maybe(fc.string()) });
+const nearSpec = record({ version: fc.constant(1), pageSize: fc.constant("16:9"), pages: fc.array(record({ objects: fc.array(fc.oneof(someImage, someTable, someComponent, someSvg), { minLength: 1, maxLength: 3 }) }), { minLength: 1, maxLength: 2 }) });
 
 /** Builds `input`: a model parseModel() accepts (true), or CoreValidationError (false); anything else fails the property. */
 function buildsOrRefuses(input: unknown): boolean {
@@ -134,7 +148,7 @@ function buildsOrRefuses(input: unknown): boolean {
 
     try {
         // `as`: the point is to pass what the types refuse.
-        model = toModel(input as DocumentSpec).value;
+        model = toModel(input as DocumentSpec, { components: COMPONENTS }).value;
     } catch (error) {
         if (error instanceof CoreValidationError) {
             expect(error.issues.length).toBeGreaterThan(0);
@@ -182,7 +196,7 @@ describe("core spec fuzzing", () => {
     );
 
     test(
-        "near-valid images and tables build or throw CoreValidationError",
+        "near-valid images, tables, components and SVG objects build or throw CoreValidationError",
         () => {
             let built = 0;
 

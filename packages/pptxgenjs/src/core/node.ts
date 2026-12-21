@@ -45,7 +45,32 @@ export async function toPdf(spec: DocumentSpec, options: CoreOptions = {}): Prom
 }
 
 export { CORE_DEFAULTS, CoreValidationError };
-export { image, shape, table, text } from "./spec";
-export type { Built, CoreOptions } from "./deck";
+export { component, image, shape, svg, table, text } from "./spec";
+export type { Built, ComponentRegistrar, CoreOptions } from "./deck";
 export type { CoreValidationIssue } from "./schema";
-export type { BoxStyle, CellLine, CellSpec, CellStyle, Color, Coord, DocumentSpec, Frame, ImageSpec, LineDash, ObjectSpec, PageSizeSpec, PageSpec, Paragraph, ParagraphStyle, Run, ShapeSpec, TableFrame, TableSpec, TextSpec, TextStyle } from "./spec";
+export type {
+    BoxFrame,
+    BoxStyle,
+    CellLine,
+    CellSpec,
+    CellStyle,
+    Color,
+    ComponentSpec,
+    Coord,
+    DocumentSpec,
+    Frame,
+    ImageSpec,
+    LineDash,
+    ObjectSpec,
+    PageSizeSpec,
+    PageSpec,
+    Paragraph,
+    ParagraphStyle,
+    Run,
+    ShapeSpec,
+    SvgSpec,
+    TableFrame,
+    TableSpec,
+    TextSpec,
+    TextStyle,
+} from "./spec";

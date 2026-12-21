@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { populateParityFixture } from "./visual/fixture";
+import { coreFixtureHtml } from "./coreFixture";
 import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 async function fixtureHtml(): Promise<string> {
@@ -37,6 +38,21 @@ process.stdout.write((await pres.toHtml()).html);`;
         expect(fresh.stderr.toString()).toBe("");
         expect(fresh.status).toBe(0);
         expect(fresh.stdout.toString()).toBe(afterOthers);
+    }, 60_000);
+
+    test("a core spec gives the same HTML twice, after other decks, and in a fresh process", async () => {
+        const first = await coreFixtureHtml();
+
+        await fixtureHtml();
+        const afterOthers = await coreFixtureHtml();
+        const script = `import { coreFixtureHtml } from ${JSON.stringify(resolve(import.meta.dirname, "coreFixture"))};
+process.stdout.write(await coreFixtureHtml());`;
+        const fresh = spawnSync(process.execPath, ["--import", SOURCE_HOOKS, "-e", script], { cwd: resolve(import.meta.dirname, ".."), maxBuffer: Infinity });
+
+        expect(fresh.stderr.toString()).toBe("");
+        expect(fresh.status).toBe(0);
+        expect(afterOthers).toBe(first);
+        expect(fresh.stdout.toString()).toBe(first);
     }, 60_000);
 
     test("chart SVGs carry no counter-numbered names and their ids are unique in the document", async () => {

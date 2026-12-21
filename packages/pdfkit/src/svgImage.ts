@@ -1898,6 +1898,10 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
 
         const raster = pictureOf(reader.paint, dataUri[0], decoded.bytes, mime);
 
+        if (raster.kind === "invalid") {
+            throw new Error(raster.message, { cause: raster.cause });
+        }
+
         if (raster.kind === "other" && mime !== "image/svg+xml") {
             reader.report(`an <image> of format '${mime}' in an SVG image is not drawn (not a PNG, JPEG, GIF, WebP or SVG image)`);
 

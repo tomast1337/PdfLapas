@@ -85,8 +85,11 @@ const BOLD_WEIGHT = 600;
  */
 const FAMILY_NAMES: readonly string[] = Object.freeze(["fontFamily", "fullName", "preferredFamily"]);
 
-/** Parses the caller's font files (TTF, OTF or TTC). Throws naming the file that holds no usable face. */
-export function parseFonts(files: readonly Uint8Array[]): Face[] {
+/** Font files that cannot be drawn: `message` names the file and why, for the renderer's error. */
+export type InvalidFonts = { readonly kind: "invalid"; readonly message: string; readonly cause?: unknown };
+
+/** Parses the caller's font files (TTF, OTF or TTC); `invalid` names the file that holds no usable face. */
+export function parseFonts(files: readonly Uint8Array[]): { readonly kind: "faces"; readonly faces: Face[] } | InvalidFonts {
     const faces: Face[] = [];
 
     for (const [index, bytes] of files.entries()) {
@@ -95,7 +98,7 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
         try {
             parsed = create(bytes as Buffer); // `as`: fontkit reads any Uint8Array; its types name Node's Buffer
         } catch (error) {
-            throw new Error(`Font #${index} is not a TTF, OTF or TTC font file`, { cause: error });
+            return { kind: "invalid", message: `Font #${index} is not a TTF, OTF or TTC font file`, cause: error };
         }
 
         const fonts = "fonts" in parsed ? parsed.fonts : [parsed];
@@ -114,7 +117,7 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
         }
 
         if (!drawable.length) {
-            throw new Error(`Font #${index} contains no usable font faces (PDFKit draws outline glyphs and CBDT colour bitmaps, not sbix, COLR or SVG colour fonts)`);
+            return { kind: "invalid", message: `Font #${index} contains no usable font faces (PDFKit draws outline glyphs and CBDT colour bitmaps, not sbix, COLR or SVG colour fonts)` };
         }
 
         for (const { font, index: face, glyphs } of drawable) {
@@ -123,7 +126,7 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
             const missing = REQUIRED_TABLES.filter(tag => !(tag in tables) && (tag !== "loca" || "glyf" in tables));
 
             if (missing.length) {
-                throw new Error(`Font #${index} has no '${missing.join("', '")}' table, which PDFKit needs to lay out and embed its glyphs; pass the complete font file`);
+                return { kind: "invalid", message: `Font #${index} has no '${missing.join("', '")}' table, which PDFKit needs to lay out and embed its glyphs; pass the complete font file` };
             }
 
             const families: string[] = [];
@@ -137,7 +140,7 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
             }
 
             if (!families.length) {
-                throw new Error(`Font #${index} has no family name in its 'name' table, so no run's font-family can select it; pass a font with a name table`);
+                return { kind: "invalid", message: `Font #${index} has no family name in its 'name' table, so no run's font-family can select it; pass a font with a name table` };
             }
 
             // fontkit reads a table only when it is first used: one outline and the style tables now fail here, naming the
@@ -154,14 +157,14 @@ export function parseFonts(files: readonly Uint8Array[]): Face[] {
 
                 style = { bold: (os2?.fsSelection?.bold ?? false) || (os2?.usWeightClass ?? 0) >= BOLD_WEIGHT, italic: (os2?.fsSelection?.italic ?? false) || font.italicAngle !== 0 };
             } catch (error) {
-                throw new Error(`Font #${index} cannot draw its glyphs (${error instanceof Error ? error.message : String(error)}); the file is damaged`, { cause: error });
+                return { kind: "invalid", message: `Font #${index} cannot draw its glyphs (${error instanceof Error ? error.message : String(error)}); the file is damaged`, cause: error };
             }
 
             faces.push({ key: `F${faces.length}`, font, families: [...new Set(families)], ...style, source: { kind: "file", file: index, index: face }, glyphs });
         }
     }
 
-    return faces;
+    return { kind: "faces", faces };
 }
 
 /** One `@font-face` rule as toHtml() writes it (docs/HTML_PROFILE.md, "Embedded fonts"): family, style, weight, base64 font. */
@@ -170,10 +173,10 @@ const MAX_FONT_WEIGHT = 1000;
 
 /**
  * `<style id="pdflapas-fonts">`'s fonts ahead of `faces`, each family in place of the caller's faces of that family, as a
- * browser's @font-face family hides the local one. Throws naming the family for a rule outside the profile's form or a
+ * browser's @font-face family hides the local one. `invalid` names the family for a rule outside the profile's form or a
  * font PDFKit cannot draw; the bytes are checked as parseFonts() checks the caller's.
  */
-export function withEmbeddedFaces(css: string, faces: readonly Face[]): readonly Face[] {
+export function withEmbeddedFaces(css: string, faces: readonly Face[]): { readonly kind: "faces"; readonly faces: readonly Face[] } | InvalidFonts {
     const embedded: Face[] = [];
     let rules = 0;
 
@@ -188,20 +191,28 @@ export function withEmbeddedFaces(css: string, faces: readonly Face[]): readonly
         const weight = Number(match?.[3]);
 
         if (!match || weight < 1 || weight > MAX_FONT_WEIGHT) {
-            throw new Error(`invalid PdfLapas HTML: <style id="pdflapas-fonts"> holds ${JSON.stringify(rule.slice(0, 80))}, not an @font-face rule of the profile's form`);
+            return { kind: "invalid", message: `invalid PdfLapas HTML: <style id="pdflapas-fonts"> holds ${JSON.stringify(rule.slice(0, 80))}, not an @font-face rule of the profile's form` };
         }
 
         // `\3c ` is `<`; any other `\` escapes the next character.
         const family = (match[1] ?? "").replace(/\\(?:3c |(.))/g, (_, character: string | undefined) => character ?? "<");
-        let parsed: Face[];
+        const cannotDraw = `invalid PdfLapas HTML: the @font-face font of ${JSON.stringify(family)} cannot be drawn: `;
+        let bytes: Uint8Array;
 
         try {
-            parsed = parseFonts([Uint8Array.from(atob(match[4] ?? ""), character => character.charCodeAt(0))]);
+            bytes = Uint8Array.from(atob(match[4] ?? ""), character => character.charCodeAt(0));
         } catch (error) {
-            throw new Error(`invalid PdfLapas HTML: the @font-face font of ${JSON.stringify(family)} cannot be drawn: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+            return { kind: "invalid", message: `${cannotDraw}${error instanceof Error ? error.message : String(error)}`, cause: error };
         }
 
-        for (const face of parsed) {
+        const parsed = parseFonts([bytes]);
+
+        if (parsed.kind === "invalid") {
+            // The cause is the Error parseFonts' message went into before, so `cause.message` reads as it did.
+            return { kind: "invalid", message: `${cannotDraw}${parsed.message}`, cause: new Error(parsed.message, { cause: parsed.cause }) };
+        }
+
+        for (const face of parsed.faces) {
             embedded.push({ ...face, key: `E${embedded.length}`, families: [family.toLowerCase()], bold: weight >= BOLD_WEIGHT, italic: match[2] === "italic", source: { kind: "embedded", font } });
         }
     }
@@ -222,7 +233,7 @@ export function withEmbeddedFaces(css: string, faces: readonly Face[]): readonly
         }
     }
 
-    return [...embedded, ...kept];
+    return { kind: "faces", faces: [...embedded, ...kept] };
 }
 
 /** The face of `family` that best matches the requested style: exact, then the same weight, then any. */

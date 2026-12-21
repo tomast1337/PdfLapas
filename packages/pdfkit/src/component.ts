@@ -171,6 +171,10 @@ export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: read
             const mime = dataUri[1] || "unknown";
             const raster = pictureOf(paint, op.src, decoded.bytes, mime);
 
+            if (raster.kind === "invalid") {
+                throw new Error(raster.message, { cause: raster.cause });
+            }
+
             if (raster.kind === "raster") {
                 doc.save();
                 // An image XObject is painted with the fill alpha (ISO 32000-1 11.6.4.4).

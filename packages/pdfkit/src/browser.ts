@@ -105,7 +105,13 @@ export class PdfkitRenderer implements PresentationRenderer {
             owned.push(font.slice());
         }
 
-        this.#faces = parseFonts(owned);
+        const parsed = parseFonts(owned);
+
+        if (parsed.kind === "invalid") {
+            throw new Error(parsed.message, { cause: parsed.cause });
+        }
+
+        this.#faces = parsed.faces;
         // Text is shaped in outline faces only; a colour bitmap face only draws what a component's layout puts in it.
         if (!this.#faces.some(face => face.glyphs.kind === "outline")) {
             throw new Error("createPdfkitRenderer() requires at least one font with outline glyphs (TrueType or CFF); colour bitmap fonts draw only the emoji they hold");

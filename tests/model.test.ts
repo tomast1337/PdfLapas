@@ -126,4 +126,22 @@ describe("normalized slide-object model", () => {
         expect(() => slide.addComponent({ type: "missing", version: 1, props: {} }, { x: 0, y: 0, w: 1, h: 1 })).toThrow("Unknown component");
         expect(pres.getModel().slides.at(-1)!.objects).toHaveLength(0);
     });
+
+    // #1021: the render pass returns why a chart SVG is refused, and modelToHtml() throws it as the TypeError addChartEx() throws.
+    test("modelToHtml() refuses an extension SVG with external resources as a TypeError", async () => {
+        const pres = new PuppeteerGen();
+
+        pres.addSlide().addChartEx({ renderer: "svg", svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>' }, { x: 0, y: 0, w: 1, h: 1 });
+
+        const model = pres.getModel();
+        const object = model.slides[0]!.objects[0]!;
+
+        if (object.kind !== "chartExtension") {
+            throw new Error("expected a chartExtension object");
+        }
+
+        object.svg = '<svg xmlns="http://www.w3.org/2000/svg"><use href="https://example.com/a.svg#s"/></svg>';
+
+        await expect(modelToHtml(model)).rejects.toThrow(new TypeError("Chart SVG must not reference external resources"));
+    });
 });

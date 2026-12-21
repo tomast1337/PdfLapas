@@ -3,7 +3,7 @@ import { parseModel } from "#src/modelSchema";
 import { IMAGE_SOURCE_LIMITS, type ImageSourceOptions, imageResolver, resolvedImageDataUri, resolveRemoteImageSource, shownImageSource } from "#src/normalize/image";
 import { componentImageSources, type RenderedComponent } from "./component";
 import { type FontFileLookup, modelFontFaces } from "./fontFace";
-import { type ComponentLookup, createBrowserDocument, presentationHtml, renderComponents } from "./slide";
+import { type ComponentLookup, createBrowserDocument, presentationHtml, type RenderPass, renderComponents } from "./slide";
 
 // The renderer interfaces are the model package's contract; re-exported for existing imports.
 export type { HtmlPresentationDocument, PresentationRenderer } from "@pdflapas/model";
@@ -53,9 +53,31 @@ export function lazyDocument(createDocument: () => Document): () => Document {
     return () => (document ??= createDocument());
 }
 
+/** renderComponents()'s components, its `invalid` thrown as an Error. */
+function renderedComponents(model: NormalizedPresentation, components: ComponentLookup | undefined, createDocument: () => Document): Map<NormalizedSlideObject, RenderedComponent> {
+    const rendered = renderComponents(model, components, lazyDocument(createDocument));
+
+    if (rendered.kind === "invalid") {
+        throw new Error(rendered.reason);
+    }
+
+    return rendered.components;
+}
+
+/** presentationHtml()'s document, its `invalid` (a chart's SVG) thrown as a TypeError. */
+function writtenHtml(model: NormalizedPresentation, pass: RenderPass): string {
+    const written = presentationHtml(model, pass);
+
+    if (written.kind === "invalid") {
+        throw new TypeError(written.reason);
+    }
+
+    return written.html;
+}
+
 /** The model's HTML before images are resolved: path and URL images keep `data-source-path` or `data-source-url`. */
 export function unresolvedModelHtml(model: NormalizedPresentation, components?: ComponentLookup, createDocument: () => Document = createBrowserDocument): string {
-    return presentationHtml(model, { components: renderComponents(model, components, lazyDocument(createDocument)) });
+    return writtenHtml(model, { components: renderedComponents(model, components, createDocument) });
 }
 
 /**
@@ -78,10 +100,10 @@ export async function modelToHtml(model: unknown, options: ModelToHtmlOptions = 
 
 /** modelToHtml() without the check, for a model our own normalizer built (toHtml()): its values are already branded. */
 export async function trustedModelToHtml(model: NormalizedPresentation, options: TrustedModelToHtmlOptions = {}): Promise<HtmlPresentationDocument> {
-    const components = renderComponents(model, options.components, lazyDocument(options.createDocument ?? createBrowserDocument));
+    const components = renderedComponents(model, options.components, options.createDocument ?? createBrowserDocument);
     const images = await resolveModelImages(model, components, options.resolveImage ?? resolveRemoteImageSource, options.maxTotalImageBytes);
 
-    return { html: presentationHtml(model, { components, images, fontFaces: options.fontFaces }), pageSize: model.pageSize };
+    return { html: writtenHtml(model, { components, images, fontFaces: options.fontFaces }), pageSize: model.pageSize };
 }
 
 /**
@@ -140,5 +162,5 @@ export async function resolveModelImages(
  * `modelHtml` export of the module PresentationRenderer.renderModelHtml() loads, so it can run in another thread.
  */
 export function modelHtml(model: NormalizedPresentation, images: ReadonlyMap<string, DataUri>): HtmlPresentationDocument {
-    return { html: presentationHtml(model, { components: new Map(), images }), pageSize: model.pageSize };
+    return { html: writtenHtml(model, { components: new Map(), images }), pageSize: model.pageSize };
 }

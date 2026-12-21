@@ -295,8 +295,11 @@ const CSS_URL = /url\(/gi;
 const SAME_DOCUMENT_CSS_URL = /^url\(\s*["']?#/i;
 const OTHER_CSS_FETCH = /image-set\(|\bsrc\(|@import|\\/i;
 
+/** A chart's container, or why its SVG is refused; the public method turns `invalid` into a TypeError. */
+export type ChartHtml = { kind: "html"; html: Html } | { kind: "invalid"; reason: string };
+
 /** `idScope` is unique per object in the document (slide and object index), so chart ids stay apart and deterministic. */
-function chartContainer(svgSource: string, style: NormalizedObjectStyle, altText: string, idScope: string): Html {
+function chartContainer(svgSource: string, style: NormalizedObjectStyle, altText: string, idScope: string): ChartHtml {
     const css: InlineStyle = new Map();
     const objectAttributes = applyObjectStyle(css, style);
 
@@ -308,13 +311,13 @@ function chartContainer(svgSource: string, style: NormalizedObjectStyle, altText
     const parsed = parseMarkup(svgSource.trim(), "template", MAX_ELEMENT_DEPTH);
 
     if (parsed.kind === "too-deep") {
-        throw new TypeError(`Chart renderer returned an SVG whose elements nest deeper than ${MAX_ELEMENT_DEPTH} levels`);
+        return { kind: "invalid", reason: `Chart renderer returned an SVG whose elements nest deeper than ${MAX_ELEMENT_DEPTH} levels` };
     }
 
     const root = firstElementChild(parsed.root);
 
     if (root.kind === "none" || root.element.namespaceURI !== SVG_NAMESPACE || root.element.tagName !== "svg") {
-        throw new TypeError("Chart renderer did not return an SVG root element");
+        return { kind: "invalid", reason: "Chart renderer did not return an SVG root element" };
     }
 
     const svg = root.element;
@@ -323,18 +326,18 @@ function chartContainer(svgSource: string, style: NormalizedObjectStyle, altText
 
     for (const element of [svg, ...elements]) {
         if (element.namespaceURI !== SVG_NAMESPACE || !CHART_SVG_ELEMENTS.has(element.tagName)) {
-            throw new TypeError(`Chart SVG must hold only drawing elements, not <${element.tagName}>`);
+            return { kind: "invalid", reason: `Chart SVG must hold only drawing elements, not <${element.tagName}>` };
         }
 
         for (const attribute of element.attrs) {
             const name = attributeName(attribute);
 
             if (/^on/i.test(name)) {
-                throw new TypeError(`Chart SVG must not have event handler attributes (${name})`);
+                return { kind: "invalid", reason: `Chart SVG must not have event handler attributes (${name})` };
             }
 
             if (RESOURCE_ATTRIBUTE.test(name) && !attribute.value.trim().startsWith("#")) {
-                throw new TypeError("Chart SVG must not reference external resources");
+                return { kind: "invalid", reason: "Chart SVG must not reference external resources" };
             }
 
             if (PLAIN_ATTRIBUTE.test(name)) {
@@ -344,12 +347,12 @@ function chartContainer(svgSource: string, style: NormalizedObjectStyle, altText
             const value = attribute.value;
 
             if (OTHER_CSS_FETCH.test(value)) {
-                throw new TypeError("Chart SVG must not reference external resources");
+                return { kind: "invalid", reason: "Chart SVG must not reference external resources" };
             }
 
             for (const match of value.matchAll(CSS_URL)) {
                 if (!SAME_DOCUMENT_CSS_URL.test(value.slice(match.index))) {
-                    throw new TypeError("Chart SVG must not reference external resources");
+                    return { kind: "invalid", reason: "Chart SVG must not reference external resources" };
                 }
             }
         }
@@ -393,7 +396,7 @@ function chartContainer(svgSource: string, style: NormalizedObjectStyle, altText
     setAttribute(svg, "width", "100%");
     setAttribute(svg, "height", "100%");
 
-    return element("div", [["class", "slide-element slide-chart"], ...objectAttributes, styleAttribute(css), ["role", "img"], ["aria-label", altText || undefined]], serializeOuter(svg));
+    return { kind: "html", html: element("div", [["class", "slide-element slide-chart"], ...objectAttributes, styleAttribute(css), ["role", "img"], ["aria-label", altText || undefined]], serializeOuter(svg)) };
 }
 
 /** The chart box; addChart() calls it too, so a zero-sized chart fails there rather than at toHtml(). */
@@ -408,7 +411,7 @@ export function chartSize(style: NormalizedObjectStyle): { width: number; height
     return { width, height };
 }
 
-export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle, idScope: string): Html {
+export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle, idScope: string): ChartHtml {
     const { width, height } = chartSize(style);
 
     if (chart.type === "bar3D") {
@@ -2325,6 +2328,6 @@ export function renderChartExtensionSvg(input: ChartExtensionInput, style: Norma
     return input.renderer === "svg" ? input.svg : renderEChartsSvg(width, height, input.option as EChartsCoreOption, []);
 }
 
-export function renderChartExtension(svg: string, style: NormalizedObjectStyle, altText: string, idScope: string): Html {
+export function renderChartExtension(svg: string, style: NormalizedObjectStyle, altText: string, idScope: string): ChartHtml {
     return chartContainer(svg, style, altText, idScope);
 }

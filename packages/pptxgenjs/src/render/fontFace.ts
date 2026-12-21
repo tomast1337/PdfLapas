@@ -92,7 +92,13 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
             if (object.kind === "text") {
                 boxes.push(object.text);
             } else if (object.kind === "chart") {
-                chartSvgs.push(renderChart(object.chart, object.style, "font"));
+                const rendered = renderChart(object.chart, object.style, "font");
+
+                if (rendered.kind === "invalid") {
+                    return { kind: "invalid", message: rendered.reason };
+                }
+
+                chartSvgs.push(rendered.html);
             } else if (object.kind === "chartExtension") {
                 chartSvgs.push(object.svg);
             } else if (object.kind === "table") {
@@ -180,7 +186,7 @@ export function embeddedFontFaces(model: NormalizedPresentation, resolve: FontFi
     for (const svg of chartSvgs) {
         const parsed = parseMarkup(svg, "div", MAX_ELEMENT_DEPTH);
 
-        // Too deep for the HTML too: renderChart() and chartContainer() throw for it.
+        // Too deep for the HTML too: renderChart() refuses it.
         if (parsed.kind === "too-deep") {
             continue;
         }

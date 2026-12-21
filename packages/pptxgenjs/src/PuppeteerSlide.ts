@@ -318,7 +318,12 @@ export class PuppeteerSlide implements PptxSlide {
 
         // Application code: render it once here so its validation and render errors throw from addComponent
         // and leave the slide unchanged. The markup is dropped; toHtml() renders the model again.
-        renderComponent(normalized, definition, this.nextIdScope(), this.context.getDocument);
+        const rendered = renderComponent(normalized, definition, this.nextIdScope(), this.context.getDocument);
+
+        if (rendered.kind === "invalid") {
+            throw new Error(rendered.reason);
+        }
+
         // The default name is only consumed after a successful render.
         const objectName = this.nextObjectName("Component", options.objectName);
 
@@ -545,7 +550,11 @@ export class PuppeteerSlide implements PptxSlide {
         const altText = options.altText ?? "";
 
         // Parses the caller's SVG so a non-SVG root or an external reference throws here; the markup is dropped.
-        renderChartExtension(svg, style, altText, this.nextIdScope());
+        const rendered = renderChartExtension(svg, style, altText, this.nextIdScope());
+
+        if (rendered.kind === "invalid") {
+            throw new TypeError(rendered.reason);
+        }
 
         return this.addObject({ kind: "chartExtension", style, svg, altText });
     }

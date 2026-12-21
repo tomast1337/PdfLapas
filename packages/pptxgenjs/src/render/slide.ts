@@ -45,9 +45,13 @@ export function createBrowserDocument(): Document {
 
 /**
  * Renders the components of the printed (not hidden) slides, in deck order, with their definitions. `getDocument` is called only for a
- * component that reads `context.document`, so a deck without one never creates a document.
+ * component that reads `context.document`, so a deck without one never creates a document. The caller turns `invalid` into an Error.
  */
-export function renderComponents(presentation: NormalizedPresentation, components: ComponentLookup | undefined, getDocument: () => Document): Map<NormalizedSlideObject, RenderedComponent> {
+export function renderComponents(
+    presentation: NormalizedPresentation,
+    components: ComponentLookup | undefined,
+    getDocument: () => Document,
+): { kind: "rendered"; components: Map<NormalizedSlideObject, RenderedComponent> } | { kind: "invalid"; reason: string } {
     const rendered = new Map<NormalizedSlideObject, RenderedComponent>();
 
     for (const [slideIndex, slide] of presentation.slides.entries()) {
@@ -57,20 +61,26 @@ export function renderComponents(presentation: NormalizedPresentation, component
             }
 
             if (!components) {
-                throw new Error(`Rendering component ${object.component.type}@${object.component.version} requires its component registry`);
+                return { kind: "invalid", reason: `Rendering component ${object.component.type}@${object.component.version} requires its component registry` };
             }
 
             const definition = components.get(object.component.type, object.component.version);
 
-            rendered.set(object, renderComponent({ input: object.component, style: object.style }, definition, objectIdScope(slideIndex, objectIndex), getDocument));
+            const component = renderComponent({ input: object.component, style: object.style }, definition, objectIdScope(slideIndex, objectIndex), getDocument);
+
+            if (component.kind === "invalid") {
+                return component;
+            }
+
+            rendered.set(object, component.component);
         }
     }
 
-    return rendered;
+    return { kind: "rendered", components: rendered };
 }
 
-/** The model's whole HTML document, written as a string: the pure render pass, no DOM. */
-export function presentationHtml(presentation: NormalizedPresentation, pass: RenderPass): string {
+/** The model's whole HTML document, written as a string: the pure render pass, no DOM. The caller turns `invalid` (a chart's SVG) into a TypeError. */
+export function presentationHtml(presentation: NormalizedPresentation, pass: RenderPass): { kind: "html"; html: string } | { kind: "invalid"; reason: string } {
     const profile = voidElement("meta", [
         ["name", "pdflapas-profile"],
         ["content", String(HTML_PROFILE_VERSION)],
@@ -122,11 +132,16 @@ export function presentationHtml(presentation: NormalizedPresentation, pass: Ren
                     break;
                 }
                 case "chart":
-                    objects.push(renderChart(object.chart, object.style, idScope));
+                case "chartExtension": {
+                    const chart = object.kind === "chart" ? renderChart(object.chart, object.style, idScope) : renderChartExtension(object.svg, object.style, object.altText, idScope);
+
+                    if (chart.kind === "invalid") {
+                        return chart;
+                    }
+
+                    objects.push(chart.html);
                     break;
-                case "chartExtension":
-                    objects.push(renderChartExtension(object.svg, object.style, object.altText, idScope));
-                    break;
+                }
                 case "component": {
                     const component = pass.components.get(object);
 
@@ -188,7 +203,7 @@ export function presentationHtml(presentation: NormalizedPresentation, pass: Ren
     }
 
     // Standards mode: quirks mode drops the line-box strut that text.ts sizes lines with.
-    return `<!DOCTYPE html>${element("html", [], [element("head", [], head), element("body", [], slides)])}`;
+    return { kind: "html", html: `<!DOCTYPE html>${element("html", [], [element("head", [], head), element("body", [], slides)])}` };
 }
 
 /** The shared stylesheet: generated from the page size only. */

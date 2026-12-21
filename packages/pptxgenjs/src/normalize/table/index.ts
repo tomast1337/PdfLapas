@@ -12,6 +12,7 @@ import { checkedSize } from "#src/normalize/size";
 import { normalizeColor, normalizeFill } from "#src/normalize/style";
 import type { SharedRunOptions } from "#src/normalize/sharedRunOptions";
 import { floorTextWrapWidth, normalizeText, type TextInput } from "#src/normalize/text";
+import { ROW_ID, SPEC_ID, specId } from "#src/normalize/specId";
 
 const INHERITED_CELL_OPTIONS = ["align", "bold", "border", "color", "fill", "fontFace", "fontSize", "margin", "textDirection", "underline", "valign"] as const;
 
@@ -300,8 +301,12 @@ export function normalizeTable(
     const builtRows = tableRows.map((row, rowIndex) => {
         let column = 0;
 
+        // A row's id rides on each of its cells, so a row a page break splits keeps it (pagination).
+        const firstCell: unknown = tableRow(row, rowIndex)[0];
+
         return {
             height: heights[rowIndex],
+            ...specId(typeof firstCell === "object" && firstCell !== null ? (firstCell as PptxGenJS.TableCell).options : undefined, ROW_ID),
             cells: tableRow(row, rowIndex).map((rawCell, cellIndex) => {
                 const cell = tableCell(rawCell, rowIndex, cellIndex);
                 const cellOptions = inheritedCellOptions(options, cell.options ?? {});
@@ -373,7 +378,7 @@ export function normalizeTable(
                     };
                 }) as [NormalizedTableBorder, NormalizedTableBorder, NormalizedTableBorder, NormalizedTableBorder];
 
-                return { text, colspan, rowspan, fill, borders, cellWidth };
+                return { text, colspan, rowspan, fill, borders, cellWidth, ...specId(cell.options, SPEC_ID) };
             }),
         };
     });

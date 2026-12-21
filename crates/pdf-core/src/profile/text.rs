@@ -33,6 +33,7 @@ pub(crate) const BOX_CSS: &[&str] = &[
 ];
 const CONTENT_CSS: &[&str] = &["width", "writing-mode", "text-orientation", "height", "transform", "align-content"];
 const PARAGRAPH_ATTRS: &[&str] = &[
+    "data-spec-id",
     "data-line-baseline",
     "data-mark-baseline",
     "data-break-baseline",

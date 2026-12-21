@@ -40,6 +40,8 @@ export const NAME_BONUS = 100;
 export type PairingItem = {
     /** Items of different groups (object kinds) never pair. */
     group: string;
+    /** Its core spec id: items of one group with equal ids pair before anything else (#1064). Absent: none. */
+    id?: string;
     /** The whole item: equal means unchanged. */
     exact: string;
     /** What it holds without where or how it is drawn: equal means moved or restyled only. */
@@ -85,6 +87,7 @@ function score(x: PairingItem, y: PairingItem): number {
 /**
  * Pairs the items of `a` and `b`, each pass over what earlier ones left:
  *
+ * 0. equal `id`, so an item that keeps its id is the same item wherever it moved and however it changed;
  * 1. equal `exact` (unchanged), first come, first served in index order;
  * 2. equal `content` (moved or restyled), each item of `b` taking the waiting one it scores best with (`score`), the
  *    first on a tie;
@@ -109,7 +112,7 @@ export function pairItems(a: readonly PairingItem[], b: readonly PairingItem[]):
 
     // Pairs the unpaired items with equal `field` (and group): each item of b takes the best-scoring waiting one, the
     // first on a tie; `scored` false takes the first.
-    const pairEqual = (field: "exact" | "content" | "frame", scored: boolean): void => {
+    const pairEqual = (field: "id" | "exact" | "content" | "frame", scored: boolean): void => {
         const waiting = new Map<string, number[]>();
 
         for (const [i, item] of a.entries()) {
@@ -176,6 +179,7 @@ export function pairItems(a: readonly PairingItem[], b: readonly PairingItem[]):
         }
     };
 
+    pairEqual("id", false);
     pairEqual("exact", false);
     pairEqual("content", true);
     // The gaps: gapOfA[i] counts the in-order pairs before a[i], so two items in one gap have equal counts.
@@ -409,7 +413,7 @@ export function copySource(original: readonly PairingItem[], copy: PairingItem):
 
 /**
  * Pairs items removed from one list with items added to another (objects moved between slides), one to one: equal
- * `exact` first, then equal `content`, then shared words at or above CROSS_SLIDE_SIMILARITY, best first, then the lower
+ * `id` first, then equal `exact`, then equal `content`, then shared words at or above CROSS_SLIDE_SIMILARITY, best first, then the lower
  * index in `removed`, then in `added`. Items of different groups never pair. Pairs as [index in removed, index in added].
  */
 export function pairAcross(removed: readonly PairingItem[], added: readonly PairingItem[]): [number, number][] {
@@ -418,7 +422,7 @@ export function pairAcross(removed: readonly PairingItem[], added: readonly Pair
     for (const [i, itemA] of removed.entries()) {
         for (const [j, itemB] of added.entries()) {
             const similarity = dice(itemA, itemB);
-            const rank = itemA.exact === itemB.exact ? 2 : itemA.content === itemB.content ? 1 : 0;
+            const rank = itemA.id !== undefined && itemA.id === itemB.id ? 3 : itemA.exact === itemB.exact ? 2 : itemA.content === itemB.content ? 1 : 0;
 
             if (itemA.group === itemB.group && (rank > 0 || similarity >= CROSS_SLIDE_SIMILARITY)) {
                 candidates.push({ i, j, rank, similarity });

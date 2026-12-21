@@ -12,6 +12,8 @@ pub(crate) const BOX_ATTRS: &[&str] = &[
     "data-line-begin-arrow",
     "data-line-end-arrow",
     "data-pdf-comment",
+    // The core spec's id (#1064): for callers that map the page back to the spec, not drawn.
+    "data-spec-id",
 ];
 /// The common box's CSS (`applyObjectStyle`).
 pub(crate) const BOX_CSS: &[&str] = &[

@@ -12,7 +12,7 @@ export const LAYOUT_WARNING_CODES: readonly LayoutWarningCode[] = Object.freeze(
 /**
  * One layout problem: `page` is the slide's number (1-based, hidden slides counted, as slide numbers count them),
  * `object` the object's index in that slide's `objects` (0-based, paint order), `by` the other object of an `overlap`,
- * painted before it. `id` is the object's stable ID once the model has them (#1064); absent until then.
+ * painted before it. `id` is the object's core spec id (#1064); absent when it has none.
  */
 export type LayoutWarning = { readonly code: LayoutWarningCode; readonly page: number; readonly object: number; readonly id?: string; readonly by?: number };
 
@@ -92,6 +92,7 @@ export function layoutWarnings(model: NormalizedPresentation): LayoutWarning[] {
 
         for (const [index, object] of slide.objects.entries()) {
             const box = boxes[index];
+            const id = object.style.id === undefined ? {} : { id: object.style.id };
 
             if (box === undefined) {
                 continue;
@@ -128,13 +129,13 @@ export function layoutWarnings(model: NormalizedPresentation): LayoutWarning[] {
                 }
 
                 if (reach > height - text.margin[0] - text.margin[2] + TOLERANCE) {
-                    warnings.push({ code: "textOverflow", page, object: index });
+                    warnings.push({ code: "textOverflow", page, object: index, ...id });
                 }
             }
 
             // offPage: the frame (a rotated one's bounding box) reaches past an edge of the page.
             if (box.x < -TOLERANCE || box.y < -TOLERANCE || box.x + box.w > pageW + TOLERANCE || box.y + box.h > pageH + TOLERANCE) {
-                warnings.push({ code: "offPage", page, object: index });
+                warnings.push({ code: "offPage", page, object: index, ...id });
             }
         }
 
@@ -182,7 +183,7 @@ export function layoutWarnings(model: NormalizedPresentation): LayoutWarning[] {
                     continue;
                 }
 
-                warnings.push({ code: "overlap", page, object: index, by: below });
+                warnings.push({ code: "overlap", page, object: index, ...(object.style.id === undefined ? {} : { id: object.style.id }), by: below });
             }
         }
     }

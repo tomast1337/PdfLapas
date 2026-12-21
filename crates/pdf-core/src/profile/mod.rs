@@ -443,6 +443,17 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn reads_spec_ids_on_objects_and_paragraphs() {
+        let tagged = TEXT.replacen("data-object-name", r#"data-spec-id="title" data-object-name"#, 1).replacen(
+            r#"class="text-paragraph""#,
+            r#"class="text-paragraph" data-spec-id="p.1""#,
+            1,
+        );
+        assert_ne!(tagged, TEXT);
+        assert_eq!(parse(&document(&tagged)).map(|p| p.slides[0].objects.len()), Ok(1));
+    }
+
+    #[test]
     fn names_slide_object_and_property_in_errors() {
         let html = document(&format!(r#"{PROGRESS}<div class="slide-element slide-wobble" data-object-name="Odd"></div>"#));
         let error = parse(&html).err().unwrap_or_default();

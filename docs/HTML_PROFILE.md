@@ -337,6 +337,14 @@ puts each change there (`@pdflapas/diff`, `docs/USAGE.md`).
   through `warnings()` (an error under the default `onUnsupported: "error"`): its PDF writer has no text
   annotations yet.
 
+### Spec ids
+
+`data-spec-id` holds the core spec `id` (`docs/CORE.md`, Ids) of a `.slide-element`
+(`NormalizedObjectStyle.id`), a `.text-paragraph` (`NormalizedTextParagraph.id`), a table `tr`
+(`NormalizedTableRow.id`) or a `td` (`NormalizedTableCell.id`): a letter, then letters, digits, `_`, `.`, `:`
+and `-`. It is written only when the node has one, so a deck without ids writes the same bytes, and no renderer
+draws it; it lets a page's elements be found by their spec node.
+
 ### Text
 
 ```html
@@ -1265,6 +1273,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedObjectStyle.objectName`   | profile      | `data-object-name`.                                                                                                                                                         |
 | `NormalizedObjectStyle.comments`     | profile      | `data-pdf-comment`, the lines joined by line feeds ([PDF comments](#pdf-comments)).                                                                                         |
 | `NormalizedObjectStyle.allowOverlap` | not drawable | Read only by `layoutWarnings()` ([SNAPSHOTS.md](SNAPSHOTS.md#layout-warnings)): no `overlap` for the object.                                                                |
+| `NormalizedObjectStyle.id`           | profile      | `data-spec-id` ([Spec ids](#spec-ids)); omitted when absent.                                                                                                                |
 
 ### Text
 
@@ -1312,6 +1321,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedLineStartFaces.faces[].shift.x`            | profile | `<x>px`: px right past its run's place, verbatim.                                                                                          |
 | `NormalizedLineStartFaces.faces[].shift.y`            | profile | `<y>px`: px down past its run's place, verbatim.                                                                                           |
 | `NormalizedTextParagraph.lineExtents`                 | profile | `data-line-extents`, `data-mark-extent`, `data-break-extent` and `data-line-baselines` on the paragraph; omitted when absent.              |
+| `NormalizedTextParagraph.id`                          | profile | `data-spec-id` on the paragraph ([Spec ids](#spec-ids)); omitted when absent.                                                              |
 | `NormalizedLineExtents.stretches`                     | profile | `data-line-extents`' `<length> <ascent> <descent>` entries, in order: code points, then px, verbatim.                                      |
 | `NormalizedLineExtents.mark`                          | profile | `data-mark-extent="<ascent> <descent>"`, px, verbatim; omitted when absent.                                                                |
 | `NormalizedLineExtents.softBreak`                     | profile | `data-break-extent="<ascent> <descent>"`, px, verbatim; omitted when absent.                                                               |
@@ -1478,11 +1488,13 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTable.contentRowSlack` | profile | Added to the `.table-cell-text` `padding` of rows without a height, by vertical anchor.        |
 | `NormalizedTableRow.height`       | profile | `tr` `height`; where a merged cell ends, `.table-cell-text` `min-height`.                      |
 | `NormalizedTableRow.cells`        | profile | `td` children.                                                                                 |
+| `NormalizedTableRow.id`           | profile | `tr` `data-spec-id` ([Spec ids](#spec-ids)); omitted when absent.                              |
 | `NormalizedTableCell.text`        | profile | `div.table-cell-text`, a text box as for text objects.                                         |
 | `NormalizedTableCell.colspan`     | profile | `colspan`.                                                                                     |
 | `NormalizedTableCell.rowspan`     | profile | `rowspan`.                                                                                     |
 | `NormalizedTableCell.fill`        | profile | `td` `background-color`, omitted when hidden.                                                  |
 | `NormalizedTableCell.borders`     | profile | `border-top`, `border-right`, `border-bottom`, `border-left` on the `td`, in that order.       |
+| `NormalizedTableCell.id`          | profile | `td` `data-spec-id` ([Spec ids](#spec-ids)); omitted when absent.                              |
 | `NormalizedTableBorder.visible`   | profile | `<width>px <style> <color>` when true, `transparent` (from `0px none transparent`) when false. |
 | `NormalizedTableBorder.color`     | profile | Color of the side's `border-*`.                                                                |
 | `NormalizedTableBorder.width`     | profile | Width of the side's `border-*`, px.                                                            |

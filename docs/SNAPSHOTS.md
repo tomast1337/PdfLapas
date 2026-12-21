@@ -31,6 +31,32 @@ A change of `model` without `html` is a change the renderers do not draw (an alt
 change of `html` is drawn. A hash says that something changed, not what: the
 [diff and blackline](USAGE.md#diffing-two-versions-of-a-deck) say what.
 
+### Storing snapshots yourself
+
+A snapshot is plain JSON, and nothing above needs files or a command line: keep snapshots in a database, an object
+store or a test fixture, and compare them in your own job. For a report of what changed, store each document's model
+JSON with its snapshot and draw the [side-by-side blackline](USAGE.md#side-by-side-blackline) of the stored model and the
+new one:
+
+```ts
+import { compareSnapshots, modelToHtml, parseModel, snapshot } from "@pdflapas/pptxgenjs";
+import { blacklineSideBySide, sideBySideComponents } from "@pdflapas/diff";
+
+// Baseline: any store that keeps strings by key.
+await store.set(name, JSON.stringify({ snapshot: await snapshot(deck), model: deck.getModel() }));
+
+// Later: build the document again and compare.
+const stored = JSON.parse(await store.get(name));
+const { changes } = compareSnapshots({ [name]: stored.snapshot }, { [name]: await snapshot(deck) });
+
+if (changes.length) {
+    const sideBySide = blacklineSideBySide(parseModel(stored.model), deck.getModel());
+    const { html } = await modelToHtml(sideBySide, { components: sideBySideComponents() });
+}
+```
+
+The command line below does the same with a folder of files.
+
 ### The snapshot command line
 
 `@pdflapas/diff`'s `pdflapas-snapshot` bin (Node.js 22+ or Bun; it needs `@pdflapas/pptxgenjs`) checks a batch of documents against a committed snapshot:

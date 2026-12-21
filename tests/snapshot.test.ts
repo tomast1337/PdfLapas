@@ -5,7 +5,8 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { layoutWarnings } from "../packages/model/src/index";
-import { compareSnapshots, LayoutError, parseModel, PuppeteerGen, snapshot } from "../packages/pptxgenjs/src/index";
+import { blacklineSideBySide, sideBySideComponents } from "../packages/diff/src/index";
+import { compareSnapshots, LayoutError, modelToHtml, parseModel, PuppeteerGen, snapshot } from "../packages/pptxgenjs/src/index";
 import { shape, snapshot as specSnapshot, text, toHtml as specHtml, toModel, type DocumentSpec } from "../packages/pptxgenjs/src/core/node";
 import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
@@ -221,6 +222,28 @@ process.stdout.write(JSON.stringify([await snapshot(pres), await specSnapshot(sp
         const placed = await snapshot(deck(slide => slide.addText("Title", { x: 1, y: 1, w: 8, h: 1 })));
 
         expect(compareSnapshots({ deck: placed }, { deck: moved }).changes).toEqual([{ name: "deck", kind: "changed", fields: ["model", "html", "layoutWarnings"] }]);
+    });
+});
+
+describe("snapshots without the command line", () => {
+    test("a snapshot and model kept in any store compare and draw a side-by-side report, as docs/SNAPSHOTS.md shows", async () => {
+        const store = new Map<string, string>();
+        const build = (title: string) => deck(slide => slide.addText(title, { x: 1, y: 1, w: 8, h: 1 }));
+        const before = build("Before");
+
+        store.set("report", JSON.stringify({ snapshot: await snapshot(before), model: before.getModel() }));
+
+        const stored = JSON.parse(store.get("report") ?? "");
+        const after = build("After");
+        const { changes } = compareSnapshots({ report: stored.snapshot }, { report: await snapshot(after) });
+
+        expect(changes).toEqual([{ name: "report", kind: "changed", fields: ["model", "html"] }]);
+
+        const { html } = await modelToHtml(blacklineSideBySide(parseModel(stored.model), after.getModel()), { components: sideBySideComponents() });
+
+        expect(html).toContain("Before");
+        expect(html).toContain("After");
+        expect(compareSnapshots({ report: stored.snapshot }, { report: await snapshot(build("Before")) }).changes).toEqual([]);
     });
 });
 

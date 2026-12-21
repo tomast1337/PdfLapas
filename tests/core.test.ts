@@ -224,6 +224,51 @@ describe("core spec API", () => {
         expect(firstCells).toEqual(Array<string>(firstCells.length).fill("Name"));
     });
 
+    test("a paginated table keeps the spaces between styled runs and the line breaks inside a run, on every page", () => {
+        const filler = Array.from({ length: 24 }, (_, index) => [`Row ${index + 1}`]);
+        const lines = Array.from({ length: 40 }, (_, index) => `line ${index}`).join("\n");
+        const spec: DocumentSpec = {
+            version: 1,
+            pageSize: "16:9",
+            pages: [
+                { objects: [table({ x: 0.5, y: 0.5, w: 3 }, [["Name"], ...filler, [{ content: [{ runs: ["Quarterly ", { text: "results", bold: true }, " up\nnext line"] }] }]], { paginate: { headerRows: 1 } })] },
+                { objects: [table({ x: 0.5, y: 0.5, w: 3 }, [["h"], [{ content: [{ runs: [lines] }] }]], { paginate: {} })] },
+            ],
+        };
+        const cells: { text: string; bold: string; breaks: number; startsWithBreak: boolean }[] = [];
+
+        for (const slide of toModel(spec).value.slides) {
+            const [object] = slide.objects;
+            const runs = object?.kind === "table" ? object.table.rows.at(-1)!.cells[0]!.text.paragraphs.flatMap(paragraph => paragraph.runs) : [];
+            let bold = "";
+            let breaks = 0;
+
+            for (const run of runs) {
+                bold += run.bold ? run.text : "";
+                breaks += run.softBreakBefore ? 1 : 0;
+            }
+
+            cells.push({ text: runs.map(run => run.text).join(""), bold, breaks, startsWithBreak: runs[0]?.softBreakBefore ?? false });
+        }
+
+        // The styled row moved to a new page, with its space after "Quarterly" and one break, before "next".
+        const styled = cells.find(cell => cell.text.startsWith("Quarterly"));
+
+        expect(styled).toEqual({ text: "Quarterly results upnext line", bold: "results", breaks: 1, startsWithBreak: false });
+        expect(cells.indexOf(styled!)).toBeGreaterThan(0);
+        // The 40-line cell splits over pages: each piece starts on its page's first line, and every line break is kept.
+        const split = cells.filter(cell => cell.text.startsWith("line"));
+        let breaks = 0;
+
+        for (const cell of split) {
+            breaks += cell.breaks;
+        }
+
+        expect(split.length).toBeGreaterThan(1);
+        expect(split.map(cell => cell.startsWithBreak)).toEqual(Array<boolean>(split.length).fill(false));
+        expect(breaks).toBe(40 - split.length);
+    });
+
     test("defaults to the PowerPoint target", () => {
         expect(toModel(SPEC).value).toEqual(toModel(SPEC, { target: "powerpoint" }).value);
         expect(toModel(SPEC).value).not.toEqual(toModel(SPEC, { target: "libreoffice" }).value);
@@ -328,14 +373,7 @@ describe("core spec API", () => {
             ["row heights of another count", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a"], ["b"]], rowHeights: [1] }), "pages[1].objects[0].rowHeights", "expected 2 heights"],
             ["a paginated table with row heights", base({ kind: "table", frame: { x: 1, y: 1, w: 2, h: 2 }, rows: [["a"]], paginate: {} }), "pages[1].objects[0].paginate", "as tall as their text"],
             ["more header rows than rows", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a"]], paginate: { headerRows: 2 } }), "pages[1].objects[0].paginate.headerRows", "at most the table's 1 rows"],
-            [
-                "spaces a paginated table would drop",
-                base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a"], [{ content: [{ runs: ["Quarterly ", { text: "results", bold: true }] }] }]], paginate: {} }),
-                "pages[1].objects[0].rows[1][0].content[0].runs[0]",
-                "drops the spaces",
-            ],
             ["a paginated table whose first row does not fit", base({ kind: "table", frame: { x: 1, y: 5.5, w: 2 }, rows: [["a"], ["b"]], paginate: {} }), "pages[1].objects[0].frame.y", "does not fit"],
-            ["a line break in a paginated table's run", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [[{ content: [{ runs: ["a\nb"] }] }]], paginate: {} }), "pages[1].objects[0].rows[0][0].content[0].runs[0]", "start a new paragraph"],
             ["a missing field", base({ kind: "shape", geometry: { preset: "rect" } }), "pages[1].objects[0].frame", "expected object"],
             ["an empty paragraph", base({ kind: "text", frame, content: [{ runs: [] }] }), "pages[1].objects[0].content[0].runs", "at least one run"],
             ["another spec version", { version: 2, pageSize: "16:9", pages: [] }, "version", "version 1"],

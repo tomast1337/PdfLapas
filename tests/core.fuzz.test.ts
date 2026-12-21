@@ -86,8 +86,8 @@ const spec = record({
     pages: or(fc.array(record({ objects: or(fc.array(or(fc.oneof(textObject, shapeObject, imageObject, tableObject)), { maxLength: 3 })) }), { maxLength: 2 })),
 });
 
-// Near-valid images and tables: valid by construction but for the odd span outside the grid, a space a paginated table
-// refuses, a first row that does not fit, or one field of random JSON, so most reach the layout code.
+// Near-valid images and tables: valid by construction but for the odd span outside the grid, a first row that does not
+// fit, or one field of random JSON, so most reach the layout code.
 const size = fc.double({ min: 0.1, max: 6, noNaN: true });
 const someColor = fc.constantFrom("#000000", "#FF0000", "#2e75b6");
 const maybe = <T>(value: fc.Arbitrary<T>) => fc.option(value, { nil: undefined });
@@ -102,7 +102,7 @@ const someCellStyle = {
     border: maybe(fc.oneof(someLine, record({ top: maybe(someLine), bottom: maybe(someLine) }))),
     inset: maybe(fc.oneof(fc.double({ min: 0, max: 12, noNaN: true }), fc.tuple(size, size, size, size))),
 };
-const someContent = fc.oneof(fc.string({ maxLength: 40 }), fc.constant([{ runs: ["a", { text: "b", bold: true }] }, { runs: [""], align: "center" }]));
+const someContent = fc.oneof(fc.string({ maxLength: 40 }), fc.constant([{ runs: ["a ", { text: "b\nc d", bold: true }] }, { runs: [""], align: "center" }]));
 const someTable = fc.integer({ min: 1, max: 3 }).chain(columns =>
     record({
         kind: fc.constant("table"),

@@ -51,7 +51,7 @@
   },
   "dependencies": {
     "@pdflapas/model": "1.0.0",
-    "koffi": "^3.5.0"
+    "koffi": "^3.5.1"
   },
   "optionalDependencies": {
     "@pdflapas/native-darwin-arm64": "1.0.0",

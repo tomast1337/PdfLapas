@@ -137,12 +137,12 @@ const STACKED_INK = Object.freeze({
     faceBelow: Object.freeze({
         arial: Object.freeze({ regular: 369 / EMOJI_UNITS_PER_EM, bold: 435 / EMOJI_UNITS_PER_EM }),
         "times new roman": Object.freeze({ regular: 315 / EMOJI_UNITS_PER_EM, bold: 400 / EMOJI_UNITS_PER_EM }),
-        // shortcut: bold unmeasured, its regular room; measure it when a deck stacks a bold ★.
+        // Bold takes the regular room: bold ★ at 14, 24 and 36pt steps to the next glyph within 0.13pt (#754).
         "segoe ui symbol": Object.freeze({ regular: 305 / EMOJI_UNITS_PER_EM, bold: 305 / EMOJI_UNITS_PER_EM }),
         "microsoft jhenghei": Object.freeze({ regular: 296 / EMOJI_UNITS_PER_EM, bold: 307 / EMOJI_UNITS_PER_EM }),
         "ms gothic": Object.freeze({ regular: 295 / EMOJI_UNITS_PER_EM, bold: 307 / EMOJI_UNITS_PER_EM }),
         "malgun gothic": Object.freeze({ regular: 532 / EMOJI_UNITS_PER_EM, bold: 520 / EMOJI_UNITS_PER_EM }),
-        // shortcut: bold unmeasured, its regular room; measure it when a deck stacks bold Yu Gothic.
+        // Bold takes the regular room: bold Yu Gothic after Times New Roman at 14, 24 and 36pt within 0.2pt (#754).
         "yu gothic": Object.freeze({ regular: 318 / EMOJI_UNITS_PER_EM, bold: 318 / EMOJI_UNITS_PER_EM }),
     }),
     emoji: Object.freeze({ winAscent: 2210 / EMOJI_UNITS_PER_EM, winDescent: 514 / EMOJI_UNITS_PER_EM }),

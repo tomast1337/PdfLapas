@@ -253,7 +253,9 @@ root=$PWD
 # budget = that size.
 # +5,142 B: a paginated document's depth counted as html5ever builds it before it is parsed, a <base href> kept to the
 # base URL's origin and overlapping WOFF tables refused (#1030), 2,717,589 -> 2,722,731 B measured; budget = that size.
-GZIP_BUDGET=2722731
+# +7,648 B: kurbo 0.13.2, arrayvec 0.7.9 and smallvec 1.16.7 (Dependabot #1050), 2,722,731 -> 2,730,379 B measured;
+# budget = that size.
+GZIP_BUDGET=2730379
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

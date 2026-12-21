@@ -30,6 +30,7 @@ const OPTIONS: OptionType = {
         fontFace: STRING,
         lang: STRING,
         objectName: STRING,
+        allowOverlap: { types: ["boolean"] },
         shapeName: STRING,
         altText: STRING,
         fit: STRING,

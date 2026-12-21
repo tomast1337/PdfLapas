@@ -20,7 +20,7 @@ const PACKAGES = [
     { name: "wasm", entrypoints: ["browser", "node", "nodeWorker"] },
     { name: "pptxgenjs", entrypoints: ["index", "html", "modelHtml", "core/browser", "core/node"] },
     // After pptxgenjs: its command line (the package's bins, #789) imports it, an optional peer dependency.
-    { name: "diff", entrypoints: ["index", "cli/diffDecks", "cli/blackline"] },
+    { name: "diff", entrypoints: ["index", "cli/diffDecks", "cli/blackline", "cli/snapshot"] },
     { name: "pdfkit", entrypoints: ["browser", "node", "nodeWorker"] },
     { name: "react", entrypoints: ["index"] },
     // bun.ts imports bun:ffi, so its declarations build with Bun's types.

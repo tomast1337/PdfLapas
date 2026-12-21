@@ -1100,6 +1100,8 @@ on a machine that has it.
 
 ## Diffing two versions of a deck
 
+To find which documents of a batch changed at all, compare their snapshots first ([SNAPSHOTS.md](SNAPSHOTS.md)).
+
 `@pdflapas/diff` lists what changed between two versions of a deck, from their models (`getModel()`), the
 first step of a blackline (#729). It depends only on `@pdflapas/model` and runs in a browser as well.
 [`examples/diff-blackline.ts`](../examples/diff-blackline.ts) runs the whole workflow below on two versions of a

@@ -276,6 +276,7 @@ PdfLapas reproduces.
 - [docs/HTML_PROFILE.md](./docs/HTML_PROFILE.md): the HTML that `toHtml()` emits, field by field from the
   model, with the values it loses today
 - [docs/COMPONENTS.md](./docs/COMPONENTS.md): custom HTML components and the React adapter
+- [docs/SNAPSHOTS.md](./docs/SNAPSHOTS.md): snapshots of a batch of documents and layout warnings, for regression checks
 - [docs/DEFAULTS.md](./docs/DEFAULTS.md): measured PptxGenJS and PowerPoint defaults
 - [docs/IMPLEMENTATION_SUMMARY.md](./docs/IMPLEMENTATION_SUMMARY.md): implementation notes and
   project structure

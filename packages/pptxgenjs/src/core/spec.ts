@@ -100,6 +100,7 @@ export type TextSpec = {
     inset?: number | readonly [number, number, number, number];
     wrap?: boolean;
     box?: BoxStyle;
+    allowOverlap?: boolean;
 };
 
 /**
@@ -107,7 +108,7 @@ export type TextSpec = {
  *
  * @experimental The core spec may change in a minor release.
  */
-export type ShapeSpec = { kind: "shape"; frame: Frame; geometry: { preset: string }; style?: BoxStyle };
+export type ShapeSpec = { kind: "shape"; frame: Frame; geometry: { preset: string }; style?: BoxStyle; allowOverlap?: boolean };
 
 /**
  * A picture. `source` is a `"data:image/<type>;base64,<data>"` URI, or a `path`: a file path (Node entry) or an http(s)
@@ -126,6 +127,7 @@ export type ImageSpec = {
     transparency?: number;
     altText?: string;
     link?: { url: string };
+    allowOverlap?: boolean;
 };
 
 /**
@@ -182,6 +184,7 @@ export type TableSpec = {
     rowHeights?: readonly number[];
     style?: CellStyle;
     paginate?: { headerRows?: number; startY?: number };
+    allowOverlap?: boolean;
 };
 
 /**
@@ -197,7 +200,7 @@ export type BoxFrame = { x: Coord; y: Coord; w: Coord; h: Coord };
  *
  * @experimental The core spec may change in a minor release.
  */
-export type ComponentSpec = { kind: "component"; frame: BoxFrame; component: ComponentInput };
+export type ComponentSpec = { kind: "component"; frame: BoxFrame; component: ComponentInput; allowOverlap?: boolean };
 
 /**
  * An SVG drawing: `svg` is the markup of one `<svg>` root holding only drawing elements and no external references,
@@ -205,10 +208,11 @@ export type ComponentSpec = { kind: "component"; frame: BoxFrame; component: Com
  *
  * @experimental The core spec may change in a minor release.
  */
-export type SvgSpec = { kind: "svg"; frame: BoxFrame; svg: string; altText?: string };
+export type SvgSpec = { kind: "svg"; frame: BoxFrame; svg: string; altText?: string; allowOverlap?: boolean };
 
 /**
- * What a page holds, drawn in order.
+ * What a page holds, drawn in order. Every object takes `allowOverlap: true` when it is meant to overlap others, so the
+ * layout warnings report no `overlap` for it (docs/SNAPSHOTS.md); it changes nothing drawn.
  *
  * @experimental The core spec may change in a minor release.
  */

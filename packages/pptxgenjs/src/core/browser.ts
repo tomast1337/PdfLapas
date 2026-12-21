@@ -1,6 +1,8 @@
 // Browser-safe entry of `@pdflapas/pptxgenjs/core` (#459, experimental): no puppeteer, jsdom or node:* modules
 // (tests/core.test.ts, scripts/build.ts). core/node.ts is the same API on the Node entry's PuppeteerGen.
-import type { HtmlPresentationDocument, NormalizedPresentation } from "@pdflapas/model";
+import { type HtmlPresentationDocument, layoutWarnings, type NormalizedPresentation } from "@pdflapas/model";
+import { compareSnapshots, type DocumentSnapshot, snapshot as deckSnapshot } from "#src/snapshot";
+import { LayoutError } from "#src/LayoutError";
 import { PuppeteerGen } from "#src/PuppeteerGen";
 import { type Built, CORE_DEFAULTS, type CoreOptions, specDeck } from "./deck";
 import { CoreValidationError } from "./schema";
@@ -16,7 +18,7 @@ export function toModel(spec: DocumentSpec, options: CoreOptions = {}): Built<No
     const deck = specDeck(spec, options, PuppeteerGen);
     const value = deck.getModel();
 
-    return { value, warnings: deck.warnings() };
+    return { value, warnings: deck.warnings(), layoutWarnings: layoutWarnings(value) };
 }
 
 /**
@@ -28,7 +30,7 @@ export async function toHtml(spec: DocumentSpec, options: CoreOptions = {}): Pro
     const deck = specDeck(spec, options, PuppeteerGen);
     const value = await deck.toHtml();
 
-    return { value, warnings: deck.warnings() };
+    return { value, warnings: deck.warnings(), layoutWarnings: deck.layoutWarnings() };
 }
 
 /**
@@ -40,10 +42,22 @@ export async function toPdf(spec: DocumentSpec, options: CoreOptions = {}): Prom
     const deck = specDeck(spec, options, PuppeteerGen);
     const value = await deck.toPdf();
 
-    return { value, warnings: deck.warnings() };
+    return { value, warnings: deck.warnings(), layoutWarnings: deck.layoutWarnings() };
 }
 
-export { CORE_DEFAULTS, CoreValidationError };
+/**
+ * The snapshot of a document spec for regression checks: its model and HTML hashes, page count, warnings and layout
+ * warnings (docs/SNAPSHOTS.md). Throws CoreValidationError for an invalid spec.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export async function snapshot(spec: DocumentSpec, options: CoreOptions = {}): Promise<DocumentSnapshot> {
+    return deckSnapshot(specDeck(spec, options, PuppeteerGen));
+}
+
+export { compareSnapshots, CORE_DEFAULTS, CoreValidationError, LayoutError };
+export type { DocumentSnapshot, SnapshotChange, SnapshotComparison, SnapshotField, SnapshotSet } from "#src/snapshot";
+export type { LayoutWarning, LayoutWarningCode } from "@pdflapas/model";
 export { component, image, shape, svg, table, text } from "./spec";
 export type { Built, ComponentRegistrar, CoreOptions } from "./deck";
 export type { CoreValidationIssue } from "./schema";

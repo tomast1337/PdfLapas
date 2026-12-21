@@ -109,6 +109,11 @@ import { registerReactComponent } from "@pdflapas/react";
 await toPdf(spec, { components: registrar => registerReactComponent(registrar, "acme/metric", 1, Metric, { schema }) });
 ```
 
+Every result also has `layoutWarnings`: text that overflows its box, objects that overlap and objects past the page's
+edge, as objects. A spec object takes `allowOverlap: true` when it is meant to overlap others, `options.layoutErrors`
+makes chosen codes errors (`LayoutError`), and `snapshot(spec, options?)` records a spec for regression checks with
+`compareSnapshots()` ([SNAPSHOTS.md](SNAPSHOTS.md)).
+
 The model works with `modelToHtml` and `modelToPdf`; a model with components needs their definitions there too
 (`components`, a `ComponentRegistry` or any `{ get(type, version) }`).
 

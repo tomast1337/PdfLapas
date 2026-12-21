@@ -10,7 +10,7 @@ import { normalizeChart, valueAxisDataRange } from "./normalize/chart";
 import { normalizeImage } from "./normalize/image";
 import { checkOptionTypes } from "./normalize/optionTypes";
 import { slideMarginInches } from "./normalize/margin";
-import { normalizeObjectStyle } from "./normalize/object";
+import { type LayoutOptions, normalizeObjectStyle } from "./normalize/object";
 import { normalizeShape, normalizeShapeTextBox } from "./normalize/shape";
 import { lineOutline, normalizeShapeLine, normalizeTextLine } from "./normalize/shape/line";
 import { normalizeSlideNumber } from "./normalize/slideNumber";
@@ -334,11 +334,11 @@ export class PuppeteerSlide implements PptxSlide {
     }
 
     // PptxGenJS declares `data: any[]`; `unknown[]` accepts every argument that does and is narrowed below.
-    addChart(type: PptxGenJS.CHART_NAME | PptxGenJS.IChartMulti[], data: unknown[], options?: PptxGenJS.IChartOpts | undefined): PptxGenJS.Slide {
+    addChart(type: PptxGenJS.CHART_NAME | PptxGenJS.IChartMulti[], data: unknown[], options?: (PptxGenJS.IChartOpts & LayoutOptions) | undefined): PptxGenJS.Slide {
         // PptxGenJS treats the second argument as the shared options object for
         // IChartMulti[] calls; each mixed entry already carries its own data.
         // `as`: PptxGenJS types `data` as an array, which this call shape breaks; it is the options object here.
-        const chartOptions = Array.isArray(type) && !Array.isArray(data) ? (data as unknown as PptxGenJS.IChartOpts) : (options ?? {});
+        const chartOptions: PptxGenJS.IChartOpts & LayoutOptions = Array.isArray(type) && !Array.isArray(data) ? (data as unknown as PptxGenJS.IChartOpts) : (options ?? {});
 
         checkOptionTypes(chartOptions, "addChart");
         for (const entry of Array.isArray(type) ? type : [{ data, options: undefined }]) {
@@ -355,6 +355,7 @@ export class PuppeteerSlide implements PptxSlide {
                 w: chartOptions.w,
                 h: chartOptions.h,
                 objectName: chartOptions.objectName,
+                allowOverlap: chartOptions.allowOverlap,
             },
             PPTX_DEFAULTS.chart,
             this.pageSize,
@@ -566,7 +567,7 @@ export class PuppeteerSlide implements PptxSlide {
         return this.addObject({ kind: "chartExtension", style, svg, altText });
     }
 
-    addImage(input: PptxGenJS.ImageProps): PptxGenJS.Slide {
+    addImage(input: PptxGenJS.ImageProps & LayoutOptions): PptxGenJS.Slide {
         checkOptionTypes(input, "addImage");
 
         const placeholder = input.placeholder ? this.context.master?.placeholders.get(input.placeholder) : undefined;
@@ -582,7 +583,7 @@ export class PuppeteerSlide implements PptxSlide {
         // slideObjectToXml places a picture that fills a placeholder at the placeholder's x and y and keeps its own size;
         // the placeholder's w and h are the `sizing` box when `sizing` names none.
         const area = placeholder?.options;
-        const options: PptxGenJS.ImageProps = area
+        const options: PptxGenJS.ImageProps & LayoutOptions = area
             ? {
                   ...input,
                   x: area.x ?? input.x,
@@ -620,7 +621,7 @@ export class PuppeteerSlide implements PptxSlide {
         return this;
     }
 
-    addShape(shapeName: PptxGenJS.SHAPE_NAME | "custGeom", options?: PptxGenJS.ShapeProps | undefined): PptxGenJS.Slide {
+    addShape(shapeName: PptxGenJS.SHAPE_NAME | "custGeom", options?: (PptxGenJS.ShapeProps & LayoutOptions) | undefined): PptxGenJS.Slide {
         const shapeOptions = options ?? {};
 
         checkOptionTypes(shapeOptions, "addShape");
@@ -633,7 +634,7 @@ export class PuppeteerSlide implements PptxSlide {
         return this.addObject({ kind: "shape", style, shape });
     }
 
-    addTable(tableRows: PptxGenJS.TableRow[], options?: PptxGenJS.TableProps | undefined): PptxGenJS.Slide {
+    addTable(tableRows: PptxGenJS.TableRow[], options?: (PptxGenJS.TableProps & LayoutOptions) | undefined): PptxGenJS.Slide {
         const tableOptions = options ?? {};
 
         checkOptionTypes(tableOptions, "addTable");
@@ -692,7 +693,7 @@ export class PuppeteerSlide implements PptxSlide {
         return this.addObject({ kind: "table", style: tableStyle, table });
     }
 
-    addText(input: TextInput, options?: PptxGenJS.TextPropsOptions | undefined): PptxGenJS.Slide {
+    addText(input: TextInput, options?: (PptxGenJS.TextPropsOptions & LayoutOptions) | undefined): PptxGenJS.Slide {
         checkOptionTypes(options, "addText");
         for (const run of Array.isArray(input) ? input : []) {
             checkOptionTypes(run?.options, "addText");

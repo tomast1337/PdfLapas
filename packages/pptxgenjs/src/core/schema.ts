@@ -76,6 +76,7 @@ const textSchema = z.strictObject({
     inset: insetSchema,
     wrap: z.boolean().optional(),
     box: boxStyleSchema.optional(),
+    allowOverlap: z.boolean().optional(),
 });
 
 const shapeSchema = z.strictObject({
@@ -83,6 +84,7 @@ const shapeSchema = z.strictObject({
     frame: frameSchema,
     geometry: z.strictObject({ preset: z.string().refine(name => PRESETS.has(name), { error: 'expected a preset shape name of PptxGenJS ShapeType, such as "rect" or "roundRect"' }) }),
     style: boxStyleSchema.optional(),
+    allowOverlap: z.boolean().optional(),
 });
 
 const imageInches = z.number().gt(0).max(MAX_COORD_INCHES);
@@ -103,6 +105,7 @@ const imageSchema = z.strictObject({
     transparency: z.number().min(0).max(100).optional(),
     altText: z.string().optional(),
     link: linkSchema,
+    allowOverlap: z.boolean().optional(),
 });
 
 const cellLine = z.strictObject({ color, width: points(lineWidthPt), dash: z.enum(["solid", "sysDash"]).optional() });
@@ -126,6 +129,7 @@ const tableSchema = z
         rowHeights: z.array(tableInches).min(1).optional(),
         style: z.strictObject(cellStyleFields).optional(),
         paginate: z.strictObject({ headerRows: z.number().int().min(0).optional(), startY: z.number().min(0).max(MAX_PAGE_INCHES).optional() }).optional(),
+        allowOverlap: z.boolean().optional(),
     })
     .superRefine((table: TableSpec, context) => {
         const issue = (path: (string | number)[], message: string) => context.addIssue({ code: "custom", path, message });
@@ -237,9 +241,10 @@ const componentSchema = z.strictObject({
             }
         }),
     }),
+    allowOverlap: z.boolean().optional(),
 });
 
-const svgSchema = z.strictObject({ kind: z.literal("svg"), frame: boxFrameSchema, svg: z.string().min(1, { error: "expected the markup of an <svg> element" }), altText: z.string().optional() });
+const svgSchema = z.strictObject({ kind: z.literal("svg"), frame: boxFrameSchema, svg: z.string().min(1, { error: "expected the markup of an <svg> element" }), altText: z.string().optional(), allowOverlap: z.boolean().optional() });
 
 const pageSide = z.number().min(MIN_PAGE_INCHES).max(MAX_PAGE_INCHES);
 

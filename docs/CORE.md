@@ -66,6 +66,8 @@ arguments with a `kind`, and an object literal with the same fields is the same 
   `<svg>` root of drawing elements (shapes, paths, text, gradients, clip paths, ...) nesting at most 256 deep, with no
   event handler attributes and no external references; anything else is a `CoreValidationError` at its `svg` path. The
   WASM renderer draws the [SVG subset](HTML_PROFILE.md#parsing-wasm) and names an element outside it.
+- `flow(frame, content, { id, ... })` / `{ kind: "flow", ... }`: text that continues over columns and pages,
+  laid out into text boxes ([Flowing text](#flowing-text)).
 - Text style: `font`, `size`, `color`, `bold`, `italic`, `underline`, `strike` (`"single"`, `"double"`), `baseline`
   (`"super"`, `"sub"`), `letterSpacing`, `highlight`, `link`. Paragraph style: `align`, `lineSpacing`
   (`{ multiple }` or `{ exact }`), `spaceBefore`, `spaceAfter`, `bullet`, `tabStops`.
@@ -217,7 +219,8 @@ await toPdf(spec, { components: registrar => registerReactComponent(registrar, "
 Every result also has `layoutWarnings`: text that overflows its box, objects that overlap and objects past the page's
 edge, as objects. A spec object takes `allowOverlap: true` when it is meant to overlap others, `options.layoutErrors`
 makes chosen codes errors (`LayoutError`), and `snapshot(spec, options?)` records a spec for regression checks with
-`compareSnapshots()` ([SNAPSHOTS.md](SNAPSHOTS.md)).
+`compareSnapshots()` ([SNAPSHOTS.md](SNAPSHOTS.md)). A document with flows also returns `flows`, and `toModel()` refuses
+one ([Flowing text](#flowing-text)).
 
 The model works with `modelToHtml` and `modelToPdf`; a model with components needs their definitions there too
 (`components`, a `ComponentRegistry` or any `{ get(type, version) }`).
@@ -262,6 +265,97 @@ what that renderer draws, line breaks and positions, for both targets:
 To draw with PDFKit or Chromium and still measure, measure with a WASM renderer holding the same fonts, knowing its
 lines can break elsewhere than the renderer that draws them. Lines that do not run left to right across the box
 (`vert` on `PuppeteerGen`) are not measured: `measureText` throws.
+
+## Flowing text
+
+A flow holds text longer than one box: it fills `columns` of its frame and, with `continue`, new pages after its own,
+as many as the text needs. Before drawing, it is laid out into ordinary text boxes, one per column per page, whose
+lines break where the renderer breaks them on the document's target (PowerPoint's metrics on the PowerPoint target),
+measured as [`measureText`](#measuring-text) measures them. Each box draws what a text spec of its text draws, so the
+HTML, the PDF and the model take no new machinery, and a paragraph split between two boxes keeps the line breaks it
+has in one tall box of the same width.
+
+```ts
+import { layoutSpec, toPdf } from "@pdflapas/pptxgenjs/core";
+
+const spec = {
+    version: 1,
+    pageSize: "16:9",
+    templates: { more: { objects: [header, { kind: "slot", name: "body" }], pageNumber: { frame: { x: 12, y: 7, w: 1, h: 0.4 } } } },
+    pages: [
+        {
+            objects: [
+                {
+                    kind: "flow",
+                    id: "story",
+                    frame: { x: 0.5, y: 1.5, w: 12.3, h: 5.5 },
+                    columns: 2,
+                    gap: 0.3,
+                    content: [
+                        { runs: ["Background"], bold: true, keepWithNext: true },
+                        { runs: [longText], id: "terms" },
+                    ],
+                    style: { font: "Arial", size: 11, orphans: 2, widows: 2 },
+                    continue: { template: "more", slot: "body", frame: { x: 0.5, y: 1, w: 12.3, h: 6 } },
+                },
+            ],
+        },
+    ],
+};
+
+const { value: pdf, flows, layoutWarnings } = await toPdf(spec);
+// flows: [{ id: "story", path: "pages[0].objects[0]", boxes: [{ id: "story/1/1", page: 0, column: 0 }, ...], overflow: [] }]
+```
+
+- `frame` (`{ x, y, w, h }`), `columns` (default 1, at most 16) and `gap` (inches, default 0) place the columns of the
+  first page, each `(w - gap × (columns - 1)) / columns` wide. `content` is a string (one paragraph per `"\n"`) or
+  paragraphs as a text box has them, ids included; `style`, `inset`, `box` and `allowOverlap` are each box's. The
+  boxes are top-aligned and wrap. A flow needs an `id`.
+- `continue` makes the text that does not fit go on: each new page has its text in `continue.frame`, `columns` and
+  `gap` (each the flow's own when unset), over `under` and under `over` objects, with `background` and `pageNumber`.
+  In a document input, `continue: { template, slot }` takes them from a page template instead: its objects before
+  `{ kind: "slot", name: slot }` go under the flow, those after it over it, other slots hold their default objects,
+  and the template's background and page number apply unless `continue` sets its own. Bindings in the template read
+  the data, as on any page. The new pages follow the flow's page (after a paginated table's continuation pages, if
+  the page has one); one flow per page may continue. Page numbers and links to a page count them, as they count every
+  page.
+- Paragraph controls, on a paragraph, and `keepTogether`, `orphans` and `widows` also on the flow's `style` for every
+  paragraph: `keepWithNext` keeps the paragraph in the box where the next starts; `keepTogether` keeps its lines in one
+  box; `breakBefore: "column" | "page"` starts it in a new column or on a new page; `orphans` and `widows` (default 1)
+  are the fewest lines a split leaves in the first box and in the next. A column that the controls would leave empty
+  breaks where its lines end instead.
+- A paragraph split between boxes goes on in the next box from its next line, with the same paragraph style: its rest
+  has the same bullet indent, with a bullet that draws nothing (U+00A0), and the spaces its first part ends in are
+  left out (they hang past the line, as they do in one tall box). The line before the split is the first part's last
+  line, so a justified paragraph draws it unjustified, as any last line. Numbered paragraphs are refused: a number
+  counts on from the paragraph before it in its box, so a list would restart in each box. Use bullet characters, or
+  number the text.
+
+**Where it is laid out.** Measuring is asynchronous, so the layout is a step of its own: `toHtml()`, `toPdf()` and
+`snapshot()` lay a document out before drawing it, and `layoutSpec(spec, options?)` returns
+`{ spec, flows }`, the laid-out `DocumentSpec` (no flows left) and each flow's layout. `toModel()` stays synchronous
+and refuses a flow with a `CoreValidationError` naming `layoutSpec()`: pass it the laid-out spec, which it draws to the
+model `toHtml()` draws. The layout measures with `options.renderer` when it measures text, else with the default WASM
+renderer under Node and Bun (the browser build needs a WASM renderer); a PDF drawn by PDFKit or Chromium has its lines
+broken where the WASM layout breaks them, which those renderers may not follow.
+
+**What it reports.** Each result of a document with flows has `flows`: per flow its `id`, its `path`, its `boxes`
+(`{ id, page, column }`, `page` the index in the laid-out spec's pages, `column` from 0) and `overflow`, the
+paragraphs that did not fit (the first possibly the rest of a split one), empty when all did. Text that did not fit
+is also a `textOverflow` layout warning on the flow's last box, so `layoutErrors: ["textOverflow"]` fails on it. A
+column too short for one line of the text, or columns and gap wider than the frame, is a `CoreValidationError` at the
+frame's `h` or `w`.
+
+**Ids and regions.** The boxes are named `<flow id>/<page>/<column>`, both from 1 (`story/2/1` is the first column of
+the flow's second page), and the ids of a continuation's `under` and `over` objects (a template's objects) are named
+`<flow id>/<page>/<id>` on each page. A paragraph keeps its id in the box it starts in; the rest of a split paragraph
+carries none in the laid-out spec, so each id is there once, and its region still names it: with `regions: true` a
+paragraph id has one region in each box it lands in, `path` its place in the laid-out spec. Region paths name the
+laid-out spec, which is the expanded spec when there is no flow.
+
+Not done: `addFlow` on `PuppeteerGen`; numbered lists in a flow; text that runs right to left or vertically (not
+measured); flows inside a continuation's objects. Each column measures a window of paragraphs, doubled until it
+overflows, so a long document measures its text a few times over.
 
 ## Errors
 

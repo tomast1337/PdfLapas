@@ -1,0 +1,372 @@
+// Flow layout (#1065): each flow of a checked document split into one fixed text box per column per page, its lines
+// broken by the renderer's own measurement on the document's target, so a box draws what a text spec of its text draws.
+// Pure but for `measure`: the spec is read, never written. Browser-safe.
+import { POINTS_PER_INCH } from "@pdflapas/model";
+import type { MeasuredLine } from "#src/PuppeteerGen";
+import { CoreValidationError } from "./schema";
+import type { Coord, DocumentSpec, FlowParagraph, FlowSpec, ObjectSpec, PageSpec, Paragraph, Run, TextSpec } from "./spec";
+
+/**
+ * One text box of a laid-out flow: its `id` (`<flow id>/<page>/<column>`, both from 1), the index of its page in the
+ * laid-out spec's `pages` and its column, from 0.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type FlowBox = { id: string; page: number; column: number };
+
+/**
+ * How a flow was laid out: its `id`, its `path` in the expanded spec, its `boxes` in reading order and the paragraphs
+ * that did not fit (`overflow`, empty when all did), the first of them the rest of a split paragraph.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type FlowLayout = { id: string; path: string; boxes: readonly FlowBox[]; overflow: readonly FlowParagraph[] };
+
+/** The lines of a top-aligned text box, in inches from its top left, as measureText() reports them. */
+export type FlowMeasure = (box: TextSpec) => Promise<readonly MeasuredLine[]>;
+
+/** A paragraph waiting to be placed; `continued` when it is the rest of one split at a line. */
+type Item = { paragraph: FlowParagraph; continued: boolean };
+
+const LINE_FEED = /\r\n?/g;
+// Paragraphs measured at once for a column, doubled until they overflow it.
+const WINDOW = 8;
+// How far past a column's bottom a line may reach, in inches: float noise, not layout.
+const EPSILON = 0.001;
+// A bullet with no glyph: the rest of a split paragraph keeps its bullet's indent, so its lines wrap as they did.
+const NO_GLYPH = "\u00A0";
+
+/** Inches of a frame value: a percentage is of `page` inches. */
+function inches(value: Coord, page: number): number {
+    return typeof value === "number" ? value : (Number.parseFloat(value) / 100) * page;
+}
+
+/** A run as an object, its line feeds as "\n", so offsets into its text match the measured lines. */
+function runObject(run: Run): { text: string } & Exclude<Run, string> {
+    return typeof run === "string" ? { text: run.replace(LINE_FEED, "\n") } : { ...run, text: run.text.replace(LINE_FEED, "\n") };
+}
+
+/** The runs holding characters `from` to `to` of the paragraph's text; at least one, so an empty paragraph stays one. */
+function sliceRuns(runs: readonly Run[], from: number, to: number): Run[] {
+    const sliced: Run[] = [];
+    let at = 0;
+
+    for (const run of runs) {
+        const object = runObject(run);
+        const text = object.text.slice(Math.max(0, from - at), Math.max(0, to - at));
+
+        at += object.text.length;
+
+        if (text !== "") {
+            sliced.push({ ...object, text });
+        }
+    }
+
+    return sliced.length ? sliced : [""];
+}
+
+/**
+ * `item` split after its first `count` lines (`lines`, the measured text of each): the head holds them, the tail the
+ * rest, starting where the next line starts. A line ending in a line break gives the break to neither, and the spaces the
+ * head's last line ends in go to neither.
+ */
+function split(item: Item, lines: readonly string[], count: number): [Item, Item] {
+    const { runs } = item.paragraph;
+    let source = "";
+
+    for (const run of runs) {
+        source += runObject(run).text;
+    }
+
+    let at = 0;
+    let end = 0;
+
+    for (let line = 0; line < count; line++) {
+        const text = lines[line] ?? "";
+
+        for (let index = 0; index < text.length; index++) {
+            if (source[at] !== text[index]) {
+                throw new Error(`flow layout: the measured line ${JSON.stringify(text)} is not the paragraph's text at ${at}`);
+            }
+
+            at++;
+        }
+
+        // The spaces a line ends in hang past it mid-paragraph, but count at a paragraph's end: the head leaves them out.
+        end = at - (/ *$/.exec(text)?.[0].length ?? 0);
+        at += source[at] === "\n" ? 1 : 0;
+    }
+
+    const { breakBefore: _breakBefore, ...tail } = item.paragraph;
+
+    return [
+        { paragraph: { ...item.paragraph, runs: sliceRuns(runs, 0, end) }, continued: item.continued },
+        { paragraph: { ...tail, runs: sliceRuns(runs, at, source.length) }, continued: true },
+    ];
+}
+
+/**
+ * Lays out every flow of `spec`: each is replaced by its boxes on its page, and, when it continues, followed by the new
+ * pages its text needs. Returns the laid-out spec, each flow's layout, and the paragraph id of each box whose first
+ * paragraph is the rest of a split one (that part carries no id in the spec, which holds each id once). Throws
+ * CoreValidationError for a column with no width or too short for a line.
+ */
+export async function layoutFlows(
+    spec: DocumentSpec,
+    defaults: { page: { width: number; height: number }; inset: readonly [number, number, number, number] },
+    measure: FlowMeasure,
+): Promise<{ spec: DocumentSpec; flows: FlowLayout[]; continued: Map<string, string> }> {
+    const pages: PageSpec[] = [];
+    const flows: FlowLayout[] = [];
+    const continued = new Map<string, string>();
+
+    for (const [pageIndex, page] of spec.pages.entries()) {
+        const objects: ObjectSpec[] = [];
+        const after: PageSpec[] = [];
+        const pageNumber = pages.length;
+
+        pages.push(page);
+
+        for (const [objectIndex, object] of page.objects.entries()) {
+            if (object.kind !== "flow") {
+                objects.push(object);
+                continue;
+            }
+
+            const path = `pages[${pageIndex}].objects[${objectIndex}]`;
+            const result = await layoutFlow(object, path, defaults, measure, continued);
+            const boxes: FlowBox[] = [];
+
+            for (const [flowPage, pieces] of result.pages.entries()) {
+                const at = flowPage === 0 ? pageNumber : pageNumber + after.length + 1;
+
+                for (const piece of pieces) {
+                    boxes.push({ id: piece.box.id ?? "", page: at, column: piece.column });
+                }
+
+                if (flowPage === 0) {
+                    for (const piece of pieces) {
+                        objects.push(piece.box);
+                    }
+
+                    continue;
+                }
+
+                const { under = [], over = [], background, pageNumber: number } = object.continue ?? {};
+                const prefix = `${object.id}/${flowPage + 1}/`;
+
+                after.push({
+                    objects: [...namedCopy(under, prefix), ...pieces.map(piece => piece.box), ...namedCopy(over, prefix)],
+                    ...(background ? { background } : {}),
+                    ...(number ? { pageNumber: number } : {}),
+                });
+            }
+
+            flows.push({ id: object.id, path, boxes, overflow: result.overflow });
+        }
+
+        pages[pageNumber] = { ...page, objects };
+        pages.push(...after);
+    }
+
+    return { spec: { ...spec, pages }, flows, continued };
+}
+
+/** A copy of `objects` with each id, theirs and their paragraphs', rows' and cells', named `prefix` + id. */
+function namedCopy(objects: readonly ObjectSpec[], prefix: string): ObjectSpec[] {
+    const copy = [...structuredClone(objects)];
+    const visit = (node: unknown): void => {
+        if (Array.isArray(node)) {
+            for (const item of node) {
+                visit(item);
+            }
+
+            return;
+        }
+
+        if (typeof node !== "object" || node === null) {
+            return;
+        }
+
+        // `as`: a non-null, non-array object of a spec is a record of its fields.
+        const record = node as Record<string, unknown>;
+
+        for (const [key, value] of Object.entries(record)) {
+            if (key === "id" && typeof value === "string") {
+                record.id = `${prefix}${value}`;
+            } else if (!(key === "component" && record.kind === "component")) {
+                // Component props are the component's own JSON, whatever keys they have.
+                visit(value);
+            }
+        }
+    };
+
+    visit(copy);
+
+    return copy;
+}
+
+/** One flow's boxes, page by page (the first is the flow's own), and what did not fit. */
+async function layoutFlow(
+    flow: FlowSpec,
+    path: string,
+    { page, inset: defaultInset }: { page: { width: number; height: number }; inset: readonly [number, number, number, number] },
+    measure: FlowMeasure,
+    continued: Map<string, string>,
+): Promise<{ pages: { box: TextSpec; column: number }[][]; overflow: FlowParagraph[] }> {
+    const { keepTogether: _keepTogether, orphans = 1, widows = 1, ...style } = flow.style ?? {};
+    const keepAll = flow.style?.keepTogether ?? false;
+    let queue: Item[] = [];
+
+    for (const line of typeof flow.content === "string" ? flow.content.split(/\r\n?|\n/) : []) {
+        queue.push({ paragraph: { runs: [line] }, continued: false });
+    }
+
+    for (const paragraph of typeof flow.content === "string" ? [] : flow.content) {
+        queue.push({ paragraph, continued: false });
+    }
+
+    const pages: { box: TextSpec; column: number }[][] = [];
+    const { inset } = flow;
+    const [, , bottomInset] = typeof inset === "number" ? [inset, inset, inset] : (inset ?? defaultInset);
+    const bottom = bottomInset / POINTS_PER_INCH;
+
+    /** The text box of `items` in a column. */
+    const box = (items: readonly Item[], frame: TextSpec["frame"], id: string): TextSpec => {
+        const content: Paragraph[] = [];
+
+        for (const { paragraph, continued: rest } of items) {
+            const { keepWithNext: _keepWithNext, keepTogether: _keep, breakBefore: _break, orphans: _orphans, widows: _widows, id: paragraphId, ...own } = paragraph;
+            const bullet = own.bullet ?? style.bullet;
+
+            content.push({ ...own, ...(rest && bullet && bullet.type === "bullet" ? { bullet: { ...bullet, char: NO_GLYPH } } : {}), ...(rest || paragraphId === undefined ? {} : { id: paragraphId }) });
+        }
+
+        return {
+            kind: "text",
+            id,
+            frame,
+            content,
+            ...(Object.keys(style).length ? { style } : {}),
+            ...(inset === undefined ? {} : { inset }),
+            ...(flow.box ? { box: flow.box } : {}),
+            ...(flow.allowOverlap ? { allowOverlap: true } : {}),
+        };
+    };
+
+    for (let flowPage = 0; queue.length; flowPage++) {
+        // A new page takes the continuation's frame, columns and gap, each the flow's own when unset.
+        const next = flowPage === 0 ? {} : (flow.continue ?? {});
+        const area = next.frame ?? flow.frame;
+        const framePath = next.frame ? `${path}.continue.frame` : `${path}.frame`;
+        const columns = next.columns ?? flow.columns ?? 1;
+        const gap = next.gap ?? flow.gap ?? 0;
+        const x = inches(area.x, page.width);
+        const y = inches(area.y, page.height);
+        const h = inches(area.h, page.height);
+        const width = (inches(area.w, page.width) - gap * (columns - 1)) / columns;
+        const pieces: { box: TextSpec; column: number }[] = [];
+
+        if (width <= 0) {
+            throw new CoreValidationError([{ path: `${framePath}.w`, message: `leaves no width for ${columns} columns ${gap}in apart` }]);
+        }
+
+        for (let column = 0; column < columns && queue.length; column++) {
+            if (column > 0 && queue[0]?.paragraph.breakBefore === "page") {
+                break;
+            }
+
+            const frame = { x: x + column * (width + gap), y, w: width, h };
+            const id = `${flow.id}/${flowPage + 1}/${column + 1}`;
+            // The paragraphs up to the next that starts a column or page, measured a window at a time until they overflow.
+            let cut = 1;
+
+            while (cut < queue.length && queue[cut]?.paragraph.breakBefore === undefined) {
+                cut++;
+            }
+
+            let count = Math.min(cut, WINDOW);
+            let lines = await measure(box(queue.slice(0, count), frame, id));
+            let overflowing = lines.findIndex(line => line.bottom > h - bottom + EPSILON);
+
+            while (overflowing < 0 && count < cut) {
+                count = Math.min(cut, count * 2);
+                lines = await measure(box(queue.slice(0, count), frame, id));
+                overflowing = lines.findIndex(line => line.bottom > h - bottom + EPSILON);
+            }
+
+            let taken = count;
+
+            if (overflowing >= 0) {
+                // The paragraph of the first line that does not fit, and how many of its lines do.
+                const index = lines[overflowing]?.paragraph ?? 0;
+                const item = queue[index];
+                const own: string[] = [];
+                let fitting = 0;
+
+                for (const [lineIndex, line] of lines.entries()) {
+                    if (line.paragraph === index) {
+                        own.push(line.text);
+                        fitting += lineIndex < overflowing ? 1 : 0;
+                    }
+                }
+
+                const keep = item?.paragraph.keepTogether ?? keepAll;
+                const least = item?.paragraph.orphans ?? orphans;
+                const rest = item?.paragraph.widows ?? widows;
+                let lead = fitting > 0 && (keep || fitting < least) ? 0 : fitting;
+
+                if (lead > 0 && own.length - lead < rest) {
+                    lead = own.length - rest >= least ? own.length - rest : 0;
+                }
+
+                taken = index;
+
+                // A paragraph kept with the next goes to the next column with it.
+                while (lead === 0 && taken > 0 && queue[taken - 1]?.paragraph.keepWithNext) {
+                    taken--;
+                }
+
+                // A column that keeping would leave empty breaks where its lines end instead, as it can do no better.
+                if (taken === 0 && lead === 0) {
+                    taken = index;
+                    lead = fitting;
+                }
+
+                if (taken === 0 && lead === 0) {
+                    throw new CoreValidationError([{ path: `${framePath}.h`, message: "is too short for one line of the flow's text in a column" }]);
+                }
+
+                if (lead > 0 && item) {
+                    const [first, second] = split(item, own, lead);
+
+                    queue = [...queue.slice(0, index), first, second, ...queue.slice(index + 1)];
+                    taken = index + 1;
+                }
+            }
+
+            const [leading] = queue;
+
+            if (leading?.continued && leading.paragraph.id !== undefined) {
+                continued.set(id, leading.paragraph.id);
+            }
+
+            pieces.push({ box: box(queue.slice(0, taken), frame, id), column });
+            queue = queue.slice(taken);
+        }
+
+        pages.push(pieces);
+
+        if (!flow.continue) {
+            break;
+        }
+    }
+
+    const overflow: FlowParagraph[] = [];
+
+    for (const { paragraph } of queue) {
+        overflow.push(paragraph);
+    }
+
+    return { pages, overflow };
+}

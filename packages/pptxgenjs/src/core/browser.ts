@@ -1,0 +1,50 @@
+// Browser-safe entry of `@pdflapas/pptxgenjs/core` (#459, experimental): no puppeteer, jsdom or node:* modules
+// (tests/core.test.ts, scripts/build.ts). core/node.ts is the same API on the Node entry's PuppeteerGen.
+import type { HtmlPresentationDocument, NormalizedPresentation } from "@pdflapas/model";
+import { PuppeteerGen } from "#src/PuppeteerGen";
+import { type Built, CORE_DEFAULTS, type CoreOptions, specDeck } from "./deck";
+import { CoreValidationError } from "./schema";
+import type { DocumentSpec } from "./spec";
+
+/**
+ * The normalized model of a document spec, as PuppeteerGen getModel() returns it: modelToHtml() and modelToPdf() take it.
+ * Throws CoreValidationError for an invalid spec; the spec is copied, never modified.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export function toModel(spec: DocumentSpec, options: CoreOptions = {}): Built<NormalizedPresentation> {
+    const deck = specDeck(spec, options, PuppeteerGen);
+    const value = deck.getModel();
+
+    return { value, warnings: deck.warnings() };
+}
+
+/**
+ * The HTML document every renderer draws. Throws CoreValidationError for an invalid spec.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export async function toHtml(spec: DocumentSpec, options: CoreOptions = {}): Promise<Built<HtmlPresentationDocument>> {
+    const deck = specDeck(spec, options, PuppeteerGen);
+    const value = await deck.toHtml();
+
+    return { value, warnings: deck.warnings() };
+}
+
+/**
+ * PDF bytes drawn by `options.renderer`, which the browser build needs. Throws CoreValidationError for an invalid spec.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export async function toPdf(spec: DocumentSpec, options: CoreOptions = {}): Promise<Built<Uint8Array>> {
+    const deck = specDeck(spec, options, PuppeteerGen);
+    const value = await deck.toPdf();
+
+    return { value, warnings: deck.warnings() };
+}
+
+export { CORE_DEFAULTS, CoreValidationError };
+export { shape, text } from "./spec";
+export type { Built, CoreOptions } from "./deck";
+export type { CoreValidationIssue } from "./schema";
+export type { BoxStyle, Color, Coord, DocumentSpec, Frame, LineDash, ObjectSpec, PageSizeSpec, PageSpec, Paragraph, ParagraphStyle, Run, ShapeSpec, TextSpec, TextStyle } from "./spec";

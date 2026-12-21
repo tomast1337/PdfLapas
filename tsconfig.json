@@ -40,6 +40,7 @@
       "@pdflapas/puppeteer": ["./packages/puppeteer/src/index.ts"],
       "@pdflapas/pptxgenjs": ["./packages/pptxgenjs/src/index.ts"],
       "@pdflapas/pptxgenjs/html": ["./packages/pptxgenjs/src/html.ts"],
+      "@pdflapas/pptxgenjs/core": ["./packages/pptxgenjs/src/core/node.ts"],
       "@pdflapas/wasm": ["./packages/wasm/src/node.ts"],
       "@pdflapas/pdfkit": ["./packages/pdfkit/src/node.ts"],
       "@pdflapas/react": ["./packages/react/src/index.ts"],

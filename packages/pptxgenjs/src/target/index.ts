@@ -700,3 +700,6 @@ export type RenderingTarget = keyof typeof RENDERING_TARGETS;
 
 /** `PuppeteerGen` without a `target`: the LibreOffice rendering that existing decks and the visual reference use. */
 export const DEFAULT_RENDERING_TARGET: RenderingTarget = "libreoffice";
+
+/** The core spec API (`@pdflapas/pptxgenjs/core`) without a `target`: PowerPoint's rendering (#459). */
+export const CORE_RENDERING_TARGET: RenderingTarget = "powerpoint";

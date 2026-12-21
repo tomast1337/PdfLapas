@@ -16,6 +16,13 @@
       "types": "./dist/html.d.ts",
       "import": "./dist/html.js",
       "default": "./dist/html.js"
+    },
+    "./core": {
+      "types": "./dist/core/browser.d.ts",
+      "browser": "./dist/core/browser.js",
+      "bun": "./dist/core/node.js",
+      "node": "./dist/core/node.js",
+      "default": "./dist/core/browser.js"
     }
   },
   "imports": {

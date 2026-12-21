@@ -154,6 +154,9 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 
 Not breaking, listed so a user of 0.1.1 knows they exist.
 
+- Experimental `@pdflapas/pptxgenjs/core`: a document as plain data (text boxes and preset shapes) to `toModel()`,
+  `toHtml()` and `toPdf()`, checked whole with one `CoreValidationError` (docs/CORE.md).
+  [#459](https://github.com/tomast1337/PdfLapas/issues/459)
 - `toHtml()`, the self-contained HTML every renderer draws (docs/HTML_PROFILE.md), and `getModel()` /
   `parseModel()` for the JSON model (none of them in 0.1.1); `modelToPdf()` renders a model. [#813](https://github.com/tomast1337/PdfLapas/pull/813)
 - Worker pools: `createWasmRendererPool()` [#610](https://github.com/tomast1337/PdfLapas/pull/610) and

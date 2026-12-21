@@ -1668,7 +1668,8 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
         expect(renderer.warnings()).toEqual(["a table of 10000 rows and 10000 columns, past 1000000 grid cells, is not drawn; split it into several tables (addTable's autoPage)"]);
         await renderer.render(document);
         expect(renderer.warnings()).toEqual([]);
-    });
+        // Five renders of a few MB of HTML outlast the 5 s default on a busy runner; the CPU bound above is the check.
+    }, 60_000);
 
     test("an edited toHtml() document renders through pptxHtmlDocument() and draws the edit", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });

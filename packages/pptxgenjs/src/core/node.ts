@@ -5,10 +5,11 @@ import { compareSnapshots, type DocumentSnapshot, snapshot as deckSnapshot } fro
 import { LayoutError } from "#src/LayoutError";
 // The package's main entry, which the build keeps an import of, so the shared WASM renderer is one per process.
 import { PuppeteerGen } from "#src/index";
-import { type Built, built, CORE_DEFAULTS, type CoreOptions, measureSpecText, type MeasureTextOptions, specDeck } from "./deck";
+import { type Built, built, checkedDocument, CORE_DEFAULTS, type CoreOptions, laidOutDeck, laidOutSpec, measureSpecText, type MeasureTextOptions, refuseFlows, specDeck, withFlowWarnings } from "./deck";
+import type { FlowLayout } from "./flow";
 import { CoreValidationError } from "./schema";
 import type { MeasuredLine, TextMeasurement } from "#src/PuppeteerGen";
-import type { DocumentInput, TextSpec } from "./spec";
+import type { DocumentInput, DocumentSpec, TextSpec } from "./spec";
 
 /**
  * The normalized model of a document spec, as PuppeteerGen getModel() returns it: modelToHtml() and modelToPdf() take it.
@@ -18,7 +19,10 @@ import type { DocumentInput, TextSpec } from "./spec";
  * @experimental The core spec may change in a minor release.
  */
 export function toModel(input: DocumentInput, options: CoreOptions = {}): Built<NormalizedPresentation> {
-    const { deck, spec } = specDeck(input, options, PuppeteerGen);
+    const spec = checkedDocument(input, options);
+
+    refuseFlows(spec);
+    const deck = specDeck(spec, options, PuppeteerGen);
     const value = deck.getModel();
 
     return built(value, deck, spec, options, layoutWarnings(value));
@@ -30,10 +34,10 @@ export function toModel(input: DocumentInput, options: CoreOptions = {}): Built<
  * @experimental The core spec may change in a minor release.
  */
 export async function toHtml(input: DocumentInput, options: CoreOptions = {}): Promise<Built<HtmlPresentationDocument>> {
-    const { deck, spec } = specDeck(input, options, PuppeteerGen);
+    const { deck, spec, layout } = await laidOutDeck(input, options, PuppeteerGen);
     const value = await deck.toHtml();
 
-    return built(value, deck, spec, options, deck.layoutWarnings());
+    return built(value, deck, spec, options, deck.layoutWarnings(), layout);
 }
 
 /**
@@ -42,10 +46,10 @@ export async function toHtml(input: DocumentInput, options: CoreOptions = {}): P
  * @experimental The core spec may change in a minor release.
  */
 export async function toPdf(input: DocumentInput, options: CoreOptions = {}): Promise<Built<Uint8Array>> {
-    const { deck, spec } = specDeck(input, options, PuppeteerGen);
+    const { deck, spec, layout } = await laidOutDeck(input, options, PuppeteerGen);
     const value = await deck.toPdf();
 
-    return built(value, deck, spec, options, deck.layoutWarnings());
+    return built(value, deck, spec, options, deck.layoutWarnings(), layout);
 }
 
 /**
@@ -55,7 +59,26 @@ export async function toPdf(input: DocumentInput, options: CoreOptions = {}): Pr
  * @experimental The core spec may change in a minor release.
  */
 export async function snapshot(input: DocumentInput, options: CoreOptions = {}): Promise<DocumentSnapshot> {
-    return deckSnapshot(specDeck(input, options, PuppeteerGen).deck);
+    const { deck, layout } = await laidOutDeck(input, options, PuppeteerGen);
+    const recorded = await deckSnapshot(deck);
+
+    return layout ? { ...recorded, layoutWarnings: withFlowWarnings(recorded.layoutWarnings, deck, layout) } : recorded;
+}
+
+/**
+ * The document expanded, checked and its flows laid out: each flow replaced by one text box per column it fills, its
+ * lines broken where the renderer breaks them on the document's target (measureText()), and the pages it continues on
+ * inserted after its own (docs/CORE.md, "Flowing text"). `flows` reports each flow's boxes and the text that did not
+ * fit. toModel() draws the spec; toHtml(), toPdf() and snapshot() lay a document out themselves. Measures with
+ * `options.renderer` when it measures text, else as measureText() does. Throws CoreValidationError for an invalid
+ * spec, a column with no width or too short for one line.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export async function layoutSpec(input: DocumentInput, options: CoreOptions = {}): Promise<{ spec: DocumentSpec; flows: readonly FlowLayout[] }> {
+    const { spec, layout } = await laidOutSpec(checkedDocument(input, options), options, PuppeteerGen);
+
+    return { spec, flows: layout?.flows ?? [] };
 }
 
 export type { DocumentSnapshot, SnapshotChange, SnapshotComparison, SnapshotField, SnapshotSet } from "#src/snapshot";
@@ -74,11 +97,12 @@ export async function measureText(content: TextSpec["content"], options: Measure
 }
 
 export { compareSnapshots, CORE_DEFAULTS, CoreValidationError, LayoutError };
-export { component, image, shape, svg, table, text } from "./spec";
+export { component, flow, image, shape, svg, table, text } from "./spec";
 export { expandSpec, type ExpandOptions } from "./expand";
 export type { Built, ComponentRegistrar, CoreOptions, MeasureTextOptions } from "./deck";
 export type { MeasuredLine, TextMeasurement };
 export type { SpecRegion } from "./regions";
+export type { FlowBox, FlowLayout } from "./flow";
 export type { CoreValidationIssue } from "./schema";
 export type {
     BackgroundSpec,
@@ -97,6 +121,11 @@ export type {
     Coord,
     DocumentInput,
     DocumentSpec,
+    FlowContinue,
+    FlowControls,
+    FlowInput,
+    FlowParagraph,
+    FlowSpec,
     Frame,
     ImageSpec,
     LineDash,

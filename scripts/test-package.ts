@@ -164,7 +164,7 @@ import PuppeteerGen, {
     type PptxTextPropsOptions,
 } from "${names.main}";
 import { blacklineModel, blacklineSideBySide, changeLine, diffDecks, diffHtml, sideBySideComponents } from "@pdflapas/diff";
-import { CoreValidationError, expandSpec, measureText, table, text, toModel as coreToModel, toPdf as coreToPdf, type TextMeasurement } from "@pdflapas/pptxgenjs/core";
+import { CoreValidationError, expandSpec, flow, layoutSpec, measureText, table, text, toModel as coreToModel, toPdf as coreToPdf, type TextMeasurement } from "@pdflapas/pptxgenjs/core";
 
 const options: PptxTextPropsOptions = {
     x: 1, y: 1, w: 3, h: 1,
@@ -228,6 +228,11 @@ const templated = { version: 1, pageSize: "16:9", templates: { plain: { objects:
 const expanded = expandSpec(templated, { data: { title: "Bound" } }).pages[0]?.objects[0];
 if (expanded?.kind !== "text" || expanded.id !== "title" || JSON.stringify(expanded.content) !== '[{"runs":[{"text":"Bound"}]}]') throw new Error("Built core subpath did not expand a template and a binding");
 if (coreToModel(templated, { data: { title: "Bound" } }).value.slides[0]?.objects[0]?.kind !== "text") throw new Error("Built core subpath did not draw an expanded document");
+// Flowing text (#1065): long text over two columns and a continuation page, measured by the shared default renderer.
+const flowing = { version: 1, pageSize: "16:9", pages: [{ objects: [flow({ x: 0.5, y: 0.5, w: 6, h: 1 }, "Flowing text in the packed package. ".repeat(40), { id: "story", columns: 2, gap: 0.5, style: { font: "Arial" }, continue: {} })] }] } as const;
+const laid = await layoutSpec(flowing);
+if (laid.spec.pages.length < 2 || laid.flows[0]?.boxes[1]?.id !== "story/1/2" || laid.flows[0]?.overflow.length !== 0) throw new Error(\`Built core subpath laid out \${JSON.stringify(laid.flows)}\`);
+if (new TextDecoder("latin1").decode((await coreToPdf(flowing)).value.subarray(0, 5)) !== "%PDF-") throw new Error("Built core subpath did not draw a flow");
 await closeBrowser();
 await closeDefaultRenderer();
 console.log("standalone package consumer passed");

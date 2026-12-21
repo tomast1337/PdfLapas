@@ -1,12 +1,12 @@
 import {
     assertHtmlPresentationDocument,
-    assertLinkUrl,
     checkImagePixels,
     type HtmlPresentationDocument,
     type ImagePixelLimits,
     imagePixelLimits,
     inches,
     inchesToPixels,
+    linkUrlCheck,
     MAX_LINE_START_RELAYOUTS,
     MAX_TEXT_FIT_STEPS,
     type MissingFont,
@@ -127,7 +127,11 @@ export class PuppeteerPdfRenderer implements PresentationRenderer {
                 const links = await page.evaluate(placeLinkPlaceholders, LINK_PLACEHOLDER);
 
                 for (const { href, object } of links) {
-                    assertLinkUrl(href, object);
+                    const checked = linkUrlCheck(href, object);
+
+                    if (checked.kind === "invalid") {
+                        throw new Error(checked.message);
+                    }
                 }
 
                 const uris = links.map(({ href }) => href);

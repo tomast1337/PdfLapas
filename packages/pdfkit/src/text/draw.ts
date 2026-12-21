@@ -1,6 +1,6 @@
 // Draws a laid-out text box: highlights, glyphs, decorations, links and bullets, on the profile's line boxes.
 import { type Effect, sameEffect } from "#src/effect/index";
-import { assertLinkUrl, pixelsToPoints, pointsToPixels, pt, px } from "@pdflapas/model";
+import { linkUrlCheck, pixelsToPoints, pointsToPixels, pt, px } from "@pdflapas/model";
 import { type Face, uprightMetrics } from "#src/fonts";
 import { captureFill, captureGlyphs, captureStroke, fill, type GlyphPiece, glyphs, type Paint, stroke, useFace } from "#src/paint";
 import { PDF_MITER_LIMIT } from "#src/path";
@@ -540,7 +540,12 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
                 if (link?.slide !== undefined) {
                     doc.goTo(x, y - m.ascent, fragment.width, m.ascent + m.descent, `slide-${link.slide}`);
                 } else if (link?.href !== undefined) {
-                    assertLinkUrl(link.href, "a text run");
+                    const checked = linkUrlCheck(link.href, "a text run");
+
+                    if (checked.kind === "invalid") {
+                        throw new Error(checked.message);
+                    }
+
                     doc.link(x, y - m.ascent, fragment.width, m.ascent + m.descent, link.href);
                 }
             }

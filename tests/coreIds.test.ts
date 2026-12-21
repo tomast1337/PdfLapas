@@ -59,12 +59,12 @@ describe("core spec ids", () => {
         ]);
     });
 
-    test("an id is a letter, then letters, digits, _, ., : or -", () => {
+    test("an id is a letter, then letters, digits, _, ., :, / or -", () => {
         const spec = (id: string) => ({ version: 1, pageSize: "16:9", pages: [{ objects: [{ kind: "shape", id, frame: { x: 0, y: 0, w: 1, h: 1 }, geometry: { preset: "rect" } }] }] });
 
-        expect(issuesOf(spec("a-1_b.c:d"))).toEqual([]);
+        expect(issuesOf(spec("a-1_b.c:d/e"))).toEqual([]);
         for (const id of ["", "1a", "a b", "_a", 'a"b']) {
-            expect(issuesOf(spec(id))).toEqual([{ path: "pages[0].objects[0].id", message: 'expected an id: a letter, then letters, digits, "_", ".", ":" or "-"' }]);
+            expect(issuesOf(spec(id))).toEqual([{ path: "pages[0].objects[0].id", message: 'expected an id: a letter, then letters, digits, "_", ".", ":", "/" or "-"' }]);
         }
     });
 

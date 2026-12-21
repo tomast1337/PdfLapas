@@ -35,7 +35,7 @@ const extent = coordFrom(0);
 const size = extent.refine(value => Number.parseFloat(String(value)) > 0, { error: "expected a size above 0" });
 const color = z.custom<Color>(value => typeof value === "string" && HEX_COLOR.test(value), { error: 'expected a colour as "#RRGGBB"' });
 const points = (max: number) => z.number().min(0).max(max);
-const idSchema = z.string().regex(SPEC_ID_PATTERN, { error: 'expected an id: a letter, then letters, digits, "_", ".", ":" or "-"' }).optional();
+const idSchema = z.string().regex(SPEC_ID_PATTERN, { error: 'expected an id: a letter, then letters, digits, "_", ".", ":", "/" or "-"' }).optional();
 
 const frameSchema = z.strictObject({ x: coord, y: coord, w: extent, h: extent, rotate: z.number().min(-360).max(360).optional(), flipH: z.boolean().optional(), flipV: z.boolean().optional() });
 
@@ -59,6 +59,27 @@ const textStyleFields = {
     highlight: color.optional(),
     link: linkSchema,
 };
+
+/**
+ * The schema `pick` chooses for a value, by its shape, with that schema's issues at their own paths. A zod union that no
+ * option matches reports "Invalid input" at the union, which hides where inside a paragraph list or a run the problem is
+ * (a bound value of the wrong type, a bad bullet).
+ */
+function shaped<S extends z.ZodType>(pick: (value: unknown) => S) {
+    return z.unknown().transform((value, context): z.output<S> => {
+        const result = pick(value).safeParse(value);
+
+        if (result.success) {
+            return result.data;
+        }
+
+        for (const issue of result.error.issues) {
+            context.addIssue({ code: "custom", path: issue.path, message: issue.message });
+        }
+
+        return z.NEVER;
+    });
+}
 
 const bulletSchema = z.discriminatedUnion(
     "type",
@@ -108,33 +129,14 @@ const paragraphStyleFields = {
     lineSpacing: z.union([z.strictObject({ multiple: z.number().gt(0).max(MAX_LINE_MULTIPLE) }), z.strictObject({ exact: z.number().gt(0).max(MAX_SPACING_PT) })]).optional(),
     spaceBefore: points(MAX_SPACING_PT).optional(),
     spaceAfter: points(MAX_SPACING_PT).optional(),
-    // `false` beside the bullets without a union, which would hide where inside a paragraph the problem is: zod reports a
-    // union with no match as "Invalid input" at the paragraph list, so the bullet's own issues are passed on, not aborting.
-    bullet: z
-        .unknown()
-        .transform((value, context) => {
-            if (value === false) {
-                return false as const;
-            }
-
-            const result = bulletSchema.safeParse(value);
-
-            if (result.success) {
-                return result.data;
-            }
-
-            for (const issue of result.error.issues) {
-                context.addIssue({ code: "custom", path: issue.path, message: issue.message, continue: true });
-            }
-
-            return z.NEVER;
-        })
-        .optional(),
+    bullet: shaped(value => (value === false ? z.literal(false) : bulletSchema)).optional(),
     tabStops: z.array(z.strictObject({ position: z.number().gt(0).max(MAX_PAGE_INCHES), align: z.enum(["left", "center", "right", "decimal"]).optional() })).optional(),
 };
 
-const runSchema = z.union([z.string(), z.strictObject({ text: z.string(), ...textStyleFields })]);
-const contentSchema = z.union([z.string(), z.array(z.strictObject({ runs: z.array(runSchema).min(1, { error: 'a paragraph needs at least one run; write [""] for an empty one' }), id: idSchema, ...paragraphStyleFields, ...textStyleFields })).min(1)]);
+const runObjectSchema = z.strictObject({ text: z.string(), ...textStyleFields });
+const runSchema = shaped(value => (typeof value === "string" ? z.string() : runObjectSchema));
+const paragraphsSchema = z.array(z.strictObject({ runs: z.array(runSchema).min(1, { error: 'a paragraph needs at least one run; write [""] for an empty one' }), id: idSchema, ...paragraphStyleFields, ...textStyleFields })).min(1);
+const contentSchema = shaped(value => (typeof value === "string" ? z.string() : paragraphsSchema));
 const valignSchema = z.enum(["top", "middle", "bottom"]).optional();
 const insetSchema = z.union([points(MAX_SPACING_PT), z.tuple([points(MAX_SPACING_PT), points(MAX_SPACING_PT), points(MAX_SPACING_PT), points(MAX_SPACING_PT)])]).optional();
 
@@ -198,7 +200,8 @@ const span = z.number().int().min(1);
 export function rowCells(row: RowSpec | undefined): readonly CellSpec[] {
     return row === undefined ? [] : "cells" in row ? row.cells : row;
 }
-const cellsSchema = z.array(z.union([z.string(), z.strictObject({ content: contentSchema, colspan: span.optional(), rowspan: span.optional(), id: idSchema, ...cellStyleFields })]));
+const cellObjectSchema = z.strictObject({ content: contentSchema, colspan: span.optional(), rowspan: span.optional(), id: idSchema, ...cellStyleFields });
+const cellsSchema = z.array(shaped(value => (typeof value === "string" ? z.string() : cellObjectSchema)));
 const tableInches = z.number().gt(0).max(MAX_PAGE_INCHES);
 
 const tableSchema = z
@@ -206,7 +209,7 @@ const tableSchema = z
         kind: z.literal("table"),
         id: idSchema,
         frame: z.strictObject({ x: coord, y: coord, w: size.optional(), h: size.optional() }),
-        rows: z.array(z.union([cellsSchema, z.strictObject({ cells: cellsSchema, id: idSchema })], { error: "expected a row: an array of cells, or { cells, id }" })).min(1),
+        rows: z.array(shaped(value => (Array.isArray(value) ? cellsSchema : z.strictObject({ cells: cellsSchema, id: idSchema }, { error: "expected a row: an array of cells, or { cells, id }" })))).min(1),
         columns: z.array(tableInches).min(1).optional(),
         rowHeights: z.array(tableInches).min(1).optional(),
         style: z.strictObject(cellStyleFields).optional(),
@@ -339,6 +342,16 @@ const documentSchema: z.ZodType<DocumentSpec> = z
             z.strictObject({
                 objects: z.array(z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema, componentSchema, svgSchema], { error: 'expected an object with kind "text", "shape", "image", "table", "component" or "svg"' })),
                 background: z.union([z.strictObject({ color }), z.strictObject({ image: imageSourceSchema })], { error: "expected a background { color } or { image }" }).optional(),
+                id: idSchema,
+                pageNumber: z
+                    .strictObject({
+                        frame: boxFrameSchema,
+                        style: z.strictObject({ font: textStyleFields.font, size: textStyleFields.size, color: textStyleFields.color, bold: textStyleFields.bold }).optional(),
+                        align: z.enum(["left", "center", "right"]).optional(),
+                        valign: valignSchema,
+                        inset: insetSchema,
+                    })
+                    .optional(),
             }),
         ),
     })
@@ -380,6 +393,10 @@ function specIdPaths(spec: DocumentSpec): { id: string; path: (string | number)[
     };
 
     for (const [pageIndex, page] of spec.pages.entries()) {
+        if (page.id !== undefined) {
+            found.push({ id: page.id, path: ["pages", pageIndex] });
+        }
+
         for (const [objectIndex, object] of page.objects.entries()) {
             const path = ["pages", pageIndex, "objects", objectIndex];
 

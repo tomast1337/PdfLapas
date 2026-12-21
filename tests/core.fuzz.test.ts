@@ -1,9 +1,9 @@
-// Property-based tests for the core spec API (#459): random JSON, and specs whose fields are valid or random JSON, either
-// build a model that parseModel() accepts or throw CoreValidationError. Any other exception means a value got past the
+// Property-based tests for the core spec API (#459): random JSON, and specs whose fields are valid or random JSON (with
+// templates, blocks and data binding, #1066), either build a model that parseModel() accepts or throw CoreValidationError. Any other exception means a value got past the
 // schema to code that did not expect it.
 import { describe, expect, test } from "vitest";
 import * as fc from "fast-check";
-import { type CoreOptions, CoreValidationError, type DocumentSpec, toModel } from "../packages/pptxgenjs/src/core/browser";
+import { type BlockLibrary, type CoreOptions, CoreValidationError, type DocumentSpec, toModel } from "../packages/pptxgenjs/src/core/browser";
 import { parseModel } from "../packages/pptxgenjs/src/modelSchema";
 import { FUZZ_SEED, fuzzRuns, fuzzTimeout } from "./fuzzConfig";
 
@@ -179,13 +179,82 @@ const someComponent = record({ kind: fc.constant("component"), frame: record({ x
 const someSvg = record({ kind: fc.constant("svg"), frame: record({ x: size, y: size, w: size, h: size }), svg: fc.constant(SVG), altText: maybe(fc.string()) });
 const nearSpec = record({ version: fc.constant(1), pageSize: fc.constant("16:9"), pages: fc.array(record({ objects: fc.array(fc.oneof(someImage, someTable, someComponent, someSvg), { minLength: 1, maxLength: 3 }) }), { minLength: 1, maxLength: 2 }) });
 
+// Documents on templates, with blocks, repeats and binds, read from random data: names and paths that are there most of
+// the time, and data that is the right shape most of the time.
+const FUZZ_BLOCKS: BlockLibrary = {
+    "note@1": { params: { text: { type: "string" }, size: { type: "number", default: 10 } }, objects: [{ kind: "text", id: "note", frame: { x: 0.5, y: 4.5, w: 5, h: 0.5 }, content: [{ runs: [{ text: { param: "text" } }], size: { param: "size" } }] }] },
+    "pair@1": {
+        objects: [
+            { kind: "block", id: "a", use: "note@1", params: { text: "a" } },
+            { kind: "shape", id: "dot", frame: { x: 8, y: 0.2, w: 0.3, h: 0.3 }, geometry: { preset: "ellipse" } },
+        ],
+    },
+};
+const name = fc.constantFrom("rows", "title", "rows[0]", "rows[1].label", "item", "item.label", "__proto__", "constructor.name", "rows.length", "a b");
+const bind = record({ bind: or(name) });
+const words = fc.oneof(fc.string({ maxLength: 12 }), fc.integer());
+const fuzzData = or(record({ title: or(words), rows: or(fc.array(or(record({ label: or(words) })), { maxLength: 3 })) }));
+const runText = fc.oneof(fc.string({ maxLength: 12 }), bind);
+const bound = record({
+    kind: fc.constant("text"),
+    id: optional(fc.oneof(fc.constantFrom("t", "u"), bind)),
+    frame: or(record({ x: fc.double({ min: 0, max: 8, noNaN: true }), y: fc.double({ min: 0, max: 5, noNaN: true }), w: fc.constant(1.5), h: fc.constant(0.5) })),
+    content: or(
+        fc.array(
+            or(
+                fc.oneof(
+                    record({ runs: or(fc.array(or(fc.oneof(fc.string({ maxLength: 8 }), record({ text: or(runText) }))), { minLength: 1, maxLength: 2 })) }),
+                    record({ repeat: or(name), each: record({ runs: fc.constant([{ text: { bind: "item.label" } }]) }) }),
+                ),
+            ),
+            { minLength: 1, maxLength: 3 },
+        ),
+    ),
+    allowOverlap: fc.constant(true),
+});
+const use = record({
+    kind: fc.constant("block"),
+    id: optional(fc.constantFrom("b", "c")),
+    use: or(fc.constantFrom("note@1", "note@2", "pair@1", "nope@1", "note")),
+    params: optional(record({ text: optional(fc.oneof(fc.string({ maxLength: 8 }), bind, fc.integer())), size: optional(fc.integer({ min: -1, max: 30 })) })),
+});
+const inputObject = fc.oneof(bound, use, record({ kind: fc.constant("slot"), name: or(fc.constantFrom("body", "side")) }), record({ repeat: or(name), each: or(fc.oneof(bound, use)) }));
+const expandable = record({
+    version: fc.constant(1),
+    pageSize: fc.constant("16:9"),
+    templates: optional(
+        fc.dictionary(
+            fc.constantFrom("plain", "report"),
+            record({
+                objects: or(fc.array(inputObject, { maxLength: 3 })),
+                slots: optional(fc.dictionary(fc.constantFrom("body", "side"), fc.array(bound, { maxLength: 1 }))),
+                pageNumber: optional(record({ frame: or(record({ x: fc.constant(9), y: fc.constant(5), w: fc.constant(0.6), h: fc.constant(0.3) })) })),
+            }),
+        ),
+    ),
+    pages: or(
+        fc.array(
+            fc.oneof(
+                record({
+                    id: optional(fc.constantFrom("p", "q")),
+                    template: optional(fc.constantFrom("plain", "report", "nope")),
+                    slots: optional(fc.dictionary(fc.constantFrom("body", "side", "head"), fc.array(inputObject, { maxLength: 2 }))),
+                    objects: optional(fc.array(inputObject, { maxLength: 3 })),
+                }),
+                record({ repeat: or(name), each: record({ template: optional(fc.constantFrom("plain", "report")), objects: fc.array(bound, { maxLength: 2 }) }) }),
+            ),
+            { maxLength: 3 },
+        ),
+    ),
+});
+
 /** Builds `input`: a model parseModel() accepts (true), or CoreValidationError (false); anything else fails the property. */
-function buildsOrRefuses(input: unknown): boolean {
+function buildsOrRefuses(input: unknown, options: CoreOptions = {}): boolean {
     let model: unknown;
 
     try {
         // `as`: the point is to pass what the types refuse.
-        const built = toModel(input as DocumentSpec, { components: COMPONENTS, regions: true });
+        const built = toModel(input as DocumentSpec, { components: COMPONENTS, regions: true, ...options });
 
         model = built.value;
         // Every region is a box of finite inches on a page of the model.
@@ -252,6 +321,23 @@ describe("core spec fuzzing", () => {
             );
             // About one spec in seven builds: each object has its own chance of a span, space or row the schema refuses.
             expect(built).toBeGreaterThan(RUNS / 10);
+        },
+        fuzzTimeout(60_000),
+    );
+
+    test(
+        "documents with templates, blocks, repeats and binds over random data build or throw CoreValidationError",
+        () => {
+            let built = 0;
+
+            fc.assert(
+                fc.property(expandable, fuzzData, (input, data) => {
+                    built += buildsOrRefuses(input, { data, blocks: FUZZ_BLOCKS }) ? 1 : 0;
+                }),
+                { seed: FUZZ_SEED, numRuns: RUNS },
+            );
+            // One document in twenty or so builds: a bad name, path, parameter or slot anywhere refuses the whole of it.
+            expect(built).toBeGreaterThan(RUNS / 40);
         },
         fuzzTimeout(60_000),
     );

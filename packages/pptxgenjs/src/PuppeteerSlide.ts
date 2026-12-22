@@ -266,7 +266,17 @@ export class PuppeteerSlide implements PptxSlide {
         const format = (this.slideNumberProps as Partial<Record<symbol, unknown>> | null)?.[PAGE_NUMBER_FORMAT];
         const page = String(this.context.slideIndex + 1);
         const label = typeof format === "string" ? format.replaceAll("{page}", page).replaceAll("{pages}", String(this.context.slideCount())) : page;
-        const slideNumber = this.slideNumberProps ? [normalizeSlideNumber(this.slideNumberProps, inherited, label, this.pageSize, this.context.bodyFontFace(), this.context.target, this.context.fontMetrics)] : [];
+        const slideNumber: NormalizedSlideObject[] = [];
+
+        if (this.slideNumberProps) {
+            const object = normalizeSlideNumber(this.slideNumberProps, inherited, label, this.pageSize, this.context.bodyFontFace(), this.context.target, this.context.fontMetrics);
+
+            if (object.kind === "invalid") {
+                throw object.error;
+            }
+
+            slideNumber.push(object);
+        }
 
         // Text as the target draws it on this page (RENDERING_TARGETS.textStretchInches).
         const objects = stretchSlideText([...background.objects, ...masterObjects, ...this.model.objects, ...slideNumber], pageSize, this.context.target, this.context.fontMetrics.glyphPositions);
@@ -639,7 +649,11 @@ export class PuppeteerSlide implements PptxSlide {
         style.line = normalizeShapeLine(shapeOptions, line => normalizeLine(line, lineOutline(shapeName, style.geometry.width ?? 0, style.geometry.height ?? 0)));
         const shape = normalizeShape(shapeName, shapeOptions, style.geometry.width ?? 0, style.geometry.height ?? 0, this.pageSize);
 
-        return this.addObject({ kind: "shape", style, shape });
+        if (shape.kind === "invalid") {
+            throw shape.error;
+        }
+
+        return this.addObject({ kind: "shape", style, shape: shape.shape });
     }
 
     addTable(tableRows: PptxGenJS.TableRow[], options?: (PptxGenJS.TableProps & LayoutOptions) | undefined): PptxGenJS.Slide {
@@ -822,18 +836,27 @@ export class PuppeteerSlide implements PptxSlide {
                     ...(!textOptions.shape && textStyle.geometry.width !== undefined ? { area: { width: textStyle.geometry.width } } : {}),
                 },
             );
+
+            if (normalizedText.kind === "invalid") {
+                throw normalizedText.error;
+            }
+
             const height = textStyle.geometry.height ?? 0;
             const width = textStyle.geometry.width ?? 0;
 
             if (!textOptions.shape) {
-                return { kind: "text", style: textStyle, text: collapseTextMargins(floorTextWrapWidth(normalizedText, width, this.context.target), height) };
+                return { kind: "text", style: textStyle, text: collapseTextMargins(floorTextWrapWidth(normalizedText.text, width, this.context.target), height) };
             }
 
             // `as`: PptxGenJS writes a text box's shape from its own options object, so normalizeShape reads them as ShapeProps.
             const shapeOptions = textOptions as unknown as PptxGenJS.ShapeProps;
             const shape = normalizeShape(textOptions.shape, shapeOptions, width, height, this.pageSize);
 
-            return { kind: "text", style: textStyle, text: collapseTextMargins(floorTextWrapWidth(normalizeShapeTextBox(normalizedText, shape), width, this.context.target), height), shape };
+            if (shape.kind === "invalid") {
+                throw shape.error;
+            }
+
+            return { kind: "text", style: textStyle, text: collapseTextMargins(floorTextWrapWidth(normalizeShapeTextBox(normalizedText.text, shape.shape), width, this.context.target), height), shape: shape.shape };
         };
         const fontFace = headFont ? this.context.headFontFace() : this.context.bodyFontFace();
         const body = filled ? filled.body : {};

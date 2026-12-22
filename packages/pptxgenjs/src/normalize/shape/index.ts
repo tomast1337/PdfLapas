@@ -46,25 +46,23 @@ type HandDrawnName = keyof typeof HAND_DRAWN_GEOMETRY;
 /** Every preset PdfLapas draws, by name. */
 export const CORE_SVG_SHAPES: readonly string[] = Object.freeze([...Object.keys(HAND_DRAWN_GEOMETRY), ...GENERATED_PRESET_NAMES]);
 
-export function normalizeShape(shapeName: CustomShapeName, options: PptxGenJS.ShapeProps, width: number, height: number, pageSize: PageSize): NormalizedShape {
+export function normalizeShape(shapeName: CustomShapeName, options: PptxGenJS.ShapeProps, width: number, height: number, pageSize: PageSize): { kind: "shape"; shape: NormalizedShape } | { kind: "invalid"; error: Error } {
     // The name comes from the caller: check it, so an Object.prototype name never reaches a lookup.
     // `as`: Object.hasOwn has just found the name among HAND_DRAWN_GEOMETRY's own keys.
     const geometry: ShapeGeometry | undefined = isGeneratedPreset(shapeName) ? (w, h) => generatedPresetGeometry(shapeName, w, h) : Object.hasOwn(HAND_DRAWN_GEOMETRY, shapeName) ? HAND_DRAWN_GEOMETRY[shapeName as HandDrawnName] : undefined;
 
     if (!geometry) {
-        throw new Error(`Unsupported shape geometry: ${shapeName}`);
+        return { kind: "invalid", error: new Error(`Unsupported shape geometry: ${shapeName}`) };
     }
 
     if (options.shadow?.type === "inner") {
-        throw innerShadowError(`shape "${shapeName}"`);
+        return { kind: "invalid", error: innerShadowError(`shape "${shapeName}"`) };
     }
 
     const hyperlink = options.hyperlink ? normalizeHyperlink(options.hyperlink) : undefined;
 
-    // shortcut: this normalizer still throws its own input errors, so the link's error is thrown here too; move it to
-    // the PuppeteerSlide method when this function returns its errors (#1021).
     if (hyperlink?.kind === "invalid") {
-        throw new Error(hyperlink.message);
+        return { kind: "invalid", error: new Error(hyperlink.message) };
     }
 
     const link = hyperlink?.link;
@@ -73,7 +71,7 @@ export function normalizeShape(shapeName: CustomShapeName, options: PptxGenJS.Sh
     // The roundRect corner is the only adjustment PdfLapas reads (rectRadius in inches, as the `adj` PptxGenJS writes).
     const corner: Record<string, number> = shapeName === "roundRect" && options.rectRadius ? { adj: (inchesToPixels(inches(options.rectRadius)) * OOXML_PERCENT) / Math.min(width, height) } : {};
 
-    return { name: shapeName, width: px(width), height: px(height), geometry: drawn, textInsets: presetTextInsets(shapeName, width, height, corner), link };
+    return { kind: "shape", shape: { name: shapeName, width: px(width), height: px(height), geometry: drawn, textInsets: presetTextInsets(shapeName, width, height, corner), link } };
 }
 
 export function normalizeShapeTextBox(text: NormalizedTextBox, shape: NormalizedShape): NormalizedTextBox {

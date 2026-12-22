@@ -7,7 +7,7 @@ import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
 import DefaultExport, { PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/index";
 import { FONT_WIN_METRICS } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
-import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
+import { normalizeText } from "./normalizers";
 import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
 import { KERNING_CASES } from "./visual/fixture";
 

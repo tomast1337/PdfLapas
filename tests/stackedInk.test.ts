@@ -13,7 +13,8 @@ import { PuppeteerGenPowerPoint, readFontWinMetrics, readGlyphAdvances } from ".
 import type { GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
 import { type InkCarry, inkSlotText, takeInkSlot } from "../packages/pptxgenjs/src/normalize/inkCarry";
-import { normalizeText, type TextInput } from "../packages/pptxgenjs/src/normalize/text";
+import { type TextInput } from "../packages/pptxgenjs/src/normalize/text";
+import { normalizeText } from "./normalizers";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";

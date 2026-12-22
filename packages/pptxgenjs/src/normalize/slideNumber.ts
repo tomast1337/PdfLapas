@@ -47,7 +47,7 @@ export function normalizeSlideNumber(
     bodyFontFace: string,
     target: RenderingTarget = DEFAULT_RENDERING_TARGET,
     fontMetrics: FontMetricsLookup = builtInFontMetrics,
-): NormalizedSlideObject {
+): NormalizedSlideObject | { kind: "invalid"; error: Error } {
     const defaults = PPTX_DEFAULTS.slideNumber;
     const emuPerInch = PPTX_DEFAULTS.units.emuPerInch;
     const style = normalizeObjectStyle({ x: own.x, y: own.y, w: own.w || defaults.wEmu / emuPerInch, h: own.h || defaults.hEmu / emuPerInch }, PPTX_DEFAULTS.text, pageSize, defaults.objectName);
@@ -75,5 +75,9 @@ export function normalizeSlideNumber(
         bodyFontFace,
     );
 
-    return { kind: "text", style, text };
+    if (text.kind === "invalid") {
+        return text;
+    }
+
+    return { kind: "text", style, text: text.text };
 }

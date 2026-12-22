@@ -4,8 +4,7 @@ import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/no
 import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
 import { normalizeImage } from "../packages/pptxgenjs/src/normalize/image";
 import { normalizeHyperlink } from "../packages/pptxgenjs/src/normalize/link";
-import { normalizeShape } from "../packages/pptxgenjs/src/normalize/shape";
-import { normalizeTextRun } from "../packages/pptxgenjs/src/normalize/text";
+import { normalizeShape, normalizeTextRun } from "./normalizers";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";

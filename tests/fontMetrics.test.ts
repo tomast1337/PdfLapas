@@ -3,7 +3,7 @@ import type PptxGenJS from "pptxgenjs";
 import { existsSync, readFileSync } from "node:fs";
 import { FontFileError, PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readFontWinMetrics } from "../packages/pptxgenjs/src/index";
 import { FONT_WIN_METRICS, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics } from "../packages/pptxgenjs/src/defaults";
-import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
+import { normalizeText } from "./normalizers";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
 import { resolveInstalledFontMetrics, resolveInstalledGlyphAdvances } from "../packages/pptxgenjs/src/node";
 import { spawnSync } from "node:child_process";

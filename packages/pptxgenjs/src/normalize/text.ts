@@ -218,7 +218,7 @@ export function normalizeTextRun(
     cursor: GridCursor = { rounded: 0, laidOut: 0 },
     after = "",
     drawingFaces?: readonly string[],
-): NormalizedTextRun {
+): { kind: "run"; run: NormalizedTextRun } | { kind: "invalid"; error: Error } {
     // The `u` PptxGenJS 4.0.1 genXmlTextRunProperties writes for a run: `underline.style`, a string as given (deprecated
     // since 3.5.0, still written), or `sng` for a hyperlink. addTextDefinition turns `underline: true` on a text box or its
     // runs into `{ style: "sng" }`; a table cell's `true` stays a boolean (normalizeText) and writes no `u`.
@@ -249,10 +249,8 @@ export function normalizeTextRun(
             : undefined;
     const hyperlink = options.hyperlink ? normalizeHyperlink(options.hyperlink) : undefined;
 
-    // shortcut: this normalizer still throws its own input errors, so the link's error is thrown here too; move it to
-    // the PuppeteerSlide method when this function returns its errors (#1021).
     if (hyperlink?.kind === "invalid") {
-        throw new Error(hyperlink.message);
+        return { kind: "invalid", error: new Error(hyperlink.message) };
     }
 
     const link = hyperlink?.link;
@@ -264,7 +262,7 @@ export function normalizeTextRun(
     // `u=""`, which only the string form writes, is no underline type: it draws none. Any other string PptxGenJS writes
     // as given, an `<a:rPr u>` outside ST_TextUnderlineType that PowerPoint does not open.
     if (underline !== undefined && underline !== "" && underline !== "none" && !UNDERLINE_TYPE_NAMES.has(underline)) {
-        throw new TypeError(`underline style ${JSON.stringify(underline)} is not an OOXML underline type (<a:rPr u>): use one of ${UNDERLINE_TYPES.join(", ")}, or "none".`);
+        return { kind: "invalid", error: new TypeError(`underline style ${JSON.stringify(underline)} is not an OOXML underline type (<a:rPr u>): use one of ${UNDERLINE_TYPES.join(", ")}, or "none".`) };
     }
 
     // `as`: checked against UNDERLINE_TYPE_NAMES above.
@@ -386,7 +384,7 @@ export function normalizeTextRun(
     // Not through checkedSize: a negative charSpacing condenses the text. Past ST_TextPoint's range the `.pptx` is
     // schema-invalid, and a dashed underline under it cost the renderers a path per dash, seconds per run (#448).
     if (typeof charSpacing !== "number" || !Number.isFinite(charSpacing) || Math.abs(charSpacing) > charSpacingLimit) {
-        throw new RangeError(`charSpacing must be a number of points from -${charSpacingLimit} to ${charSpacingLimit}, got ${typeof charSpacing === "number" ? charSpacing : JSON.stringify(charSpacing)}`);
+        return { kind: "invalid", error: new RangeError(`charSpacing must be a number of points from -${charSpacingLimit} to ${charSpacingLimit}, got ${typeof charSpacing === "number" ? charSpacing : JSON.stringify(charSpacing)}`) };
     }
 
     const sizePt = (options.fontSize ?? PPTX_DEFAULTS.text.fontSizePt) * (escapement === undefined ? 1 : escapementSizeRatio);
@@ -492,43 +490,46 @@ export function normalizeTextRun(
     }
 
     return {
-        text,
-        fontFace,
-        ...(fallbacks.length ? { fallbackFaces: fallbacks } : {}),
-        fontSize: px(escapement === undefined ? fontSize : fontSize * RENDERING_TARGETS[target].escapementSizeRatio),
-        ...(grid.kind === "grid" && drawnSizePt !== sizePt ? { drawnFontSize: drawnSizePx } : {}),
-        color,
-        bold,
-        italic,
-        decoration,
-        verticalAlign: runVerticalAlign,
-        baselineOffset: px(escapement === undefined ? 0 : escapement * fontSize),
-        ...spacing,
-        // On the advance grid the letter-spacing carries the pairs PowerPoint kerns (advanceGridWordSpacing), not GPOS.
-        ...(grid.kind === "grid" || !kerned(options, target, fontMetrics) ? { kerning: false as const } : {}),
-        ...(bold && syntheticBoldStrokeEm !== undefined ? { syntheticBold: syntheticBoldStrokeEm } : {}),
-        ...(italic && syntheticItalicShear !== undefined ? { syntheticItalic: syntheticItalicShear } : {}),
-        ...(nonBreakingHyphen && text.includes(NON_BREAKING_HYPHEN) ? { nonBreakingHyphen } : {}),
-        highlight: options.highlight ? normalizeColor(options.highlight) : undefined,
-        outline: options.outline ? { color: normalizeColor(options.outline.color), width: pointsToPixels(pt(checkedSize(options.outline.size || PPTX_DEFAULTS.text.outlineSizePt, "outline.size", PPTX_DEFAULTS.limits.lineWidthPt))) } : undefined,
-        glow: options.glow
-            ? {
-                  visible: true,
-                  color: normalizeColor({
-                      color: options.glow.color ?? PPTX_DEFAULTS.text.glowWhenEnabled.color,
-                      transparency: (1 - Math.min(1, Math.max(0, options.glow.opacity))) * 100,
-                  }),
-                  blur: pointsToPixels(pt(checkedSize(options.glow.size ?? PPTX_DEFAULTS.text.glowWhenEnabled.sizePt, "glow.size", PPTX_DEFAULTS.limits.glowSizePt))),
-                  offsetX: px(0),
-                  offsetY: px(0),
-                  inset: false,
-              }
-            : undefined,
-        // The box's glyph shadow (normalizeText), cast in slide space as the box's (normalizeShadow).
-        shadow: options.shadow ? normalizeShadow(options.shadow, normalizeTransform(options), target) : undefined,
-        language: options.lang ?? PPTX_DEFAULTS.theme.language,
-        link,
-        softBreakBefore: options.softBreakBefore ?? PPTX_DEFAULTS.text.softBreakBefore,
+        kind: "run",
+        run: {
+            text,
+            fontFace,
+            ...(fallbacks.length ? { fallbackFaces: fallbacks } : {}),
+            fontSize: px(escapement === undefined ? fontSize : fontSize * RENDERING_TARGETS[target].escapementSizeRatio),
+            ...(grid.kind === "grid" && drawnSizePt !== sizePt ? { drawnFontSize: drawnSizePx } : {}),
+            color,
+            bold,
+            italic,
+            decoration,
+            verticalAlign: runVerticalAlign,
+            baselineOffset: px(escapement === undefined ? 0 : escapement * fontSize),
+            ...spacing,
+            // On the advance grid the letter-spacing carries the pairs PowerPoint kerns (advanceGridWordSpacing), not GPOS.
+            ...(grid.kind === "grid" || !kerned(options, target, fontMetrics) ? { kerning: false as const } : {}),
+            ...(bold && syntheticBoldStrokeEm !== undefined ? { syntheticBold: syntheticBoldStrokeEm } : {}),
+            ...(italic && syntheticItalicShear !== undefined ? { syntheticItalic: syntheticItalicShear } : {}),
+            ...(nonBreakingHyphen && text.includes(NON_BREAKING_HYPHEN) ? { nonBreakingHyphen } : {}),
+            highlight: options.highlight ? normalizeColor(options.highlight) : undefined,
+            outline: options.outline ? { color: normalizeColor(options.outline.color), width: pointsToPixels(pt(checkedSize(options.outline.size || PPTX_DEFAULTS.text.outlineSizePt, "outline.size", PPTX_DEFAULTS.limits.lineWidthPt))) } : undefined,
+            glow: options.glow
+                ? {
+                      visible: true,
+                      color: normalizeColor({
+                          color: options.glow.color ?? PPTX_DEFAULTS.text.glowWhenEnabled.color,
+                          transparency: (1 - Math.min(1, Math.max(0, options.glow.opacity))) * 100,
+                      }),
+                      blur: pointsToPixels(pt(checkedSize(options.glow.size ?? PPTX_DEFAULTS.text.glowWhenEnabled.sizePt, "glow.size", PPTX_DEFAULTS.limits.glowSizePt))),
+                      offsetX: px(0),
+                      offsetY: px(0),
+                      inset: false,
+                  }
+                : undefined,
+            // The box's glyph shadow (normalizeText), cast in slide space as the box's (normalizeShadow).
+            shadow: options.shadow ? normalizeShadow(options.shadow, normalizeTransform(options), target) : undefined,
+            language: options.lang ?? PPTX_DEFAULTS.theme.language,
+            link,
+            softBreakBefore: options.softBreakBefore ?? PPTX_DEFAULTS.text.softBreakBefore,
+        },
     };
 }
 
@@ -622,7 +623,17 @@ const TAB_ALIGNMENT_MAP: Record<string, "left" | "right" | "center" | "decimal">
  * `byInk`: the box stacks by glyph ink, where `charSpacing` spaces a keycap too (StackedInk). `holds`: an East Asian
  * character keeps the face the one before it was drawn in (fallbackSegments).
  */
-function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target: RenderingTarget, fontMetrics: FontMetricsLookup, cursor: GridCursor, kernedText: string, hold: FallbackHold, byInk: boolean, holds: boolean): NormalizedTextRun[] {
+function fallbackRuns(
+    text: string,
+    options: PptxGenJS.TextPropsOptions,
+    target: RenderingTarget,
+    fontMetrics: FontMetricsLookup,
+    cursor: GridCursor,
+    kernedText: string,
+    hold: FallbackHold,
+    byInk: boolean,
+    holds: boolean,
+): { kind: "runs"; runs: NormalizedTextRun[] } | { kind: "invalid"; error: Error } {
     const fontFace = options.fontFace ?? PPTX_DEFAULTS.text.fontFace;
     const bold = options.bold ?? PPTX_DEFAULTS.text.bold;
     const italic = options.italic ?? PPTX_DEFAULTS.text.italic;
@@ -692,7 +703,13 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
             after = following || after;
         }
 
-        const normalized = normalizeTextRun(stretch, options, target, fontMetrics, cursor, after, fallbackFaces);
+        const result = normalizeTextRun(stretch, options, target, fontMetrics, cursor, after, fallbackFaces);
+
+        if (result.kind === "invalid") {
+            return result;
+        }
+
+        const normalized = result.run;
         // Only the first stretch starts after the piece's soft break.
         const first = index ? { softBreakBefore: false } : {};
         // A stretch the run's face lacks is struck in the OS/2 band of the face that draws it (#798, target/powerpoint.ts).
@@ -767,7 +784,7 @@ function fallbackRuns(text: string, options: PptxGenJS.TextPropsOptions, target:
         runs.push({ ...glyph, characterSpacing: byInk ? pointsToPixels(pt(options.charSpacing ?? 0)) : px(0), keycap: { ...geometry, advance, base: { ...geometry.base, rise } }, ...first });
     }
 
-    return runs;
+    return { kind: "runs", runs };
 }
 
 /**
@@ -865,7 +882,7 @@ export function normalizeText(
     themeFontFace: string = PPTX_DEFAULTS.theme.bodyFontFace,
     markFontFace: string = themeFontFace,
     writing: RunWriting = {},
-): NormalizedTextBox {
+): { kind: "text"; text: NormalizedTextBox } | { kind: "invalid"; error: Error } {
     // Refused even when every run sets its own (each paragraph below checks the align it uses).
     paragraphAlign(options.align);
     // `wordArtVert` text the target stacks in columns (RENDERING_TARGETS.stackedText).
@@ -1171,7 +1188,13 @@ export function normalizeText(
             }
 
             if (marks.kind === "none") {
-                normalizedRuns.push(...fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold, byInk, holdsFallback));
+                const runs = fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold, byInk, holdsFallback);
+
+                if (runs.kind === "invalid") {
+                    return runs;
+                }
+
+                normalizedRuns.push(...runs.runs);
             } else {
                 const next = paragraphPieces[pieceIndex + 1];
                 const after = next && !next.options.softBreakBefore ? [...next.text][0] : undefined;
@@ -1183,7 +1206,13 @@ export function normalizeText(
                     // A word does not go on into a mark that hangs: the mark's advance is cancelled and its U+3000 laid out apart.
                     const kernedWith = segments[segmentIndex + 1]?.hangs ? "" : wordAfter(`${rest.join("")}${kernedText}`);
 
-                    for (const run of fallbackRuns(text, runOptions, target, fontMetrics, cursor, kernedWith, hold, byInk, holdsFallback)) {
+                    const runs = fallbackRuns(text, runOptions, target, fontMetrics, cursor, kernedWith, hold, byInk, holdsFallback);
+
+                    if (runs.kind === "invalid") {
+                        return runs;
+                    }
+
+                    for (const run of runs.runs) {
                         // Only the piece's first stretch starts after its soft break.
                         const segment = segmentIndex ? { ...run, softBreakBefore: false } : run;
 
@@ -2057,15 +2086,18 @@ export function normalizeText(
     }
 
     return {
-        paragraphs: banded,
-        margin: turned,
-        // Unset: a text box's <a:bodyPr> gets anchor="ctr" from PptxGenJS 4.0.1; a cell's <a:tcPr> gets no anchor, which
-        // OOXML reads as top. Only a cell `valign` of 0 reaches here unset (inheritedCellOptions fills the other falsy ones).
-        verticalAlign: valign.kind === "align" ? valign.align : writing.cell ? PPTX_DEFAULTS.table.valign : PPTX_DEFAULTS.text.valign,
-        wrap: options.wrap ?? PPTX_DEFAULTS.text.wrap,
-        fit,
-        direction,
-        rtl: options.rtlMode ?? PPTX_DEFAULTS.text.rtlMode,
+        kind: "text",
+        text: {
+            paragraphs: banded,
+            margin: turned,
+            // Unset: a text box's <a:bodyPr> gets anchor="ctr" from PptxGenJS 4.0.1; a cell's <a:tcPr> gets no anchor, which
+            // OOXML reads as top. Only a cell `valign` of 0 reaches here unset (inheritedCellOptions fills the other falsy ones).
+            verticalAlign: valign.kind === "align" ? valign.align : writing.cell ? PPTX_DEFAULTS.table.valign : PPTX_DEFAULTS.text.valign,
+            wrap: options.wrap ?? PPTX_DEFAULTS.text.wrap,
+            fit,
+            direction,
+            rtl: options.rtlMode ?? PPTX_DEFAULTS.text.rtlMode,
+        },
     };
 }
 

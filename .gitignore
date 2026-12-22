@@ -53,6 +53,8 @@ packages/native-*/pdflapas_native.dylib
 packages/native-*/pdflapas_native.dll
 # Copied from the root by scripts/build.ts
 packages/native-*/THIRD_PARTY_NOTICES.md
+packages/*/LICENSE
+packages/*/README.md
 
 # Claude Code agent worktrees (full repo copies with their own node_modules and build output)
 .claude/worktrees/

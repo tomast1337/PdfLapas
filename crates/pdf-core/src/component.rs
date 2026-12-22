@@ -41,6 +41,7 @@ use crate::effect::{Effects, MAX_RENDER_SAMPLES};
 use crate::image::{BASE64, Picture};
 use crate::model::{Presentation, SlideObject, Synthesis};
 use crate::path::{rect_path, to_path};
+use crate::profile::dom::MAX_ELEMENT_DEPTH;
 use crate::text::draw::{MAX_RENDER_DECORATION_PIECES, glyph_run_clusters};
 use crate::text::font::{CJK_FALLBACK_BY_LANG, FALLBACK_FAMILIES, METRIC_ALIASES};
 use crate::text::outline::{Ink, glyph_ink, glyph_intercepts};
@@ -120,6 +121,20 @@ pub(crate) const UNRESOLVED_URL: &str = "its URL does not resolve: a relative UR
 /// How far inside a side's end blink lets its last dot stop, so that rounding never drops it (kEpsilon).
 const DOT_EPSILON: f64 = 1e-2;
 
+/// Whether the elements of `document` nest deeper than `MAX_ELEMENT_DEPTH`, counted without recursion.
+pub(crate) fn nests_too_deep(document: &HtmlDocument) -> bool {
+    let mut stack = vec![(document.root_node().id, 0_usize)];
+    while let Some((id, depth)) = stack.pop() {
+        let Some(node) = document.get_node(id) else { continue };
+        let depth = depth + usize::from(node.is_element());
+        if depth > MAX_ELEMENT_DEPTH {
+            return true;
+        }
+        stack.extend(node.children.iter().map(|&child| (child, depth)));
+    }
+    false
+}
+
 impl Renderer {
     /// Lays out every component of `model` with the render's fonts and fills its display list. All of them go in one
     /// Blitz document under the deck stylesheet, each in a `.slide-container` of its own, as Chromium cascades the
@@ -159,7 +174,17 @@ impl Renderer {
             media_type: Some(MediaType::print()),
             ..DocumentConfig::default()
         };
+        // The profile parser read each component's markup, but html5ever may read it deeper (#1110): counted before
+        // html5ever builds it in quadratic time (#1030), and measured on its DOM before Blitz styles it, which recurses
+        // once per level.
+        let too_deep = || format!("invalid PdfLapas HTML: a component's elements nest deeper than {MAX_ELEMENT_DEPTH} levels");
+        if crate::profile::dom::nests_too_deep(&html) == Some(true) {
+            return Err(too_deep());
+        }
         let mut document = HtmlDocument::from_html(&html, config);
+        if nests_too_deep(&document) {
+            return Err(too_deep());
+        }
         let pictures = self.resolve_with_pictures(&mut document)?;
         let hosts = document
             .query_selector_all("body > .slide-container > .slide-component")
@@ -2751,6 +2776,31 @@ mod tests {
             r#"<div style="width:100%;height:100%;background:#E0E0E0"><div style="width:75%;height:200%;background:#4472C4"></div></div>"#,
             markup,
         )
+    }
+
+    #[test]
+    fn refuses_component_markup_html5ever_nests_too_deep() {
+        // Past what a debug build lays out on the test thread's stack, and quick for html5ever to build.
+        let deep = "<div>".repeat(1_000);
+        for markup in [
+            format!("<!-->{deep}-->"),
+            format!("<math><title>{deep}</title></math>"),
+            format!("<SVG><title>{deep}</title></SVG>"),
+        ] {
+            let error = lay_out(&component(&markup)).unwrap_err();
+            assert!(error.contains("nest deeper than 256 levels"), "{error}");
+            // Past the profile parser, as markup it reads shallower than html5ever would be.
+            let mut model = parse(&document(PROGRESS)).unwrap();
+            for object in &mut model.slides[0].objects {
+                if let SlideObject::Svg(svg) = object
+                    && let Some(component) = &mut svg.component
+                {
+                    component.html = component.html.replace("<div style=", &format!("{markup}<div style="));
+                }
+            }
+            let error = Renderer::new().lay_out_components(&mut model, &[]).unwrap_err();
+            assert_eq!(error, "invalid PdfLapas HTML: a component's elements nest deeper than 256 levels");
+        }
     }
 
     #[test]

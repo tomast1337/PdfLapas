@@ -258,6 +258,7 @@ what that renderer draws, line breaks and positions, for both targets:
 | Renderer                                                  | Measures | Agreement                                                                                        |
 | --------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------ |
 | `@pdflapas/wasm` (`createWasmRenderer`, the Node default) | yes      | exact: the same `pdf-core` layout as `render()`                                                  |
+| `@pdflapas/native` (`createNativeRenderer`)               | yes      | exact: the same `pdf-core` layout as `render()`                                                  |
 | `@pdflapas/pdfkit`                                        | no       | its own TypeScript layout: `measureText` throws rather than return the WASM renderer's lines     |
 | `@pdflapas/puppeteer` (Chromium)                          | no       | Chromium's layout, which the WASM layout follows but does not always match: `measureText` throws |
 | Renderer pools (`createWasmRendererPool`, PDFKit, native) | no       | throws; measure with a `createWasmRenderer()` renderer holding the same fonts                    |

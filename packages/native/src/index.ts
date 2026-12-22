@@ -1,6 +1,6 @@
 // "@pdflapas/native" outside Bun and Node (the default condition): the public types, and factories that say what to use
 // instead. The renderer itself is in library.ts, over the Rust library that bun.ts loads with bun:ffi and node.ts with koffi.
-import type { DocumentRenderOptions, HtmlPresentationDocument, MissingFont, MissingFontPolicy, PresentationRenderer } from "@pdflapas/model";
+import type { DocumentRenderOptions, HtmlPresentationDocument, MissingFont, MissingFontPolicy, PresentationRenderer, TextBoxMeasurements } from "@pdflapas/model";
 
 export { type MissingFont, MissingFontError, type MissingFontPolicy } from "@pdflapas/model";
 
@@ -26,6 +26,12 @@ export type NativeRenderer = PresentationRenderer & {
     warnings(): string[];
     /** The font faces the last render asked for that none of the renderer's fonts provides. */
     missingFonts(): MissingFont[];
+    /** As WasmRenderer.measureText(): a profile document's text boxes laid out as render() lays them out. */
+    measureText(document: HtmlPresentationDocument): Promise<TextBoxMeasurements>;
+    /** As WasmRenderer.componentDisplayList(): the display list of a profile document's components, as JSON. */
+    componentDisplayList(document: HtmlPresentationDocument): string;
+    /** As WasmRenderer.documentDisplayList(): the display list of a paginated document's pages, as JSON. */
+    documentDisplayList(document: HtmlPresentationDocument, options?: DocumentRenderOptions): Promise<string>;
     /** Frees the renderer; later renders throw. */
     close(): void;
     [Symbol.dispose](): void;

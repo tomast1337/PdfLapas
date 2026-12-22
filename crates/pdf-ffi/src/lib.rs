@@ -1,7 +1,9 @@
 //! C ABI over `pdf_core::Renderer` for `@pdflapas/native` (bun:ffi), mirroring what `crates/pdf-wasm` exposes:
 //! `pdflapas_renderer_new`, `pdflapas_add_font` (= `addFont`), `pdflapas_render` (= `renderHtml`),
 //! `pdflapas_render_document` (= `renderDocument`), `pdflapas_set_resources` (= `setResources`), `pdflapas_add_resource`
-//! (= `addResource`), `pdflapas_document_resources` (= `documentResources`, a JSON array), `pdflapas_report`
+//! (= `addResource`), `pdflapas_document_resources` (= `documentResources`, a JSON array), `pdflapas_measure_text`
+//! (= `measureText`), `pdflapas_component_display_list` (= `componentDisplayList`), `pdflapas_document_display_list`
+//! (= `documentDisplayList`), each a UTF-8 JSON buffer, `pdflapas_report`
 //! (`warnings()` and `missingFonts()` as one UTF-8 JSON buffer), `pdflapas_last_error`, `pdflapas_buffer_free` and
 //! `pdflapas_renderer_free`. The caller runs the resource rounds (`@pdflapas/model`'s `withDocumentResources`), as
 //! `@pdflapas/wasm` does: its loader is async JS, which cannot run inside a call.
@@ -339,6 +341,67 @@ pub unsafe extern "C" fn pdflapas_document_resources(
     }
 }
 
+/// Writes every text box of a PdfLapas HTML profile document, laid out as `pdflapas_render` lays it out, to `out` as
+/// UTF-8 JSON (`pdf_core::Renderer::measure_text`); its warnings and missing fonts are in `pdflapas_report`.
+///
+/// # Safety
+/// As `pdflapas_render`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pdflapas_measure_text(handle: *mut PdflapasRenderer, html: *const u8, len: usize, out: *mut PdflapasBuffer) -> i32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe {
+        run(handle, out, |state| {
+            // SAFETY: the caller guarantees `len` readable bytes at a non-null `html`.
+            let bytes = caller_bytes(html, len)?;
+            let text = std::str::from_utf8(bytes).map_err(|error| format!("the HTML is not UTF-8: {error}"))?;
+            state.renderer.measure_text(text).map(String::into_bytes)
+        })
+    }
+}
+
+/// Writes the display list of every component of a PdfLapas HTML profile document to `out` as UTF-8 JSON
+/// (`pdf_core::Renderer::component_display_list`, docs/COMPONENTS.md "Display list").
+///
+/// # Safety
+/// As `pdflapas_render`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pdflapas_component_display_list(handle: *mut PdflapasRenderer, html: *const u8, len: usize, out: *mut PdflapasBuffer) -> i32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe {
+        run(handle, out, |state| {
+            // SAFETY: the caller guarantees `len` readable bytes at a non-null `html`.
+            let bytes = caller_bytes(html, len)?;
+            let text = std::str::from_utf8(bytes).map_err(|error| format!("the HTML is not UTF-8: {error}"))?;
+            state.renderer.component_display_list(text).map(String::into_bytes)
+        })
+    }
+}
+
+/// Writes the display list of an HTML document's pages, laid out as `pdflapas_render_document` lays them out, to `out`
+/// as UTF-8 JSON (`pdf_core::Renderer::document_display_list`, docs/COMPONENTS.md "Display list").
+///
+/// # Safety
+/// As `pdflapas_render`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pdflapas_document_display_list(
+    handle: *mut PdflapasRenderer,
+    html: *const u8,
+    len: usize,
+    width: f32,
+    height: f32,
+    out: *mut PdflapasBuffer,
+) -> i32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe {
+        run(handle, out, |state| {
+            // SAFETY: the caller guarantees `len` readable bytes at a non-null `html`.
+            let bytes = caller_bytes(html, len)?;
+            let text = std::str::from_utf8(bytes).map_err(|error| format!("the HTML is not UTF-8: {error}"))?;
+            state.renderer.document_display_list(text, (width, height)).map(String::into_bytes)
+        })
+    }
+}
+
 /// Writes the last render's warnings and missing fonts to `out` as UTF-8 JSON (see `report_json`).
 ///
 /// # Safety
@@ -485,6 +548,35 @@ mod tests {
         );
         assert_eq!(unsafe { pdflapas_last_error(handle, &mut out) }, PDFLAPAS_OK);
         assert_eq!(take(&out), "'sound' is not a resource kind");
+        unsafe { pdflapas_renderer_free(handle) };
+    }
+
+    #[test]
+    fn measures_text_and_lists_display_lists_as_json() {
+        let handle = pdflapas_renderer_new();
+        let mut out = PdflapasBuffer { ptr: ptr::null_mut(), len: 0 };
+        let profile = br#"<!DOCTYPE html><html><head><meta name="pdflapas-profile" content="2"><meta name="pdflapas-page-size" content="T"><style id="s">@page {
+    size: 10in 5.625in;
+    margin: 0;
+}
+.slide-container { width: 960px; }</style></head><body><div class="slide-container" id="slide-1" style="background-color: #FFFFFF; --slide-text-color: #000000;" data-hidden="false"></div></body></html>"#;
+        let html = b"<p>x</p>";
+
+        assert_eq!(unsafe { pdflapas_measure_text(handle, profile.as_ptr(), profile.len(), &mut out) }, PDFLAPAS_OK);
+        assert_eq!(take(&out), r#"{"boxes":[]}"#);
+        assert_eq!(
+            unsafe { pdflapas_component_display_list(handle, profile.as_ptr(), profile.len(), &mut out) },
+            PDFLAPAS_OK
+        );
+        assert!(take(&out).starts_with('{'));
+        assert_eq!(
+            unsafe { pdflapas_document_display_list(handle, html.as_ptr(), html.len(), 4.0, 3.0, &mut out) },
+            PDFLAPAS_OK
+        );
+        assert!(take(&out).starts_with('{'));
+        assert_eq!(unsafe { pdflapas_measure_text(handle, html.as_ptr(), html.len(), &mut out) }, PDFLAPAS_ERROR);
+        assert_eq!(unsafe { pdflapas_last_error(handle, &mut out) }, PDFLAPAS_OK);
+        assert!(take(&out).starts_with("invalid PdfLapas HTML"));
         unsafe { pdflapas_renderer_free(handle) };
     }
 

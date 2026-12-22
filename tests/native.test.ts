@@ -162,6 +162,32 @@ describe.skipIf(!canRender)("native backend render", () => {
         expect(different).toEqual([]);
     }, 120_000);
 
+    test("measures text and lists display lists as the WASM renderer does (#1097)", async () => {
+        const options = { fonts: systemFonts, onUnsupported: "warn", onMissingFont: "ignore" } as const;
+
+        using native = await createNativeRenderer(options);
+        const wasm = await createWasmRenderer(options);
+        const different: string[] = [];
+
+        for (const [name, deck] of Object.entries(DECKS)) {
+            const document = await deck.populate(new PuppeteerGen(PAGE)).toHtml();
+
+            if (JSON.stringify(await wasm.measureText(document)) !== JSON.stringify(await native.measureText(document)) || wasm.componentDisplayList(document) !== native.componentDisplayList(document)) {
+                different.push(name);
+            }
+        }
+
+        expect(different).toEqual([]);
+        const paged = { html: "<p>x</p>", pageSize: { width: inches(4), height: inches(3), name: CUSTOM_PAGE_SIZE_NAME } };
+
+        expect(await native.documentDisplayList(paged)).toBe(await wasm.documentDisplayList(paged));
+        await expect(native.measureText(paged)).rejects.toThrow("only a PdfLapas profile document");
+        // With a native renderer PuppeteerGen measures text, as with the WASM one.
+        const deck = new PuppeteerGen(PAGE, { renderer: native });
+
+        expect((await deck.measureText("Hello", { x: 1, y: 1, w: 2, h: 1 })).lines).toHaveLength(1);
+    }, 120_000);
+
     test("renders every paginated fixture to the WASM renderer's bytes, its URLs loaded the same way, alone and on pool threads", async () => {
         const options = { fonts: systemFonts, onMissingFont: "ignore" } as const;
 

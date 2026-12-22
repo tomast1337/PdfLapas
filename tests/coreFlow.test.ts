@@ -292,6 +292,21 @@ describe.skipIf(!ready)("flowing text", () => {
         );
     });
 
+    test.each(["powerpoint", "libreoffice"] as const)("splits text whose measured lines hold the joiners, breaks and hyphens normalization adds (%s)", async target => {
+        for (const source of [`Results improved.[1] ${LOREM}`, `f(x)(y) ${LOREM}`, `A non\u2011breaking hyphen ${LOREM}`, "这是一个测试，包含标点。".repeat(30)]) {
+            const laid = await layoutSpec(page(flow({ x: 0.5, y: 0.5, w: 6, h: 1.2 }, [{ runs: [source] }], { id: "f", style: STYLE, columns: 2, gap: 0.2, continue: {} })), { target, renderer });
+            let joined = "";
+
+            for (const box of boxes(laid.spec)) {
+                joined += texts(box).join("");
+            }
+
+            expect(boxes(laid.spec).length).toBeGreaterThan(1);
+            // A head leaves out the spaces its last line ends in.
+            expect(joined.replaceAll(" ", "")).toBe(source.replaceAll(" ", ""));
+        }
+    });
+
     test("pure and deterministic: the input is not changed, and the same input lays out and draws the same", async () => {
         const content: FlowParagraph[] = [{ runs: [LOREM], id: "a", bullet: { type: "bullet" } }, { runs: [`${LOREM} ${LOREM}`] }];
         const spec = page(flow({ x: 0.5, y: 0.5, w: 3, h: 1 }, content, { id: "f", style: STYLE, columns: 1, continue: {} }));

@@ -35,6 +35,10 @@ const WINDOW = 8;
 const EPSILON = 0.001;
 // A bullet with no glyph: the rest of a split paragraph keeps its bullet's indent, so its lines wrap as they did.
 const NO_GLYPH = "\u00A0";
+// U+2060 WORD JOINER and U+200B ZERO WIDTH SPACE, which normalization adds to a run's text (normalize/text.ts).
+const INSERTED: ReadonlySet<string> = new Set(["\u2060", "\u200B"]);
+// What a U+2011 NON-BREAKING HYPHEN is drawn as.
+const HYPHENS: ReadonlySet<string> = new Set(["-", "\u2010"]);
 
 /** Inches of a frame value: a percentage is of `page` inches. */
 function inches(value: Coord, page: number): number {
@@ -85,7 +89,15 @@ function split(item: Item, lines: readonly string[], count: number): [Item, Item
         const text = lines[line] ?? "";
 
         for (let index = 0; index < text.length; index++) {
-            if (source[at] !== text[index]) {
+            const char = text[index] ?? "";
+
+            // The target's rules insert joiners and break opportunities into the measured text, draw U+2011 as a hyphen
+            // and an emoji selector as a text one: the line maps through them to the source.
+            if (source[at] !== char && INSERTED.has(char)) {
+                continue;
+            }
+
+            if (source[at] !== char && !(source[at] === "\u2011" && HYPHENS.has(char)) && !(source[at] === "\uFE0F" && char === "\uFE0E")) {
                 throw new Error(`flow layout: the measured line ${JSON.stringify(text)} is not the paragraph's text at ${at}`);
             }
 

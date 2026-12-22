@@ -407,12 +407,12 @@ export type Bind = { bind: string };
 export type Param = { param: string };
 
 /**
- * In a list (pages, objects, paragraphs, runs, rows, cells), `each` once per item of the data list at `repeat`, the item
- * named `as` (default `"item"`) for the paths inside it.
+ * In a list (pages, objects, paragraphs, runs, rows, cells), `each` once per item of the data list at `repeat`, or the
+ * `nodes` in order once per item, the item named `as` (default `"item"`) for the paths inside it.
  *
  * @experimental The core spec may change in a minor release.
  */
-export type Repeat<T> = { repeat: string; as?: string; each: T };
+export type Repeat<T> = { repeat: string; as?: string } & ({ each: T } | { nodes: readonly T[] });
 
 /** `T` with `Leaf` allowed for any value and Repeat for any list item; `kind` and component props stay as they are. */
 type Expandable<T, Leaf> = T extends string | number | boolean

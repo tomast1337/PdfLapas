@@ -28,6 +28,7 @@ import { EXTRA_CELL_ROW_TOPS_IN, extraCellTable } from "./extraCellTable";
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { onPath } from "./onPath";
+import { svg as coreSvg, toPdf as coreToPdf } from "../packages/pptxgenjs/src/core/node";
 import * as esbuild from "esbuild";
 
 // Type-level checks against the committed wasm-bindgen declarations: regenerating them with an
@@ -1597,6 +1598,20 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
 
         expect(ascii((await pres.toPdf()).subarray(0, 5))).toBe("%PDF-");
         expect(renderer.warnings()).toEqual(["image 'Image 0': an SVG image's elements nest deeper than 256 levels; the picture is not drawn"]);
+    });
+
+    test.skipIf(!onPath("pdftoppm"))("draws a clip-path on an SVG shape as on a <g> around it, as core svg() accepts it (#1080)", async () => {
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><defs><clipPath id="c"><rect width="2" height="4"/></clipPath></defs><circle clip-path="url(#c)" cx="2" cy="2" r="2"/></svg>';
+        const { value: pdf } = await coreToPdf({ version: 1, pageSize: "16:9", pages: [{ objects: [coreSvg({ x: 1, y: 1, w: 1, h: 1 }, svg)] }] });
+        // At 72 dpi the 1in box spans px 72 to 144; the clip keeps the circle's left half.
+        const pgm = spawnSync("pdftoppm", ["-gray", "-r", "72", "-f", "1", "-l", "1", "-"], { input: pdf, maxBuffer: 1 << 24 }).stdout;
+        const width = Number(ascii(pgm.subarray(0, 20)).split(/\s+/)[1]);
+        const pixels = pgm.subarray(pgm.length - width * 405);
+        const gray = (x: number, y: number) => pixels[y * width + x];
+
+        expect(width).toBe(720);
+        expect([gray(90, 108), gray(105, 108)]).toEqual([0, 0]);
+        expect([gray(111, 108), gray(126, 108), gray(140, 108)]).toEqual([255, 255, 255]);
     });
 
     // #671: a 1e7 px letter-spacing under a dashed underline took 16.6 s and +1.4 GB before the budget.

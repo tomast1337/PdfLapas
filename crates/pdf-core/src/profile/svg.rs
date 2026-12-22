@@ -7,7 +7,7 @@
 //! `linearGradient`, `path`, `rect` (with `rx`/`ry`), `circle`, `ellipse`, `line`, `polyline`,
 //! `polygon` and single-line `text`, painted with colors (CSS names too), gradients, opacity,
 //! strokes, fill rules and fonts, given as attributes or `style` declarations, under transform
-//! lists. `title`, `desc` and `metadata` draw nothing and are skipped. Any other element,
+//! lists and `clip-path` on groups, shapes and text. `title`, `desc` and `metadata` draw nothing and are skipped. Any other element,
 //! attribute or value is an error, never skipped: external references (`<image>`, `<use>`,
 //! `href`, `url()` other than `url(#id)`) included.
 
@@ -416,10 +416,7 @@ impl Reader<'_, '_> {
         )?;
         let inherited = self.inherit(g, &css, parent)?;
         let opacity = opacity(g, &css)?;
-        let clip = match g.attr("clip-path")? {
-            Some(value) => Some(self.reference(&value, "clip-path", &self.clip_ids)?),
-            None => None,
-        };
+        let clip = self.clip(g)?;
         let transform = transform_attr(g)?;
         let pops = u8::from(transform.is_some()) + u8::from(opacity.is_some()) + u8::from(clip.is_some());
         if pops > 0 {
@@ -445,13 +442,22 @@ impl Reader<'_, '_> {
         allow(
             element,
             &css,
-            &[geometry, &["transform"], OPACITY, FILL_ATTRS, STROKE_ATTRS, LINE_ATTRS, INERT_ATTRS],
+            &[
+                geometry,
+                &["clip-path", "transform"],
+                OPACITY,
+                FILL_ATTRS,
+                STROKE_ATTRS,
+                LINE_ATTRS,
+                INERT_ATTRS,
+            ],
             &[OPACITY, FILL_ATTRS, STROKE_ATTRS, LINE_ATTRS],
         )?;
         if let Some(child) = self.dom.elements_of(&element.children)?.first() {
             return Err(format!("<{}> inside <{}> is not in the SVG subset", child.name, element.name));
         }
         let paint = self.inherit(element, &css, parent)?;
+        let clip = self.clip(element)?;
         let fill = match paint.fill {
             // A line has no inside.
             _ if element.name == "line" => None,
@@ -482,23 +488,35 @@ impl Reader<'_, '_> {
             rule: if paint.even_odd { FillRule::EvenOdd } else { FillRule::NonZero },
             stroke,
         });
-        self.push_with_opacity(shape, opacity(element, &css)?);
+        self.push_wrapped(shape, opacity(element, &css)?, clip);
         Ok(())
     }
 
-    /// Pushes `item`, in a group of its own when its `opacity` is below 1 (fill and stroke fade together).
-    fn push_with_opacity(&mut self, item: Item, opacity: Option<f32>) {
-        if opacity.is_some() {
-            self.svg.items.push(Item::Group {
-                transform: None,
-                opacity,
-                clip: None,
-            });
+    /// The index of the `<clipPath>` an element's `clip-path` names.
+    fn clip(&self, element: &Element<'_>) -> Result<Option<usize>, String> {
+        match element.attr("clip-path")? {
+            Some(value) => Ok(Some(self.reference(&value, "clip-path", &self.clip_ids)?)),
+            None => Ok(None),
         }
+    }
+
+    /// Pushes `item`, in a group of its own when its `opacity` is below 1 (fill and stroke fade together) or
+    /// it has a `clip-path`, drawn as a `<g>` around it with those would draw it.
+    fn push_wrapped(&mut self, mut item: Item, opacity: Option<f32>, clip: Option<usize>) {
+        if opacity.is_none() && clip.is_none() {
+            self.svg.items.push(item);
+            return;
+        }
+        // The clip path is in the element's user space, after its own transform: the group takes the transform.
+        let transform = match &mut item {
+            Item::Shape(shape) if clip.is_some() => shape.transform.take(),
+            Item::Text(text) if clip.is_some() => text.transform.take(),
+            _ => None,
+        };
+        let pops = u8::from(transform.is_some()) + u8::from(opacity.is_some()) + u8::from(clip.is_some());
+        self.svg.items.push(Item::Group { transform, opacity, clip });
         self.svg.items.push(item);
-        if opacity.is_some() {
-            self.svg.items.push(Item::End { pops: 1 });
-        }
+        self.svg.items.push(Item::End { pops });
     }
 
     fn text(&mut self, element: &Element<'_>, parent: &Inherited) -> Result<(), String> {
@@ -506,7 +524,7 @@ impl Reader<'_, '_> {
         allow(
             element,
             &css,
-            &[TEXT_ATTRS, OPACITY, FILL_ATTRS, STROKE_ATTRS, FONT_PROPERTIES, INERT_ATTRS],
+            &[TEXT_ATTRS, &["clip-path"], OPACITY, FILL_ATTRS, STROKE_ATTRS, FONT_PROPERTIES, INERT_ATTRS],
             &[OPACITY, FILL_ATTRS, STROKE_ATTRS, FONT_PROPERTIES],
         )?;
         let paint = self.inherit(element, &css, parent)?;
@@ -564,7 +582,7 @@ impl Reader<'_, '_> {
             fill,
             stroke,
         });
-        self.push_with_opacity(text, opacity(element, &css)?);
+        self.push_wrapped(text, opacity(element, &css)?, self.clip(element)?);
         Ok(())
     }
 
@@ -1150,6 +1168,43 @@ pub(crate) mod tests {
             assert!(error.starts_with("slide 1: object 'Chart 0': "), "{body}: {error}");
             assert!(error.contains(message), "{body}: {error}");
         }
+    }
+
+    #[test]
+    fn clips_a_shape_or_text_as_a_group_around_it_would() {
+        let svg = read(
+            r##"<defs><clipPath id="c"><rect width="2" height="4"></rect></clipPath></defs>
+<circle clip-path="url(#c)" cx="2" cy="2" r="2"></circle>
+<rect clip-path="url(#c)" transform="translate(1 0)" opacity="0.5" width="4" height="4"></rect>
+<text clip-path="url(#c)" font-family="Arial" font-size="2" y="2">a</text>"##,
+        )
+        .unwrap();
+        assert_eq!(kinds(&svg), ["group", "shape", "end", "group", "shape", "end", "group", "text", "end"]);
+        assert!(matches!(
+            svg.items.first(),
+            Some(Item::Group {
+                transform: None,
+                opacity: None,
+                clip: Some(0)
+            })
+        ));
+        assert!(matches!(svg.items.get(2), Some(Item::End { pops: 1 })));
+        // The clip is in the shape's user space, so its transform moves to the group, before the clip.
+        assert!(matches!(svg.items.get(3), Some(Item::Group { transform: Some(_), opacity: Some(o), clip: Some(0) }) if *o == 0.5));
+        assert!(matches!(svg.items.get(4), Some(Item::Shape(Shape { transform: None, .. }))));
+        assert!(matches!(svg.items.get(5), Some(Item::End { pops: 3 })));
+        assert!(matches!(
+            svg.items.get(6),
+            Some(Item::Group {
+                transform: None,
+                opacity: None,
+                clip: Some(0)
+            })
+        ));
+        let error = read(r#"<rect clip-path="url(#missing)" width="1" height="1" fill="none"></rect>"#)
+            .err()
+            .unwrap_or_default();
+        assert!(error.contains("attribute 'clip-path': no definition with id 'missing'"), "{error}");
     }
 
     #[test]

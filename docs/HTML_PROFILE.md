@@ -1036,7 +1036,8 @@ backend.
   `path` (all SVG path commands), `rect` (`rx`/`ry`), `circle`, `ellipse`, `polygon`, `polyline`, `line`,
   and single-line `text` (`x`, `y`, `text-anchor`, `dominant-baseline` `auto`/`central`, `xml:space`,
   `paint-order: stroke` halos, one font family, `font-size` in px, `font-weight` normal/bold,
-  `font-style` normal/italic). Paints are `none`, `#rgb`, `#rrggbb`, `rgb()`/`rgba()`, the CSS named
+  `font-style` normal/italic), each shape and `text` taking `clip-path` and `transform` as a `g`
+  around it would. Paints are `none`, `#rgb`, `#rrggbb`, `rgb()`/`rgba()`, the CSS named
   colors and `transparent`, or `url(#id)` (fill only), with `fill-opacity`, `fill-rule`,
   `stroke-opacity`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`,
   `stroke-dasharray` and `opacity`, as attributes or in `style`; `currentColor` in `fill` or `stroke` is the

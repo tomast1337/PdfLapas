@@ -94,6 +94,8 @@ export type TabStop = {
 export type Paragraph = {
     readonly runs: readonly Run[];
     readonly align: Align;
+    /** `text-align-last: justify`: a justified paragraph's last line, and each a soft break ends, is justified too. */
+    readonly justifyLast?: boolean;
     /** `direction: rtl`: the paragraph's base direction for UAX #9, its lines and tab stops running from the right. */
     readonly rtl: boolean;
     readonly lineHeight: number;
@@ -491,6 +493,12 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
         if (!ALIGNS.has(align)) {
             report(`text-align '${align}' is not drawn`);
+        }
+
+        const alignLast = take(paragraphStyle, "text-align-last", "auto");
+
+        if (alignLast !== "auto" && alignLast !== "justify") {
+            report(`text-align-last '${alignLast}' is not drawn`);
         }
 
         const paragraphDirection = take(paragraphStyle, "direction", "ltr");
@@ -1094,6 +1102,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         const paragraph: Paragraph = {
             runs,
             align: ALIGNS.has(align) ? (align as Align) : "left", // `as`: checked against ALIGNS
+            ...(alignLast === "justify" ? { justifyLast: true } : {}),
             rtl,
             lineHeight,
             baseline,

@@ -604,7 +604,7 @@ export function layoutText(box: TextBox, innerWidth: number, shaper: Shaper, mis
                     const lineAvailable = available(index);
                     const alignOffset = paragraph.align === "center" ? (lineAvailable - draft.inkWidth) / 2 : paragraph.align === "right" ? lineAvailable - draft.inkWidth : 0;
                     const left = start(index) + alignOffset;
-                    const justify = paragraph.align === "justify" && !lastOfChunk;
+                    const justify = paragraph.align === "justify" && (!lastOfChunk || paragraph.justifyLast === true);
                     let spaces = 0;
 
                     for (const { piece } of draft.pieces.slice(0, -1)) {

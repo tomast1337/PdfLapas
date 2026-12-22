@@ -24,6 +24,7 @@ import { checkedRenderer, trustedModelToPdf } from "./render/pdf";
 import { createBrowserDocument } from "./render/slide";
 import { embeddedFontFaces, type FontFileLookup } from "./render/fontFace";
 import { LayoutError } from "./LayoutError";
+import { type FlowProps, type FlowTextProps, layoutCompatFlow } from "./addFlow";
 
 /**
  * PptxGenJS's enum objects. Each one is a plain object with the enum's keys and values, which tests/presentation.test.ts
@@ -933,6 +934,38 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         if (master.slideNumber && !this.masterSlideNumber) {
             this.masterSlideNumber = master.slideNumber;
         }
+    }
+
+    /**
+     * Text that flows through `options.columns` of its frame, `gap` inches apart, and, with `continue`, onto new slides
+     * on `continue.masterName`, added after the deck's last slide as addSlide() adds them, as many as the text needs
+     * (docs/USAGE.md, "Flowing text"). `text` and `options` are addText()'s, each box drawn with them; the boxes are
+     * top-aligned, their lines broken where the renderer breaks them (measureText(), so it needs a renderer that
+     * measures text). A paragraph's first run may take the flow controls `keepWithNext`, `keepTogether`, `breakBefore`,
+     * `orphans` and `widows`. Returns the slides the flow drew on, `slide` first, and the runs that did not fit, which a
+     * warning also reports. Throws a TypeError for an option a flow cannot honour and a RangeError for a column with
+     * no width or too short for one line.
+     */
+    async addFlow(slide: PuppeteerSlide, text: string | readonly FlowTextProps[], options: FlowProps): Promise<{ slides: PuppeteerSlide[]; overflow: PptxGenJS.TextProps[] }> {
+        const laid = await layoutCompatFlow(text, options, this.pageSize, RENDERING_TARGETS[this.target].emptyNumberedParagraph, (runs, boxOptions) => this.measureText(runs, boxOptions));
+        const masterName = options.continue?.masterName;
+        const slides: PuppeteerSlide[] = [];
+
+        for (const [index, boxes] of laid.slides.entries()) {
+            const drawn = index === 0 ? slide : this.addSlide(masterName === undefined ? undefined : { masterName });
+
+            for (const box of boxes) {
+                drawn.addText(box.runs, box.options);
+            }
+
+            slides.push(drawn);
+        }
+
+        if (laid.overflow.length) {
+            this.warningLines.add(`addFlow(): text did not fit in the flow's ${options.continue ? "slides" : "frame"}; it is returned as \`overflow\` and not drawn`);
+        }
+
+        return { slides, overflow: laid.overflow };
     }
 
     /**

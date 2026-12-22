@@ -1,0 +1,153 @@
+// PuppeteerGen addFlow() (#1078): addText()'s runs and options flowed through columns and onto new slides by the core
+// flow layout, each box drawing the caller's options, its lines broken where the renderer breaks them.
+import { afterAll, describe, expect, test } from "vitest";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import type PptxGenJS from "pptxgenjs";
+import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import type { FlowTextProps } from "../packages/pptxgenjs/src/addFlow";
+import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
+import { installedAdvances } from "./installedFonts";
+
+const ready = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm")) && installedAdvances("Arial") !== undefined;
+const renderer = ready ? await createWasmRenderer({ fonts: await loadSystemFonts(), onMissingFont: "ignore" }) : undefined;
+
+afterAll(() => renderer?.close());
+
+const LOREM = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.";
+
+/** Each text object's paragraphs in a deck's model: their text and their bullet's marker. */
+function drawn(pres: PuppeteerGen): { text: string; marker: string }[][] {
+    const boxes: { text: string; marker: string }[][] = [];
+
+    for (const slide of pres.getModel().slides) {
+        for (const object of slide.objects) {
+            const paragraphs = [];
+
+            for (const paragraph of object.kind === "text" ? object.text.paragraphs : []) {
+                let text = "";
+
+                for (const run of paragraph.runs) {
+                    text += run.text;
+                }
+
+                paragraphs.push({ text, marker: paragraph.bullet?.marker ?? "" });
+            }
+
+            boxes.push(paragraphs);
+        }
+    }
+
+    return boxes;
+}
+
+describe.skipIf(!ready)("addFlow", () => {
+    test("flows runs through columns and onto slides on a master, each box drawing the caller's options", async () => {
+        const pres = new PuppeteerGen(undefined, { renderer });
+
+        pres.defineSlideMaster({ title: "MORE", objects: [{ text: { text: "Continued", options: { x: 0.5, y: 0.1, w: 4, h: 0.4 } } }] });
+
+        const slide = pres.addSlide();
+        const text: FlowTextProps[] = [
+            { text: "Heading", options: { bold: true, breakLine: true, keepWithNext: true } },
+            { text: `${LOREM} ${LOREM}`, options: { color: "C00000", breakLine: true } },
+            { text: LOREM, options: { bullet: true } },
+            { text: LOREM, options: { bullet: true } },
+        ];
+        const before = structuredClone(text);
+        const options = { x: 0.5, y: 0.5, w: 6.5, h: 1.6, columns: 2, gap: 0.5, fontFace: "Arial", fontSize: 14, continue: { masterName: "MORE", y: 0.6, h: 2 } };
+        const result = await pres.addFlow(slide, text, options);
+        const boxes = drawn(pres);
+
+        expect(result.slides[0]).toBe(slide);
+        expect(result.slides.length).toBeGreaterThan(1);
+        expect(result.overflow).toEqual([]);
+        expect(text).toEqual(before);
+        // Two columns 3in wide, then the continuation's frame on the master, under its text.
+        const first = pres.getModel().slides[0]!.objects;
+
+        expect(first.map(object => [object.style.geometry.x, object.style.geometry.width])).toEqual([
+            [48, 288],
+            [384, 288],
+        ]);
+        expect(pres.getModel().slides[1]!.objects[0]).toMatchObject({ kind: "text" });
+        expect(boxes[2]?.[0]?.text).toBe("Continued");
+
+        // Every word is drawn once, in order, a split paragraph in two boxes; its rest has a bullet with no glyph.
+        let joined = "";
+        const markers: string[] = [];
+
+        for (const box of boxes) {
+            for (const paragraph of box) {
+                if (paragraph.text !== "Continued") {
+                    joined += paragraph.text;
+                    markers.push(paragraph.marker);
+                }
+            }
+        }
+
+        expect(joined.replaceAll(" ", "")).toBe(`Heading${LOREM}${LOREM}${LOREM}${LOREM}`.replaceAll(" ", ""));
+        expect(markers).toContain("\u00A0");
+        expect(markers.filter(marker => marker === "•")).toHaveLength(2);
+        expect(first[0]?.kind === "text" && first[0].text.paragraphs[1]?.runs[0]?.color).toBe("#C00000");
+    });
+
+    const items: PptxGenJS.TextProps[] = [];
+    const lines: string[] = [];
+
+    for (let index = 0; index < 12; index++) {
+        items.push({ text: index === 4 ? LOREM : `Item ${index}`, options: { bullet: { type: "number" }, breakLine: true } });
+        lines.push(index === 4 ? LOREM : `Item ${index}`);
+    }
+
+    test.each([
+        ["on each run", items, {}],
+        ["on the box", lines.join("\n"), { bullet: { type: "number" } } as const],
+    ])("numbered paragraphs count on across boxes as in one addText() box, numbered %s", async (_, text, numbering) => {
+        const options = { x: 0.5, y: 0.5, w: 4, h: 1.2, columns: 2, gap: 0.5, fontFace: "Arial", fontSize: 14, continue: {}, ...numbering };
+        const pres = new PuppeteerGen(undefined, { renderer });
+
+        await pres.addFlow(pres.addSlide(), text, options);
+
+        const whole = new PuppeteerGen(undefined, { renderer });
+
+        whole.addSlide().addText(text, { x: 0.5, y: 0.5, w: 1.75, h: 7, fontFace: "Arial", fontSize: 14, ...numbering });
+
+        /** The numbers drawn, in order. */
+        const numbers = (deck: PuppeteerGen): string[] => {
+            const found: string[] = [];
+
+            for (const box of drawn(deck)) {
+                for (const { marker } of box) {
+                    if (marker !== "\u00A0") {
+                        found.push(marker);
+                    }
+                }
+            }
+
+            return found;
+        };
+
+        expect(drawn(pres).length).toBeGreaterThan(2);
+        expect(numbers(pres)).toEqual(numbers(whole));
+        expect(numbers(whole).at(-1)).toBe("12.");
+    });
+
+    test("text that does not fit is returned and warned about; options a flow cannot honour throw", async () => {
+        const pres = new PuppeteerGen(undefined, { renderer });
+        const slide = pres.addSlide();
+        const frame = { x: 0.5, y: 0.5, w: 3, h: 0.8, fontFace: "Arial", fontSize: 14 };
+        const result = await pres.addFlow(slide, `${LOREM}\nSecond paragraph`, frame);
+
+        expect(result.slides).toEqual([slide]);
+        expect(result.overflow.at(-1)?.text).toBe("Second paragraph");
+        expect(pres.warnings().join("\n")).toContain("addFlow(): text did not fit");
+
+        await expect(pres.addFlow(slide, "Hi", { x: 0.5, y: 0.5, w: 3 })).rejects.toThrow("`h` is required");
+        await expect(pres.addFlow(slide, "Hi", { ...frame, fit: "shrink" })).rejects.toThrow(TypeError);
+        await expect(pres.addFlow(slide, "Hi", { ...frame, valign: "middle" })).rejects.toThrow("top-aligned");
+        await expect(pres.addFlow(slide, "Hi", { ...frame, columns: 0 })).rejects.toThrow("`columns` must be an integer");
+        await expect(pres.addFlow(slide, "Hi", { ...frame, h: 0.1 })).rejects.toThrow(new RangeError("addFlow(): `h` is too short for one line of the flow's text in a column"));
+        await expect(pres.addFlow(slide, "Hi", { ...frame, columns: 4, gap: 1 })).rejects.toThrow("addFlow(): `w` leaves no width");
+    });
+});

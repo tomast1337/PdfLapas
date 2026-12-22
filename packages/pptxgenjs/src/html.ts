@@ -85,6 +85,7 @@ export type { FontVariation, VariableInstance } from "./fontMetrics";
 export type { UnsupportedChartDetails, UnsupportedChartReason } from "./chart/errors";
 export type { ChartExtensionInput, ChartExtensionOptions } from "./chart/types";
 export type { ApiEntry, ApiStatus, CompatibilityEntry, CompatibilityStatus } from "./compatibility";
+export type { FlowControlProps, FlowProps, FlowTextProps } from "./addFlow";
 export type { ComponentContext, ComponentDefinition, ComponentInput, ComponentOptions, ComponentProps, ComponentValue } from "./components/types";
 export type { FontFileResult, FontMetricsResult, FontWinMetrics, FourSideMargin, GlyphAdvanceLookup, GlyphAdvances, GlyphAdvancesResult, UnreadableFont } from "./defaults";
 export type { PowerPointFace, PowerPointFaceRole, RenderingTarget } from "./target";

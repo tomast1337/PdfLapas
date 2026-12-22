@@ -4,7 +4,7 @@
 import { POINTS_PER_INCH } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import type { MeasuredLine } from "#src/PuppeteerGen";
-import { CoreValidationError } from "./schema";
+import { CoreValidationError } from "./errors";
 import type { Coord, DocumentSpec, FlowParagraph, FlowSpec, ObjectSpec, PageSpec, Paragraph, Run, TextSpec } from "./spec";
 
 /**
@@ -41,8 +41,10 @@ const LINE_FEED = /\r\n?/g;
 const WINDOW = 8;
 // How far past a column's bottom a line may reach, in inches: float noise, not layout.
 const EPSILON = 0.001;
+
 // A bullet with no glyph: the rest of a split paragraph keeps its bullet's indent, so its lines wrap as they did.
-const NO_GLYPH = "\u00A0";
+export const NO_GLYPH = "\u00A0";
+
 // U+2060 WORD JOINER and U+200B ZERO WIDTH SPACE, which normalization adds to a run's text (normalize/text.ts).
 const INSERTED: ReadonlySet<string> = new Set(["\u2060", "\u200B"]);
 // What a U+2011 NON-BREAKING HYPHEN is drawn as.
@@ -248,7 +250,7 @@ function namedCopy(objects: readonly ObjectSpec[], prefix: string): ObjectSpec[]
 }
 
 /** One flow's boxes, page by page (the first is the flow's own), and what did not fit. */
-async function layoutFlow(
+export async function layoutFlow(
     flow: FlowSpec,
     path: string,
     { page, inset: defaultInset, emptyNumbered }: FlowDefaults,

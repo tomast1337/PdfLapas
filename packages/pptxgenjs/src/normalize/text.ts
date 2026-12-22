@@ -55,8 +55,8 @@ export const KEYCAP_MARK = "\u20E3";
 const SELECTED_CHARACTER = /.[\uFE0E\uFE0F]?/gsu;
 /** U+FE0E VARIATION SELECTOR-15: text presentation. */
 const TEXT_PRESENTATION = "\uFE0E";
-/** A character that is not a space: the one whose face a stacked run's cells are in (stackedFace). */
-const NOT_SPACE = /\S/u;
+/** A character that is not a space or a break marker (BREAK_MARKER): the one whose face a run's cells are in (stackedFace). */
+const NOT_SPACE = /[^\s\u200B\u2060]/u;
 /** U+2011 NON-BREAKING HYPHEN (RENDERING_TARGETS.nonBreakingHyphen). */
 const NON_BREAKING_HYPHEN = "‑";
 const UNDERLINE_TYPE_NAMES: ReadonlySet<string> = new Set(UNDERLINE_TYPES);
@@ -1379,7 +1379,7 @@ export function normalizeText(
         const { markBaseline: _markBaseline, ...feedLineBox } = lineBox;
         // Where a line start changes the faces the runs draw, after every change to their text (lineStartFaces).
         const startFaces = lineStartFaces(runs, chained, target, fontMetrics);
-        const lineExtents = stackColumns || (options.vert ?? PPTX_DEFAULTS.text.textDirection) !== "horz" ? {} : paragraphLineExtents({ runs, spacing }, target, fontMetrics, themeFontFace, markFontFace, markFontSize, group.endsParagraph);
+        const lineExtents = stackColumns || (options.vert ?? PPTX_DEFAULTS.text.textDirection) !== "horz" ? {} : paragraphLineExtents({ runs, spacing }, target, fontMetrics, themeFontFace, markFontFace, markFontSize, group.endsParagraph, startFaces);
 
         const tabStops: { position: Px; alignment: NormalizedTextParagraph["tabStops"][number]["alignment"] }[] = [];
 
@@ -1518,6 +1518,7 @@ export function normalizeText(
             ...(!writesMargin && level > 0 && writing.placeholderSpaceBeforeRatio === undefined ? { marginLeft: inchesToPixels(inches(PPTX_DEFAULTS.text.levelMarginIn * level)) } : {}),
             ...firstSpace,
             ...lastSpace,
+            // lineExtents gives them their extents where they move a line.
             ...(startFaces.length ? { lineStartFaces: startFaces } : {}),
             ...lineExtents,
             ...specId(group.paragraph, PARAGRAPH_ID),
@@ -2229,9 +2230,12 @@ function placeBaseline(extents: { ascent: number; descent: number }, height: num
  * wrapping onto a line with MS Gothic fallback characters moves only that line's baseline down, 0.12pt at 10pt and 0.24pt
  * at 14 to 28pt, and a Yu Gothic run raises only its own line, up to 1.5pt at 36pt. Nothing where every stretch reaches
  * as far, which `lineBox` already says.
+ * A face picked again at a line start (`startFaces`) reaches as far as that face on that line, which each of its pairs
+ * then says (`extent`): measured in the same export, every wrapped Arial line of 这 and 是, or 这 and 「」, that starts
+ * in MS Gothic while Microsoft JhengHei draws the rest sits where the two faces' extents put it, 60 of 60 lines at 8 to
+ * 24pt within 0.03pt, where JhengHei's extents put 22 of them there.
  * shortcut: one soft break extent per paragraph, at the runs' size; give each break its own when the model has a line
  * box per line.
- * shortcut: a face picked again at a line start (lineStartFaces) keeps the extents of the face its run draws there.
  */
 function paragraphLineExtents(
     paragraph: LineBoxInput,
@@ -2241,7 +2245,8 @@ function paragraphLineExtents(
     markFontFace: string,
     markFontSize: Px | undefined,
     endsParagraph: boolean,
-): Pick<NormalizedTextParagraph, "lineExtents"> {
+    startFaces: readonly NormalizedLineStartFaces[],
+): Pick<NormalizedTextParagraph, "lineExtents" | "lineStartFaces"> {
     const { runs, spacing } = paragraph;
     const last = runs.at(-1);
     const lookup = fontMetrics.glyphAdvances;
@@ -2267,6 +2272,8 @@ function paragraphLineExtents(
     };
     const fonts = new Map<string, GlyphAdvancesResult>();
     const stretches: { length: number; ascent: Px; descent: Px }[] = [];
+    // Each code point's extent, counted as startFaces counts them.
+    const points: { ascent: Px; descent: Px }[] = [];
 
     for (const run of runs) {
         if (run.keycap) {
@@ -2276,6 +2283,15 @@ function paragraphLineExtents(
         const faces = [run.fontFace, ...(run.fallbackFaces ?? [])];
 
         for (const character of run.text) {
+            const previous = stretches.at(-1);
+
+            // A break marker is not in PowerPoint's text: it reaches as far as the character before it, on whose line it ends.
+            if (previous && BREAK_MARKER.test(character)) {
+                previous.length++;
+                points.push(previous);
+                continue;
+            }
+
             const codePoint = character.codePointAt(0) ?? 0;
             let drawn = run.fontFace;
 
@@ -2296,8 +2312,8 @@ function paragraphLineExtents(
             }
 
             const extent = extentOf(drawn, run.fontSize);
-            const previous = stretches.at(-1);
 
+            points.push(extent);
             if (previous && previous.ascent === extent.ascent && previous.descent === extent.descent) {
                 previous.length++;
             } else {
@@ -2312,7 +2328,31 @@ function paragraphLineExtents(
         reaches.add(`${ascent} ${descent}`);
     }
 
-    if (reaches.size < 2) {
+    // The line starts with each pair's face's extent, kept only where one reaches elsewhere than the characters it covers.
+    const reachedStarts: NormalizedLineStartFaces[] = [];
+    let startsMove = false;
+
+    for (const { start, faces } of startFaces) {
+        const reached: NormalizedLineStartFaces["faces"][number][] = [];
+        let at = start;
+
+        for (const pair of faces) {
+            const extent = extentOf(pair.face, last.fontSize);
+
+            reached.push({ ...pair, extent });
+            for (let index = at; index < at + pair.length; index++) {
+                const point = points[index];
+
+                startsMove ||= point !== undefined && (point.ascent !== extent.ascent || point.descent !== extent.descent);
+            }
+
+            at += pair.length;
+        }
+
+        reachedStarts.push({ start, faces: reached });
+    }
+
+    if (reaches.size < 2 && !startsMove) {
         return {};
     }
 
@@ -2327,6 +2367,15 @@ function paragraphLineExtents(
         descents.add(extent.descent);
     }
 
+    for (const { faces } of startsMove ? reachedStarts : []) {
+        for (const { extent } of faces) {
+            if (extent) {
+                ascents.add(extent.ascent);
+                descents.add(extent.descent);
+            }
+        }
+    }
+
     const baselines: { ascent: Px; descent: Px; baseline: Px }[] = [];
 
     for (const ascent of ascents) {
@@ -2335,7 +2384,7 @@ function paragraphLineExtents(
         }
     }
 
-    return { lineExtents: { stretches, ...(mark ? { mark } : {}), ...(softBreak ? { softBreak } : {}), baselines } };
+    return { lineExtents: { stretches, ...(mark ? { mark } : {}), ...(softBreak ? { softBreak } : {}), baselines }, ...(startsMove ? { lineStartFaces: reachedStarts } : {}) };
 }
 
 /**

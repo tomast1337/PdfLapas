@@ -1076,11 +1076,11 @@ describe("text DOM rendering", () => {
 
     // #754: measured against PowerPoint's PDF export of synthetic decks, a line's baseline comes from the faces drawn on it.
     test("gives a horizontal paragraph the extents of the faces that draw its characters, on the PowerPoint target", () => {
-        // The faces' win metrics (font units); coverage stated.
+        // The faces' win metrics (font units); coverage stated, Arial's with the break markers as the real one.
         const faces: Readonly<Record<string, { unitsPerEm: number; winAscent: number; winDescent: number; text: string }>> = {
-            Arial: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, text: "Lorem " },
+            Arial: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, text: "Lorem \u200B\u2060" },
             Calibri: { unitsPerEm: 2048, winAscent: 1950, winDescent: 550, text: "Lorem " },
-            "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, text: "是" },
+            "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, text: "是、" },
         };
         const fonts: FontMetricsLookup = Object.assign(
             (face: string) => {
@@ -1138,6 +1138,25 @@ describe("text DOM rendering", () => {
         expect(html).toContain(`data-mark-extent="${calibri.ascent} ${calibri.descent}"`);
         expect(html).toContain(`data-line-baselines="${written.baselines.map(entry => `${entry.ascent} ${entry.descent} ${entry.baseline}`).join(", ")}"`);
         expect(html).not.toContain("data-break-extent");
+
+        // A break marker around East Asian punctuation is not in PowerPoint's text: it reaches as far as the character
+        // before it, and a run starting with one is in the face of its first drawn character.
+        const marked = (runs: string[]) =>
+            normalizeText(
+                runs.map(text => ({ text })),
+                { fontFace: "Arial", fontSize: 14 },
+                "powerpoint",
+                fonts,
+            ).paragraphs[0]!.lineExtents?.stretches;
+
+        expect(marked(["Lorem 是、是"])).toEqual([
+            { length: 6, ...arial },
+            { length: 5, ...gothic },
+        ]);
+        expect(marked(["Lorem 是", "、是"])).toEqual([
+            { length: 6, ...arial },
+            { length: 6, ...gothic },
+        ]);
     });
 
     test("rejects an underline style that is not an OOXML one", () => {

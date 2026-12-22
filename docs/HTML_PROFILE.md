@@ -802,10 +802,16 @@ carries `data-line-extents`: stretches of its code points (counted as for `data-
 `<length> <ascent> <descent>`, how far that many characters reach above and below the baseline in px (their drawing
 face's single-spaced extents), separated by `, `. `data-mark-extent` and `data-break-extent`, each `<ascent>
 <descent>`, are the paragraph mark's, which the last line also holds, and a soft break's, which the line it ends
-holds; `data-line-baselines` lists `<ascent> <descent> <baseline>` entries separated by `, `. A renderer gives each
+holds; `data-line-baselines` lists `<ascent> <descent> <baseline>` entries separated by `, `. A face picked again at a line
+start reaches as far as that face on its line (an Arial line of 这 starting with MS Gothic's 是 sits 0.24pt lower at
+14pt): where one would reach elsewhere than the stretches of the characters it covers, the paragraph also carries
+`data-line-start-extents`, `<ascent> <descent>` for each `<length> "<face>"` pair of `data-line-start-faces` in
+order, separated by `, `. A renderer gives each
 line the `<baseline>` of the entry whose ascent and descent are the largest of the stretches the line holds (and of
-the mark and break extents where it holds them), in place of `data-line-baseline`, `data-mark-baseline` or
-`data-break-baseline`, then puts it on `data-baseline-grid` as those, and keeps those where no entry matches.
+the mark and break extents where it holds them; on a line that starts at a `data-line-start-faces` entry, the pairs'
+extents over the characters they draw and the stretches over the rest), in place of `data-line-baseline`,
+`data-mark-baseline` or `data-break-baseline`, then puts it on `data-baseline-grid` as those, and keeps those where no
+entry matches.
 `data-line-extents='12 18.11 4.25, 3 19.21 3.14' data-mark-extent="18.29 4.36" data-line-baselines='18.11 4.25
 18.11, …'`. A shrink level moves each `<baseline>` as it moves `data-mark-baseline`.
 
@@ -1320,6 +1326,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedLineStartFaces.faces[].shift`              | profile | The pair's ` <x>px <y>px` after its face, omitted when unshifted.                                                                          |
 | `NormalizedLineStartFaces.faces[].shift.x`            | profile | `<x>px`: px right past its run's place, verbatim.                                                                                          |
 | `NormalizedLineStartFaces.faces[].shift.y`            | profile | `<y>px`: px down past its run's place, verbatim.                                                                                           |
+| `NormalizedLineStartFaces.faces[].extent`             | profile | The pair's `data-line-start-extents` entry, `<ascent> <descent>` in px, verbatim; omitted when the paragraph has none.                     |
 | `NormalizedTextParagraph.lineExtents`                 | profile | `data-line-extents`, `data-mark-extent`, `data-break-extent` and `data-line-baselines` on the paragraph; omitted when absent.              |
 | `NormalizedTextParagraph.id`                          | profile | `data-spec-id` on the paragraph ([Spec ids](#spec-ids)); omitted when absent.                                                              |
 | `NormalizedLineExtents.stretches`                     | profile | `data-line-extents`' `<length> <ascent> <descent>` entries, in order: code points, then px, verbatim.                                      |

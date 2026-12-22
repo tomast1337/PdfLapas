@@ -419,12 +419,13 @@ pub(crate) struct LineStartFaces {
 }
 
 /// Bytes of run `run`'s text drawn with `face` first in the run's fallback faces, moved `shift` (px right and down) past
-/// the run's own place.
+/// the run's own place, reaching `extent` (ascent, descent px) on their line where given.
 pub(crate) struct LineStartFace {
     pub(crate) run: usize,
     pub(crate) bytes: Range<usize>,
     pub(crate) face: String,
     pub(crate) shift: (f32, f32),
+    pub(crate) extent: Option<(f32, f32)>,
 }
 
 /// `NormalizedTextParagraph.tabStops[]`: `position` in px from the text area's left edge.

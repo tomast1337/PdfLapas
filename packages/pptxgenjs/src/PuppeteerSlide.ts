@@ -14,6 +14,7 @@ import { type LayoutOptions, normalizeObjectStyle } from "./normalize/object";
 import { normalizeShape, normalizeShapeTextBox } from "./normalize/shape";
 import { lineOutline, normalizeShapeLine, normalizeTextLine } from "./normalize/shape/line";
 import { normalizeSlideNumber } from "./normalize/slideNumber";
+import { PAGE_NUMBER_FORMAT } from "./normalize/specId";
 import { innerShadowError, normalizeColor, normalizeLine } from "./normalize/style";
 import { normalizeTable } from "./normalize/table";
 import { autoPageTableOptions, paginateTableRows } from "./normalize/table/pagination";
@@ -169,7 +170,10 @@ export class PuppeteerSlide implements PptxSlide {
 
     set slideNumber(value: PptxGenJS.SlideNumberProps) {
         this._slideNumber = value;
-        this.slideNumberProps = structuredClone(value);
+        // structuredClone() drops symbol keys, so a core page number's format is carried over by hand.
+        const format = (value as Partial<Record<symbol, unknown>> | null)?.[PAGE_NUMBER_FORMAT];
+
+        this.slideNumberProps = typeof format === "string" ? Object.assign(structuredClone(value), { [PAGE_NUMBER_FORMAT]: format }) : structuredClone(value);
         this.context.setMasterSlideNumber(this.slideNumberProps);
     }
 
@@ -258,7 +262,11 @@ export class PuppeteerSlide implements PptxSlide {
         const masterObjects = master?.layer ? master.layer.model.objects : [];
         // The slide's number placeholder inherits what its props leave out from its layout's, then from the master's.
         const inherited = { ...masterSlideNumber, ...master?.slideNumber };
-        const slideNumber = this.slideNumberProps ? [normalizeSlideNumber(this.slideNumberProps, inherited, this.context.slideIndex + 1, this.pageSize, this.context.bodyFontFace(), this.context.target, this.context.fontMetrics)] : [];
+        // Filled here, after every paginated table has added its pages, so `{pages}` counts them.
+        const format = (this.slideNumberProps as Partial<Record<symbol, unknown>> | null)?.[PAGE_NUMBER_FORMAT];
+        const page = String(this.context.slideIndex + 1);
+        const label = typeof format === "string" ? format.replaceAll("{page}", page).replaceAll("{pages}", String(this.context.slideCount())) : page;
+        const slideNumber = this.slideNumberProps ? [normalizeSlideNumber(this.slideNumberProps, inherited, label, this.pageSize, this.context.bodyFontFace(), this.context.target, this.context.fontMetrics)] : [];
 
         // Text as the target draws it on this page (RENDERING_TARGETS.textStretchInches).
         const objects = stretchSlideText([...background.objects, ...masterObjects, ...this.model.objects, ...slideNumber], pageSize, this.context.target, this.context.fontMetrics.glyphPositions);

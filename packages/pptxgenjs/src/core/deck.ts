@@ -109,7 +109,7 @@ export function built<T>(value: T, deck: PuppeteerGen, spec: DocumentSpec, optio
         value,
         warnings: deck.warnings(),
         layoutWarnings: layout ? withFlowWarnings(layoutWarnings, deck, layout) : layoutWarnings,
-        ...(options.regions ? { regions: specRegions(deck.getModel(), specIdIndex(spec), layout?.continued) } : {}),
+        ...(options.regions ? { regions: specRegions(deck.frozenModel(), specIdIndex(spec), layout?.continued) } : {}),
         ...(layout ? { flows: layout.flows } : {}),
     };
 }
@@ -120,7 +120,7 @@ export function built<T>(value: T, deck: PuppeteerGen, spec: DocumentSpec, optio
  */
 export function withFlowWarnings(warnings: readonly LayoutWarning[], deck: PuppeteerGen, layout: Layout): LayoutWarning[] {
     const merged = [...warnings];
-    const slides = deck.getModel().slides;
+    const slides = deck.frozenModel().slides;
 
     for (const flow of layout.flows) {
         const last = flow.boxes.at(-1);
@@ -644,6 +644,9 @@ export function specDeck<T extends PuppeteerGen>(spec: DocumentSpec, options: Co
             }
         }
     }
+
+    // Nothing is added to the deck after: its model is built once for the output, its warnings and its regions.
+    deck.frozenModel();
 
     return deck;
 }

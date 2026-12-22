@@ -178,6 +178,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     private readonly fontMetrics: FontMetricsLookup;
     /** Where `embedFonts: "subset"` reads the deck's fonts from; none when the option is unset. */
     private readonly fontFiles: FontFileLookup | undefined;
+    /** The model frozenModel() kept, once it is called. */
+    private frozen: NormalizedPresentation | undefined;
     /** What warnings() lists, each line once, in the order found. */
     private readonly warningLines = new Set<string>();
     /** The `context.document` of components checked in addComponent(), created the first time one reads it. */
@@ -445,8 +447,23 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         return structuredClone(this.sharedModel());
     }
 
+    /**
+     * The model built once and kept: toHtml(), toPdf(), the layout warnings and getModel() use it from now on instead of
+     * building it again. Only for a deck nothing adds to after, as the core spec's (core/deck.ts); the model must not be
+     * modified. Internal: not part of the PptxGenJS API.
+     */
+    frozenModel(): NormalizedPresentation {
+        this.frozen ??= this.sharedModel();
+
+        return this.frozen;
+    }
+
     /** The model sharing the slides' own objects: only for code that does not modify it, as trustedModelToHtml() does not. */
     private sharedModel(): NormalizedPresentation {
+        if (this.frozen) {
+            return this.frozen;
+        }
+
         // The margins placeholder fills write onto their shared `_bodyProp`, in slide order, as PptxGenJS writes the file.
         const writtenMargins = new Map<MasterPlaceholder, PlaceholderMargin>();
         // The slots of stacking by glyph ink the slides take, in file order (PuppeteerSlide.toModel).

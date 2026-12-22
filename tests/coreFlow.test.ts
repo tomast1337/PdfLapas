@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test, vi } from "vitest";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import * as fc from "fast-check";
-import { CoreValidationError, type DocumentInput, type DocumentSpec, flow, type FlowParagraph, LayoutError, layoutSpec, measureText, snapshot, type TextSpec, text, toHtml, toModel, toPdf } from "../packages/pptxgenjs/src/core/node";
+import { CoreValidationError, type DocumentInput, type DocumentSpec, flow, type FlowParagraph, LayoutError, layoutSpec, measureText, snapshot, table, type TextSpec, text, toHtml, toModel, toPdf } from "../packages/pptxgenjs/src/core/node";
 import { PuppeteerSlide } from "../packages/pptxgenjs/src/PuppeteerSlide";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
@@ -249,6 +249,27 @@ describe.skipIf(!ready)("flowing text", () => {
         expect(built.flows?.[0]?.overflow).toHaveLength(2);
         expect((await snapshot(spec, { renderer })).layoutWarnings).toContainEqual(warning);
         await expect(toHtml(spec, { renderer, layoutErrors: ["textOverflow"] })).rejects.toThrow(LayoutError);
+    });
+
+    test("a box's page is the PDF page in a drawn result, after a paginated table's continuation pages", async () => {
+        const rows = [];
+
+        for (let index = 0; index < 60; index++) {
+            rows.push([`Row ${index}`]);
+        }
+
+        const spec: DocumentSpec = {
+            version: 1,
+            pageSize: "16:9",
+            pages: [{ objects: [table({ x: 0.5, y: 0.5, w: 4 }, rows, { paginate: {} })] }, { objects: [flow({ x: 0.5, y: 0.5, w: 3, h: 1 }, "Hi", { id: "f", style: STYLE })] }],
+        };
+        const laid = await layoutSpec(spec, { renderer });
+        const built = await toHtml(spec, { renderer });
+        const slides = toModel(laid.spec).value.slides;
+
+        expect(laid.flows[0]?.boxes).toEqual([{ id: "f/1/1", page: 1, column: 0 }]);
+        expect(slides.length).toBeGreaterThan(2);
+        expect(built.flows?.[0]?.boxes).toEqual([{ id: "f/1/1", page: slides.length - 1, column: 0 }]);
     });
 
     test("ids name the boxes and the continuation's objects; regions map a paragraph to every box it lands in", async () => {

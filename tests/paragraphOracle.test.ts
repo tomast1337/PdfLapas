@@ -1,8 +1,7 @@
 import { describe, expect, test } from "vitest";
 import PptxGenJSRuntime from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
-import { normalizeTable } from "../packages/pptxgenjs/src/normalize/table";
-import { normalizeText } from "./normalizers";
+import { normalizeTable, normalizeText } from "./normalizers";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;

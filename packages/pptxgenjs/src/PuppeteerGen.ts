@@ -954,7 +954,13 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         const slideProps = found.kind === "none" ? undefined : { masterName: String(props?.masterSlideName) };
         const masterMargin = found.kind === "master" ? found.master.margin : PPTX_DEFAULTS.slide.marginIn;
         const options = found.kind === "master" || found.kind === "default" ? { ...props, slideMargin: masterMargin } : (props ?? {});
-        const table = normalizeHtmlTable(findHtmlTable(source, this.createDocument, props?.htmlLimits), options, this.pageSize);
+        const element = findHtmlTable(source, this.createDocument, props?.htmlLimits);
+
+        if (element.kind === "invalid") {
+            throw element.error;
+        }
+
+        const table = normalizeHtmlTable(element.table, options, this.pageSize);
         const firstIndex = this.slides.length;
         const firstSlide = this.addSlide(slideProps);
         const pages = paginateTableRows(
@@ -971,7 +977,11 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
             this.pageSize,
         );
 
-        for (const [index, page] of pages.entries()) {
+        if (pages.kind === "invalid") {
+            throw pages.error;
+        }
+
+        for (const [index, page] of pages.pages.entries()) {
             // genTableToSlides (step 5 C) adds each page with only x, y, w and colW: `h`, `rowH` and the other table
             // options size the pages but never reach the drawn rows, which size to their content. `w` is left out
             // because a full `colW` sets the width.

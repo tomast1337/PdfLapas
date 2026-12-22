@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { checkTableHtmlLimits, TABLE_HTML_LIMITS } from "../packages/pptxgenjs/src/normalize/table/htmlLimits";
+import { TABLE_HTML_LIMITS } from "../packages/pptxgenjs/src/normalize/table/htmlLimits";
+import { checkTableHtmlLimits } from "./normalizers";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 
 const nested = (depth: number, tag = "div") => `<table><tr><td>${`<${tag}>`.repeat(depth)}x${`</${tag}>`.repeat(depth)}</td></tr></table>`;

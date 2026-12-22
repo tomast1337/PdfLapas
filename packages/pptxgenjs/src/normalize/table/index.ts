@@ -151,34 +151,34 @@ function inheritedCellOptions(table: PptxGenJS.TableProps, cell: PptxGenJS.Table
  * That step keeps an object cell's text only when it is truthy, and genXmlTextBody writes nothing for `true`, so
  * `{ text: 0 }`, `{ text: false }` and `{ text: true }` are empty cells, as is a plain boolean cell.
  */
-export function tableCell(cell: PptxGenJS.TableCell | string | number | boolean | null | undefined, row: number, column: number): PptxGenJS.TableCell {
+export function tableCell(cell: PptxGenJS.TableCell | string | number | boolean | null | undefined, row: number, column: number): { kind: "cell"; cell: PptxGenJS.TableCell } | { kind: "invalid"; error: Error } {
     if (cell === null || cell === undefined) {
-        throw new Error(`addTable: rows[${row}][${column}] is ${cell}. PptxGenJS 4.0.1 fails on a missing cell; pass "" or { text: "" } for an empty cell.`);
+        return { kind: "invalid", error: new Error(`addTable: rows[${row}][${column}] is ${cell}. PptxGenJS 4.0.1 fails on a missing cell; pass "" or { text: "" } for an empty cell.`) };
     }
 
     if (typeof cell === "string" || typeof cell === "number") {
-        return { text: String(cell) };
+        return { kind: "cell", cell: { text: String(cell) } };
     }
 
     if (typeof cell !== "object") {
-        return { text: "" };
+        return { kind: "cell", cell: { text: "" } };
     }
 
     const text: unknown = cell.text;
 
-    return text === "" || (text && text !== true) ? cell : { ...cell, text: "" };
+    return { kind: "cell", cell: text === "" || (text && text !== true) ? cell : { ...cell, text: "" } };
 }
 
 /**
  * PptxGenJS 4.0.1 checks only the first row; a later row that is not an array it logs and writes as a row without
  * cells (addTableDefinition step 2), and autoPage then fails on it with a TypeError. That row is rejected here instead.
  */
-export function tableRow(row: unknown, index: number): PptxGenJS.TableRow {
+export function tableRow(row: unknown, index: number): { kind: "row"; row: PptxGenJS.TableRow } | { kind: "invalid"; error: Error } {
     if (!Array.isArray(row)) {
-        throw new Error(`addTable: rows[${index}] is ${row === null ? "null" : `of type ${typeof row}`}, not an array of cells. Wrap the cells of each row in an array: [[{ text: "A" }], [{ text: "B" }]].`);
+        return { kind: "invalid", error: new Error(`addTable: rows[${index}] is ${row === null ? "null" : `of type ${typeof row}`}, not an array of cells. Wrap the cells of each row in an array: [[{ text: "A" }], [{ text: "B" }]].`) };
     }
 
-    return row;
+    return { kind: "row", row };
 }
 
 /** How PptxGenJS 4.0.1 writes a table's runs (normalizeText's RunWriting). */
@@ -196,13 +196,13 @@ export function normalizeTable(
     target: RenderingTarget = DEFAULT_RENDERING_TARGET,
     fontMetrics: FontMetricsLookup = builtInFontMetrics,
     writing: TableRunWriting = {},
-): NormalizedTable {
+): { kind: "table"; table: NormalizedTable } | { kind: "invalid"; error: Error } {
     if (!Array.isArray(tableRows) || tableRows.length === 0) {
-        throw new Error("addTable: tableRows must be a non-empty array");
+        return { kind: "invalid", error: new Error("addTable: tableRows must be a non-empty array") };
     }
 
     if (!Array.isArray(tableRows[0])) {
-        throw new Error("addTable: each row must be an array of cells");
+        return { kind: "invalid", error: new Error("addTable: each row must be an array of cells") };
     }
 
     const count = columnCount(tableRows);
@@ -298,103 +298,131 @@ export function normalizeTable(
     const { contentRowSlackMm } = RENDERING_TARGETS[target];
     const gridColumns = columns.length;
     const taken = new Set<string>();
-    const builtRows = tableRows.map((row, rowIndex) => {
+    const rows: NormalizedTable["rows"] = [];
+
+    // Holes are skipped as `.map` skipped them: a missing row stays a hole, a missing cell is left out.
+    for (const [rowIndex, row] of tableRows.entries()) {
+        if (!(rowIndex in tableRows)) {
+            continue;
+        }
+
         let column = 0;
+        const rowCells = tableRow(row, rowIndex);
+
+        if (rowCells.kind === "invalid") {
+            return rowCells;
+        }
 
         // A row's id rides on each of its cells, so a row a page break splits keeps it (pagination).
-        const firstCell: unknown = tableRow(row, rowIndex)[0];
+        const firstCell: unknown = rowCells.row[0];
+        const cells: NormalizedTable["rows"][number]["cells"] = [];
 
-        return {
-            height: heights[rowIndex],
-            ...specId(typeof firstCell === "object" && firstCell !== null ? (firstCell as PptxGenJS.TableCell).options : undefined, ROW_ID),
-            cells: tableRow(row, rowIndex).map((rawCell, cellIndex) => {
-                const cell = tableCell(rawCell, rowIndex, cellIndex);
-                const cellOptions = inheritedCellOptions(options, cell.options ?? {});
-                const textOptions = cellTextOptions(cellOptions);
-                // The cell's options as genXmlTable (step 2) leaves them, which genXmlTextBody writes onto its runs.
-                // shortcut: PptxGenJS gives the table no default color when any of its cells holds a link, not only this
-                // one (addTableDefinition step 3); match it when a deck shares run options with such a table.
-                const box = writing.table ? cellTextOptions(inheritedCellOptions(writing.table, cell.options ?? {})) : textOptions;
-                const input: TextInput = Array.isArray(cell.text) ? richText(cell.text, textOptions) : String(cell.text ?? "");
-                // PptxGenJS writes the cell's fontFace on <a:endParaRPr>, the paragraph mark's font in PowerPoint.
-                // shortcut: the theme font (soft breaks, a cell without fontFace) is the default Calibri whatever the
-                // deck's theme; pass pres.theme.bodyFontFace in once #256 settles the table normalizer's inputs.
-                const theme = PPTX_DEFAULTS.theme.bodyFontFace;
-                const rowspan = span(cellOptions.rowspan);
+        for (const [cellIndex, rawCell] of rowCells.row.entries()) {
+            if (!(cellIndex in rowCells.row)) {
+                continue;
+            }
 
-                while (taken.has(`${rowIndex},${column}`)) {
-                    column++;
-                }
+            const checked = tableCell(rawCell, rowIndex, cellIndex);
 
-                const colspan = Math.min(span(cellOptions.colspan), Math.max(1, gridColumns - column));
-                let cellWidth: number | undefined;
+            if (checked.kind === "invalid") {
+                return checked;
+            }
 
-                if (column < gridColumns) {
-                    cellWidth = 0;
+            const cell = checked.cell;
+            const cellOptions = inheritedCellOptions(options, cell.options ?? {});
+            const textOptions = cellTextOptions(cellOptions);
+            // The cell's options as genXmlTable (step 2) leaves them, which genXmlTextBody writes onto its runs.
+            // shortcut: PptxGenJS gives the table no default color when any of its cells holds a link, not only this
+            // one (addTableDefinition step 3); match it when a deck shares run options with such a table.
+            const box = writing.table ? cellTextOptions(inheritedCellOptions(writing.table, cell.options ?? {})) : textOptions;
+            const input: TextInput = Array.isArray(cell.text) ? richText(cell.text, textOptions) : String(cell.text ?? "");
+            // PptxGenJS writes the cell's fontFace on <a:endParaRPr>, the paragraph mark's font in PowerPoint.
+            // shortcut: the theme font (soft breaks, a cell without fontFace) is the default Calibri whatever the
+            // deck's theme; pass pres.theme.bodyFontFace in once #256 settles the table normalizer's inputs.
+            const theme = PPTX_DEFAULTS.theme.bodyFontFace;
+            const rowspan = span(cellOptions.rowspan);
 
-                    for (let r = rowIndex; r < rowIndex + rowspan; r++) {
-                        for (let c = column; c < column + colspan; c++) {
-                            taken.add(`${r},${c}`);
-                        }
+            while (taken.has(`${rowIndex},${column}`)) {
+                column++;
+            }
+
+            const colspan = Math.min(span(cellOptions.colspan), Math.max(1, gridColumns - column));
+            let cellWidth: number | undefined;
+
+            if (column < gridColumns) {
+                cellWidth = 0;
+
+                for (let r = rowIndex; r < rowIndex + rowspan; r++) {
+                    for (let c = column; c < column + colspan; c++) {
+                        taken.add(`${r},${c}`);
                     }
-
-                    for (const value of columns.slice(column, column + colspan)) {
-                        cellWidth += value;
-                    }
-
-                    column += colspan;
                 }
 
-                const margin = tableMarginPixels(cellOptions.margin);
-                const normalized = normalizeText(input, textOptions, target, fontMetrics, theme, cellOptions.fontFace ?? theme, {
-                    box,
-                    shared: writing.shared,
-                    cell: true,
-                    ...(cellWidth === undefined ? {} : { area: { width: cellWidth, margin } }),
-                });
-
-                if (normalized.kind === "invalid") {
-                    throw normalized.error;
+                for (const value of columns.slice(column, column + colspan)) {
+                    cellWidth += value;
                 }
 
-                const text = normalized.text;
+                column += colspan;
+            }
 
-                text.margin = margin;
-                // PptxGenJS 4.0.1 writes `fit` (and `shrinkText`, `autoFit`) only into a text box's <a:bodyPr>
-                // (genXmlBodyProperties); a cell gets a bare <a:bodyPr/>, so its row grows to the text instead.
-                text.fit = "none";
+            const margin = tableMarginPixels(cellOptions.margin);
+            const normalized = normalizeText(input, textOptions, target, fontMetrics, theme, cellOptions.fontFace ?? theme, {
+                box,
+                shared: writing.shared,
+                cell: true,
+                ...(cellWidth === undefined ? {} : { area: { width: cellWidth, margin } }),
+            });
 
-                const fill = cellOptions.fill ? normalizeFill(cellOptions.fill) : undefined;
-                const border = cellOptions.border;
-                const sides = Array.isArray(border) ? [border[0], border[1], border[2], border[3]] : [border, border, border, border];
-                // PptxGenJS 4.0.1 (addTableDefinition) gives a missing side { type: "none" } and fills a given one from
-                // DEF_CELL_BORDER with `||`: `{ color, pt }` is a solid line.
-                const borders = sides.map((side): NormalizedTableBorder => {
-                    const type = side ? side.type || PPTX_DEFAULTS.border.whenProvidedType : PPTX_DEFAULTS.table.border.type;
-                    const width = type === "none" ? px(0) : pointsToPixels(pt(checkedSize(side?.pt ?? PPTX_DEFAULTS.table.border.widthPt, "border.pt", PPTX_DEFAULTS.limits.lineWidthPt)));
+            if (normalized.kind === "invalid") {
+                return normalized;
+            }
 
-                    return {
-                        visible: type !== "none",
-                        // A "none" side is written as <a:noFill/> without its color, so PptxGenJS never checks that color either.
-                        color: type === "none" ? TRANSPARENT : normalizeColor(side?.color || PPTX_DEFAULTS.table.border.color),
-                        width,
-                        style: type === "dash" ? "dashed" : "solid",
-                        // PptxGenJS 4.0.1 writes a "dash" cell border as <a:prstDash val="sysDash"/>.
-                        ...(type === "dash" && width > 0 ? { dashArray: PPTX_DEFAULTS.shape.dashPatterns.sysDash?.map(part => part * width).join(" ") } : {}),
-                    };
-                }) as [NormalizedTableBorder, NormalizedTableBorder, NormalizedTableBorder, NormalizedTableBorder];
+            const text = normalized.text;
 
-                return { text, colspan, rowspan, fill, borders, cellWidth, ...specId(cell.options, SPEC_ID) };
-            }),
-        };
-    });
-    const rows = builtRows.map(row => ({ ...row, cells: row.cells.flatMap(({ cellWidth, ...cell }) => (cellWidth === undefined ? [] : [{ ...cell, text: floorTextWrapWidth(cell.text, cellWidth, target) }])) }));
+            text.margin = margin;
+            // PptxGenJS 4.0.1 writes `fit` (and `shrinkText`, `autoFit`) only into a text box's <a:bodyPr>
+            // (genXmlBodyProperties); a cell gets a bare <a:bodyPr/>, so its row grows to the text instead.
+            text.fit = "none";
+
+            const fill = cellOptions.fill ? normalizeFill(cellOptions.fill) : undefined;
+            const border = cellOptions.border;
+            const sides = Array.isArray(border) ? [border[0], border[1], border[2], border[3]] : [border, border, border, border];
+            // PptxGenJS 4.0.1 (addTableDefinition) gives a missing side { type: "none" } and fills a given one from
+            // DEF_CELL_BORDER with `||`: `{ color, pt }` is a solid line.
+            const borders = sides.map((side): NormalizedTableBorder => {
+                const type = side ? side.type || PPTX_DEFAULTS.border.whenProvidedType : PPTX_DEFAULTS.table.border.type;
+                const width = type === "none" ? px(0) : pointsToPixels(pt(checkedSize(side?.pt ?? PPTX_DEFAULTS.table.border.widthPt, "border.pt", PPTX_DEFAULTS.limits.lineWidthPt)));
+
+                return {
+                    visible: type !== "none",
+                    // A "none" side is written as <a:noFill/> without its color, so PptxGenJS never checks that color either.
+                    color: type === "none" ? TRANSPARENT : normalizeColor(side?.color || PPTX_DEFAULTS.table.border.color),
+                    width,
+                    style: type === "dash" ? "dashed" : "solid",
+                    // PptxGenJS 4.0.1 writes a "dash" cell border as <a:prstDash val="sysDash"/>.
+                    ...(type === "dash" && width > 0 ? { dashArray: PPTX_DEFAULTS.shape.dashPatterns.sysDash?.map(part => part * width).join(" ") } : {}),
+                };
+            }) as [NormalizedTableBorder, NormalizedTableBorder, NormalizedTableBorder, NormalizedTableBorder];
+
+            // A cell past the grid's columns is normalized all the same but not drawn.
+            if (cellWidth !== undefined) {
+                cells.push({ text: floorTextWrapWidth(text, cellWidth, target), colspan, rowspan, fill, borders, ...specId(cell.options, SPEC_ID) });
+            }
+        }
+
+        rows[rowIndex] = { height: heights[rowIndex], ...specId(typeof firstCell === "object" && firstCell !== null ? (firstCell as PptxGenJS.TableCell).options : undefined, ROW_ID), cells };
+    }
+
+    rows.length = tableRows.length;
 
     return {
-        width: px(width),
-        height: height === undefined ? undefined : px(height),
-        columns: columns.map(px),
-        ...(contentRowSlackMm ? { contentRowSlack: millimetersToPixels(contentRowSlackMm) } : {}),
-        rows,
+        kind: "table",
+        table: {
+            width: px(width),
+            height: height === undefined ? undefined : px(height),
+            columns: columns.map(px),
+            ...(contentRowSlackMm ? { contentRowSlack: millimetersToPixels(contentRowSlackMm) } : {}),
+            rows,
+        },
     };
 }

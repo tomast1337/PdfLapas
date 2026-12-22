@@ -74,15 +74,60 @@ export function autoPageTableOptions(rows: PptxGenJS.TableRow[], options: PptxGe
 }
 
 /** `layoutTopMargin` is the top margin in inches of the slide's layout: a slide master's `margin`, else DEF_SLIDE_MARGIN_IN. */
-export function paginateTableRows(inputRows: PptxGenJS.TableRow[], options: PptxGenJS.TableProps, pageSize: PageSize, layoutTopMargin: number = PPTX_DEFAULTS.slide.marginIn): PaginatedTablePage[] {
+export function paginateTableRows(
+    inputRows: PptxGenJS.TableRow[],
+    options: PptxGenJS.TableProps,
+    pageSize: PageSize,
+    layoutTopMargin: number = PPTX_DEFAULTS.slide.marginIn,
+): { kind: "pages"; pages: PaginatedTablePage[] } | { kind: "invalid"; error: Error } {
     if (!inputRows.length) {
-        return [];
+        return { kind: "pages", pages: [] };
     }
 
-    const rows = inputRows.map((row, rowIndex) => tableRow(row, rowIndex).map((cell, column) => tableCell(cell, rowIndex, column)));
-    const keepRunText = (options as PptxGenJS.TableProps & { [KEEP_RUN_TEXT]?: boolean })[KEEP_RUN_TEXT] === true;
+    const rows: PptxGenJS.TableCell[][] = [];
 
-    const normalized = normalizeTable(rows, options, pageSize);
+    // Holes stay holes, as `.map` left them.
+    for (const [rowIndex, row] of inputRows.entries()) {
+        if (!(rowIndex in inputRows)) {
+            continue;
+        }
+
+        const checkedRow = tableRow(row, rowIndex);
+
+        if (checkedRow.kind === "invalid") {
+            return checkedRow;
+        }
+
+        const cells: PptxGenJS.TableCell[] = [];
+
+        for (const [column, cell] of checkedRow.row.entries()) {
+            if (!(column in checkedRow.row)) {
+                continue;
+            }
+
+            const checkedCell = tableCell(cell, rowIndex, column);
+
+            if (checkedCell.kind === "invalid") {
+                return checkedCell;
+            }
+
+            cells[column] = checkedCell.cell;
+        }
+
+        cells.length = checkedRow.row.length;
+        rows[rowIndex] = cells;
+    }
+
+    rows.length = inputRows.length;
+
+    const keepRunText = (options as PptxGenJS.TableProps & { [KEEP_RUN_TEXT]?: boolean })[KEEP_RUN_TEXT] === true;
+    const table = normalizeTable(rows, options, pageSize);
+
+    if (table.kind === "invalid") {
+        return table;
+    }
+
+    const normalized = table.table;
     const extendedOptions = options as PptxGenJS.TableProps & { slideMargin?: PptxGenJS.Margin };
     const [topMargin, , bottomMargin] = slideMarginInches(extendedOptions.slideMargin);
     const startY = options.autoPageSlideStartY ?? options.newSlideStartY;
@@ -258,9 +303,12 @@ export function paginateTableRows(inputRows: PptxGenJS.TableRow[], options: Pptx
                     // reads as inches (6 is 12in of margins).
                     const inches = (value: number) => `${Number(value.toFixed(3))}in`;
 
-                    throw new Error(
-                        `addTable autoPage: the first row needs ${inches(margins + perLine)} (top and bottom cell margins ${inches(margins)} plus one line) but the first slide leaves ${inches(firstAvailable)} below the table y, so PptxGenJS 4.0.1 throws "addTable: Array expected!" here. Move the table up, or lower the cell margins: autoPage reads a table-level \`margin\` as inches whatever its size, so give points per cell (options.margin: [6, 4, 6, 4]) or a table-level margin below 1 in inches.`,
-                    );
+                    return {
+                        kind: "invalid",
+                        error: new Error(
+                            `addTable autoPage: the first row needs ${inches(margins + perLine)} (top and bottom cell margins ${inches(margins)} plus one line) but the first slide leaves ${inches(firstAvailable)} below the table y, so PptxGenJS 4.0.1 throws "addTable: Array expected!" here. Move the table up, or lower the cell margins: autoPage reads a table-level \`margin\` as inches whatever its size, so give points per cell (options.margin: [6, 4, 6, 4]) or a table-level margin below 1 in inches.`,
+                        ),
+                    };
                 }
 
                 if (pages.at(-1)!.rows.length > (pages.length === 1 ? 0 : headers.length)) {
@@ -287,5 +335,5 @@ export function paginateTableRows(inputRows: PptxGenJS.TableRow[], options: Pptx
         used -= uncounted;
     }
 
-    return pages;
+    return { kind: "pages", pages };
 }

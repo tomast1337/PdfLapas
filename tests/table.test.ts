@@ -7,7 +7,7 @@ import type PptxGenJS from "pptxgenjs";
 import PptxGenJSRuntime from "pptxgenjs";
 import JSZip from "jszip";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
-import { normalizeTable } from "../packages/pptxgenjs/src/normalize/table";
+import { normalizeTable } from "./normalizers";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { EXTRA_CELL_ROW_TOPS_IN, extraCellTable } from "./extraCellTable";
@@ -605,5 +605,38 @@ describe("the table frame takes the grid's px size (#281)", () => {
         }
 
         expect([object.style.geometry.width, object.style.geometry.height]).toEqual([object.table.width, object.table.height]);
+    });
+});
+
+describe("sparse table rows", () => {
+    test("a hole in a row is left out and a missing row stays a hole, as Array#map leaves them", () => {
+        const texts = (rows: unknown[]) => {
+            const presentation = new PuppeteerGen();
+
+            presentation.addSlide().addTable(rows as PptxGenJS.TableRow[], { x: 0.5, y: 0.5, w: 6 });
+            const object = presentation.getModel().slides[0]!.objects[0]!;
+
+            if (object.kind !== "table") {
+                throw new Error("expected a table");
+            }
+
+            return object.table.rows.map(row => row.cells.map(cell => cell.text.paragraphs[0]!.runs[0]!.text));
+        };
+
+        expect(
+            texts([
+                ["a", , "c"],
+                ["d", "e", "f"],
+            ]),
+        ).toEqual([
+            ["a", "c"],
+            ["d", "e", "f"],
+        ]);
+        const holed = texts([["a", "b"], , ["c", "d"]]);
+
+        expect(holed).toHaveLength(3);
+        expect(1 in holed).toBe(false);
+        expect(holed[0]).toEqual(["a", "b"]);
+        expect(holed[2]).toEqual(["c", "d"]);
     });
 });

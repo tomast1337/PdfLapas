@@ -79,45 +79,53 @@ function tableWithWindow(element: Element | null | undefined): { kind: "table"; 
  * source. A <table> element is used as it is. The element and markup forms are PdfLapas's; PptxGenJS 4.0.1 takes
  * only the id.
  */
-export function findHtmlTable(source: string | HTMLTableElement, createDocument: () => Document, limits?: TableHtmlLimits): HTMLTableElement {
+export function findHtmlTable(source: string | HTMLTableElement, createDocument: () => Document, limits?: TableHtmlLimits): { kind: "table"; table: HTMLTableElement } | { kind: "invalid"; error: Error } {
     if (typeof source !== "string") {
         const found = tableWithWindow(source);
 
         if (found.kind === "notTable") {
-            throw new TypeError("tableToSlides: the element is not a <table> in a document with a window, whose computed styles are read; pass a table of the page (or of a jsdom document), its id, or its HTML");
+            return { kind: "invalid", error: new TypeError("tableToSlides: the element is not a <table> in a document with a window, whose computed styles are read; pass a table of the page (or of a jsdom document), its id, or its HTML") };
         }
 
-        return found.table;
+        return { kind: "table", table: found.table };
     }
 
     if (source.trimStart().startsWith("<")) {
-        checkTableHtmlLimits(source, limits);
+        const checked = checkTableHtmlLimits(source, limits);
+
+        if (checked.kind === "invalid") {
+            return checked;
+        }
+
         const document = createDocument();
 
         if (!document.defaultView) {
-            throw new Error(
-                "tableToSlides: parsing an HTML string needs a document with a window to read computed styles, and createDocument() made one without (a browser's createHTMLDocument()); insert the table into the page and pass the element or its id, or pass a createDocument option",
-            );
+            return {
+                kind: "invalid",
+                error: new Error(
+                    "tableToSlides: parsing an HTML string needs a document with a window to read computed styles, and createDocument() made one without (a browser's createHTMLDocument()); insert the table into the page and pass the element or its id, or pass a createDocument option",
+                ),
+            };
         }
 
         document.body.innerHTML = source;
         const found = tableWithWindow(document.querySelector("table"));
 
         if (found.kind === "notTable") {
-            throw new Error("tableToSlides: the HTML string has no <table> element");
+            return { kind: "invalid", error: new Error("tableToSlides: the HTML string has no <table> element") };
         }
 
-        return found.table;
+        return { kind: "table", table: found.table };
     }
 
     const globalDocument = (globalThis as { document?: Document }).document;
     const found = tableWithWindow(globalDocument?.getElementById(source));
 
     if (found.kind === "notTable") {
-        throw new Error(`tableToSlides: Table ID "${source}" does not exist! Put the table in the global document, or pass the <table> element or its HTML`);
+        return { kind: "invalid", error: new Error(`tableToSlides: Table ID "${source}" does not exist! Put the table in the global document, or pass the <table> element or its HTML`) };
     }
 
-    return found.table;
+    return { kind: "table", table: found.table };
 }
 
 export function normalizeHtmlTable(element: HTMLTableElement, options: PptxGenJS.TableToSlidesProps, pageSize: PageSize): NormalizedHtmlTable {
@@ -179,6 +187,7 @@ export function normalizeHtmlTable(element: HTMLTableElement, options: PptxGenJS
                 // The cell's options, from its computed style.
                 const view = cell.ownerDocument.defaultView;
 
+                // Invariant: findHtmlTable() returns only a table whose document has a window (tableWithWindow).
                 if (!view) {
                     throw new Error("tableToSlides requires a document with a window");
                 }

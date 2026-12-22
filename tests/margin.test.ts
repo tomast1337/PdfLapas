@@ -4,9 +4,7 @@ import type PptxGenJS from "pptxgenjs";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { pointsToInches, pt, px } from "@pdflapas/model";
 import { mapSides, slideMarginInches, tableMarginInches, tableMarginPixels, tableMarginToCSS, textMarginPixels, textMarginToCSS } from "../packages/pptxgenjs/src/normalize/margin";
-import { normalizeTable } from "../packages/pptxgenjs/src/normalize/table";
-import { paginateTableRows } from "../packages/pptxgenjs/src/normalize/table/pagination";
-import { normalizeText } from "./normalizers";
+import { normalizeTable, normalizeText, paginateTableRows } from "./normalizers";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;

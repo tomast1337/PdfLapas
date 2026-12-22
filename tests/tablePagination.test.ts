@@ -4,7 +4,7 @@ import PptxGenJSRuntime from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
 import JSZip from "jszip";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
-import { paginateTableRows } from "../packages/pptxgenjs/src/normalize/table/pagination";
+import { paginateTableRows } from "./normalizers";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { pixelsToInches, pointsToPixels, pt } from "@pdflapas/model";

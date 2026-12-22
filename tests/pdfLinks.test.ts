@@ -92,20 +92,20 @@ describe("links the placeholders do not reach (#1108)", () => {
 });
 
 describe("withLinkUris", () => {
-    test("returns a PDF without link annotations as it is, and throws on a placeholder that names no link", () => {
+    test("returns a PDF without link annotations as it is, and fails on a placeholder that names no link", () => {
         const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<</A <</S /URI /URI (https://pdflapas.invalid/3)>>>>\nendobj\n", "latin1");
 
-        expect(withLinkUris(pdf, [])).toBe(pdf);
+        expect(withLinkUris(pdf, [])).toEqual({ kind: "pdf", pdf });
         // Every link clipped off its page: no annotation to rewrite.
         const clipped = Buffer.from("%PDF-1.4\n", "latin1");
 
-        expect(withLinkUris(clipped, ["https://example.com"])).toBe(clipped);
-        expect(() => withLinkUris(pdf, ["https://example.com"])).toThrow("its link placeholder 3 names no link of the document");
+        expect(withLinkUris(clipped, ["https://example.com"])).toEqual({ kind: "pdf", pdf: clipped });
+        expect(withLinkUris(pdf, ["https://example.com"])).toEqual({ kind: "failed", message: expect.stringContaining("its link placeholder 3 names no link of the document") });
         // A link annotation no placeholder replaced keeps the scheme rule, with or without placeholders beside it.
         const other = (uri: string) => Buffer.from(`%PDF-1.4\n1 0 obj\n<</A <</S /URI /URI (${uri})>>>>\nendobj\n`, "latin1");
 
-        expect(() => withLinkUris(other("file:///etc/passwd"), [])).toThrow("Cannot link an object inside an SVG image or a frame to 'file:///etc/passwd'");
-        expect(() => withLinkUris(other("javascript:alert\\(1\\)"), ["https://example.com"])).toThrow("to 'javascript:alert(1)'");
-        expect(withLinkUris(other("https://example.com/"), [])).toEqual(other("https://example.com/"));
+        expect(withLinkUris(other("file:///etc/passwd"), [])).toEqual({ kind: "failed", message: expect.stringContaining("Cannot link an object inside an SVG image or a frame to 'file:///etc/passwd'") });
+        expect(withLinkUris(other("javascript:alert\\(1\\)"), ["https://example.com"])).toEqual({ kind: "failed", message: expect.stringContaining("to 'javascript:alert(1)'") });
+        expect(withLinkUris(other("https://example.com/"), [])).toEqual({ kind: "pdf", pdf: other("https://example.com/") });
     });
 });

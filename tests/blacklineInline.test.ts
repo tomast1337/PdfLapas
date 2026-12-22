@@ -480,8 +480,8 @@ describe.skipIf(!hasQpdf)("PDF comments", () => {
             expect(found.map(note => note.contents)).toEqual(["Lorem ipsum ¶ “dolor”"]);
             expectRect(found[0]?.rect, [72, 261, 216, 333]);
             expect(annots.stdout.toString().trim()).toBe("1");
-            expect(withPdfComments(pdf, [])).toBe(pdf);
-            expect(() => withPdfComments(pdf, [{ page: 1, text: "x", left: 0, top: 0, right: 1, bottom: 1 }])).toThrow("it has 1 pages, fewer than the document's slides with comments");
+            expect(withPdfComments(pdf, [])).toEqual({ kind: "pdf", pdf });
+            expect(withPdfComments(pdf, [{ page: 1, text: "x", left: 0, top: 0, right: 1, bottom: 1 }])).toEqual({ kind: "failed", message: expect.stringContaining("it has 1 pages, fewer than the document's slides with comments") });
         } finally {
             await rm(directory, { recursive: true, force: true });
         }

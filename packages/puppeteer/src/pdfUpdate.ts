@@ -26,6 +26,10 @@ export type PdfReference = {
 /** A PDF the update cannot read: `problem` says what is not as Chromium writes it, for the caller's error. */
 export type UnexpectedShape = { readonly kind: "unexpected-shape"; readonly problem: string };
 
+/** What an update step gives: the PDF, updated or as it was, or the message of the error the renderer throws. */
+export type PdfUpdate = { readonly kind: "pdf"; readonly pdf: Uint8Array } | PdfUpdateFailure;
+export type PdfUpdateFailure = { readonly kind: "failed"; readonly message: string };
+
 /** An object written by an update: `body` is what goes between `obj` and `endobj`, one character per byte. */
 export type PdfObject = {
     readonly body: string;

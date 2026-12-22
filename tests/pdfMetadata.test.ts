@@ -179,8 +179,8 @@ describe("pdfMetadata option", () => {
     });
 
     test("a profile date that is not UTC ISO cannot reach the Puppeteer Info dictionary", () => {
-        expect(pdfDate("2026-11-19T12:34:56.789Z")).toBe("(D:20261119123456Z)");
-        expect(() => pdfDate("2026-11-19T12:34:56+01:00")).toThrow('Cannot write the PDF dates: "2026-11-19T12:34:56+01:00" is not a UTC date such as 2026-11-19T12:34:56.000Z');
+        expect(pdfDate("2026-11-19T12:34:56.789Z")).toEqual({ kind: "date", date: "(D:20261119123456Z)" });
+        expect(pdfDate("2026-11-19T12:34:56+01:00")).toEqual({ kind: "failed", message: expect.stringContaining('Cannot write the PDF dates: "2026-11-19T12:34:56+01:00" is not a UTC date such as 2026-11-19T12:34:56.000Z') });
     });
 });
 
@@ -191,10 +191,10 @@ test("the Rust renderer's PRODUCER is PDF_PRODUCER", async () => {
 });
 
 describe("Puppeteer PDF document information", () => {
-    test("a PDF Chromium did not write throws naming the problem", () => {
+    test("a PDF Chromium did not write fails naming the problem", () => {
         const bytes = new TextEncoder().encode("not a pdf");
 
-        expect(() => withDocumentInfo(bytes, { Title: "T" })).toThrow("Chromium's PDF is not in the shape expected (its startxref does not point at a cross-reference table)");
+        expect(withDocumentInfo(bytes, { Title: "T" })).toEqual({ kind: "failed", message: expect.stringContaining("Chromium's PDF is not in the shape expected (its startxref does not point at a cross-reference table)") });
         // Internally a value, thrown only where the update is made (#1021).
         expect(readTrailer("not a pdf")).toEqual({ kind: "unexpected-shape", problem: "its startxref does not point at a cross-reference table" });
     });
@@ -218,7 +218,13 @@ describe("Puppeteer PDF document information", () => {
             text += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(offset => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}`;
             text += `trailer\n<</Size ${objects.length + 1} /Root 2 0 R /Info 1 0 R /ID [<${id}><${id}>]>>\nstartxref\n${xref}\n%%EOF\n`;
 
-            return withDocumentInfo(Buffer.from(text, "latin1"), { Title: "T" });
+            const written = withDocumentInfo(Buffer.from(text, "latin1"), { Title: "T" });
+
+            if (written.kind === "failed") {
+                throw new Error(written.message);
+            }
+
+            return written.pdf;
         };
         const pdf = updated("20261120003421", "a143976c799f57ec00f5a8445a2f0963");
 

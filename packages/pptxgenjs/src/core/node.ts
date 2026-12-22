@@ -37,7 +37,7 @@ export async function toHtml(input: DocumentInput, options: CoreOptions = {}): P
     const { deck, spec, layout } = await laidOutDeck(input, options, PuppeteerGen);
     const value = await deck.toHtml();
 
-    return built(value, deck, spec, options, deck.layoutWarnings(), layout);
+    return built(value, deck, spec, options, await deck.measuredLayoutWarnings(value), layout);
 }
 
 /**
@@ -49,7 +49,7 @@ export async function toPdf(input: DocumentInput, options: CoreOptions = {}): Pr
     const { deck, spec, layout } = await laidOutDeck(input, options, PuppeteerGen);
     const value = await deck.toPdf();
 
-    return built(value, deck, spec, options, deck.layoutWarnings(), layout);
+    return built(value, deck, spec, options, await deck.measuredLayoutWarnings(), layout);
 }
 
 /**

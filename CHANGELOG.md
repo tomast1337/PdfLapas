@@ -189,6 +189,8 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
 - Snapshots for regression checks: `snapshot()` and `compareSnapshots()`, and a `pdflapas-snapshot` command line (`write` / `check`) that
   writes a side-by-side report for each changed document; layout warnings as objects (`textOverflow`, `overlap`,
   `offPage`) from `layoutWarnings()`, `allowOverlap: true` for intended overlap, and the `layoutErrors` option that makes
-  chosen codes errors (docs/SNAPSHOTS.md). `warnings()` is unchanged. [#1062](https://github.com/tomast1337/PdfLapas/issues/1062)
+  chosen codes errors (docs/SNAPSHOTS.md); with the WASM renderer, `textOverflow` counts the lines it wraps in
+  `measuredLayoutWarnings()`, `toHtml()`, `toPdf()` and `snapshot()`. `warnings()` is unchanged.
+  [#1062](https://github.com/tomast1337/PdfLapas/issues/1062), [#1078](https://github.com/tomast1337/PdfLapas/issues/1078)
 - Image loading limits: `allowLocalPaths`, `allowedHosts` and `maxRedirects`.
   [#381](https://github.com/tomast1337/PdfLapas/pull/381)

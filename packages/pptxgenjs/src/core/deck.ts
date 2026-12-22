@@ -89,8 +89,9 @@ export type CoreOptions = ExpandOptions & {
 
 /**
  * A result, what was laid out differently than asked without failing (PuppeteerGen `warnings()`), the layout that is
- * clearly broken (PuppeteerGen `layoutWarnings()`, docs/SNAPSHOTS.md) and, with CoreOptions `regions`, where each spec
- * node with an `id` lies on the pages.
+ * clearly broken (PuppeteerGen `measuredLayoutWarnings()` for toHtml() and toPdf(), `layoutWarnings()` for the
+ * synchronous toModel(), docs/SNAPSHOTS.md) and, with CoreOptions `regions`, where each spec node with an `id` lies on
+ * the pages.
  *
  * @experimental The core spec may change in a minor release.
  */
@@ -114,8 +115,8 @@ export function built<T>(value: T, deck: PuppeteerGen, spec: DocumentSpec, optio
 }
 
 /**
- * `warnings` with a `textOverflow` for each flow whose text did not all fit, on its last box, in page and paint order.
- * The box is found in the model, where a paginated table's continuation pages count.
+ * `warnings` with a `textOverflow` for each flow whose text did not all fit, on its last box, in page and paint order,
+ * unless `warnings` has it. The box is found in the model, where a paginated table's continuation pages count.
  */
 export function withFlowWarnings(warnings: readonly LayoutWarning[], deck: PuppeteerGen, layout: Layout): LayoutWarning[] {
     const merged = [...warnings];
@@ -131,7 +132,8 @@ export function withFlowWarnings(warnings: readonly LayoutWarning[], deck: Puppe
         for (const [slide, { objects }] of slides.entries()) {
             const object = objects.findIndex(drawn => drawn.style.id === last.id);
 
-            if (object < 0) {
+            // A box the measured warnings already report overflows once.
+            if (object < 0 || merged.some(other => other.code === "textOverflow" && other.page === slide + 1 && other.object === object)) {
                 continue;
             }
 

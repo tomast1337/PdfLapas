@@ -1,11 +1,11 @@
 // Snapshots for regression checks (#1062): what a document is, in a few stable values, so a batch of documents can be
 // compared before and after a change without reading every page (docs/SNAPSHOTS.md). Browser-safe: Web Crypto only.
-import { type LayoutWarning, layoutWarnings } from "@pdflapas/model";
+import type { LayoutWarning } from "@pdflapas/model";
 import type { PuppeteerGen } from "./PuppeteerGen";
 
 /**
  * One document's snapshot: SHA-256 hashes (hex) of its model (getModel(), as JSON with sorted keys) and of its HTML
- * (toHtml()), the pages its PDF has (hidden slides left out), and its warnings() and layoutWarnings().
+ * (toHtml()), the pages its PDF has (hidden slides left out), and its warnings() and measuredLayoutWarnings().
  */
 export type DocumentSnapshot = { modelHash: string; htmlHash: string; pages: number; warnings: readonly string[]; layoutWarnings: readonly LayoutWarning[] };
 
@@ -54,14 +54,15 @@ export async function snapshot(deck: PuppeteerGen): Promise<DocumentSnapshot> {
 
         return sorted;
     });
-    const { html } = await deck.toHtml();
+    const document = await deck.toHtml();
+    const { html } = document;
     let pages = 0;
 
     for (const slide of model.slides) {
         pages += slide.hidden ? 0 : 1;
     }
 
-    return { modelHash: await sha256(modelJson), htmlHash: await sha256(html), pages, warnings: deck.warnings(), layoutWarnings: layoutWarnings(model) };
+    return { modelHash: await sha256(modelJson), htmlHash: await sha256(html), pages, warnings: deck.warnings(), layoutWarnings: await deck.measuredLayoutWarnings(document) };
 }
 
 /** What changed from `before` to `after`, document by document in name order; unchanged documents are only counted. */

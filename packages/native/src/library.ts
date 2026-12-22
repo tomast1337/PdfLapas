@@ -1,7 +1,18 @@
 // The native library of @pdflapas/native, whichever FFI loaded it: where each platform's library is, and the renderer and
 // pool over its C ABI (crates/pdf-ffi lib.rs, pool.rs). bun.ts loads it with bun:ffi, node.ts with koffi; each hands
 // these the library's functions as a NativeLibrary.
-import { assertHtmlPresentationDocument, type DocumentRenderOptions, type HtmlPresentationDocument, isProfileDocument, type MissingFont, type MissingFontPolicy, missingFontPolicy, reportMissingFonts, withDocumentResources } from "@pdflapas/model";
+import {
+    assertHtmlPresentationDocument,
+    type DocumentRenderOptions,
+    type HtmlPresentationDocument,
+    isProfileDocument,
+    type MissingFont,
+    type MissingFontPolicy,
+    missingFontPolicy,
+    reportMissingFonts,
+    type TextBoxMeasurements,
+    withDocumentResources,
+} from "@pdflapas/model";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import type { NativeRenderer, NativeRendererOptions, NativeRendererPool, NativeRendererPoolOptions } from "./index";
@@ -20,6 +31,9 @@ export type NativeSymbols<P, W> = {
     pdflapas_set_resources: (handle: P, baseUrl: Uint8Array | null, length: number, loader: number, out: BigUint64Array) => number;
     pdflapas_add_resource: (handle: P, entry: Uint8Array, entryLength: number, bytes: Uint8Array, length: number, out: BigUint64Array) => number;
     pdflapas_document_resources: (handle: P, html: Uint8Array, length: number, width: number, height: number, out: BigUint64Array) => number;
+    pdflapas_measure_text: (handle: P, html: Uint8Array, length: number, out: BigUint64Array) => number;
+    pdflapas_component_display_list: (handle: P, html: Uint8Array, length: number, out: BigUint64Array) => number;
+    pdflapas_document_display_list: (handle: P, html: Uint8Array, length: number, width: number, height: number, out: BigUint64Array) => number;
     pdflapas_report: (handle: P, out: BigUint64Array) => number;
     pdflapas_last_error: (handle: P, out: BigUint64Array) => number;
     pdflapas_renderer_free: (handle: P) => void;
@@ -217,6 +231,97 @@ class NativeLibraryRenderer<P, W> implements NativeRenderer {
         reportMissingFonts(this.#missingFonts, this.#onMissingFont);
 
         return pdf;
+    }
+
+    /**
+     * Every text box of a profile document laid out as render() lays it out, its lines reported instead of drawn
+     * (`measureText`, docs/CORE.md "Measuring text"). Its missing fonts are returned, not passed to `onMissingFont`.
+     */
+    async measureText(document: HtmlPresentationDocument): Promise<TextBoxMeasurements> {
+        assertHtmlPresentationDocument(document);
+        if (!isProfileDocument(document.html)) {
+            throw new Error("measureText(): only a PdfLapas profile document (toHtml()) has text boxes to measure");
+        }
+
+        const html = ENCODER.encode(document.html);
+        const { symbols } = this.#library;
+        const out = this.#out;
+        // `as`: the JSON is pdf-core's measure_text output, whose shape TextBoxMeasurements["boxes"] states.
+        const { boxes } = JSON.parse(DECODER.decode(this.#call(handle => symbols.pdflapas_measure_text(handle, html, html.byteLength, out)))) as Pick<TextBoxMeasurements, "boxes">;
+        const { warnings, missingFonts } = readReport(this.#call(handle => symbols.pdflapas_report(handle, out)));
+
+        return { boxes, warnings, missingFonts };
+    }
+
+    /**
+     * The display list of the document's components, laid out as render() lays them out, as JSON: what
+     * @pdflapas/pdfkit draws components from. Read it with `readComponentDisplayList` from @pdflapas/model.
+     */
+    componentDisplayList(document: HtmlPresentationDocument): string {
+        assertHtmlPresentationDocument(document);
+        const html = ENCODER.encode(document.html);
+        const { symbols } = this.#library;
+        const out = this.#out;
+
+        return DECODER.decode(this.#call(handle => symbols.pdflapas_component_display_list(handle, html, html.byteLength, out)));
+    }
+
+    /**
+     * The display list of a paginated (not profile) HTML document's pages, laid out as render() lays them out, as JSON:
+     * what @pdflapas/pdfkit draws a paginated document from. Its URLs load through `options` as render()'s do. Read it
+     * with `readDocumentDisplayList` from @pdflapas/model.
+     */
+    async documentDisplayList(document: HtmlPresentationDocument, options: DocumentRenderOptions = {}): Promise<string> {
+        assertHtmlPresentationDocument(document);
+        if (isProfileDocument(document.html)) {
+            throw new Error("documentDisplayList(): a PdfLapas profile document has no pages to lay out: draw it with render(), or its components with componentDisplayList()");
+        }
+
+        const html = ENCODER.encode(document.html);
+        const size = [Number(document.pageSize?.width), Number(document.pageSize?.height)] as const;
+        const { symbols } = this.#library;
+        const out = this.#out;
+        const list = await withDocumentResources(
+            {
+                setResources: (baseUrl, loader) => {
+                    const base = baseUrl === undefined ? null : ENCODER.encode(baseUrl);
+
+                    this.#call(handle => symbols.pdflapas_set_resources(handle, base, base?.byteLength ?? 0, loader ? 1 : 0, out));
+                },
+                addResource: (kind, url, bytes) => {
+                    const entry = ENCODER.encode(`${kind} ${url}`);
+
+                    this.#call(handle => symbols.pdflapas_add_resource(handle, entry, entry.byteLength, bytes, bytes.byteLength, out));
+                },
+                // The library's own output: a JSON array of strings.
+                documentResources: (_, width, height) => JSON.parse(DECODER.decode(this.#call(handle => symbols.pdflapas_document_resources(handle, html, html.byteLength, width, height, out)))) as string[],
+            },
+            document.html,
+            size,
+            options,
+            "documentDisplayList",
+            () => this.#call(handle => symbols.pdflapas_document_display_list(handle, html, html.byteLength, ...size, out)),
+        );
+
+        return DECODER.decode(list);
+    }
+
+    /** One call into the library on the open renderer: its output, or its error thrown. */
+    #call(run: (handle: P) => number): Uint8Array {
+        const handle = this.#handle;
+        const { symbols, take } = this.#library;
+        const out = this.#out;
+
+        if (handle === null) {
+            throw new Error("This native renderer is closed; create another with createNativeRenderer()");
+        }
+
+        if (run(handle) !== OK) {
+            symbols.pdflapas_last_error(handle, out);
+            throw new Error(DECODER.decode(take(out[0] ?? 0n, out[1] ?? 0n)));
+        }
+
+        return take(out[0] ?? 0n, out[1] ?? 0n);
     }
 
     warnings(): string[] {

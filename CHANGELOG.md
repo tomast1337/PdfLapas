@@ -185,6 +185,9 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
 - `@pdflapas/native`, with a threaded pool, under Bun and, through koffi, Node: a prototype; `@pdflapas/wasm`
   stays the recommended backend. [#613](https://github.com/tomast1337/PdfLapas/pull/613),
   [#1000](https://github.com/tomast1337/PdfLapas/pull/1000)
+- A native renderer has `measureText()`, `componentDisplayList()` and `documentDisplayList()`, as a WASM one does, so
+  `PuppeteerGen.measureText()` and the wrapped-line `textOverflow` count work with it.
+  [#1097](https://github.com/tomast1337/PdfLapas/issues/1097)
 - `@pdflapas/pdfkit`, an experimental pure-JavaScript renderer. [#316](https://github.com/tomast1337/PdfLapas/pull/316)
 - `@pdflapas/diff` with the `diff:decks` and `blackline` command lines.
   [#764](https://github.com/tomast1337/PdfLapas/pull/764), [#812](https://github.com/tomast1337/PdfLapas/pull/812)

@@ -127,7 +127,7 @@ other, so rounding never reports. Only `textOverflow` depends on whether the tex
 | `PuppeteerGen.measuredLayoutWarnings()`, `snapshot()`, core `toHtml()`, `toPdf()` and `snapshot()` | the renderer's wrapped lines, when the renderer measures text; else the lower bound                                        |
 | `layoutErrors` in `toHtml()` and `toPdf()`                                                         | the renderer's wrapped lines when `layoutErrors` names `textOverflow` and the renderer measures text; else the lower bound |
 
-The renderer that measures text is the WASM renderer, the Node entry's default (`measureText`,
+The renderers that measure text are the WASM renderer, the Node entry's default, and the native one (`measureText`,
 [#1063](https://github.com/tomast1337/PdfLapas/issues/1063)). PDFKit, Chromium and the renderer pools lay text out with
 their own engines and do not measure it, so with them, and on the browser entry without a renderer, every API gives the
 lower bound; nothing throws. So does a document the renderer cannot lay out, whose `toPdf()` fails as before. `measuredLayoutWarnings(document?)` takes the deck's `toHtml()` result, when the caller has

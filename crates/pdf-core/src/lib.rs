@@ -60,6 +60,8 @@ const PT_PER_PX: f32 = PT_PER_IN / PX_PER_IN;
 
 /// A variable font's location in user coordinates, an entry per axis, as krilla takes it.
 type UserLocation = Vec<(krilla::text::Tag, f32)>;
+/// The fonts Blitz lays HTML out with and the family of each font it may pick (`Renderer::blitz_fonts`).
+type BlitzFonts = (Collection, HashMap<(u64, u32), String>);
 
 pub struct Renderer {
     fonts: FontContext,
@@ -117,6 +119,9 @@ pub struct Renderer {
     component_fonts: Vec<parley::FontData>,
     /// The caller's base URL and loaded resources for the next paginated document (`set_resources`).
     resources: paged::Resources,
+    /// `blitz_fonts`'s result, built once for the fonts registered: cleared when a font is added, and set aside while a
+    /// deck's embedded fonts are registered.
+    blitz_fonts: std::cell::OnceCell<BlitzFonts>,
 }
 
 impl Default for Renderer {
@@ -167,6 +172,7 @@ impl Renderer {
             font_files: Vec::new(),
             component_fonts: Vec::new(),
             resources: paged::Resources::default(),
+            blitz_fonts: std::cell::OnceCell::new(),
         }
     }
 
@@ -189,6 +195,7 @@ impl Renderer {
 
     /// Registers a font file `text::font::usable_font_file` accepted.
     fn register_font(&mut self, data: SharedFont) -> u32 {
+        self.blitz_fonts.take();
         self.font_files.push(data.id());
         let families = self.fonts.collection.register_fonts(data.clone(), None);
         // PowerPoint and Chromium match a run's face against a face's legacy family (name ID 1) as well, and PowerPoint
@@ -318,6 +325,7 @@ impl Renderer {
         // The embedded fonts hold for this render only: the collection comes back as it was, and their
         // PDF fonts leave the cache, so the next document draws with the registered fonts again.
         let registered = self.fonts.collection.clone();
+        let blitz_fonts = self.blitz_fonts.take();
         let embedded = self.register_embedded_fonts(&model.fonts);
         let drawn = embedded
             .as_ref()
@@ -325,6 +333,7 @@ impl Renderer {
             .and_then(|ids| self.lay_out_components(&mut model, ids))
             .and_then(|faces| then(self, &model, faces));
         self.fonts.collection = registered;
+        self.blitz_fonts = blitz_fonts.map_or_else(std::cell::OnceCell::new, std::cell::OnceCell::from);
         if let Ok(ids) = &embedded {
             self.pdf_fonts.retain(|(id, _, _), _| !ids.contains(id));
         }

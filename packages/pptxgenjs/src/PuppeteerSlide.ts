@@ -689,9 +689,14 @@ export class PuppeteerSlide implements PptxSlide {
             const layoutOptions: PptxGenJS.TableProps & { slideMargin?: PptxGenJS.Margin } = master ? { ...tableOptions, slideMargin: master.margin } : tableOptions;
             const pageOptions = autoPageTableOptions(tableRows, layoutOptions, this.pageSize);
             const pages = paginateTableRows(tableRows, pageOptions, this.pageSize, master ? slideMarginInches(master.margin)[0] : PPTX_DEFAULTS.slide.marginIn);
+
+            if (pages.kind === "invalid") {
+                throw pages.error;
+            }
+
             const continuationSlides: PuppeteerSlide[] = [];
 
-            for (const [index, page] of pages.entries()) {
+            for (const [index, page] of pages.pages.entries()) {
                 const target = index === 0 ? this : this.context.continuationSlide(index);
 
                 if (index > 0) {
@@ -716,14 +721,19 @@ export class PuppeteerSlide implements PptxSlide {
             table: tableOptions,
             shared: this.context.sharedRunOptions,
         });
+
+        if (table.kind === "invalid") {
+            throw table.error;
+        }
+
         const style = normalizeObjectStyle(tableOptions, { x: PPTX_DEFAULTS.table.x, y: PPTX_DEFAULTS.table.y }, this.pageSize, this.nextObjectName("Table", tableOptions.objectName));
         // A table is as wide and tall as its grid, whatever its frame (`w`, `h`) says; set in pixels, as an inch value of
         // 100 or more would read as EMU.
         // shortcut: addTableDefinition (step 4) reads an `x` or `y` below 20 EMU (under 0.00003in) as inches again, which
         // this does not; reproduce it with the table's `w` (addTableSize) if a deck relies on it.
-        const tableStyle = { ...style, geometry: { ...style.geometry, width: table.width, height: table.height } };
+        const tableStyle = { ...style, geometry: { ...style.geometry, width: table.table.width, height: table.table.height } };
 
-        return this.addObject({ kind: "table", style: tableStyle, table });
+        return this.addObject({ kind: "table", style: tableStyle, table: table.table });
     }
 
     addText(input: TextInput, options?: (PptxGenJS.TextPropsOptions & LayoutOptions) | undefined): PptxGenJS.Slide {

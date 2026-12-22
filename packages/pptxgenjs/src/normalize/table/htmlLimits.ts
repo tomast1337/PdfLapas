@@ -44,30 +44,42 @@ const IMPLIED_END: Readonly<Record<string, { readonly closes: ReadonlySet<string
     };
 })();
 
-function checkLimit(name: keyof TableHtmlLimits, value: unknown): number {
+function checkLimit(name: keyof TableHtmlLimits, value: unknown): { kind: "limit"; limit: number } | { kind: "invalid"; error: Error } {
     if (value === undefined) {
-        return TABLE_HTML_LIMITS[name];
+        return { kind: "limit", limit: TABLE_HTML_LIMITS[name] };
     }
 
     if (typeof value === "number" && Number.isInteger(value) && value > 0) {
-        return value;
+        return { kind: "limit", limit: value };
     }
 
-    throw new TypeError(`tableToSlides option \`htmlLimits.${name}\` must be a positive integer, got ${JSON.stringify(value)}`);
+    return { kind: "invalid", error: new TypeError(`tableToSlides option \`htmlLimits.${name}\` must be a positive integer, got ${JSON.stringify(value)}`) };
 }
 
 /**
- * Throws when `markup` is longer than `limits.maxLength` or nests elements deeper than `limits.maxDepth`, in one
+ * Why `markup` is refused: it is longer than `limits.maxLength` or nests elements deeper than `limits.maxDepth`, in one
  * linear pass over its tags. The depth follows the parser's main rules (void elements, end tags closing the elements
  * opened inside them, the omitted end tags of cells, rows, list items and paragraphs), so it is the parsed depth or a
  * little more.
  */
-export function checkTableHtmlLimits(markup: string, limits: TableHtmlLimits = {}): void {
-    const maxLength = checkLimit("maxLength", limits.maxLength);
-    const maxDepth = checkLimit("maxDepth", limits.maxDepth);
+export function checkTableHtmlLimits(markup: string, limits: TableHtmlLimits = {}): { kind: "valid" } | { kind: "invalid"; error: Error } {
+    const lengthLimit = checkLimit("maxLength", limits.maxLength);
+
+    if (lengthLimit.kind === "invalid") {
+        return lengthLimit;
+    }
+
+    const depthLimit = checkLimit("maxDepth", limits.maxDepth);
+
+    if (depthLimit.kind === "invalid") {
+        return depthLimit;
+    }
+
+    const maxLength = lengthLimit.limit;
+    const maxDepth = depthLimit.limit;
 
     if (markup.length > maxLength) {
-        throw new Error(`tableToSlides: the HTML string is ${markup.length} characters long, over the limit of ${maxLength}; pass a smaller table, or raise the limit with the option htmlLimits: { maxLength }`);
+        return { kind: "invalid", error: new Error(`tableToSlides: the HTML string is ${markup.length} characters long, over the limit of ${maxLength}; pass a smaller table, or raise the limit with the option htmlLimits: { maxLength }`) };
     }
 
     const lower = markup.toLowerCase();
@@ -123,7 +135,9 @@ export function checkTableHtmlLimits(markup: string, limits: TableHtmlLimits = {
 
         open.push(name);
         if (open.length > maxDepth) {
-            throw new Error(`tableToSlides: the HTML string nests elements more than ${maxDepth} deep; flatten the markup, or raise the limit with the option htmlLimits: { maxDepth }`);
+            return { kind: "invalid", error: new Error(`tableToSlides: the HTML string nests elements more than ${maxDepth} deep; flatten the markup, or raise the limit with the option htmlLimits: { maxDepth }`) };
         }
     }
+
+    return { kind: "valid" };
 }

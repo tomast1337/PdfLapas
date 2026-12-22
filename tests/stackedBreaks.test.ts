@@ -11,11 +11,12 @@ import { PuppeteerGenPowerPoint, readFontWinMetrics } from "../packages/pptxgenj
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { spawnSync } from "node:child_process";
+import { installedFontFile } from "./installedFonts";
 import { onPath } from "./onPath";
 
 afterAll(closeBrowser);
 
-const liberationSans = "/usr/share/fonts/liberation/LiberationSans-Regular.ttf";
+const liberationSans = installedFontFile("Liberation Sans", "LiberationSans-Regular.ttf");
 const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 const box = { x: 1, y: 0.5, w: 1, fontFace: "Liberation Sans", fontSize: 18, vert: "wordArtVert", valign: "top" } as const;
 

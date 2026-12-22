@@ -8,7 +8,7 @@ import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { fontMetricsLookup, readVariableInstances } from "../packages/pptxgenjs/src/fontMetrics";
 import { advanceGridWordSpacing, type DeviceTextArea, devicePositions, type GridCursor, type InWordAdvances, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
 import { floorTextWrapWidth, normalizeText } from "../packages/pptxgenjs/src/normalize/text";
-import { installedAdvances } from "./installedFonts";
+import { installedAdvances, installedFontFile } from "./installedFonts";
 import { pdfContentStreams } from "./pdfContentStreams";
 import { PRINT_ZOOM, printHtml } from "../packages/puppeteer/src/printWorkarounds";
 import { BREAK_UNITS_PER_PX, inchesToPixels, LAYOUT_UNITS_PER_PX, type NormalizedTextBox, type NormalizedWordPiece, pixelsToPoints, POINTS_PER_INCH, pointsToPixels, type Px, px, inches, pt } from "@pdflapas/model";
@@ -820,7 +820,7 @@ describe("readGlyphAdvances", () => {
         expect(() => readGlyphAdvances(sfnt({ cmap: truncated, advances: [500, 600, 700], glyphs: 4 }))).toThrow(FontFileError);
     });
 
-    const liberationSans = "/usr/share/fonts/liberation/LiberationSans-Regular.ttf";
+    const liberationSans = installedFontFile("Liberation Sans", "LiberationSans-Regular.ttf");
 
     test.skipIf(!existsSync(liberationSans))("reads Liberation Sans, Arial's metric twin, with Arial's advances", () => {
         const advances = readGlyphAdvances(readFileSync(liberationSans));

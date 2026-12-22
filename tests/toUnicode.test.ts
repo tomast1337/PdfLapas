@@ -7,6 +7,7 @@ import { object, objectOffsets, pdfText } from "../packages/puppeteer/src/pdfUpd
 import { unifiedIdeographCmap } from "../packages/puppeteer/src/toUnicode";
 
 // A face whose cmap maps the Kangxi radical U+2F47 and the ideograph U+65E5 (日) to one glyph, as do U+2F42 and U+6587 (文).
+// Microsoft's Yu Gothic is not freely redistributable, so CI never has it and these tests skip there; they run where it is installed.
 const SHARED_GLYPH_FACE = ["Yu Gothic"].find(face => spawnSync("fc-list", [`:family=${face}`, "family"], { encoding: "utf8" }).stdout?.trim());
 
 afterAll(closeBrowser);

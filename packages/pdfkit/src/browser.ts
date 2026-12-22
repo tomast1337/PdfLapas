@@ -159,6 +159,10 @@ export class PdfkitRenderer implements PresentationRenderer {
             throw error;
         }
 
+        if (result.kind === "invalid") {
+            throw new Error(result.message, "cause" in result ? { cause: result.cause } : undefined);
+        }
+
         this.#warnings = result.warnings;
         this.#missingFonts = result.missingFonts;
         if (result.warnings.length && this.#onUnsupported !== "warn") {

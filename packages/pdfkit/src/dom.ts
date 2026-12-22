@@ -5,6 +5,15 @@ import { type DefaultTreeAdapterMap, defaultTreeAdapter, parse, parseFragment } 
 export type Element = DefaultTreeAdapterMap["element"];
 type ChildNode = DefaultTreeAdapterMap["childNode"];
 
+/** Why a document cannot be drawn: the public API throws it as an Error with `message` (and `cause`, when set). */
+export type Invalid = { readonly kind: "invalid"; readonly message: string; readonly cause?: unknown };
+
+/** What a drawing step ends in: drawn (what it could not draw reported), or an invalid document. */
+export type Drawn = { readonly kind: "drawn" } | Invalid;
+
+/** A value read from the document, or why the document is invalid. */
+export type Read<T> = { readonly kind: "read"; readonly value: T } | Invalid;
+
 /** The top-level elements of a parsed tree, or `too-deep` when elements nest deeper than MAX_ELEMENT_DEPTH. */
 export type Tree = { readonly kind: "tree"; readonly elements: Element[] } | { readonly kind: "too-deep" };
 

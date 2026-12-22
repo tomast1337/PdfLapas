@@ -19,7 +19,7 @@ import {
 } from "@pdflapas/model";
 import PDFDocument from "pdfkit";
 import { componentBoxes, drawOps, type ListFace } from "./component";
-import { attribute, children, descendants, type Element, hasAttribute, hasClass, parseTree, textContent } from "./dom";
+import { attribute, children, descendants, type Element, hasAttribute, hasClass, type Invalid, parseTree, textContent } from "./dom";
 import { type Face, parseFonts, withEmbeddedFaces } from "./fonts";
 import { type ComponentLists, drawSlide } from "./slide";
 import { Effects } from "./effect/index";
@@ -43,6 +43,7 @@ export type DocumentLayout = (
 ) => Promise<{ readonly kind: "json"; readonly json: string; readonly warnings: readonly string[]; readonly missingFonts: readonly MissingFont[] } | { readonly kind: "unavailable"; readonly reason: string }>;
 
 export type RenderResult = {
+    readonly kind: "pdf";
     readonly pdf: Uint8Array;
     readonly warnings: string[];
     readonly missingFonts: MissingFont[];
@@ -58,12 +59,12 @@ const FIXED_DATE = new Date(0);
 /** The profile's date: UTC to the second or millisecond, as `Date.prototype.toISOString()` writes it. */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
-export async function renderHtml(html: string, faces: readonly Face[], layOut: ComponentLayout, rasters: RasterCache = { entries: new Map(), bytes: 0 }): Promise<RenderResult> {
+export async function renderHtml(html: string, faces: readonly Face[], layOut: ComponentLayout, rasters: RasterCache = { entries: new Map(), bytes: 0 }): Promise<RenderResult | Invalid> {
     const { pageSize } = htmlDocument(html);
     const tree = parseTree(html, "document");
 
     if (tree.kind === "too-deep") {
-        throw new Error(`invalid PdfLapas HTML: elements nest deeper than ${MAX_ELEMENT_DEPTH} levels (toHtml() nests about a dozen)`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: elements nest deeper than ${MAX_ELEMENT_DEPTH} levels (toHtml() nests about a dozen)` };
     }
 
     const root = tree.elements.find(element => element.tagName === "html");
@@ -104,7 +105,7 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
             const date = new Date(value);
 
             if (!ISO_DATE.test(value) || Number.isNaN(date.getTime())) {
-                throw new Error(`Cannot write the PDF dates: ${JSON.stringify(value)} is not a UTC date such as 2026-11-19T12:34:56.000Z (Date.prototype.toISOString()).`);
+                return { kind: "invalid", message: `Cannot write the PDF dates: ${JSON.stringify(value)} is not a UTC date such as 2026-11-19T12:34:56.000Z (Date.prototype.toISOString()).` };
             }
 
             // PDF dates are to the second (D:YYYYMMDDHHmmSSZ), as in the other renderers.
@@ -131,7 +132,7 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
     const embedded = fontStyle ? withEmbeddedFaces(textContent(fontStyle), faces) : { kind: "faces" as const, faces };
 
     if (embedded.kind === "invalid") {
-        throw new Error(embedded.message, { cause: embedded.cause });
+        return embedded;
     }
 
     const drawn = embedded.faces;
@@ -159,11 +160,11 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
 
             // The WASM module this package was built with writes what it reads: anything else is a mismatched install.
             if (read.kind === "invalid") {
-                throw new Error(`@pdflapas/wasm returned a component display list @pdflapas/pdfkit cannot read (${read.reason}); install the versions released together`);
+                return { kind: "invalid", message: `@pdflapas/wasm returned a component display list @pdflapas/pdfkit cannot read (${read.reason}); install the versions released together` };
             }
 
             if (read.list.components.length !== componentElements.length) {
-                throw new Error(`@pdflapas/wasm laid out ${read.list.components.length} components, the document has ${componentElements.length}`);
+                return { kind: "invalid", message: `@pdflapas/wasm laid out ${read.list.components.length} components, the document has ${componentElements.length}` };
             }
 
             const byElement = new Map<Element, DisplayListComponent>();
@@ -236,6 +237,7 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
     }
 
     return {
+        kind: "pdf",
         pdf: await finish(doc),
         warnings: [...warnings],
         missingFonts: [...missing].map(([face, { objects, used }]) => ({ face, objects: [...objects].sort(), ...(used ? { usedFace: used } : {}) })),
@@ -299,7 +301,7 @@ async function finish(doc: PDFKit.PDFDocument): Promise<Uint8Array> {
  * @pdflapas/wasm, as its render() lays them out, and each page drawn from the display list. The fonts its loader
  * loads are drawn as PDFKit draws any face: parsed with fontkit and embedded as subsets.
  */
-export async function renderDocument(document: HtmlPresentationDocument, options: DocumentRenderOptions, faces: readonly Face[], layOutDocument: DocumentLayout, rasters: RasterCache = { entries: new Map(), bytes: 0 }): Promise<RenderResult> {
+export async function renderDocument(document: HtmlPresentationDocument, options: DocumentRenderOptions, faces: readonly Face[], layOutDocument: DocumentLayout, rasters: RasterCache = { entries: new Map(), bytes: 0 }): Promise<RenderResult | Invalid> {
     const { loadResource } = options;
     // The bytes the loader returns, by URL: what a resource face names.
     const loaded = new Map<string, Uint8Array>();
@@ -323,14 +325,14 @@ export async function renderDocument(document: HtmlPresentationDocument, options
     );
 
     if (laidOut.kind === "unavailable") {
-        throw new Error("The PDFKit renderer draws a paginated (not profile) HTML document as @pdflapas/wasm lays it out: install @pdflapas/wasm");
+        return { kind: "invalid", message: "The PDFKit renderer draws a paginated (not profile) HTML document as @pdflapas/wasm lays it out: install @pdflapas/wasm" };
     }
 
     const read = readDocumentDisplayList(laidOut.json);
 
     // The WASM module this package was built with writes what it reads: anything else is a mismatched install.
     if (read.kind === "invalid") {
-        throw new Error(`@pdflapas/wasm returned a document display list @pdflapas/pdfkit cannot read (${read.reason}); install the versions released together`);
+        return { kind: "invalid", message: `@pdflapas/wasm returned a document display list @pdflapas/pdfkit cannot read (${read.reason}); install the versions released together` };
     }
 
     const { list } = read;
@@ -407,5 +409,5 @@ export async function renderDocument(document: HtmlPresentationDocument, options
         }
     }
 
-    return { pdf: await finish(doc), warnings: [...warnings], missingFonts: [...laidOut.missingFonts] };
+    return { kind: "pdf", pdf: await finish(doc), warnings: [...warnings], missingFonts: [...laidOut.missingFonts] };
 }

@@ -389,7 +389,21 @@ function expandDocument(input: unknown, options: ExpandOptions): { document: unk
         }
 
         // The use's parameters are expanded where the block is used: from data, or the parameters of the block around it.
-        const given = node.params === undefined ? {} : walk(node.params, `${src}.params`, "(params)", context);
+        // Each value is walked on its own, so a parameter named `id` is not renamed as a spec id.
+        let given: unknown = {};
+
+        if (isPlain(node.params) && nodeKind(node.params) === "other") {
+            const entries: [string, unknown][] = [];
+
+            for (const [key, value] of Object.entries(node.params)) {
+                entries.push([key, walk(value, `${src}.params.${key}`, `(params).${key}`, context)]);
+            }
+
+            given = Object.fromEntries(entries);
+        } else if (node.params !== undefined) {
+            given = walk(node.params, `${src}.params`, "(params)", context);
+        }
+
         const declared = isPlain(definition.params) ? definition.params : {};
         const params: Plain = {};
 

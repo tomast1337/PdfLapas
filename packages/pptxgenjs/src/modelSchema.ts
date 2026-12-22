@@ -1,4 +1,4 @@
-import { type CssColor, type DataUri, inches, LINK_URL_SCHEME, MODEL_VERSION, type NormalizedPresentation, pointsToPixels, pt, px } from "@pdflapas/model";
+import { type CssColor, type DataUri, inches, LINK_URL_SCHEME, MAX_TABLE_SPANS, MODEL_VERSION, type NormalizedPresentation, pointsToPixels, pt, px } from "@pdflapas/model";
 import { z } from "zod";
 import { cloneComponentProps } from "#src/components/normalize";
 import { PPTX_DEFAULTS } from "#src/defaults";
@@ -308,7 +308,9 @@ const table = z.strictObject({
     rows: z.array(
         z.strictObject({
             height: pxValue.optional(),
-            cells: z.array(z.strictObject({ text: textBox, colspan: integerFrom(1), rowspan: integerFrom(1), fill: fill.optional(), borders: z.tuple([border, border, border, border]), id: specId })),
+            cells: z.array(
+                z.strictObject({ text: textBox, colspan: integerFrom(1).max(MAX_TABLE_SPANS.colspan), rowspan: integerFrom(1).max(MAX_TABLE_SPANS.rowspan), fill: fill.optional(), borders: z.tuple([border, border, border, border]), id: specId }),
+            ),
             id: specId,
         }),
     ),

@@ -3,7 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { diffDecks, diffHtml, type DeckChange } from "../packages/diff/src/index";
-import { MAX_ELEMENT_DEPTH, readHtmlTree, type HtmlElement } from "../packages/model/src/index";
+import { tableGrid } from "../packages/diff/src/tableGrid";
+import { MAX_ELEMENT_DEPTH, MAX_TABLE_SPANS, readHtmlTree, type HtmlElement } from "../packages/model/src/index";
 import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { spawnSync } from "node:child_process";
@@ -127,6 +128,13 @@ describe("diffHtml", () => {
 
         expect(model).toMatchObject([{ kind: "rowAdded", index: 1 }]);
         expect(withoutFormats(html)).toEqual(withoutFormats(model));
+    });
+
+    test("caps a cell's spans as HTML does, so a huge colspan does not allocate a slot per column (#1109)", () => {
+        const grid = tableGrid([{ cells: [{ html: { "[colspan]": "100000000" } }, { colspan: 5000 }] }, { cells: [] }]);
+
+        expect(grid.columns).toBe(2 * MAX_TABLE_SPANS.colspan);
+        expect(grid.starts).toEqual([[0, MAX_TABLE_SPANS.colspan], []]);
     });
 
     test("identical documents give no changes, and the same documents always the same list", async () => {

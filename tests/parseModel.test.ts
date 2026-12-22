@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MODEL_VERSION, pointsToPixels, pt } from "@pdflapas/model";
+import { MAX_TABLE_SPANS, MODEL_VERSION, pointsToPixels, pt } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { InvalidModelError, parseModel } from "../packages/pptxgenjs/src/modelSchema";
 import { createNodeDocument, PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
@@ -138,6 +138,20 @@ describe("parseModel()", () => {
         expect(rejection(["slides", 1, "objects", 0, "image", "source"], "data:text/html;base64,PHNjcmlwdD4=").issues[0]?.path).toBe("model.slides[1].objects[0].image.source");
         expect(rejection(["slides", 0, "objects", 0, "text", "paragraphs", 0, "runs", 0, "link"], { href: "javascript:alert(1)" }).message).toContain("runs[0].link.href: is not a supported link");
         expect(rejection(["slides", 0, "objects", 0, "text", "paragraphs", 0, "runs", 0, "fontFace"], 'Arial";}\nbody{color:red').message).toContain("runs[0].fontFace: ");
+    });
+
+    test("rejects a table cell span over HTML's cap (#1109)", () => {
+        const pres = new PuppeteerGen();
+
+        pres.addSlide().addTable([[{ text: "a" }, { text: "b" }]], { x: 0.5, y: 0.5, w: 4 });
+        const model = JSON.parse(JSON.stringify(pres.getModel())) as { slides: { objects: { table: { rows: { cells: Json[] }[] } }[] }[] };
+        const cell = model.slides[0]!.objects[0]!.table.rows[0]!.cells[0]!;
+
+        cell.colspan = MAX_TABLE_SPANS.colspan + 1;
+        expect(invalid(model).issues[0]?.path).toBe("model.slides[0].objects[0].table.rows[0].cells[0].colspan");
+        cell.colspan = 1;
+        cell.rowspan = MAX_TABLE_SPANS.rowspan + 1;
+        expect(invalid(model).issues[0]?.path).toBe("model.slides[0].objects[0].table.rows[0].cells[0].rowspan");
     });
 
     test("rejects a shadow blur or glow size over the API limit and accepts it at the limit", () => {

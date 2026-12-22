@@ -1,5 +1,6 @@
 // A table's cells on its grid, as HTML lays a table out: each cell at the row and column it starts at, and the
 // positions its rowspan and colspan cover (#815). Rows and columns of a table with merged cells pair through it.
+import { MAX_TABLE_SPANS } from "@pdflapas/model";
 import type { HtmlAttributes } from "./change";
 
 /** What the grid reads of a cell: its spans, as model fields (diffDecks) or as HTML attributes (diffHtml). */
@@ -14,11 +15,11 @@ export type GridSlot = { kind: "cell"; row: number; cell: number; start: boolean
 /** `slots[row][column]` for every row and every column of the widest row; `starts[row][cell]`: the column cell `cell` starts at. */
 export type TableGrid = { columns: number; slots: GridSlot[][]; starts: number[][] };
 
-/** A cell's span, at least 1: the model field, else its HTML attribute. */
+/** A cell's span, 1 to the HTML cap (`MAX_TABLE_SPANS`, so a huge `colspan` cannot allocate a slot per column): the model field, else its HTML attribute. */
 function cellSpan(cell: GridCell, span: "colspan" | "rowspan"): number {
     const value = cell[span] ?? Number(cell.html?.[`[${span}]`] ?? 1);
 
-    return Number.isInteger(value) && value > 1 ? value : 1;
+    return Number.isInteger(value) && value > 1 ? Math.min(value, MAX_TABLE_SPANS[span]) : 1;
 }
 
 /** The grid of `rows`: each cell takes the first column its row has free, and its spans cover the positions after it; a rowspan past the last row is cut there. */

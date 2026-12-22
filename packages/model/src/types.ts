@@ -1025,6 +1025,9 @@ export type PresentationMetadata = {
  */
 export const MODEL_VERSION = 1;
 
+/** The largest table cell spans, as HTML caps `colspan` and `rowspan` (its table processing model). */
+export const MAX_TABLE_SPANS = Object.freeze({ colspan: 1000, rowspan: 65_534 } as const);
+
 export type NormalizedPresentation = {
     version: typeof MODEL_VERSION;
     pageSize: PageSize;

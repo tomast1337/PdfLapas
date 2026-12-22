@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { withTextMoves } from "../packages/diff/src/textMoves";
 import { canonicalJson } from "../packages/diff/src/value";
 import { drawnChanges } from "../packages/diff/src/deck";
 import { COPY_SIMILARITY, MOVED_TEXT_WORDS } from "../packages/diff/src/pairing";
@@ -551,6 +552,42 @@ describe("moved text (#804)", () => {
 
         expect(changes.map(change => change.kind)).not.toContain("textMoved");
         expect(moveIds(changes).every(id => id === undefined)).toBe(true);
+    });
+});
+
+describe("moved text in a large deck (#1089)", () => {
+    test("pairs only ends that share words, so 2,000 unrelated edits do not run a diff per pair, and a move among them is found", () => {
+        const format = {};
+        const change = (index: number, deleted: string, inserted: string): DeckChange<typeof format> => ({
+            kind: "textChanged",
+            slide: { a: index, b: index },
+            object: { a: 0, b: 0, kind: "text", name: "Body" },
+            ops: [
+                { op: "delete", kind: "text", text: deleted, format },
+                { op: "insert", kind: "text", text: inserted, format },
+            ],
+        });
+        // Twelve words no other end has.
+        const words = (prefix: string) => Array.from({ length: 12 }, (_, word) => `${prefix}w${word}`).join(" ");
+        const changes: DeckChange<typeof format>[] = [];
+
+        for (let index = 0; index < 2000; index++) {
+            changes.push(change(index, words(`d${index}`), words(`i${index}`)));
+        }
+
+        // Moved from the first box to the last, edited on the way.
+        changes.push(change(2000, "one two three four five six seven eight", "x"), change(2001, "y", "one two three four five six seven nine"));
+        const started = performance.now();
+        const marked = withTextMoves(changes);
+
+        expect(performance.now() - started).toBeLessThan(5000);
+        let moves = 0;
+
+        for (const markedChange of marked) {
+            moves += markedChange.kind === "textMoved" ? 1 : 0;
+        }
+
+        expect(moves).toBe(1);
     });
 });
 

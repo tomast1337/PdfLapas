@@ -20,6 +20,8 @@ type End<Format> = {
     tokens: string[];
     keys: string[];
     words: number;
+    /** How many times each word key occurs. */
+    counts: Map<string, number>;
     /** Its place among the ends of its kind, in change order. */
     order: number;
 };
@@ -85,6 +87,7 @@ export function withTextMoves<Format>(changes: readonly DeckChange<Format>[]): D
 
                 const tokens: string[] = [];
                 const keys: string[] = [];
+                const counts = new Map<string, number>();
                 let words = 0;
 
                 for (const match of textOp.text.matchAll(WORD_OR_SPACE)) {
@@ -93,6 +96,9 @@ export function withTextMoves<Format>(changes: readonly DeckChange<Format>[]): D
                     tokens.push(match[0]);
                     keys.push(space ? SPACE_KEY : match[0]);
                     words += space ? 0 : 1;
+                    if (!space) {
+                        counts.set(match[0], (counts.get(match[0]) ?? 0) + 1);
+                    }
                 }
 
                 if (words < MOVED_TEXT_WORDS) {
@@ -101,7 +107,7 @@ export function withTextMoves<Format>(changes: readonly DeckChange<Format>[]): D
 
                 const list = textOp.op === "delete" ? deletes : inserts;
 
-                list.push({ change, ops, op, ...(cell === undefined ? {} : { cell }), tokens, keys, words, order: list.length });
+                list.push({ change, ops, op, ...(cell === undefined ? {} : { cell }), tokens, keys, words, counts, order: list.length });
             }
         }
     }
@@ -143,10 +149,39 @@ export function withTextMoves<Format>(changes: readonly DeckChange<Format>[]): D
 
     // Shared words: the pairs left whose words in common, in order (Myers' equal steps), reach the thresholds.
     const candidates: { from: End<Format>; to: End<Format>; similarity: number }[] = [];
+    // The inserts left by word, so a delete visits only the inserts it shares a word with (#1089).
+    const insertsByWord = new Map<string, { to: End<Format>; count: number }[]>();
+
+    for (const to of inserts) {
+        if (taken.has(to)) {
+            continue;
+        }
+
+        for (const [word, count] of to.counts) {
+            const list = insertsByWord.get(word) ?? [];
+
+            list.push({ to, count });
+            insertsByWord.set(word, list);
+        }
+    }
 
     for (const from of deletes) {
-        for (const to of inserts) {
-            if (taken.has(from) || taken.has(to) || inPlace(from, to)) {
+        if (taken.has(from)) {
+            continue;
+        }
+
+        // Words shared in order are at most the words both have, counted with repeats: a pair that count leaves under the
+        // thresholds is not diffed.
+        const bounds = new Map<End<Format>, number>();
+
+        for (const [word, count] of from.counts) {
+            for (const { to, count: other } of insertsByWord.get(word) ?? []) {
+                bounds.set(to, (bounds.get(to) ?? 0) + Math.min(count, other));
+            }
+        }
+
+        for (const [to, bound] of bounds) {
+            if (bound < MOVED_TEXT_WORDS || (2 * bound) / (from.words + to.words) < SIMILARITY_THRESHOLD || inPlace(from, to)) {
                 continue;
             }
 

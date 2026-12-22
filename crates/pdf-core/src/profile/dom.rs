@@ -321,8 +321,10 @@ pub(crate) fn parse(html: &str) -> Result<Dom<'_>, DomError> {
     };
     // Open elements, innermost last.
     let mut open: Vec<usize> = Vec::new();
-    // How many open elements are `svg`: `/>` closes any element inside one, as in foreign content.
+    // How many open elements are `svg` or `math`: `/>` closes any element inside one, and no element in one holds raw
+    // text, as in foreign content.
     let mut svg_depth = 0usize;
+    let foreign = |name: &str| name.eq_ignore_ascii_case("svg") || name.eq_ignore_ascii_case("math");
     // How many open elements are HTML `<template>`s: parse5 puts a template's content in a fragment
     // below it, one level more, and the TypeScript depth check counts it.
     let mut templates = 0usize;
@@ -338,7 +340,22 @@ pub(crate) fn parse(html: &str) -> Result<Dom<'_>, DomError> {
             continue;
         }
         if t.eat("<!--") {
-            t.until("-->", "comment")?;
+            // As html5ever reads it (#1110): `<!-->` and `<!--->` end at once, else the first `-->` or `--!>` does.
+            if !t.eat(">") && !t.eat("->") {
+                // Each `--` in turn, overlapping (`--->`): linear however many comments follow.
+                let mut end = t.rest.find("--");
+                while let Some(i) = end {
+                    let after = t.rest.get(i + 2..).unwrap_or_default();
+                    if after.starts_with('>') || after.starts_with("!>") {
+                        break;
+                    }
+                    end = t.rest.get(i + 1..).and_then(|rest| rest.find("--")).map(|j| i + 1 + j);
+                }
+                t.take(end.ok_or_else(|| t.error("unterminated comment"))?)?;
+                if !t.eat("-->") {
+                    t.expect("--!>")?;
+                }
+            }
         } else if t.rest.get(..2) == Some("<!") {
             let doctype = t.until(">", "doctype")?;
             if !doctype_allowed || !doctype.eq_ignore_ascii_case("<!DOCTYPE html") {
@@ -356,7 +373,7 @@ pub(crate) fn parse(html: &str) -> Result<Dom<'_>, DomError> {
             if !element.name.eq_ignore_ascii_case(name) {
                 return Err(t.error(format!("</{name}> closes <{}>", element.name)).into());
             }
-            if element.name == "svg" {
+            if foreign(element.name) {
                 svg_depth = svg_depth.saturating_sub(1);
             }
             // Strict nesting closes a template opened outside an <svg> while no <svg> is open.
@@ -381,7 +398,7 @@ pub(crate) fn parse(html: &str) -> Result<Dom<'_>, DomError> {
                 outer: start..end,
             });
             let void = VOID_ELEMENTS.iter().any(|v| v.eq_ignore_ascii_case(name));
-            if self_closing && !void && svg_depth == 0 && name != "svg" {
+            if self_closing && !void && svg_depth == 0 && !foreign(name) {
                 return Err(t.error(format!("<{name}/>: only void and SVG elements may close themselves")).into());
             }
             if void || self_closing {
@@ -394,7 +411,7 @@ pub(crate) fn parse(html: &str) -> Result<Dom<'_>, DomError> {
                 dom.texts.push(text);
                 open.push(id);
             } else {
-                if name == "svg" {
+                if foreign(name) {
                     svg_depth += 1;
                 } else if svg_depth == 0 && name.eq_ignore_ascii_case("template") {
                     templates += 1;
@@ -885,6 +902,22 @@ mod tests {
         ] {
             assert_ne!(nests_too_deep(&shallow), Some(true), "{}", preview(&shallow));
         }
+    }
+
+    #[test]
+    fn reads_comments_and_foreign_content_as_html5ever_does() {
+        let elements = |html: &str| parse(html).map(|dom| dom.elements.len()).map_err(|e| e.to_string());
+        // `<!-->` and `<!--->` are whole comments, and `--!>` ends one (#1110).
+        assert_eq!(elements("<!--><b></b>"), Ok(1));
+        assert_eq!(elements("<!---><b></b>"), Ok(1));
+        assert_eq!(elements("<!-- x --!><b></b>"), Ok(1));
+        assert_eq!(elements("<!-- x ---><b></b>"), Ok(1));
+        assert_eq!(elements("<!-- <b></b> --><i></i>"), Ok(1));
+        assert!(elements("<!-- x -- >").is_err());
+        // No raw text inside `<math>` or an upper-case `<SVG>`.
+        assert_eq!(elements("<math><title><b></b></title></math>"), Ok(3));
+        assert_eq!(elements("<SVG><title><b></b></title></SVG>"), Ok(3));
+        assert_eq!(elements("<title><b></b></title>"), Ok(1));
     }
 
     #[test]

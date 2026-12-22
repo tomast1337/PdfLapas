@@ -239,17 +239,14 @@ impl Renderer {
         if !(fallback_w > 0.0 && fallback_h > 0.0 && fallback_w.is_finite() && fallback_h.is_finite()) {
             return Err(format!("the page size {}x{} in is not a size", fallback.0, fallback.1));
         }
-        // Blitz recurses once per level, so a deep document would exhaust the stack: the profile parser's limit first.
-        // It stops at the first markup a browser repairs (a stray end tag) and counts elements a browser closes
-        // (unclosed `<li>`s), and html5ever builds a deep DOM in quadratic time (100,000 levels took 70 s), so a
-        // document it refuses is counted as html5ever would build it (#1030); its own count stands for one that count
-        // does not follow. A document neither refuses is measured on the DOM Blitz builds, below.
-        let strict = dom::parse(html);
-        if strict.is_err() {
-            let counted = dom::nests_too_deep(html);
-            if counted == Some(true) || (counted.is_none() && matches!(strict, Err(DomError::TooDeep))) {
-                return Err(format!("elements nest deeper than {MAX_ELEMENT_DEPTH} levels"));
-            }
+        // Blitz recurses once per level, so a deep document would exhaust the stack. html5ever builds a deep DOM in
+        // quadratic time (100,000 levels took 70 s), so the document is counted as html5ever would build it first
+        // (#1030), whether the profile parser accepts it or not: that parser reads some markup as text html5ever reads
+        // as elements (`<!-->`, #1110). The profile parser's own count stands for a document that count does not follow
+        // and it refuses. Every document is then measured on the DOM Blitz builds, below.
+        let counted = dom::nests_too_deep(html);
+        if counted == Some(true) || (counted.is_none() && matches!(dom::parse(html), Err(DomError::TooDeep))) {
+            return Err(format!("elements nest deeper than {MAX_ELEMENT_DEPTH} levels"));
         }
         // With a loader, relative URLs resolve against the document's first `<base href>`, itself resolved against the
         // caller's base URL, else against the caller's (HTML §2.4.1, "document base URL"); Blitz reads no `<base>`.
@@ -292,18 +289,10 @@ impl Renderer {
             ..DocumentConfig::default()
         };
         let mut document = HtmlDocument::from_html(html, config);
-        // Building the DOM does not recurse; styling and laying it out do. Measured without recursion (#1023): the
+        // Building the DOM does not recurse; styling and laying it out do. Measured without recursion (#1023, #1110): the
         // lenient count above refuses only what surely nests too deep.
-        if strict.is_err() {
-            let mut stack = vec![(document.root_node().id, 0_usize)];
-            while let Some((id, depth)) = stack.pop() {
-                let Some(node) = document.get_node(id) else { continue };
-                let depth = depth + usize::from(node.is_element());
-                if depth > MAX_ELEMENT_DEPTH {
-                    return Err(format!("elements nest deeper than {MAX_ELEMENT_DEPTH} levels"));
-                }
-                stack.extend(node.children.iter().map(|&child| (child, depth)));
-            }
+        if crate::component::nests_too_deep(&document) {
+            return Err(format!("elements nest deeper than {MAX_ELEMENT_DEPTH} levels"));
         }
         // Puppeteer prints a document that names a viewport unit, in its markup or a stylesheet, unzoomed, so Chromium
         // lays it out on whole px (`printZoom` in @pdflapas/puppeteer's printWorkarounds.ts).
@@ -3123,6 +3112,22 @@ mod tests {
             "HTML document: elements nest deeper than 256 levels"
         );
         assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+        // Markup the profile parser once read as text and html5ever reads as elements (#1110).
+        let deep = "<div>".repeat(5_000);
+        for html in [
+            format!("<!-->{deep}-->"),
+            format!("<!--->{deep}-->"),
+            format!("<!-- x --!>{deep}-->"),
+            format!("<math><title>{deep}</title></math>"),
+            format!("<SVG><title>{deep}</title></SVG>"),
+        ] {
+            assert_eq!(
+                r.render_document(&html, (4.0, 3.0)).unwrap_err(),
+                "HTML document: elements nest deeper than 256 levels",
+                "{}",
+                &html[..20]
+            );
+        }
         // Shallow: a debug build lays out a few hundred nested blocks past the test thread's 2 MiB stack.
         assert!(r.render_document(&format!("</p>{}", "<div>".repeat(20)), (4.0, 3.0)).is_ok());
         // Unclosed paragraphs and list items close each other: hundreds of them render.

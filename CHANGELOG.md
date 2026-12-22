@@ -204,3 +204,5 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
   [#1062](https://github.com/tomast1337/PdfLapas/issues/1062), [#1078](https://github.com/tomast1337/PdfLapas/issues/1078)
 - Image loading limits: `allowLocalPaths`, `allowedHosts` and `maxRedirects`.
   [#381](https://github.com/tomast1337/PdfLapas/pull/381)
+- The WASM renderer draws `clip-path` on SVG shapes and `text`, as a `<g>` around them would, so a core `svg()` that
+  clips a shape renders with `toPdf()`. [#1080](https://github.com/tomast1337/PdfLapas/issues/1080)

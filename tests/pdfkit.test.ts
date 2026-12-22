@@ -2671,6 +2671,28 @@ describe("PDFKit renderer", () => {
         expect(renderer.warnings()).toEqual([expect.stringMatching(/^slide 1: object 'Shape 0': shadow '1e999px .*' is not '<x>px <y>px <blur>px <color>'$/)]);
     });
 
+    test("throws an invalid table cell, cell text, shape path or picture from render(), as read deep in the drawing (#1082)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+        const slide = pres.addSlide();
+
+        slide.addTable([[{ text: "Cell" }]], { x: 1, y: 1, w: 2 });
+        slide.addShape("rightArrow", { x: 4, y: 1, w: 2, h: 1, fill: { color: "4472C4" } });
+        slide.addImage({ data: PNG, x: 1, y: 3, w: 1, h: 1 });
+        const document = await pres.toHtml();
+        const replace = (pattern: RegExp, value: string) => {
+            expect(document.html).toMatch(pattern);
+
+            return renderer.render({ ...document, html: document.html.replace(pattern, value) });
+        };
+
+        await renderer.render(document);
+        await expect(replace(/colspan="1"/, 'colspan="x"')).rejects.toThrow("invalid PdfLapas HTML: a table cell's colspan 'x' is missing or not a whole number");
+        await expect(replace(/(<td[^>]*>\s*<div[^>]*class="table-cell-text"[^>]*>[\s\S]*?)font-size: [\d.]+px;/, "$1")).rejects.toThrow("invalid PdfLapas HTML: a run's font-size is missing or not a number");
+        await expect(replace(/(<path class="shape-face") d="[^"]*"/, "$1")).rejects.toThrow("invalid PdfLapas HTML: a shape <path> has no 'd'");
+        await expect(replace(/src="data:image\/png/, 'src="https://example.com/image/png')).rejects.toThrow("invalid PdfLapas HTML: an image's src is not a data: URI");
+    });
+
     test("refuses a shrink rule that never fits or takes more steps than toHtml() writes, and shrinks with its own (#448)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         const pres = new PuppeteerGen(PAGE, { renderer, createDocument });

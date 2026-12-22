@@ -2,6 +2,7 @@
 import { type Effect, sameEffect } from "#src/effect/index";
 import { linkUrlCheck, pixelsToPoints, pointsToPixels, pt, px } from "@pdflapas/model";
 import { type Face, uprightMetrics } from "#src/fonts";
+import type { Drawn } from "#src/dom";
 import { captureFill, captureGlyphs, captureStroke, fill, type GlyphPiece, glyphs, type Paint, stroke, useFace } from "#src/paint";
 import { PDF_MITER_LIMIT } from "#src/path";
 import { type BoxLayout, EAST_ASIAN, type Fragment, type Line, layoutText, MAX_TAB_REBREAK_BYTES, type PlacedBullet } from "./layout";
@@ -347,9 +348,9 @@ const MAX_GLOWS_PER_BOX = 16;
 /**
  * Draws `layout` with its content box's left edge at `left` and top at `top`, each distinct run glow under the
  * runs that glow with it (pdf-core's `draw_layout`), its underlines and strikes moved right and down by `shift`
- * (TextBox.decorationShift).
+ * (TextBox.decorationShift). A run's link to a URL the model refuses makes the document invalid, before anything is drawn.
  */
-export function drawLayout(paint: Paint, layout: BoxLayout, along: number, across: number, shift: readonly [number, number] = [0, 0]): void {
+export function drawLayout(paint: Paint, layout: BoxLayout, along: number, across: number, shift: readonly [number, number] = [0, 0]): Drawn {
     // Stacked columns are laid out in the box's own frame, measured in its turned one (turnBox): its sides swap back.
     const [left, top] = layout.columns ? [across, along] : [along, across];
     // A band's top `offset` below the baseline `y`; on a `grid` above 0, from the text block's top, the baseline and the
@@ -364,6 +365,15 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
         for (const { run } of line.fragments) {
             if (run.glow && !glows.some(glow => run.glow && sameEffect(glow, run.glow))) {
                 glows.push(run.glow);
+            }
+
+            // A slide link carries href="#slide-N" too: data-slide decides, as in pdf-core.
+            if (run.link?.slide === undefined && run.link?.href !== undefined) {
+                const checked = linkUrlCheck(run.link.href, "a text run");
+
+                if (checked.kind === "invalid") {
+                    return { kind: "invalid", message: checked.message };
+                }
             }
         }
     }
@@ -543,12 +553,7 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
                         doc.goTo(x, y - m.ascent, fragment.width, m.ascent + m.descent, `slide-${link.slide}`);
                     }
                 } else if (link?.href !== undefined) {
-                    const checked = linkUrlCheck(link.href, "a text run");
-
-                    if (checked.kind === "invalid") {
-                        throw new Error(checked.message);
-                    }
-
+                    // Checked above, before drawing.
                     doc.link(x, y - m.ascent, fragment.width, m.ascent + m.descent, link.href);
                 }
             }
@@ -717,4 +722,6 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
     }
 
     nested();
+
+    return { kind: "drawn" };
 }

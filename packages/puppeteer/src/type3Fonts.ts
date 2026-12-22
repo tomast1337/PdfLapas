@@ -1,6 +1,6 @@
 import { deflateSync, inflateSync } from "node:zlib";
 import { type CffGlyph, type CffSegment, cffFont } from "./cffFont";
-import { appendObjects, object, objectOffsets, type PdfObject, pdfText, readTrailer } from "./pdfUpdate";
+import { appendObjects, object, objectOffsets, type PdfObject, pdfText, type PdfUpdate, type PdfUpdateFailure, readTrailer } from "./pdfUpdate";
 
 /**
  * Skia, Chromium's PDF backend, embeds no font with CFF outlines: SkPDFFont::FontType turns `kCFF_Font` (an OpenType
@@ -13,24 +13,24 @@ import { appendObjects, object, objectOffsets, type PdfObject, pdfText, readTrai
  * even-odd fills) stays as it is, and so does one whose /FontName is in `restricted`: Skia also writes a face whose
  * licence forbids embedding (OS/2 fsType) as Type 3, and PowerPoint's export does not embed it either.
  */
-export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string> = new Set()): Uint8Array {
+export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string> = new Set()): PdfUpdate {
     const text = pdfText(pdf);
 
     if (!TYPE3.test(text)) {
-        return pdf;
+        return { kind: "pdf", pdf };
     }
 
     const offsetsRead = objectOffsets(text);
 
     if (offsetsRead.kind === "unexpected-shape") {
-        throw fontError(offsetsRead.problem);
+        return fontError(offsetsRead.problem);
     }
 
     const offsets = offsetsRead.offsets;
     const read = readTrailer(text);
 
     if (read.kind === "unexpected-shape") {
-        throw fontError(read.problem);
+        return fontError(read.problem);
     }
 
     const trailer = read.trailer;
@@ -40,13 +40,22 @@ export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string>
     fonts: for (const match of text.matchAll(TYPE3_ALL)) {
         const found = objectContaining(text, match.index, offsets);
 
+        if (found.kind === "failed") {
+            return found;
+        }
+
         if (found.kind === "superseded") {
             continue;
         }
 
         const font = found.object;
+        const restrictedName = descriptorFontName(text, offsets, font);
 
-        if (restricted.has(descriptorFontName(text, offsets, font))) {
+        if (restrictedName.kind === "failed") {
+            return restrictedName;
+        }
+
+        if (restricted.has(restrictedName.name)) {
             continue;
         }
 
@@ -58,7 +67,7 @@ export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string>
 
         // Skia writes [s 0 0 -s 0 0]: anything else is not a font this rewrite can express in a Type 1 font matrix.
         if (a === undefined || d === undefined || matrix.length !== 6 || b !== 0 || c !== 0 || e !== 0 || f !== 0 || a <= 0 || d === 0) {
-            throw fontError(`its Type 3 font ${font.number} has the font matrix [${matrix.join(" ")}]`);
+            return fontError(`its Type 3 font ${font.number} has the font matrix [${matrix.join(" ")}]`);
         }
 
         const scale: Scale = { x: unitScale(a), y: unitScale(d) };
@@ -68,7 +77,7 @@ export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string>
         const bbox = numbers(FONT_BBOX.exec(font.body)?.[1] ?? "");
 
         if (!Number.isInteger(descriptorNumber) || procedures === undefined || encoding === undefined || bbox.length !== 4) {
-            throw fontError(`its Type 3 font ${font.number} has no /FontDescriptor, /CharProcs, /Encoding or /FontBBox`);
+            return fontError(`its Type 3 font ${font.number} has no /FontDescriptor, /CharProcs, /Encoding or /FontBBox`);
         }
 
         const glyphs: CffGlyph[] = [];
@@ -78,13 +87,13 @@ export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string>
             const procedureObject = object(text, offsets, Number(number));
 
             if (procedureObject.kind === "unexpected-shape") {
-                throw fontError(procedureObject.problem);
+                return fontError(procedureObject.problem);
             }
 
             const { dictionary, data } = procedureObject;
 
             if (data === undefined) {
-                throw fontError(`glyph procedure ${Number(number)} is not a stream`);
+                return fontError(`glyph procedure ${Number(number)} is not a stream`);
             }
 
             let procedure = data;
@@ -173,14 +182,14 @@ export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string>
         const descriptorObject = object(text, offsets, descriptorNumber);
 
         if (descriptorObject.kind === "unexpected-shape") {
-            throw fontError(descriptorObject.problem);
+            return fontError(descriptorObject.problem);
         }
 
         const descriptor = descriptorObject.dictionary;
         const fontName = FONT_NAME.exec(descriptor)?.[1];
 
         if (fontName === undefined || !descriptor.endsWith(">>")) {
-            throw fontError(`the descriptor of its Type 3 font ${font.number} has no /FontName`);
+            return fontError(`the descriptor of its Type 3 font ${font.number} has no /FontName`);
         }
 
         const program = deflateSync(cffFont(fontName, glyphs, box));
@@ -209,21 +218,21 @@ export function withType1CFonts(pdf: Uint8Array, restricted: ReadonlySet<string>
         next += NEW_OBJECTS_PER_FONT;
     }
 
-    return objects.length ? appendObjects(pdf, trailer, objects) : pdf;
+    return { kind: "pdf", pdf: objects.length ? appendObjects(pdf, trailer, objects) : pdf };
 }
 
 /** The /FontName of each Type 3 font in `pdf`, as its descriptor writes it (with the subset tag). */
-export function type3FontNames(pdf: Uint8Array): string[] {
+export function type3FontNames(pdf: Uint8Array): { kind: "names"; names: string[] } | PdfUpdateFailure {
     const text = pdfText(pdf);
 
     if (!TYPE3.test(text)) {
-        return [];
+        return { kind: "names", names: [] };
     }
 
     const offsetsRead = objectOffsets(text);
 
     if (offsetsRead.kind === "unexpected-shape") {
-        throw fontError(offsetsRead.problem);
+        return fontError(offsetsRead.problem);
     }
 
     const offsets = offsetsRead.offsets;
@@ -232,35 +241,45 @@ export function type3FontNames(pdf: Uint8Array): string[] {
     for (const match of text.matchAll(TYPE3_ALL)) {
         const found = objectContaining(text, match.index, offsets);
 
+        if (found.kind === "failed") {
+            return found;
+        }
+
         if (found.kind === "newest") {
-            names.add(descriptorFontName(text, offsets, found.object));
+            const name = descriptorFontName(text, offsets, found.object);
+
+            if (name.kind === "failed") {
+                return name;
+            }
+
+            names.add(name.name);
         }
     }
 
-    return [...names];
+    return { kind: "names", names: [...names] };
 }
 
 /** The /FontName in the descriptor of Type 3 `font`. */
-function descriptorFontName(text: string, offsets: ReadonlyMap<number, number>, font: IndirectObject): string {
+function descriptorFontName(text: string, offsets: ReadonlyMap<number, number>, font: IndirectObject): { kind: "name"; name: string } | PdfUpdateFailure {
     const descriptorNumber = Number(DESCRIPTOR.exec(font.body)?.[1] ?? Number.NaN);
 
     if (!Number.isInteger(descriptorNumber)) {
-        throw fontError(`its Type 3 font ${font.number} has no /FontDescriptor`);
+        return fontError(`its Type 3 font ${font.number} has no /FontDescriptor`);
     }
 
     const descriptor = object(text, offsets, descriptorNumber);
 
     if (descriptor.kind === "unexpected-shape") {
-        throw fontError(descriptor.problem);
+        return fontError(descriptor.problem);
     }
 
     const fontName = FONT_NAME.exec(descriptor.dictionary)?.[1];
 
     if (fontName === undefined) {
-        throw fontError(`the descriptor of its Type 3 font ${font.number} has no /FontName`);
+        return fontError(`the descriptor of its Type 3 font ${font.number} has no /FontName`);
     }
 
-    return fontName;
+    return { kind: "name", name: fontName };
 }
 
 type IndirectObject = {
@@ -300,13 +319,13 @@ const TYPE1_UNITS_PER_EM = 1000;
 const FLOAT32_DIGITS = 6; // significant decimal digits a float32 always holds
 
 /** The object around `position`, or superseded when it is not the newest version of that object. */
-function objectContaining(text: string, position: number, offsets: ReadonlyMap<number, number>): { kind: "newest"; object: IndirectObject } | { kind: "superseded" } {
+function objectContaining(text: string, position: number, offsets: ReadonlyMap<number, number>): { kind: "newest"; object: IndirectObject } | { kind: "superseded" } | PdfUpdateFailure {
     const start = text.lastIndexOf(" obj", position);
     const lineStart = text.lastIndexOf("\n", start) + 1;
     const header = OBJECT_HEADER.exec(text.slice(lineStart, start + " obj".length));
 
     if (!header) {
-        throw fontError(`the Type 3 font at byte ${position} has no "n g obj" header line`);
+        return fontError(`the Type 3 font at byte ${position} has no "n g obj" header line`);
     }
 
     const number = Number(header[1]);
@@ -348,6 +367,6 @@ function pdfNumber(value: number): string {
     return String(Math.round(value * 1000) / 1000);
 }
 
-function fontError(problem: string): Error {
-    return new Error(`Cannot embed the PDF's CFF fonts: Chromium's PDF is not in the shape expected (${problem}). Report it with the Chromium version.`);
+function fontError(problem: string): PdfUpdateFailure {
+    return { kind: "failed", message: `Cannot embed the PDF's CFF fonts: Chromium's PDF is not in the shape expected (${problem}). Report it with the Chromium version.` };
 }

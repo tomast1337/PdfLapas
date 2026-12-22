@@ -156,6 +156,14 @@ loudly and helpfully"), or into a `warnings()` entry where the API reports inste
 that is optional in the data (`bullet?: NormalizedTextBullet` in the model) stays optional: the rule is
 about what functions return.
 
+Deliberate exceptions in `model` and `puppeteer` (#1082):
+
+- `@pdflapas/model`'s `htmlDocument` and `checkProfileVersion` (`htmlDocument.ts`), `imagePixelLimits` and
+  `checkImagePixels` (`imagePixels.ts`) throw: they are the model package's public API, and every
+  renderer's public entry calls them so each raises the same error.
+- `printHtml` (`puppeteer/src/printWorkarounds.ts`) is a public export and throws; its helpers `number`
+  and `setAttribute` throw too, as about 25 call sites in its one pass would otherwise thread a result.
+
 **One topic per file, and the path says what it is.** Folder = domain, file name = what the code
 does. Glance test: from the path alone you can tell what is inside without opening it, so no
 `utils.ts`, `helpers.ts` or `misc.rs` grab bags; name the file after what it holds

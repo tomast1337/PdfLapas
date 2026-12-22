@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { PDF_PRODUCER } from "@pdflapas/model";
-import { appendObjects, pdfText, readTrailer } from "./pdfUpdate";
+import { appendObjects, pdfText, type PdfUpdate, type PdfUpdateFailure, readTrailer } from "./pdfUpdate";
 
 /**
  * Document information entries (ISO 32000-1, 14.3.3) set from the HTML's `<title>` and its `author`, `description`,
@@ -38,17 +38,33 @@ const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?
  * identifier should be computed from the file's content, and these bytes are what the HTML, fonts and Chromium
  * version produce, so the ID changes when the drawn content does, and only then.
  */
-export function withDocumentInfo(pdf: Uint8Array, info: DocumentInfo): Uint8Array {
+export function withDocumentInfo(pdf: Uint8Array, info: DocumentInfo): PdfUpdate {
     const { CreationDate, ModDate, ...text } = info;
     const created = CreationDate || ModDate;
     const modified = ModDate || CreationDate;
     const strings = Object.entries({ ...text, Creator: text.Creator || PDF_PRODUCER, Producer: text.Producer || PDF_PRODUCER }).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "");
-    const dates = created && modified ? `/CreationDate ${pdfDate(created)}/ModDate ${pdfDate(modified)}` : "";
+    let dates = "";
+
+    if (created && modified) {
+        const creation = pdfDate(created);
+        const modification = pdfDate(modified);
+
+        if (creation.kind === "failed") {
+            return creation;
+        }
+
+        if (modification.kind === "failed") {
+            return modification;
+        }
+
+        dates = `/CreationDate ${creation.date}/ModDate ${modification.date}`;
+    }
+
     const source = pdfText(pdf);
     const read = readTrailer(source);
 
     if (read.kind === "unexpected-shape") {
-        throw pdfError(read.problem);
+        return pdfError(read.problem);
     }
 
     const trailer = read.trailer;
@@ -85,7 +101,7 @@ export function withDocumentInfo(pdf: Uint8Array, info: DocumentInfo): Uint8Arra
         const bodyEnd = source.lastIndexOf("endobj", next);
 
         if (bodyStart < start || bodyEnd - bodyStart < EMPTY_DICTIONARY.length) {
-            throw pdfError("its Info object has no obj ... endobj");
+            return pdfError("its Info object has no obj ... endobj");
         }
 
         original.fill(SPACE, bodyStart, bodyEnd);
@@ -99,23 +115,23 @@ export function withDocumentInfo(pdf: Uint8Array, info: DocumentInfo): Uint8Arra
 
     const id = createHash("md5").update(original).update(body).digest("hex");
 
-    return appendObjects(original, { ...trailer, id: `/ID [<${id}><${id}>]` }, [{ ...reference, body }], reference);
+    return { kind: "pdf", pdf: appendObjects(original, { ...trailer, id: `/ID [<${id}><${id}>]` }, [{ ...reference, body }], reference) };
 }
 
 const SPACE = 0x20;
 const EMPTY_DICTIONARY = Buffer.from("<<>>", "latin1");
 
 /** A profile date as a PDF date string (7.9.4) in UTC, to the second: `(D:YYYYMMDDHHmmSSZ)`. */
-export function pdfDate(iso: string): string {
+export function pdfDate(iso: string): { kind: "date"; date: string } | PdfUpdateFailure {
     const match = ISO_DATE.exec(iso);
 
     if (!match) {
-        throw new Error(`Cannot write the PDF dates: ${JSON.stringify(iso)} is not a UTC date such as 2026-11-19T12:34:56.000Z (Date.prototype.toISOString()).`);
+        return { kind: "failed", message: `Cannot write the PDF dates: ${JSON.stringify(iso)} is not a UTC date such as 2026-11-19T12:34:56.000Z (Date.prototype.toISOString()).` };
     }
 
-    return `(D:${match.slice(1).join("")}Z)`;
+    return { kind: "date", date: `(D:${match.slice(1).join("")}Z)` };
 }
 
-function pdfError(problem: string): Error {
-    return new Error(`Cannot write the PDF document properties: Chromium's PDF is not in the shape expected (${problem}). Report it with the Chromium version.`);
+function pdfError(problem: string): PdfUpdateFailure {
+    return { kind: "failed", message: `Cannot write the PDF document properties: Chromium's PDF is not in the shape expected (${problem}). Report it with the Chromium version.` };
 }

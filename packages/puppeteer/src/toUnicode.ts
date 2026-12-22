@@ -1,5 +1,5 @@
 import { deflateSync, inflateSync } from "node:zlib";
-import { appendObjects, object, objectOffsets, type PdfObject, pdfText, readTrailer } from "./pdfUpdate";
+import { appendObjects, object, objectOffsets, type PdfObject, pdfText, type PdfUpdate, type PdfUpdateFailure, readTrailer } from "./pdfUpdate";
 
 /**
  * Skia builds a font's ToUnicode CMap from the face's cmap read backwards, one code point per glyph, and keeps the
@@ -12,17 +12,17 @@ import { appendObjects, object, objectOffsets, type PdfObject, pdfText, readTrai
  * character itself: then no glyph was drawn for the character, and the entry comes only from the shared glyph. A character the deck does contain keeps its
  * entry, and the ideograph its /ActualText span.
  */
-export function withUnifiedIdeographs(pdf: Uint8Array, drawnText: string): Uint8Array {
+export function withUnifiedIdeographs(pdf: Uint8Array, drawnText: string): PdfUpdate {
     // Most decks have no ideograph: their PDF is not read again.
     if (!UNIFIED_IDEOGRAPH.test(drawnText)) {
-        return pdf;
+        return { kind: "pdf", pdf };
     }
 
     const text = pdfText(pdf);
     const offsetsRead = objectOffsets(text);
 
     if (offsetsRead.kind === "unexpected-shape") {
-        throw cmapError(offsetsRead.problem);
+        return cmapError(offsetsRead.problem);
     }
 
     const offsets = offsetsRead.offsets;
@@ -38,7 +38,7 @@ export function withUnifiedIdeographs(pdf: Uint8Array, drawnText: string): Uint8
         const cmapObject = object(text, offsets, number);
 
         if (cmapObject.kind === "unexpected-shape") {
-            throw cmapError(cmapObject.problem);
+            return cmapError(cmapObject.problem);
         }
 
         const { dictionary, data } = cmapObject;
@@ -59,16 +59,16 @@ export function withUnifiedIdeographs(pdf: Uint8Array, drawnText: string): Uint8
     }
 
     if (!objects.length) {
-        return pdf;
+        return { kind: "pdf", pdf };
     }
 
     const read = readTrailer(text);
 
     if (read.kind === "unexpected-shape") {
-        throw cmapError(read.problem);
+        return cmapError(read.problem);
     }
 
-    return appendObjects(pdf, read.trailer, objects);
+    return { kind: "pdf", pdf: appendObjects(pdf, read.trailer, objects) };
 }
 
 /**
@@ -188,6 +188,6 @@ const REPLACEABLE: readonly (readonly [number, number])[] = [
     [0x2f800, 0x2fa1f],
 ];
 
-function cmapError(problem: string): Error {
-    return new Error(`Cannot rewrite the PDF's ToUnicode maps: Chromium's PDF is not in the shape expected (${problem}). Report it with the Chromium version.`);
+function cmapError(problem: string): PdfUpdateFailure {
+    return { kind: "failed", message: `Cannot rewrite the PDF's ToUnicode maps: Chromium's PDF is not in the shape expected (${problem}). Report it with the Chromium version.` };
 }

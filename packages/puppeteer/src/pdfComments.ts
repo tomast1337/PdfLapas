@@ -1,4 +1,4 @@
-import { appendObjects, object, objectOffsets, type PdfObject, pdfText, readTrailer } from "./pdfUpdate";
+import { appendObjects, object, objectOffsets, type PdfObject, pdfText, type PdfUpdate, type PdfUpdateFailure, readTrailer } from "./pdfUpdate";
 
 /**
  * One line of an object's `data-pdf-comment` (docs/HTML_PROFILE.md, Slide objects): its page (the slide container's
@@ -26,38 +26,38 @@ const DICTIONARY_END = />>\s*$/;
  * `pdf` with an incremental update that gives each comment a text annotation (a sticky note, ISO 32000-1 12.5.6.4)
  * over its object's box on its page, the line as its `/Contents`. Chromium writes no annotation from HTML, so this
  * step does. The page tree and each page's `/MediaBox` and `/Annots` array are read as Chromium writes them; a PDF in
- * another shape throws, so no comment is dropped. Without comments, returns `pdf` itself.
+ * another shape fails, so no comment is dropped. Without comments, gives `pdf` itself.
  */
-export function withPdfComments(pdf: Uint8Array, comments: readonly PdfComment[]): Uint8Array {
+export function withPdfComments(pdf: Uint8Array, comments: readonly PdfComment[]): PdfUpdate {
     if (comments.length === 0) {
-        return pdf;
+        return { kind: "pdf", pdf };
     }
 
     const text = pdfText(pdf);
     const read = readTrailer(text);
 
     if (read.kind === "unexpected-shape") {
-        throw commentError(read.problem);
+        return commentError(read.problem);
     }
 
     const trailer = read.trailer;
     const offsetsRead = objectOffsets(text);
 
     if (offsetsRead.kind === "unexpected-shape") {
-        throw commentError(offsetsRead.problem);
+        return commentError(offsetsRead.problem);
     }
 
     const offsets = offsetsRead.offsets;
     const catalog = object(text, offsets, Number(REF_NUMBER.exec(trailer.root)?.[1]));
 
     if (catalog.kind === "unexpected-shape") {
-        throw commentError(catalog.problem);
+        return commentError(catalog.problem);
     }
 
     const pagesRoot = PAGES_REF.exec(catalog.dictionary)?.[1];
 
     if (pagesRoot === undefined) {
-        throw commentError("its catalog has no /Pages");
+        return commentError("its catalog has no /Pages");
     }
 
     // The page objects in page order: the page tree walked depth first, each node's kids in order.
@@ -68,7 +68,7 @@ export function withPdfComments(pdf: Uint8Array, comments: readonly PdfComment[]
         const nodeObject = object(text, offsets, node);
 
         if (nodeObject.kind === "unexpected-shape") {
-            throw commentError(nodeObject.problem);
+            return commentError(nodeObject.problem);
         }
 
         const dictionary = nodeObject.dictionary;
@@ -79,12 +79,12 @@ export function withPdfComments(pdf: Uint8Array, comments: readonly PdfComment[]
         } else if (PAGE_TYPE.test(dictionary)) {
             pages.push(node);
         } else {
-            throw commentError(`page tree node ${node} is neither /Pages with /Kids nor a /Page`);
+            return commentError(`page tree node ${node} is neither /Pages with /Kids nor a /Page`);
         }
     }
 
     if (comments.some(comment => comment.page >= pages.length)) {
-        throw commentError(`it has ${pages.length} pages, fewer than the document's slides with comments`);
+        return commentError(`it has ${pages.length} pages, fewer than the document's slides with comments`);
     }
 
     const objects: PdfObject[] = [];
@@ -100,20 +100,20 @@ export function withPdfComments(pdf: Uint8Array, comments: readonly PdfComment[]
         const pageObject = object(text, offsets, page);
 
         if (pageObject.kind === "unexpected-shape") {
-            throw commentError(pageObject.problem);
+            return commentError(pageObject.problem);
         }
 
         const dictionary = pageObject.dictionary;
         const box = MEDIA_BOX.exec(dictionary);
 
         if (!box) {
-            throw commentError(`page ${index + 1} has no /MediaBox of its own`);
+            return commentError(`page ${index + 1} has no /MediaBox of its own`);
         }
 
         const [x0, y0, x1, y1] = box.slice(1).map(Number);
 
         if (x0 === undefined || y0 === undefined || x1 === undefined || y1 === undefined) {
-            throw commentError(`page ${index + 1}'s /MediaBox is not four numbers`);
+            return commentError(`page ${index + 1}'s /MediaBox is not four numbers`);
         }
 
         const references: string[] = [];
@@ -137,7 +137,7 @@ export function withPdfComments(pdf: Uint8Array, comments: readonly PdfComment[]
         const annots = ANNOTS.exec(dictionary);
 
         if (!annots && dictionary.includes("/Annots")) {
-            throw commentError(`page ${index + 1}'s /Annots is not an array of references`);
+            return commentError(`page ${index + 1}'s /Annots is not an array of references`);
         }
 
         const body = annots ? dictionary.replace(ANNOTS, `/Annots [${annots[1]?.trim() ?? ""} ${references.join(" ")}]`) : dictionary.replace(DICTIONARY_END, ` /Annots [${references.join(" ")}]>>`);
@@ -145,7 +145,7 @@ export function withPdfComments(pdf: Uint8Array, comments: readonly PdfComment[]
         objects.push({ number: page, generation: 0, body });
     }
 
-    return appendObjects(pdf, trailer, objects);
+    return { kind: "pdf", pdf: appendObjects(pdf, trailer, objects) };
 }
 
 /** A PDF coordinate in pt, rounded to 1/100 pt so the bytes do not carry float noise. */
@@ -153,6 +153,6 @@ function coordinate(value: number): string {
     return String(Math.round(value * 100) / 100);
 }
 
-function commentError(problem: string): Error {
-    return new Error(`Cannot write the PDF comments: Chromium's PDF is not in the shape expected (${problem}). Report it with the Chromium version.`);
+function commentError(problem: string): PdfUpdateFailure {
+    return { kind: "failed", message: `Cannot write the PDF comments: Chromium's PDF is not in the shape expected (${problem}). Report it with the Chromium version.` };
 }

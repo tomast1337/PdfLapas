@@ -152,11 +152,43 @@ export class PuppeteerPdfRenderer implements PresentationRenderer {
                 });
                 // The links update reads the newest cross-reference section, so it follows the Info update, which needs the original
                 // one; the fonts, ToUnicode and comments updates follow every section.
-                const linked = withLinkUris(withDocumentInfo(pdf, await page.evaluate(documentInfo)), uris);
+                const informed = withDocumentInfo(pdf, await page.evaluate(documentInfo));
 
-                const embedded = withType1CFonts(linked, await restrictedFonts(type3FontNames(linked)));
+                if (informed.kind === "failed") {
+                    throw new Error(informed.message);
+                }
 
-                return withPdfComments(withUnifiedIdeographs(embedded, await page.evaluate(() => globalThis.document.documentElement.textContent ?? "")), comments);
+                const linked = withLinkUris(informed.pdf, uris);
+
+                if (linked.kind === "failed") {
+                    throw new Error(linked.message);
+                }
+
+                const type3 = type3FontNames(linked.pdf);
+
+                if (type3.kind === "failed") {
+                    throw new Error(type3.message);
+                }
+
+                const embedded = withType1CFonts(linked.pdf, await restrictedFonts(type3.names));
+
+                if (embedded.kind === "failed") {
+                    throw new Error(embedded.message);
+                }
+
+                const unified = withUnifiedIdeographs(embedded.pdf, await page.evaluate(() => globalThis.document.documentElement.textContent ?? ""));
+
+                if (unified.kind === "failed") {
+                    throw new Error(unified.message);
+                }
+
+                const commented = withPdfComments(unified.pdf, comments);
+
+                if (commented.kind === "failed") {
+                    throw new Error(commented.message);
+                }
+
+                return commented.pdf;
             } finally {
                 await context.close();
             }

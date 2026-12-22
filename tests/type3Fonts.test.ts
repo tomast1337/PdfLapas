@@ -129,7 +129,8 @@ describe("object", () => {
 
 describe("withType1CFonts", () => {
     test("rewrites a Type 3 font of filled outlines as Type 1C, upright, its heights positive", () => {
-        const pdf = withType1CFonts(type3Pdf("500 0 0 -700 500 0 d1\n0 0 m\n500 0 l\n500 -700 l\nh\nf"));
+        const written = withType1CFonts(type3Pdf("500 0 0 -700 500 0 d1\n0 0 m\n500 0 l\n500 -700 l\nh\nf"));
+        const pdf = written.kind === "pdf" ? written.pdf : new Uint8Array();
 
         expect(fontDictionaries(pdf).find(font => font.includes("/BaseFont /AAAAAA+Test"))).toContain("/Subtype /Type1\n");
         expect(pdfText(pdf)).toContain("/CapHeight 700\n/FontBBox [0 -100 500 700]\n/Ascent 700\n/Descent -100\n/FontFile3 ");
@@ -139,16 +140,16 @@ describe("withType1CFonts", () => {
         for (const procedure of ["500 0 0 -700 500 0 d1\n0 0 m\n500 0 l\n500 -700 l\nh\nf*", "500 0 d0\nq 500 0 0 700 0 -700 cm /X0 Do Q", "500 0 0 -700 500 0 d1\n0 0 m\n500 0 l\nS"]) {
             const pdf = type3Pdf(procedure);
 
-            expect(withType1CFonts(pdf)).toBe(pdf);
+            expect(withType1CFonts(pdf)).toEqual({ kind: "pdf", pdf });
         }
     });
 
     test("leaves a Type 3 font alone when its face forbids embedding (#350)", () => {
         const pdf = type3Pdf("500 0 0 -700 500 0 d1\n0 0 m\n500 0 l\n500 -700 l\nh\nf");
 
-        expect(type3FontNames(pdf)).toEqual(["AAAAAA+Test"]);
-        expect(withType1CFonts(pdf, new Set(["AAAAAA+Test"]))).toBe(pdf);
-        expect(withType1CFonts(pdf, new Set(["BBBBBB+Other"]))).not.toBe(pdf);
+        expect(type3FontNames(pdf)).toEqual({ kind: "names", names: ["AAAAAA+Test"] });
+        expect(withType1CFonts(pdf, new Set(["AAAAAA+Test"]))).toEqual({ kind: "pdf", pdf });
+        expect(withType1CFonts(pdf, new Set(["BBBBBB+Other"]))).not.toEqual({ kind: "pdf", pdf });
     });
 });
 

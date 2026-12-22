@@ -2,7 +2,7 @@
 // Types plus the unit constants and the PDF Producer the model is expressed in; no dependencies.
 export * from "./renderer";
 export type * from "./types";
-export { MODEL_VERSION } from "./types";
+export { MAX_TABLE_SPANS, MODEL_VERSION } from "./types";
 export * from "./units";
 export * from "./htmlDocument";
 export { readHtmlTree, type HtmlElement, type HtmlNode, type HtmlText, type HtmlTree } from "./htmlScan";

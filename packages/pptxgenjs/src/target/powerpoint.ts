@@ -595,8 +595,10 @@ const HIGHLIGHT_BAND = Object.freeze({
  * MS Gothic at 10 to 60pt, boxes across a 13.333 x 7.5 in slide), the column offsets grow 1/8000 per pt of x and
  * 1/4500 per pt of y; with the move the 728 glyph starts sit 0.09pt right of ours on average (0.14 without), 459
  * within 0.12pt (298 without).
- * shortcut: PowerPoint puts each stacked glyph's start on the 1/600 in grid, rounding by a rule not found (no rounding
- * of the start, the cell or the advance puts more than 200 of 364 columns on its step); snap it when that rule is found.
+ * shortcut: the rest is a constant of each glyph, not a grid: in a synthetic deck moving the same columns by 12 phases
+ * across one 1/600 in step, each glyph's offset from ours holds within 0.028pt, 0.08pt right on average (974 of 1,512
+ * within 0.12pt); no advance (hmtx, 576 or 600 dpi hinted, ink or half the ink) puts more than 78 of 126 glyphs within
+ * 0.03pt of a constant of their face and size; model it when a rule fits.
  * It puts each baseline on a 1/600 in grid, 0.12pt (`baselineGridPerInch`): measured against its PDF export of
  * synthetic decks (one line "Hxg" in Arial at 6, 7, 8, 9, 9.5, 10, 12, 14, 16 and 18pt, in text boxes and one-cell
  * tables, margin 0 and default margins, top anchored), the first baseline below the top inset is the single-spaced

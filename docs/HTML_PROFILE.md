@@ -352,7 +352,7 @@ draws it; it lets a page's elements be found by their spec node.
     <div class="text-content" style="width: 100%">
         <div
             class="text-paragraph"
-            style="text-align; text-justify; direction; margin-top; margin-bottom; position; left; line-height; tab-size; padding-left; text-indent"
+            style="text-align; text-align-last; text-justify; direction; margin-top; margin-bottom; position; left; line-height; tab-size; padding-left; text-indent"
             data-line-baseline="14.4"
             data-tab-stops="96:left,192:right"
             data-bullet-level="0"
@@ -673,7 +673,9 @@ a PDF reader extracts.
 widening its spaces (U+0020 and U+00A0, CSS's word separators) by the same amount, every other character keeps
 its advance, and a line without a space stays at its start, as PowerPoint justifies. The spaces a paragraph starts
 with are not widened: they keep their advance, and the first line's other spaces take its slack. Without it the renderer's
-`auto` applies, which in Chromium (and in LibreOffice) also widens each Han character. The WASM renderer
+`auto` applies, which in Chromium (and in LibreOffice) also widens each Han character. `text-align-last: justify`
+(the only value) widens the last line and those ending in a soft break too: the core spec's `alignLast`, which a
+flow sets on the first part of a split justified paragraph, whose last line is not the paragraph's. The WASM renderer
 justifies at spaces either way; Chromium has no `text-justify`, so the print step does it (see
 [Renderer workarounds](#renderer-workarounds)).
 
@@ -1296,6 +1298,7 @@ object-valued field covers the field's presence; its own fields have their own r
 | `NormalizedTextParagraph.runs`                        | profile | `.text-run` children (`span`, or `a` when linked).                                                                                         |
 | `NormalizedTextParagraph.align`                       | profile | `text-align`.                                                                                                                              |
 | `NormalizedTextParagraph.textJustify`                 | profile | `text-justify: inter-word` on the paragraph.                                                                                               |
+| `NormalizedTextParagraph.alignLast`                   | profile | `text-align-last: justify` on the paragraph.                                                                                               |
 | `NormalizedTextParagraph.rtl`                         | profile | `direction: rtl\|ltr` on the paragraph.                                                                                                    |
 | `NormalizedTextParagraph.lineBox`                     | profile | `line-height` and `data-line-baseline` on the paragraph; the strut and the shift are [workarounds](#renderer-workarounds).                 |
 | `NormalizedTextParagraph.lineBox.height`              | profile | `line-height: <height>px` on the paragraph.                                                                                                |

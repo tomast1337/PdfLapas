@@ -223,6 +223,7 @@ const textBox = z.strictObject({
             runs: z.array(textRun),
             align: z.enum(["left", "center", "right", "justify"]),
             textJustify: z.literal("inter-word").optional(),
+            alignLast: z.literal("justify").optional(),
             rtl: z.boolean(),
             lineBox: z.strictObject({
                 height: nonNegativePx,

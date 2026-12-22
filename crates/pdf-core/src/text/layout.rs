@@ -587,7 +587,8 @@ impl Renderer {
                     alignment,
                     AlignmentOptions {
                         align_when_overflowing: true,
-                        ..AlignmentOptions::default()
+                        // A line a soft break ends takes it too, as CSS `text-align-last` says.
+                        last_line_alignment: (alignment == Alignment::Justify && paragraph.justify_last).then_some(Alignment::Justify),
                     },
                 );
                 let leads = s.get(..lead).map_or(0, |spaces| spaces.chars().count());

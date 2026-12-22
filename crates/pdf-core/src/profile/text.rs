@@ -59,6 +59,7 @@ const PARAGRAPH_ATTRS: &[&str] = &[
 // from the values read here; without one, `padding-left` is the paragraph's margin.
 const PARAGRAPH_CSS: &[&str] = &[
     "text-align",
+    "text-align-last",
     "text-justify",
     "direction",
     "margin-top",
@@ -358,6 +359,11 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
                 ("justify", ParagraphAlign::Justify),
             ],
         )?,
+        justify_last: style
+            .get("text-align-last")
+            .map(|last| one_of("CSS property 'text-align-last'", last, &["justify"]))
+            .transpose()?
+            .is_some(),
         rtl: one_of("CSS property 'direction'", style.require("direction")?, &["ltr", "rtl"])? == "rtl",
         line_box: LineBox {
             height,
@@ -1834,7 +1840,20 @@ mod tests {
         let style = PARAGRAPH_STYLE.replace("text-align: left;", "text-align: justify; text-justify: inter-word;");
         let html = format!(r#"<div class="text-paragraph" data-line-baseline="16" style="{style}"><span class="text-run" style="{RUN_STYLE}">x</span></div>"#);
         let text = text_object(&html).unwrap().text.expect("text");
-        assert!(matches!(text.paragraphs[..], [ref p] if p.align == ParagraphAlign::Justify));
+        assert!(matches!(text.paragraphs[..], [ref p] if p.align == ParagraphAlign::Justify && !p.justify_last));
+    }
+
+    #[test]
+    fn reads_a_justified_last_line() {
+        let html = |last: &str| {
+            let style = PARAGRAPH_STYLE.replace("text-align: left;", &format!("text-align: justify; text-align-last: {last};"));
+            text_object(&format!(
+                r#"<div class="text-paragraph" data-line-baseline="16" style="{style}"><span class="text-run" style="{RUN_STYLE}">x</span></div>"#
+            ))
+        };
+        let text = html("justify").unwrap().text.expect("text");
+        assert!(matches!(text.paragraphs[..], [ref p] if p.justify_last));
+        assert!(html("left").err().is_some_and(|e| e.contains("CSS property 'text-align-last': 'left'")));
     }
 
     #[test]

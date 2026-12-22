@@ -508,6 +508,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
         const paragraphCss: InlineStyle = new Map([
             ["text-align", paragraph.align],
             ...(paragraph.textJustify ? ([["text-justify", paragraph.textJustify]] as const) : []),
+            ...(paragraph.alignLast ? ([["text-align-last", paragraph.alignLast]] as const) : []),
             ["direction", paragraph.rtl ? "rtl" : "ltr"],
             // Stacked in columns the spaces lie across them, before the first column and after the last in the order
             // the columns run.

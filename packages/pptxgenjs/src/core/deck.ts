@@ -9,7 +9,7 @@ import { KEEP_RUN_TEXT } from "#src/normalize/table/pagination";
 import { PAGE_SIZES, type PageSizeInput } from "#src/pageLayouts";
 import type { PuppeteerGen, TextMeasurement } from "#src/PuppeteerGen";
 import { CORE_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget } from "#src/target/index";
-import { PAGE_NUMBER_FORMAT, PARAGRAPH_ID, ROW_ID, SPEC_ID } from "#src/normalize/specId";
+import { ALIGN_LAST, PAGE_NUMBER_FORMAT, PARAGRAPH_ID, ROW_ID, SPEC_ID } from "#src/normalize/specId";
 import { specRegions, type SpecRegion } from "./regions";
 import { checkedExpansion, type ExpandOptions } from "./expand";
 import { checkedSpec, CoreValidationError, rowCells, specIdIndex } from "./schema";
@@ -233,7 +233,7 @@ function textRuns(content: string | readonly Paragraph[], base: Required<Omit<Te
     const paragraphs: readonly Paragraph[] = typeof content === "string" ? content.split(LINE_FEED).map(line => ({ runs: [line] })) : content;
     const runs: PptxGenJS.TextProps[] = [];
 
-    for (const [paragraphIndex, { runs: paragraphRuns, id, ...paragraphStyle }] of paragraphs.entries()) {
+    for (const [paragraphIndex, { runs: paragraphRuns, id, alignLast, ...paragraphStyle }] of paragraphs.entries()) {
         const inherited = { ...base, ...setFields(paragraphStyle) };
         const lastParagraph = paragraphIndex === paragraphs.length - 1;
         const { bullet, tabStops } = inherited;
@@ -286,6 +286,7 @@ function textRuns(content: string | readonly Paragraph[], base: Required<Omit<Te
                         ...(style.link === undefined ? {} : { hyperlink: hyperlink(style.link) }),
                         ...paragraphOptions,
                         ...(id === undefined ? {} : { [PARAGRAPH_ID]: id }),
+                        ...(alignLast ? { [ALIGN_LAST]: true } : {}),
                     },
                 });
             }

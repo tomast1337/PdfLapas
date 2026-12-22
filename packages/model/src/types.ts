@@ -325,6 +325,11 @@ export type NormalizedTextParagraph = {
     align: "left" | "center" | "right" | "justify";
     /** With `align: "justify"`: `"inter-word"` widens only a line's spaces (CSS `text-justify`); absent, the renderer's `auto`. */
     textJustify?: "inter-word";
+    /**
+     * With `align: "justify"`: `"justify"` justifies the last line too (CSS `text-align-last`), and the lines a soft break
+     * ends, as on the first part of a core flow's split paragraph, whose last line is not the paragraph's.
+     */
+    alignLast?: "justify";
     rtl: boolean;
     /**
      * Each line's height and its baseline's distance below the line top, in px (a font-independent line box, as the

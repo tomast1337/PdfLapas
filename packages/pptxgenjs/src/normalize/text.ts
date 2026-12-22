@@ -30,7 +30,7 @@ import { recordSharedRun, type SharedRunOptions, sharedRunOptions } from "./shar
 import { checkedSize } from "./size";
 import { normalizeColor, normalizeShadow } from "./style";
 import { OOXML_PERCENT } from "./shape/path";
-import { PARAGRAPH_ID, specId } from "./specId";
+import { ALIGN_LAST, PARAGRAPH_ID, specId } from "./specId";
 
 export type TextInput = string | number | PptxGenJS.TextProps[];
 
@@ -1531,6 +1531,8 @@ export function normalizeText(
             runs,
             align,
             ...(align === "justify" && RENDERING_TARGETS[target].justifiesAtSpaces ? { textJustify: "inter-word" as const } : {}),
+            // A core flow's split paragraph: the last line of its first part is not the paragraph's, so it is justified.
+            ...(align === "justify" && group.endsParagraph && (group.paragraph as Record<symbol, unknown> | undefined)?.[ALIGN_LAST] === true ? { alignLast: "justify" as const } : {}),
             rtl: first.rtlMode ?? PPTX_DEFAULTS.text.rtlMode,
             lineBox: group.endsParagraph ? lineBox : feedLineBox,
             spaceBefore: pointsToPixels(pt(spaceBeforePoints)),

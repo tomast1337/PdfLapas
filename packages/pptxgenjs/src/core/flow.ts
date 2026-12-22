@@ -31,7 +31,7 @@ export type FlowMeasure = (box: TextSpec) => Promise<readonly MeasuredLine[]>;
  * A paragraph waiting to be placed; `continued` when it is the rest of one split at a line. A numbered one has the
  * `value` it counts to in the whole flow and the `list` it counts in, an index of the flow's lists.
  */
-type Item = { paragraph: FlowParagraph; continued: boolean; number?: { value: number; list: number } };
+type Item = { paragraph: FlowParagraph; continued: boolean; head?: boolean; number?: { value: number; list: number } };
 
 /** What layoutFlows() reads besides the spec: the page size, the default inset, and how the target counts an empty numbered paragraph. */
 export type FlowDefaults = { page: { width: number; height: number }; inset: readonly [number, number, number, number]; emptyNumbered: "restarts" | "skipped" };
@@ -122,7 +122,7 @@ function split(item: Item, lines: readonly string[], count: number): [Item, Item
     const { breakBefore: _breakBefore, ...tail } = item.paragraph;
 
     return [
-        { ...item, paragraph: { ...item.paragraph, runs: sliceRuns(runs, 0, end) } },
+        { ...item, head: true, paragraph: { ...item.paragraph, runs: sliceRuns(runs, 0, end) } },
         { paragraph: { ...tail, runs: sliceRuns(runs, at, source.length) }, continued: true },
     ];
 }
@@ -325,7 +325,7 @@ export async function layoutFlow(
             }
         }
 
-        for (const { paragraph, continued: rest, number } of items) {
+        for (const { paragraph, continued: rest, head, number } of items) {
             const { keepWithNext: _keepWithNext, keepTogether: _keep, breakBefore: _break, orphans: _orphans, widows: _widows, id: paragraphId, ...own } = paragraph;
             const bullet = own.bullet ?? style.bullet;
             let drawn = {};
@@ -339,7 +339,18 @@ export async function layoutFlow(
                 drawn = { bullet: { ...bullet, start: starts.get(number.list) ?? number.value } };
             }
 
-            content.push({ ...own, ...drawn, ...(rest || paragraphId === undefined ? {} : { id: paragraphId }) });
+            // The first part's last line is not the paragraph's, so a justified one is drawn justified.
+            // shortcut: not when the part holds a line break, as `alignLast` would justify the line before it too; split
+            // the paragraph's alignment per line when a flow needs that.
+            let broken = false;
+
+            for (const run of own.runs) {
+                broken ||= (typeof run === "string" ? run : run.text).includes("\n");
+            }
+
+            const last = head && !broken && (own.align ?? style.align) === "justify" ? { alignLast: "justify" as const } : {};
+
+            content.push({ ...own, ...drawn, ...last, ...(rest || paragraphId === undefined ? {} : { id: paragraphId }) });
         }
 
         return {

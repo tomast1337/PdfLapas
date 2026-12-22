@@ -9,6 +9,8 @@ export const PARAGRAPH_ID = Symbol("paragraphId");
 export const ROW_ID = Symbol("rowId");
 /** A core page number's `format` on its slide's `slideNumber`, filled with `{page}` and `{pages}` when the model is made. */
 export const PAGE_NUMBER_FORMAT = Symbol("pageNumberFormat");
+/** A core paragraph's `alignLast` on each of its runs' options: its last line is justified too. */
+export const ALIGN_LAST = Symbol("alignLast");
 
 /**
  * What an id is: a letter, then letters, digits, `_`, `.`, `:`, `/` and `-`. It goes into the HTML as `data-spec-id` as

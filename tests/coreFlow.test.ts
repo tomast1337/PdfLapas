@@ -2,10 +2,16 @@
 // breaks them on the document's target, across columns and continuation pages, with the keep and break controls.
 import { afterAll, describe, expect, test, vi } from "vitest";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import * as fc from "fast-check";
 import { CoreValidationError, type DocumentInput, type DocumentSpec, flow, type FlowParagraph, LayoutError, layoutSpec, measureText, snapshot, table, type TextSpec, text, toHtml, toModel, toPdf } from "../packages/pptxgenjs/src/core/node";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { PuppeteerSlide } from "../packages/pptxgenjs/src/PuppeteerSlide";
+import { closeBrowser } from "../packages/puppeteer/src/browser";
+import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
+import { onPath } from "./onPath";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
 import { FUZZ_SEED, fuzzRuns, fuzzTimeout } from "./fuzzConfig";
@@ -13,7 +19,10 @@ import { FUZZ_SEED, fuzzRuns, fuzzTimeout } from "./fuzzConfig";
 const ready = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm")) && installedAdvances("Arial") !== undefined;
 const renderer = ready ? await createWasmRenderer({ fonts: await loadSystemFonts(), onMissingFont: "ignore" }) : undefined;
 
-afterAll(() => renderer?.close());
+afterAll(async () => {
+    renderer?.close();
+    await closeBrowser();
+});
 
 const LOREM = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.";
 const STYLE = { font: "Arial", size: 14 } as const;
@@ -327,6 +336,68 @@ describe.skipIf(!ready)("flowing text", () => {
         const nested = page(flow({ x: 0.5, y: 0.5, w: 3, h: 1 }, LOREM, { id: "f", style: STYLE, continue: { under: [{ ...flow({ x: 5, y: 1, w: 3, h: 1 }, "Hi", { id: "g" }), continue: {} } as never] } }));
 
         await expect(layoutSpec(nested, { renderer })).rejects.toThrow("pages[0].objects[0].continue.under[0]");
+    });
+
+    test("a split justified paragraph's first part justifies its last line, as one tall box does", async () => {
+        const justified = { ...STYLE, align: "justify" } as const;
+        const h = await holding(3);
+        const spec = page(flow({ x: 0.5, y: 0.5, w: 12, h }, [{ runs: [LOREM] }, { runs: [LOREM] }], { id: "f", style: justified, columns: 4, gap: 0.2 }));
+        const laid = await layoutSpec(spec, { renderer });
+        const parts: [string | undefined, string][] = [];
+
+        for (const box of boxes(laid.spec)) {
+            for (const [index, paragraph] of (typeof box.content === "string" ? [] : box.content).entries()) {
+                parts.push([paragraph.alignLast, texts(box)[index] ?? ""]);
+            }
+        }
+
+        // Each part but a paragraph's last justifies its last line.
+        expect(parts.map(([alignLast, text]) => [alignLast, text.endsWith("laboris.")])).toEqual([
+            ["justify", false],
+            ["justify", false],
+            [undefined, true],
+            ["justify", false],
+            ["justify", false],
+        ]);
+        expect((await toHtml(spec, { renderer })).value.html.split("text-align-last: justify").length).toBe(5);
+
+        // shortcut: not on a part that holds a line break, which `alignLast` would justify too.
+        const broken = await layoutSpec(page(flow({ x: 0.5, y: 0.5, w: 3, h }, [{ runs: [`Short\n${LOREM}`] }], { id: "f", style: justified, continue: {} })), { renderer });
+
+        expect(boxes(broken.spec).length).toBeGreaterThan(1);
+        const [head] = boxes(broken.spec);
+
+        expect(typeof head?.content === "string" ? [] : head?.content.map(paragraph => paragraph.alignLast)).toEqual([undefined]);
+    });
+
+    test.skipIf(!onPath("pdftotext")).each(["wasm", "puppeteer"] as const)("draws the first part's last line to the column's edge, as the lines before it (%s)", async kind => {
+        const spec = page(flow({ x: 0.5, y: 0.5, w: 12, h: await holding(3) }, LOREM, { id: "f", style: { ...STYLE, align: "justify" }, columns: 4, gap: 0.2 }));
+        const pdf = await toPdf(spec, { renderer: kind === "wasm" ? renderer : new PuppeteerPdfRenderer() });
+        const directory = await mkdtemp(join(tmpdir(), "core-flow-justify-"));
+        let bbox = "";
+
+        try {
+            const file = join(directory, "flow.pdf");
+
+            await writeFile(file, pdf.value);
+            bbox = spawnSync("pdftotext", ["-bbox", "-f", "1", "-l", "1", file, "-"]).stdout.toString();
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+
+        // Each line's right end in the first column (left of 3.35in, in pt), by its top.
+        const ends = new Map<number, number>();
+
+        for (const [, left = "", top = "", right = ""] of bbox.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)"/g)) {
+            if (Number(left) < 3.35 * 72) {
+                ends.set(Math.round(Number(top)), Math.max(ends.get(Math.round(Number(top))) ?? 0, Number(right)));
+            }
+        }
+
+        const [first, , last] = [...ends.entries()].sort(([a], [b]) => a - b).map(([, end]) => end);
+
+        expect(ends.size).toBe(3);
+        expect(Math.abs((last ?? 0) - (first ?? 0))).toBeLessThan(0.5);
     });
 
     test("a box's page is the PDF page in a drawn result, after a paginated table's continuation pages", async () => {

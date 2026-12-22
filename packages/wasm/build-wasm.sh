@@ -261,7 +261,9 @@ root=$PWD
 # measured; budget = that size.
 # -216 B: nesting depth measured on the DOM html5ever builds for every document and component (#1110), and the Blitz
 # font collection built once per renderer (#1098), 2,731,125 -> 2,730,909 B measured; budget = that size.
-GZIP_BUDGET=2730909
+# +188 B: text-align-last: justify on a paragraph, for a flow's split justified paragraph (#1078), 2,730,909 ->
+# 2,731,097 B measured; budget = that size.
+GZIP_BUDGET=2731097
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

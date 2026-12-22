@@ -34,26 +34,31 @@ async function sha256(text: string): Promise<string> {
 }
 
 /**
+ * A JSON.stringify replacer that writes each object's keys sorted, so the text does not depend on the order code (or a
+ * store such as Postgres jsonb) wrote them in.
+ */
+function sortedKeys(_key: string, value: unknown): unknown {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        return value;
+    }
+
+    const sorted: Record<string, unknown> = {};
+
+    // `as`: a JSON value that is neither null nor an array is an object of JSON values.
+    for (const key of Object.keys(value).sort()) {
+        sorted[key] = (value as Record<string, unknown>)[key];
+    }
+
+    return sorted;
+}
+
+/**
  * The snapshot of a deck. The same deck gives the same snapshot in any process: the model is hashed with its keys sorted,
  * and the HTML is deterministic (tests/htmlDeterminism.test.ts). Throws what toHtml() throws.
  */
 export async function snapshot(deck: PuppeteerGen): Promise<DocumentSnapshot> {
     const model = deck.getModel();
-    // A replacer that writes each object's keys sorted, so the hash does not depend on the order code wrote them in.
-    const modelJson = JSON.stringify(model, (_key: string, value: unknown) => {
-        if (typeof value !== "object" || value === null || Array.isArray(value)) {
-            return value;
-        }
-
-        const sorted: Record<string, unknown> = {};
-
-        // `as`: a JSON value that is neither null nor an array is an object of JSON values.
-        for (const key of Object.keys(value).sort()) {
-            sorted[key] = (value as Record<string, unknown>)[key];
-        }
-
-        return sorted;
-    });
+    const modelJson = JSON.stringify(model, sortedKeys);
     const document = await deck.toHtml();
     const { html } = document;
     let pages = 0;
@@ -100,11 +105,11 @@ export function compareSnapshots(before: SnapshotSet, after: SnapshotSet): Snaps
             fields.push("pages");
         }
 
-        if (JSON.stringify(old.warnings) !== JSON.stringify(now.warnings)) {
+        if (JSON.stringify(old.warnings, sortedKeys) !== JSON.stringify(now.warnings, sortedKeys)) {
             fields.push("warnings");
         }
 
-        if (JSON.stringify(old.layoutWarnings) !== JSON.stringify(now.layoutWarnings)) {
+        if (JSON.stringify(old.layoutWarnings, sortedKeys) !== JSON.stringify(now.layoutWarnings, sortedKeys)) {
             fields.push("layoutWarnings");
         }
 

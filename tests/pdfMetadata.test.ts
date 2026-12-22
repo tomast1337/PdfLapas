@@ -12,10 +12,11 @@ import { readTrailer } from "../packages/puppeteer/src/pdfUpdate";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { onPath } from "./onPath";
 
 const KEYS = ["author", "company", "revision", "subject", "title"] as const;
-const hasPdfinfo = spawnSync("pdfinfo", ["-v"]).status === 0;
-const hasQpdf = spawnSync("qpdf", ["--version"]).status === 0;
+const hasPdfinfo = onPath("pdfinfo");
+const hasQpdf = onPath("qpdf");
 const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));
 const systemFonts = wasmBuilt ? await loadSystemFonts().catch(() => []) : [];
 

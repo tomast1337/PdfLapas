@@ -15,8 +15,9 @@ import { withPdfComments } from "../packages/puppeteer/src/pdfComments";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { createWasmRenderer } from "../packages/wasm/src/node";
 import { SOURCE_HOOKS } from "../scripts/sourcePaths";
+import { onPath } from "./onPath";
 
-const hasQpdf = spawnSync("qpdf", ["--version"]).status === 0;
+const hasQpdf = onPath("qpdf");
 
 afterAll(closeBrowser);
 

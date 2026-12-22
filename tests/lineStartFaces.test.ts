@@ -12,13 +12,14 @@ import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
 import { existsSync } from "node:fs";
+import { onPath } from "./onPath";
 
 afterAll(closeBrowser);
 
 // The Microsoft faces PowerPoint draws these characters in: the test skips itself without them. They are not freely
 // redistributable, so CI and the visual image never have them.
 const installed = installedAdvances("MS Gothic") !== undefined && installedAdvances("Microsoft JhengHei") !== undefined;
-const hasPdffonts = spawnSync("pdffonts", ["-v"]).status === 0;
+const hasPdffonts = onPath("pdffonts");
 const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));
 const PDFKIT_FONTS = /^(?:arial.*|LiberationSans-.*|msgothic|msjh|YuGothR|msyh|malgun)\.(?:ttf|ttc)$/i;
 

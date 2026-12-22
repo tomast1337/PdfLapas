@@ -2,7 +2,7 @@
 //! (`profile::chart`) or an SVG image's document (`crate::image`).
 //!
 //! The subset is what ECharts (`renderEChartsSvg`), the 3D bar renderer (`render/chart3d.ts`) and
-//! `addChartExtension()` callers produce for every chart the PptxGenJS options reach, plus what
+//! `addChartEx()` callers produce for every chart the PptxGenJS options reach, plus what
 //! hand-written and optimized (svgo) SVG files commonly use: `g`, `defs` with `clipPath` and
 //! `linearGradient`, `path`, `rect` (with `rx`/`ry`), `circle`, `ellipse`, `line`, `polyline`,
 //! `polygon` and single-line `text`, painted with colors (CSS names too), gradients, opacity,

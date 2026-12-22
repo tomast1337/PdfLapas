@@ -6,6 +6,7 @@ import { CORE_SVG_SHAPES } from "#src/normalize/shape/index";
 import { RESOLVED_IMAGE } from "#src/normalize/image";
 import { cloneComponentProps } from "#src/components/normalize";
 import { SPEC_ID_PATTERN } from "#src/normalize/specId";
+import { CoreValidationError, type CoreValidationIssue } from "./errors";
 import type { CellSpec, Color, Coord, DocumentSpec, Paragraph, RowSpec, TableSpec } from "./spec";
 
 const { fontSizePt, charSpacingPt, lineWidthPt } = PPTX_DEFAULTS.limits;
@@ -512,27 +513,7 @@ export function specIdIndex(spec: DocumentSpec): Map<string, string> {
     return index;
 }
 
-/**
- * One problem in a document spec: where (`pages[1].objects[0].frame.w`) and what.
- *
- * @experimental The core spec may change in a minor release.
- */
-export type CoreValidationIssue = { path: string; message: string };
-
-/**
- * What toModel(), toHtml() and toPdf() throw for a spec that is not valid, listing every problem at once.
- *
- * @experimental The core spec may change in a minor release.
- */
-export class CoreValidationError extends Error {
-    readonly issues: readonly CoreValidationIssue[];
-
-    constructor(issues: readonly CoreValidationIssue[]) {
-        super(`Invalid document spec:\n${issues.map(issue => `  ${issue.path}: ${issue.message}`).join("\n")}`);
-        this.name = "CoreValidationError";
-        this.issues = issues;
-    }
-}
+export { CoreValidationError, type CoreValidationIssue };
 
 /** The spec, checked and copied (zod builds new objects and arrays), or every problem in it. */
 export function checkedSpec(input: unknown): { kind: "valid"; spec: DocumentSpec } | { kind: "invalid"; issues: CoreValidationIssue[] } {

@@ -176,6 +176,8 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
   `keepTogether`, `breakBefore`, `orphans` and `widows`, its lines broken by the target's own text metrics; laid out
   by `toHtml()`, `toPdf()`, `snapshot()` and the new `layoutSpec()`, which report each flow's boxes and the text that
   did not fit (docs/CORE.md, "Flowing text"). [#1065](https://github.com/tomast1337/PdfLapas/issues/1065)
+- `PuppeteerGen.addFlow()`: `addText()`'s runs and options flowed through columns and onto new slides on a master,
+  with the same layout as a core flow (docs/USAGE.md, "Flowing text"). [#1078](https://github.com/tomast1337/PdfLapas/issues/1078)
 - `toHtml()`, the self-contained HTML every renderer draws (docs/HTML_PROFILE.md), and `getModel()` /
   `parseModel()` for the JSON model (none of them in 0.1.1); `modelToPdf()` renders a model. [#813](https://github.com/tomast1337/PdfLapas/pull/813)
 - Worker pools: `createWasmRendererPool()` [#610](https://github.com/tomast1337/PdfLapas/pull/610) and

@@ -363,8 +363,11 @@ carries none in the laid-out spec, so each id is there once, and its region stil
 paragraph id has one region in each box it lands in, `path` its place in the laid-out spec. Region paths name the
 laid-out spec, which is the expanded spec when there is no flow.
 
-Not done: `addFlow` on `PuppeteerGen`; text that runs right to left or vertically (not measured). Each column measures
-a window of paragraphs, doubled until it overflows, so a long document measures its text a few times over.
+`PuppeteerGen` has the same layout as `addFlow()`, in `addText()`'s terms ([USAGE.md, "Flowing
+text"](USAGE.md#flowing-text-addflow)).
+
+Not done: text that runs right to left or vertically (not measured). Each column measures a window of paragraphs,
+doubled until it overflows, so a long document measures its text a few times over.
 
 ## Errors
 

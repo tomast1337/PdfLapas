@@ -10,6 +10,7 @@ PuppeteerGen is a library that implements the PptxGenJS interface to generate PD
 - [Positioning and Sizing](#positioning-and-sizing)
 - [Text Styling](#text-styling)
 - [Tables](#tables)
+- [Flowing text (`addFlow`)](#flowing-text-addflow)
 - [Multiple Slides](#multiple-slides)
 - [Slide Masters](#slide-masters)
 - [Custom Layouts](#custom-layouts)
@@ -258,6 +259,48 @@ the markup holds user data, also cap the row count your service accepts.
 **`pres.page` is removed** (#112). `tableToSlides(id)` looks the id up in the global `document` only, as
 PptxGenJS does; a table put into `pres.page` before now goes in the global `document`, or pass the element or
 its HTML.
+
+## Flowing text (`addFlow`)
+
+`addFlow()` is a PdfLapas extension: text longer than one box fills `columns` of its frame and, with
+`continue`, new slides after the deck's last one, as many as it needs. It takes `addText()`'s runs and
+options, so a long text box becomes a flow by changing the call; each column of each slide is one text box
+drawn with those options, its lines broken where the renderer breaks them ([`measureText`](#methods)), so it
+needs a renderer that measures text (the default WASM renderer). It is asynchronous, as measuring is.
+
+```typescript
+const slide = pres.addSlide();
+const { slides, overflow } = await pres.addFlow(
+    slide,
+    [
+        { text: "Background", options: { bold: true, breakLine: true, keepWithNext: true } },
+        { text: longText, options: { breakLine: true } },
+        { text: "First point", options: { bullet: { type: "number" }, breakLine: true } },
+        { text: "Second point", options: { bullet: { type: "number" } } },
+    ],
+    { x: 0.5, y: 1.5, w: 12.3, h: 5.5, columns: 2, gap: 0.3, fontFace: "Arial", fontSize: 11, orphans: 2, continue: { masterName: "MORE", y: 1, h: 6 } },
+);
+```
+
+- `x`, `y`, `w` and `h` (required, inches or percentages as `addText()` reads them), `columns` (default 1, at
+  most 16) and `gap` (inches, default 0) place the columns: each `(w - gap × (columns - 1)) / columns` wide.
+- `continue` makes the text that does not fit go on: each new slide is added on `continue.masterName` (its
+  objects, background and slide number, as `addSlide({ masterName })`), with its text in `continue`'s `x`, `y`,
+  `w`, `h`, `columns` and `gap`, each the flow's own when unset. Without it the text stops at the frame.
+- Paragraphs are `addText()`'s: a line feed or `breakLine` ends one. On a paragraph's first run,
+  `keepWithNext` keeps it in the box where the next starts, `keepTogether` keeps its lines in one box,
+  `breakBefore: "column" | "page"` starts it in a new column or on a new slide, and `orphans` and `widows`
+  (default 1) are the fewest lines a split leaves in the first box and in the next. `keepTogether`, `orphans`
+  and `widows` on the options apply to every paragraph.
+- A paragraph split between boxes goes on in the next box from its next line, with a bullet that draws nothing
+  where it had one; numbered paragraphs count on from box to box as in one box (each box's list starts at its
+  first number).
+- It returns the `slides` it drew on (`slide` first) and the runs that did not fit (`overflow`), which
+  `warnings()` also reports. Options that would move the measured lines throw a `TypeError`: `fit`, `autoFit`
+  and `shrinkText`, `vert`, `rotate` and a `valign` other than `top`. A column too short for one line, or
+  columns and gap wider than `w`, throws a `RangeError`.
+
+The core spec has the same layout as a `flow` object ([CORE.md, "Flowing text"](CORE.md#flowing-text)).
 
 ## Multiple Slides
 
@@ -679,6 +722,10 @@ WASM also writes them to the XMP packet; Puppeteer writes no XMP.
 
 - `defineLayout(layout: PresLayout): void`
     - Registers a custom page layout with width and height under its name; `pres.layout = name` applies it
+
+- `addFlow(slide: PuppeteerSlide, text: string | FlowTextProps[], options: FlowProps): Promise<{ slides, overflow }>`
+    - Flows `addText()`'s runs through columns of a frame and onto new slides; see
+      [Flowing text](#flowing-text-addflow)
 
 - `defineSlideMaster(props: SlideMasterProps): void`
     - Defines a slide master that `addSlide({ masterName })` adds slides on; see [Slide Masters](#slide-masters)

@@ -218,6 +218,10 @@ export function drawTable(container: Element, paint: Paint, box: Frame): Drawn {
             const rowStyle = readStyle(row);
             const rowHeight = takePx(rowStyle, "height", 0);
 
+            if (rowHeight.kind === "invalid") {
+                return rowHeight;
+            }
+
             reportUnread(row, rowStyle, [], report);
             const tds: Element[] = [];
 
@@ -229,7 +233,7 @@ export function drawTable(container: Element, paint: Paint, box: Frame): Drawn {
                 }
             }
 
-            const rowChecked = checkLength("row", rowHeight);
+            const rowChecked = checkLength("row", rowHeight.value);
 
             if (rowChecked.kind === "invalid") {
                 return rowChecked;
@@ -279,9 +283,14 @@ export function drawTable(container: Element, paint: Paint, box: Frame): Drawn {
                 const textStyle = readStyle(textBox);
                 const text = readTextBox(textBox, textStyle, report);
 
+                if (text.kind === "invalid") {
+                    return text;
+                }
+
                 // A row a merged cell ends in carries its height as its cells' text `min-height` (render/table.ts),
                 // the larger of the two winning, as pdf-core's profile/table.rs reads it.
-                const minHeight = checkLength("cell text min-height", takePx(textStyle, "min-height", 0));
+                const textMinHeight = takePx(textStyle, "min-height", 0);
+                const minHeight = textMinHeight.kind === "invalid" ? textMinHeight : checkLength("cell text min-height", textMinHeight.value);
 
                 if (minHeight.kind === "invalid") {
                     return minHeight;
@@ -452,9 +461,14 @@ export function drawTable(container: Element, paint: Paint, box: Frame): Drawn {
             paint.doc.transform(a, b, c, d, e, f);
         }
 
-        drawLayout(paint, layout, turned.frame.x + turned.box.padding[3], anchorTop(turned.box, layout, turned.frame), turned.box.decorationShift);
+        const drawn = drawLayout(paint, layout, turned.frame.x + turned.box.padding[3], anchorTop(turned.box, layout, turned.frame), turned.box.decorationShift);
+
         if (text.direction !== "horizontal") {
             paint.doc.restore();
+        }
+
+        if (drawn.kind === "invalid") {
+            return drawn;
         }
     }
 

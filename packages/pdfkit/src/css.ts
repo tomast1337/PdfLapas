@@ -1,7 +1,7 @@
 // Inline `style` attributes as the profile writes them (docs/HTML_PROFILE.md "Conventions"): `property: value;` pairs,
 // lengths in px, colors in the model's spelling. Each reader takes the properties it draws out of the map, so what is
 // left is what the renderer does not draw, and is reported instead of being ignored.
-import { attribute, type Element } from "./dom";
+import { attribute, type Element, type Read } from "./dom";
 
 export type Style = Map<string, string>;
 
@@ -79,15 +79,15 @@ export function take(style: Style, property: string, absent: string): string {
  * The property as a px length, taken from `style`; `otherwise` when it is absent or not a px length. A px length too
  * large for a number (`1e999px`) is an invalid document, not the default.
  */
-export function takePx(style: Style, property: string, otherwise: number): number {
+export function takePx(style: Style, property: string, otherwise: number): Read<number> {
     const value = take(style, property, "");
     const length = px(value);
 
     if (length.kind === "invalid" && PX_LENGTH.test(value)) {
-        throw new Error(`invalid PdfLapas HTML: ${property} '${value}' is not a finite px length`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: ${property} '${value}' is not a finite px length` };
     }
 
-    return length.kind === "parsed" ? length.value : otherwise;
+    return { kind: "read", value: length.kind === "parsed" ? length.value : otherwise };
 }
 
 /** A finite `<n>px` length (or a bare `0`). */

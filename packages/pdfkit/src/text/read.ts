@@ -2,7 +2,7 @@
 // property and data-* attribute the renderer does not draw is reported through `report`, never dropped silently.
 import { MAX_TEXT_FIT_STEPS } from "@pdflapas/model";
 import { type Color, color, cssStrings, em, px, readStyle, type Style, sides, take, takePx } from "#src/css";
-import { attribute, children, type Element, hasAttribute, hasClass, isElement, textContent } from "#src/dom";
+import { attribute, children, type Element, hasAttribute, hasClass, type Invalid, isElement, type Read, textContent } from "#src/dom";
 import { type Effect, glowEffect } from "#src/effect/index";
 import type { FaceRequest } from "#src/fonts";
 
@@ -179,8 +179,8 @@ export type TurnedDirection = "horizontal" | "vertical" | "vertical270" | "eastA
 
 export type Report = (what: string) => void;
 
-/** A text box read, or one whose direction the renderer does not draw (already reported). */
-export type ReadTextBox = { readonly kind: "text"; readonly box: TextBox } | { readonly kind: "vertical" };
+/** A text box read, one whose direction the renderer does not draw (already reported), or an invalid document. */
+export type ReadTextBox = { readonly kind: "text"; readonly box: TextBox } | { readonly kind: "vertical" } | Invalid;
 
 const ALIGNS: ReadonlySet<string> = new Set(["left", "center", "right", "justify"]);
 const TAB_ALIGNS: ReadonlySet<string> = new Set(["left", "right", "center", "decimal"]);
@@ -254,39 +254,39 @@ export function reportUnread(element: Element, style: Style, read: readonly stri
 
 /** `value`, which a missing or unreadable input gives as NaN. */
 /** A `<n>px` property the profile requires: missing or unreadable is an invalid document. */
-function requiredPx(style: Style, property: string, what: string): number {
+function requiredPx(style: Style, property: string, what: string): Read<number> {
     const length = px(take(style, property, ""));
 
     if (length.kind === "invalid" || !Number.isFinite(length.value)) {
-        throw new Error(`invalid PdfLapas HTML: ${what} is missing or not a number`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: ${what} is missing or not a number` };
     }
 
-    return length.value;
+    return { kind: "read", value: length.value };
 }
 
 /** A numeric attribute the profile requires: missing or unreadable is an invalid document. */
-function requiredNumber(element: Element, name: string, what: string): number {
+function requiredNumber(element: Element, name: string, what: string): Read<number> {
     if (!hasAttribute(element, name)) {
-        throw new Error(`invalid PdfLapas HTML: ${what} is missing or not a number`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: ${what} is missing or not a number` };
     }
 
     const value = Number(attribute(element, name, ""));
 
     if (!Number.isFinite(value)) {
-        throw new Error(`invalid PdfLapas HTML: ${what} is missing or not a number`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: ${what} is missing or not a number` };
     }
 
-    return value;
+    return { kind: "read", value };
 }
 
-function requiredColor(value: string, what: string): Color {
+function requiredColor(value: string, what: string): Read<Color> {
     const parsed = color(value);
 
     if (parsed.kind === "invalid") {
-        throw new Error(`invalid PdfLapas HTML: ${what} '${value}' is missing or not a color the renderer reads (#rgb, #rrggbb, rgb(), rgba())`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: ${what} '${value}' is missing or not a color the renderer reads (#rgb, #rrggbb, rgb(), rgba())` };
     }
 
-    return parsed.value;
+    return { kind: "read", value: parsed.value };
 }
 
 /** `value` as a color, or reported as one the renderer does not read. */
@@ -377,38 +377,62 @@ function decorationPieces(element: Element, name: string, report: Report): reado
     return read.pieces;
 }
 
-function readFace(element: Element, style: Style): FaceRequest {
+function readFace(element: Element, style: Style): Read<FaceRequest> {
     const value = take(style, "font-family", "");
     const families = cssStrings(value);
     const [family, ...fallbacks] = families.kind === "parsed" ? families.value : [];
 
     if (family === undefined) {
-        throw new Error(`invalid PdfLapas HTML: font-family '${value}' on <${element.tagName}> is not one or more quoted families separated by ', '`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: font-family '${value}' on <${element.tagName}> is not one or more quoted families separated by ', '` };
     }
 
     const lang = attribute(element, "lang", "");
 
-    return { family, fallbacks, ...(lang ? { lang } : {}), bold: take(style, "font-weight", "") === "bold", italic: take(style, "font-style", "") === "italic" };
+    return { kind: "read", value: { family, fallbacks, ...(lang ? { lang } : {}), bold: take(style, "font-weight", "") === "bold", italic: take(style, "font-style", "") === "italic" } };
 }
 
 /** `text-shadow` entries: commas inside `rgba(...)` do not separate them. */
 const SHADOW_ENTRY = /[^,(]+(?:\([^()]*\)[^,(]*)*/g;
 
 /** A paragraph's column metrics, stacked in columns, taken out of its element and `style`. */
-function readColumns(paragraph: Element, style: Style, lineHeight: number): ParagraphColumns {
-    const number = (name: string, absent: number) => (hasAttribute(paragraph, name) ? requiredNumber(paragraph, name, `a paragraph's ${name}`) : absent);
+function readColumns(paragraph: Element, style: Style, lineHeight: number): Read<ParagraphColumns> {
+    const number = (name: string, absent: number): Read<number> => (hasAttribute(paragraph, name) ? requiredNumber(paragraph, name, `a paragraph's ${name}`) : { kind: "read", value: absent });
     const position = take(style, "position", "");
-    const markHeight = number("data-mark-line-height", lineHeight);
+    const markRead = number("data-mark-line-height", lineHeight);
+
+    if (markRead.kind === "invalid") {
+        return markRead;
+    }
+
+    const markHeight = markRead.value;
 
     if (position && position !== "relative") {
-        throw new Error(`invalid PdfLapas HTML: a paragraph's position is '${position}', expected relative`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: a paragraph's position is '${position}', expected relative` };
     }
 
     if (markHeight < 0) {
-        throw new Error(`invalid PdfLapas HTML: a paragraph's data-mark-line-height ${markHeight} is negative`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: a paragraph's data-mark-line-height ${markHeight} is negative` };
     }
 
-    return { cellRoom: number("data-cell-room", 0), markHeight, shift: position ? requiredPx(style, "left", "a paragraph's left") : 0, wrapShift: number("data-wrap-shift", 0) };
+    const cellRoom = number("data-cell-room", 0);
+
+    if (cellRoom.kind === "invalid") {
+        return cellRoom;
+    }
+
+    const shift = position ? requiredPx(style, "left", "a paragraph's left") : { kind: "read" as const, value: 0 };
+
+    if (shift.kind === "invalid") {
+        return shift;
+    }
+
+    const wrapShift = number("data-wrap-shift", 0);
+
+    if (wrapShift.kind === "invalid") {
+        return wrapShift;
+    }
+
+    return { kind: "read", value: { cellRoom: cellRoom.value, markHeight, shift: shift.value, wrapShift: wrapShift.value } };
 }
 
 /**
@@ -422,7 +446,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
     const [shiftX, shiftY] = shiftParts;
 
     if (shiftParts.length !== 2 || shiftX?.kind !== "parsed" || shiftY?.kind !== "parsed") {
-        throw new Error(`invalid PdfLapas HTML: a text box's data-decoration-shift '${shiftValue}' is not two finite px lengths`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: a text box's data-decoration-shift '${shiftValue}' is not two finite px lengths` };
     }
 
     const anchor = take(style, "align-items", "center");
@@ -434,7 +458,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
     const paddingSides = sides(paddingValue);
 
     if (paddingValue && paddingSides.kind === "invalid") {
-        throw new Error(`invalid PdfLapas HTML: a text box's padding '${paddingValue}' is not four finite px lengths`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: a text box's padding '${paddingValue}' is not four finite px lengths` };
     }
 
     let padding: TextBox["padding"] = paddingSides.kind === "parsed" ? paddingSides.value : [0, 0, 0, 0];
@@ -453,7 +477,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
     const columns = direction === "stackedColumns" || direction === "stackedColumnsRightToLeft";
 
     if (!content) {
-        throw new Error("invalid PdfLapas HTML: a text box has no .text-content");
+        return { kind: "invalid", message: "invalid PdfLapas HTML: a text box has no .text-content" };
     }
 
     const contentStyle = readStyle(content);
@@ -472,7 +496,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
         contentStyle.delete("writing-mode");
         if ((height !== "100%" && (by.kind === "invalid" || by.value < 0)) || !ALIGN_CONTENTS.has(alignContent)) {
-            throw new Error(`invalid PdfLapas HTML: a ${direction} .text-content's height is '${height}' and align-content '${alignContent}', expected 100% or calc(100% + <n>px) and start, center or end`);
+            return { kind: "invalid", message: `invalid PdfLapas HTML: a ${direction} .text-content's height is '${height}' and align-content '${alignContent}', expected 100% or calc(100% + <n>px) and start, center or end` };
         }
 
         if (by.kind === "parsed") {
@@ -481,7 +505,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
     }
 
     if (transform !== "none" && transform !== "scaleX(-1)") {
-        throw new Error(`invalid PdfLapas HTML: a .text-content's transform is '${transform}', expected scaleX(-1)`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: a .text-content's transform is '${transform}', expected scaleX(-1)` };
     }
 
     reportUnread(content, contentStyle, [], report, LAYOUT_ONLY.content);
@@ -504,13 +528,25 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         const paragraphDirection = take(paragraphStyle, "direction", "ltr");
 
         if (!DIRECTIONS.has(paragraphDirection)) {
-            throw new Error(`invalid PdfLapas HTML: a paragraph's direction is '${paragraphDirection}', expected ltr or rtl`);
+            return { kind: "invalid", message: `invalid PdfLapas HTML: a paragraph's direction is '${paragraphDirection}', expected ltr or rtl` };
         }
 
         const rtl = paragraphDirection === "rtl";
-        const lineHeight = requiredPx(paragraphStyle, "line-height", "a paragraph's line-height");
-        const baseline = requiredNumber(paragraphElement, "data-line-baseline", "a paragraph's data-line-baseline");
-        const optionalBaseline = (name: string) => (hasAttribute(paragraphElement, name) ? requiredNumber(paragraphElement, name, `a paragraph's ${name}`) : baseline);
+        const lineHeightRead = requiredPx(paragraphStyle, "line-height", "a paragraph's line-height");
+
+        if (lineHeightRead.kind === "invalid") {
+            return lineHeightRead;
+        }
+
+        const lineHeight = lineHeightRead.value;
+        const baselineRead = requiredNumber(paragraphElement, "data-line-baseline", "a paragraph's data-line-baseline");
+
+        if (baselineRead.kind === "invalid") {
+            return baselineRead;
+        }
+
+        const baseline = baselineRead.value;
+        const optionalBaseline = (name: string): Read<number> => (hasAttribute(paragraphElement, name) ? requiredNumber(paragraphElement, name, `a paragraph's ${name}`) : { kind: "read", value: baseline });
         const fitLine = attribute(paragraphElement, "data-text-fit-line", "top 1").trim();
         const [fitKind, fitShare, ...fitRest] = fitLine.split(/\s+/);
         let shrinkLine: ShrinkLine;
@@ -520,7 +556,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         } else if (fitKind === "top" && Number(fitShare) > 0 && Number(fitShare) <= 1 && fitRest.length === 0) {
             shrinkLine = { kind: "top", share: Number(fitShare) };
         } else {
-            throw new Error(`invalid PdfLapas HTML: a paragraph's data-text-fit-line is "fixed", "bottom" or "top" and a share above 0 and at most 1, got ${JSON.stringify(fitLine)}`);
+            return { kind: "invalid", message: `invalid PdfLapas HTML: a paragraph's data-text-fit-line is "fixed", "bottom" or "top" and a share above 0 and at most 1, got ${JSON.stringify(fitLine)}` };
         }
 
         const parts = children(paragraphElement);
@@ -537,35 +573,69 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             }
 
             const runStyle = readStyle(child);
-            const runColor = requiredColor(take(runStyle, "color", ""), "a run's color");
+            const runColorRead = requiredColor(take(runStyle, "color", ""), "a run's color");
+
+            if (runColorRead.kind === "invalid") {
+                return runColorRead;
+            }
+
+            const runColor = runColorRead.value;
             const [hasHref, hasSlide] = [hasAttribute(child, "href"), hasAttribute(child, "data-slide")];
             const position = take(runStyle, "position", "relative");
-            const shift = takePx(runStyle, "top", 0);
-            const left = takePx(runStyle, "left", 0);
+            const shiftRead = takePx(runStyle, "top", 0);
+
+            if (shiftRead.kind === "invalid") {
+                return shiftRead;
+            }
+
+            const leftRead = takePx(runStyle, "left", 0);
+
+            if (leftRead.kind === "invalid") {
+                return leftRead;
+            }
+
+            const [shift, left] = [shiftRead.value, leftRead.value];
             // Stacked in columns: the run's cell across a column, its line height and baseline given together.
-            const cellHeight = columns ? takePx(runStyle, "line-height", Number.NaN) : Number.NaN;
+            const cellHeightRead = columns ? takePx(runStyle, "line-height", Number.NaN) : { kind: "read" as const, value: Number.NaN };
+
+            if (cellHeightRead.kind === "invalid") {
+                return cellHeightRead;
+            }
+
+            const cellHeight = cellHeightRead.value;
             const hasCellBaseline = columns && hasAttribute(child, "data-line-baseline");
 
             if (Number.isNaN(cellHeight) !== !hasCellBaseline || cellHeight < 0) {
-                throw new Error("invalid PdfLapas HTML: a run's line-height must be a non-negative px value given with data-line-baseline, its cell across a stacked column");
+                return { kind: "invalid", message: "invalid PdfLapas HTML: a run's line-height must be a non-negative px value given with data-line-baseline, its cell across a stacked column" };
             }
 
-            const cell = hasCellBaseline ? { height: cellHeight, baseline: requiredNumber(child, "data-line-baseline", "a run's data-line-baseline") } : undefined;
+            let cell: Run["cell"];
+
+            if (hasCellBaseline) {
+                const cellBaseline = requiredNumber(child, "data-line-baseline", "a run's data-line-baseline");
+
+                if (cellBaseline.kind === "invalid") {
+                    return cellBaseline;
+                }
+
+                cell = { height: cellHeight, baseline: cellBaseline.value };
+            }
+
             const decorationLeft = hasAttribute(child, "data-decoration-left") ? px(attribute(child, "data-decoration-left", "")) : undefined;
             const pivot = attribute(child, "data-italic-pivot", "");
 
             if (decorationLeft?.kind === "invalid") {
-                throw new Error(`invalid PdfLapas HTML: attribute 'data-decoration-left' '${attribute(child, "data-decoration-left", "")}' is not a px length`);
+                return { kind: "invalid", message: `invalid PdfLapas HTML: attribute 'data-decoration-left' '${attribute(child, "data-decoration-left", "")}' is not a px length` };
             }
 
             if (hasAttribute(child, "data-italic-pivot") && pivot !== "edge") {
-                throw new Error(`invalid PdfLapas HTML: attribute 'data-italic-pivot' is '${pivot}', expected edge`);
+                return { kind: "invalid", message: `invalid PdfLapas HTML: attribute 'data-italic-pivot' is '${pivot}', expected edge` };
             }
 
             // Chromium's offset of the glyph in its inline-block (#797): the glyph is placed by its faces' metrics, as
             // pdf-core places it, so the offset is only checked.
             if (pivot === "edge" && hasAttribute(child, "data-italic-pivot-offset") && px(attribute(child, "data-italic-pivot-offset", "")).kind === "invalid") {
-                throw new Error(`invalid PdfLapas HTML: attribute 'data-italic-pivot-offset' '${attribute(child, "data-italic-pivot-offset", "")}' is not a px length`);
+                return { kind: "invalid", message: `invalid PdfLapas HTML: attribute 'data-italic-pivot-offset' '${attribute(child, "data-italic-pivot-offset", "")}' is not a px length` };
             }
 
             if (position !== "relative") {
@@ -575,7 +645,13 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             const hasHighlight = runStyle.has("background-color");
             const highlightValue = take(runStyle, "background-color", "");
             const highlight = hasHighlight ? readColor(highlightValue, "background-color", report) : { kind: "none" as const };
-            const letterSpacing = takePx(runStyle, "letter-spacing", 0);
+            const letterSpacingRead = takePx(runStyle, "letter-spacing", 0);
+
+            if (letterSpacingRead.kind === "invalid") {
+                return letterSpacingRead;
+            }
+
+            const letterSpacing = letterSpacingRead.value;
             // The run's glow from `text-shadow`, whose entries `data-text-shadow` names in order. The `shadow` entry is the
             // object's shadow, which slide.ts draws from the box's `box-shadow` (pdf-core skips it the same way).
             const hasShadow = runStyle.has("text-shadow");
@@ -624,8 +700,20 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 }
             }
 
-            const face = readFace(child, runStyle);
-            const size = requiredPx(runStyle, "font-size", "a run's font-size");
+            const faceRead = readFace(child, runStyle);
+
+            if (faceRead.kind === "invalid") {
+                return faceRead;
+            }
+
+            const face = faceRead.value;
+            const sizeRead = requiredPx(runStyle, "font-size", "a run's font-size");
+
+            if (sizeRead.kind === "invalid") {
+                return sizeRead;
+            }
+
+            const size = sizeRead.value;
             const kerning = take(runStyle, "font-kerning", "") !== "none";
             // The run's underline and strikethrough.
             const decorationLines = take(runStyle, "text-decoration-line", "").split(/\s+/);
@@ -696,7 +784,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 if (highlightTopEm.kind === "invalid" || highlightThicknessEm.kind === "invalid" || highlightThicknessEm.value <= 0 || highlightRest.length > 0) {
                     report(`attribute 'data-highlight-band' '${highlightBandValue}' is not drawn: it is '<top>em <thickness>em' with a positive thickness (drawn on the face's line box)`);
                 } else if (!hasHighlight) {
-                    throw new Error("invalid PdfLapas HTML: attribute 'data-highlight-band' bands no highlight: the run has no background-color");
+                    return { kind: "invalid", message: "invalid PdfLapas HTML: attribute 'data-highlight-band' bands no highlight: the run has no background-color" };
                 } else {
                     highlightBand = { top: highlightTopEm.value, thickness: highlightThicknessEm.value };
                 }
@@ -770,24 +858,36 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             }
 
             // How the run is drawn when its face has no bold or italic style (`data-synthetic-bold`, `data-synthetic-italic`).
-            const syntheticNumber = (name: string, fallback: number) => {
+            const syntheticNumber = (name: string, fallback: number): Read<number> => {
                 if (!hasAttribute(child, name)) {
-                    return fallback;
+                    return { kind: "read", value: fallback };
                 }
 
                 const value = attribute(child, name, "");
                 const parsed = Number(value);
 
                 if (value.trim() === "" || !Number.isFinite(parsed)) {
-                    throw new Error(`invalid PdfLapas HTML: attribute '${name}' '${value}' is not a number`);
+                    return { kind: "invalid", message: `invalid PdfLapas HTML: attribute '${name}' '${value}' is not a number` };
                 }
 
-                return parsed;
+                return { kind: "read", value: parsed };
             };
-            const boldStroke = syntheticNumber("data-synthetic-bold", BROWSER_SYNTHESIS.boldStroke);
+            const boldRead = syntheticNumber("data-synthetic-bold", BROWSER_SYNTHESIS.boldStroke);
+
+            if (boldRead.kind === "invalid") {
+                return boldRead;
+            }
+
+            const boldStroke = boldRead.value;
 
             if (boldStroke < 0) {
-                throw new Error(`invalid PdfLapas HTML: attribute 'data-synthetic-bold' ${boldStroke} is negative`);
+                return { kind: "invalid", message: `invalid PdfLapas HTML: attribute 'data-synthetic-bold' ${boldStroke} is negative` };
+            }
+
+            const italicShear = syntheticNumber("data-synthetic-italic", BROWSER_SYNTHESIS.italicShear);
+
+            if (italicShear.kind === "invalid") {
+                return italicShear;
             }
 
             const run: Run = {
@@ -806,7 +906,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 ...(hasOutline ? { outline } : {}),
                 ...(hasHref || hasSlide ? { link: { ...(hasHref ? { href: attribute(child, "href", "") } : {}), ...(hasSlide ? { slide: Number(attribute(child, "data-slide", "")) } : {}) } } : {}),
                 softBreakBefore: hasAttribute(child, "data-soft-break-before"),
-                synthesis: { boldStroke, italicShear: syntheticNumber("data-synthetic-italic", BROWSER_SYNTHESIS.italicShear) },
+                synthesis: { boldStroke, italicShear: italicShear.value },
                 ...(glow ? { glow } : {}),
                 ...(cell ? { cell } : {}),
             };
@@ -843,7 +943,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             const hyphen = NON_BREAKING_HYPHEN_DRAWN.get(hyphenValue);
 
             if (hasHyphen && hyphen === undefined) {
-                throw new Error(`invalid PdfLapas HTML: attribute 'data-non-breaking-hyphen' '${hyphenValue}' is not hyphen-minus or hyphen`);
+                return { kind: "invalid", message: `invalid PdfLapas HTML: attribute 'data-non-breaking-hyphen' '${hyphenValue}' is not hyphen-minus or hyphen` };
             }
 
             const hyphenated = (value: string) => (hyphen === undefined ? value : value.replace(NON_BREAKING_HYPHEN, hyphen));
@@ -878,7 +978,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 const ownAttributes = hasAttribute(node, "data-pieces") ? 2 : 1;
 
                 if (node.tagName !== "span" || node.attrs.length !== ownAttributes || spacing.kind === "invalid" || spanStyle.size || node.childNodes.some(isElement)) {
-                    throw new Error(`invalid PdfLapas HTML: <${node.tagName}> inside a run; a run holds text and word spans, <span style="letter-spacing: <n>px;"> with text only`);
+                    return { kind: "invalid", message: `invalid PdfLapas HTML: <${node.tagName}> inside a run; a run holds text and word spans, <span style="letter-spacing: <n>px;"> with text only` };
                 }
 
                 if (ownAttributes === 1) {
@@ -896,7 +996,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                     const pieceSpacing = px(`${value}px`);
 
                     if (!/^[1-9]\d*$/.test(count) || pieceSpacing.kind === "invalid" || at + characterCount > characters.length) {
-                        throw new Error(`invalid PdfLapas HTML: a word span's data-pieces "${wordPieces}" is not a list of <code points>:<letter-spacing> covering its ${characters.length} code points`);
+                        return { kind: "invalid", message: `invalid PdfLapas HTML: a word span's data-pieces "${wordPieces}" is not a list of <code points>:<letter-spacing> covering its ${characters.length} code points` };
                     }
 
                     pieces.push({ text: hyphenated(characters.slice(at, at + characterCount).join("")), letterSpacing: pieceSpacing.value, word: true });
@@ -904,7 +1004,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 }
 
                 if (at !== characters.length) {
-                    throw new Error(`invalid PdfLapas HTML: a word span's data-pieces "${wordPieces}" covers ${at} of its ${characters.length} code points`);
+                    return { kind: "invalid", message: `invalid PdfLapas HTML: a word span's data-pieces "${wordPieces}" covers ${at} of its ${characters.length} code points` };
                 }
             }
 
@@ -965,7 +1065,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 const extent = startExtents?.[pairs++]?.split(" ").map(Number);
 
                 if (startExtents && (extent?.length !== 2 || extent.some(value => !Number.isFinite(value) || value < 0))) {
-                    throw new Error(`invalid PdfLapas HTML: attribute 'data-line-start-extents' '${startExtentsValue}' must list '<ascent> <descent>' entries at least 0, one for each face of data-line-start-faces`);
+                    return { kind: "invalid", message: `invalid PdfLapas HTML: attribute 'data-line-start-extents' '${startExtentsValue}' must list '<ascent> <descent>' entries at least 0, one for each face of data-line-start-faces` };
                 }
 
                 faces.push({
@@ -978,16 +1078,17 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
             // The sticky entry matches where the last one ended or not at all, and holds at least one pair.
             if (at === undefined || !faces.length) {
-                throw new Error(
-                    `invalid PdfLapas HTML: attribute 'data-line-start-faces' '${startFacesValue}' must list '<code point> <length> "<face>"[ <left>px <top>px]…' entries separated by ', ', each within the paragraph's ${points.length} code points`,
-                );
+                return {
+                    kind: "invalid",
+                    message: `invalid PdfLapas HTML: attribute 'data-line-start-faces' '${startFacesValue}' must list '<code point> <length> "<face>"[ <left>px <top>px]…' entries separated by ', ', each within the paragraph's ${points.length} code points`,
+                };
             }
 
             lineStartFaces.set(at, faces);
         }
 
         if (startExtents && pairs !== startExtents.length) {
-            throw new Error(`invalid PdfLapas HTML: attribute 'data-line-start-extents' '${startExtentsValue}' must list one entry for each of the ${pairs} faces of data-line-start-faces`);
+            return { kind: "invalid", message: `invalid PdfLapas HTML: attribute 'data-line-start-extents' '${startExtentsValue}' must list one entry for each of the ${pairs} faces of data-line-start-faces` };
         }
 
         for (const child of parts) {
@@ -1002,24 +1103,30 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         const extentsValue = attribute(paragraphElement, "data-line-extents", "");
 
         if (extentsValue !== "") {
-            const numbers = (name: string, entry: string, count: number) => {
+            const numbers = (name: string, entry: string, count: number): Read<number[]> => {
                 const values = entry.split(" ").map(Number);
 
                 if (values.length !== count || values.some(value => !Number.isFinite(value) || value < 0)) {
-                    throw new Error(`invalid PdfLapas HTML: attribute '${name}': '${entry}' is not ${count} numbers at least 0 separated by spaces`);
+                    return { kind: "invalid", message: `invalid PdfLapas HTML: attribute '${name}': '${entry}' is not ${count} numbers at least 0 separated by spaces` };
                 }
 
-                return values;
+                return { kind: "read", value: values };
             };
             const stretches: (Extent & { from: number; to: number })[] = [];
             let next = 0;
 
             for (const entry of extentsValue.split(", ")) {
-                const [length = 0, ascent = 0, descent = 0] = numbers("data-line-extents", entry, 3);
+                const read = numbers("data-line-extents", entry, 3);
+
+                if (read.kind === "invalid") {
+                    return read;
+                }
+
+                const [length = 0, ascent = 0, descent = 0] = read.value;
                 const [first, last] = [points[next], points[next + length - 1]];
 
                 if (!Number.isInteger(length) || length < 1 || !first || !last) {
-                    throw new Error(`invalid PdfLapas HTML: attribute 'data-line-extents': '${entry}' is not a length of 1 or more within the paragraph's ${points.length} code points`);
+                    return { kind: "invalid", message: `invalid PdfLapas HTML: attribute 'data-line-extents': '${entry}' is not a length of 1 or more within the paragraph's ${points.length} code points` };
                 }
 
                 stretches.push({ from: first.at, to: last.end, ascent, descent });
@@ -1029,7 +1136,13 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             const baselines: (Extent & { baseline: number })[] = [];
 
             for (const entry of attribute(paragraphElement, "data-line-baselines", "").split(", ")) {
-                const [ascent = 0, descent = 0, baseline = 0] = numbers("data-line-baselines", entry, 3);
+                const read = numbers("data-line-baselines", entry, 3);
+
+                if (read.kind === "invalid") {
+                    return read;
+                }
+
+                const [ascent = 0, descent = 0, baseline = 0] = read.value;
 
                 baselines.push({ ascent, descent, baseline });
             }
@@ -1041,7 +1154,13 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 ["softBreak", "data-break-extent"],
             ] as const) {
                 if (hasAttribute(paragraphElement, name)) {
-                    const [ascent = 0, descent = 0] = numbers(name, attribute(paragraphElement, name, ""), 2);
+                    const read = numbers(name, attribute(paragraphElement, name, ""), 2);
+
+                    if (read.kind === "invalid") {
+                        return read;
+                    }
+
+                    const [ascent = 0, descent = 0] = read.value;
 
                     companions[key] = { ascent, descent };
                 }
@@ -1051,7 +1170,17 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         }
 
         const markBaseline = optionalBaseline("data-mark-baseline");
+
+        if (markBaseline.kind === "invalid") {
+            return markBaseline;
+        }
+
         const breakBaseline = optionalBaseline("data-break-baseline");
+
+        if (breakBaseline.kind === "invalid") {
+            return breakBaseline;
+        }
+
         // data-baseline-grid="<grid>px": the grid each line's baseline lies on; omitted, none.
         const baselineGridValue = attribute(paragraphElement, "data-baseline-grid", "");
         const baselineGrid = baselineGridValue === "" ? undefined : px(baselineGridValue);
@@ -1069,7 +1198,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 const parsed = Number(stopPosition);
 
                 if (!stopPosition?.trim() || !Number.isFinite(parsed) || !TAB_ALIGNS.has(alignment)) {
-                    throw new Error(`invalid PdfLapas HTML: attribute 'data-tab-stops': '${stop}' is not '<position>:<left|right|center|decimal>'`);
+                    return { kind: "invalid", message: `invalid PdfLapas HTML: attribute 'data-tab-stops': '${stop}' is not '<position>:<left|right|center|decimal>'` };
                 }
 
                 tabStops.push({ position: parsed, alignment: alignment as TabStop["alignment"] }); // `as`: checked against TAB_ALIGNS
@@ -1080,23 +1209,74 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
         if (bulletElement) {
             const bulletStyle = readStyle(bulletElement);
+            const bulletFace = readFace(bulletElement, bulletStyle);
 
-            bullet = {
-                text: textContent(bulletElement),
-                face: readFace(bulletElement, bulletStyle),
-                size: requiredPx(bulletStyle, "font-size", "a bullet's font-size"),
-                color: requiredColor(take(bulletStyle, "color", ""), "a bullet's color"),
-            };
+            if (bulletFace.kind === "invalid") {
+                return bulletFace;
+            }
+
+            const bulletSize = requiredPx(bulletStyle, "font-size", "a bullet's font-size");
+
+            if (bulletSize.kind === "invalid") {
+                return bulletSize;
+            }
+
+            const bulletColor = requiredColor(take(bulletStyle, "color", ""), "a bullet's color");
+
+            if (bulletColor.kind === "invalid") {
+                return bulletColor;
+            }
+
+            bullet = { text: textContent(bulletElement), face: bulletFace.value, size: bulletSize.value, color: bulletColor.value };
 
             // Stacked in columns the marker steps its characters down the first column (`white-space: nowrap` keeps them on one line).
             if (columns) {
                 const textStart = takePx(bulletStyle, "inline-size", Number.NaN);
 
+                if (textStart.kind === "invalid") {
+                    return textStart;
+                }
+
                 bulletStyle.delete("white-space");
-                bullet = { ...bullet, ...(Number.isNaN(textStart) ? {} : { textStart }), letterSpacing: takePx(bulletStyle, "letter-spacing", 0) };
+                const bulletSpacing = takePx(bulletStyle, "letter-spacing", 0);
+
+                if (bulletSpacing.kind === "invalid") {
+                    return bulletSpacing;
+                }
+
+                bullet = { ...bullet, ...(Number.isNaN(textStart.value) ? {} : { textStart: textStart.value }), letterSpacing: bulletSpacing.value };
             }
 
             reportUnread(bulletElement, bulletStyle, [], report, LAYOUT_ONLY.bullet);
+        }
+
+        // Each logical length falls back to its physical one: NaN, which no px length reads as, stands for absent.
+        const lengths: number[] = [];
+
+        for (const [property, otherwise] of [
+            ["margin-top", 0],
+            ["margin-block-start", Number.NaN],
+            ["margin-bottom", 0],
+            ["margin-block-end", Number.NaN],
+            ["tab-size", 0],
+            ["padding-left", 0],
+            ["padding-inline-start", Number.NaN],
+            ["text-indent", 0],
+        ] as const) {
+            const length = takePx(paragraphStyle, property, otherwise);
+
+            if (length.kind === "invalid") {
+                return length;
+            }
+
+            lengths.push(length.value);
+        }
+
+        const [marginTop = 0, marginStart = Number.NaN, marginBottom = 0, marginEnd = Number.NaN, tabSize = 0, paddingLeft = 0, paddingStart = Number.NaN, textIndent = 0] = lengths;
+        const paragraphColumns = columns ? readColumns(paragraphElement, paragraphStyle, lineHeight) : undefined;
+
+        if (paragraphColumns?.kind === "invalid") {
+            return paragraphColumns;
         }
 
         const paragraph: Paragraph = {
@@ -1106,21 +1286,21 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             rtl,
             lineHeight,
             baseline,
-            markBaseline,
-            breakBaseline,
+            markBaseline: markBaseline.value,
+            breakBaseline: breakBaseline.value,
             ...(baselineGrid?.kind === "parsed" && baselineGrid.value > 0 ? { baselineGrid: baselineGrid.value } : {}),
             shrinkLine,
             // Stacked in columns the spaces are logical, before the first column and after the last, and so is the indent.
-            spaceBefore: takePx(paragraphStyle, "margin-block-start", takePx(paragraphStyle, "margin-top", 0)),
-            spaceAfter: takePx(paragraphStyle, "margin-block-end", takePx(paragraphStyle, "margin-bottom", 0)),
-            tabSize: takePx(paragraphStyle, "tab-size", 0),
+            spaceBefore: Number.isNaN(marginStart) ? marginTop : marginStart,
+            spaceAfter: Number.isNaN(marginEnd) ? marginBottom : marginEnd,
+            tabSize,
             tabStops,
-            indent: takePx(paragraphStyle, "padding-inline-start", takePx(paragraphStyle, "padding-left", 0)),
-            textIndent: takePx(paragraphStyle, "text-indent", 0),
+            indent: Number.isNaN(paddingStart) ? paddingLeft : paddingStart,
+            textIndent,
             ...(bullet ? { bullet } : {}),
             lineStartFaces,
             ...(lineExtents ? { lineExtents } : {}),
-            ...(columns ? { columns: readColumns(paragraphElement, paragraphStyle, lineHeight) } : {}),
+            ...(paragraphColumns ? { columns: paragraphColumns.value } : {}),
         };
         const bulletAttributes = ["data-bullet-level", "data-bullet-type", "data-bullet-indent", "data-bullet-start", "data-bullet-number-type"];
 
@@ -1157,7 +1337,13 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         fit = { kind: fitValue === "resize" ? "resize" : "none" };
     } else {
         const scales = attribute(box, "data-text-fit-scales", "");
-        const tolerance = requiredNumber(box, "data-text-fit-tolerance", "a shrink box's data-text-fit-tolerance");
+        const toleranceRead = requiredNumber(box, "data-text-fit-tolerance", "a shrink box's data-text-fit-tolerance");
+
+        if (toleranceRead.kind === "invalid") {
+            return toleranceRead;
+        }
+
+        const tolerance = toleranceRead.value;
         const levels: { font: number; spacing: number }[] = [];
         let valid = tolerance >= 0;
 
@@ -1171,9 +1357,10 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         // Each level lays the whole box out again: 100 000 steps of 20 KB of text took minutes (#448). The bound is
         // pdf-core's, the most levels toHtml() may write.
         if (!valid || levels.length > MAX_TEXT_FIT_STEPS) {
-            throw new Error(
-                `invalid PdfLapas HTML: a shrink box needs data-text-fit-scales, 1 to ${MAX_TEXT_FIT_STEPS} comma-separated pairs of a font and a spacing scale above 0 and at most 1, and data-text-fit-tolerance not negative, got ${JSON.stringify(scales)} and ${tolerance}; toHtml() writes LibreOffice's 12 levels and 0.5`,
-            );
+            return {
+                kind: "invalid",
+                message: `invalid PdfLapas HTML: a shrink box needs data-text-fit-scales, 1 to ${MAX_TEXT_FIT_STEPS} comma-separated pairs of a font and a spacing scale above 0 and at most 1, and data-text-fit-tolerance not negative, got ${JSON.stringify(scales)} and ${tolerance}; toHtml() writes LibreOffice's 12 levels and 0.5`,
+            };
         }
 
         fit = { kind: "shrink", levels, tolerance };

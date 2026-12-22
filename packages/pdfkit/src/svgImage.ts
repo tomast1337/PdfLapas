@@ -2075,7 +2075,13 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
                 const passes = order === "stroke" && outline ? [{ ...run, color: { ...run.color, alpha: 0 }, outline }, run] : [{ ...run, ...(outline ? { outline } : {}) }];
 
                 for (const pass of passes) {
-                    drawLayout(reader.paint, pass === run ? piece.layout : layoutRun(reader, pass), piece.x, piece.y);
+                    const drawn = drawLayout(reader.paint, pass === run ? piece.layout : layoutRun(reader, pass), piece.x, piece.y);
+
+                    if (drawn.kind === "invalid") {
+                        reader.failed = drawn;
+
+                        return;
+                    }
                 }
             }
         });

@@ -41,10 +41,15 @@ type Box = {
 } & Frame;
 
 /** The box's own fill and line (objects without SVG geometry). A text box's line is centred on its edge, as in DrawingML. */
-function drawBoxPaint(element: Element, style: Style, paint: Paint, frame: Frame): void {
+function drawBoxPaint(element: Element, style: Style, paint: Paint, frame: Frame): Drawn {
     const background = color(take(style, "background-color", ""));
     const borderStyle = take(style, "border-style", "none");
     const borderWidth = takePx(style, "border-width", 0);
+
+    if (borderWidth.kind === "invalid") {
+        return borderWidth;
+    }
+
     const borderColor = color(take(style, "border-color", ""));
     const dashArray = attribute(element, "data-line-dash-array", "");
     const doc = paint.doc;
@@ -56,8 +61,8 @@ function drawBoxPaint(element: Element, style: Style, paint: Paint, frame: Frame
         captureFill(paint, background.value, trace);
     }
 
-    if (borderStyle === "none" || borderColor.kind === "invalid" || borderWidth <= 0) {
-        return;
+    if (borderStyle === "none" || borderColor.kind === "invalid" || borderWidth.value <= 0) {
+        return { kind: "drawn" };
     }
 
     if (borderStyle !== "solid" && borderStyle !== "dashed") {
@@ -65,15 +70,17 @@ function drawBoxPaint(element: Element, style: Style, paint: Paint, frame: Frame
     }
 
     doc.save();
-    stroke(paint, borderColor.value, borderWidth);
+    stroke(paint, borderColor.value, borderWidth.value);
     const dashes = borderStyle === "dashed" && dashArray ? dashArray.split(/[\s,]+/).map(Number) : [];
 
     if (dash(doc, dashes)) {
         trace(doc).stroke();
-        captureStroke(paint, borderColor.value, { width: borderWidth, cap: "butt", join: "miter", miterLimit: PDF_MITER_LIMIT, dashes }, trace);
+        captureStroke(paint, borderColor.value, { width: borderWidth.value, cap: "butt", join: "miter", miterLimit: PDF_MITER_LIMIT, dashes }, trace);
     }
 
     doc.restore();
+
+    return { kind: "drawn" };
 }
 
 /** Draws the object `element` in its box, transformed, with its link. */
@@ -100,6 +107,11 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
 
     if (hasClass(element, "slide-text")) {
         const text = readTextBox(element, style, paint.report);
+
+        if (text.kind === "invalid") {
+            return text;
+        }
+
         const svg = children(element).find(child => hasClass(child, "shape-svg"));
         const first = text.kind === "text" ? turnBox(text.box, box) : undefined;
         const laid = first ? layoutBox(paint, first.box, first.frame) : undefined;
@@ -116,7 +128,12 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
         const frame = { ...box, height: grown };
         const turned = text.kind === "text" && grown !== box.height && first?.box.direction !== "horizontal" ? turnBox(text.box, frame) : first;
 
-        drawBoxPaint(element, style, paint, frame);
+        const boxPaint = drawBoxPaint(element, style, paint, frame);
+
+        if (boxPaint.kind === "invalid") {
+            return boxPaint;
+        }
+
         const shape = svg ? drawShapeSvg(svg, paint, frame) : { kind: "drawn" as const };
 
         if (shape.kind === "invalid") {
@@ -142,9 +159,14 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
                 doc.transform(a, b, c, d, e, f);
             }
 
-            drawLayout(paint, laid.layout, turned.frame.x + turned.box.padding[3], laid.top, turned.box.decorationShift);
+            const drawn = drawLayout(paint, laid.layout, turned.frame.x + turned.box.padding[3], laid.top, turned.box.decorationShift);
+
             if (transformed) {
                 doc.restore();
+            }
+
+            if (drawn.kind === "invalid") {
+                return drawn;
             }
         }
     } else if (hasClass(element, "slide-shape")) {
@@ -154,7 +176,12 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
             return { kind: "invalid", message: "invalid PdfLapas HTML: a shape has no svg.shape-svg" };
         }
 
-        drawBoxPaint(element, style, paint, box);
+        const boxPaint = drawBoxPaint(element, style, paint, box);
+
+        if (boxPaint.kind === "invalid") {
+            return boxPaint;
+        }
+
         const shape = drawShapeSvg(svg, paint, box);
 
         if (shape.kind === "invalid") {
@@ -167,7 +194,11 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
             return image;
         }
 
-        drawBoxPaint(element, style, paint, box);
+        const boxPaint = drawBoxPaint(element, style, paint, box);
+
+        if (boxPaint.kind === "invalid") {
+            return boxPaint;
+        }
     } else if (hasClass(element, "slide-chart")) {
         const [svg, ...rest] = children(element);
 
@@ -175,14 +206,24 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
             return { kind: "invalid", message: "invalid PdfLapas HTML: a chart object must hold one <svg>" };
         }
 
-        drawBoxPaint(element, style, paint, box);
+        const boxPaint = drawBoxPaint(element, style, paint, box);
+
+        if (boxPaint.kind === "invalid") {
+            return boxPaint;
+        }
+
         const chart = drawSvgChart(svg, paint, box);
 
         if (chart.kind === "invalid") {
             return chart;
         }
     } else if (hasClass(element, "slide-component")) {
-        drawBoxPaint(element, style, paint, box);
+        const boxPaint = drawBoxPaint(element, style, paint, box);
+
+        if (boxPaint.kind === "invalid") {
+            return boxPaint;
+        }
+
         const boxes = componentBoxes(element, box);
         const list = components.kind === "lists" ? components.components.get(element) : undefined;
 
@@ -208,7 +249,12 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
             report(`component markup other than nested <div> boxes styled inline (${boxes.reason}) is not drawn${components.kind === "unavailable" ? `: ${components.reason}` : ""}`);
         }
     } else if (hasClass(element, "slide-table-container")) {
-        drawBoxPaint(element, style, paint, box);
+        const boxPaint = drawBoxPaint(element, style, paint, box);
+
+        if (boxPaint.kind === "invalid") {
+            return boxPaint;
+        }
+
         const table = drawTable(element, paint, box);
 
         if (table.kind === "invalid") {
@@ -276,7 +322,13 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
         }
 
         // `height`, else `min-height` (a box that grows to its text), else 0.
-        const height = takePx(style, "height", takePx(style, "min-height", 0));
+        const minHeight = takePx(style, "min-height", 0);
+        const height = minHeight.kind === "invalid" ? minHeight : takePx(style, "height", minHeight.value);
+
+        if (height.kind === "invalid") {
+            return height;
+        }
+
         let [rotation, flipH, flipV] = [0, false, false];
 
         for (const [, part, value] of take(style, "transform", "").matchAll(TRANSFORM_PART)) {
@@ -296,7 +348,13 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
             return { kind: "invalid", message: `invalid PdfLapas HTML: object '${name}' has a rotation of ${rotation} deg and an opacity of ${opacity}; both must be finite numbers` };
         }
 
-        const box: Box = { x: left.value, y: top.value, width: takePx(style, "width", 0), height, rotation, flipH, flipV, opacity };
+        const width = takePx(style, "width", 0);
+
+        if (width.kind === "invalid") {
+            return width;
+        }
+
+        const box: Box = { x: left.value, y: top.value, width: width.value, height: height.value, rotation, flipH, flipV, opacity };
         // The object's shadow: `box-shadow` on the box (`inset`, a picture's inner shadow), or `filter: drop-shadow()`
         // on a shape's svg or on a picture's box (cast by its alpha: drawImage takes the filter to know).
         // pdf-core draws an inner shadow on pictures only and reports it on anything else.

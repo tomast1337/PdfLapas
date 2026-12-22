@@ -259,7 +259,9 @@ root=$PWD
 # budget = that size.
 # +697 B: data-line-start-extents, the extents of a face picked again at a line start (#754), 2,730,428 -> 2,731,125 B
 # measured; budget = that size.
-GZIP_BUDGET=2731125
+# -216 B: nesting depth measured on the DOM html5ever builds for every document and component (#1110), and the Blitz
+# font collection built once per renderer (#1098), 2,731,125 -> 2,730,909 B measured; budget = that size.
+GZIP_BUDGET=2730909
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

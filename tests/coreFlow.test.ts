@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { PuppeteerSlide } from "../packages/pptxgenjs/src/PuppeteerSlide";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
+import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
 import { onPath } from "./onPath";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
@@ -370,9 +371,11 @@ describe.skipIf(!ready)("flowing text", () => {
         expect(typeof head?.content === "string" ? [] : head?.content.map(paragraph => paragraph.alignLast)).toEqual([undefined]);
     });
 
-    test.skipIf(!onPath("pdftotext")).each(["wasm", "puppeteer"] as const)("draws the first part's last line to the column's edge, as the lines before it (%s)", async kind => {
+    test.skipIf(!onPath("pdftotext")).each(["wasm", "puppeteer", "pdfkit"] as const)("draws the first part's last line to the column's edge, as the lines before it (%s)", async kind => {
         const spec = page(flow({ x: 0.5, y: 0.5, w: 12, h: await holding(3) }, LOREM, { id: "f", style: { ...STYLE, align: "justify" }, columns: 4, gap: 0.2 }));
-        const pdf = await toPdf(spec, { renderer: kind === "wasm" ? renderer : new PuppeteerPdfRenderer() });
+        // PDFKit reports `text-justify` and `data-spec-id`, which it does not read yet, as not drawn.
+        const drawing = kind === "wasm" ? renderer : kind === "puppeteer" ? new PuppeteerPdfRenderer() : await createPdfkitRenderer({ fonts: await loadPdfkitFonts(), onUnsupported: "warn" });
+        const pdf = await toPdf(spec, { renderer: drawing });
         const directory = await mkdtemp(join(tmpdir(), "core-flow-justify-"));
         let bbox = "";
 

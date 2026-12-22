@@ -464,21 +464,32 @@ function scanImages(text: string, depth: number, scan: ImageScan): ScanResult {
     return { kind: "checked" };
 }
 
-function limit(name: keyof ImagePixelLimits, value: number | undefined): number {
+function limit(name: keyof ImagePixelLimits, value: number | undefined): { kind: "limit"; limit: number } | { kind: "invalid"; message: string } {
     if (value === undefined) {
-        return IMAGE_PIXEL_LIMITS[name];
+        return { kind: "limit", limit: IMAGE_PIXEL_LIMITS[name] };
     }
 
     if (Number.isInteger(value) && value > 0) {
-        return value;
+        return { kind: "limit", limit: value };
     }
 
-    throw new TypeError(`imageLimits.${name} must be a positive integer, got ${JSON.stringify(value)}`);
+    return { kind: "invalid", message: `imageLimits.${name} must be a positive integer, got ${JSON.stringify(value)}` };
 }
 
-/** Checks `limits` where they enter (a renderer's constructor) and returns them complete. */
+/** Checks `limits` where they enter (a renderer's constructor) and returns them complete; throws on a bad limit. */
 export function imagePixelLimits(limits: ImagePixelLimits = {}): Required<ImagePixelLimits> {
-    return { maxImagePixels: limit("maxImagePixels", limits.maxImagePixels), maxDeckImagePixels: limit("maxDeckImagePixels", limits.maxDeckImagePixels) };
+    const image = limit("maxImagePixels", limits.maxImagePixels);
+    const deck = limit("maxDeckImagePixels", limits.maxDeckImagePixels);
+
+    if (image.kind === "invalid") {
+        throw new TypeError(image.message);
+    }
+
+    if (deck.kind === "invalid") {
+        throw new TypeError(deck.message);
+    }
+
+    return { maxImagePixels: image.limit, maxDeckImagePixels: deck.limit };
 }
 
 /**

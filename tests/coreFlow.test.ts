@@ -251,6 +251,47 @@ describe.skipIf(!ready)("flowing text", () => {
         await expect(toHtml(spec, { renderer, layoutErrors: ["textOverflow"] })).rejects.toThrow(LayoutError);
     });
 
+    test.each(["powerpoint", "libreoffice"] as const)("numbered paragraphs count on across boxes as in one tall box (%s)", async target => {
+        const number = { type: "number" } as const;
+        const content: FlowParagraph[] = [];
+
+        for (let index = 0; index < 14; index++) {
+            content.push({ runs: [index === 5 ? LOREM : `Item ${index}`], bullet: number });
+
+            if (index === 3) {
+                content.push({ runs: ["Sub"], bullet: { ...number, level: 1 } }, { runs: [""], bullet: number });
+            }
+
+            if (index === 9) {
+                content.push({ runs: ["Letter"], bullet: { ...number, style: "alphaUcPeriod" } }, { runs: ["Plain"], bullet: false }, { runs: ["Three"], bullet: { ...number, start: 3 } });
+            }
+        }
+
+        /** The markers of every numbered paragraph of the text objects of `spec`, in order. */
+        const markers = (spec: DocumentSpec): string[] => {
+            const found: string[] = [];
+
+            for (const slide of toModel(spec, { target }).value.slides) {
+                for (const object of slide.objects) {
+                    for (const paragraph of object.kind === "text" ? object.text.paragraphs : []) {
+                        if (paragraph.bullet?.kind === "number") {
+                            found.push(paragraph.bullet.marker);
+                        }
+                    }
+                }
+            }
+
+            return found;
+        };
+        const laid = await layoutSpec(page(flow({ x: 0.5, y: 0.5, w: 4, h: await holding(4) }, content, { id: "f", style: STYLE, columns: 2, gap: 0.5, continue: {} })), { target, renderer });
+        const whole = markers(page(text({ x: 0.5, y: 0.5, w: 4, h: 7 }, content, { style: STYLE })));
+
+        expect(boxes(laid.spec).length).toBeGreaterThan(3);
+        expect(markers(laid.spec)).toEqual(whole);
+        // The empty paragraph draws no number; PowerPoint skips it, LibreOffice restarts after it.
+        expect(whole.slice(0, 7)).toEqual(["1.", "2.", "3.", "4.", "1.", ...(target === "powerpoint" ? ["5.", "6."] : ["1.", "2."])]);
+    });
+
     test("a box's page is the PDF page in a drawn result, after a paginated table's continuation pages", async () => {
         const rows = [];
 
@@ -298,12 +339,11 @@ describe.skipIf(!ready)("flowing text", () => {
         await expect(layoutSpec(clash, { renderer })).rejects.toThrow('id "f/2/more" is already used');
     });
 
-    test("refused: flows in toModel, numbered paragraphs, a flow without id, two continuing flows on a page, a frame too short", async () => {
+    test("refused: flows in toModel, a flow without id, two continuing flows on a page, a frame too short", async () => {
         const one = flow({ x: 0.5, y: 0.5, w: 3, h: 1 }, "Hi", { id: "f" });
 
         expect(() => toModel(page(one))).toThrow(CoreValidationError);
         expect(() => toModel(page(one))).toThrow("layoutSpec(spec, options)");
-        await expect(layoutSpec(page(flow({ x: 0.5, y: 0.5, w: 3, h: 1 }, [{ runs: ["1"], bullet: { type: "number" } }], { id: "f" })))).rejects.toThrow("pages[0].objects[0].content[0].bullet: a flow's paragraphs take bullet characters");
         await expect(layoutSpec(page({ ...one, id: undefined } as never))).rejects.toThrow("pages[0].objects[0].id");
         await expect(layoutSpec(page({ ...one, continue: {} }, { ...one, id: "g", continue: {} }))).rejects.toThrow("pages[0].objects[1].continue: another flow of this page");
         await expect(layoutSpec(page(flow({ x: 0.5, y: 0.5, w: 3, h: 0.1 }, "Hi", { id: "f" })), { renderer })).rejects.toThrow("pages[0].objects[0].frame.h: is too short");

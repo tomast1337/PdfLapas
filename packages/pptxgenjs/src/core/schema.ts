@@ -6,7 +6,7 @@ import { CORE_SVG_SHAPES } from "#src/normalize/shape/index";
 import { RESOLVED_IMAGE } from "#src/normalize/image";
 import { cloneComponentProps } from "#src/components/normalize";
 import { SPEC_ID_PATTERN } from "#src/normalize/specId";
-import type { CellSpec, Color, Coord, DocumentSpec, FlowSpec, Paragraph, RowSpec, TableSpec } from "./spec";
+import type { CellSpec, Color, Coord, DocumentSpec, Paragraph, RowSpec, TableSpec } from "./spec";
 
 const { fontSizePt, charSpacingPt, lineWidthPt } = PPTX_DEFAULTS.limits;
 // The page sides PowerPoint allows, in inches.
@@ -357,45 +357,29 @@ const columnsSchema = z.int().min(1).max(MAX_COLUMNS).optional();
 const gapSchema = z.number().min(0).max(MAX_COORD_INCHES).optional();
 const flowParagraphsSchema = z.array(z.strictObject({ ...paragraphFields, ...flowControlFields, keepWithNext: z.boolean().optional(), breakBefore: z.enum(["column", "page"]).optional() })).min(1);
 
-const flowSchema = z
-    .strictObject({
-        kind: z.literal("flow"),
-        id: z.string().regex(SPEC_ID_PATTERN, { error: 'expected an id: a letter, then letters, digits, "_", ".", ":", "/" or "-"; a flow needs one, which names its boxes' }),
-        frame: boxFrameSchema,
-        columns: columnsSchema,
-        gap: gapSchema,
-        content: shaped(value => (typeof value === "string" ? z.string() : flowParagraphsSchema)),
-        style: z.strictObject({ ...textStyleFields, ...paragraphStyleFields, ...flowControlFields }).optional(),
-        inset: insetSchema,
-        box: boxStyleSchema.optional(),
-        allowOverlap: z.boolean().optional(),
-        continue: z
-            .strictObject({
-                frame: boxFrameSchema.optional(),
-                columns: columnsSchema,
-                gap: gapSchema,
-                under: z.array(fixedObjectSchema).optional(),
-                over: z.array(fixedObjectSchema).optional(),
-                background: backgroundSchema.optional(),
-                pageNumber: pageNumberSchema.optional(),
-            })
-            .optional(),
-    })
-    .superRefine((flow: FlowSpec, context) => {
-        // A number counts on from the paragraph before it in the same box, so a list split between boxes would restart.
-        // shortcut: numbered paragraphs are refused; carry each box's first number as its `start` when a flow needs lists.
-        const refuse = (path: (string | number)[]) => context.addIssue({ code: "custom", path, message: 'a flow\'s paragraphs take bullet characters ({ type: "bullet" }), not numbers, which would restart in each box' });
-
-        if (flow.style?.bullet && flow.style.bullet.type === "number") {
-            refuse(["style", "bullet"]);
-        }
-
-        for (const [index, paragraph] of (typeof flow.content === "string" ? [] : flow.content).entries()) {
-            if (paragraph.bullet && paragraph.bullet.type === "number") {
-                refuse(["content", index, "bullet"]);
-            }
-        }
-    });
+const flowSchema = z.strictObject({
+    kind: z.literal("flow"),
+    id: z.string().regex(SPEC_ID_PATTERN, { error: 'expected an id: a letter, then letters, digits, "_", ".", ":", "/" or "-"; a flow needs one, which names its boxes' }),
+    frame: boxFrameSchema,
+    columns: columnsSchema,
+    gap: gapSchema,
+    content: shaped(value => (typeof value === "string" ? z.string() : flowParagraphsSchema)),
+    style: z.strictObject({ ...textStyleFields, ...paragraphStyleFields, ...flowControlFields }).optional(),
+    inset: insetSchema,
+    box: boxStyleSchema.optional(),
+    allowOverlap: z.boolean().optional(),
+    continue: z
+        .strictObject({
+            frame: boxFrameSchema.optional(),
+            columns: columnsSchema,
+            gap: gapSchema,
+            under: z.array(fixedObjectSchema).optional(),
+            over: z.array(fixedObjectSchema).optional(),
+            background: backgroundSchema.optional(),
+            pageNumber: pageNumberSchema.optional(),
+        })
+        .optional(),
+});
 
 const pageSide = z.number().min(MIN_PAGE_INCHES).max(MAX_PAGE_INCHES);
 

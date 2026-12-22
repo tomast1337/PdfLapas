@@ -8,7 +8,7 @@ import type { ImageSourceOptions } from "#src/normalize/image";
 import { KEEP_RUN_TEXT } from "#src/normalize/table/pagination";
 import { PAGE_SIZES, type PageSizeInput } from "#src/pageLayouts";
 import type { PuppeteerGen, TextMeasurement } from "#src/PuppeteerGen";
-import { CORE_RENDERING_TARGET, type RenderingTarget } from "#src/target/index";
+import { CORE_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget } from "#src/target/index";
 import { PAGE_NUMBER_FORMAT, PARAGRAPH_ID, ROW_ID, SPEC_ID } from "#src/normalize/specId";
 import { specRegions, type SpecRegion } from "./regions";
 import { checkedExpansion, type ExpandOptions } from "./expand";
@@ -404,7 +404,8 @@ export async function laidOutSpec<T extends PuppeteerGen>(spec: DocumentSpec, op
     const pageSize = deckPageSize(spec);
     const renderer = options.renderer?.measureText ? { renderer: options.renderer } : {};
     const measurer = new Deck(pageSize, { target: options.target ?? CORE_RENDERING_TARGET, ...renderer });
-    const laid = await layoutFlows(spec, { page: pageSize, inset: CORE_DEFAULTS.inset }, async box => {
+    const emptyNumbered = RENDERING_TARGETS[options.target ?? CORE_RENDERING_TARGET].emptyNumberedParagraph;
+    const laid = await layoutFlows(spec, { page: pageSize, inset: CORE_DEFAULTS.inset, emptyNumbered }, async box => {
         const { runs, options: textOptions } = textBox(box);
 
         return (await measurer.measureText(runs, textOptions)).lines;

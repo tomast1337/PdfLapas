@@ -2,6 +2,7 @@
 // broken by the renderer's own measurement on the document's target, so a box draws what a text spec of its text draws.
 // Pure but for `measure`: the spec is read, never written. Browser-safe.
 import { POINTS_PER_INCH } from "@pdflapas/model";
+import { PPTX_DEFAULTS } from "#src/defaults";
 import type { MeasuredLine } from "#src/PuppeteerGen";
 import { CoreValidationError } from "./schema";
 import type { Coord, DocumentSpec, FlowParagraph, FlowSpec, ObjectSpec, PageSpec, Paragraph, Run, TextSpec } from "./spec";
@@ -26,8 +27,14 @@ export type FlowLayout = { id: string; path: string; boxes: readonly FlowBox[]; 
 /** The lines of a top-aligned text box, in inches from its top left, as measureText() reports them. */
 export type FlowMeasure = (box: TextSpec) => Promise<readonly MeasuredLine[]>;
 
-/** A paragraph waiting to be placed; `continued` when it is the rest of one split at a line. */
-type Item = { paragraph: FlowParagraph; continued: boolean };
+/**
+ * A paragraph waiting to be placed; `continued` when it is the rest of one split at a line. A numbered one has the
+ * `value` it counts to in the whole flow and the `list` it counts in, an index of the flow's lists.
+ */
+type Item = { paragraph: FlowParagraph; continued: boolean; number?: { value: number; list: number } };
+
+/** What layoutFlows() reads besides the spec: the page size, the default inset, and how the target counts an empty numbered paragraph. */
+export type FlowDefaults = { page: { width: number; height: number }; inset: readonly [number, number, number, number]; emptyNumbered: "restarts" | "skipped" };
 
 const LINE_FEED = /\r\n?/g;
 // Paragraphs measured at once for a column, doubled until they overflow it.
@@ -113,7 +120,7 @@ function split(item: Item, lines: readonly string[], count: number): [Item, Item
     const { breakBefore: _breakBefore, ...tail } = item.paragraph;
 
     return [
-        { paragraph: { ...item.paragraph, runs: sliceRuns(runs, 0, end) }, continued: item.continued },
+        { ...item, paragraph: { ...item.paragraph, runs: sliceRuns(runs, 0, end) } },
         { paragraph: { ...tail, runs: sliceRuns(runs, at, source.length) }, continued: true },
     ];
 }
@@ -124,11 +131,7 @@ function split(item: Item, lines: readonly string[], count: number): [Item, Item
  * paragraph is the rest of a split one (that part carries no id in the spec, which holds each id once). Throws
  * CoreValidationError for a column with no width or too short for a line.
  */
-export async function layoutFlows(
-    spec: DocumentSpec,
-    defaults: { page: { width: number; height: number }; inset: readonly [number, number, number, number] },
-    measure: FlowMeasure,
-): Promise<{ spec: DocumentSpec; flows: FlowLayout[]; continued: Map<string, string> }> {
+export async function layoutFlows(spec: DocumentSpec, defaults: FlowDefaults, measure: FlowMeasure): Promise<{ spec: DocumentSpec; flows: FlowLayout[]; continued: Map<string, string> }> {
     const pages: PageSpec[] = [];
     const flows: FlowLayout[] = [];
     const continued = new Map<string, string>();
@@ -223,7 +226,7 @@ function namedCopy(objects: readonly ObjectSpec[], prefix: string): ObjectSpec[]
 async function layoutFlow(
     flow: FlowSpec,
     path: string,
-    { page, inset: defaultInset }: { page: { width: number; height: number }; inset: readonly [number, number, number, number] },
+    { page, inset: defaultInset, emptyNumbered }: FlowDefaults,
     measure: FlowMeasure,
     continued: Map<string, string>,
 ): Promise<{ pages: { box: TextSpec; column: number }[][]; overflow: FlowParagraph[] }> {
@@ -239,20 +242,77 @@ async function layoutFlow(
         queue.push({ paragraph, continued: false });
     }
 
+    // Each numbered paragraph's number, counted over the whole flow as one box counts it (normalize/text.ts
+    // sequenceIndex): a list goes on at its level while the style and start stay; a paragraph ends the lists at its
+    // level and deeper, unless it is numbered and goes on with its own; an empty numbered paragraph is skipped or
+    // restarts its list, as the target draws it.
+    let open: { level: number; style: string; start: number; next: number; list: number }[] = [];
+    let lists = 0;
+
+    for (const item of queue) {
+        const bullet = item.paragraph.bullet ?? style.bullet;
+        const level = bullet ? (bullet.level ?? 0) : 0;
+        const shallower = open.filter(list => list.level < level);
+
+        if (!bullet || bullet.type !== "number") {
+            open = shallower;
+            continue;
+        }
+
+        const numberStyle = bullet.style ?? PPTX_DEFAULTS.bullet.numberType;
+        const start = bullet.start ?? PPTX_DEFAULTS.bullet.numberStartAt;
+        const same = open.find(list => list.level === level && list.style === numberStyle && list.start === start);
+        const index = same?.next ?? 0;
+        const list = same?.list ?? lists++;
+        let empty = true;
+
+        for (const run of item.paragraph.runs) {
+            empty &&= (typeof run === "string" ? run : run.text) === "";
+        }
+
+        item.number = { value: start + index, list };
+
+        if (emptyNumbered === "skipped") {
+            open = [...shallower, { level, style: numberStyle, start, next: index + (empty ? 0 : 1), list }];
+        } else {
+            open = [...shallower, empty ? { level, style: numberStyle, start, next: 0, list: lists++ } : { level, style: numberStyle, start, next: index + 1, list }];
+        }
+    }
+
     const pages: { box: TextSpec; column: number }[][] = [];
     const { inset } = flow;
     const [, , bottomInset] = typeof inset === "number" ? [inset, inset, inset] : (inset ?? defaultInset);
     const bottom = bottomInset / POINTS_PER_INCH;
 
-    /** The text box of `items` in a column. */
+    /**
+     * The text box of `items` in a column. A box counts its numbers from its own first paragraph, so each list starts at
+     * the number its first paragraph in the box has in the flow.
+     */
     const box = (items: readonly Item[], frame: TextSpec["frame"], id: string): TextSpec => {
         const content: Paragraph[] = [];
+        const starts = new Map<number, number>();
 
-        for (const { paragraph, continued: rest } of items) {
+        for (const { number } of items) {
+            if (number && !starts.has(number.list)) {
+                starts.set(number.list, number.value);
+            }
+        }
+
+        for (const { paragraph, continued: rest, number } of items) {
             const { keepWithNext: _keepWithNext, keepTogether: _keep, breakBefore: _break, orphans: _orphans, widows: _widows, id: paragraphId, ...own } = paragraph;
             const bullet = own.bullet ?? style.bullet;
+            let drawn = {};
 
-            content.push({ ...own, ...(rest && bullet && bullet.type === "bullet" ? { bullet: { ...bullet, char: NO_GLYPH } } : {}), ...(rest || paragraphId === undefined ? {} : { id: paragraphId }) });
+            // The rest of a split paragraph keeps its bullet's indent and level, with a bullet that draws nothing.
+            if (rest && bullet) {
+                drawn = { bullet: { type: "bullet", char: NO_GLYPH, ...(bullet.indent === undefined ? {} : { indent: bullet.indent }), ...(bullet.level === undefined ? {} : { level: bullet.level }) } };
+            } else if (number && bullet && bullet.type === "number") {
+                // shortcut: two lists of one level and style that the flow tells apart only by their start count on in a
+                // box when the first's number there is the second's start; split them with a paragraph of another kind.
+                drawn = { bullet: { ...bullet, start: starts.get(number.list) ?? number.value } };
+            }
+
+            content.push({ ...own, ...drawn, ...(rest || paragraphId === undefined ? {} : { id: paragraphId }) });
         }
 
         return {

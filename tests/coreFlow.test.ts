@@ -292,6 +292,43 @@ describe.skipIf(!ready)("flowing text", () => {
         expect(whole.slice(0, 7)).toEqual(["1.", "2.", "3.", "4.", "1.", ...(target === "powerpoint" ? ["5.", "6."] : ["1.", "2."])]);
     });
 
+    test("a flow among a continuation template's objects fills its frame on each continuation page", async () => {
+        const content: FlowParagraph[] = [];
+
+        for (let index = 0; index < 8; index++) {
+            content.push({ runs: [`${index}: ${LOREM}`] });
+        }
+
+        const spec: DocumentInput = {
+            version: 1,
+            pageSize: "16:9",
+            templates: {
+                more: {
+                    objects: [
+                        { kind: "flow", id: "side", frame: { x: 9, y: 1, w: 3, h: 0.5 }, content: "Side A\nSide B\nSide C\nSide D", style: STYLE },
+                        { kind: "slot", name: "body" },
+                    ],
+                },
+            },
+            pages: [{ objects: [{ kind: "flow", id: "f", frame: { x: 0.5, y: 0.5, w: 8, h: 2 }, content, style: STYLE, continue: { template: "more", slot: "body" } }] }],
+        };
+        const laid = await layoutSpec(spec, { renderer });
+        const [, second] = laid.spec.pages;
+        const side = laid.flows[1];
+
+        expect(laid.spec.pages.length).toBeGreaterThan(2);
+        expect(second?.objects.map(object => object.id)).toEqual(["f/2/side/1/1", "f/2/1"]);
+        expect(side).toMatchObject({ id: "f/2/side", path: "pages[0].objects[0].continue.under[0]", boxes: [{ id: "f/2/side/1/1", page: 1, column: 0 }] });
+        expect(side?.overflow.length).toBeGreaterThan(0);
+        expect(laid.flows.map(flowed => flowed.id).slice(0, 3)).toEqual(["f", "f/2/side", "f/3/side"]);
+        expect((await toHtml(spec, { renderer })).layoutWarnings).toContainEqual({ code: "textOverflow", page: 2, object: 0, id: "f/2/side/1/1" });
+
+        // It cannot go on itself: its own new pages would have no place among the flow's.
+        const nested = page(flow({ x: 0.5, y: 0.5, w: 3, h: 1 }, LOREM, { id: "f", style: STYLE, continue: { under: [{ ...flow({ x: 5, y: 1, w: 3, h: 1 }, "Hi", { id: "g" }), continue: {} } as never] } }));
+
+        await expect(layoutSpec(nested, { renderer })).rejects.toThrow("pages[0].objects[0].continue.under[0]");
+    });
+
     test("a box's page is the PDF page in a drawn result, after a paginated table's continuation pages", async () => {
         const rows = [];
 

@@ -117,6 +117,7 @@ export type {
     CellStyle,
     Color,
     ComponentSpec,
+    ContinuationObject,
     Coord,
     DocumentInput,
     DocumentSpec,

@@ -322,7 +322,8 @@ const { value: pdf, flows, layoutWarnings } = await toPdf(spec);
   and the template's background and page number apply unless `continue` sets its own. Bindings in the template read
   the data, as on any page. The new pages follow the flow's page (after a paginated table's continuation pages, if
   the page has one); one flow per page may continue. Page numbers and links to a page count them, as they count every
-  page.
+  page. A flow among the continuation's objects (a sidebar, say) cannot `continue` itself: it fills its own frame
+  on each new page, named like the other objects (`story/2/side`), and reports its own layout and overflow.
 - Paragraph controls, on a paragraph, and `keepTogether`, `orphans` and `widows` also on the flow's `style` for every
   paragraph: `keepWithNext` keeps the paragraph in the box where the next starts; `keepTogether` keeps its lines in one
   box; `breakBefore: "column" | "page"` starts it in a new column or on a new page; `orphans` and `widows` (default 1)
@@ -362,9 +363,8 @@ carries none in the laid-out spec, so each id is there once, and its region stil
 paragraph id has one region in each box it lands in, `path` its place in the laid-out spec. Region paths name the
 laid-out spec, which is the expanded spec when there is no flow.
 
-Not done: `addFlow` on `PuppeteerGen`; text that runs right to left or vertically (not measured); flows inside a
-continuation's objects. Each column measures a window of paragraphs, doubled until it overflows, so a long document
-measures its text a few times over.
+Not done: `addFlow` on `PuppeteerGen`; text that runs right to left or vertically (not measured). Each column measures
+a window of paragraphs, doubled until it overflows, so a long document measures its text a few times over.
 
 ## Errors
 

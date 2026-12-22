@@ -152,6 +152,7 @@ export async function layoutFlows(spec: DocumentSpec, defaults: FlowDefaults, me
             const path = `pages[${pageIndex}].objects[${objectIndex}]`;
             const result = await layoutFlow(object, path, defaults, measure, continued);
             const boxes: FlowBox[] = [];
+            const nested: FlowLayout[] = [];
 
             for (const [flowPage, pieces] of result.pages.entries()) {
                 const at = flowPage === 0 ? pageNumber : pageNumber + after.length + 1;
@@ -170,15 +171,39 @@ export async function layoutFlows(spec: DocumentSpec, defaults: FlowDefaults, me
 
                 const { under = [], over = [], background, pageNumber: number } = object.continue ?? {};
                 const prefix = `${object.id}/${flowPage + 1}/`;
+                const drawn: ObjectSpec[] = [];
+                // A flow among the continuation's objects fills its frame on this page, named after it, and stops there.
+                const layer = async (copies: readonly ObjectSpec[], key: "under" | "over"): Promise<void> => {
+                    for (const [index, copy] of copies.entries()) {
+                        if (copy.kind !== "flow") {
+                            drawn.push(copy);
+                            continue;
+                        }
 
-                after.push({
-                    objects: [...namedCopy(under, prefix), ...pieces.map(piece => piece.box), ...namedCopy(over, prefix)],
-                    ...(background ? { background } : {}),
-                    ...(number ? { pageNumber: number } : {}),
-                });
+                        const innerPath = `${path}.continue.${key}[${index}]`;
+                        const inner = await layoutFlow(copy, innerPath, defaults, measure, continued);
+                        const innerBoxes: FlowBox[] = [];
+
+                        for (const piece of inner.pages[0] ?? []) {
+                            drawn.push(piece.box);
+                            innerBoxes.push({ id: piece.box.id ?? "", page: at, column: piece.column });
+                        }
+
+                        nested.push({ id: copy.id, path: innerPath, boxes: innerBoxes, overflow: inner.overflow });
+                    }
+                };
+
+                await layer(namedCopy(under, prefix), "under");
+
+                for (const piece of pieces) {
+                    drawn.push(piece.box);
+                }
+
+                await layer(namedCopy(over, prefix), "over");
+                after.push({ objects: drawn, ...(background ? { background } : {}), ...(number ? { pageNumber: number } : {}) });
             }
 
-            flows.push({ id: object.id, path, boxes, overflow: result.overflow });
+            flows.push({ id: object.id, path, boxes, overflow: result.overflow }, ...nested);
         }
 
         pages[pageNumber] = { ...page, objects };

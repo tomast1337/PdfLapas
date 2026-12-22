@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
+import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { withLinkUris } from "../packages/puppeteer/src/pdfLinks";
 
 const hasQpdf = spawnSync("qpdf", ["--version"]).status === 0;
@@ -70,6 +71,26 @@ describe.skipIf(!hasQpdf)("Chromium PDF link URLs", () => {
     }, 60_000);
 });
 
+describe("links the placeholders do not reach (#1108)", () => {
+    test("an SVG xlink:href or a frame's link to a file: URL throws, an https one prints", async () => {
+        const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+
+        pres.addSlide().addText([{ text: "top link", options: { hyperlink: { url: "https://ok.example/" } } }], { x: 0.5, y: 0.5, w: 2, h: 0.3 });
+        const document = await pres.toHtml();
+        const renderer = new PuppeteerPdfRenderer();
+        const inSlide = (markup: string) => ({ ...document, html: document.html.replace(/(<div[^>]*class="slide-container"[^>]*>)/, `$1${markup}`) });
+        const svg = (href: string) => `<svg width="300" height="60" xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="${href}"><text x="5" y="20">svg link</text></a></svg>`;
+        const frame = (href: string) => `<iframe style="width:300px;height:60px;border:0" srcdoc="<a href='${href}'>iframe link</a>"></iframe>`;
+        const refused = "Cannot link an object inside an SVG image or a frame to 'file:///etc/";
+
+        await expect(renderer.render(inSlide(svg("file:///etc/passwd")))).rejects.toThrow(refused);
+        await expect(renderer.render(inSlide(frame("file:///etc/hosts")))).rejects.toThrow(refused);
+        const pdf = Buffer.from(await renderer.render(inSlide(svg("https://svg.example/")))).toString("latin1");
+
+        expect(pdf).toContain("/URI (https://svg.example/)");
+    }, 60_000);
+});
+
 describe("withLinkUris", () => {
     test("returns a PDF without link annotations as it is, and throws on a placeholder that names no link", () => {
         const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<</A <</S /URI /URI (https://pdflapas.invalid/3)>>>>\nendobj\n", "latin1");
@@ -80,5 +101,11 @@ describe("withLinkUris", () => {
 
         expect(withLinkUris(clipped, ["https://example.com"])).toBe(clipped);
         expect(() => withLinkUris(pdf, ["https://example.com"])).toThrow("its link placeholder 3 names no link of the document");
+        // A link annotation no placeholder replaced keeps the scheme rule, with or without placeholders beside it.
+        const other = (uri: string) => Buffer.from(`%PDF-1.4\n1 0 obj\n<</A <</S /URI /URI (${uri})>>>>\nendobj\n`, "latin1");
+
+        expect(() => withLinkUris(other("file:///etc/passwd"), [])).toThrow("Cannot link an object inside an SVG image or a frame to 'file:///etc/passwd'");
+        expect(() => withLinkUris(other("javascript:alert\\(1\\)"), ["https://example.com"])).toThrow("to 'javascript:alert(1)'");
+        expect(withLinkUris(other("https://example.com/"), [])).toEqual(other("https://example.com/"));
     });
 });

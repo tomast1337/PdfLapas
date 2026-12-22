@@ -1,3 +1,4 @@
+import { linkUrlCheck } from "@pdflapas/model";
 import { appendObjects, type PdfObject, pdfText, readTrailer } from "./pdfUpdate";
 
 /**
@@ -11,6 +12,8 @@ export const LINK_PLACEHOLDER = "https://pdflapas.invalid/";
 
 const PLACEHOLDER_URI = /\/URI\s*\(https:\/\/pdflapas\.invalid\/(\d+)\)/g;
 const PLACEHOLDER_HOST = "pdflapas.invalid";
+const ANY_URI = /\/URI\s*\(((?:\\[^]|[^\\)])*)\)/g;
+const LITERAL_ESCAPE = /\\([^])/g;
 const OBJECT_HEADER = /(\d+) (\d+) obj$/;
 const LITERAL_ESCAPES = /[\\()\r\n]/g;
 const ESCAPED: Readonly<Record<string, string>> = { "\\": "\\\\", "(": "\\(", ")": "\\)", "\r": "\\r", "\n": "\\n" };
@@ -19,16 +22,27 @@ const ESCAPED: Readonly<Record<string, string>> = { "\\": "\\\\", "(": "\\(", ")
  * `pdf` with an incremental update that sets each placeholder link annotation's `/URI` to `uris[index]`, the URL as
  * the deck gives it. Chromium writes each link annotation as its own object with the action inline and no object
  * streams; a PDF in another shape throws, so no placeholder reaches a reader. Without links, returns `pdf` itself.
+ * Any other `/URI` comes from a link the placeholders did not reach (an SVG `xlink:href`, a frame's document) and
+ * throws unless its scheme is one a link may open.
  */
 export function withLinkUris(pdf: Uint8Array, uris: readonly string[]): Uint8Array {
-    if (uris.length === 0) {
-        return pdf;
-    }
-
     const text = pdfText(pdf);
 
     if (text.includes("/ObjStm")) {
         throw linkError("it has object streams, where its link annotations cannot be found");
+    }
+
+    for (const match of text.matchAll(ANY_URI)) {
+        const uri = Buffer.from((match[1] ?? "").replace(LITERAL_ESCAPE, "$1"), "latin1").toString("utf8");
+        const checked = linkUrlCheck(uri, "an object inside an SVG image or a frame");
+
+        if (!uri.startsWith(LINK_PLACEHOLDER) && checked.kind === "invalid") {
+            throw new Error(checked.message);
+        }
+    }
+
+    if (uris.length === 0) {
+        return pdf;
     }
 
     // The offset of " obj" in each object holding a placeholder.

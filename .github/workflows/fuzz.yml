@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [render_html, add_font]
+        target: [render_html, render_document, add_font]
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,10 +97,10 @@ jobs:
           FUZZ_FONTS: /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf
           SECONDS_TO_RUN: ${{ inputs.seconds || '600' }}
           TARGET: ${{ matrix.target }}
-        # The limits of docs/FUZZING.md; render_html reads its dictionary.
+        # The limits of docs/FUZZING.md; render_html and render_document read their dictionaries.
         run: |
-          if [ "$TARGET" = render_html ]; then
-            cargo +"$FUZZ_NIGHTLY" fuzz run render_html -- -dict=fuzz/render_html.dict -max_total_time="$SECONDS_TO_RUN" -max_len=131072 -timeout=10 -rss_limit_mb=4096
+          if [ "$TARGET" != add_font ]; then
+            cargo +"$FUZZ_NIGHTLY" fuzz run "$TARGET" -- -dict="fuzz/$TARGET.dict" -max_total_time="$SECONDS_TO_RUN" -max_len=131072 -timeout=10 -rss_limit_mb=4096
           else
             cargo +"$FUZZ_NIGHTLY" fuzz run add_font -- -max_total_time="$SECONDS_TO_RUN" -max_len=65536 -timeout=10 -rss_limit_mb=4096
           fi

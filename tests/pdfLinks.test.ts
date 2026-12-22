@@ -7,8 +7,9 @@ import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { withLinkUris } from "../packages/puppeteer/src/pdfLinks";
+import { onPath } from "./onPath";
 
-const hasQpdf = spawnSync("qpdf", ["--version"]).status === 0;
+const hasQpdf = onPath("qpdf");
 const PNG = "image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 // Each one Chromium canonicalizes differently from what the deck gives (but the parentheses, which test escaping).
 const URLS = [

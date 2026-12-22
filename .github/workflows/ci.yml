@@ -246,8 +246,11 @@ jobs:
           fc-match -f '%{file}\n' "Liberation Sans"
           fc-match -f '%{file}\n' "Noto Sans CJK SC"
 
+      # A test that needs a tool or free font installed above fails instead of skipping without it (#1102).
       - name: Run unit tests
         run: npm test
+        env:
+          PDFLAPAS_TESTS_REQUIRED: "1"
 
       # Builds the packages, then dry-runs the release (#458): packs the release zip and installs it in an empty npm
       # consumer with @pdflapas/* registry lookups failing, so a change that breaks installing from the zip fails here.

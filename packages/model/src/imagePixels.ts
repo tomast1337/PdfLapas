@@ -192,8 +192,10 @@ export function rasterImageSize(bytes: Uint8Array): ImageHeaderSize {
 }
 
 // Where a data URI starts and its media type and parameters, whatever the type: Chromium sniffs a raster image's bytes,
-// so `data:application/octet-stream` draws a PNG as `data:image/png` does.
-const DATA_URI = /data:((?:(?!data:)[^,])*),/gi;
+// so `data:application/octet-stream` draws a PNG as `data:image/png` does. The URL parser removes every tab, CR and LF
+// first, so `da\nta:` is a data URI too.
+const DATA_URI = /d[\t\n\r]*a[\t\n\r]*t[\t\n\r]*a[\t\n\r]*:((?:(?!data:)[^,])*),/gi;
+const URL_TAB_OR_NEWLINE = /[\t\n\r]/g;
 // A base64 payload ends at the first character that is not base64, `%` (decoded first) or ASCII whitespace (skipped):
 // that character ends the URI or makes it invalid, so nothing past it is decoded.
 const BASE64_PAYLOAD = /^[A-Za-z0-9+/=%\s]*/;
@@ -335,8 +337,8 @@ function scanImages(text: string, depth: number, scan: ImageScan): ScanResult {
             }
 
             // The payload runs to the next URI: a quote or bracket the scan took for its end could cut it short.
-            const payload = view.slice(start.index + start[0].length, starts[index + 1]?.index ?? view.length);
-            const meta = start[1] ?? "";
+            const payload = view.slice(start.index + start[0].length, starts[index + 1]?.index ?? view.length).replace(URL_TAB_OR_NEWLINE, "");
+            const meta = (start[1] ?? "").replace(URL_TAB_OR_NEWLINE, "");
             // How Chromium reads the parameters, as written and percent-decoded: base64 when the last one is `base64`
             // (older versions: any one), an SVG document by its media type, and the SVG's charset.
             let base64 = false;

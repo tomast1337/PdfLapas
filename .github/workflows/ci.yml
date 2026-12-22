@@ -12,9 +12,11 @@ on:
 permissions:
   contents: read
 
+# A pull request's new push cancels its superseded run; main and tag runs always finish, so every commit there has a
+# verdict and the full native matrix ran on it.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Prettier and rustfmt, as `npm run fmt:check` runs them locally. "WASM build" also keeps its

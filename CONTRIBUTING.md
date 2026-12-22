@@ -274,7 +274,7 @@ the tag has none); only the Release workflow passes it.
 `.github/workflows/release.yml` (manual, or on a `v*` tag) runs every CI job, rebuilds the `.wasm` in Docker and
 checks it matches CI's build and the committed hash, then runs `scripts/release.ts`. On a tag it first checks every
 package version matches the tag, passes `--upload --tag <tag>` with the workflow's own `GITHUB_TOKEN` (no other
-secret), and attests the zip and its tarballs. A manual run only dry-runs and keeps the zip as a workflow artifact.
+secret), and attests the zip and its tarballs. A manual run, from any branch, only dry-runs and keeps the zip as a workflow artifact, unattested.
 
 **Versions are lockstep.** Every package under `packages/` carries the same version, and
 the release has that version: the packages pin each other exactly and ship together in one zip, so one number says

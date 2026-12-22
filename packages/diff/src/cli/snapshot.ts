@@ -185,4 +185,5 @@ if (options.values.json) {
     console.log(`${unchanged} unchanged, ${changed} changed, ${added} added, ${removed} removed`);
 }
 
-process.exit(comparison.changes.length ? 1 : 0);
+// Exits once stdout has taken every line: process.exit() drops what a pipe has not read yet (#1090).
+process.stdout.write("", () => process.exit(comparison.changes.length ? 1 : 0));

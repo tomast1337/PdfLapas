@@ -347,7 +347,6 @@ const pageNumberSchema = z.strictObject({
     inset: insetSchema,
     format: z.string().optional(),
 });
-const fixedObjectSchema = z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema, componentSchema, svgSchema], { error: 'expected an object with kind "text", "shape", "image", "table", "component" or "svg"' });
 
 // More columns than this is a typo, not a layout.
 const MAX_COLUMNS = 16;
@@ -357,7 +356,7 @@ const columnsSchema = z.int().min(1).max(MAX_COLUMNS).optional();
 const gapSchema = z.number().min(0).max(MAX_COORD_INCHES).optional();
 const flowParagraphsSchema = z.array(z.strictObject({ ...paragraphFields, ...flowControlFields, keepWithNext: z.boolean().optional(), breakBefore: z.enum(["column", "page"]).optional() })).min(1);
 
-const flowSchema = z.strictObject({
+const flowFields = {
     kind: z.literal("flow"),
     id: z.string().regex(SPEC_ID_PATTERN, { error: 'expected an id: a letter, then letters, digits, "_", ".", ":", "/" or "-"; a flow needs one, which names its boxes' }),
     frame: boxFrameSchema,
@@ -368,13 +367,20 @@ const flowSchema = z.strictObject({
     inset: insetSchema,
     box: boxStyleSchema.optional(),
     allowOverlap: z.boolean().optional(),
+};
+// A continuation page's objects: a flow there fills its own frame on each page and goes on no further.
+const continuationObjectSchema = z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema, componentSchema, svgSchema, z.strictObject(flowFields)], {
+    error: 'expected an object with kind "text", "shape", "image", "table", "component", "svg" or "flow" (without "continue")',
+});
+const flowSchema = z.strictObject({
+    ...flowFields,
     continue: z
         .strictObject({
             frame: boxFrameSchema.optional(),
             columns: columnsSchema,
             gap: gapSchema,
-            under: z.array(fixedObjectSchema).optional(),
-            over: z.array(fixedObjectSchema).optional(),
+            under: z.array(continuationObjectSchema).optional(),
+            over: z.array(continuationObjectSchema).optional(),
             background: backgroundSchema.optional(),
             pageNumber: pageNumberSchema.optional(),
         })

@@ -298,11 +298,19 @@ export type FlowControls = { keepWithNext?: boolean; keepTogether?: boolean; bre
 export type FlowParagraph = Paragraph & FlowControls;
 
 /**
+ * An object of a flow's continuation pages: any object but a flow that continues.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type ContinuationObject = Exclude<ObjectSpec, FlowSpec> | Omit<FlowSpec, "continue">;
+
+/**
  * Where a flow goes on when its first page is full: new pages after that one, each with its text in `frame`, `columns`
  * and `gap` (default: the flow's own), drawn over `under` and under `over`, with `background` and `pageNumber`. A
  * document input names a `template` instead of `under` and `over`: its objects before the `slot` named go under the
  * flow, those after it over it, every other slot holds its default objects (docs/CORE.md, "Flowing text"). The ids of
- * `under` and `over` are named `<flow id>/<page>/<id>` on each page.
+ * `under` and `over` are named `<flow id>/<page>/<id>` on each page. A flow among them, which cannot `continue`, is laid
+ * out in its own frame on each page.
  *
  * @experimental The core spec may change in a minor release.
  */
@@ -310,8 +318,8 @@ export type FlowContinue = {
     frame?: BoxFrame;
     columns?: number;
     gap?: number;
-    under?: readonly Exclude<ObjectSpec, FlowSpec>[];
-    over?: readonly Exclude<ObjectSpec, FlowSpec>[];
+    under?: readonly ContinuationObject[];
+    over?: readonly ContinuationObject[];
     background?: BackgroundSpec;
     pageNumber?: PageNumberSpec;
 };

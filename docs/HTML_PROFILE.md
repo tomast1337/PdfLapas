@@ -1027,7 +1027,7 @@ backend.
   does not fill its logical screen is an error. `image/svg+xml` is read as the SVG subset below. Anything
   else is an error.
 - **Chart SVG and SVG images are one strict subset.** A `.slide-chart` (from `addChart()` or
-  `addChartExtension()`) is drawn from its one `<svg>`, and an `image/svg+xml` picture from its decoded
+  `addChartEx()`) is drawn from its one `<svg>`, and an `image/svg+xml` picture from its decoded
   document, both read once as the subset ECharts, the 3D bar renderer, caller SVGs and common SVG files
   use: `g` (`opacity`, `clip-path`, `transform`, inherited paint and font), `defs` with `clipPath`
   (`path`, `rect`) and `linearGradient` (bounding-box `x1 y1 x2 y2`, `stop` with `offset`/`stop-color`),

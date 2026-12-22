@@ -6,7 +6,7 @@ import { BREAK_UNITS_PER_PX, MAX_LINE_START_RELAYOUTS } from "@pdflapas/model";
 import bidiFactory from "bidi-js";
 import type { Face } from "#src/fonts";
 import { breakOpportunities } from "#src/lineBreak";
-import type { Bullet, Run, TextBox } from "./read";
+import type { Bullet, Extent, Run, TextBox } from "./read";
 import { type Features, features, type Shaper } from "./shaper";
 
 /** A piece of one run in one face, on one line. `x` is from the content box's left edge. */
@@ -222,7 +222,7 @@ export function layoutText(box: TextBox, innerWidth: number, shaper: Shaper, mis
         // The stretches of the runs' text drawn with a line start's faces (data-line-start-faces), from where the last
         // layout started its lines: a face can move a later break, so the paragraph is laid out again until its line
         // starts ask for the faces it was laid out with, at most MAX_LINE_START_RELAYOUTS times.
-        let startFaces: { from: number; to: number; face: string; shift?: { x: number; y: number } }[] = [];
+        let startFaces: { from: number; to: number; face: string; shift?: { x: number; y: number }; extent?: Extent }[] = [];
 
         for (let relayout = 0; ; relayout++) {
             lines.length = firstLine;
@@ -575,11 +575,20 @@ export function layoutText(box: TextBox, innerWidth: number, shaper: Shaper, mis
 
                     if (paragraph.lineExtents && !central && !oneBaseline) {
                         const { stretches, mark, softBreak, baselines } = paragraph.lineExtents;
-                        const [from, to] = [Math.min(...draft.pieces.map(({ piece }) => piece.start)), Math.max(...draft.pieces.map(({ piece }) => piece.start + piece.text.length))];
+                        let from = Math.min(...draft.pieces.map(({ piece }) => piece.start));
+                        const to = Math.max(...draft.pieces.map(({ piece }) => piece.start + piece.text.length));
                         const held = [...(lastOfParagraph && mark ? [mark] : []), ...(lastOfChunk && !lastOfParagraph && softBreak ? [softBreak] : [])];
 
+                        // The line start's faces reach as far as they say over what they draw; the stretches over the rest.
+                        for (const stretch of startFaces) {
+                            if (stretch.extent && stretch.from <= from && from < stretch.to) {
+                                held.push(stretch.extent);
+                                from = stretch.to;
+                            }
+                        }
+
                         for (const stretch of stretches) {
-                            if (stretch.from < to && from < stretch.to) {
+                            if (from < to && stretch.from < to && from < stretch.to) {
                                 held.push(stretch);
                             }
                         }
@@ -712,15 +721,15 @@ export function layoutText(box: TextBox, innerWidth: number, shaper: Shaper, mis
             }
 
             // The faces each line start asks for, none past its line.
-            const wanted: { from: number; to: number; face: string; shift?: { x: number; y: number } }[] = [];
+            const wanted: { from: number; to: number; face: string; shift?: { x: number; y: number }; extent?: Extent }[] = [];
 
             for (const [index, start] of lineStarts.entries()) {
                 const lineEnd = lineStarts[index + 1] ?? Number.POSITIVE_INFINITY;
                 let from = start;
 
-                for (const { end, face, shift } of paragraph.lineStartFaces.get(start) ?? []) {
+                for (const { end, face, shift, extent } of paragraph.lineStartFaces.get(start) ?? []) {
                     if (from < Math.min(end, lineEnd)) {
-                        wanted.push({ from, to: Math.min(end, lineEnd), face, ...(shift ? { shift } : {}) });
+                        wanted.push({ from, to: Math.min(end, lineEnd), face, ...(shift ? { shift } : {}), ...(extent ? { extent } : {}) });
                     }
 
                     from = end;

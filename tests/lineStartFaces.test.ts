@@ -164,3 +164,87 @@ test("Chromium and PDFKit draw a paragraph's valid line start faces and name the
     await expect(chromium.render(malformed)).rejects.toThrow("Cannot print 'Faces': data-line-start-faces must list");
     await expect(pdfkit.render(malformed)).rejects.toThrow("attribute 'data-line-start-faces' '1 0 \"MS Gothic\" 6.92px -6.2px 1 \"MS Gothic\"' must list");
 });
+
+/** The bottom of each line of Han text in `pdf`'s first page, in pt, as pdftotext reads its words' boxes (its first glyph's face's). */
+async function hanBottoms(pdf: Uint8Array): Promise<number[]> {
+    const dir = await mkdtemp(join(tmpdir(), "line-start-extents-"));
+
+    try {
+        await writeFile(join(dir, "deck.pdf"), pdf);
+        const bottoms: number[] = [];
+
+        for (const [, bottom = ""] of spawnSync("pdftotext", ["-bbox", "-f", "1", "-l", "1", join(dir, "deck.pdf"), "-"], { encoding: "utf8" }).stdout.matchAll(/yMax="([\d.]+)">\p{Script=Han}/gu)) {
+            bottoms.push(Number(bottom));
+        }
+
+        return bottoms;
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}
+
+// Measured against PowerPoint's PDF export of synthetic decks (#754): a line that starts with a face picked again
+// (data-line-start-faces) sits on the baseline that face's extents give it, as if its characters were drawn in it. In
+// 14pt Arial, a line of 这 (Microsoft JhengHei) starting with 是 in MS Gothic sits on MS Gothic's ascent and JhengHei's
+// descent, 0.16px lower than on JhengHei's.
+describe.skipIf(!installed || !hasPdffonts)("a line's baseline from the faces picked again at its start (#754)", () => {
+    const renderers: readonly [string, () => Promise<PresentationRenderer>][] = [
+        ["Chromium", async () => new PuppeteerPdfRenderer()],
+        ["WASM", async () => createWasmRenderer({ fonts: await loadSystemFonts() })],
+        ["PDFKit", async () => createPdfkitRenderer({ fonts: await loadPdfkitFonts({ match: PDFKIT_FONTS }) })],
+    ];
+
+    for (const [name, create] of renderers) {
+        test.skipIf(name === "WASM" && !wasmBuilt)(`${name} lowers the line starting with MS Gothic's 是 only with its extents`, async () => {
+            const presentation = new PuppeteerGenPowerPoint();
+
+            presentation.addSlide().addText("这这这这这是这这这这", { x: 0.5, y: 0.5, w: (5.33 * 14) / 72, h: 1, fontFace: "Arial", fontSize: 14, margin: 0, valign: "top" });
+            const model = presentation.getModel();
+            const object = model.slides[0]?.objects[0];
+            const paragraph = object?.kind === "text" ? object.text.paragraphs[0] : undefined;
+            const renderer = await create();
+            const document = await modelToHtml(model);
+
+            expect(document.html).toContain('data-line-start-extents="19.25 3.15"');
+            const [, second = 0] = await hanBottoms(await renderer.render(document));
+
+            if (!paragraph?.lineStartFaces) {
+                throw new Error("expected line start faces");
+            }
+
+            // Without the extents the second line keeps the stretches' baseline (Microsoft JhengHei's), a grid step
+            // (1/600in, 0.12pt) higher.
+            paragraph.lineStartFaces = paragraph.lineStartFaces.map(entry => ({ ...entry, faces: entry.faces.map(({ extent: _, ...face }) => face) }));
+            const [, plain = 0] = await hanBottoms(await renderer.render(await modelToHtml(model)));
+
+            expect(second - plain).toBeCloseTo(0.12, 1);
+        });
+    }
+});
+
+test("Chromium and PDFKit name the object whose line start extents are not one for each face", async () => {
+    const presentation = new PuppeteerGenPowerPoint();
+
+    presentation.addSlide().addText("这是是", { x: 1, y: 1, w: 3, h: 1, fontFace: "Arial", objectName: "Extents" });
+    const model = presentation.getModel();
+    const object = model.slides[0]?.objects[0];
+    const paragraph = object?.kind === "text" ? object.text.paragraphs[0] : undefined;
+
+    if (!paragraph) {
+        throw new Error("expected a text box");
+    }
+
+    // Set here, so the markup does not depend on the installed fonts.
+    paragraph.lineStartFaces = [{ start: 1, faces: [{ face: "MS Gothic", length: 1, extent: { ascent: px(19.25), descent: px(3.15) } }] }];
+    const document = await modelToHtml(model);
+
+    expect(document.html).toContain('data-line-start-extents="19.25 3.15"');
+    const malformed = { ...document, html: document.html.replace('data-line-start-extents="19.25 3.15"', 'data-line-start-extents="19.25 3.15, 1 1"') };
+    const chromium = new PuppeteerPdfRenderer();
+    const pdfkit = await createPdfkitRenderer({ fonts: await loadPdfkitFonts() });
+
+    await chromium.render(document);
+    await pdfkit.render(document);
+    await expect(chromium.render(malformed)).rejects.toThrow("Cannot print 'Extents': data-line-start-extents must list");
+    await expect(pdfkit.render(malformed)).rejects.toThrow("attribute 'data-line-start-extents' '19.25 3.15, 1 1' must list one entry for each of the 1 faces");
+});

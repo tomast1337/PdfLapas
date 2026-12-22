@@ -539,12 +539,17 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
 
         // Each line start's faces: its code point, then each face's length, the face and its shift (docs/HTML_PROFILE.md).
         const lineStarts: string[] = [];
+        // And each pair's extent, where they have one.
+        const startExtents: string[] = [];
 
         for (const { start, faces } of paragraph.lineStartFaces ?? []) {
             let entry = String(start);
 
-            for (const { face, length, shift } of faces) {
+            for (const { face, length, shift, extent } of faces) {
                 entry += ` ${length} ${fontFamilyCSS(face)}${shift ? ` ${cssPx(shift.x)} ${cssPx(shift.y)}` : ""}`;
+                if (extent) {
+                    startExtents.push(`${extent.ascent} ${extent.descent}`);
+                }
             }
 
             lineStarts.push(entry);
@@ -586,6 +591,7 @@ export function renderText(css: InlineStyle, text: NormalizedTextBox, mirrored: 
                     ["data-bullet-start", bullet ? String(bullet.start) : undefined],
                     ["data-bullet-number-type", bullet?.numberType || undefined],
                     ["data-line-start-faces", lineStarts.length ? lineStarts.join(", ") : undefined],
+                    ["data-line-start-extents", startExtents.length ? startExtents.join(", ") : undefined],
                     ["data-line-extents", extentPairs.length ? extentPairs.join(", ") : undefined],
                     ["data-mark-extent", lineExtents?.mark ? `${lineExtents.mark.ascent} ${lineExtents.mark.descent}` : undefined],
                     ["data-break-extent", lineExtents?.softBreak ? `${lineExtents.softBreak.ascent} ${lineExtents.softBreak.descent}` : undefined],

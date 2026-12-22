@@ -215,8 +215,11 @@ const NON_BREAKING_HYPHEN_DRAWN: ReadonlyMap<string, string> = new Map([
 ]);
 const NON_BREAKING_HYPHEN = /\u2011/g;
 
-/** A line start's face up to `end` in the runs' text, and its shift: px right and down past its run's place. */
-export type LineStartFace = { readonly end: number; readonly face: string; readonly shift?: { readonly x: number; readonly y: number } };
+/**
+ * A line start's face up to `end` in the runs' text, its shift (px right and down past its run's place) and how far it
+ * reaches on its line (`data-line-start-extents`).
+ */
+export type LineStartFace = { readonly end: number; readonly face: string; readonly shift?: { readonly x: number; readonly y: number }; readonly extent?: Extent };
 /** One `data-line-start-faces` entry, `<code point>` then ` <length> "<face>"` pairs, each with an optional ` <left>px <top>px` shift, and the pairs in it. */
 const LINE_START_ENTRY = /(0|[1-9]\d*)((?: [1-9]\d* "(?:[^"\\]|\\.)*"(?: -?\d+(?:\.\d+)?(?:e[+-]?\d+)?px -?\d+(?:\.\d+)?(?:e[+-]?\d+)?px)?)+)(?:, |$)/y;
 const LINE_START_FACE = / ([1-9]\d*) ("(?:[^"\\]|\\.)*")(?: (-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)px (-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)px)?/g;
@@ -926,6 +929,10 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
         // `data-line-start-faces="<code point> <length> \"<face>\"…, …"`, keyed by where its line would start in the runs' text.
         const lineStartFaces = new Map<number, LineStartFace[]>();
         const startFacesValue = attribute(paragraphElement, "data-line-start-faces", "");
+        // `data-line-start-extents="<ascent> <descent>, …"`, one for each pair in order.
+        const startExtentsValue = attribute(paragraphElement, "data-line-start-extents", "");
+        const startExtents = startExtentsValue === "" ? undefined : startExtentsValue.split(", ");
+        let pairs = 0;
 
         LINE_START_ENTRY.lastIndex = 0;
 
@@ -947,7 +954,18 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                     break;
                 }
 
-                faces.push({ end: last.end, face: face.value[0] ?? "", ...(pair[3] === undefined ? {} : { shift: { x: Number(pair[3]), y: Number(pair[4]) } }) });
+                const extent = startExtents?.[pairs++]?.split(" ").map(Number);
+
+                if (startExtents && (extent?.length !== 2 || extent.some(value => !Number.isFinite(value) || value < 0))) {
+                    throw new Error(`invalid PdfLapas HTML: attribute 'data-line-start-extents' '${startExtentsValue}' must list '<ascent> <descent>' entries at least 0, one for each face of data-line-start-faces`);
+                }
+
+                faces.push({
+                    end: last.end,
+                    face: face.value[0] ?? "",
+                    ...(pair[3] === undefined ? {} : { shift: { x: Number(pair[3]), y: Number(pair[4]) } }),
+                    ...(extent ? { extent: { ascent: extent[0] ?? 0, descent: extent[1] ?? 0 } } : {}),
+                });
             }
 
             // The sticky entry matches where the last one ended or not at all, and holds at least one pair.
@@ -958,6 +976,10 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
             }
 
             lineStartFaces.set(at, faces);
+        }
+
+        if (startExtents && pairs !== startExtents.length) {
+            throw new Error(`invalid PdfLapas HTML: attribute 'data-line-start-extents' '${startExtentsValue}' must list one entry for each of the ${pairs} faces of data-line-start-faces`);
         }
 
         for (const child of parts) {
@@ -1106,6 +1128,7 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
                 "data-text-fit-line",
                 "data-tab-stops",
                 "data-line-start-faces",
+                "data-line-start-extents",
                 "data-line-extents",
                 "data-mark-extent",
                 "data-break-extent",

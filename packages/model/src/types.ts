@@ -403,12 +403,13 @@ export type NormalizedLineExtents = {
  * A line that starts at code point `start` of the paragraph's text (its runs' text in order, a keycap run's counting
  * none) draws its characters from there in `faces`, in order: each face, put first in its characters' runs' fallback
  * faces, for its `length` code points, moved by its `shift` (px right and down, past its run's own place) where the
- * target places an upright glyph by its drawing face's metrics (`RenderingTargetProfile.winVerticalGlyphs`). The
+ * target places an upright glyph by its drawing face's metrics (`RenderingTargetProfile.winVerticalGlyphs`), and
+ * reaching `extent` on that line in place of their `lineExtents` stretches' (every pair has one or none does). The
  * characters after them keep their runs' faces.
  */
 export type NormalizedLineStartFaces = {
     readonly start: number;
-    readonly faces: readonly { readonly face: string; readonly length: number; readonly shift?: { readonly x: Px; readonly y: Px } }[];
+    readonly faces: readonly { readonly face: string; readonly length: number; readonly shift?: { readonly x: Px; readonly y: Px }; readonly extent?: NormalizedExtent }[];
 };
 
 export type NormalizedTextBox = {

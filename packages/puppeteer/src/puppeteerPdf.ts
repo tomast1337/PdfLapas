@@ -254,6 +254,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     type Extent = { ascent: number; descent: number };
     type Extents = { stretches: (Extent & { from: number; to: number })[]; mark?: Extent; soft?: Extent; baselines: (Extent & { baseline: number })[] };
     const marked: { paragraph: HTMLElement; baseline: number; mark: number; soft: number; grid: number; extents?: Extents }[] = [];
+    // Each paragraph's line starts with their faces' lengths and extents (data-line-start-extents), by start code point.
+    const startReaches = new Map<HTMLElement, Map<number, { length: number; extent: Extent }[]>>();
 
     for (const paragraph of Array.from(document.querySelectorAll<HTMLElement>(".text-paragraph[data-mark-baseline], .text-paragraph[data-break-baseline], .text-paragraph[data-baseline-grid], .text-paragraph[data-line-extents]"))) {
         const content = paragraph.parentElement;
@@ -839,6 +841,40 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                 starts.set(Number(entry[1]), faces);
             }
 
+            if (paragraph.dataset.lineStartExtents !== undefined) {
+                const value = paragraph.dataset.lineStartExtents;
+                const extents = value.split(", ");
+                const reaches = new Map<number, { length: number; extent: Extent }[]>();
+                const invalid = () => {
+                    const name = paragraph.closest<HTMLElement>("[data-object-name]")?.dataset.objectName ?? "unnamed text box";
+
+                    return new Error(`Cannot print '${name}': data-line-start-extents must list '<ascent> <descent>' entries at least 0, one for each face of data-line-start-faces, got ${JSON.stringify(value)} (PdfLapas HTML profile)`);
+                };
+                let pair = 0;
+
+                for (const [start, faces] of starts) {
+                    const reached: { length: number; extent: Extent }[] = [];
+
+                    for (const { length } of faces) {
+                        const [ascent = NaN, descent = NaN, ...rest] = (extents[pair++] ?? "").split(" ").map(Number);
+
+                        if (!(ascent >= 0) || !(descent >= 0) || rest.length) {
+                            throw invalid();
+                        }
+
+                        reached.push({ length, extent: { ascent, descent } });
+                    }
+
+                    reaches.set(start, reached);
+                }
+
+                if (pair !== extents.length) {
+                    throw invalid();
+                }
+
+                startReaches.set(paragraph, reaches);
+            }
+
             // Lines stack down a horizontal box and across a turned one, each one line height apart.
             const across = direction === "horizontal";
             let applied = "";
@@ -1238,12 +1274,21 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
 
                     // The baseline for the largest extent of what the line holds, where the paragraph has one.
                     if (extents) {
-                        const from = pointAt(nodes[start.index], start.offset);
+                        let from = pointAt(nodes[start.index], start.offset);
                         const to = next ? pointAt(nodes[next.index], next.offset) : pointAt(nodes.at(-1), Number.MAX_SAFE_INTEGER);
                         const held = [...(!next && index === segments.length - 1 && extents.mark ? [extents.mark] : []), ...(!next && index < segments.length - 1 && extents.soft ? [extents.soft] : [])];
 
+                        // The line start's faces reach as far as they say over what they draw; the stretches over the rest.
+                        for (const { length, extent } of startReaches.get(paragraph)?.get(from) ?? []) {
+                            if (from < to) {
+                                held.push(extent);
+                            }
+
+                            from += length;
+                        }
+
                         for (const stretch of extents.stretches) {
-                            if (stretch.from < to && from < stretch.to) {
+                            if (from < to && stretch.from < to && from < stretch.to) {
                                 held.push(stretch);
                             }
                         }

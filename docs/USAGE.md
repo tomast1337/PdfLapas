@@ -1234,7 +1234,7 @@ changes, and a component's props are only the markup they render; a resized shap
 as changed, where `diffDecks` compares only the geometry kind; an image's `sizing` is its type, its box the `img`
 CSS; an image from a path or URL is hashed as the `data:` URI `toHtml()` inlined. What the HTML derives from the
 text stays out of the formatting, as in the model: word spans (`wordCharacterSpacing`), a stacked-column run's cell,
-`data-line-start-faces`, the line extents (`data-line-extents` and its companions) and `data-empty`; a keycap run's text is its SVG, in its formatting.
+`data-line-start-faces`, the line extents (`data-line-extents`, `data-line-start-extents` and their companions) and `data-empty`; a keycap run's text is its SVG, in its formatting.
 
 An invalid document throws an error that names it (`a` or `b`) and the problem: not profile HTML or another version,
 markup a browser would have to repair (`malformed HTML at offset 1234: </div> closes <span>`), elements nested

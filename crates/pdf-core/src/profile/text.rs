@@ -49,6 +49,7 @@ const PARAGRAPH_ATTRS: &[&str] = &[
     "data-bullet-start",
     "data-bullet-number-type",
     "data-line-start-faces",
+    "data-line-start-extents",
     "data-line-extents",
     "data-mark-extent",
     "data-break-extent",
@@ -319,7 +320,10 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
         .map(|(i, r)| run(dom, r).map_err(|e| format!("run {}: {e}", i + 1)))
         .collect::<Result<_, _>>()?;
     let line_start_faces = match element.attr("data-line-start-faces")? {
-        Some(value) => line_start_faces(dom, &value, &runs, &run_elements).map_err(|e| format!("attribute 'data-line-start-faces': {e}"))?,
+        Some(value) => {
+            let extents = element.attr("data-line-start-extents")?;
+            line_start_faces(dom, &value, extents.as_deref(), &runs, &run_elements).map_err(|e| format!("attribute 'data-line-start-faces': {e}"))?
+        }
         None => Vec::new(),
     };
     let line_extents = match element.attr("data-line-extents")? {
@@ -521,10 +525,26 @@ fn line_extents(dom: &Dom<'_>, element: &Element<'_>, value: &str, runs: &[Run],
 
 /// `data-line-start-faces` (HTML profile, Text): entries separated by `, `, each a line start's code point in the
 /// paragraph's text (its runs' text, a keycap run's counting none), then one or more `<length> "<face>"`, each with an
-/// optional ` <left>px <top>px` shift, by run and byte of the run's text (code_points).
-fn line_start_faces(dom: &Dom<'_>, value: &str, runs: &[Run], elements: &[&Element<'_>]) -> Result<Vec<LineStartFaces>, String> {
+/// optional ` <left>px <top>px` shift, by run and byte of the run's text (code_points); with `data-line-start-extents`
+/// (`extents`), `<ascent> <descent>` for each pair in order, separated by `, `.
+fn line_start_faces(dom: &Dom<'_>, value: &str, extents: Option<&str>, runs: &[Run], elements: &[&Element<'_>]) -> Result<Vec<LineStartFaces>, String> {
     let points = code_points(dom, runs, elements)?;
     let invalid = || format!("'{value}' is not a list of '<code point> <length> \"<face>\"…' entries separated by ', '");
+    let mut extents = match extents {
+        Some(extents) => Some(
+            extents
+                .split(", ")
+                .map(|entry| match entry.split(' ').map(number).collect::<Result<Vec<_>, _>>().as_deref() {
+                    Ok(&[ascent, descent]) if ascent >= 0.0 && descent >= 0.0 => Ok((ascent, descent)),
+                    _ => Err(format!(
+                        "'data-line-start-extents': '{entry}' is not two numbers at least 0 separated by a space"
+                    )),
+                })
+                .collect::<Result<Vec<_>, _>>()?
+                .into_iter(),
+        ),
+        None => None,
+    };
     let mut entries = Vec::new();
     let mut rest = value;
     while !rest.is_empty() {
@@ -566,17 +586,26 @@ fn line_start_faces(dom: &Dom<'_>, value: &str, runs: &[Run], elements: &[&Eleme
             let covered = points
                 .get(at..end)
                 .ok_or_else(|| format!("code points {at} to {end} are past the paragraph's text"))?;
+            let extent = match extents.as_mut() {
+                Some(extents) => Some(extents.next().ok_or("'data-line-start-extents' has fewer entries than it has faces")?),
+                None => None,
+            };
             // One face per run the code points lie in.
             for &(run, byte, len) in covered {
                 match faces.last_mut() {
                     Some(LineStartFace {
-                        run: last, bytes, face: same, ..
-                    }) if *last == run && *same == face && bytes.end == byte => bytes.end = byte + len,
+                        run: last,
+                        bytes,
+                        face: same,
+                        extent: reach,
+                        ..
+                    }) if *last == run && *same == face && *reach == extent && bytes.end == byte => bytes.end = byte + len,
                     _ => faces.push(LineStartFace {
                         run,
                         bytes: byte..byte + len,
                         face: face.clone(),
                         shift,
+                        extent,
                     }),
                 }
             }
@@ -591,6 +620,9 @@ fn line_start_faces(dom: &Dom<'_>, value: &str, runs: &[Run], elements: &[&Eleme
             rest = rest.strip_prefix(' ').ok_or_else(invalid)?;
         }
         entries.push(LineStartFaces { run, byte, faces });
+    }
+    if extents.is_some_and(|mut extents| extents.next().is_some()) {
+        return Err("'data-line-start-extents' has more entries than it has faces".to_owned());
     }
     Ok(entries)
 }
@@ -1582,6 +1614,27 @@ mod tests {
             r#"1 0 "MS Gothic""#,
             r#"1 1 MS Gothic"#,
             r#"1 1 "MS Gothic","#,
+        ] {
+            assert!(faces(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn gives_each_line_start_face_its_extent_and_rejects_a_count_off_the_faces() {
+        let faces = |extents: &str| {
+            let html = format!(
+                r#"<div class="text-paragraph" data-line-baseline="16" data-line-start-faces='0 1 "MS Gothic" 1 "Yu Gothic", 2 1 "MS Gothic"' data-line-start-extents="{extents}" style="{PARAGRAPH_STYLE}"><span class="text-run" style="{RUN_STYLE}">这是</span><span class="text-run" style="{RUN_STYLE}">是这</span></div>"#
+            );
+            text_object(&html).map(|o| o.text.map(|mut t| std::mem::take(&mut t.paragraphs[0].line_start_faces)))
+        };
+        let read = faces("19.25 3.15, 18 4, 19.25 3.15").unwrap().expect("text");
+        let extents: Vec<_> = read.iter().flat_map(|entry| entry.faces.iter().map(|f| f.extent)).collect();
+        assert_eq!(extents, [Some((19.25, 3.15)), Some((18.0, 4.0)), Some((19.25, 3.15))]);
+        for bad in [
+            "19.25 3.15, 18 4",
+            "19.25 3.15, 18 4, 19.25 3.15, 1 1",
+            "19.25, 18 4, 19.25 3.15",
+            "-1 3, 18 4, 19.25 3.15",
         ] {
             assert!(faces(bad).is_err(), "{bad}");
         }

@@ -257,7 +257,9 @@ root=$PWD
 # budget = that size.
 # +49 B: data-spec-id allowed on objects, paragraphs, table rows and cells (#1064), 2,730,379 -> 2,730,428 B measured;
 # budget = that size.
-GZIP_BUDGET=2730428
+# +697 B: data-line-start-extents, the extents of a face picked again at a line start (#754), 2,730,428 -> 2,731,125 B
+# measured; budget = that size.
+GZIP_BUDGET=2731125
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

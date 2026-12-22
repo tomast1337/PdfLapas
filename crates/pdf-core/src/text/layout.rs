@@ -39,9 +39,9 @@ pub(crate) const KEYCAP_BOX_ID: u64 = 1 << 32;
 /// breaks that swap back and forth.
 const MAX_LINE_START_RELAYOUTS: u32 = 4;
 
-/// Bytes of a paragraph's text and the family stack they are drawn in.
-/// Bytes of the laid-out text, the family stack that draws them and their shift (px right and down) past their run's place.
-type FacedRange = (Range<usize>, String, (f32, f32));
+/// Bytes of the laid-out text, the family stack that draws them, their shift (px right and down) past their run's place
+/// and how far they reach on their line, where they say (data-line-start-extents).
+type FacedRange<Face = String> = (Range<usize>, Face, (f32, f32), Option<(f32, f32)>);
 
 /// `font-kerning: none`: the OpenType `kern` feature off.
 const NO_KERNING: [FontFeature; 1] = [FontFeature::new(Tag::new(b"kern"), 0)];
@@ -374,7 +374,12 @@ impl Renderer {
                         let mut fallback = Vec::with_capacity(run.fallback_faces.len() + 1);
                         fallback.push(face.face.clone());
                         fallback.extend(run.fallback_faces.iter().filter(|f| **f != face.face).cloned());
-                        faces.push((from..to, self.run_family_stack(&run.font_face, &fallback, run.language.as_deref()), face.shift));
+                        faces.push((
+                            from..to,
+                            self.run_family_stack(&run.font_face, &fallback, run.language.as_deref()),
+                            face.shift,
+                            face.extent,
+                        ));
                     }
                     line_starts.push((start, faces));
                 }
@@ -391,13 +396,14 @@ impl Renderer {
                     }
                     reach = Some(LineReach {
                         stretches,
+                        starts: Vec::new(),
                         mark: extents.mark,
                         soft_break: extents.soft_break,
                         baselines,
                     });
                 }
             }
-            let mut start_faces: Vec<(Range<usize>, &str, (f32, f32))> = Vec::new();
+            let mut start_faces: Vec<FacedRange<&str>> = Vec::new();
             let mut start_rounds = 0;
             let ruler = TabRuler {
                 stops: &paragraph.tab_stops,
@@ -559,7 +565,7 @@ impl Renderer {
                 if lead_spacing != 0.0 {
                     builder.push(StyleProperty::WordSpacing(-lead_spacing), 0..lead);
                 }
-                for (range, family, shift) in &start_faces {
+                for (range, family, shift, _) in &start_faces {
                     builder.push(StyleProperty::FontFamily((*family).into()), range.clone());
                     // A shifted stretch takes a copy of its run's paint (each run pushed one), moved across and along the line.
                     if *shift != (0.0, 0.0)
@@ -599,10 +605,10 @@ impl Renderer {
                             continue;
                         };
                         let Some((_, faces)) = line_starts.get(entry) else { continue };
-                        for (range, family, shift) in faces {
+                        for (range, family, shift, extent) in faces {
                             let range = range.start.max(line.start)..range.end.min(line.end);
                             if !range.is_empty() {
-                                wanted.push((range, family.as_str(), *shift));
+                                wanted.push((range, family.as_str(), *shift, *extent));
                             }
                         }
                     }
@@ -756,6 +762,12 @@ impl Renderer {
                 across
             } else {
                 width = width.max(x + layout.width());
+                if let Some(reach) = reach.as_mut() {
+                    reach.starts = start_faces
+                        .iter()
+                        .filter_map(|(range, _, _, extent)| Some((range.clone(), (*extent)?)))
+                        .collect();
+                }
                 let stacked = stack_lines(&layout, line_box, reach.as_ref(), y, &mut out.baselines);
                 // Mirrored below: a line's slot from the other side, its baseline as far from the slot's over side.
                 if text.direction == TextDirection::MongolianVertical {
@@ -1102,9 +1114,11 @@ impl Columns<'_> {
     }
 }
 
-/// A paragraph's `LineExtents` as bytes of its laid-out text, each baseline moved as its line box's.
+/// A paragraph's `LineExtents` as bytes of its laid-out text, each baseline moved as its line box's, and the line starts'
+/// faces drawn in the last layout that reach as far as they say, each within its line.
 struct LineReach {
     stretches: Vec<(Range<usize>, (f32, f32))>,
+    starts: Vec<(Range<usize>, (f32, f32))>,
     mark: Option<(f32, f32)>,
     soft_break: Option<(f32, f32)>,
     baselines: Vec<((f32, f32), f32)>,
@@ -1116,7 +1130,8 @@ struct LineReach {
 /// lowered run moves only its glyphs: the line box already holds whatever the rendering target grows
 /// a line by for it (normalization, `escapementGrowsLine`). On a baseline grid each baseline lies on it
 /// from the text block's top, `paragraph_top` above the paragraph's (#826). With `reach`, a line takes the baseline
-/// for the largest ascent and descent of what it holds, where `reach` has one.
+/// for the largest ascent and descent of what it holds, where `reach` has one: the extents of the line start's faces
+/// over the characters they draw, then the stretches' over the rest.
 fn stack_lines(layout: &Layout<Brush>, line_box: LineBox, reach: Option<&LineReach>, paragraph_top: f32, baselines: &mut Vec<f32>) -> f32 {
     let mut top = 0.0;
     let grid = line_box.baseline_grid;
@@ -1126,8 +1141,15 @@ fn stack_lines(layout: &Layout<Brush>, line_box: LineBox, reach: Option<&LineRea
         let own = reach.and_then(|reach| {
             let range = line.text_range();
             let mut held: Vec<(f32, f32)> = Vec::new();
+            let mut from = range.start;
+            for (bytes, extent) in &reach.starts {
+                if bytes.start <= from && from < bytes.end {
+                    held.push(*extent);
+                    from = bytes.end;
+                }
+            }
             for (bytes, extent) in &reach.stretches {
-                if bytes.start < range.end && range.start < bytes.end {
+                if bytes.start < range.end && from < bytes.end && from < range.end {
                     held.push(*extent);
                 }
             }
@@ -1314,6 +1336,44 @@ mod tests {
             let mut layout = BoxLayout::default();
             r.fit_text(&crate::model::build::text_box(vec![paragraph]), 50.0, 100.0, &mut layout);
             assert_eq!(layout.baselines, expected, "mark {mark:?}");
+        }
+    }
+
+    // #754: a line start's faces reach as far as their extents over the characters they draw, the stretches over the
+    // rest of the line.
+    #[test]
+    fn puts_a_line_on_the_baseline_of_its_start_faces() {
+        let Some(sans) = crate::tests::liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: line start extents not checked");
+        };
+        let mut r = Renderer::new();
+        r.add_font(sans);
+        for (covered, expected) in [(0..2, [15.0, 23.0 + 19.0]), (0..4, [15.0, 23.0 + 20.0])] {
+            let runs = vec![
+                crate::model::build::run("aaaa ", "Arial", 16.0),
+                crate::model::build::run("bbbb", "Arial", 16.0),
+            ];
+            let mut paragraph = crate::model::build::paragraph(runs, 23.0, 16.0);
+            paragraph.line_extents = Some(crate::model::LineExtents {
+                stretches: vec![(0, 0..5, (10.0, 4.0)), (1, 0..4, (12.0, 3.0))],
+                mark: None,
+                soft_break: None,
+                baselines: vec![((10.0, 4.0), 15.0), ((12.0, 3.0), 17.0), ((14.0, 3.0), 19.0), ((14.0, 2.0), 20.0)],
+            });
+            paragraph.line_start_faces = vec![crate::model::LineStartFaces {
+                run: 1,
+                byte: 0,
+                faces: vec![crate::model::LineStartFace {
+                    run: 1,
+                    bytes: covered.clone(),
+                    face: "Arial".to_owned(),
+                    shift: (0.0, 0.0),
+                    extent: Some((14.0, 2.0)),
+                }],
+            }];
+            let mut layout = BoxLayout::default();
+            r.fit_text(&crate::model::build::text_box(vec![paragraph]), 50.0, 100.0, &mut layout);
+            assert_eq!(layout.baselines, expected, "covered {covered:?}");
         }
     }
 

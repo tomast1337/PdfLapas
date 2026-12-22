@@ -546,7 +546,11 @@ export class PuppeteerSlide implements PptxSlide {
             ...(target.bestFitLabelsShrinkPie && normalized.type === "pie" ? { bestFitLabelsShrinkPie: true } : {}),
         };
 
-        chartSize(style);
+        const size = chartSize(style);
+
+        if (size.kind === "invalid") {
+            throw size.error;
+        }
 
         const object: NormalizedSlideObject = { kind: "chart", style, chart };
 
@@ -579,16 +583,21 @@ export class PuppeteerSlide implements PptxSlide {
     addChartEx(input: ChartExtensionInput, options: ChartExtensionOptions): PuppeteerSlide {
         const style = normalizeObjectStyle(options, PPTX_DEFAULTS.chart, this.pageSize, this.nextObjectName("Chart", options.objectName));
         const svg = renderChartExtensionSvg(input, style);
+
+        if (svg.kind === "invalid") {
+            throw svg.error;
+        }
+
         const altText = options.altText ?? "";
 
         // Parses the caller's SVG so a non-SVG root or an external reference throws here; the markup is dropped.
-        const rendered = renderChartExtension(svg, style, altText, this.nextIdScope());
+        const rendered = renderChartExtension(svg.svg, style, altText, this.nextIdScope());
 
         if (rendered.kind === "invalid") {
             throw new TypeError(rendered.reason);
         }
 
-        return this.addObject({ kind: "chartExtension", style, svg, altText });
+        return this.addObject({ kind: "chartExtension", style, svg: svg.svg, altText });
     }
 
     addImage(input: PptxGenJS.ImageProps & LayoutOptions): PptxGenJS.Slide {

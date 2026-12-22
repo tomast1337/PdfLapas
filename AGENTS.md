@@ -156,13 +156,27 @@ loudly and helpfully"), or into a `warnings()` entry where the API reports inste
 that is optional in the data (`bullet?: NormalizedTextBullet` in the model) stays optional: the rule is
 about what functions return.
 
-Deliberate exceptions in `model` and `puppeteer` (#1082):
+**Deliberate exceptions to "errors are values".** Internal code that still throws, one list per module
+group, each entry with its reason (#1082).
 
-- `@pdflapas/model`'s `htmlDocument` and `checkProfileVersion` (`htmlDocument.ts`), `imagePixelLimits` and
-  `checkImagePixels` (`imagePixels.ts`) throw: they are the model package's public API, and every
-  renderer's public entry calls them so each raises the same error.
-- `printHtml` (`puppeteer/src/printWorkarounds.ts`) is a public export and throws; its helpers `number`
-  and `setAttribute` throw too, as about 25 call sites in its one pass would otherwise thread a result.
+- model and puppeteer:
+    - `@pdflapas/model`'s `htmlDocument` and `checkProfileVersion` (`htmlDocument.ts`), `imagePixelLimits` and
+      `checkImagePixels` (`imagePixels.ts`) throw: they are the model package's public API, and every
+      renderer's public entry calls them so each raises the same error.
+    - `printHtml` (`puppeteer/src/printWorkarounds.ts`) is a public export and throws; its helpers `number`
+      and `setAttribute` throw too, as about 25 call sites in its one pass would otherwise thread a result.
+- pptxgenjs normalizers:
+    - `normalize/chart.ts`: `normalizeChart()` is addChart()'s argument check, and only addChart() calls it.
+      Its checks sit inside the values they check (`positiveNumber()` in object literals, `normalizeSeries()`
+      feeding the later steps) across one function of a thousand lines; a result would mean rewriting it for
+      no change a user sees.
+    - `normalize/image.ts`: `resolveRemoteImageSource()` is the default `resolveImage`, and
+      `resolvedImageDataUri()` checks what a `resolveImage` returns. A resolver fails by rejecting, as one the
+      caller writes does, and toHtml() and toPdf() pass that rejection on.
+    - `normalize/table/html.ts`: the cell's window in `normalizeHtmlTable()`, an invariant `findHtmlTable()`
+      checked.
+    - `render/chart.ts`: `renderChart()` on a chart without a positive size, which only a parseModel() model
+      holds (addChart() refuses it). It stays a RangeError; ChartHtml's `invalid` is thrown as a TypeError.
 
 **One topic per file, and the path says what it is.** Folder = domain, file name = what the code
 does. Glance test: from the path alone you can tell what is inside without opening it, so no

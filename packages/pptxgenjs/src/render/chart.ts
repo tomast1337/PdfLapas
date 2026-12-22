@@ -400,19 +400,27 @@ function chartContainer(svgSource: string, style: NormalizedObjectStyle, altText
 }
 
 /** The chart box; addChart() calls it too, so a zero-sized chart fails there rather than at toHtml(). */
-export function chartSize(style: NormalizedObjectStyle): { width: number; height: number } {
+export function chartSize(style: NormalizedObjectStyle): { kind: "size"; width: number; height: number } | { kind: "invalid"; error: Error } {
     const width = style.geometry.width ?? 0;
     const height = style.geometry.height ?? 0;
 
     if (width <= 0 || height <= 0) {
-        throw new RangeError("Chart width and height must be greater than zero");
+        return { kind: "invalid", error: new RangeError("Chart width and height must be greater than zero") };
     }
 
-    return { width, height };
+    return { kind: "size", width, height };
 }
 
 export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle, idScope: string): ChartHtml {
-    const { width, height } = chartSize(style);
+    const size = chartSize(style);
+
+    // Deliberate exception (AGENTS.md): only a parseModel() model reaches here without a size, and ChartHtml's `invalid`
+    // is thrown as a TypeError, not this RangeError.
+    if (size.kind === "invalid") {
+        throw size.error;
+    }
+
+    const { width, height } = size;
 
     if (chart.type === "bar3D") {
         return chartContainer(renderBar3DSvg(width, height, chart), style, chart.altText, idScope);
@@ -1120,7 +1128,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         const [series] = chart.series;
 
         if (!series) {
-            throw new TypeError(`A ${chart.type} chart model needs one data series; got none`);
+            return { kind: "invalid", reason: `A ${chart.type} chart model needs one data series; got none` };
         }
 
         // Each slice's label: its series name, category, value and share of the total, each shown field on its own line.
@@ -1456,7 +1464,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         const axis = chart.valueAxes[0];
 
         if (!axis) {
-            throw new TypeError("A radar chart model needs a value axis; got none");
+            return { kind: "invalid", reason: "A radar chart model needs a value axis; got none" };
         }
 
         const categoryCount = Math.max(...chart.series.map(series => Math.max(series.labels.length, series.values.length)));
@@ -1761,7 +1769,7 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
         const [low, high] = ranges[0] ?? [0, 0];
 
         if (!valueAxis || !firstAxis) {
-            throw new TypeError(`A ${chart.type} chart model needs at least one value axis; got none`);
+            return { kind: "invalid", reason: `A ${chart.type} chart model needs at least one value axis; got none` };
         }
 
         // Where the category axis crosses the value axis (valAxisCrossesAt): its low end, its high end, or a value inside
@@ -2322,10 +2330,14 @@ export function renderChart(chart: NormalizedChart, style: NormalizedObjectStyle
 }
 
 /** Resolves caller renderer input to SVG source so the slide model stores only data. */
-export function renderChartExtensionSvg(input: ChartExtensionInput, style: NormalizedObjectStyle): string {
-    const { width, height } = chartSize(style);
+export function renderChartExtensionSvg(input: ChartExtensionInput, style: NormalizedObjectStyle): { kind: "svg"; svg: string } | { kind: "invalid"; error: Error } {
+    const size = chartSize(style);
 
-    return input.renderer === "svg" ? input.svg : renderEChartsSvg(width, height, input.option as EChartsCoreOption, []);
+    if (size.kind === "invalid") {
+        return size;
+    }
+
+    return { kind: "svg", svg: input.renderer === "svg" ? input.svg : renderEChartsSvg(size.width, size.height, input.option as EChartsCoreOption, []) };
 }
 
 export function renderChartExtension(svg: string, style: NormalizedObjectStyle, altText: string, idScope: string): ChartHtml {

@@ -108,4 +108,5 @@ if (options.values.json) {
     console.log(`${changes.length} change${changes.length === 1 ? "" : "s"}`);
 }
 
-process.exit(changes.length === 0 ? 0 : 1);
+// Exits once stdout has taken every line: process.exit() drops what a pipe has not read yet (#1090).
+process.stdout.write("", () => process.exit(changes.length === 0 ? 0 : 1));

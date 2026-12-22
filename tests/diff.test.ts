@@ -889,6 +889,15 @@ describe("npm run diff:decks", () => {
             expect(run(before, before)).toEqual({ exitCode: 0, stdout: "The decks are identical.\n", stderr: "" });
             expect(run(before, after)).toEqual({ exitCode: 1, stdout: "slide 2: added\n1 change\n", stderr: "" });
             expect(JSON.parse(run(before, after, "--json").stdout)).toEqual([{ kind: "slideAdded", slide: 1 }]);
+            // Past the 64 KB a pipe takes at once, the output is whole (#1090).
+            const long = join(directory, "long.json");
+
+            await writeFile(long, JSON.stringify(deck(Array.from({ length: 2500 }, (_, index) => title(`Slide ${index}`)))));
+            // A reader that starts late: the pipe fills and the rest waits in the process.
+            const added = spawnSync("sh", ["-c", '"$0" --import "$1" "$2" "$3" "$4" --json | (sleep 1; cat)', process.execPath, SOURCE_HOOKS, script, before, long]).stdout.toString();
+
+            expect(added.length).toBeGreaterThan(65_536);
+            expect(JSON.parse(added)).toHaveLength(2500);
             const failed = run(before, invalid);
 
             expect(failed.exitCode).toBe(2);

@@ -3,6 +3,12 @@
 import { create, type Font } from "fontkit";
 
 /** Where a face comes from, as a component display list names it: face `index` of the caller's font file `file`, or the deck's `font`th embedded font. */
+/**
+ * Font buffers a renderer may read without copying them: a pool worker's views of the pool's shared memory, which no
+ * caller can write. Not exported from the package.
+ */
+export const OWNED_FONTS = new WeakSet<Uint8Array>();
+
 export type FaceSource = { readonly kind: "file"; readonly file: number; readonly index: number } | { readonly kind: "embedded"; readonly font: number };
 
 /** One face of the caller's font files. `key` names it in the PDFKit document. */

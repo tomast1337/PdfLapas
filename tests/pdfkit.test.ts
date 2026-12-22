@@ -303,6 +303,41 @@ describe("PDFKit renderer", () => {
         await renderer.close();
     });
 
+    // #1084: another render on the renderer's WASM layout resets its warnings while this one awaits its resources.
+    test("overlapping paginated renders each report their own warnings", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts });
+        const tile = Buffer.from(PNG.slice(PNG.indexOf(",") + 1), "base64");
+        const options = { baseUrl: "https://example.test/", loadResource: async () => tile };
+        const broken = { html: `<p><a href="#nowhere">Lorem</a></p><img src="a.png">`, pageSize: PAGE };
+        const clean = { html: `<p>Lorem</p><img src="a.png">`, pageSize: PAGE };
+
+        for (const order of [
+            [broken, clean],
+            [clean, broken],
+        ]) {
+            const results = await Promise.allSettled(order.map(document => renderer.render(document, options)));
+
+            expect(results.map(result => (result.status === "rejected" ? String(result.reason) : "pdf"))).toEqual(order.map(document => (document === broken ? expect.stringContaining("no element has the id 'nowhere'") : "pdf")));
+        }
+    });
+
+    test("writes no link to a slide that has no page, which it reports (#1086)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+        const pdf = Buffer.from(
+            await render(renderer, pres => {
+                pres.addSlide()
+                    .addText("hidden", { x: 1, y: 1, w: 3, h: 1, hyperlink: { slide: 2 } })
+                    .addShape("rect", { x: 1, y: 2, w: 1, h: 1, fill: { color: "FF0000" }, hyperlink: { slide: 2 } })
+                    .addText("first", { x: 1, y: 3, w: 3, h: 1, hyperlink: { slide: 1 } });
+                pres.addSlide().hidden = true;
+            }),
+        ).toString("latin1");
+
+        expect(renderer.warnings()).toContain("a link to slide 2, which has no page, is not drawn");
+        expect(pdf).not.toContain("(slide-2)");
+        expect(pdf.match(/\/S \/GoTo\n\/D \(slide-1\)/g)).toHaveLength(1);
+    });
+
     test("draws a component's nested sized boxes itself and other markup from @pdflapas/wasm's display list (#651, #871)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         const deck = new NodePuppeteerGen(PAGE);
@@ -1061,6 +1096,31 @@ describe("PDFKit renderer", () => {
             ]);
             expect(pageContents(pdf).every(content => /\/I\d+ Do/.test(content))).toBe(true);
             expect(renderer.warnings()).toEqual([]);
+        });
+
+        test("decodes a PNG with transparency once per renderer, not once per render (#1087)", async () => {
+            const image = new MemoryImage({ width: 2, height: 1, numChannels: 4 });
+
+            image.setPixelRgba(0, 0, 255, 0, 0, 0);
+            image.setPixelRgba(1, 0, 255, 0, 0, 255);
+            const data = `data:image/png;base64,${Buffer.from(encodePng({ image })).toString("base64")}`;
+            const deck = new PuppeteerGen(PAGE, { createDocument });
+
+            deck.addSlide().addImage({ data, x: 1, y: 1, w: 2, h: 1 });
+            const { html } = await deck.toHtml();
+            const faces = facesOf(liberationSans);
+            const layOut = wasmComponentLayout(liberationSans, async () => {
+                throw new Error("not used");
+            }).layOut;
+            const rasters = { entries: new Map<string, Uint8Array>(), bytes: 0 };
+            const first = await renderHtml(html, faces, layOut, rasters);
+            const [kept] = rasters.entries.values();
+
+            expect([...rasters.entries.keys()]).toEqual([data]);
+            // The second render draws the kept raster, with the same bytes as a render with a cache of its own.
+            expect((await renderHtml(html, faces, layOut, rasters)).pdf).toEqual(first.pdf);
+            expect(rasters.entries.get(data)).toBe(kept);
+            expect((await renderHtml(html, faces, layOut)).pdf).toEqual(first.pdf);
         });
 
         test("embeds a picture drawn on every slide once (#1015)", async () => {
@@ -2741,6 +2801,22 @@ describe("PDFKit renderer", () => {
         });
         await expect(browserLoadSystemFonts()).rejects.toThrow("only available under Node/Bun");
         await expect(createBrowserPdfkitRenderer({ fonts: systemFonts, onUnsupported: "ignore" as never })).rejects.toThrow('onUnsupported must be "error" or "warn"');
+    });
+
+    test("loadSystemFonts reads every matching file with a g or y pattern (#1084)", async () => {
+        const directory = await mkdtemp(join(tmpdir(), "pdfkit-fonts-"));
+
+        try {
+            for (const name of ["a.ttf", "b.ttf", "c.ttf", "d.ttf"]) {
+                await writeFile(join(directory, name), new Uint8Array([1]));
+            }
+
+            // A g or y flag would make test() skip the name after each match.
+            expect(await loadSystemFonts({ dirs: [directory], match: /\.ttf$/g })).toHaveLength(4);
+            expect(await loadSystemFonts({ dirs: [directory], match: /[a-d]/y })).toHaveLength(4);
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
     });
 
     test("refuses a font it could not draw from when the renderer is created, naming the file (#448)", async () => {

@@ -536,9 +536,12 @@ export function drawLayout(paint: Paint, layout: BoxLayout, along: number, acros
 
                 const link = run.link;
 
-                // A slide link carries href="#slide-N" too: data-slide decides, as in pdf-core.
+                // A slide link carries href="#slide-N" too: data-slide decides, as in pdf-core. One to a slide with no
+                // page was reported (document.ts) and gets no link.
                 if (link?.slide !== undefined) {
-                    doc.goTo(x, y - m.ascent, fragment.width, m.ascent + m.descent, `slide-${link.slide}`);
+                    if (paint.slides.has(link.slide)) {
+                        doc.goTo(x, y - m.ascent, fragment.width, m.ascent + m.descent, `slide-${link.slide}`);
+                    }
                 } else if (link?.href !== undefined) {
                     const checked = linkUrlCheck(link.href, "a text run");
 

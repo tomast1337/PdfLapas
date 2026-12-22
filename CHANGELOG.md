@@ -179,7 +179,9 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
 - `toHtml()`, the self-contained HTML every renderer draws (docs/HTML_PROFILE.md), and `getModel()` /
   `parseModel()` for the JSON model (none of them in 0.1.1); `modelToPdf()` renders a model. [#813](https://github.com/tomast1337/PdfLapas/pull/813)
 - Worker pools: `createWasmRendererPool()` [#610](https://github.com/tomast1337/PdfLapas/pull/610) and
-  `createPdfkitRendererPool()` [#656](https://github.com/tomast1337/PdfLapas/pull/656).
+  `createPdfkitRendererPool()` [#656](https://github.com/tomast1337/PdfLapas/pull/656), with an optional
+  `renderTimeoutMs` that ends and replaces a worker whose render takes longer.
+  [#1088](https://github.com/tomast1337/PdfLapas/issues/1088)
 - `@pdflapas/native`, with a threaded pool, under Bun and, through koffi, Node: a prototype; `@pdflapas/wasm`
   stays the recommended backend. [#613](https://github.com/tomast1337/PdfLapas/pull/613),
   [#1000](https://github.com/tomast1337/PdfLapas/pull/1000)

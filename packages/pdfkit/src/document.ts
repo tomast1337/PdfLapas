@@ -24,7 +24,7 @@ import { type Face, parseFonts, withEmbeddedFaces } from "./fonts";
 import { type ComponentLists, drawSlide } from "./slide";
 import { Effects } from "./effect/index";
 import { embedImagesInOrder } from "./internals";
-import type { Paint, Picture, RenderBudget } from "./paint";
+import type { Paint, Picture, RasterCache, RenderBudget } from "./paint";
 import { createShaper } from "./text/shaper";
 
 /**
@@ -58,7 +58,7 @@ const FIXED_DATE = new Date(0);
 /** The profile's date: UTC to the second or millisecond, as `Date.prototype.toISOString()` writes it. */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
-export async function renderHtml(html: string, faces: readonly Face[], layOut: ComponentLayout): Promise<RenderResult> {
+export async function renderHtml(html: string, faces: readonly Face[], layOut: ComponentLayout, rasters: RasterCache = { entries: new Map(), bytes: 0 }): Promise<RenderResult> {
     const { pageSize } = htmlDocument(html);
     const tree = parseTree(html, "document");
 
@@ -189,6 +189,7 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
     const effects = new Effects();
     const budget: RenderBudget = { decorationPieces: 0, svgPoints: 0, svgElements: 0 };
     const numbers = slides.map((slide, index) => Number(SLIDE_ID.exec(attribute(slide, "id", ""))?.[1] ?? index + 1));
+    const paged = new Set(numbers);
 
     for (const element of descendants(slides)) {
         const target = attribute(element, "data-slide", "");
@@ -218,6 +219,8 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
                     pictures,
                     effects,
                     budget,
+                    slides: paged,
+                    rasters,
                     report,
                     missingFace: (face, chain) => {
                         // The family the text was drawn in: the chain's first face, the first fallback family the caller supplied.
@@ -296,7 +299,7 @@ async function finish(doc: PDFKit.PDFDocument): Promise<Uint8Array> {
  * @pdflapas/wasm, as its render() lays them out, and each page drawn from the display list. The fonts its loader
  * loads are drawn as PDFKit draws any face: parsed with fontkit and embedded as subsets.
  */
-export async function renderDocument(document: HtmlPresentationDocument, options: DocumentRenderOptions, faces: readonly Face[], layOutDocument: DocumentLayout): Promise<RenderResult> {
+export async function renderDocument(document: HtmlPresentationDocument, options: DocumentRenderOptions, faces: readonly Face[], layOutDocument: DocumentLayout, rasters: RasterCache = { entries: new Map(), bytes: 0 }): Promise<RenderResult> {
     const { loadResource } = options;
     // The bytes the loader returns, by URL: what a resource face names.
     const loaded = new Map<string, Uint8Array>();
@@ -369,6 +372,8 @@ export async function renderDocument(document: HtmlPresentationDocument, options
         pictures: new Map(),
         effects: new Effects(),
         budget: { decorationPieces: 0, svgPoints: 0, svgElements: 0 },
+        slides: new Set(),
+        rasters,
     };
     const destinations = new Map<number, Set<number>>();
 

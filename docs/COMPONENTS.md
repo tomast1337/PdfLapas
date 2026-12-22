@@ -431,6 +431,8 @@ than the reader's is invalid.
 ([BACKENDS.md](./BACKENDS.md#paginated-html-documents)) out into pages, loading its URLs as `render()` does, and
 returns the same format with `pages` in place of `components`; `readDocumentDisplayList(json)` checks it into the
 `DocumentDisplayList` type. It is what @pdflapas/pdfkit draws paginated documents from.
+`documentDisplayListWithReport()` returns `{ json, warnings, missingFonts }`, the report read with the JSON, so
+renders overlapping on one renderer cannot swap it.
 
 ```text
 { version: 1,

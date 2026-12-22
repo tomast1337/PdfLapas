@@ -183,8 +183,10 @@ class NativeLibraryRenderer<P, W> implements NativeRenderer {
 
             return take(out[0] ?? 0n, out[1] ?? 0n);
         };
-        const pdf = isProfileDocument(document.html)
-            ? call(handle => symbols.pdflapas_render(handle, html, html.byteLength, out))
+        // The report is read with the PDF, before any await: another render on this renderer resets it.
+        const withReport = (pdf: Uint8Array) => ({ pdf, report: readReport(call(handle => symbols.pdflapas_report(handle, out))) });
+        const { pdf, report } = isProfileDocument(document.html)
+            ? withReport(call(handle => symbols.pdflapas_render(handle, html, html.byteLength, out)))
             : await withDocumentResources(
                   {
                       setResources: (baseUrl, loader) => {
@@ -204,10 +206,10 @@ class NativeLibraryRenderer<P, W> implements NativeRenderer {
                   size,
                   options,
                   "render",
-                  () => call(handle => symbols.pdflapas_render_document(handle, html, html.byteLength, ...size, out)),
+                  () => withReport(call(handle => symbols.pdflapas_render_document(handle, html, html.byteLength, ...size, out))),
               );
 
-        ({ warnings: this.#warnings, missingFonts: this.#missingFonts } = readReport(call(handle => symbols.pdflapas_report(handle, out))));
+        ({ warnings: this.#warnings, missingFonts: this.#missingFonts } = report);
         if (this.#warnings.length && this.#onUnsupported !== "warn") {
             throw unsupportedError(this.#warnings);
         }

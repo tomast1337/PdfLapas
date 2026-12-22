@@ -938,14 +938,16 @@ await renderer.close();
 ```
 
 - **Options.** The same as `createWasmRenderer()` (`fonts`, `onUnsupported`, `onMissingFont`) plus `workers`,
-  which defaults to one per core but one, at most 8, and `buildHtmlInWorkers` (default `false`, see Limits). A render rejects with the error `WasmRenderer.render()` throws
+  which defaults to one per core but one, at most 8, `buildHtmlInWorkers` (default `false`, see Limits) and
+  `renderTimeoutMs`, the longest one render may take, in ms (default: no limit). A render rejects with the error `WasmRenderer.render()` throws
   for the same document; `onMissingFont` runs on the calling thread, so a function works. `warnings()` and
   `missingFonts()` describe the last render to finish, which with several in flight may not be yours.
 - **Memory.** Each worker keeps its own copy of the fonts in WASM memory; the font bytes passed in are shared once.
   With `loadSystemFonts()`'s default set (287 MB of font files on the machine below), 8 workers took the process to
   3.2 GB RSS, about 330 MB per worker; load only the faces your decks use to lower it.
 - **Failures.** A worker that dies is replaced; the render it was running rejects and says so, and the others carry
-  on. `close()` terminates the workers and rejects what is still queued or in flight.
+  on. With `renderTimeoutMs`, a render that takes longer ends its worker the same way: it rejects naming the limit,
+  and the pool starts another worker. `close()` terminates the workers and rejects what is still queued or in flight.
 - **Limits.** Building the deck (the PptxGenJS calls and normalization), resolving its images and building its HTML
   run on the calling thread: about 5.8 ms of CPU per request in the mix below (`bench:load` prints it as "main
   thread ... ms CPU per request"), which caps one process near 140 renders/s; past that, run more processes. The
@@ -990,7 +992,7 @@ await renderer.close();
 ```
 
 - **Options.** The same as `createPdfkitRenderer()` (`fonts`, `onUnsupported`, `onMissingFont`, `imageLimits`) plus
-  `workers`, which defaults to one per core but one, at most 8. Errors, `onMissingFont`, `warnings()`,
+  `workers`, which defaults to one per core but one, at most 8, `workerHeapMb` (below) and `renderTimeoutMs`. Errors, `onMissingFont`, `warnings()`,
   `missingFonts()`, failures and `close()` behave as in the WASM pool above.
 - **Memory.** Each worker parses the fonts into its own fontkit faces; the font bytes passed in are shared once.
   With `loadSystemFonts()`'s default set, 8 workers took the process from 0.4 GB (one renderer) to 3.3-4.5 GB RSS

@@ -151,6 +151,34 @@ describe("createPdfkitRendererPool", () => {
         await killable.close();
     });
 
+    // #1088: a worker that never answers is ended at renderTimeoutMs and replaced.
+    test("rejects a render past renderTimeoutMs and replaces its worker", async () => {
+        let started = 0;
+        const hanging = new PdfkitWorkerPool(
+            () => {
+                started += 1;
+
+                return new Worker(`const { parentPort } = require("node:worker_threads"); parentPort.on("message", () => {}); parentPort.postMessage({ kind: "ready" })`, { eval: true });
+            },
+            1,
+            "ignore",
+            100,
+        );
+
+        await hanging.started();
+        await expect(hanging.render(first)).rejects.toThrow("A PdfkitRendererPool render took longer than renderTimeoutMs (100 ms), so the pool ended its worker; the pool replaced the worker");
+        expect(started).toBe(2);
+        await hanging.close();
+    });
+
+    // #1084: a worker that exits before it is ready is not replaced, so the error must not say it was.
+    test("a pool worker that never started rejects its render saying the pool shrank", async () => {
+        const shrinking = new PdfkitWorkerPool(() => new Worker("setTimeout(() => process.exit(3), 200)", { eval: true }), 1, "ignore");
+
+        await expect(shrinking.render(first)).rejects.toThrow("the worker failed to start and is not replaced; the pool now has 0 workers");
+        await shrinking.close();
+    });
+
     test("rejects renders after close() and rejects bad options", async () => {
         const closing = await createPdfkitRendererPool({ ...options, workers: 1 });
         const pending = closing.render(first).catch((error: unknown) => error);
@@ -160,6 +188,7 @@ describe("createPdfkitRendererPool", () => {
         await expect(closing.render(first)).rejects.toThrow(/is closed/);
         await expect(createPdfkitRendererPool({ fonts: [] })).rejects.toThrow(/requires at least one font/);
         await expect(createPdfkitRendererPool({ fonts, workers: 0 })).rejects.toThrow(/positive integer number of workers, got 0/);
+        await expect(createPdfkitRendererPool({ fonts, workers: 1, renderTimeoutMs: 0 })).rejects.toThrow(/renderTimeoutMs to be a positive integer number of milliseconds, got 0/);
         await expect(createPdfkitRendererPool({ fonts, workers: 1, workerHeapMb: 0.5 })).rejects.toThrow(/workerHeapMb, each worker's heap limit in MB, as a positive integer, got 0.5/);
         // @ts-expect-error: a policy outside the type, as untyped callers pass it.
         await expect(createPdfkitRendererPool({ fonts, workers: 1, onUnsupported: "ignore" })).rejects.toThrow(/onUnsupported must be "error" or "warn", got "ignore"/);

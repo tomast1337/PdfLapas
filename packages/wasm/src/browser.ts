@@ -77,6 +77,11 @@ export type WasmRendererPoolOptions = Omit<WasmRendererOptions, "wasm"> & {
      * `false`: the HTML is built on the calling thread and the workers never load the builder.
      */
     buildHtmlInWorkers?: boolean;
+    /**
+     * The longest one render may take in its worker, in ms. Past it the pool ends the worker, starts another and
+     * rejects the render, so a document that does not finish cannot hold a worker. Default: no limit.
+     */
+    renderTimeoutMs?: number;
 };
 
 /** What createWasmRendererPool() returns (Node/Bun): a renderer whose renders run in worker threads. */
@@ -175,6 +180,14 @@ export class WasmRenderer implements PresentationRenderer {
      * the loader loaded is named by its URL. Read it with `readDocumentDisplayList` from @pdflapas/model.
      */
     async documentDisplayList(document: HtmlPresentationDocument, options: DocumentRenderOptions = {}): Promise<string> {
+        return (await this.documentDisplayListWithReport(document, options)).json;
+    }
+
+    /**
+     * documentDisplayList() with what the layout could not draw and the missing fonts, read with the JSON: unlike
+     * warnings() and missingFonts() afterwards, they cannot be another render's that ran on this renderer meanwhile.
+     */
+    async documentDisplayListWithReport(document: HtmlPresentationDocument, options: DocumentRenderOptions = {}): Promise<{ json: string; warnings: string[]; missingFonts: MissingFont[] }> {
         assertHtmlPresentationDocument(document);
         const { html } = document;
         const size = [Number(document.pageSize?.width), Number(document.pageSize?.height)] as const;
@@ -184,7 +197,7 @@ export class WasmRenderer implements PresentationRenderer {
             throw new Error("documentDisplayList(): a PdfLapas profile document has no pages to lay out: draw it with render(), or its components with componentDisplayList()");
         }
 
-        return await withDocumentResources(binding, html, size, options, "documentDisplayList", () => binding.documentDisplayList(html, ...size));
+        return await withDocumentResources(binding, html, size, options, "documentDisplayList", () => ({ json: binding.documentDisplayList(html, ...size), warnings: binding.warnings(), missingFonts: this.missingFonts() }));
     }
 
     /** Frees the renderer's WebAssembly memory, its fonts included; it cannot be used afterwards. */

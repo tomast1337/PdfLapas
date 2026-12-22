@@ -37,6 +37,13 @@ describe("table auto-pagination", () => {
         expect(heavierLines.map(page => page.rows.length)).toEqual([9, 11, 10]);
     });
 
+    test("a null table margin pages like an unset one, as PptxGenJS reads any falsy margin but 0 (fuzz seed -505106987)", () => {
+        // `as`: untyped JavaScript callers pass null where the types say number or array.
+        const withNull = paginateTableRows(rows(30), { autoPage: true, y: 1, w: 8, margin: null as unknown as number }, PAGE);
+
+        expect(withNull).toEqual(paginateTableRows(rows(30), { autoPage: true, y: 1, w: 8 }, PAGE));
+    });
+
     test("repeats the requested headers and honors the continuation start", () => {
         const input = rows(30);
         const pages = paginateTableRows(

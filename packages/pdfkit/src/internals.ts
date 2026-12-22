@@ -88,13 +88,11 @@ function contentForm(doc: PDFKit.PDFDocument, drawn: readonly Uint8Array[], ctm:
 /**
  * Runs `draw` into a transparency group painted with `opacity`, so overlapping fills and strokes inside fade as one
  * (SVG's and CSS's `opacity`; pdf-core's `push_opacity`), or into one at any opacity with `always`, for a soft mask to
- * apply to as a whole. The drawn content moves out of the page into a form XObject.
+ * apply to as a whole. The drawn content moves out of the page into a form XObject. Returns what `draw` returns.
  */
-export function opacityGroup(doc: PDFKit.PDFDocument, opacity: number, draw: () => void, group: "when-faded" | "always" = "when-faded"): void {
+export function opacityGroup<T>(doc: PDFKit.PDFDocument, opacity: number, draw: () => T, group: "when-faded" | "always" = "when-faded"): T {
     if (opacity >= 1 && group === "when-faded") {
-        draw();
-
-        return;
+        return draw();
     }
 
     const pdf = internals(doc);
@@ -102,13 +100,13 @@ export function opacityGroup(doc: PDFKit.PDFDocument, opacity: number, draw: () 
     const start = content.length;
     const ctm = currentTransform(doc);
 
-    draw();
+    const result = draw();
     const drawn = content.splice(start);
     const inverse = invert(ctm);
 
     // Nothing drawn, or a degenerate transform that shows nothing.
     if (!drawn.length || inverse.kind === "singular") {
-        return;
+        return result;
     }
 
     const form = contentForm(doc, drawn, ctm, { Type: "Group", S: "Transparency" });
@@ -122,6 +120,8 @@ export function opacityGroup(doc: PDFKit.PDFDocument, opacity: number, draw: () 
     doc.fillOpacity(opacity);
     pdf.addContent(`/${name} Do`);
     doc.restore();
+
+    return result;
 }
 
 /**

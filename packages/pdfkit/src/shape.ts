@@ -2,7 +2,7 @@
 // faces and outline of a multi-face preset, with fill, stroke, dashes and line heads (the arrow-head markers), as
 // pdf-core's shape.rs. The shadow on the svg is the object's: slide.ts draws it.
 import { type Color, color } from "./css";
-import { attribute, children, type Element, hasAttribute, hasClass } from "./dom";
+import { attribute, children, type Drawn, type Element, hasAttribute, hasClass, type Read } from "./dom";
 import { captureFill, captureStroke, dash, fill, type Paint, stroke } from "./paint";
 import { pathEnds, type Point, record, replay } from "./path";
 import type { Frame } from "./text/draw";
@@ -24,20 +24,21 @@ type ShapeSpace = {
     readonly heads: ReadonlyMap<string, string>;
 };
 
-function numberAttribute(element: Element, name: string): number {
-    const message = `invalid PdfLapas HTML: <${element.tagName}> attribute '${name}' is missing or not a number`;
+/** The numeric attributes `names` of `element`, in order: the first missing or not a number makes the document invalid. */
+function numberAttributes(element: Element, names: readonly string[]): Read<number[]> {
+    const values: number[] = [];
 
-    if (!hasAttribute(element, name)) {
-        throw new Error(message);
+    for (const name of names) {
+        const value = Number(attribute(element, name, ""));
+
+        if (!hasAttribute(element, name) || !Number.isFinite(value)) {
+            return { kind: "invalid", message: `invalid PdfLapas HTML: <${element.tagName}> attribute '${name}' is missing or not a number` };
+        }
+
+        values.push(value);
     }
 
-    const value = Number(attribute(element, name, ""));
-
-    if (!Number.isFinite(value)) {
-        throw new Error(message);
-    }
-
-    return value;
+    return { kind: "read", value: values };
 }
 
 /** The element's fill or stroke: a visible colour, none, one fully transparent, or a value the renderer does not read (reported). */
@@ -62,7 +63,7 @@ function paintOf(element: Element, name: "fill" | "stroke", paint: Paint): Paint
 }
 
 /** Fills and strokes the path `trace` builds, in viewBox units scaled by `scale` (stroke widths are screen px). */
-function paintGeometry(element: Element, paint: Paint, space: ShapeSpace, trace: (pen: PDFKit.PDFDocument) => void): void {
+function paintGeometry(element: Element, paint: Paint, space: ShapeSpace, trace: (pen: PDFKit.PDFDocument) => void): Drawn {
     const doc = paint.doc;
     const scale = Math.sqrt(space.scaleX * space.scaleY);
 
@@ -86,7 +87,7 @@ function paintGeometry(element: Element, paint: Paint, space: ShapeSpace, trace:
     }
 
     if (!Number.isFinite(width) || !dashes.every(Number.isFinite)) {
-        throw new Error(`invalid PdfLapas HTML: <${element.tagName}> has stroke-width '${attribute(element, "stroke-width", "1")}' and stroke-dasharray '${attribute(element, "stroke-dasharray", "")}'; both must be finite numbers`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: <${element.tagName}> has stroke-width '${attribute(element, "stroke-width", "1")}' and stroke-dasharray '${attribute(element, "stroke-dasharray", "")}'; both must be finite numbers` };
     }
 
     doc.save();
@@ -163,27 +164,41 @@ function paintGeometry(element: Element, paint: Paint, space: ShapeSpace, trace:
             doc.restore();
         }
     }
+
+    return { kind: "drawn" };
 }
 
-function drawGeometry(element: Element, paint: Paint, space: ShapeSpace): void {
+function drawGeometry(element: Element, paint: Paint, space: ShapeSpace): Drawn {
     if (hasAttribute(element, "transform")) {
         paint.report(`a transformed <${element.tagName}> geometry is not drawn`);
     } else if (element.tagName === "rect") {
-        const [x, y, width, height] = ["x", "y", "width", "height"].map(name => numberAttribute(element, name)) as [number, number, number, number]; // `as`: four names map to four numbers
+        const read = numberAttributes(element, ["x", "y", "width", "height"]);
+
+        if (read.kind === "invalid") {
+            return read;
+        }
+
+        const [x = 0, y = 0, width = 0, height = 0] = read.value;
         const [rx, ry] = [Number(attribute(element, "rx", "0")), Number(attribute(element, "ry", "0"))];
 
         if (rx !== ry) {
             paint.report("a rectangle with unequal corner radii is drawn with the horizontal one");
         }
 
-        paintGeometry(element, paint, space, pen => (rx > 0 ? pen.roundedRect(x, y, width, height, rx) : pen.rect(x, y, width, height)));
+        return paintGeometry(element, paint, space, pen => (rx > 0 ? pen.roundedRect(x, y, width, height, rx) : pen.rect(x, y, width, height)));
     } else if (element.tagName === "ellipse") {
-        const [cx, cy, rx, ry] = ["cx", "cy", "rx", "ry"].map(name => numberAttribute(element, name)) as [number, number, number, number]; // `as`: four names map to four numbers
+        const read = numberAttributes(element, ["cx", "cy", "rx", "ry"]);
 
-        paintGeometry(element, paint, space, pen => pen.ellipse(cx, cy, rx, ry));
+        if (read.kind === "invalid") {
+            return read;
+        }
+
+        const [cx = 0, cy = 0, rx = 0, ry = 0] = read.value;
+
+        return paintGeometry(element, paint, space, pen => pen.ellipse(cx, cy, rx, ry));
     } else if (element.tagName === "path") {
         if (!hasAttribute(element, "d")) {
-            throw new Error("invalid PdfLapas HTML: a shape <path> has no 'd'");
+            return { kind: "invalid", message: "invalid PdfLapas HTML: a shape <path> has no 'd'" };
         }
 
         const d = attribute(element, "d", "");
@@ -191,12 +206,16 @@ function drawGeometry(element: Element, paint: Paint, space: ShapeSpace): void {
         // Parsed once: the drawing, the silhouette and the line heads replay the same segments.
         const segments = record(paint.doc, pen => pen.path(d));
 
-        paintGeometry(element, paint, space, pen => replay(pen, segments));
+        return paintGeometry(element, paint, space, pen => replay(pen, segments));
     } else if (element.tagName === "g") {
         // A multi-face preset: every face fills (its fill already shaded, #43), then the outline strokes.
         for (const part of children(element)) {
             if (part.tagName === "path" && (hasClass(part, "shape-face") || hasClass(part, "shape-outline"))) {
-                drawGeometry(part, paint, space);
+                const drawn = drawGeometry(part, paint, space);
+
+                if (drawn.kind === "invalid") {
+                    return drawn;
+                }
             } else {
                 paint.report(`<${part.tagName}> in a shape group is not drawn`);
             }
@@ -204,17 +223,19 @@ function drawGeometry(element: Element, paint: Paint, space: ShapeSpace): void {
     } else {
         paint.report(`shape geometry <${element.tagName}> is not drawn`);
     }
+
+    return { kind: "drawn" };
 }
 
 /** Draws `svg` (an `svg.shape-svg`) stretched over `frame`, as `preserveAspectRatio="none"` maps its viewBox. */
-export function drawShapeSvg(svg: Element, paint: Paint, frame: Frame): void {
+export function drawShapeSvg(svg: Element, paint: Paint, frame: Frame): Drawn {
     const viewBox = attribute(svg, "viewbox", attribute(svg, "viewBox", ""))
         .split(/[\s,]+/)
         .map(Number);
     const [, , boxWidth = Number.NaN, boxHeight = Number.NaN] = viewBox;
 
     if (!(boxWidth > 0 && boxHeight > 0) || !viewBox.every(Number.isFinite)) {
-        throw new Error("invalid PdfLapas HTML: svg.shape-svg has no viewBox of four finite numbers with a positive size");
+        return { kind: "invalid", message: "invalid PdfLapas HTML: svg.shape-svg has no viewBox of four finite numbers with a positive size" };
     }
 
     // A zero-length side's coordinates are all 0 (a straight line), so any scale maps them; take the other side's.
@@ -260,7 +281,11 @@ export function drawShapeSvg(svg: Element, paint: Paint, frame: Frame): void {
         } // the arrow-head markers, read above
 
         if (hasClass(child, "shape-geometry")) {
-            drawGeometry(child, paint, space);
+            const drawn = drawGeometry(child, paint, space);
+
+            if (drawn.kind === "invalid") {
+                return drawn;
+            }
         } else {
             paint.report(`<${child.tagName}> in a shape is not drawn`);
         }
@@ -269,4 +294,6 @@ export function drawShapeSvg(svg: Element, paint: Paint, frame: Frame): void {
     doc.restore();
     // The arrow types only name the heads the markers draw; the shadow attributes are read with the object's shadow.
     reportUnread(svg, new Map(), ["data-line-begin-arrow", "data-line-end-arrow", "data-shape-width", "data-shape-height", "data-shadow-inset"], paint.report);
+
+    return { kind: "drawn" };
 }

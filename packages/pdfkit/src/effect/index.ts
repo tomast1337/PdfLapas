@@ -350,18 +350,18 @@ export class Effects {
 
     /**
      * Runs `draw` while capturing the silhouette of what it draws (only the glyph runs glowing with `effect` when
-     * `glowing`), then puts `effect` under it (over it for an inner shadow). `opacity` is the object's.
+     * `glowing`), then puts `effect` under it (over it for an inner shadow). `opacity` is the object's. Returns what
+     * `draw` returns.
      */
-    under(doc: PDFKit.PDFDocument, effect: Effect, glowing: boolean, opacity: number, report: (what: string) => void, draw: () => void): void {
+    under<T>(doc: PDFKit.PDFDocument, effect: Effect, glowing: boolean, opacity: number, report: (what: string) => void, draw: () => T): T {
         const content = internals(doc).page.content.buffer;
         const contentStart = content.length;
         const inverse = invert(currentTransform(doc));
 
         if (inverse.kind === "singular") {
             report("an effect on a degenerate transform is not drawn");
-            draw();
 
-            return;
+            return draw();
         }
 
         this.#active.push({
@@ -375,7 +375,7 @@ export class Effects {
             events: [],
             open: [],
         });
-        draw();
+        const result = draw();
         // Ends the innermost capture and rasterizes its silhouette into the effect's mask (pdf-core's
         // `Effects::render`); nothing is drawn when nothing was captured.
         const capture = this.#active.pop();
@@ -383,17 +383,17 @@ export class Effects {
         if (capture?.over === "edges") {
             report(`a shadow or glow whose outline has more than ${MAX_CAPTURE_EDGES} edges is not rendered`);
 
-            return;
+            return result;
         }
 
         if (capture?.over === "budget") {
             report(`shadows and glows past ${MAX_RENDER_EDGE_ROWS} mask rows of outline edges per render not rendered`);
 
-            return;
+            return result;
         }
 
         if (!capture || !capture.lines.length) {
-            return;
+            return result;
         }
 
         let [x0, y0, x1, y1] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
@@ -411,7 +411,7 @@ export class Effects {
         const [areaWidth, areaHeight] = [x1 - x0, y1 - y0];
 
         if (!(Number.isFinite(areaWidth) && Number.isFinite(areaHeight) && areaWidth > 0 && areaHeight > 0)) {
-            return;
+            return result;
         }
 
         const scale = Math.min(SAMPLES_PER_PX, MAX_SIDE / Math.max(areaWidth, areaHeight));
@@ -429,13 +429,13 @@ export class Effects {
         if (this.#samples + w * h > MAX_RENDER_SAMPLES) {
             report(`shadows and glows past ${MAX_RENDER_SAMPLES} mask samples per render not rendered`);
 
-            return;
+            return result;
         }
 
         if (!(this.#edgeRows + edgeRows <= MAX_RENDER_EDGE_ROWS)) {
             report(`shadows and glows past ${MAX_RENDER_EDGE_ROWS} mask rows of outline edges per render not rendered`);
 
-            return;
+            return result;
         }
 
         this.#samples += w * h;
@@ -473,7 +473,7 @@ export class Effects {
         const alpha = Uint8Array.from(mask, value => Math.round(value * effect.color.alpha * CHANNEL_MAX));
 
         if (alpha.every(value => value === 0)) {
-            return;
+            return result;
         }
 
         // An inner shadow's offset is in its mask already.
@@ -487,6 +487,8 @@ export class Effects {
 
         this.#image(doc, { rgb, alpha, w, h, x: x0 + dx, y: y0 + dy, width: w / scale, height: h / scale }, opacity);
         content.push(...drawn);
+
+        return result;
     }
 
     /**

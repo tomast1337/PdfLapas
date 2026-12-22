@@ -2,7 +2,7 @@
 // way HTML places them, rows grown until their cells' text fits (a row's `height` is a minimum), then every cell fill,
 // every cell's text through the text box code, and every grid edge once.
 import { type Color, color, px, readStyle, type Style, take, takePx } from "#src/css";
-import { attribute, children, type Element, hasClass } from "#src/dom";
+import { attribute, children, type Drawn, type Element, hasClass, type Invalid, type Read } from "#src/dom";
 import { dash, fill, type Paint, stroke } from "#src/paint";
 import { anchorTop, drawLayout, type Frame, measureBox, turnBox } from "#src/text/draw";
 import type { BoxLayout } from "#src/text/layout";
@@ -59,14 +59,14 @@ const CELL_ATTRIBUTES = SIDES.map(side => `data-border-${side}-dash-array`);
  */
 const MAX_TABLE_GRID_CELLS = 1_000_000;
 
-function invalid(what: string): Error {
-    return new Error(`invalid PdfLapas HTML: ${what}`);
+function invalid(what: string): Invalid {
+    return { kind: "invalid", message: `invalid PdfLapas HTML: ${what}` };
 }
 
 /** `border-<side>: <width>px <solid|dashed> <color>`, or `0px none transparent` when hidden. */
-function readBorder(cell: Element, style: Style, side: (typeof SIDES)[number]): { kind: "border"; border: Border } | { kind: "none" } {
+function readBorder(cell: Element, style: Style, side: (typeof SIDES)[number]): { kind: "border"; border: Border } | { kind: "none" } | Invalid {
     if (!style.has(`border-${side}`)) {
-        throw invalid(`a table cell has no border-${side}`);
+        return invalid(`a table cell has no border-${side}`);
     }
 
     const value = take(style, `border-${side}`, "");
@@ -80,7 +80,7 @@ function readBorder(cell: Element, style: Style, side: (typeof SIDES)[number]): 
     const parsedColor = color(rest.join(" "));
 
     if (parsedWidth.kind === "invalid" || (lineStyle !== "solid" && lineStyle !== "dashed") || parsedColor.kind === "invalid") {
-        throw invalid(`a table cell's border-${side} '${value}' is not '<width>px <solid|dashed> <color>' or '${HIDDEN_BORDER}'`);
+        return invalid(`a table cell's border-${side} '${value}' is not '<width>px <solid|dashed> <color>' or '${HIDDEN_BORDER}'`);
     }
 
     if (!(parsedWidth.value > 0 && Number.isFinite(parsedWidth.value)) || parsedColor.value.alpha <= 0) {
@@ -92,22 +92,22 @@ function readBorder(cell: Element, style: Style, side: (typeof SIDES)[number]): 
     return { kind: "border", border: { width: parsedWidth.value, color: parsedColor.value, ...(dashArray ? { dashArray } : {}) } };
 }
 
-function readSpan(cell: Element, name: string): number {
+function readSpan(cell: Element, name: string): Read<number> {
     const value = attribute(cell, name, "");
 
     if (!SPAN.test(value)) {
-        throw invalid(`a table cell's ${name} '${value}' is missing or not a whole number`);
+        return invalid(`a table cell's ${name} '${value}' is missing or not a whole number`);
     }
 
-    return Math.max(1, Number(value));
+    return { kind: "read", value: Math.max(1, Number(value)) };
 }
 
-function checkLength(what: string, value: number): number {
+function checkLength(what: string, value: number): Read<number> {
     if (!Number.isFinite(value) || value < 0) {
-        throw invalid(`a table ${what} has size ${value}: expected a finite px value >= 0`);
+        return invalid(`a table ${what} has size ${value}: expected a finite px value >= 0`);
     }
 
-    return value;
+    return { kind: "read", value };
 }
 
 /** Running offsets of `sizes`: `sizes.length + 1` grid lines from 0. */
@@ -163,11 +163,11 @@ function strokeGridLine(paint: Paint, edges: readonly (Border | undefined)[], al
 }
 
 /** Draws the `table.slide-table` of a `.slide-table-container` with its top-left grid corner at the object's corner. */
-export function drawTable(container: Element, paint: Paint, box: Frame): void {
+export function drawTable(container: Element, paint: Paint, box: Frame): Drawn {
     const [element, ...extra] = children(container);
 
     if (!element || element.tagName !== "table" || !hasClass(element, "slide-table")) {
-        throw invalid("a table container has no table.slide-table");
+        return invalid("a table container has no table.slide-table");
     }
 
     for (const child of extra) {
@@ -182,7 +182,7 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
     const [colgroup, ...rest] = children(element);
 
     if (colgroup?.tagName !== "colgroup") {
-        throw invalid("table.slide-table must start with <colgroup>");
+        return invalid("table.slide-table must start with <colgroup>");
     }
 
     const columns: number[] = [];
@@ -192,11 +192,17 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
         const width = px(take(colStyle, "width", ""));
 
         if (col.tagName !== "col" || width.kind === "invalid") {
-            throw invalid("a <colgroup> may hold only <col style='width: <n>px'>");
+            return invalid("a <colgroup> may hold only <col style='width: <n>px'>");
         }
 
         reportUnread(col, colStyle, [], report);
-        columns.push(checkLength("column", width.value));
+        const checked = checkLength("column", width.value);
+
+        if (checked.kind === "invalid") {
+            return checked;
+        }
+
+        columns.push(checked.value);
     }
 
     const rows: Row[] = [];
@@ -223,13 +229,31 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
                 }
             }
 
-            let height = checkLength("row", rowHeight);
+            const rowChecked = checkLength("row", rowHeight);
+
+            if (rowChecked.kind === "invalid") {
+                return rowChecked;
+            }
+
+            let height = rowChecked.value;
             const cells: Cell[] = [];
 
             for (const cell of tds) {
                 const cellStyle = readStyle(cell);
-                const [top, right, bottom, left] = [readBorder(cell, cellStyle, "top"), readBorder(cell, cellStyle, "right"), readBorder(cell, cellStyle, "bottom"), readBorder(cell, cellStyle, "left")];
-                const borders: Borders = [top.kind === "border" ? top.border : undefined, right.kind === "border" ? right.border : undefined, bottom.kind === "border" ? bottom.border : undefined, left.kind === "border" ? left.border : undefined];
+                const sides: (Border | undefined)[] = [];
+
+                for (const side of SIDES) {
+                    const border = readBorder(cell, cellStyle, side);
+
+                    if (border.kind === "invalid") {
+                        return border;
+                    }
+
+                    sides.push(border.kind === "border" ? border.border : undefined);
+                }
+
+                const [top, right, bottom, left] = sides;
+                const borders: Borders = [top, right, bottom, left];
                 const background = color(take(cellStyle, "background-color", ""));
                 // The cell margin is the .table-cell-text padding; a td padding would add to it, as pdf-core refuses.
                 const hasPadding = cellStyle.has("padding");
@@ -237,19 +261,19 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
                 const paddingPx = px(padding);
 
                 if (hasPadding && (paddingPx.kind === "invalid" || paddingPx.value !== 0)) {
-                    throw invalid(`a <td>'s padding is '${padding}', expected 0px (the cell margin is the .table-cell-text padding)`);
+                    return invalid(`a <td>'s padding is '${padding}', expected 0px (the cell margin is the .table-cell-text padding)`);
                 }
 
                 const [textBox, ...others] = children(cell);
 
                 if (!textBox || others.length || !hasClass(textBox, "table-cell-text")) {
-                    throw invalid("a <td> must hold one div.table-cell-text");
+                    return invalid("a <td> must hold one div.table-cell-text");
                 }
 
                 const fit = attribute(textBox, "data-text-fit", "none");
 
                 if (fit !== "none") {
-                    throw invalid(`a table cell's data-text-fit is '${fit}', expected 'none' (a cell has no autofit; its row grows to the text)`);
+                    return invalid(`a table cell's data-text-fit is '${fit}', expected 'none' (a cell has no autofit; its row grows to the text)`);
                 }
 
                 const textStyle = readStyle(textBox);
@@ -257,13 +281,28 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
 
                 // A row a merged cell ends in carries its height as its cells' text `min-height` (render/table.ts),
                 // the larger of the two winning, as pdf-core's profile/table.rs reads it.
-                height = Math.max(height, checkLength("cell text min-height", takePx(textStyle, "min-height", 0)));
+                const minHeight = checkLength("cell text min-height", takePx(textStyle, "min-height", 0));
 
+                if (minHeight.kind === "invalid") {
+                    return minHeight;
+                }
+
+                height = Math.max(height, minHeight.value);
                 reportUnread(textBox, textStyle, ["data-text-fit", "data-text-direction", "data-decoration-shift"], report, CELL_TEXT_LAYOUT);
                 reportUnread(cell, cellStyle, CELL_ATTRIBUTES, report, CELL_LAYOUT);
+                const [colspan, rowspan] = [readSpan(cell, "colspan"), readSpan(cell, "rowspan")];
+
+                if (colspan.kind === "invalid") {
+                    return colspan;
+                }
+
+                if (rowspan.kind === "invalid") {
+                    return rowspan;
+                }
+
                 cells.push({
-                    colspan: readSpan(cell, "colspan"),
-                    rowspan: readSpan(cell, "rowspan"),
+                    colspan: colspan.value,
+                    rowspan: rowspan.value,
                     ...(background.kind === "parsed" && background.value.alpha > 0 ? { fill: background.value } : {}),
                     borders,
                     ...(text.kind === "text" ? { text: text.box } : {}),
@@ -277,7 +316,7 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
     if (rows.length * columns.length > MAX_TABLE_GRID_CELLS) {
         report(`a table of ${rows.length} rows and ${columns.length} columns, past ${MAX_TABLE_GRID_CELLS} grid cells, is not drawn; split it into several tables (addTable's autoPage)`);
 
-        return;
+        return { kind: "drawn" };
     }
 
     // HTML's cell placement, which is also how PptxGenJS expands `colspan`/`rowspan` into `hMerge`/`vMerge` slots: each
@@ -459,4 +498,6 @@ export function drawTable(container: Element, paint: Paint, box: Frame): void {
 
         strokeGridLine(paint, vertical.slice(line * rows.length, (line + 1) * rows.length), rowY, along => [x, box.y + along]);
     }
+
+    return { kind: "drawn" };
 }

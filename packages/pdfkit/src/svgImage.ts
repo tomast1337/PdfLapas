@@ -7,7 +7,7 @@
 // effect/svgFilter.ts) rasterized, as PDF has no filter operators. Anything else in the file is reported, not dropped.
 import { MAX_ELEMENT_DEPTH } from "@pdflapas/model";
 import { type Color, color as cssColor, readStyle, type Style, take } from "./css";
-import { attribute, children, descendants, type Element, hasAttribute, isElement, parseTree } from "./dom";
+import { attribute, children, descendants, type Drawn, type Element, hasAttribute, isElement, parseTree } from "./dom";
 import type { Texture } from "./effect/index";
 import { type FilterInput, type FilterPrimitive, type Light, readsSourceColors, type Subregion, type SvgFilter, type TransferFunction, underSource } from "./effect/svgFilter";
 import { alphaOf, colorsOf, DATA_URI, dataUriBytes } from "./imageData";
@@ -271,6 +271,8 @@ type Reader = {
     readonly filters: Map<Element, FilterValue>;
     /** Whether an element being drawn is filtered, and whether its filter reads colours, not only alpha. */
     filtering: "none" | "alpha" | "colors";
+    /** Invalid once a picture inside does not decode: nothing more is drawn, and the picture ends in it. */
+    failed: Drawn;
 };
 
 /** A `<clipPath>`'s outlines in the referencing element's user space, or in its bounding box (`clipPathUnits="objectBoundingBox"`). */
@@ -1509,6 +1511,10 @@ function drawChildren(reader: Reader, parent: Element, inherited: Inherited): vo
 function drawElement(reader: Reader, child: Element, inherited: Inherited): void {
     const doc = reader.paint.doc;
 
+    if (reader.failed.kind === "invalid") {
+        return;
+    }
+
     // `<defs>` draws nothing: readDefinitions has read it; a `<symbol>` draws only where a `<use>` names it, a `<mask>`
     // or `<filter>` where an element names it.
     if (INERT_ELEMENTS.has(child.tagName) || child.tagName === "defs" || child.tagName === "symbol" || child.tagName === "mask" || child.tagName === "filter") {
@@ -1899,7 +1905,9 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
         const raster = pictureOf(reader.paint, dataUri[0], decoded.bytes, mime);
 
         if (raster.kind === "invalid") {
-            throw new Error(raster.message, { cause: raster.cause });
+            reader.failed = raster;
+
+            return;
         }
 
         if (raster.kind === "other" && mime !== "image/svg+xml") {
@@ -1959,7 +1967,12 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
                     effects.clip(doc, segments);
                 }
 
-                drawSvgImage(new TextDecoder().decode(decoded.bytes), reader.paint, viewport, { kind: "image", stretch: mode === "none", filtering: reader.filtering });
+                const inner = drawSvgImage(new TextDecoder().decode(decoded.bytes), reader.paint, viewport, { kind: "image", stretch: mode === "none", filtering: reader.filtering });
+
+                if (inner.kind === "invalid") {
+                    reader.failed = inner;
+                }
+
                 if (reader.filtering !== "none") {
                     effects.closeGroup(1, "none");
                 }
@@ -1981,13 +1994,17 @@ function drawElement(reader: Reader, child: Element, inherited: Inherited): void
                 const colors = reader.filtering === "colors" ? colorsOf(raster.bytes, mime) : undefined;
 
                 if (colors?.kind === "invalid") {
-                    throw new Error(colors.message, { cause: colors.cause });
+                    reader.failed = colors;
+
+                    return;
                 }
 
                 const cast = colors ? { kind: "alpha" as const, alpha: colors.alpha } : alphaOf(raster.bytes, mime);
 
                 if (cast.kind === "invalid") {
-                    throw new Error(cast.message, { cause: cast.cause });
+                    reader.failed = cast;
+
+                    return;
                 }
 
                 const toPixels: Matrix = cast.kind === "alpha" ? [cast.alpha.width / width, 0, 0, cast.alpha.height / height, (-left * cast.alpha.width) / width, (-top * cast.alpha.height) / height] : IDENTITY;
@@ -2332,14 +2349,14 @@ function textOutline(text: { readonly pieces: readonly TextPiece[] }): Segment[]
  * `<image>` (`nested`) draws its picture `stretch`ed when its preserveAspectRatio is `none`, and captured for the filter
  * around it.
  */
-export function drawSvgImage(text: string, paint: Paint, box: Frame, nested: { readonly kind: "picture" } | { readonly kind: "image"; readonly stretch: boolean; readonly filtering: Reader["filtering"] } = { kind: "picture" }): void {
+export function drawSvgImage(text: string, paint: Paint, box: Frame, nested: { readonly kind: "picture" } | { readonly kind: "image"; readonly stretch: boolean; readonly filtering: Reader["filtering"] } = { kind: "picture" }): Drawn {
     const report = (what: string) => paint.report(what);
     const tree = parseTree(text, "fragment");
 
     if (tree.kind === "too-deep") {
         report(`an SVG image's elements nest deeper than ${MAX_ELEMENT_DEPTH} levels; the picture is not drawn`);
 
-        return;
+        return { kind: "drawn" };
     }
 
     const [svg, ...rest] = tree.elements;
@@ -2347,22 +2364,22 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame, nested: { r
     if (!svg || rest.length) {
         report("an SVG image must hold one root <svg> element; the picture is not drawn");
 
-        return;
+        return { kind: "drawn" };
     }
 
     if (svg.tagName !== "svg") {
         report(`an SVG image's root element is <${svg.tagName}>, not <svg>; the picture is not drawn`);
 
-        return;
+        return { kind: "drawn" };
     }
 
     if (attribute(svg, "xmlns", "") !== SVG_NAMESPACE) {
         report(`an SVG image's <svg> must have xmlns="${SVG_NAMESPACE}" (browsers draw nothing without it); the picture is not drawn`);
 
-        return;
+        return { kind: "drawn" };
     }
 
-    const reader: Reader = { paint, report, gradients: new Map(), clips: new Map(), elements: new Map(), using: new Set(), filters: new Map(), filtering: nested.kind === "image" ? nested.filtering : "none" };
+    const reader: Reader = { paint, report, gradients: new Map(), clips: new Map(), elements: new Map(), using: new Set(), filters: new Map(), filtering: nested.kind === "image" ? nested.filtering : "none", failed: { kind: "drawn" } };
     const css = readStyle(svg);
     const inherited = inherit(reader, svg, css, INITIAL);
 
@@ -2390,7 +2407,7 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame, nested: { r
             const stretched = stretch(view, box, report);
 
             if (stretched.kind === "empty") {
-                return;
+                return { kind: "drawn" };
             }
 
             map = stretched.map;
@@ -2403,7 +2420,7 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame, nested: { r
         if (!view || view.length !== 4 || !(vw > 0 && vh > 0)) {
             report(`an SVG image's viewBox '${viewBox}' is not four numbers with a positive size; the picture is not drawn`);
 
-            return;
+            return { kind: "drawn" };
         }
 
         const [mode, slice] = fitValue.trim().split(/\s+/);
@@ -2412,7 +2429,7 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame, nested: { r
             const stretched = stretch(view, box, report);
 
             if (stretched.kind === "empty") {
-                return;
+                return { kind: "drawn" };
             }
 
             map = stretched.map;
@@ -2422,7 +2439,7 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame, nested: { r
             if (!align || (slice !== undefined && slice !== "meet" && slice !== "slice")) {
                 report(`preserveAspectRatio '${fitValue}' on an SVG image is not drawn; the picture is not drawn`);
 
-                return;
+                return { kind: "drawn" };
             }
 
             const scale = (slice === "slice" ? Math.max : Math.min)(box.width / vw, box.height / vh);
@@ -2440,19 +2457,21 @@ export function drawSvgImage(text: string, paint: Paint, box: Frame, nested: { r
     doc.transform(sx, 0, 0, sy, tx, ty);
     drawChildren(reader, svg, inherited);
     doc.restore();
+
+    return reader.failed;
 }
 
 /**
  * Draws a chart object's `<svg>` (`.slide-chart`, docs/HTML_PROFILE.md) into its box, clipped to it (`overflow:
  * hidden`): 100% of the box, its viewBox centred and met as Chromium lays it out, read by the same subset as a picture.
  */
-export function drawSvgChart(svg: Element, paint: Paint, box: Frame): void {
-    const reader: Reader = { paint, report: paint.report, gradients: new Map(), clips: new Map(), elements: new Map(), using: new Set(), filters: new Map(), filtering: "none" };
+export function drawSvgChart(svg: Element, paint: Paint, box: Frame): Drawn {
+    const reader: Reader = { paint, report: paint.report, gradients: new Map(), clips: new Map(), elements: new Map(), using: new Set(), filters: new Map(), filtering: "none", failed: { kind: "drawn" } };
     const css = readStyle(svg);
     const doc = paint.doc;
 
     if (svg.tagName !== "svg" || attribute(svg, "width", "") !== "100%" || attribute(svg, "height", "") !== "100%") {
-        throw new Error(`invalid PdfLapas HTML: a chart object must hold one <svg width="100%" height="100%">, found <${svg.tagName}>`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: a chart object must hold one <svg width="100%" height="100%">, found <${svg.tagName}>` };
     }
 
     const inherited = inherit(reader, svg, css, INITIAL);
@@ -2463,7 +2482,7 @@ export function drawSvgChart(svg: Element, paint: Paint, box: Frame): void {
     const [vx = 0, vy = 0, vw = 0, vh = 0] = list.kind === "numbers" ? list.numbers : [];
 
     if (hasAttribute(svg, "viewBox") && (list.kind === "invalid" || list.numbers.length !== 4 || !(vw > 0 && vh > 0))) {
-        throw new Error(`invalid PdfLapas HTML: a chart's viewBox '${attribute(svg, "viewBox", "")}' is not four numbers with a positive size`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: a chart's viewBox '${attribute(svg, "viewBox", "")}' is not four numbers with a positive size` };
     }
 
     const scale = vw > 0 && vh > 0 ? Math.min(box.width / vw, box.height / vh) : 1;
@@ -2473,4 +2492,6 @@ export function drawSvgChart(svg: Element, paint: Paint, box: Frame): void {
     doc.transform(scale, 0, 0, scale, box.x + (vw > 0 ? (box.width - vw * scale) / 2 : 0) - vx * scale, box.y + (vh > 0 ? (box.height - vh * scale) / 2 : 0) - vy * scale);
     drawChildren(reader, svg, inherited);
     doc.restore();
+
+    return reader.failed;
 }

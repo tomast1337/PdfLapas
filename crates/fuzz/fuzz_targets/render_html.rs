@@ -1,4 +1,5 @@
-//! Mutated profile HTML into one shared `Renderer`, as a server shares one `WasmRenderer`: any
+//! Mutated profile HTML into one shared `Renderer`, as a server shares one `WasmRenderer`: rendered, measured
+//! (`measure_text`) and its components laid out (`component_display_list`), what `@pdflapas/pdfkit` reads. Any
 //! panic is a bug (GHSA-fmx3-qwqc-h37c). An `Err` is the expected answer to invalid HTML.
 //! Seeds: `node --import ./scripts/sourceHooks.ts scripts/export-fuzz-seeds.ts`; how to run: docs/FUZZING.md.
 #![no_main]
@@ -25,6 +26,8 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(html) = std::str::from_utf8(data) {
         RENDERER.with_borrow_mut(|renderer| {
             let _ = renderer.render_html(html);
+            let _ = renderer.measure_text(html);
+            let _ = renderer.component_display_list(html);
         });
     }
 });

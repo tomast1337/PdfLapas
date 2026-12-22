@@ -2,12 +2,13 @@
 
 The WASM renderer must not panic on any input. In the wasm build a panic traps the instance, and every
 later render on the same `WasmRenderer` fails ([GHSA-fmx3-qwqc-h37c](https://github.com/tomast1337/PdfLapas/security/advisories/GHSA-fmx3-qwqc-h37c)).
-`crates/fuzz` holds two [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) targets for `pdf-core`:
+`crates/fuzz` holds three [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) targets for `pdf-core`:
 
-| Target        | Input                | What it does                                                                                                            |
-| ------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `render_html` | mutated profile HTML | `Renderer::render_html` on one renderer shared by every input, as a server shares one `WasmRenderer`                    |
-| `add_font`    | mutated font bytes   | `Renderer::add_font`, then a text deck (`fuzz_targets/add_font.html`) drawn in that face: shaping, outlines, subsetting |
+| Target            | Input                | What it does                                                                                                                                      |
+| ----------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `render_html`     | mutated profile HTML | `Renderer::render_html`, `measure_text` and `component_display_list` on one renderer shared by every input, as a server shares one `WasmRenderer` |
+| `render_document` | mutated HTML and CSS | `Renderer::render_document` and `document_display_list` on one shared renderer without a loader: the paginated path                               |
+| `add_font`        | mutated font bytes   | `Renderer::add_font`, then a text deck (`fuzz_targets/add_font.html`) drawn in that face: shaping, outlines, subsetting                           |
 
 A returned `Err` is the expected answer to invalid input. A panic, an abort, a timeout or running out of
 memory is a bug.
@@ -34,6 +35,9 @@ deck, one document per slide:
 node --import ./scripts/sourceHooks.ts scripts/export-fuzz-seeds.ts   # writes crates/fuzz/corpus/render_html/
 ```
 
+`render_document` has no seeds: it starts from its dictionary, `fuzz/render_document.dict` (HTML, CSS and `@page`
+constructs).
+
 `add_font` starts from small real fonts: a TrueType (glyf), a CFF and a colour bitmap (CBDT) face. Subset
 them to keep the inputs small, for example with fontTools:
 
@@ -56,6 +60,8 @@ and extreme numbers the mutator splices in.
 cd crates
 FUZZ_FONTS=/usr/share/fonts/liberation/LiberationSans-Regular.ttf \
   cargo +nightly fuzz run render_html -- -dict=fuzz/render_html.dict -max_total_time=900 -max_len=131072 -timeout=10 -rss_limit_mb=4096
+FUZZ_FONTS=/usr/share/fonts/liberation/LiberationSans-Regular.ttf \
+  cargo +nightly fuzz run render_document -- -dict=fuzz/render_document.dict -max_total_time=900 -max_len=131072 -timeout=10 -rss_limit_mb=4096
 cargo +nightly fuzz run add_font -- -max_total_time=900 -max_len=65536 -timeout=10 -rss_limit_mb=4096
 ```
 
@@ -69,7 +75,7 @@ A crash leaves its input in `crates/fuzz/artifacts/<target>/`. Reproduce it with
 `.github/workflows/fuzz.yml` runs every night, and on demand from the Actions tab (`workflow_dispatch`, with the
 seconds per target and the property scale as inputs). It is not a required check.
 
-- **Rust targets.** `render_html` and `add_font` run for 600 seconds each, with the seeds and limits above.
+- **Rust targets.** `render_html`, `render_document` and `add_font` run for 600 seconds each, with the seeds and limits above.
   The corpus each night grows is kept in the Actions cache, so the next night starts from it.
 - **TypeScript properties.** The fast-check properties in `tests/*.fuzz.test.ts` (PptxGenJS API options,
   `parseModel()`, the image pixel scan, `PdfkitRenderer.render()` over mutated HTML, and the font and image bytes

@@ -34,3 +34,10 @@ path = "fuzz_targets/add_font.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "render_document"
+path = "fuzz_targets/render_document.rs"
+test = false
+doc = false
+bench = false

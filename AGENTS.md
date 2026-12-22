@@ -177,6 +177,13 @@ group, each entry with its reason (#1082).
       checked.
     - `render/chart.ts`: `renderChart()` on a chart without a positive size, which only a parseModel() model
       holds (addChart() refuses it). It stays a RangeError; ChartHtml's `invalid` is thrown as a TypeError.
+- pdfkit:
+    - `path.ts` `record()`: a recorded path that writes page content is a PdfLapas bug, not bad input.
+    - `nodeWorker.ts`: the worker file run as anything but a pool's worker thread; it is an entry point with
+      no caller to hand a value to.
+    - `text/shaper.ts` `Shaper.width()`: fontkit reads a damaged face's tables only when text needs them,
+      mid-layout; `width()` returns a number to a dozen places in the text layout, and threading a result
+      through all of them buys the user nothing over the error it throws now.
 
 **One topic per file, and the path says what it is.** Folder = domain, file name = what the code
 does. Glance test: from the path alone you can tell what is inside without opening it, so no

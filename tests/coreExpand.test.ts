@@ -322,6 +322,18 @@ describe("core spec expansion", () => {
                 ["legal/1/body", { text: "South" }],
             ]);
         });
+
+        test("a parameter named id keeps its value; only the use's own id is scoped", () => {
+            const blocks: BlockLibrary = { "label@1": { params: { id: { type: "string" } }, objects: [text({ x: 0, y: 0, w: 1, h: 1 }, [{ runs: [{ param: "id" }] }] as never)] } };
+            const spec = expandSpec(page([{ repeat: "rows", each: { kind: "block", id: "b", use: "label@1", params: { id: "INV-42" } } }]) as DocumentInput, { data: { rows: [1, 2] }, blocks });
+            const runs: unknown[] = [];
+
+            for (const object of spec.pages[0]!.objects) {
+                runs.push(object.kind === "text" && typeof object.content !== "string" ? object.content[0]!.runs[0] : undefined);
+            }
+
+            expect(runs).toEqual(["INV-42", "INV-42"]);
+        });
     });
 
     describe("binding", () => {

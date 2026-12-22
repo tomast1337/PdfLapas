@@ -91,6 +91,11 @@ describe("decoded-pixel limits (#360)", () => {
         expect(() => checkImagePixels(`<img src="data:image/png,${percent}">`, limits)).toThrow(over);
         expect(() => checkImagePixels(`<img src="data&colon;image/png;base64&comma;${base64}">`, limits)).toThrow(over);
         expect(() => checkImagePixels(`<div style="background: url(data\\3a image/png;base64,${base64})"></div>`, limits)).toThrow(over);
+        // The URL parser drops every tab, CR and LF, in the scheme, the parameters and an unencoded payload (#1107).
+        expect(() => checkImagePixels(`<img src="da\nta:image/png;base64,${base64}">`, limits)).toThrow(over);
+        expect(() => checkImagePixels(`<img src="dat&#9;a:image/png;base64,${base64}">`, limits)).toThrow(over);
+        expect(() => checkImagePixels(`<img src="data\t:image/png;ba\r\nse64,${base64}">`, limits)).toThrow(over);
+        expect(() => checkImagePixels(`<img src="data:image/png,${percent.slice(0, 51)}\t${percent.slice(51)}">`, limits)).toThrow(over);
         expect(() => checkImagePixels(`<img src="${svgUri(`data:image/png;base64,${base64}`)}">`, limits)).toThrow(over);
         // Nested two deep, in a percent-encoded SVG whose encoding hides the inner `data:`, and in a UTF-16 document.
         expect(() => checkImagePixels(`<img src="${svgUri(svgUri(`data:image/png;base64,${base64}`))}">`, limits)).toThrow(over);

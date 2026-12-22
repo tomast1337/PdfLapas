@@ -139,11 +139,13 @@ export type ParagraphStyle = {
 export type Run = string | ({ text: string } & TextStyle);
 
 /**
- * One paragraph: its runs, and the style its runs inherit.
+ * One paragraph: its runs, and the style its runs inherit. `alignLast: "justify"` justifies a justified paragraph's last
+ * line too, and those a line break ends (CSS `text-align-last`): a flow's layout sets it on the first part of a split
+ * justified paragraph, whose last line is not the paragraph's.
  *
  * @experimental The core spec may change in a minor release.
  */
-export type Paragraph = { runs: readonly Run[]; id?: SpecId } & ParagraphStyle & TextStyle;
+export type Paragraph = { runs: readonly Run[]; id?: SpecId; alignLast?: "justify" } & ParagraphStyle & TextStyle;
 
 /**
  * A text box. `content` as a string is one paragraph per `"\n"`. `inset` is in points: one value for every side, or

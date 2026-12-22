@@ -141,7 +141,7 @@ const paragraphStyleFields = {
 
 const runObjectSchema = z.strictObject({ text: z.string(), ...textStyleFields });
 const runSchema = shaped(value => (typeof value === "string" ? z.string() : runObjectSchema));
-const paragraphFields = { runs: z.array(runSchema).min(1, { error: 'a paragraph needs at least one run; write [""] for an empty one' }), id: idSchema, ...paragraphStyleFields, ...textStyleFields };
+const paragraphFields = { runs: z.array(runSchema).min(1, { error: 'a paragraph needs at least one run; write [""] for an empty one' }), id: idSchema, alignLast: z.literal("justify").optional(), ...paragraphStyleFields, ...textStyleFields };
 const paragraphsSchema = z.array(z.strictObject(paragraphFields)).min(1);
 const contentSchema = shaped(value => (typeof value === "string" ? z.string() : paragraphsSchema));
 const valignSchema = z.enum(["top", "middle", "bottom"]).optional();

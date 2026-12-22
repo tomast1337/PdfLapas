@@ -82,6 +82,8 @@ style?, start? }` (a PptxGenJS `numberType` name such as `"arabicPeriod"`, `"alp
   makes a list of all its paragraphs. PptxGenJS has no bullet colour, so the spec has none.
 - `tabStops`: `[{ position, align? }]`, `position` in inches from the text's left edge, `align` `"left"` (default),
   `"center"`, `"right"` or `"decimal"`; a `"\t"` in a run moves to the next stop.
+- A paragraph's `alignLast: "justify"` justifies a justified paragraph's last line too, and the lines a `"\n"` ends
+  (CSS `text-align-last`); PptxGenJS has no such option. A flow sets it on the first part of a split paragraph.
 - A page's `background` is `{ color }` or `{ image }`, a picture as an image `source` (read within `imageSources`)
   stretched over the page; without one the page is white.
 - A page's `pageNumber` is `{ frame: { x, y, w, h }, style?: { font, size, color, bold }, align?, valign?, inset?, format? }`:
@@ -332,7 +334,8 @@ const { value: pdf, flows, layoutWarnings } = await toPdf(spec);
 - A paragraph split between boxes goes on in the next box from its next line, with the same paragraph style: its rest
   has the same bullet indent, with a bullet that draws nothing (U+00A0), and the spaces its first part ends in are
   left out (they hang past the line, as they do in one tall box). The line before the split is the first part's last
-  line, so a justified paragraph draws it unjustified, as any last line.
+  line but not the paragraph's, so a justified paragraph's first part takes `alignLast: "justify"` and draws it
+  justified, as one tall box does (unless the part holds a line break, which `alignLast` would justify too).
 - Numbered paragraphs count on from box to box as they count in one tall box, by the target's rules (a list goes on
   at its level while its style and start stay; a paragraph ends the lists at its level and deeper; PowerPoint skips
   an empty numbered paragraph, LibreOffice restarts after it): each box's lists start at the number their first

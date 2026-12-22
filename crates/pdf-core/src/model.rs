@@ -386,6 +386,8 @@ pub(crate) enum ParagraphAlign {
 pub(crate) struct Paragraph {
     pub(crate) runs: Vec<Run>,
     pub(crate) align: ParagraphAlign,
+    /// `text-align-last: justify` (`NormalizedTextParagraph.alignLast`): a justified paragraph's last line is justified too.
+    pub(crate) justify_last: bool,
     pub(crate) rtl: bool,
     pub(crate) line_box: LineBox,
     pub(crate) space_before: f32,
@@ -859,6 +861,7 @@ pub(crate) mod build {
         Paragraph {
             runs,
             align: ParagraphAlign::Left,
+            justify_last: false,
             rtl: false,
             line_box: LineBox {
                 height,

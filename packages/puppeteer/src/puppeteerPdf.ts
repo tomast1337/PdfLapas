@@ -1449,7 +1449,8 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
     // Justifies each `text-justify: inter-word` paragraph (docs/HTML_PROFILE.md, Text) at its spaces only, which Chromium
     // has no `text-justify` for: its `auto` widens every Han character too. The paragraph is laid out left-aligned, which
     // moves no break, and each line that CSS justifies (not the last, not one ending in a soft break) gets the
-    // `word-spacing` that takes its last character to the right edge, on spans around its text. A line without a space
+    // `word-spacing` that takes its last character to the right edge, on spans around its text (the last line too, and
+    // those ending in a soft break, with `text-align-last: justify`). A line without a space
     // stays at its start, as `inter-word` says, and the spaces a paragraph starts with stay outside the spans. The
     // spacing must not move a break: a paragraph in which a line no longer fits after it (the line breaker sums widths
     // its own way) goes back to left-aligned, every break where it was.
@@ -1474,8 +1475,16 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
             const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
             const LAYOUT_UNIT = 1 / 64;
 
+            // A paragraph with `text-align-last: justify` has its last line widened too.
+            const lastToo = new Set<HTMLElement>();
+
             for (const paragraph of paragraphs) {
+                if (paragraph.style.textAlignLast === "justify") {
+                    lastToo.add(paragraph);
+                }
+
                 paragraph.style.textAlign = "left";
+                paragraph.style.textAlignLast = "";
             }
 
             const range = document.createRange();
@@ -1520,17 +1529,21 @@ async function prepareForPrint(maxTextFitSteps: number, maxLineStartRelayouts: n
                     }
                 }
 
-                for (const [index, line] of lines.slice(0, -1).entries()) {
+                for (const [index, line] of (lastToo.has(paragraph) ? lines : lines.slice(0, -1)).entries()) {
                     const last = line[line.length - 1];
                     const next = lines[index + 1]?.[0];
 
-                    if (!last || !next) {
+                    if (!last || (!next && !lastToo.has(paragraph))) {
                         continue;
                     }
 
-                    range.setStart(last.node, last.offset + 1);
-                    range.setEnd(next.node, next.offset);
-                    if (range.cloneContents().querySelector("br")) {
+                    if (next) {
+                        range.setStart(last.node, last.offset + 1);
+                        range.setEnd(next.node, next.offset);
+                    }
+
+                    // With `text-align-last: justify` a line a soft break ends is widened too, as CSS says.
+                    if (next && !lastToo.has(paragraph) && range.cloneContents().querySelector("br")) {
                         continue;
                     }
 

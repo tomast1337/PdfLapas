@@ -182,6 +182,7 @@ describe("the measured East Asian boxes, in both renderers", () => {
     const drawn = (selected: readonly EastAsianBreakCase[], lines: number[][]) => selected.map(({ label }, index) => ({ label, lines: lines[index] }));
     // Measured against PowerPoint's PDF export of the same decks.
     const measured = cases;
+    // Microsoft's SimSun is not freely redistributable, so CI never has it and these tests skip there; they run where it is installed.
     const ready = simSun !== undefined && pdftotext !== null;
 
     test.skipIf(!ready)(

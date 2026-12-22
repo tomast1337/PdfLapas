@@ -15,7 +15,8 @@ import { existsSync } from "node:fs";
 
 afterAll(closeBrowser);
 
-// The Microsoft faces PowerPoint draws these characters in: the test skips itself without them (the visual image has none).
+// The Microsoft faces PowerPoint draws these characters in: the test skips itself without them. They are not freely
+// redistributable, so CI and the visual image never have them.
 const installed = installedAdvances("MS Gothic") !== undefined && installedAdvances("Microsoft JhengHei") !== undefined;
 const hasPdffonts = spawnSync("pdffonts", ["-v"]).status === 0;
 const wasmBuilt = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm"));

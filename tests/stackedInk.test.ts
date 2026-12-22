@@ -18,6 +18,7 @@ import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { spawnSync } from "node:child_process";
+import { installedFontFile } from "./installedFonts";
 import { onPath } from "./onPath";
 
 afterAll(closeBrowser);
@@ -595,7 +596,7 @@ describe("stacked by glyph ink (#740)", () => {
 
     // Both renderers step the glyphs where the HTML puts them: from one baseline to the next the first glyph's ink below
     // its baseline, the room below it, the next one's room above and its ink above its baseline; a space adds its rooms.
-    const liberationSans = "/usr/share/fonts/liberation/LiberationSans-Regular.ttf";
+    const liberationSans = installedFontFile("Liberation Sans", "LiberationSans-Regular.ttf");
     const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 
     test.skipIf(!existsSync(liberationSans) || !pdftotext)("steps the glyphs by their ink in Chromium and in WASM", async () => {

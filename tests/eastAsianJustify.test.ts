@@ -74,6 +74,7 @@ describe("justification on the PowerPoint target", () => {
 
 describe("the measured justified boxes, in both renderers", () => {
     const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
+    // Microsoft's SimSun is not freely redistributable, so CI never has it and these tests skip there; they run where it is installed.
     const ready = pdftotext !== null && ["SimSun", "Arial"].every(face => installedAdvances(face, false, false) !== undefined);
     const deck = (presentation: PuppeteerGenPowerPoint) => {
         for (const { runs } of CASES) {
@@ -162,6 +163,7 @@ describe("the measured justified boxes, in both renderers", () => {
 
 describe("the spacing pass moves no line break", () => {
     const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
+    // Microsoft's Calibri and Microsoft JhengHei are not freely redistributable, so CI never has them and this skips there.
     const ready = pdftotext !== null && ["Calibri", "Microsoft JhengHei"].every(face => installedAdvances(face, false, false) !== undefined);
     // Placeholder phrases: Han with 。 and full-width brackets, and runs of two or three English words.
     const HAN_PHRASES = ["這是用於測量", "文字間距的範例", "內容我們需要", "足夠長的一行", "來讀出每個字元的寬度", "以及整行比較。", "範例（內容）", "測量。"];

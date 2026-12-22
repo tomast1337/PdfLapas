@@ -195,9 +195,12 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
         report(`<${element.tagName} class="${attribute(element, "class", "")}"> is not a slide object the renderer draws`);
     }
 
-    // A slide link carries href="#slide-N" too: data-slide decides, as in pdf-core.
+    // A slide link carries href="#slide-N" too: data-slide decides, as in pdf-core. One to a slide with no page was
+    // reported (document.ts) and gets no link.
     if (hasAttribute(element, "data-slide") && element.tagName === "a") {
-        doc.goTo(box.x, box.y, box.width, box.height, `slide-${attribute(element, "data-slide", "")}`);
+        if (paint.slides.has(Number(attribute(element, "data-slide", "")))) {
+            doc.goTo(box.x, box.y, box.width, box.height, `slide-${attribute(element, "data-slide", "")}`);
+        }
     } else if (hasAttribute(element, "href") && element.tagName === "a") {
         const href = attribute(element, "href", "");
 

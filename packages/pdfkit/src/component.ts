@@ -402,9 +402,7 @@ export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: read
 export type WasmModule = {
     createWasmRenderer(options: { fonts: readonly Uint8Array[] }): Promise<{
         componentDisplayList(document: HtmlPresentationDocument): string;
-        documentDisplayList(document: HtmlPresentationDocument, options: DocumentRenderOptions): Promise<string>;
-        warnings(): string[];
-        missingFonts(): MissingFont[];
+        documentDisplayListWithReport(document: HtmlPresentationDocument, options: DocumentRenderOptions): Promise<{ json: string; warnings: string[]; missingFonts: MissingFont[] }>;
         close(): void;
     }>;
 };
@@ -444,9 +442,8 @@ export function wasmComponentLayout(fonts: readonly Uint8Array[], importWasm: ()
                 return wasm;
             }
 
-            const json = await wasm.renderer.documentDisplayList(document, options);
-
-            return { kind: "json", json, warnings: wasm.renderer.warnings(), missingFonts: wasm.renderer.missingFonts() };
+            // The report comes with the JSON: read after the await, it could be another render's on this renderer.
+            return { kind: "json", ...(await wasm.renderer.documentDisplayListWithReport(document, options)) };
         },
         close: async () => {
             const wasm = await loaded?.catch(() => undefined);

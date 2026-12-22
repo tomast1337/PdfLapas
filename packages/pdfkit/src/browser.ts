@@ -16,7 +16,8 @@ import {
 } from "@pdflapas/model";
 import { type WasmModule, wasmComponentLayout } from "./component";
 import { renderDocument, renderHtml } from "./document";
-import { type Face, parseFonts } from "./fonts";
+import type { RasterCache } from "./paint";
+import { type Face, OWNED_FONTS, parseFonts } from "./fonts";
 
 /** How PDFKit's number() begins the error it throws for a number it cannot write (pdfkit/js/pdfkit.js). */
 const PDFKIT_UNSUPPORTED_NUMBER = "unsupported number: ";
@@ -56,6 +57,11 @@ export type PdfkitRendererPoolOptions = PdfkitRendererOptions & {
      * process with it.
      */
     workerHeapMb?: number;
+    /**
+     * The longest one render may take in its worker, in ms. Past it the pool ends the worker, starts another and
+     * rejects the render, so a document that does not finish cannot hold a worker. Default: no limit.
+     */
+    renderTimeoutMs?: number;
 };
 
 /** What createPdfkitRendererPool() returns (Node/Bun): a renderer whose renders run in worker threads. */
@@ -83,6 +89,7 @@ export class PdfkitRenderer implements PresentationRenderer {
     readonly #onMissingFont: MissingFontPolicy;
     readonly #imageLimits: Required<ImagePixelLimits>;
     readonly #components: ReturnType<typeof wasmComponentLayout>;
+    readonly #rasters: RasterCache = { entries: new Map(), bytes: 0 };
     #warnings: readonly string[] = [];
     #missingFonts: readonly MissingFont[] = [];
 
@@ -98,11 +105,11 @@ export class PdfkitRenderer implements PresentationRenderer {
         }
 
         // The renderer reads the fonts at every render (and the component layout later still): copied once, so what the
-        // caller writes into its buffers afterwards changes nothing.
+        // caller writes into its buffers afterwards changes nothing. A pool worker's shared fonts are read in place.
         const owned: Uint8Array[] = [];
 
         for (const font of fonts) {
-            owned.push(font.slice());
+            owned.push(OWNED_FONTS.has(font) ? font : font.slice());
         }
 
         const parsed = parseFonts(owned);
@@ -141,7 +148,7 @@ export class PdfkitRenderer implements PresentationRenderer {
         }
 
         try {
-            result = profile ? await renderHtml(document.html, this.#faces, this.#components.layOut) : await renderDocument(document, options, this.#faces, this.#components.layOutDocument);
+            result = profile ? await renderHtml(document.html, this.#faces, this.#components.layOut, this.#rasters) : await renderDocument(document, options, this.#faces, this.#components.layOutDocument, this.#rasters);
         } catch (error) {
             // PDFKit writes no number at or past 1e21 (nor NaN) and throws its own message, which names no input: a
             // length in the HTML, or one it is multiplied into (an em thickness times the font size), is that large.

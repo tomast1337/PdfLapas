@@ -31,7 +31,7 @@ const DEFAULT_WORKER_HEAP_MB = 2048;
 type PoolJob = { readonly document: HtmlPresentationDocument; readonly resolve: (pdf: Uint8Array) => void; readonly reject: (error: unknown) => void };
 
 /** A worker thread and the one document it renders, if any: one document in flight per worker. */
-type PoolSlot = { readonly thread: Worker; job: PoolJob | undefined; ready: boolean; crash: Error | undefined };
+type PoolSlot = { readonly thread: Worker; job: PoolJob | undefined; ready: boolean; crash: Error | undefined; timer: ReturnType<typeof setTimeout> | undefined; timedOut: boolean };
 
 /**
  * PdfkitRenderers in worker threads (Node/Bun only), so renders use several cores and never block the caller's event
@@ -44,14 +44,16 @@ export class PdfkitWorkerPool implements PdfkitRendererPool {
     readonly #onMissingFont: MissingFontPolicy;
     readonly #slots: PoolSlot[] = [];
     readonly #queue: PoolJob[] = [];
+    readonly #renderTimeoutMs: number | undefined;
     #closed = false;
     #startError: Error | undefined;
     #warnings: readonly string[] = [];
     #missingFonts: readonly MissingFont[] = [];
 
     /** createPdfkitRendererPool() is the way in: it builds `spawn`, which starts one worker thread on nodeWorker. */
-    constructor(spawn: () => Worker, workers: number, onMissingFont?: MissingFontPolicy) {
+    constructor(spawn: () => Worker, workers: number, onMissingFont?: MissingFontPolicy, renderTimeoutMs?: number) {
         this.#spawn = spawn;
+        this.#renderTimeoutMs = renderTimeoutMs;
         this.#onMissingFont = missingFontPolicy(onMissingFont);
         for (let index = 0; index < workers; index++) {
             this.#start();
@@ -75,7 +77,7 @@ export class PdfkitWorkerPool implements PdfkitRendererPool {
     }
 
     #start(): void {
-        const slot: PoolSlot = { thread: this.#spawn(), job: undefined, ready: false, crash: undefined };
+        const slot: PoolSlot = { thread: this.#spawn(), job: undefined, ready: false, crash: undefined, timer: undefined, timedOut: false };
 
         this.#slots.push(slot);
         slot.thread.on("message", (message: PoolWorkerMessage) => {
@@ -96,6 +98,7 @@ export class PdfkitWorkerPool implements PdfkitRendererPool {
 
             const job = slot.job;
 
+            clearTimeout(slot.timer);
             slot.job = undefined;
             slot.thread.unref();
             this.#warnings = message.warnings;
@@ -119,13 +122,18 @@ export class PdfkitWorkerPool implements PdfkitRendererPool {
             slot.crash = error;
         });
         slot.thread.on("exit", code => {
+            clearTimeout(slot.timer);
             this.#slots.splice(this.#slots.indexOf(slot), 1);
             if (slot.job !== undefined) {
                 // `as`: Node's worker errors carry a string `code`; ERR_WORKER_OUT_OF_MEMORY is the heap limit (workerHeapMb).
                 const outOfMemory = (slot.crash as { code?: unknown } | undefined)?.code === "ERR_WORKER_OUT_OF_MEMORY";
-                const message = outOfMemory
-                    ? "A PdfkitRendererPool worker reached its heap limit (workerHeapMb) while rendering this document, and the pool replaced it; check the document's images and the pool's fonts, or raise workerHeapMb"
-                    : `A PdfkitRendererPool worker exited (code ${code}) while rendering this document; the pool replaced the worker, render the document again`;
+                // A worker that never started is not replaced (below), so the pool keeps one worker fewer from now on.
+                const next = slot.ready ? "the pool replaced the worker, render the document again" : `the worker failed to start and is not replaced; the pool now has ${this.#slots.length} workers`;
+                const message = slot.timedOut
+                    ? `A PdfkitRendererPool render took longer than renderTimeoutMs (${this.#renderTimeoutMs} ms), so the pool ended its worker; ${next}`
+                    : outOfMemory
+                      ? "A PdfkitRendererPool worker reached its heap limit (workerHeapMb) while rendering this document, and the pool replaced it; check the document's images and the pool's fonts, or raise workerHeapMb"
+                      : `A PdfkitRendererPool worker exited (code ${code}) while rendering this document; ${next}`;
 
                 slot.job.reject(new Error(message, { cause: slot.crash ?? this.#startError }));
                 slot.job = undefined;
@@ -164,6 +172,14 @@ export class PdfkitWorkerPool implements PdfkitRendererPool {
             slot.job = job;
             // A render in flight keeps the process alive until it settles.
             slot.thread.ref();
+            if (this.#renderTimeoutMs !== undefined) {
+                // Ending the worker rejects the job and replaces the worker (the "exit" handler).
+                slot.timer = setTimeout(() => {
+                    slot.timedOut = true;
+                    void slot.thread.terminate();
+                }, this.#renderTimeoutMs);
+            }
+
             // Structured clone copies the document once; its image data URIs are strings, which cannot be transferred.
             slot.thread.postMessage(job.document);
         }
@@ -256,6 +272,13 @@ export async function createPdfkitRendererPool(options: PdfkitRendererPoolOption
         throw new Error(`createPdfkitRendererPool() needs workerHeapMb, each worker's heap limit in MB, as a positive integer, got ${heapMb}`);
     }
 
+    const timeout = options.renderTimeoutMs;
+
+    // setTimeout's longest delay is 2^31 - 1 ms.
+    if (timeout !== undefined && (!Number.isInteger(timeout) || timeout < 1 || timeout > 2 ** 31 - 1)) {
+        throw new Error(`createPdfkitRendererPool() needs renderTimeoutMs to be a positive integer number of milliseconds, got ${timeout}`);
+    }
+
     // The font bytes once, in shared memory, rather than a copy per worker.
     const fonts: Uint8Array[] = [];
 
@@ -270,7 +293,7 @@ export async function createPdfkitRendererPool(options: PdfkitRendererPoolOption
     const workerData: PoolWorkerData = { fonts, onUnsupported, imageLimits: imagePixelLimits(options.imageLimits) };
     // The worker's file sits next to this one: nodeWorker.ts beside the sources, nodeWorker.js in dist/.
     const script = new URL(`./nodeWorker${extname(fileURLToPath(import.meta.url))}`, import.meta.url);
-    const pool = new PdfkitWorkerPool(() => new Worker(script, { workerData, resourceLimits: { maxOldGenerationSizeMb: heapMb } }), workers, options.onMissingFont);
+    const pool = new PdfkitWorkerPool(() => new Worker(script, { workerData, resourceLimits: { maxOldGenerationSizeMb: heapMb } }), workers, options.onMissingFont, timeout);
 
     try {
         await pool.started();
@@ -290,9 +313,22 @@ const DEFAULT_FONT_FILES =
 
 async function fontFiles(dir: string, match: RegExp): Promise<string[]> {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-    const nested = await Promise.all(entries.map(entry => (entry.isDirectory() ? fontFiles(join(dir, entry.name), match) : match.test(entry.name) ? [join(dir, entry.name)] : [])));
+    const files: string[] = [];
+    const nested: Promise<string[]>[] = [];
 
-    return nested.flat();
+    for (const entry of entries) {
+        if (entry.isDirectory()) {
+            nested.push(fontFiles(join(dir, entry.name), match));
+        } else if (match.test(entry.name)) {
+            files.push(join(dir, entry.name));
+        }
+    }
+
+    for (const found of await Promise.all(nested)) {
+        files.push(...found);
+    }
+
+    return files;
 }
 
 /** Reads font files from the system font directories, for `createPdfkitRenderer({ fonts })`. Throws when none match. */
@@ -303,14 +339,25 @@ export async function loadSystemFonts({ dirs: given, match = DEFAULT_FONT_FILES 
     if (given !== undefined) {
         dirs = given;
     } else if (process.platform === "win32") {
-        dirs = [join(process.env.WINDIR ?? "C:\\Windows", "Fonts"), join(process.env.LOCALAPPDATA ?? "", "Microsoft/Windows/Fonts")];
+        // Without LOCALAPPDATA the user directory would be a path relative to the working directory.
+        const user = process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, "Microsoft/Windows/Fonts")] : [];
+
+        dirs = [join(process.env.WINDIR ?? "C:\\Windows", "Fonts"), ...user];
     } else if (process.platform === "darwin") {
         dirs = ["/System/Library/Fonts", "/Library/Fonts", join(homedir(), "Library/Fonts")];
     } else {
         dirs = ["/usr/share/fonts", "/usr/local/share/fonts", join(homedir(), ".local/share/fonts"), join(homedir(), ".fonts")];
     }
 
-    const files = (await Promise.all(dirs.map(dir => fontFiles(dir, match)))).flat().sort();
+    // A g or y flag makes test() stateful, and the directories are scanned at once: copy the pattern without them.
+    const pattern = new RegExp(match.source, match.flags.replace(/[gy]/g, ""));
+    const files: string[] = [];
+
+    for (const found of await Promise.all(dirs.map(dir => fontFiles(dir, pattern)))) {
+        files.push(...found);
+    }
+
+    files.sort();
 
     if (!files.length) {
         throw new Error(`No font files matching ${match} in ${dirs.join(", ")}; install Carlito, Caladea, Liberation and DejaVu fonts or pass { dirs, match }`);

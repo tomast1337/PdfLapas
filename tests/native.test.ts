@@ -283,6 +283,23 @@ describe.skipIf(!canRender)("native backend render", () => {
         expect([native.warnings(), native.missingFonts()]).toEqual([[], []]);
     });
 
+    // #1084: another render on the renderer resets its report while this one awaits its resources.
+    test("overlapping paginated renders each report their own warnings", async () => {
+        using native = await createNativeRenderer({ fonts: systemFonts });
+        const options = { baseUrl: "https://example.test/", loadResource: async () => new TextEncoder().encode("p { margin: 0 }") };
+        const broken = { html: `<link rel="stylesheet" href="a.css"><p><a href="#nowhere">Lorem</a></p>`, pageSize: PAGE };
+        const clean = { html: `<link rel="stylesheet" href="a.css"><p>Lorem</p>`, pageSize: PAGE };
+
+        for (const order of [
+            [broken, clean],
+            [clean, broken],
+        ]) {
+            const results = await Promise.allSettled(order.map(document => native.render(document, options)));
+
+            expect(results.map(result => (result.status === "rejected" ? String(result.reason) : "pdf"))).toEqual(order.map(document => (document === broken ? expect.stringContaining("no element has the id 'nowhere'") : "pdf")));
+        }
+    });
+
     test("rejects fonts it cannot use and renders nothing once closed", async () => {
         await expect(createNativeRenderer({ fonts: [] })).rejects.toThrow("requires at least one font");
         await expect(createNativeRenderer({ fonts: [new Uint8Array([1, 2, 3])] })).rejects.toThrow("Font #0 contains no usable font faces");

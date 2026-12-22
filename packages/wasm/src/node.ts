@@ -44,7 +44,7 @@ const MAX_DEFAULT_POOL_WORKERS = 8;
 type PoolJob = { readonly request: PoolRequest; readonly resolve: (pdf: Uint8Array) => void; readonly reject: (error: unknown) => void };
 
 /** A worker thread and the one document it renders, if any: one document in flight per worker. */
-type PoolSlot = { readonly thread: Worker; job: PoolJob | undefined; ready: boolean; crash: Error | undefined };
+type PoolSlot = { readonly thread: Worker; job: PoolJob | undefined; ready: boolean; crash: Error | undefined; timer: ReturnType<typeof setTimeout> | undefined; timedOut: boolean };
 
 /**
  * WasmRenderers in worker threads (Node/Bun only), so renders use several cores and never block the caller's event
@@ -58,14 +58,16 @@ export class WasmWorkerPool implements WasmRendererPool {
     readonly #queue: PoolJob[] = [];
     /** Set only with `buildHtmlInWorkers`: absent, toPdf() builds the HTML on its own thread and no worker loads the builder (#634). */
     readonly renderModelHtml?: (request: ModelHtmlRequest) => Promise<Uint8Array>;
+    readonly #renderTimeoutMs: number | undefined;
     #closed = false;
     #startError: Error | undefined;
     #warnings: readonly string[] = [];
     #missingFonts: readonly MissingFont[] = [];
 
     /** createWasmRendererPool() is the way in: it builds `spawn`, which starts one worker thread on nodeWorker. */
-    constructor(spawn: () => Worker, workers: number, onMissingFont?: MissingFontPolicy, buildHtmlInWorkers = false) {
+    constructor(spawn: () => Worker, workers: number, onMissingFont?: MissingFontPolicy, buildHtmlInWorkers = false, renderTimeoutMs?: number) {
         this.#spawn = spawn;
+        this.#renderTimeoutMs = renderTimeoutMs;
         this.#onMissingFont = missingFontPolicy(onMissingFont);
         if (buildHtmlInWorkers) {
             // Builds the HTML from the model in the first free worker, with `modelHtml` from `request.htmlModule`, then renders it there; same bytes as render().
@@ -94,7 +96,7 @@ export class WasmWorkerPool implements WasmRendererPool {
     }
 
     #start(): void {
-        const slot: PoolSlot = { thread: this.#spawn(), job: undefined, ready: false, crash: undefined };
+        const slot: PoolSlot = { thread: this.#spawn(), job: undefined, ready: false, crash: undefined, timer: undefined, timedOut: false };
 
         this.#slots.push(slot);
         slot.thread.on("message", (message: PoolWorkerMessage) => {
@@ -115,6 +117,7 @@ export class WasmWorkerPool implements WasmRendererPool {
 
             const job = slot.job;
 
+            clearTimeout(slot.timer);
             slot.job = undefined;
             slot.thread.unref();
             this.#warnings = message.warnings;
@@ -138,12 +141,15 @@ export class WasmWorkerPool implements WasmRendererPool {
             slot.crash = error;
         });
         slot.thread.on("exit", code => {
+            clearTimeout(slot.timer);
             this.#slots.splice(this.#slots.indexOf(slot), 1);
             if (slot.job !== undefined) {
                 // A worker that never started is not replaced (below), so the pool keeps one worker fewer from now on.
                 const next = slot.ready ? "the pool replaced the worker, render the document again" : `the worker failed to start and is not replaced; the pool now has ${this.#slots.length} workers`;
 
-                slot.job.reject(new Error(`A WasmRendererPool worker exited (code ${code}) while rendering this document; ${next}`, { cause: slot.crash ?? this.#startError }));
+                const ended = slot.timedOut ? `A WasmRendererPool render took longer than renderTimeoutMs (${this.#renderTimeoutMs} ms), so the pool ended its worker` : `A WasmRendererPool worker exited (code ${code}) while rendering this document`;
+
+                slot.job.reject(new Error(`${ended}; ${next}`, { cause: slot.crash ?? this.#startError }));
                 slot.job = undefined;
             }
 
@@ -180,6 +186,14 @@ export class WasmWorkerPool implements WasmRendererPool {
             slot.job = job;
             // A render in flight keeps the process alive until it settles.
             slot.thread.ref();
+            if (this.#renderTimeoutMs !== undefined) {
+                // Ending the worker rejects the job and replaces the worker (the "exit" handler).
+                slot.timer = setTimeout(() => {
+                    slot.timedOut = true;
+                    void slot.thread.terminate();
+                }, this.#renderTimeoutMs);
+            }
+
             // Structured clone copies the request once; the image data URIs are strings, which cannot be transferred.
             slot.thread.postMessage(job.request);
         }
@@ -268,6 +282,13 @@ export async function createWasmRendererPool(options: WasmRendererPoolOptions): 
         throw new Error(`createWasmRendererPool() needs a positive integer number of workers, got ${workers}`);
     }
 
+    const timeout = options.renderTimeoutMs;
+
+    // setTimeout's longest delay is 2^31 - 1 ms.
+    if (timeout !== undefined && (!Number.isInteger(timeout) || timeout < 1 || timeout > 2 ** 31 - 1)) {
+        throw new Error(`createWasmRendererPool() needs renderTimeoutMs to be a positive integer number of milliseconds, got ${timeout}`);
+    }
+
     // Compiled once here; each worker only instantiates it.
     const wasm = await WebAssembly.compile(await readWasmBinary());
     // The font bytes once, in shared memory, rather than a copy per worker on top of the copy each renderer keeps.
@@ -283,7 +304,7 @@ export async function createWasmRendererPool(options: WasmRendererPoolOptions): 
     const workerData: PoolWorkerData = { fonts, wasm, onUnsupported: options.onUnsupported ?? "error" };
     // The worker's file sits next to this one: nodeWorker.ts beside the sources, nodeWorker.js in dist/.
     const script = new URL(`./nodeWorker${extname(fileURLToPath(import.meta.url))}`, import.meta.url);
-    const pool = new WasmWorkerPool(() => new Worker(script, { workerData }), workers, options.onMissingFont, options.buildHtmlInWorkers);
+    const pool = new WasmWorkerPool(() => new Worker(script, { workerData }), workers, options.onMissingFont, options.buildHtmlInWorkers, timeout);
 
     try {
         await pool.started();

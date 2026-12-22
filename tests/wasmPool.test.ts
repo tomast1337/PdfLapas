@@ -130,6 +130,27 @@ if (!wasmBuilt) {
             await killable.close();
         });
 
+        // #1088: a worker that never answers is ended at renderTimeoutMs and replaced.
+        test("rejects a render past renderTimeoutMs and replaces its worker", async () => {
+            let started = 0;
+            const hanging = new WasmWorkerPool(
+                () => {
+                    started += 1;
+
+                    return new Worker(`const { parentPort } = require("node:worker_threads"); parentPort.on("message", () => {}); parentPort.postMessage({ kind: "ready" })`, { eval: true });
+                },
+                1,
+                "ignore",
+                false,
+                100,
+            );
+
+            await hanging.started();
+            await expect(hanging.render(first)).rejects.toThrow("A WasmRendererPool render took longer than renderTimeoutMs (100 ms), so the pool ended its worker; the pool replaced the worker");
+            expect(started).toBe(2);
+            await hanging.close();
+        });
+
         test("rejects renders after close() and rejects bad options", async () => {
             const closing = await createWasmRendererPool({ ...options, workers: 1 });
             const pending = closing.render(first).catch((error: unknown) => error);
@@ -139,6 +160,7 @@ if (!wasmBuilt) {
             await expect(closing.render(first)).rejects.toThrow(/is closed/);
             await expect(createWasmRendererPool({ fonts: [] })).rejects.toThrow(/requires at least one font/);
             await expect(createWasmRendererPool({ fonts, workers: 0 })).rejects.toThrow(/positive integer number of workers, got 0/);
+            await expect(createWasmRendererPool({ fonts, workers: 1, renderTimeoutMs: 1.5 })).rejects.toThrow(/renderTimeoutMs to be a positive integer number of milliseconds, got 1.5/);
             // @ts-expect-error: a string where the option is a boolean, as untyped callers pass it.
             await expect(createWasmRendererPool({ fonts, workers: 1, buildHtmlInWorkers: "yes" })).rejects.toThrow(/buildHtmlInWorkers to be true or false, got yes/);
             await expect(createWasmRendererPool({ fonts: [new Uint8Array(8)], workers: 1 })).rejects.toThrow(/Font #0 contains no usable font faces/);

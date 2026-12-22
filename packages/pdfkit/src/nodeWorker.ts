@@ -4,6 +4,7 @@
 import type { HtmlPresentationDocument, ImagePixelLimits, MissingFont } from "@pdflapas/model";
 import { parentPort, workerData } from "node:worker_threads";
 import { PdfkitRenderer, type UnsupportedPolicy } from "./browser";
+import { OWNED_FONTS } from "./fonts";
 
 /** What createPdfkitRendererPool() hands each worker. */
 export type PoolWorkerData = { readonly fonts: readonly Uint8Array[]; readonly onUnsupported: UnsupportedPolicy; readonly imageLimits: Required<ImagePixelLimits> };
@@ -24,6 +25,11 @@ if (port === null) {
 // Set by createPdfkitRendererPool(), the only code that starts this file as a worker.
 const { fonts, onUnsupported, imageLimits } = workerData as PoolWorkerData;
 let renderer: PdfkitRenderer | undefined;
+
+// The pool's shared memory, which nothing writes: parsed in place rather than copied into every worker.
+for (const font of fonts) {
+    OWNED_FONTS.add(font);
+}
 
 try {
     // Missing fonts are reported on the pool's side, where the caller's onMissingFont (possibly a function) lives.

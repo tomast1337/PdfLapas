@@ -3,7 +3,7 @@
 import type { Color } from "./css";
 import type { Effect, Effects, Texture } from "./effect/index";
 import type { Face, FaceChain } from "./fonts";
-import { type InvalidImage, rasterOf } from "./imageData";
+import { type InvalidImage, type Raster, rasterOf } from "./imageData";
 import { internals } from "./internals";
 import { record, type Segment, type StrokeStyle } from "./path";
 import type { Report } from "./text/read";
@@ -26,7 +26,20 @@ export type Paint = {
     readonly effects: Effects;
     /** The render's work counts, shared by every object, each held to its limit. */
     readonly budget: RenderBudget;
+    /** The slide numbers that have a page: a link to any other (a hidden slide) is not written. */
+    readonly slides: ReadonlySet<number>;
+    /** The renderer's decoded and re-encoded rasters, kept across its renders. */
+    readonly rasters: RasterCache;
 };
+
+/**
+ * Rasters `rasterOf` decoded and encoded again (a PNG with transparency, a GIF, a WebP), by data: URI, oldest first, so
+ * a logo every render draws is decoded once per renderer, not once per render. `bytes` counts the URIs and rasters held.
+ */
+export type RasterCache = { readonly entries: Map<string, Uint8Array>; bytes: number };
+
+/** What a RasterCache holds at most; past it the least recently used rasters go. */
+const RASTER_CACHE_BYTES = 64 * 1024 * 1024;
 
 /** Work one render has spent where the input, not its size, sets the count. */
 export type RenderBudget = {
@@ -49,7 +62,26 @@ export function pictureOf(paint: Paint, src: string, bytes: Uint8Array, mime: st
         return cached;
     }
 
-    const raster = rasterOf(bytes, mime);
+    const { rasters } = paint;
+    const kept = rasters.entries.get(src);
+    const raster: Raster = kept ? { kind: "raster", bytes: kept } : rasterOf(bytes, mime);
+
+    if (kept) {
+        // Most recently used last.
+        rasters.entries.delete(src);
+        rasters.entries.set(src, kept);
+    } else if (raster.kind === "raster" && raster.bytes !== bytes && src.length + raster.bytes.byteLength <= RASTER_CACHE_BYTES) {
+        rasters.entries.set(src, raster.bytes);
+        rasters.bytes += src.length + raster.bytes.byteLength;
+        for (const [oldest, old] of rasters.entries) {
+            if (rasters.bytes <= RASTER_CACHE_BYTES) {
+                break;
+            }
+
+            rasters.entries.delete(oldest);
+            rasters.bytes -= oldest.length + old.byteLength;
+        }
+    }
 
     if (raster.kind === "invalid") {
         return raster;

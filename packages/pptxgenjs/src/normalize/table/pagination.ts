@@ -210,8 +210,10 @@ export function paginateTableRows(inputRows: PptxGenJS.TableRow[], options: Pptx
         // whatever its size, unlike the drawn cell (genXmlTextBody), which reads a table margin of 1 or more as points. Per
         // side, the row keeps the largest of each cell's side and, whenever that side is missing, 0 or not larger than the
         // largest so far (the `else if`), the table's side.
-        // addTableDefinition: a number is all four sides, unset is DEF_CELL_MARGIN_IN.
-        const tableSides = options.margin === undefined ? PPTX_DEFAULTS.table.marginIn : typeof options.margin === "number" ? [options.margin, options.margin, options.margin, options.margin] : options.margin;
+        // addTableDefinition: a number is all four sides; 0 is kept, any other falsy margin (unset, or null from untyped
+        // callers) is DEF_CELL_MARGIN_IN.
+        const tableMargin = options.margin === 0 || options.margin ? options.margin : PPTX_DEFAULTS.table.marginIn;
+        const tableSides = typeof tableMargin === "number" ? [tableMargin, tableMargin, tableMargin, tableMargin] : tableMargin;
         let top = 0;
         let bottom = 0;
 

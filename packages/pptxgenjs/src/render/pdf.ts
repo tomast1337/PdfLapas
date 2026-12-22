@@ -67,11 +67,16 @@ export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}
     const renderer = checkedRenderer("modelToPdf()", options.renderer, 'pass { renderer } in its options, or import modelToPdf from the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
 
     const parsed = parseModel(model);
+    const resolver = imageResolver(options, resolveRemoteImageSource);
+
+    if (resolver.kind === "invalid") {
+        throw resolver.error;
+    }
 
     return trustedModelToPdf(parsed, {
         renderer,
         components: options.components,
-        resolveImage: imageResolver(options, resolveRemoteImageSource),
+        resolveImage: resolver.resolve,
         createDocument: options.createDocument ?? createBrowserDocument,
         fontFaces: modelFontFaces(parsed, options),
         maxTotalImageBytes: options.imageSources?.maxTotalBytes,

@@ -21,21 +21,21 @@ export const MIME_TYPES: Readonly<Record<string, string>> = Object.freeze({
 const IMAGE_DATA = /^(data:)?(?:(image\/[\w.+-]+)?;)?base64,([a-z\d+/=\s]+)$/i;
 
 /** Checks image `data` and returns it as the data URI the HTML profile carries. */
-function imageDataUri(data: string, path?: string): DataUri {
+function imageDataUri(data: string, path?: string): { kind: "uri"; uri: DataUri } | { kind: "invalid"; error: Error } {
     const match = data.match(IMAGE_DATA);
 
     if (!match?.[3]?.replace(/\s/g, "")) {
-        throw new Error(`Image data must be base64-encoded image data, like "image/png;base64,iVBORw0KGgo…" or "data:image/png;base64,iVBORw0KGgo…"; got "${data.slice(0, 40)}"`);
+        return { kind: "invalid", error: new Error(`Image data must be base64-encoded image data, like "image/png;base64,iVBORw0KGgo…" or "data:image/png;base64,iVBORw0KGgo…"; got "${data.slice(0, 40)}"`) };
     }
 
     if (match[1] && match[2]) {
-        return data as DataUri;
+        return { kind: "uri", uri: data as DataUri };
     } // `as`: IMAGE_DATA matched "data:image/…;base64," and a payload
 
     const fallback = MIME_TYPES[`.${PPTX_DEFAULTS.image.fallbackExtension}`];
     const mime = match[2] ?? MIME_TYPES[path?.match(/\.\w+$/)?.[0]?.toLowerCase() ?? ""] ?? fallback;
 
-    return `data:${mime};base64,${match[3]}` as DataUri; // `as`: mime is image/… from IMAGE_DATA or MIME_TYPES
+    return { kind: "uri", uri: `data:${mime};base64,${match[3]}` as DataUri }; // `as`: mime is image/… from IMAGE_DATA or MIME_TYPES
 }
 
 /** One latin1 char per byte, without Buffer. Chunked so large inputs stay under the argument limit. */
@@ -102,72 +102,73 @@ export type ImageSourceOptions = {
 
 const IMAGE_SOURCE_KEYS: ReadonlySet<string> = new Set(["timeoutMs", "maxBytes", "maxTotalBytes", "baseDir", "allowRemote", "allowLocalPaths", "allowedHosts", "maxRedirects"]);
 
-function checkPositive(name: string, value: unknown, integer: boolean): void {
-    if (value === undefined || (typeof value === "number" && value > 0 && Number.isFinite(value) && (!integer || Number.isInteger(value)))) {
-        return;
-    }
-
-    throw new TypeError(`PuppeteerGen option \`imageSources.${name}\` must be a positive ${integer ? "integer" : "number"}, got ${JSON.stringify(value)}`);
-}
-
 /**
  * The constructor's image resolver: the caller's `resolveImage`, else `resolve` (the entry's default) with the
  * checked `imageSources`. Both at once is an error: the limits would not reach a resolver the caller wrote.
  */
-export function imageResolver(options: { resolveImage?: (source: string) => Promise<string>; imageSources?: unknown }, resolve: (source: string, options: ImageSourceOptions) => Promise<string>): (source: string) => Promise<string> {
+export function imageResolver(
+    options: { resolveImage?: (source: string) => Promise<string>; imageSources?: unknown },
+    resolve: (source: string, options: ImageSourceOptions) => Promise<string>,
+): { kind: "resolver"; resolve: (source: string) => Promise<string> } | { kind: "invalid"; error: Error } {
     // The `imageSources` option, checked where it enters: a mistyped limit would otherwise be ignored silently.
     const sourceOptions = options.imageSources;
     let imageSources: ImageSourceOptions = {};
 
     if (sourceOptions !== undefined) {
         if (typeof sourceOptions !== "object" || sourceOptions === null) {
-            throw new TypeError(`PuppeteerGen option \`imageSources\` must be an object, got ${JSON.stringify(sourceOptions)}`);
+            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources\` must be an object, got ${JSON.stringify(sourceOptions)}`) };
         }
 
         const unknownKey = Object.keys(sourceOptions).find(key => !IMAGE_SOURCE_KEYS.has(key));
 
         if (unknownKey) {
-            throw new TypeError(`PuppeteerGen option \`imageSources\` has unknown key "${unknownKey}"; expected one of ${[...IMAGE_SOURCE_KEYS].join(", ")}`);
+            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources\` has unknown key "${unknownKey}"; expected one of ${[...IMAGE_SOURCE_KEYS].join(", ")}`) };
         }
 
         const { timeoutMs, maxBytes, maxTotalBytes, baseDir, allowRemote, allowLocalPaths, allowedHosts, maxRedirects } = sourceOptions as Record<string, unknown>; // `as`: checked it is a non-null object
 
-        checkPositive("timeoutMs", timeoutMs, false);
-        checkPositive("maxBytes", maxBytes, true);
-        checkPositive("maxTotalBytes", maxTotalBytes, true);
+        for (const [name, value, integer] of [
+            ["timeoutMs", timeoutMs, false],
+            ["maxBytes", maxBytes, true],
+            ["maxTotalBytes", maxTotalBytes, true],
+        ] as const) {
+            if (value !== undefined && !(typeof value === "number" && value > 0 && Number.isFinite(value) && (!integer || Number.isInteger(value)))) {
+                return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.${name}\` must be a positive ${integer ? "integer" : "number"}, got ${JSON.stringify(value)}`) };
+            }
+        }
 
         if (baseDir !== undefined && (typeof baseDir !== "string" || !baseDir)) {
-            throw new TypeError(`PuppeteerGen option \`imageSources.baseDir\` must be a non-empty directory path, got ${JSON.stringify(baseDir)}`);
+            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.baseDir\` must be a non-empty directory path, got ${JSON.stringify(baseDir)}`) };
         }
 
         if (allowRemote !== undefined && typeof allowRemote !== "boolean") {
-            throw new TypeError(`PuppeteerGen option \`imageSources.allowRemote\` must be a boolean, got ${JSON.stringify(allowRemote)}`);
+            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.allowRemote\` must be a boolean, got ${JSON.stringify(allowRemote)}`) };
         }
 
         if (allowLocalPaths !== undefined && typeof allowLocalPaths !== "boolean") {
-            throw new TypeError(`PuppeteerGen option \`imageSources.allowLocalPaths\` must be a boolean, got ${JSON.stringify(allowLocalPaths)}`);
+            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.allowLocalPaths\` must be a boolean, got ${JSON.stringify(allowLocalPaths)}`) };
         }
 
         if (allowedHosts !== undefined && !(Array.isArray(allowedHosts) && allowedHosts.every(host => typeof host === "string" && host.length > 0))) {
-            throw new TypeError(`PuppeteerGen option \`imageSources.allowedHosts\` must be an array of host names, got ${JSON.stringify(allowedHosts)}`);
+            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.allowedHosts\` must be an array of host names, got ${JSON.stringify(allowedHosts)}`) };
         }
 
         if (maxRedirects !== undefined && !(typeof maxRedirects === "number" && Number.isInteger(maxRedirects) && maxRedirects >= 0)) {
-            throw new TypeError(`PuppeteerGen option \`imageSources.maxRedirects\` must be a whole number from 0, got ${JSON.stringify(maxRedirects)}`);
+            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.maxRedirects\` must be a whole number from 0, got ${JSON.stringify(maxRedirects)}`) };
         }
 
         imageSources = sourceOptions as ImageSourceOptions; // `as`: every key was checked above
     }
 
     if (!options.resolveImage) {
-        return source => resolve(source, imageSources);
+        return { kind: "resolver", resolve: source => resolve(source, imageSources) };
     }
 
     if (options.imageSources !== undefined) {
-        throw new TypeError("PuppeteerGen options `imageSources` and `resolveImage` cannot be combined: `imageSources` configures the default resolver; apply the limits inside your resolveImage instead");
+        return { kind: "invalid", error: new TypeError("PuppeteerGen options `imageSources` and `resolveImage` cannot be combined: `imageSources` configures the default resolver; apply the limits inside your resolveImage instead") };
     }
 
-    return options.resolveImage;
+    return { kind: "resolver", resolve: options.resolveImage };
 }
 
 export function imageTooLargeError(source: string, bytes: number, maxBytes: number): Error {
@@ -220,7 +221,13 @@ export function shownImageSource(source: string): string {
 /** Runtime-neutral image resolution: data URIs and http(s) URLs only. File paths need a runtime adapter. */
 export async function resolveRemoteImageSource(source: string, options: ImageSourceOptions = {}): Promise<string> {
     if (/^data:/i.test(source)) {
-        return imageDataUri(source);
+        const data = imageDataUri(source);
+
+        if (data.kind === "invalid") {
+            throw data.error;
+        }
+
+        return data.uri;
     }
 
     if (/^https?:\/\//i.test(source)) {
@@ -348,19 +355,32 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
     throw new Error(`Cannot resolve image path '${source}' without filesystem access: use the Node entry ("@pdflapas/pptxgenjs") or pass a resolveImage option`);
 }
 
-export function normalizeImage(options: PptxGenJS.ImageProps, pageSize: PageSize): NormalizedImage {
+export function normalizeImage(options: PptxGenJS.ImageProps, pageSize: PageSize): { kind: "image"; image: NormalizedImage } | { kind: "invalid"; error: Error } {
     // PptxGenJS reads both with `||`: an empty or null `data` leaves the path.
     const raw = options.data || options.path;
 
     if (!raw) {
-        throw new Error("addImage() requires either 'data' or 'path'");
+        return { kind: "invalid", error: new Error("addImage() requires either 'data' or 'path'") };
     }
 
     if (typeof raw !== "string") {
-        throw new Error("Image source must be a string");
+        return { kind: "invalid", error: new Error("Image source must be a string") };
     }
 
-    const source: NormalizedImageSource = options.data ? { source: imageDataUri(raw, options.path), sourceKind: "data" } : { source: raw, sourceKind: /^https?:\/\//i.test(raw) ? "remote" : "path" };
+    let source: NormalizedImageSource;
+
+    if (options.data) {
+        const data = imageDataUri(raw, options.path);
+
+        if (data.kind === "invalid") {
+            return data;
+        }
+
+        source = { source: data.uri, sourceKind: "data" };
+    } else {
+        source = { source: raw, sourceKind: /^https?:\/\//i.test(raw) ? "remote" : "path" };
+    }
+
     const sizing = options.sizing;
     const pageWidth = inchesToPixels(pageSize.width);
     const pageHeight = inchesToPixels(pageSize.height);
@@ -392,20 +412,21 @@ export function normalizeImage(options: PptxGenJS.ImageProps, pageSize: PageSize
     const transparency = Math.max(0, Math.min(100, options.transparency ?? PPTX_DEFAULTS.image.transparency));
     const hyperlink = options.hyperlink ? normalizeHyperlink(options.hyperlink) : undefined;
 
-    // shortcut: this normalizer still throws its own input errors, so the link's error is thrown here too; move it to
-    // the PuppeteerSlide method when this function returns its errors (#1021).
     if (hyperlink?.kind === "invalid") {
-        throw new Error(hyperlink.message);
+        return { kind: "invalid", error: new Error(hyperlink.message) };
     }
 
     const link = hyperlink?.link;
 
     return {
-        ...source,
-        sizing: normalizedSizing,
-        rounding: options.rounding ?? PPTX_DEFAULTS.image.rounding,
-        opacity: 1 - transparency / 100,
-        altText: options.altText ?? PPTX_DEFAULTS.image.altText,
-        link,
+        kind: "image",
+        image: {
+            ...source,
+            sizing: normalizedSizing,
+            rounding: options.rounding ?? PPTX_DEFAULTS.image.rounding,
+            opacity: 1 - transparency / 100,
+            altText: options.altText ?? PPTX_DEFAULTS.image.altText,
+            link,
+        },
     };
 }

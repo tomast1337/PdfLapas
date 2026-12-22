@@ -113,7 +113,13 @@ export class PuppeteerSlide implements PptxSlide {
         const path = old.src || old.path || value?.path;
 
         if (data || path) {
-            this.backgroundImage = normalizeImage({ ...(data ? { data } : {}), ...(path ? { path } : {}) }, this.pageSize);
+            const image = normalizeImage({ ...(data ? { data } : {}), ...(path ? { path } : {}) }, this.pageSize);
+
+            if (image.kind === "invalid") {
+                throw image.error;
+            }
+
+            this.backgroundImage = image.image;
             this.ownBackground = true;
         }
 
@@ -610,6 +616,11 @@ export class PuppeteerSlide implements PptxSlide {
               }
             : input;
         const image = normalizeImage(options, this.pageSize);
+
+        if (image.kind === "invalid") {
+            throw image.error;
+        }
+
         const { transparency: _imageTransparency, ...opaqueOptions } = options;
         const geometryOptions = options.sizing ? { ...opaqueOptions, w: options.sizing.w, h: options.sizing.h } : opaqueOptions;
 
@@ -627,7 +638,7 @@ export class PuppeteerSlide implements PptxSlide {
             this.context.target,
         );
 
-        return this.addObject({ kind: "image", style, image });
+        return this.addObject({ kind: "image", style, image: image.image });
     }
 
     addMedia(_options: PptxGenJS.MediaProps): PptxGenJS.Slide {

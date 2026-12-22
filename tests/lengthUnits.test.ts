@@ -7,7 +7,7 @@ import type { NormalizedSlideObject } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { textMarginPixels } from "../packages/pptxgenjs/src/normalize/margin";
 import { normalizeTable } from "../packages/pptxgenjs/src/normalize/table";
-import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
+import { normalizeText } from "./normalizers";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { convertToPixels, emuToPixels, inch2EmuToPixels } from "../packages/pptxgenjs/src/units";

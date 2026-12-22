@@ -7,7 +7,7 @@ import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
-import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
+import { normalizeText } from "./normalizers";
 import type { RenderingTarget } from "../packages/pptxgenjs/src/target/index";
 import { spawnSync } from "node:child_process";
 import { onPath } from "./onPath";

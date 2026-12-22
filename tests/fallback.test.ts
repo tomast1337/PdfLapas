@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import type { FontMetricsLookup, GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
 import { fallbackChain, fallbackSegments } from "../packages/pptxgenjs/src/normalize/fallback";
-import { normalizeText } from "../packages/pptxgenjs/src/normalize/text";
+import { normalizeText } from "./normalizers";
 import { pointsToPixels, pt } from "@pdflapas/model";
 
 // Which of the measured characters each face maps, as their cmaps do (PMingLiU as SimSun, ⅐ in the Arial PowerPoint drew).

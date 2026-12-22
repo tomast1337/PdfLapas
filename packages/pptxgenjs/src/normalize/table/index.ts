@@ -346,12 +346,18 @@ export function normalizeTable(
                 }
 
                 const margin = tableMarginPixels(cellOptions.margin);
-                const text = normalizeText(input, textOptions, target, fontMetrics, theme, cellOptions.fontFace ?? theme, {
+                const normalized = normalizeText(input, textOptions, target, fontMetrics, theme, cellOptions.fontFace ?? theme, {
                     box,
                     shared: writing.shared,
                     cell: true,
                     ...(cellWidth === undefined ? {} : { area: { width: cellWidth, margin } }),
                 });
+
+                if (normalized.kind === "invalid") {
+                    throw normalized.error;
+                }
+
+                const text = normalized.text;
 
                 text.margin = margin;
                 // PptxGenJS 4.0.1 writes `fit` (and `shrinkText`, `autoFit`) only into a text box's <a:bodyPr>

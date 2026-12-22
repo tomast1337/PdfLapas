@@ -7,7 +7,8 @@ import type { GlyphAdvances, GlyphAdvancesResult } from "../packages/pptxgenjs/s
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { fontMetricsLookup, readVariableInstances } from "../packages/pptxgenjs/src/fontMetrics";
 import { advanceGridWordSpacing, type DeviceTextArea, devicePositions, type GridCursor, type InWordAdvances, isWord, type PairKerning, runPieces, type WordSpacing, wordAfter } from "../packages/pptxgenjs/src/normalize/advanceGrid";
-import { floorTextWrapWidth, normalizeText } from "../packages/pptxgenjs/src/normalize/text";
+import { floorTextWrapWidth } from "../packages/pptxgenjs/src/normalize/text";
+import { normalizeText } from "./normalizers";
 import { installedAdvances, installedFontFile } from "./installedFonts";
 import { pdfContentStreams } from "./pdfContentStreams";
 import { PRINT_ZOOM, printHtml } from "../packages/puppeteer/src/printWorkarounds";

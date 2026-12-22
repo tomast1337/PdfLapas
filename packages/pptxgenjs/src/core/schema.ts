@@ -1,4 +1,5 @@
 // The core spec's schema (#459): checks a whole document at the API boundary and lists every problem with its path.
+import { LINK_URL_SCHEME } from "@pdflapas/model";
 import { z } from "zod";
 import { PPTX_DEFAULTS } from "#src/defaults";
 import { CORE_SVG_SHAPES } from "#src/normalize/shape/index";
@@ -39,7 +40,11 @@ const idSchema = z.string().regex(SPEC_ID_PATTERN, { error: 'expected an id: a l
 
 const frameSchema = z.strictObject({ x: coord, y: coord, w: extent, h: extent, rotate: z.number().min(-360).max(360).optional(), flipH: z.boolean().optional(), flipV: z.boolean().optional() });
 
-const linkSchema = z.union([z.strictObject({ url: z.string().min(1) }), z.strictObject({ page: z.int().min(1) })], { error: "expected a link: { url } or { page }, a page number from 1" }).optional();
+const linkSchema = z
+    .union([z.strictObject({ url: z.string().regex(LINK_URL_SCHEME, { error: "expected an http:, https: or mailto: URL" }) }), z.strictObject({ page: z.int().min(1) })], {
+        error: "expected a link: { url } or { page }, a page number from 1",
+    })
+    .optional();
 
 const boxStyleSchema = z.strictObject({
     fill: color.optional(),

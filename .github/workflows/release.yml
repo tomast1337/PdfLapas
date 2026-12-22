@@ -116,8 +116,10 @@ jobs:
             node scripts/release.ts
           fi
 
+      # Only a tag push, which passed the on-main check above: a manual run can start from any branch or tag, and its
+      # dry-run zip carries a release's file names, so it must not get the repository's signed provenance.
       - name: Attest release provenance
-        if: github.event.repository.private == false
+        if: github.event_name == 'push' && github.event.repository.private == false
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |

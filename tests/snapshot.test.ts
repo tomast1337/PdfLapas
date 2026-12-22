@@ -296,6 +296,14 @@ process.stdout.write(JSON.stringify([await snapshot(pres), await specSnapshot(sp
 
         expect(compareSnapshots({ deck: placed }, { deck: moved }).changes).toEqual([{ name: "deck", kind: "changed", fields: ["model", "html", "layoutWarnings"] }]);
     });
+
+    test("compareSnapshots() does not depend on key order, as a store such as Postgres jsonb reorders keys", () => {
+        const base = { modelHash: "m", htmlHash: "h", pages: 1, warnings: [] };
+        const stored = { ...base, layoutWarnings: [{ by: 0, id: "a", code: "overlap" as const, page: 1, object: 2 }] };
+        const now = { ...base, layoutWarnings: [{ code: "overlap" as const, page: 1, object: 2, id: "a", by: 0 }] };
+
+        expect(compareSnapshots({ d: stored }, { d: now }).changes).toEqual([]);
+    });
 });
 
 describe("snapshots without the command line", () => {

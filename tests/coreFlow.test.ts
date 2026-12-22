@@ -1,10 +1,11 @@
 // Flowing text (#1065): a flow's boxes hold the lines one tall box of the same width holds, broken where the renderer
 // breaks them on the document's target, across columns and continuation pages, with the keep and break controls.
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import * as fc from "fast-check";
-import { CoreValidationError, type DocumentInput, type DocumentSpec, flow, type FlowParagraph, LayoutError, layoutSpec, measureText, snapshot, type TextSpec, text, toHtml, toModel } from "../packages/pptxgenjs/src/core/node";
+import { CoreValidationError, type DocumentInput, type DocumentSpec, flow, type FlowParagraph, LayoutError, layoutSpec, measureText, snapshot, type TextSpec, text, toHtml, toModel, toPdf } from "../packages/pptxgenjs/src/core/node";
+import { PuppeteerSlide } from "../packages/pptxgenjs/src/PuppeteerSlide";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
 import { FUZZ_SEED, fuzzRuns, fuzzTimeout } from "./fuzzConfig";
@@ -318,6 +319,19 @@ describe.skipIf(!ready)("flowing text", () => {
         expect((await toHtml(spec, { renderer })).value.html).toBe((await toHtml(spec, { renderer })).value.html);
         // The laid-out spec draws the same HTML through toHtml() as the flow does.
         expect((await toHtml(first.spec, { renderer })).value.html).toBe((await toHtml(spec, { renderer })).value.html);
+    });
+
+    test("toPdf() builds the drawn deck's model once, for the PDF, the warnings, the flows and the regions", async () => {
+        const spec = page(flow({ x: 0.5, y: 0.5, w: 3, h: 1 }, [{ runs: [`${LOREM} ${LOREM}`], id: "a" }], { id: "f", style: STYLE, continue: {} }));
+        const options = { renderer, regions: true, layoutErrors: ["offPage"] } as const;
+        const built = vi.spyOn(PuppeteerSlide.prototype, "toModel");
+        const laid = await layoutSpec(spec, options);
+        // Laying out measures with decks of its own; what toPdf() adds to that is the drawn deck, one build per page.
+        const measuring = built.mock.calls.length;
+
+        await toPdf(spec, options);
+        expect(built.mock.calls.length - measuring * 2).toBe(laid.spec.pages.length);
+        built.mockRestore();
     });
 
     test(

@@ -128,6 +128,8 @@ describe("core spec parity for text-heavy documents", () => {
 
     test.each([
         ["a page link to page 0", { kind: "text", frame: { x: 0, y: 0, w: 1, h: 1 }, content: [{ runs: [{ text: "a", link: { page: 0 } }] }] }, "pages[0].objects[0].content[0].runs[0].link.page", "Too small: expected number to be >=1"],
+        ["a link url with no scheme", { kind: "text", frame: { x: 0, y: 0, w: 1, h: 1 }, content: [{ runs: [{ text: "a", link: { url: "example.com" } }] }] }, "pages[0].objects[0].content[0].runs[0].link.url", "expected an http:, https: or mailto: URL"],
+        ["a javascript: link url", { kind: "image", frame: { x: 0, y: 0, w: 1, h: 1 }, data: PNG, link: { url: "javascript:alert(1)" } }, "pages[0].objects[0].link.url", "expected an http:, https: or mailto: URL"],
         ["a tab stop at 0", { kind: "text", frame: { x: 0, y: 0, w: 1, h: 1 }, content: [{ runs: ["a"], tabStops: [{ position: 0 }] }] }, "pages[0].objects[0].content[0].tabStops[0].position", "Too small: expected number to be >0"],
     ])("refuses %s", (_name, object, path, message) => {
         const spec = { version: 1, pageSize: "16:9", pages: [{ objects: [object] }] };

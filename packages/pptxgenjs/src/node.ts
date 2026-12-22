@@ -417,10 +417,15 @@ const MODEL_HTML_MODULE = new URL(`./modelHtml${extname(fileURLToPath(import.met
 export async function modelToHtml(model: unknown, options: ModelToHtmlOptions = {}): Promise<HtmlPresentationDocument> {
     const parsed = parseModel(model);
     const fontFaces = modelFontFaces(parsed, { embedFonts: options.embedFonts, resolveFontFile: options.resolveFontFile === undefined ? resolveInstalledFontFile : options.resolveFontFile });
+    const resolver = imageResolver(options, resolveImageSource);
+
+    if (resolver.kind === "invalid") {
+        throw resolver.error;
+    }
 
     return trustedModelToHtml(parsed, {
         components: options.components,
-        resolveImage: imageResolver(options, resolveImageSource),
+        resolveImage: resolver.resolve,
         createDocument: options.createDocument ?? createNodeDocument,
         fontFaces,
         maxTotalImageBytes: options.imageSources?.maxTotalBytes,
@@ -536,11 +541,16 @@ export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}
     const renderer = checkedRenderer("modelToPdf()", nodeRenderer(options.renderer), "pass { renderer } in its options");
 
     const parsed = parseModel(model);
+    const resolver = imageResolver(options, resolveImageSource);
+
+    if (resolver.kind === "invalid") {
+        throw resolver.error;
+    }
 
     return trustedModelToPdf(parsed, {
         renderer,
         components: options.components,
-        resolveImage: imageResolver(options, resolveImageSource),
+        resolveImage: resolver.resolve,
         createDocument: options.createDocument ?? createNodeDocument,
         htmlModule: MODEL_HTML_MODULE,
         maxTotalImageBytes: options.imageSources?.maxTotalBytes,
@@ -562,11 +572,17 @@ export type PuppeteerGenOptions = Omit<CorePuppeteerGenOptions, "renderer"> & {
 export class PuppeteerGen extends CorePuppeteerGen {
     constructor(pageSize?: PageSizeInput, options: PuppeteerGenOptions = {}) {
         const { imageSources: _applied, ...rest } = options;
+        const renderer = nodeRenderer(options.renderer);
+        const resolver = imageResolver(options, resolveImageSource);
+
+        if (resolver.kind === "invalid") {
+            throw resolver.error;
+        }
 
         super(pageSize, {
             ...rest,
-            renderer: nodeRenderer(options.renderer),
-            resolveImage: imageResolver(options, resolveImageSource),
+            renderer,
+            resolveImage: resolver.resolve,
             createDocument: options.createDocument ?? createNodeDocument,
             resolveFontMetrics: options.resolveFontMetrics === undefined ? resolveInstalledFontMetrics : options.resolveFontMetrics,
             resolveGlyphAdvances: options.resolveGlyphAdvances === undefined ? resolveInstalledGlyphAdvances : options.resolveGlyphAdvances,

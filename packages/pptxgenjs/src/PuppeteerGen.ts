@@ -194,7 +194,13 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         this.pageSize = checkedPageSize("new PuppeteerGen(pageSize)", pageSize);
         this.presLayoutName = pageSize === DEFAULT_PAGE_SIZE ? PPTX_DEFAULTS.presentation.layouts.LAYOUT_16x9.presLayoutName : this.pageSize.name;
         this.renderer = options.renderer;
-        this.resolveImage = imageResolver(options, resolveRemoteImageSource);
+        const resolver = imageResolver(options, resolveRemoteImageSource);
+
+        if (resolver.kind === "invalid") {
+            throw resolver.error;
+        }
+
+        this.resolveImage = resolver.resolve;
         this.maxTotalImageBytes = options.imageSources?.maxTotalBytes;
         this.createDocument = options.createDocument ?? createBrowserDocument;
 

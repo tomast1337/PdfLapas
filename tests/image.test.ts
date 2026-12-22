@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PuppeteerGen, resolveImageSource } from "../packages/pptxgenjs/src/node";
-import { normalizeImage } from "../packages/pptxgenjs/src/normalize/image";
+import { normalizeImage } from "./normalizers";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 
 const PAGE = PAGE_SIZES.SCREEN_16X9.landscape;

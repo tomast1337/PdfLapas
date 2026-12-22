@@ -88,10 +88,15 @@ export function unresolvedModelHtml(model: NormalizedPresentation, components?: 
  */
 export async function modelToHtml(model: unknown, options: ModelToHtmlOptions = {}): Promise<HtmlPresentationDocument> {
     const parsed = parseModel(model);
+    const resolver = imageResolver(options, resolveRemoteImageSource);
+
+    if (resolver.kind === "invalid") {
+        throw resolver.error;
+    }
 
     return trustedModelToHtml(parsed, {
         components: options.components,
-        resolveImage: imageResolver(options, resolveRemoteImageSource),
+        resolveImage: resolver.resolve,
         createDocument: options.createDocument,
         fontFaces: modelFontFaces(parsed, options),
         maxTotalImageBytes: options.imageSources?.maxTotalBytes,

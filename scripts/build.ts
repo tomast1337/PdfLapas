@@ -207,6 +207,22 @@ for (const directory of ["wasm/dist", "native/dist", "native-linux-x64-gnu", "na
     await copyFile(resolve(projectRoot, "THIRD_PARTY_NOTICES.md"), resolve(packagesDirectory, directory, "THIRD_PARTY_NOTICES.md"));
 }
 
+// MIT asks for the notice in every copy: each package gets the root LICENSE and a short README, which npm packs from
+// the package root whatever its `files` says. scripts/release.ts fails a tarball without them.
+for (const entry of await readdir(packagesDirectory, { withFileTypes: true })) {
+    const directory = resolve(packagesDirectory, entry.name);
+
+    if (!entry.isDirectory() || !existsSync(resolve(directory, "package.json"))) {
+        continue;
+    }
+
+    const { name, description, repository } = JSON.parse(await readFile(resolve(directory, "package.json"), "utf8")) as { name: string; description: string; repository: { url: string } };
+    const home = repository.url.replace(/^git\+/, "").replace(/\.git$/, "");
+
+    await copyFile(resolve(projectRoot, "LICENSE"), resolve(directory, "LICENSE"));
+    await writeFile(resolve(directory, "README.md"), `# ${name}\n\n${description}.\n\nPart of PdfLapas: ${home}. Install it from a release zip as the release's INSTALL.md says.\n\nMIT licensed; see LICENSE.\n`);
+}
+
 for (const { name } of PACKAGES) {
     for (const declarationFile of await declarationFiles(resolve(packagesDirectory, name, "dist"))) {
         // The vendored PptxGenJS declarations are copied verbatim; their only relative paths are in comments.

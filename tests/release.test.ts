@@ -9,7 +9,7 @@ const OTHER_HASH = "b".repeat(64);
 
 const model: Manifest = { name: "@pdflapas/model", version: "1.2.3", exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" } } };
 const wasm: Manifest = { name: "@pdflapas/wasm", version: "1.2.3", main: "./dist/browser.js", exports: { ".": { node: "./dist/node.js", default: "./dist/browser.js" } }, dependencies: { "@pdflapas/model": "workspace:*" } };
-const files = ["package/package.json", "package/dist/browser.js", "package/dist/node.js", "package/dist/pdf_wasm_bg.wasm"];
+const files = ["package/package.json", "package/LICENSE", "package/README.md", "package/dist/browser.js", "package/dist/node.js", "package/dist/pdf_wasm_bg.wasm"];
 const packedWasm = (dependencies: Record<string, string>) => JSON.stringify({ ...wasm, dependencies });
 
 describe("release:zip", () => {
@@ -67,9 +67,9 @@ describe("release:zip", () => {
     test("needs a platform tarball to carry its library on upload, not in a dry run", () => {
         const platform: Manifest = { name: "@pdflapas/native-linux-x64-gnu", version: "1.2.3" };
 
-        expect(tarballProblems(platform, JSON.stringify(platform), ["package/package.json", "package/pdflapas_native.so"], undefined, HASH, true)).toEqual([]);
-        expect(tarballProblems(platform, JSON.stringify(platform), ["package/package.json"], undefined, HASH, false)).toEqual([]);
-        expect(tarballProblems(platform, JSON.stringify(platform), ["package/package.json"], undefined, HASH, true)).toEqual([
+        expect(tarballProblems(platform, JSON.stringify(platform), ["package/package.json", "package/LICENSE", "package/README.md", "package/pdflapas_native.so"], undefined, HASH, true)).toEqual([]);
+        expect(tarballProblems(platform, JSON.stringify(platform), ["package/package.json", "package/LICENSE", "package/README.md"], undefined, HASH, false)).toEqual([]);
+        expect(tarballProblems(platform, JSON.stringify(platform), ["package/package.json", "package/LICENSE", "package/README.md"], undefined, HASH, true)).toEqual([
             "@pdflapas/native-linux-x64-gnu carries no pdflapas_native.so; upload from the Release workflow, which puts CI's library in the package",
         ]);
         // Each OS's library name, bun:ffi's suffix.
@@ -79,8 +79,8 @@ describe("release:zip", () => {
         ] as const) {
             const other: Manifest = { name, version: "1.2.3" };
 
-            expect(tarballProblems(other, JSON.stringify(other), ["package/package.json", `package/${library}`], undefined, HASH, true)).toEqual([]);
-            expect(tarballProblems(other, JSON.stringify(other), ["package/package.json", "package/pdflapas_native.so"], undefined, HASH, true)).toEqual([
+            expect(tarballProblems(other, JSON.stringify(other), ["package/package.json", "package/LICENSE", "package/README.md", `package/${library}`], undefined, HASH, true)).toEqual([]);
+            expect(tarballProblems(other, JSON.stringify(other), ["package/package.json", "package/LICENSE", "package/README.md", "package/pdflapas_native.so"], undefined, HASH, true)).toEqual([
                 `${name} carries no ${library}; upload from the Release workflow, which puts CI's library in the package`,
             ]);
         }
@@ -143,7 +143,7 @@ describe("release:zip", () => {
         expect(tarballProblems(wasm, packedWasm({ "@pdflapas/model": "1.2.3" }), files, HASH, HASH, false)).toEqual([]);
     });
 
-    test("rejects workspace specifiers, other versions, missing entry points and a wrong binary", () => {
+    test("rejects workspace specifiers, other versions, missing entry points, LICENSE or README and a wrong binary", () => {
         expect(tarballProblems(wasm, packedWasm({ "@pdflapas/model": "workspace:*" }), files, HASH, HASH, false)).toEqual([
             "@pdflapas/wasm its package.json still has a workspace: specifier",
             "@pdflapas/wasm depends on @pdflapas/model@workspace:*, expected exactly 1.2.3",
@@ -151,10 +151,12 @@ describe("release:zip", () => {
         expect(tarballProblems(wasm, packedWasm({ "@pdflapas/model": "^1.2.3" }), files, HASH, HASH, false)).toEqual(["@pdflapas/wasm depends on @pdflapas/model@^1.2.3, expected exactly 1.2.3"]);
         expect(tarballProblems(wasm, packedWasm({ "@pdflapas/model": "1.2.3" }), ["package/dist/browser.js"], undefined, HASH, false)).toEqual([
             "@pdflapas/wasm is missing package/dist/node.js, which its package.json points at (was it built?)",
+            "@pdflapas/wasm was packed without LICENSE (was it built?)",
+            "@pdflapas/wasm was packed without README.md (was it built?)",
             `@pdflapas/wasm carries no dist/pdf_wasm_bg.wasm, expected sha256 ${HASH}`,
         ]);
         expect(tarballProblems(wasm, packedWasm({ "@pdflapas/model": "1.2.3" }), files, OTHER_HASH, HASH, false)).toEqual([`@pdflapas/wasm carries a different (${OTHER_HASH}) dist/pdf_wasm_bg.wasm, expected sha256 ${HASH}`]);
-        expect(tarballProblems(model, JSON.stringify({ ...model, version: "1.2.2" }), ["package/dist/index.d.ts", "package/dist/index.js"], undefined, HASH, false)).toEqual([
+        expect(tarballProblems(model, JSON.stringify({ ...model, version: "1.2.2" }), ["package/LICENSE", "package/README.md", "package/dist/index.d.ts", "package/dist/index.js"], undefined, HASH, false)).toEqual([
             "@pdflapas/model packed as @pdflapas/model@1.2.2, expected @pdflapas/model@1.2.3",
         ]);
     });

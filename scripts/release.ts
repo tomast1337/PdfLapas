@@ -13,7 +13,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -208,7 +208,7 @@ export function entryPointFiles(manifest: Manifest): string[] {
 }
 
 /**
- * What is wrong with a packed tarball: its manifest, its entry points, for @pdflapas/wasm the binary and, when
+ * What is wrong with a packed tarball: its manifest, its entry points, its LICENSE and README, for @pdflapas/wasm the binary and, when
  * `nativeLibraryRequired` (an upload), a native platform package's library. A dry run packs this host's library only.
  */
 export function tarballProblems(source: Manifest, packedManifestText: string, files: readonly string[], packedWasmSha256: string | undefined, committedWasmSha256: string, nativeLibraryRequired: boolean): string[] {
@@ -232,6 +232,13 @@ export function tarballProblems(source: Manifest, packedManifestText: string, fi
     for (const file of entryPointFiles(packed)) {
         if (!files.includes(file)) {
             problems.push(`is missing ${file}, which its package.json points at (was it built?)`);
+        }
+    }
+
+    // MIT asks for the notice in every copy; scripts/build.ts copies both into each package.
+    for (const file of ["LICENSE", "README.md"]) {
+        if (!files.includes(`${TARBALL_ROOT}${file}`)) {
+            problems.push(`was packed without ${file} (was it built?)`);
         }
     }
 
@@ -419,7 +426,7 @@ if (process.argv[1] === import.meta.filename) {
 
         run([process.execPath, resolve(PROJECT_ROOT, "scripts/build.ts")]);
 
-        // The zip's files: the tarballs, SHA256SUMS of them and INSTALL.md, flat so they unzip into VENDOR_DIR.
+        // The zip's files: the tarballs, SHA256SUMS of them, INSTALL.md and LICENSE, flat so they unzip into VENDOR_DIR.
         const bundleDir = join(RELEASE_DIR, `pdflapas-${release.name}`);
         const sums: string[] = [];
 
@@ -444,6 +451,7 @@ if (process.argv[1] === import.meta.filename) {
         const zipName = `pdflapas-${release.name}.zip`;
 
         await writeFile(join(bundleDir, "SHA256SUMS"), `${sums.join("\n")}\n`);
+        await copyFile(resolve(PROJECT_ROOT, "LICENSE"), join(bundleDir, "LICENSE"));
         await writeFile(
             join(bundleDir, "INSTALL.md"),
             `# PdfLapas ${release.name}
@@ -481,7 +489,7 @@ To update, replace ${VENDOR_DIR} with the next release's zip and change the vers
         );
 
         const zip = join(RELEASE_DIR, zipName);
-        const zipFiles = [...order.map(tarballName), "SHA256SUMS", "INSTALL.md"];
+        const zipFiles = [...order.map(tarballName), "SHA256SUMS", "INSTALL.md", "LICENSE"];
 
         // Store only: the tarballs are compressed already.
         output(["zip", "-q", "-X", "-0", zip, ...zipFiles], bundleDir);

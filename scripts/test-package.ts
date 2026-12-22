@@ -10,7 +10,7 @@ import { NATIVE_PLATFORM, readPackages } from "./release.ts";
 const projectRoot = resolve(import.meta.dirname, "..");
 const temporaryRoot = await mkdtemp(join(tmpdir(), "pdflapas-consumer-"));
 const rootMetadata = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8")) as { devDependencies: Record<string, string> };
-// Bun is an optional runtime: each consumer also runs under it when it is installed. CI's jobs run Node only.
+// Bun is an optional runtime: each consumer also runs under it when it is installed, as in CI's packed-package jobs.
 const hasBun = spawnSync("bun", ["--version"]).status === 0;
 
 async function run(command: string[], cwd: string): Promise<void> {

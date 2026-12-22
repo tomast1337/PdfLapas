@@ -4,7 +4,7 @@
 import type { DisplayListComponent, DisplayListOp, DocumentRenderOptions, HtmlPresentationDocument, MissingFont } from "@pdflapas/model";
 import type { ComponentLayout, DocumentLayout } from "./document";
 import { type Color, color, type Parsed, px, readStyle, take } from "./css";
-import { children, type Element, hasAttribute, textContent } from "./dom";
+import { children, type Drawn, type Element, hasAttribute, textContent } from "./dom";
 import type { Face } from "./fonts";
 import { DATA_URI, dataUriBytes } from "./imageData";
 import { internals, opacityGroup } from "./internals";
@@ -73,17 +73,20 @@ export function componentBoxes(element: Element, size: { readonly width: number;
 export type ListFace = { readonly kind: "face"; readonly face: Face } | { readonly kind: "none"; readonly family: string };
 
 /** Draws `component`'s display list: its operations under its box's corner, clipped to the box. */
-export function drawComponent(paint: Paint, component: DisplayListComponent, faces: readonly ListFace[]): void {
+export function drawComponent(paint: Paint, component: DisplayListComponent, faces: readonly ListFace[]): Drawn {
     const doc = paint.doc;
 
     doc.save();
     doc.rect(component.x, component.y, component.width, component.height).clip();
     doc.translate(component.x, component.y);
-    drawOps(paint, component.ops, faces);
+    const drawn = drawOps(paint, component.ops, faces);
+
     doc.restore();
+
+    return drawn;
 }
 
-export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: readonly ListFace[]): void {
+export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: readonly ListFace[]): Drawn {
     const doc = paint.doc;
 
     for (const op of ops) {
@@ -124,8 +127,12 @@ export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: read
         } else if (op.kind === "transform") {
             doc.save();
             doc.transform(...op.matrix);
-            drawOps(paint, op.ops, faces);
+            const drawn = drawOps(paint, op.ops, faces);
+
             doc.restore();
+            if (drawn.kind === "invalid") {
+                return drawn;
+            }
         } else if (op.kind === "shadow") {
             // The colour through the mask, as Effects draws an effect image: an RGB image XObject with the mask as
             // its soft mask, painted with the fill alpha.
@@ -152,12 +159,20 @@ export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: read
             pdf.addContent(`/${name} Do`);
             doc.restore();
         } else if (op.kind === "opacity") {
-            opacityGroup(doc, op.opacity, () => drawOps(paint, op.ops, faces));
+            const drawn = opacityGroup(doc, op.opacity, () => drawOps(paint, op.ops, faces));
+
+            if (drawn.kind === "invalid") {
+                return drawn;
+            }
         } else if (op.kind === "clip") {
             doc.save();
             doc.path(op.path).clip();
-            drawOps(paint, op.ops, faces);
+            const drawn = drawOps(paint, op.ops, faces);
+
             doc.restore();
+            if (drawn.kind === "invalid") {
+                return drawn;
+            }
         } else if (op.kind === "image") {
             // A picture as image.ts draws one: PNG and JPEG as they are, GIF and WebP as PNG, SVG as vector paths.
             const dataUri = DATA_URI.exec(op.src);
@@ -172,7 +187,7 @@ export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: read
             const raster = pictureOf(paint, op.src, decoded.bytes, mime);
 
             if (raster.kind === "invalid") {
-                throw new Error(raster.message, { cause: raster.cause });
+                return raster;
             }
 
             if (raster.kind === "raster") {
@@ -184,7 +199,11 @@ export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: read
                 doc.restore();
             } else if (mime.toLowerCase() === "image/svg+xml") {
                 // The picture fades as one, as Chromium composites an `<img>`.
-                opacityGroup(doc, paint.opacity, () => drawSvgImage(new TextDecoder().decode(decoded.bytes), { ...paint, opacity: 1 }, op));
+                const drawn = opacityGroup(doc, paint.opacity, () => drawSvgImage(new TextDecoder().decode(decoded.bytes), { ...paint, opacity: 1 }, op));
+
+                if (drawn.kind === "invalid") {
+                    return drawn;
+                }
             } else {
                 paint.report(`component image format '${mime}' is not drawn (not a PNG, JPEG, GIF, WebP or SVG image)`);
             }
@@ -396,6 +415,8 @@ export function drawOps(paint: Paint, ops: readonly DisplayListOp[], faces: read
             doc.restore();
         }
     }
+
+    return { kind: "drawn" };
 }
 
 /** The part of @pdflapas/wasm the layout uses; typed here so this package's declarations never name the optional package. */

@@ -3,7 +3,7 @@
 import { degreesToRadians, linkUrlCheck, type DisplayListComponent } from "@pdflapas/model";
 import { componentBoxes, drawComponent, type ListFace } from "./component";
 import { color, px, readStyle, type Style, take, takePx } from "./css";
-import { attribute, children, type Element, hasAttribute, hasClass } from "./dom";
+import { attribute, children, type Drawn, type Element, hasAttribute, hasClass } from "./dom";
 import { type Effect, shadowEffect } from "./effect/index";
 import { drawImage } from "./image";
 import { captureFill, captureStroke, dash, fill, type Paint, stroke } from "./paint";
@@ -77,7 +77,7 @@ function drawBoxPaint(element: Element, style: Style, paint: Paint, frame: Frame
 }
 
 /** Draws the object `element` in its box, transformed, with its link. */
-function drawBox(element: Element, style: Style, paint: Paint, box: Box, components: ComponentLists): void {
+function drawBox(element: Element, style: Style, paint: Paint, box: Box, components: ComponentLists): Drawn {
     const doc = paint.doc;
     const report = paint.report;
 
@@ -117,8 +117,10 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
         const turned = text.kind === "text" && grown !== box.height && first?.box.direction !== "horizontal" ? turnBox(text.box, frame) : first;
 
         drawBoxPaint(element, style, paint, frame);
-        if (svg) {
-            drawShapeSvg(svg, paint, frame);
+        const shape = svg ? drawShapeSvg(svg, paint, frame) : { kind: "drawn" as const };
+
+        if (shape.kind === "invalid") {
+            return shape;
         }
 
         if (laid && turned && text.kind === "text") {
@@ -149,23 +151,36 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
         const svg = children(element).find(child => hasClass(child, "shape-svg"));
 
         if (!svg) {
-            throw new Error("invalid PdfLapas HTML: a shape has no svg.shape-svg");
+            return { kind: "invalid", message: "invalid PdfLapas HTML: a shape has no svg.shape-svg" };
         }
 
         drawBoxPaint(element, style, paint, box);
-        drawShapeSvg(svg, paint, box);
+        const shape = drawShapeSvg(svg, paint, box);
+
+        if (shape.kind === "invalid") {
+            return shape;
+        }
     } else if (hasClass(element, "slide-image")) {
-        drawImage(element, style, paint, box);
+        const image = drawImage(element, style, paint, box);
+
+        if (image.kind === "invalid") {
+            return image;
+        }
+
         drawBoxPaint(element, style, paint, box);
     } else if (hasClass(element, "slide-chart")) {
         const [svg, ...rest] = children(element);
 
         if (!svg || rest.length) {
-            throw new Error("invalid PdfLapas HTML: a chart object must hold one <svg>");
+            return { kind: "invalid", message: "invalid PdfLapas HTML: a chart object must hold one <svg>" };
         }
 
         drawBoxPaint(element, style, paint, box);
-        drawSvgChart(svg, paint, box);
+        const chart = drawSvgChart(svg, paint, box);
+
+        if (chart.kind === "invalid") {
+            return chart;
+        }
     } else if (hasClass(element, "slide-component")) {
         drawBoxPaint(element, style, paint, box);
         const boxes = componentBoxes(element, box);
@@ -184,13 +199,21 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
 
             doc.restore();
         } else if (list && components.kind === "lists") {
-            drawComponent(paint, list, components.faces);
+            const component = drawComponent(paint, list, components.faces);
+
+            if (component.kind === "invalid") {
+                return component;
+            }
         } else {
             report(`component markup other than nested <div> boxes styled inline (${boxes.reason}) is not drawn${components.kind === "unavailable" ? `: ${components.reason}` : ""}`);
         }
     } else if (hasClass(element, "slide-table-container")) {
         drawBoxPaint(element, style, paint, box);
-        drawTable(element, paint, box);
+        const table = drawTable(element, paint, box);
+
+        if (table.kind === "invalid") {
+            return table;
+        }
     } else {
         report(`<${element.tagName} class="${attribute(element, "class", "")}"> is not a slide object the renderer draws`);
     }
@@ -207,7 +230,7 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
         const checked = linkUrlCheck(href, `'${attribute(element, "data-object-name", "unnamed object")}'`);
 
         if (checked.kind === "invalid") {
-            throw new Error(checked.message);
+            return { kind: "invalid", message: checked.message };
         }
 
         doc.link(box.x, box.y, box.width, box.height, href);
@@ -221,10 +244,12 @@ function drawBox(element: Element, style: Style, paint: Paint, box: Box, compone
             doc.note(box.x, box.y, box.width, box.height, line);
         }
     }
+
+    return { kind: "drawn" };
 }
 
 /** Draws the slide container `slide` on the current page. */
-export function drawSlide(slide: Element, context: SlideContext, size: { width: number; height: number }): void {
+export function drawSlide(slide: Element, context: SlideContext, size: { width: number; height: number }): Drawn {
     const slideStyle = readStyle(slide);
     const background = color(take(slideStyle, "background-color", ""));
 
@@ -247,7 +272,7 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
         const top = px(take(style, "top", ""));
 
         if (left.kind === "invalid" || top.kind === "invalid") {
-            throw new Error("invalid PdfLapas HTML: a slide object has no left and top in px");
+            return { kind: "invalid", message: "invalid PdfLapas HTML: a slide object has no left and top in px" };
         }
 
         // `height`, else `min-height` (a box that grows to its text), else 0.
@@ -268,7 +293,7 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
 
         // `1e999` overflows: drawn, it would be no rotation and full opacity, a picture the HTML does not state.
         if (!Number.isFinite(rotation) || !Number.isFinite(opacity)) {
-            throw new Error(`invalid PdfLapas HTML: object '${name}' has a rotation of ${rotation} deg and an opacity of ${opacity}; both must be finite numbers`);
+            return { kind: "invalid", message: `invalid PdfLapas HTML: object '${name}' has a rotation of ${rotation} deg and an opacity of ${opacity}; both must be finite numbers` };
         }
 
         const box: Box = { x: left.value, y: top.value, width: takePx(style, "width", 0), height, rotation, flipH, flipV, opacity };
@@ -324,10 +349,10 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
 
         const paint: Paint = { ...context.paint(name), report, opacity: box.opacity };
 
-        if (shadow) {
-            paint.effects.under(paint.doc, shadow, false, box.opacity, report, () => drawBox(element, style, paint, box, context.components));
-        } else {
-            drawBox(element, style, paint, box, context.components);
+        const drawn = shadow ? paint.effects.under(paint.doc, shadow, false, box.opacity, report, () => drawBox(element, style, paint, box, context.components)) : drawBox(element, style, paint, box, context.components);
+
+        if (drawn.kind === "invalid") {
+            return drawn;
         }
 
         reportUnread(
@@ -354,4 +379,6 @@ export function drawSlide(slide: Element, context: SlideContext, size: { width: 
             BOX_LAYOUT,
         );
     }
+
+    return { kind: "drawn" };
 }

@@ -208,7 +208,7 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
         doc.scale(POINTS_PER_INCH / CSS_PX_PER_INCH);
         const report = (what: string) => warnings.add(`slide ${number}: ${what}`);
 
-        drawSlide(
+        const drawn = drawSlide(
             slide,
             {
                 report,
@@ -234,6 +234,10 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
             },
             { width: pageSize.width * CSS_PX_PER_INCH, height: pageSize.height * CSS_PX_PER_INCH },
         );
+
+        if (drawn.kind === "invalid") {
+            return drawn;
+        }
     }
 
     return {
@@ -396,7 +400,12 @@ export async function renderDocument(document: HtmlPresentationDocument, options
         }
 
         doc.scale(scale);
-        drawOps(paint, page.ops, listFaces);
+        const drawn = drawOps(paint, page.ops, listFaces);
+
+        if (drawn.kind === "invalid") {
+            return drawn;
+        }
+
         for (const { x, y, width, height, target, tooltip } of page.links) {
             // `new String`: PDFKit writes a JavaScript string in a dictionary as a name, a String object as a string.
             const options = tooltip === undefined ? {} : { Contents: new String(tooltip) as unknown as string };

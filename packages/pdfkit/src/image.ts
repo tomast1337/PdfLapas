@@ -4,7 +4,7 @@
 // (svgImage.ts). The picture's area is its shadow's silhouette, as in pdf-core's image.rs; with `filter: drop-shadow()`
 // weighed by the raster picture's alpha.
 import { length, readStyle, take } from "./css";
-import { attribute, children, type Element, hasClass } from "./dom";
+import { attribute, children, type Drawn, type Element, hasClass } from "./dom";
 import type { Texture } from "./effect";
 import { opacityGroup } from "./internals";
 import { captureFill, type Paint, pictureOf } from "./paint";
@@ -18,7 +18,7 @@ const ROUNDED = "50%";
 const IMG_LAYOUT: ReadonlySet<string> = new Set(["display", "position"]);
 const FRAME_LAYOUT: ReadonlySet<string> = new Set(["width", "height", "overflow", "position"]);
 
-export function drawImage(element: Element, objectStyle: Map<string, string>, paint: Paint, box: Frame): void {
+export function drawImage(element: Element, objectStyle: Map<string, string>, paint: Paint, box: Frame): Drawn {
     const rounded = take(objectStyle, "border-radius", "") === ROUNDED;
     // The outer shadow slide.ts casts from the box's `filter: drop-shadow()`: from the picture's alpha, not its box.
     const shadowFromAlpha = take(objectStyle, "filter", "") !== "";
@@ -26,7 +26,7 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
     const img = frame && children(frame).find(child => hasClass(child, "slide-image-content"));
 
     if (!frame || !img) {
-        throw new Error("invalid PdfLapas HTML: an image has no .slide-image-frame > img.slide-image-content");
+        return { kind: "invalid", message: "invalid PdfLapas HTML: an image has no .slide-image-frame > img.slide-image-content" };
     }
 
     const frameStyle = readStyle(frame);
@@ -37,7 +37,7 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
     const opacity = Number(take(style, "opacity", "1"));
 
     if (!Number.isFinite(opacity)) {
-        throw new Error(`invalid PdfLapas HTML: an image's opacity is ${opacity}, expected a finite number`);
+        return { kind: "invalid", message: `invalid PdfLapas HTML: an image's opacity is ${opacity}, expected a finite number` };
     }
 
     const offsetX = length(take(style, "left", ""), box.width);
@@ -60,21 +60,23 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
     const dataUri = DATA_URI.exec(src);
 
     if (!dataUri) {
-        throw new Error("invalid PdfLapas HTML: an image's src is not a data: URI (toHtml() inlines every image)");
+        return { kind: "invalid", message: "invalid PdfLapas HTML: an image's src is not a data: URI (toHtml() inlines every image)" };
     }
 
     const decoded = dataUriBytes(dataUri);
 
     if (decoded.kind === "invalid") {
-        throw new Error(`invalid PdfLapas HTML: image '${attribute(element, "data-object-name", "")}' has a data: URI whose payload is not ${decoded.base64 ? "base64" : "percent-encoded (%XX)"}; encode the image bytes as base64 after ';base64,'`, {
+        return {
+            kind: "invalid",
+            message: `invalid PdfLapas HTML: image '${attribute(element, "data-object-name", "")}' has a data: URI whose payload is not ${decoded.base64 ? "base64" : "percent-encoded (%XX)"}; encode the image bytes as base64 after ';base64,'`,
             cause: decoded.error,
-        });
+        };
     }
 
     const bytes = decoded.bytes;
 
     if (imgWidth.kind === "invalid" || imgHeight.kind === "invalid") {
-        throw new Error("invalid PdfLapas HTML: an image's img has no width and height in px or %");
+        return { kind: "invalid", message: "invalid PdfLapas HTML: an image's img has no width and height in px or %" };
     }
 
     const [width, height] = [imgWidth.value, imgHeight.value];
@@ -83,7 +85,7 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
     const raster = pictureOf(paint, src, bytes, mime);
 
     if (raster.kind === "invalid") {
-        throw new Error(raster.message, { cause: raster.cause });
+        return raster;
     }
 
     const svg = raster.kind === "other" && mime.toLowerCase() === "image/svg+xml";
@@ -91,7 +93,7 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
     if (raster.kind === "other" && !svg) {
         paint.report(`image format '${mime}' is not drawn (not a PNG, JPEG, GIF, WebP or SVG image)`);
 
-        return;
+        return { kind: "drawn" };
     }
 
     const doc = paint.doc;
@@ -107,7 +109,7 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
     const cast = raster.kind === "raster" && shadowFromAlpha && paint.effects.capturing() ? alphaOf(raster.bytes, mime) : undefined;
 
     if (cast?.kind === "invalid") {
-        throw new Error(cast.message, { cause: cast.cause });
+        return cast;
     }
 
     if (cast?.kind === "alpha") {
@@ -125,6 +127,8 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
         doc.rect(box.x, box.y, box.width, box.height).clip();
     }
 
+    let drawn: Drawn = { kind: "drawn" };
+
     if (raster.kind === "raster") {
         // An image XObject is painted with the fill alpha (ISO 32000-1 11.6.4.4).
         doc.fillOpacity(opacity * paint.opacity);
@@ -134,9 +138,11 @@ export function drawImage(element: Element, objectStyle: Map<string, string>, pa
         // The picture's area was captured above: what the SVG draws casts no shadow of its own.
         // The picture fades as one, as Chromium composites an `<img>`.
         paint.effects.pause();
-        opacityGroup(doc, opacity * paint.opacity, () => drawSvgImage(new TextDecoder().decode(bytes), { ...paint, opacity: 1 }, { x: left, y: top, width, height }));
+        drawn = opacityGroup(doc, opacity * paint.opacity, () => drawSvgImage(new TextDecoder().decode(bytes), { ...paint, opacity: 1 }, { x: left, y: top, width, height }));
         paint.effects.resume();
     }
 
     doc.restore();
+
+    return drawn;
 }

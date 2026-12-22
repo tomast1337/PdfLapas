@@ -134,7 +134,8 @@ objects } }`. `type` is `"string"`, `"number"` or `"boolean"`; a parameter witho
 - **Data**: `{ bind: "path" }` anywhere a value goes (a run's text, an image's `source.data` or `path`, a cell's
   `content`, an id, a block's parameter) stands for the value at `path` in the `data` option; `{ repeat: "path",
 as?: "item", each }` in a list (pages, objects, paragraphs, runs, rows, cells) stands for one copy of `each` per item
-  of the list at `path`, which reads the item as `as` (default `"item"`) inside it. A path is keys and list indexes,
+  of the list at `path`, which reads the item as `as` (default `"item"`) inside it; `nodes: [a, b]` in place of `each`
+  stamps `a` then `b` per item (a heading and its body, two rows), each node read as `each` is. A path is keys and list indexes,
   `client.name` or `rows[0].total`, and nothing else: no expressions, no `length`, no inherited keys,
   never `__proto__`, `constructor` or `prototype`. It reads the data's own keys of plain objects and the items of
   lists. A repeat's name is read before the data, so a nested repeat reads the outer item. The value replaces the node

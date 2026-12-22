@@ -370,6 +370,36 @@ describe("core spec expansion", () => {
             ]);
         });
 
+        test("a repeat of nodes stamps each of them per item, in order, rows included", () => {
+            const input = page([
+                {
+                    repeat: "rows",
+                    as: "row",
+                    nodes: [
+                        text({ x: 0, y: 0, w: 1, h: 1 }, [{ runs: [{ text: { bind: "row.name" } }] }] as never, { id: "name", allowOverlap: true }),
+                        { repeat: "sections", nodes: [text({ x: 0, y: 0, w: 1, h: 1 }, [{ runs: [{ text: { bind: "item.title" } }] }] as never, { allowOverlap: true })] },
+                    ],
+                },
+                table({ x: 2, y: 0, w: 1 }, [{ repeat: "rows", as: "row", nodes: [[{ content: { bind: "row.name" } }], [{ content: { bind: "row.total" } }]] }] as never),
+            ]);
+            const objects = expandSpec(input as DocumentInput, OPTIONS).pages[0]!.objects;
+            const contents: unknown[] = [];
+
+            for (const object of objects) {
+                contents.push(object.kind === "text" ? [object.id, object.content] : object.kind === "table" ? object.rows : undefined);
+            }
+
+            expect(contents).toEqual([
+                ["name/0", [{ runs: [{ text: "North" }] }]],
+                [undefined, [{ runs: [{ text: "Summary" }] }]],
+                [undefined, [{ runs: [{ text: "Detail" }] }]],
+                ["name/1", [{ runs: [{ text: "South" }] }]],
+                [undefined, [{ runs: [{ text: "Summary" }] }]],
+                [undefined, [{ runs: [{ text: "Detail" }] }]],
+                [[{ content: "North" }], [{ content: "12" }], [{ content: "South" }], [{ content: "7" }]],
+            ]);
+        });
+
         test("an image source and a cell's content are bound", () => {
             const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
             const spec = expandSpec(page([{ kind: "image", frame: { x: 0, y: 0, w: 1, h: 1 }, source: { data: { bind: "logo" } } }, table({ x: 2, y: 0, w: 1 }, [[{ content: { bind: "logo" } }]] as never)]) as DocumentInput, { data: { logo: PNG } });
@@ -412,6 +442,8 @@ describe("core spec expansion", () => {
             ["a repeat of what is not a list", { repeat: "client", each: shape({ x: 0, y: 0, w: 1, h: 1 }, { preset: "rect" }) }, "pages[0].objects[0].repeat", 'the data at "client" is not a list'],
             ["a repeat of missing data", { repeat: "nope", each: shape({ x: 0, y: 0, w: 1, h: 1 }, { preset: "rect" }) }, "pages[0].objects[0].repeat", 'data has no key "nope"'],
             ["a repeat without each", { repeat: "rows" }, "pages[0].objects[0].each", "what to repeat"],
+            ["a repeat with each and nodes", { repeat: "rows", each: {}, nodes: [] }, "pages[0].objects[0].each", "not both"],
+            ["a repeat whose nodes are not a list", { repeat: "rows", nodes: {} }, "pages[0].objects[0].nodes", "a list of the nodes"],
             ["a repeat named __proto__", { repeat: "rows", as: "__proto__", each: {} }, "pages[0].objects[0].as", "expected a name"],
             ["an unknown key on a repeat", { repeat: "rows", each: shape({ x: 0, y: 0, w: 1, h: 1 }, { preset: "rect" }), where: "x" }, "pages[0].objects[0].where", "Unrecognized key"],
         ])("refuses %s", (_name, object, path, message) => {

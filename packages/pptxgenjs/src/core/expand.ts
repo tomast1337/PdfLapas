@@ -22,7 +22,7 @@ const BLOCK_NAME = /^(.+)@([1-9]\d*)$/;
 const MAX_BLOCK_DEPTH = 8;
 const TEMPLATE_KEYS = new Set(["objects", "slots", "background", "pageNumber"]);
 const BLOCK_USE_KEYS = new Set(["kind", "id", "use", "params"]);
-const REPEAT_KEYS = new Set(["repeat", "as", "each"]);
+const REPEAT_KEYS = new Set(["repeat", "as", "each", "nodes"]);
 // The page fields a page takes from its template when it sets none.
 const TEMPLATE_PAGE_FIELDS = ["background", "pageNumber"] as const;
 
@@ -474,7 +474,7 @@ function expandDocument(input: unknown, options: ExpandOptions): { document: unk
 
                 for (const key of Object.keys(node)) {
                     if (!REPEAT_KEYS.has(key)) {
-                        issue(`${src}.${key}`, `Unrecognized key: "${key}"; a repeat has repeat, as and each`);
+                        issue(`${src}.${key}`, `Unrecognized key: "${key}"; a repeat has repeat, as, and each or nodes`);
                     }
                 }
 
@@ -490,8 +490,17 @@ function expandDocument(input: unknown, options: ExpandOptions): { document: unk
                     return;
                 }
 
-                if (!Object.hasOwn(node, "each")) {
-                    issue(`${src}.each`, "expected what to repeat for each item");
+                // `each` is one node per item; `nodes` several, in order (an array `each` would be one row of cells).
+                const hasEach = Object.hasOwn(node, "each");
+
+                if (hasEach === Object.hasOwn(node, "nodes")) {
+                    issue(`${src}.each`, hasEach ? "expected either each or nodes, not both" : "expected what to repeat for each item, as each or nodes");
+
+                    return;
+                }
+
+                if (!hasEach && !Array.isArray(node.nodes)) {
+                    issue(`${src}.nodes`, "expected a list of the nodes to repeat for each item");
 
                     return;
                 }
@@ -511,7 +520,16 @@ function expandDocument(input: unknown, options: ExpandOptions): { document: unk
                 }
 
                 for (const [index, value] of found.value.entries()) {
-                    add({ node: node.each, src: `${src}.each`, context: { ...context, scope: [...context.scope, { name, value }], idOf: id => context.idOf(`${id}/${index}`) } });
+                    const itemContext = { ...context, scope: [...context.scope, { name, value }], idOf: (id: string) => context.idOf(`${id}/${index}`) };
+
+                    if (hasEach) {
+                        add({ node: node.each, src: `${src}.each`, context: itemContext });
+                        continue;
+                    }
+
+                    for (const [nodeIndex, inner] of (node.nodes as unknown[]).entries()) {
+                        add({ node: inner, src: `${src}.nodes[${nodeIndex}]`, context: itemContext });
+                    }
                 }
 
                 return;

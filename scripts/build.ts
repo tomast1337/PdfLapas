@@ -93,7 +93,9 @@ try {
                     },
                 },
             ],
-            sourcemap: "inline",
+            // A separate dist/*.js.map, packed with the bundle: an inline map was ~85% of every file, read on each load
+            // (#1101). `node --enable-source-maps` and bundlers still follow the sourceMappingURL comment.
+            sourcemap: "linked",
             minify: true,
             metafile: true,
             logLevel: "warning",

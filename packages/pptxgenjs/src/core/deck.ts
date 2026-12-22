@@ -9,7 +9,7 @@ import { KEEP_RUN_TEXT } from "#src/normalize/table/pagination";
 import { PAGE_SIZES, type PageSizeInput } from "#src/pageLayouts";
 import type { PuppeteerGen, TextMeasurement } from "#src/PuppeteerGen";
 import { CORE_RENDERING_TARGET, type RenderingTarget } from "#src/target/index";
-import { PARAGRAPH_ID, ROW_ID, SPEC_ID } from "#src/normalize/specId";
+import { PAGE_NUMBER_FORMAT, PARAGRAPH_ID, ROW_ID, SPEC_ID } from "#src/normalize/specId";
 import { specRegions, type SpecRegion } from "./regions";
 import { checkedExpansion, type ExpandOptions } from "./expand";
 import { checkedSpec, CoreValidationError, rowCells, specIdIndex } from "./schema";
@@ -487,7 +487,7 @@ export function specDeck<T extends PuppeteerGen>(spec: DocumentSpec, options: Co
         }
 
         if (pageNumber !== undefined) {
-            const { frame, style = {}, align = CORE_DEFAULTS.align, valign = CORE_DEFAULTS.valign, inset = CORE_DEFAULTS.inset } = pageNumber;
+            const { frame, style = {}, align = CORE_DEFAULTS.align, valign = CORE_DEFAULTS.valign, inset = CORE_DEFAULTS.inset, format } = pageNumber;
             const [top, right, bottom, left] = typeof inset === "number" ? [inset, inset, inset, inset] : inset;
 
             // Every option given, so nothing is taken from the slide number another page set (PptxGenJS writes the last one
@@ -501,6 +501,7 @@ export function specDeck<T extends PuppeteerGen>(spec: DocumentSpec, options: Co
                 align,
                 valign,
                 margin: [top, right, bottom, left],
+                ...(format === undefined ? {} : { [PAGE_NUMBER_FORMAT]: format }),
             };
         }
 

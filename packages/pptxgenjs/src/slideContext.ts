@@ -45,6 +45,8 @@ export type SlideContext = {
     readonly pageSize: PageSize;
     /** The slide's 0-based position: its slide number and the scope of its object ids. */
     readonly slideIndex: number;
+    /** How many slides the presentation has now: a page number's `{pages}`, read when the model is made. */
+    readonly slideCount: () => number;
     /** The presentation's registered components, which addComponent() renders once to check them. */
     readonly components: ComponentRegistry;
     /** `pres.theme.bodyFontFace`: the font of text, table cells and chart legends that name none (PowerPoint's `+mn-lt`). */

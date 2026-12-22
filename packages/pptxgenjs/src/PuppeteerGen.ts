@@ -774,6 +774,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         return {
             pageSize: this.pageSize,
             slideIndex,
+            slideCount: () => this.slides.length,
             components: this.components,
             bodyFontFace: () => this.bodyFontFace(),
             headFontFace: () => this.themeFonts.headFontFace || PPTX_DEFAULTS.theme.headFontFace,

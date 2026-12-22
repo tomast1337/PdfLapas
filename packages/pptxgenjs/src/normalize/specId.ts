@@ -7,6 +7,8 @@ export const SPEC_ID = Symbol("specId");
 export const PARAGRAPH_ID = Symbol("paragraphId");
 /** A table row's id on each of its cells' options. */
 export const ROW_ID = Symbol("rowId");
+/** A core page number's `format` on its slide's `slideNumber`, filled with `{page}` and `{pages}` when the model is made. */
+export const PAGE_NUMBER_FORMAT = Symbol("pageNumberFormat");
 
 /**
  * What an id is: a letter, then letters, digits, `_`, `.`, `:`, `/` and `-`. It goes into the HTML as `data-spec-id` as

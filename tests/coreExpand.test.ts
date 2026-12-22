@@ -207,6 +207,32 @@ describe("core spec expansion", () => {
         expect((await toHtml(spec, { target })).value.html).toBe((await deck.toHtml()).html);
     });
 
+    test("a page number's format counts the pages a paginated table adds", async () => {
+        const rows: string[][] = [];
+
+        for (let index = 0; index < 40; index++) {
+            rows.push([`Row ${index}`]);
+        }
+
+        const pageNumber = { frame: { x: 8, y: 5.2, w: 1.5, h: 0.3 }, format: "Page {page} of {pages}" };
+        const spec: DocumentSpec = {
+            version: 1,
+            pageSize: "16:9",
+            pages: [
+                { objects: [table({ x: 0.5, y: 0.5, w: 4 }, rows, { paginate: {} })], pageNumber },
+                { objects: [], pageNumber },
+            ],
+        };
+        const model = toModel(spec).value;
+        const count = model.slides.length;
+        const last = model.slides[count - 1]!.objects.at(-1);
+
+        expect(count).toBeGreaterThan(2);
+        expect(JSON.stringify(model.slides[0]!.objects.at(-1))).toContain(`"Page 1 of ${count}"`);
+        expect(JSON.stringify(last)).toContain(`"Page ${count} of ${count}"`);
+        expect((await toHtml(spec)).value.html).toContain(`Page ${count} of ${count}`);
+    });
+
     describe("templates", () => {
         const template = (extra: object = {}) => ({ objects: [{ kind: "slot", name: "body" }], slots: { body: [text({ x: 0, y: 0, w: 1, h: 1 }, "Default")] }, ...extra });
 

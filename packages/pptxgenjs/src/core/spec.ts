@@ -355,8 +355,10 @@ export type BackgroundSpec = { color: Color } | { image: { data: string } | { pa
 
 /**
  * A page's number, drawn as PptxGenJS `slide.slideNumber` draws it: the page's position from 1, counting a paginated
- * table's continuation pages, in a box over every other object of the page. Unset, a value is core's default (Calibri
- * 18pt black, not bold, left, top, PowerPoint's Normal inset), not PptxGenJS's.
+ * table's continuation pages, in a box over every other object of the page. `format` is the text drawn, `{page}` the
+ * number and `{pages}` the document's page count, both counted after pagination ("Page {page} of {pages}"; default
+ * `"{page}"`). Unset, a value is core's default (Calibri 18pt black, not bold, left, top, PowerPoint's Normal inset), not
+ * PptxGenJS's.
  *
  * @experimental The core spec may change in a minor release.
  */
@@ -366,6 +368,7 @@ export type PageNumberSpec = {
     align?: "left" | "center" | "right";
     valign?: "top" | "middle" | "bottom";
     inset?: number | readonly [number, number, number, number];
+    format?: string;
 };
 
 /**

@@ -345,6 +345,7 @@ const pageNumberSchema = z.strictObject({
     align: z.enum(["left", "center", "right"]).optional(),
     valign: valignSchema,
     inset: insetSchema,
+    format: z.string().optional(),
 });
 const fixedObjectSchema = z.discriminatedUnion("kind", [textSchema, shapeSchema, imageSchema, tableSchema, componentSchema, svgSchema], { error: 'expected an object with kind "text", "shape", "image", "table", "component" or "svg"' });
 

@@ -34,15 +34,15 @@ function slideNumberMargin(margin: unknown): { kind: "margin"; margin: number | 
 }
 
 /**
- * `slide.slideNumber` as a text box showing `slideNumber` (the slide's 1-based position, hidden slides included, as
- * LibreOffice prints it). PptxGenJS 4.0.1 also writes the `slideNumber` set last on any slide (`last`) to the master
- * and the default layout, so the slide's placeholder inherits from it what its own props leave out: size, color and
- * font, vertical alignment and insets. Alignment and bold are the slide's own; PptxGenJS reads no other text option.
+ * `slide.slideNumber` as a text box showing `slideNumber`: the slide's 1-based position, hidden slides included, as
+ * LibreOffice prints it, or a core page number's `format` filled with it and the slide count. PptxGenJS 4.0.1 also
+ * writes the `slideNumber` set last on any slide (`last`) to the master and the default layout, so the slide's
+ * placeholder inherits from it what its own props leave out: size, color and font, vertical alignment and insets. Alignment and bold are the slide's own; PptxGenJS reads no other text option.
  */
 export function normalizeSlideNumber(
     own: PptxGenJS.SlideNumberProps,
     last: PptxGenJS.SlideNumberProps,
-    slideNumber: number,
+    slideNumber: string,
     pageSize: PageSize,
     bodyFontFace: string,
     target: RenderingTarget = DEFAULT_RENDERING_TARGET,
@@ -60,7 +60,7 @@ export function normalizeSlideNumber(
     const margin = ownMargin.kind === "margin" ? ownMargin : slideNumberMargin(last.margin);
     const valign = verticalAlign(own.valign || last.valign || defaults.valign, "slideNumber");
     const text = normalizeText(
-        String(slideNumber),
+        slideNumber,
         {
             fontFace: own.fontFace || last.fontFace || bodyFontFace,
             fontSize,

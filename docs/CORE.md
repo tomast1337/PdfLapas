@@ -84,10 +84,12 @@ style?, start? }` (a PptxGenJS `numberType` name such as `"arabicPeriod"`, `"alp
   `"center"`, `"right"` or `"decimal"`; a `"\t"` in a run moves to the next stop.
 - A page's `background` is `{ color }` or `{ image }`, a picture as an image `source` (read within `imageSources`)
   stretched over the page; without one the page is white.
-- A page's `pageNumber` is `{ frame: { x, y, w, h }, style?: { font, size, color, bold }, align?, valign?, inset? }`:
+- A page's `pageNumber` is `{ frame: { x, y, w, h }, style?: { font, size, color, bold }, align?, valign?, inset?, format? }`:
   the page's number, from 1, drawn over everything on the page as PptxGenJS `slide.slideNumber` draws it (font, size,
   colour, bold, align, valign and inset default as for text). It counts pages as links to a page do, continuation pages
-  included; a paginated table's continuation pages do not draw one. A page's `id`, unique among all ids, names it in
+  included; a paginated table's continuation pages do not draw one. `format` is the text drawn, with `{page}` for the
+  number and `{pages}` for the document's page count (`"Page {page} of {pages}"`; default `"{page}"`); both are filled
+  once tables and flows have added their pages. PptxGenJS has no page count, so the compatibility API has none. A page's `id`, unique among all ids, names it in
   the ids of its template's objects ([Templates, blocks and data](#templates-blocks-and-data)).
 
 **Units are PptxGenJS's:** frame `x`, `y`, `w`, `h` are inches, or `"50%"` of the page; image `sizing`, table

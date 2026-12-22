@@ -42,6 +42,9 @@ const ROOT_REF = /\/Root\s+\d+\s+\d+\s+R/;
 const ID = /\/ID\s*\[[^\]]*\]/;
 const WHITESPACE = /\s/;
 const STREAM_LENGTH = /\/Length\s+(\d+)(?!\s+\d+\s+R)/;
+// The `stream` keyword as the format places it, after the dictionary's `>>` and before an end of line (ISO 32000-1
+// 7.3.8.1): a bare "stream" can be part of a name, such as a font's PostScript name.
+const STREAM_KEYWORD = />>\s*stream\r?\n/g;
 // Bounds the search for startxref: ISO 32000-1 7.5.5 puts it in the file's last lines.
 const TAIL_BYTES = 1024;
 
@@ -129,20 +132,21 @@ export function object(text: string, offsets: ReadonlyMap<number, number>, numbe
 
     const start = text.indexOf("obj", offset) + "obj".length;
     const end = text.indexOf("endobj", start);
-    const streamAt = text.indexOf("stream", start);
 
-    if (streamAt < 0 || streamAt > end) {
+    STREAM_KEYWORD.lastIndex = start;
+    const keyword = STREAM_KEYWORD.exec(text);
+
+    if (keyword === null || keyword.index > end) {
         return { kind: "object", dictionary: text.slice(start, end).trim() };
     }
 
-    const dictionary = text.slice(start, streamAt).trim();
+    const dataStart = keyword.index + keyword[0].length;
+    const dictionary = text.slice(start, keyword.index + ">>".length).trim();
     const length = Number(STREAM_LENGTH.exec(dictionary)?.[1] ?? Number.NaN);
 
     if (!Number.isInteger(length)) {
         return { kind: "unexpected-shape", problem: `stream object ${number} has no direct /Length` };
     }
-
-    const dataStart = streamAt + "stream".length + (text.startsWith("\r\n", streamAt + "stream".length) ? 2 : 1);
 
     return { kind: "object", dictionary, data: text.slice(dataStart, dataStart + length) };
 }

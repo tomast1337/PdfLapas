@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
-import { objectOffsets, pdfText } from "../packages/puppeteer/src/pdfUpdate";
+import { object, objectOffsets, pdfText } from "../packages/puppeteer/src/pdfUpdate";
 import { restrictedByFsType, restrictedFonts } from "../packages/puppeteer/src/fontEmbedding";
 import { type3FontNames, withType1CFonts } from "../packages/puppeteer/src/type3Fonts";
 
@@ -113,6 +113,19 @@ function type3Pdf(procedure: string): Uint8Array {
 function stream(content: string): string {
     return `<</Length ${content.length}>> stream\n${content}\nendstream`;
 }
+
+describe("object", () => {
+    test('reads a dictionary whose font name contains "stream" as a dictionary, and a stream after its >> (#1091)', () => {
+        const text = "%PDF-1.4\n7 0 obj\n<</Type /FontDescriptor\n/FontName /AAAAAA+Slipstream-Regular\n/Flags 4>>\nendobj\n8 0 obj\n<</FontName /Mainstream /Length 3>>\nstream\r\nabc\nendstream\nendobj\n";
+        const offsets = new Map([
+            [7, text.indexOf("7 0 obj")],
+            [8, text.indexOf("8 0 obj")],
+        ]);
+
+        expect(object(text, offsets, 7)).toEqual({ kind: "object", dictionary: "<</Type /FontDescriptor\n/FontName /AAAAAA+Slipstream-Regular\n/Flags 4>>" });
+        expect(object(text, offsets, 8)).toEqual({ kind: "object", dictionary: "<</FontName /Mainstream /Length 3>>", data: "abc" });
+    });
+});
 
 describe("withType1CFonts", () => {
     test("rewrites a Type 3 font of filled outlines as Type 1C, upright, its heights positive", () => {

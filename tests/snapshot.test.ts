@@ -8,6 +8,7 @@ import { layoutWarnings } from "../packages/model/src/index";
 import { blacklineSideBySide, sideBySideComponents } from "../packages/diff/src/index";
 import { compareSnapshots, LayoutError, modelToHtml, parseModel, PuppeteerGen, snapshot } from "../packages/pptxgenjs/src/index";
 import { shape, snapshot as specSnapshot, text, toHtml as specHtml, toModel, type DocumentSpec } from "../packages/pptxgenjs/src/core/node";
+import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
 import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 /** A 16:9 deck (10 x 5.625in) with one slide, filled by `fill`. */
@@ -32,6 +33,63 @@ describe("layoutWarnings()", () => {
         });
 
         expect(pres.layoutWarnings()).toEqual([{ code: "textOverflow", page: 1, object: 0 }]);
+    });
+
+    test("measuredLayoutWarnings(): textOverflow counts the renderer's wrapped lines, on both targets; layoutWarnings() does not", async () => {
+        const wrapping = "a long line that wraps many times in a narrow box ".repeat(4);
+
+        for (const target of ["libreoffice", "powerpoint"] as const) {
+            const pres = deck(
+                slide => {
+                    slide.addText(wrapping, { x: 0.5, y: 0.5, w: 1, h: 1 });
+                    // Wrapped, and fits with room for a line or two more (faces differ between machines): at the top, in the middle
+                    // and at the bottom of its box.
+                    slide.addText("two wrapped lines of text", { x: 2, y: 0.5, w: 1.5, h: 2 });
+                    slide.addText("two wrapped lines of text", { x: 4, y: 0.5, w: 1.5, h: 2, valign: "middle" });
+                    slide.addText("two wrapped lines of text", { x: 6, y: 0.5, w: 1.5, h: 2, valign: "bottom" });
+                    slide.addText(wrapping, { x: 8, y: 0.5, w: 1, h: 1, valign: "middle" });
+                },
+                { target },
+            );
+
+            expect(pres.layoutWarnings()).toEqual([]);
+            expect(await pres.measuredLayoutWarnings()).toEqual([
+                { code: "textOverflow", page: 1, object: 0 },
+                { code: "textOverflow", page: 1, object: 4 },
+            ]);
+        }
+    });
+
+    test("measured textOverflow leaves out a box its target shrinks, and hidden slides", async () => {
+        const fill = (slide: ReturnType<PuppeteerGen["addSlide"]>) => slide.addText("a long line that wraps many times in a narrow box ".repeat(4), { x: 0.5, y: 0.5, w: 1, h: 1, fit: "shrink" });
+        const hidden = deck(slide => slide.addText("one\ntwo\nthree\nfour\nfive", { x: 0.5, y: 0.5, w: 2, h: 1 }));
+
+        hidden.addSlide().hidden = true;
+        hidden.addSlide().addText("a long line that wraps many times in a narrow box ".repeat(4), { x: 0.5, y: 0.5, w: 1, h: 1 });
+
+        expect(await deck(fill).measuredLayoutWarnings()).toEqual([]);
+        // PowerPoint draws a bare <a:normAutofit/> box at full size, so there it overflows.
+        expect(await deck(fill, { target: "powerpoint" }).measuredLayoutWarnings()).toEqual([{ code: "textOverflow", page: 1, object: 0 }]);
+        // The hidden slide's box is not in the HTML: the third slide's box is still measured as its own.
+        expect(await hidden.measuredLayoutWarnings()).toEqual([
+            { code: "textOverflow", page: 1, object: 0 },
+            { code: "textOverflow", page: 3, object: 0 },
+        ]);
+    });
+
+    test("measured textOverflow: layoutErrors fails toHtml() and toPdf() on it; a renderer that cannot measure gives the lower bound", async () => {
+        const fill = (slide: ReturnType<PuppeteerGen["addSlide"]>) => slide.addText("a long line that wraps many times in a narrow box ".repeat(4), { x: 0.5, y: 0.5, w: 1, h: 1 });
+        const failing = deck(fill, { layoutErrors: ["textOverflow"] });
+
+        await expect(failing.toHtml()).rejects.toMatchObject({ name: "LayoutError", warnings: [{ code: "textOverflow", page: 1, object: 0 }] });
+        await expect(failing.toPdf()).rejects.toThrow(LayoutError);
+
+        const renderer = await createPdfkitRenderer({ fonts: await loadSystemFonts() });
+        const pdfkit = deck(fill, { renderer, layoutErrors: ["textOverflow"] });
+
+        expect(await pdfkit.measuredLayoutWarnings()).toEqual([]);
+        expect((await pdfkit.toHtml()).html).toContain("wraps");
+        expect(await snapshot(pdfkit)).toMatchObject({ layoutWarnings: [] });
     });
 
     test("offPage: a frame past an edge of the page, not one that touches it", () => {
@@ -165,6 +223,13 @@ describe("layoutWarnings()", () => {
         expect(toModel(spec).layoutWarnings).toEqual([{ code: "overlap", page: 1, object: 1, by: 0 }]);
         expect((await specHtml(spec)).layoutWarnings).toEqual([{ code: "overlap", page: 1, object: 1, by: 0 }]);
         await expect(specHtml(spec, { layoutErrors: ["overlap"] })).rejects.toThrow(LayoutError);
+
+        // Wrapping only: toHtml() measures it, the synchronous toModel() does not.
+        const wraps: DocumentSpec = { version: 1, pageSize: "16:9", pages: [{ objects: [text({ x: 1, y: 1, w: 1, h: 1 }, "a long line that wraps many times in a narrow box ".repeat(4))] }] };
+
+        expect(toModel(wraps).layoutWarnings).toEqual([]);
+        expect((await specHtml(wraps)).layoutWarnings).toEqual([{ code: "textOverflow", page: 1, object: 0 }]);
+        expect((await specSnapshot(wraps)).layoutWarnings).toEqual([{ code: "textOverflow", page: 1, object: 0 }]);
     });
 });
 
@@ -186,6 +251,14 @@ describe("snapshot()", () => {
 
         expect(result).toEqual({ modelHash: expect.stringMatching(/^[0-9a-f]{64}$/), htmlHash: expect.stringMatching(/^[0-9a-f]{64}$/), pages: 1, warnings: [], layoutWarnings: [{ code: "offPage", page: 1, object: 1 }] });
         expect(await snapshot(withHidden())).toEqual(result);
+    });
+
+    test("records textOverflow measured on the renderer's wrapped lines; the hashes do not change with it", async () => {
+        const wraps = deck(slide => slide.addText("a long line that wraps many times in a narrow box ".repeat(4), { x: 0.5, y: 0.5, w: 1, h: 1 }));
+        const result = await snapshot(wraps);
+
+        expect(result.layoutWarnings).toEqual([{ code: "textOverflow", page: 1, object: 0 }]);
+        expect(wraps.layoutWarnings()).toEqual([]);
     });
 
     test("the same deck gives the same snapshot in a fresh process, a deck and its core spec each", async () => {

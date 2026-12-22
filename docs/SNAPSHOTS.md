@@ -103,6 +103,7 @@ against the working directory, as it did when the document was built.
 
 ```ts
 deck.layoutWarnings(); // [{ code: "overlap", page: 2, object: 3, by: 1 }, ...]
+await deck.measuredLayoutWarnings(); // the same, textOverflow counting the lines the renderer wraps
 const { value, warnings, layoutWarnings } = await toPdf(spec); // the core spec
 ```
 
@@ -115,21 +116,35 @@ A layout warning is `{ code, page, object, id?, by? }`:
 - `id`: the object's core spec id ([CORE.md, "Ids"](CORE.md#ids)), so a warning names the spec node to fix; absent
   when the object has none.
 
-**Where they come from.** `layoutWarnings(model)` of `@pdflapas/model` finds them on the normalized model, the data
-every renderer draws, so they are the same for the WASM, Chromium and PDFKit backends and for any producer of a model.
-`PuppeteerGen.layoutWarnings()` runs it on the deck's model, the core results (`toModel`, `toHtml`, `toPdf`) carry it
-as `layoutWarnings`, and `snapshot()` records it. They are separate from `warnings()`, whose lines do not change.
-Nothing is measured: a warning uses only lengths the model holds, so every warning is certain, and what needs the
-renderer's line breaking is not found (see `textOverflow`). Hidden slides are not checked. An edge counts only when it
-reaches more than 1pt past the other, so rounding never reports.
+**Where they come from.** `layoutWarnings(model, measured?)` of `@pdflapas/model` finds them on the normalized model,
+the data every renderer draws, so `overlap` and `offPage` are the same for the WASM, Chromium and PDFKit backends and
+for any producer of a model. Hidden slides are not checked. An edge counts only when it reaches more than 1pt past the
+other, so rounding never reports. Only `textOverflow` depends on whether the text is measured:
 
-- **`textOverflow`**: a horizontal text box whose own lines are taller than its text area (its height less its top and
-  bottom insets): one line per paragraph and per soft break, each as tall as the paragraph's line height, with the larger
-  of the space after one paragraph and before the next between them, counted down to the last line holding text. Lines
-  the renderer wraps are not counted, so a box that overflows only once its text wraps is not reported, and neither is
-  a `wrap: false` line wider than its box; `measureText` ([#1063](https://github.com/tomast1337/PdfLapas/issues/1063))
-  will let them be counted. A box that shrinks its text (`fit: "shrink"` on a target that shrinks), vertical text and
-  stacked text are not checked; table cells grow their rows, so they never overflow.
+| API                                                                                                | `textOverflow` counts                                                                                                      |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `layoutWarnings(model)`, `PuppeteerGen.layoutWarnings()`, core `toModel()` (synchronous)           | each box's own lines: the lower bound                                                                                      |
+| `PuppeteerGen.measuredLayoutWarnings()`, `snapshot()`, core `toHtml()`, `toPdf()` and `snapshot()` | the renderer's wrapped lines, when the renderer measures text; else the lower bound                                        |
+| `layoutErrors` in `toHtml()` and `toPdf()`                                                         | the renderer's wrapped lines when `layoutErrors` names `textOverflow` and the renderer measures text; else the lower bound |
+
+The renderer that measures text is the WASM renderer, the Node entry's default (`measureText`,
+[#1063](https://github.com/tomast1337/PdfLapas/issues/1063)). PDFKit, Chromium and the renderer pools lay text out with
+their own engines and do not measure it, so with them, and on the browser entry without a renderer, every API gives the
+lower bound; nothing throws. So does a document the renderer cannot lay out, whose `toPdf()` fails as before. `measuredLayoutWarnings(document?)` takes the deck's `toHtml()` result, when the caller has
+it, so the HTML is not built again; `layoutWarnings(model, boxes)` takes the `boxes` of `renderer.measureText()` of the
+model's HTML, and ignores boxes of another document. The same deck can therefore give more `textOverflow` warnings in
+Node than in a browser without a renderer: compare snapshots made the same way. They are separate from `warnings()`,
+whose lines do not change.
+
+- **`textOverflow`**: a horizontal text box whose lines are taller than its text area (its height less its top and
+  bottom insets), counted down to the last line holding text. Measured, the lines are the ones the renderer draws, its
+  wrapped lines included, placed by the box's vertical alignment. Not measured, the count is a lower bound: one line per
+  paragraph and per soft break, each as tall as the paragraph's line height, with the larger of the space after one
+  paragraph and before the next between them, so a box that overflows only once its text wraps is not reported. A box
+  the renderer shrinks or grows (`fit: "shrink"` on a target that shrinks, `fit: "resize"` in a model), vertical text
+  and stacked text are not checked, nor is a `wrap: false` line wider than its box; table cells grow their rows, so
+  they never overflow. A flow's overflow (CORE.md) is reported on its last box, once, whether or not the box is measured
+  to overflow too.
 - **`overlap`**: two objects on one slide whose frames share more than 1pt each way, reported on the one painted later,
   `by` the one under it. Objects meant to overlap are left out:
     - an object with `allowOverlap: true`;

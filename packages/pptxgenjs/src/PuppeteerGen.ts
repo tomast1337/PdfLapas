@@ -476,20 +476,51 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
      * Layout that is clearly broken, as objects: text taller than its box (`textOverflow`), objects that overlap
      * (`overlap`) and objects past the page's edge (`offPage`), found on the model (layoutWarnings() of
      * `@pdflapas/model`, docs/SNAPSHOTS.md). warnings() is unchanged by them; `layoutErrors` makes chosen codes errors.
+     * Synchronous, so nothing is measured: `textOverflow` counts each box's own lines, not the lines wrapping adds;
+     * measuredLayoutWarnings() counts those too.
      */
     layoutWarnings(): LayoutWarning[] {
         return layoutWarnings(this.sharedModel());
     }
 
-    /** Throws the LayoutError of `model`'s warnings whose codes `layoutErrors` names, if it has any. */
-    private checkLayout(model: NormalizedPresentation): void {
-        if (this.layoutErrors.size === 0) {
-            return;
+    /**
+     * layoutWarnings(), with `textOverflow` counted on the lines the renderer wraps, when the renderer measures text (the
+     * WASM renderer, the Node entry's default). With another renderer, or none, it is layoutWarnings(). `document` is
+     * this deck's toHtml() result, when the caller has it, so it is not built again.
+     */
+    async measuredLayoutWarnings(document?: HtmlPresentationDocument): Promise<LayoutWarning[]> {
+        return this.measuredWarnings(this.sharedModel(), document);
+    }
+
+    /** measuredLayoutWarnings() of `model`, this deck's model, measured on `document`, its HTML, or on HTML built from it. */
+    private async measuredWarnings(model: NormalizedPresentation, document?: HtmlPresentationDocument): Promise<LayoutWarning[]> {
+        if (typeof this.renderer?.measureText !== "function") {
+            return layoutWarnings(model);
         }
 
+        const html = document ?? (await this.modelHtml(model));
+        let measured;
+
+        // A document the renderer cannot lay out fails toPdf(), not toHtml() or snapshot(): those keep the lower bound.
+        try {
+            measured = await this.renderer.measureText(html);
+        } catch {
+            return layoutWarnings(model);
+        }
+
+        return layoutWarnings(model, measured.boxes);
+    }
+
+    /** Whether toHtml() and toPdf() check the layout on measured text: `layoutErrors` names `textOverflow` and the renderer measures. */
+    private measuresLayout(): boolean {
+        return this.layoutErrors.has("textOverflow") && typeof this.renderer?.measureText === "function";
+    }
+
+    /** Throws the LayoutError of the `warnings` whose codes `layoutErrors` names, if it has any. */
+    private checkLayout(warnings: readonly LayoutWarning[]): void {
         const errors = [];
 
-        for (const warning of layoutWarnings(model)) {
+        for (const warning of warnings) {
             if (this.layoutErrors.has(warning.code)) {
                 errors.push(warning);
             }
@@ -498,6 +529,11 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         if (errors.length) {
             throw new LayoutError(errors);
         }
+    }
+
+    /** The toHtml() document of `model`, this deck's model. */
+    private modelHtml(model: NormalizedPresentation): Promise<HtmlPresentationDocument> {
+        return trustedModelToHtml(model, { components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, fontFaces: this.fontFaces(model), maxTotalImageBytes: this.maxTotalImageBytes });
     }
 
     /** PptxGenJS `stream()`: the PDF as a Node Buffer. `compression` is ignored (zip-only). */
@@ -517,9 +553,17 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         // Not getModel(): its defensive copy was a tenth of a pooled request's main-thread time (#609).
         const model = this.sharedModel();
 
-        this.checkLayout(model);
+        if (!this.measuresLayout()) {
+            this.checkLayout(this.layoutErrors.size ? layoutWarnings(model) : []);
 
-        return trustedModelToHtml(model, { components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, fontFaces: this.fontFaces(model), maxTotalImageBytes: this.maxTotalImageBytes });
+            return this.modelHtml(model);
+        }
+
+        const document = await this.modelHtml(model);
+
+        this.checkLayout(await this.measuredWarnings(model, document));
+
+        return document;
     }
 
     /** PDF bytes from the configured renderer; nothing is written to disk. */
@@ -527,7 +571,16 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         const renderer = checkedRenderer("toPdf()", this.renderer, 'pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
         const model = this.sharedModel();
 
-        this.checkLayout(model);
+        // Measuring needs the HTML here, so the renderer draws that document rather than build its own (the same bytes).
+        if (this.measuresLayout()) {
+            const document = await this.modelHtml(model);
+
+            this.checkLayout(await this.measuredWarnings(model, document));
+
+            return renderer.render(document);
+        }
+
+        this.checkLayout(this.layoutErrors.size ? layoutWarnings(model) : []);
 
         return trustedModelToPdf(model, {
             renderer,
@@ -576,8 +629,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         // shortcut: the box takes the first slot of stacking by glyph ink (#740), as a deck's first text box does; a
         // later box whose text holds U+FE0F can stack differently. Carry the deck's slots when a caller measures that.
         const model: NormalizedPresentation = { version: MODEL_VERSION, pageSize: this.pageSize, metadata: {}, slides: [slide.toModel(this.pageSize, null, new Map(), { next: 0, marked: [] })] };
-        const document = await trustedModelToHtml(model, { components: this.components, resolveImage: this.resolveImage, createDocument: this.createDocument, fontFaces: this.fontFaces(model), maxTotalImageBytes: this.maxTotalImageBytes });
-        const measured = await renderer.measureText(document);
+        const measured = await renderer.measureText(await this.modelHtml(model));
         const box = measured.boxes[0];
 
         if (!box) {

@@ -1,5 +1,6 @@
 // Layout that is clearly broken, found on the model so every producer and renderer gets the same answer (#1062):
 // text taller than its box, objects that overlap, objects past the page's edge. The rules are in docs/SNAPSHOTS.md.
+import type { MeasuredTextBox } from "./renderer";
 import type { NormalizedPresentation, NormalizedSlideObject } from "./types";
 import { CSS_PX_PER_INCH, POINTS_PER_INCH } from "./units";
 
@@ -70,13 +71,25 @@ function hasText(object: NormalizedSlideObject): boolean {
 
 /**
  * The layout warnings of a model, slide by slide in paint order (docs/SNAPSHOTS.md "Layout warnings"). Hidden slides are
- * not checked. Lengths are the model's: nothing is measured, so every warning is certain and a box that only wrapping
- * makes overflow is not reported (see `textOverflow`).
+ * not checked. Without `measured`, lengths are the model's: a box that only wrapping makes overflow is not reported (see
+ * `textOverflow`). `measured` is PresentationRenderer.measureText() of the model's HTML document: its boxes, one per text
+ * object of the shown slides in order, give `textOverflow` the renderer's wrapped lines. Boxes of another document (a
+ * count that differs) are not used.
  */
-export function layoutWarnings(model: NormalizedPresentation): LayoutWarning[] {
+export function layoutWarnings(model: NormalizedPresentation, measured?: readonly MeasuredTextBox[]): LayoutWarning[] {
     const warnings: LayoutWarning[] = [];
     const pageW = model.pageSize.width * CSS_PX_PER_INCH;
     const pageH = model.pageSize.height * CSS_PX_PER_INCH;
+    let textObjects = 0;
+
+    for (const slide of model.slides) {
+        for (const object of slide.objects) {
+            textObjects += !slide.hidden && object.kind === "text" ? 1 : 0;
+        }
+    }
+
+    const measuredBoxes = measured?.length === textObjects ? measured : undefined;
+    let textIndex = 0;
 
     for (const [slideIndex, slide] of model.slides.entries()) {
         if (slide.hidden) {
@@ -98,33 +111,50 @@ export function layoutWarnings(model: NormalizedPresentation): LayoutWarning[] {
                 continue;
             }
 
-            // textOverflow: the box's own lines, one per paragraph and per soft break with the space between paragraphs,
-            // are taller than its text area. Wrapped lines are not counted, so it never reports a box that fits.
-            // shortcut: lines the renderer wraps are not counted and a `wrap: false` line wider than its box is not found; count them with measureText (#1063).
+            // textOverflow: the box's lines are taller than its text area. Measured, they are the renderer's wrapped lines;
+            // else one per paragraph and per soft break with the space between paragraphs, a lower bound that never
+            // reports a box that fits. A box the renderer shrinks or grows (`fit`) does not overflow.
+            // shortcut: a `wrap: false` line wider than its box is not found; compare measured line widths when decks need it.
             const text = object.kind === "text" ? object.text : undefined;
             const height = object.style.geometry.height;
+            const measuredBox = text ? measuredBoxes?.[textIndex++] : undefined;
 
-            if (text && height !== undefined && text.fit !== "shrink" && text.direction === "horizontal") {
-                let block = 0;
+            if (text && height !== undefined && text.fit === "none" && text.direction === "horizontal") {
                 let reach = 0;
-                let spaceAfter = 0;
 
-                for (const [paragraphIndex, paragraph] of text.paragraphs.entries()) {
-                    let lines = 1;
-                    let visible = false;
+                if (measuredBox) {
+                    // Where draw_text starts the lines in the box, as measure_text places them: `height` is the measured
+                    // content with the insets, aligned in the box.
+                    const free = height - measuredBox.height;
+                    const start = text.margin[0] + (text.verticalAlign === "middle" ? free / 2 : text.verticalAlign === "bottom" ? free : 0);
 
-                    for (const run of paragraph.runs) {
-                        lines += run.softBreakBefore ? 1 : 0;
-                        visible ||= run.text.trim() !== "";
+                    for (const line of measuredBox.lines) {
+                        // Empty lines below the last text draw nothing, so they do not overflow.
+                        if (line.text.trim() !== "") {
+                            reach = Math.max(reach, line.bottom - start);
+                        }
                     }
+                } else {
+                    let block = 0;
+                    let spaceAfter = 0;
 
-                    // Adjacent spaces collapse to the larger, as the renderers lay them out.
-                    block += (paragraphIndex ? Math.max(spaceAfter, paragraph.spaceBefore) : 0) + lines * paragraph.lineBox.height;
-                    spaceAfter = paragraph.spaceAfter;
+                    for (const [paragraphIndex, paragraph] of text.paragraphs.entries()) {
+                        let lines = 1;
+                        let visible = false;
 
-                    // Empty lines below the last text draw nothing, so they do not overflow.
-                    if (visible) {
-                        reach = block;
+                        for (const run of paragraph.runs) {
+                            lines += run.softBreakBefore ? 1 : 0;
+                            visible ||= run.text.trim() !== "";
+                        }
+
+                        // Adjacent spaces collapse to the larger, as the renderers lay them out.
+                        block += (paragraphIndex ? Math.max(spaceAfter, paragraph.spaceBefore) : 0) + lines * paragraph.lineBox.height;
+                        spaceAfter = paragraph.spaceAfter;
+
+                        // Empty lines below the last text draw nothing, so they do not overflow.
+                        if (visible) {
+                            reach = block;
+                        }
                     }
                 }
 

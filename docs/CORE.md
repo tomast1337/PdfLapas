@@ -344,11 +344,12 @@ renderer under Node and Bun (the browser build needs a WASM renderer); a PDF dra
 broken where the WASM layout breaks them, which those renderers may not follow.
 
 **What it reports.** Each result of a document with flows has `flows`: per flow its `id`, its `path`, its `boxes`
-(`{ id, page, column }`, `page` the index in the laid-out spec's pages, `column` from 0) and `overflow`, the
-paragraphs that did not fit (the first possibly the rest of a split one), empty when all did. Text that did not fit
-is also a `textOverflow` layout warning on the flow's last box, so `layoutErrors: ["textOverflow"]` fails on it. A
-column too short for one line of the text, or columns and gap wider than the frame, is a `CoreValidationError` at the
-frame's `h` or `w`.
+(`{ id, page, column }`, `column` from 0) and `overflow`, the paragraphs that did not fit (the first possibly the rest
+of a split one), empty when all did. `page` counts from 0: in the results of `toHtml()` and `toPdf()` it is the PDF
+page, which a paginated table's continuation pages push on, and in `layoutSpec()`'s it is the index in the laid-out
+spec's pages, as nothing is drawn. Text that did not fit is also a `textOverflow` layout warning on the flow's last
+box, so `layoutErrors: ["textOverflow"]` fails on it. A column too short for one line of the text, or columns and gap
+wider than the frame, is a `CoreValidationError` at the frame's `h` or `w`.
 
 **Ids and regions.** The boxes are named `<flow id>/<page>/<column>`, both from 1 (`story/2/1` is the first column of
 the flow's second page), and the ids of a continuation's `under` and `over` objects (a template's objects) are named

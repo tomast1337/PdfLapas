@@ -110,8 +110,35 @@ export function built<T>(value: T, deck: PuppeteerGen, spec: DocumentSpec, optio
         warnings: deck.warnings(),
         layoutWarnings: layout ? withFlowWarnings(layoutWarnings, deck, layout) : layoutWarnings,
         ...(options.regions ? { regions: specRegions(deck.frozenModel(), specIdIndex(spec), layout?.continued) } : {}),
-        ...(layout ? { flows: layout.flows } : {}),
+        ...(layout ? { flows: drawnFlows(layout.flows, deck) } : {}),
     };
+}
+
+/** `flows` with each box's `page` the deck's slide that draws it, which a paginated table's continuation pages push on. */
+function drawnFlows(flows: readonly FlowLayout[], deck: PuppeteerGen): FlowLayout[] {
+    const slideOf = new Map<string, number>();
+
+    for (const [slide, { objects }] of deck.frozenModel().slides.entries()) {
+        for (const object of objects) {
+            if (object.style.id !== undefined) {
+                slideOf.set(object.style.id, slide);
+            }
+        }
+    }
+
+    const drawn: FlowLayout[] = [];
+
+    for (const flow of flows) {
+        const boxes = [];
+
+        for (const box of flow.boxes) {
+            boxes.push({ ...box, page: slideOf.get(box.id) ?? box.page });
+        }
+
+        drawn.push({ ...flow, boxes });
+    }
+
+    return drawn;
 }
 
 /**

@@ -7,8 +7,9 @@ import { CoreValidationError } from "./schema";
 import type { Coord, DocumentSpec, FlowParagraph, FlowSpec, ObjectSpec, PageSpec, Paragraph, Run, TextSpec } from "./spec";
 
 /**
- * One text box of a laid-out flow: its `id` (`<flow id>/<page>/<column>`, both from 1), the index of its page in the
- * laid-out spec's `pages` and its column, from 0.
+ * One text box of a laid-out flow: its `id` (`<flow id>/<page>/<column>`, both from 1), its page and its column, from
+ * 0. `page` is the PDF page in a drawn result (toHtml(), toPdf()), after a paginated table's continuation pages, and the
+ * index in the laid-out spec's `pages` in layoutSpec()'s.
  *
  * @experimental The core spec may change in a minor release.
  */

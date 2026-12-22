@@ -26,7 +26,7 @@ import { createShaper } from "../packages/pdfkit/src/text/shaper";
 import { bitmapGlyph } from "../packages/pdfkit/src/text/bitmap";
 import { type Face, faceChain, parseFonts, withEmbeddedFaces } from "../packages/pdfkit/src/fonts";
 import { wasmComponentLayout } from "../packages/pdfkit/src/component";
-import { renderHtml } from "../packages/pdfkit/src/document";
+import { type RenderResult, renderHtml } from "../packages/pdfkit/src/document";
 import { px } from "../packages/pdfkit/src/css";
 import { populateWebpDeck } from "./visual/wasm/format-deck";
 import { spawnSync } from "node:child_process";
@@ -49,6 +49,17 @@ const liberationSans = await loadSystemFonts({ match: /^LiberationSans-Regular\.
 const cjkSans = await loadSystemFonts({ match: /^NotoSansCJK-Regular\.ttc$/ }).catch(() => []);
 const emojiFont = await loadSystemFonts({ match: /^NotoColorEmoji\.ttf$/ }).catch(() => []);
 const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
+
+/** renderHtml() of a document the test knows to be valid. */
+async function rendered(...args: Parameters<typeof renderHtml>): Promise<RenderResult> {
+    const result = await renderHtml(...args);
+
+    if (result.kind === "invalid") {
+        throw new Error(result.message, { cause: result.cause });
+    }
+
+    return result;
+}
 
 /** The faces of font files the test knows to be intact. */
 function facesOf(files: readonly Uint8Array[]): Face[] {
@@ -730,11 +741,11 @@ describe("PDFKit renderer", () => {
         });
 
         for (const markup of [undefined, `<div style="width:50%;height:100%;background:#E0E0E0"></div>`]) {
-            expect((await renderHtml(await html(markup), faces, missing.layOut)).warnings).toEqual([]);
+            expect((await rendered(await html(markup), faces, missing.layOut)).warnings).toEqual([]);
         }
 
         expect(imports).toBe(0);
-        const { warnings } = await renderHtml(await html("<p>Lorem</p>"), faces, missing.layOut);
+        const { warnings } = await rendered(await html("<p>Lorem</p>"), faces, missing.layOut);
 
         expect(imports).toBe(1);
         expect(warnings).toEqual(["slide 2: object 'Lorem': component markup other than nested <div> boxes styled inline (text) is not drawn: install @pdflapas/wasm to draw it, PDFKit lays components out with it"]);
@@ -1113,14 +1124,14 @@ describe("PDFKit renderer", () => {
                 throw new Error("not used");
             }).layOut;
             const rasters = { entries: new Map<string, Uint8Array>(), bytes: 0 };
-            const first = await renderHtml(html, faces, layOut, rasters);
+            const first = await rendered(html, faces, layOut, rasters);
             const [kept] = rasters.entries.values();
 
             expect([...rasters.entries.keys()]).toEqual([data]);
             // The second render draws the kept raster, with the same bytes as a render with a cache of its own.
-            expect((await renderHtml(html, faces, layOut, rasters)).pdf).toEqual(first.pdf);
+            expect((await rendered(html, faces, layOut, rasters)).pdf).toEqual(first.pdf);
             expect(rasters.entries.get(data)).toBe(kept);
-            expect((await renderHtml(html, faces, layOut)).pdf).toEqual(first.pdf);
+            expect((await rendered(html, faces, layOut)).pdf).toEqual(first.pdf);
         });
 
         test("embeds a picture drawn on every slide once (#1015)", async () => {

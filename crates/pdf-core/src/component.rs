@@ -234,164 +234,169 @@ impl Renderer {
     /// The fonts Blitz lays HTML out with: the renderer's, each face without a font under its metric alias's fonts,
     /// the generic families and the per-script fallbacks as Chromium resolves them. Also the family of each font Blitz
     /// may pick, by its blob and index, to name the family pdf-core shapes each run in.
-    pub(crate) fn blitz_fonts(&self) -> (parley::fontique::Collection, HashMap<(u64, u32), String>) {
-        // The faces Blitz may pick, by their file, to name the family pdf-core shapes each run in.
-        let mut families: HashMap<(u64, u32), String> = HashMap::new();
-        // The files with a face that is not italic: an override would restyle all of a file's faces.
-        let mut upright: HashSet<u64> = HashSet::new();
-        let mut collection = self.fonts.collection.clone();
-        // Sorted, first name kept: a face filed under several families (`register_font`'s other names) is named the same
-        // in every render.
-        let mut names: Vec<String> = collection.family_names().map(String::from).collect();
-        names.sort_unstable();
-        for name in &names {
-            if let Some(family) = collection.family_by_name(name) {
-                for font in family.fonts() {
-                    if let SourceKind::Memory(blob) = &font.source().kind {
-                        families.entry((blob.id(), font.index())).or_insert_with(|| family.name().to_owned());
-                        if font.style() != FontStyle::Italic {
-                            upright.insert(blob.id());
+    pub(crate) fn blitz_fonts(&self) -> crate::BlitzFonts {
+        // Built once for the registered fonts (#1098).
+        self.blitz_fonts
+            .get_or_init(|| {
+                // The faces Blitz may pick, by their file, to name the family pdf-core shapes each run in.
+                let mut families: HashMap<(u64, u32), String> = HashMap::new();
+                // The files with a face that is not italic: an override would restyle all of a file's faces.
+                let mut upright: HashSet<u64> = HashSet::new();
+                let mut collection = self.fonts.collection.clone();
+                // Sorted, first name kept: a face filed under several families (`register_font`'s other names) is named the same
+                // in every render.
+                let mut names: Vec<String> = collection.family_names().map(String::from).collect();
+                names.sort_unstable();
+                for name in &names {
+                    if let Some(family) = collection.family_by_name(name) {
+                        for font in family.fonts() {
+                            if let SourceKind::Memory(blob) = &font.source().kind {
+                                families.entry((blob.id(), font.index())).or_insert_with(|| family.name().to_owned());
+                                if font.style() != FontStyle::Italic {
+                                    upright.insert(blob.id());
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
-        // fontique ignores fontconfig's substitutions: each face without a font takes its metric alias's fonts under
-        // its own name, as `text::font::family_stack` does for profile text, and sans-serif is the fallback chain.
-        for (face, alias) in METRIC_ALIASES {
-            if collection.family_id(face).is_some() {
-                continue;
-            }
-            let Some(family) = collection.family_by_name(alias) else { continue };
-            let blobs: Vec<_> = family
-                .fonts()
-                .iter()
-                .filter_map(|font| match &font.source().kind {
-                    SourceKind::Memory(blob) => Some(blob.clone()),
-                    SourceKind::Path(_) => None,
-                })
-                .collect();
-            for blob in blobs {
-                collection.register_fonts(
-                    blob,
-                    Some(FontInfoOverride {
-                        family_name: Some(face),
-                        ..FontInfoOverride::default()
-                    }),
-                );
-            }
-        }
-        // `font-style: oblique` takes a family's italic face where it has no oblique one, as Chromium gets it from
-        // fontconfig, which ranks italic nearer oblique than upright; fontique would slant the upright face instead.
-        let names: Vec<String> = collection.family_names().map(String::from).collect();
-        for name in &names {
-            let Some(family) = collection.family_by_name(name) else { continue };
-            if family.fonts().iter().any(|font| matches!(font.style(), FontStyle::Oblique(_))) {
-                continue;
-            }
-            let italics: Vec<_> = family
-                .fonts()
-                .iter()
-                .filter_map(|font| match &font.source().kind {
-                    SourceKind::Memory(blob) if !upright.contains(&blob.id()) => Some(blob.clone()),
-                    _ => None,
-                })
-                .collect();
-            for blob in italics {
-                collection.register_fonts(
-                    blob,
-                    Some(FontInfoOverride {
-                        family_name: Some(name),
-                        style: Some(FontStyle::Oblique(None)),
-                        ..FontInfoOverride::default()
-                    }),
-                );
-            }
-        }
-        // Each generic family takes the faces Chromium's default font settings name for it (`GENERIC_FAMILIES`), and
-        // system-ui fontconfig's sans-serif, one face: its other characters fall back as below.
-        for (generic, names) in GENERIC_FAMILIES {
-            let ids: Vec<_> = if names.is_empty() {
-                FALLBACK_FAMILIES.iter().filter_map(|name| collection.family_id(name)).take(1).collect()
-            } else {
-                names.iter().filter_map(|name| collection.family_id(name)).collect()
-            };
-            collection.set_generic_families(generic, ids.into_iter());
-        }
-        // parley falls back to the first font of sans-serif, serif or monospace: without one, the last resort.
-        let generic_font = [GenericFamily::SansSerif, GenericFamily::Serif, GenericFamily::Monospace]
-            .into_iter()
-            .any(|generic| collection.generic_families(generic).next().is_some());
-        if !generic_font {
-            let name = "PdfLapas last resort";
-            collection.register_fonts(
-                LAST_RESORT.clone(),
-                Some(FontInfoOverride {
-                    family_name: Some(name),
-                    ..FontInfoOverride::default()
-                }),
-            );
-            let ids: Vec<_> = collection.family_id(name).into_iter().collect();
-            collection.set_generic_families(GenericFamily::SansSerif, ids.into_iter());
-        }
-        // Blink takes a fallback face as fontconfig gives it for the character, regular and upright whatever the run's
-        // weight and style, and emboldens it from weight 600 or slants it (`PlatformFallbackFontForCharacter`,
-        // blink/renderer/platform/fonts/linux/font_cache_linux.cc). Measured in the visual image: bold `x☆` in Arial
-        // draws ☆ in DejaVu Sans, not DejaVu Sans Bold. So each fallback family is an alias holding only its regular
-        // face, its weight 399 where it is not bold, as fontique emboldens past a face's weight + 200.
-        let mut regular = |name: &str| {
-            let family = collection.family_by_name(name)?;
-            let font = family.match_font(FontWidth::NORMAL, FontStyle::Normal, FontWeight::NORMAL, false)?.clone();
-            // shortcut: fontique registers all the faces of a collection file (.ttc) at once, so a face after a file's
-            // first (Noto Sans CJK KR, SC, TC and HK) keeps its family, whose bold face a bold run takes; alias it if
-            // a fixture needs it.
-            let (SourceKind::Memory(blob), 0) = (&font.source().kind, font.index()) else {
-                return Some(family.id());
-            };
-            let alias = format!("{name} (fallback)");
-            if let Some(id) = collection.family_id(&alias) {
-                return Some(id);
-            }
-            collection.register_fonts(
-                blob.clone(),
-                Some(FontInfoOverride {
-                    family_name: Some(&alias),
-                    style: Some(FontStyle::Normal),
-                    weight: (font.weight().value() < 600.0).then_some(FontWeight::new(399.0)),
-                    ..FontInfoOverride::default()
-                }),
-            );
-            collection.family_id(&alias)
-        };
-        let chain: Vec<_> = FALLBACK_FAMILIES.iter().filter_map(|name| regular(name)).collect();
-        let by_lang: Vec<_> = CJK_FALLBACK_BY_LANG.iter().map(|(lang, face)| (*lang, regular(face))).collect();
-        // Then DejaVu Serif, where fontconfig finds the mathematical italic letters MathML's `<mi>` draws (U+1D400 on),
-        // which no face of the chain has.
-        let chain: Vec<_> = chain.into_iter().chain(regular("DejaVu Serif")).collect();
-        // A character no face of its `font-family` list has falls back by its script, as Blink asks fontconfig's
-        // sans-serif per character: the slide text's chain, keyed for every script parley names a segment by (the ICU
-        // short names it converts them with), with Han's `lang` keys starting with that `lang`'s CJK face.
-        // zh-CN comes from Blitz as zh-SG (crates/vendor/blitz-dom/PATCHES.md): fontique gives zh-CN Han's default key.
-        // shortcut: Kana and Hangul have no `lang` keys, so they take the chain's Noto Sans CJK JP; other scripts'
-        // `lang` keys (Arabic `fa`, Hebrew `yi`, ...) get no fallback; key them when a fixture needs them.
-        let names = icu_properties::PropertyNamesShort::<icu_properties::props::Script>::new();
-        for value in 0..=u32::from(u8::MAX) {
-            let Ok(icu) = icu_properties::props::Script::try_from_u32(value) else {
-                continue;
-            };
-            if let Some(script) = names.get(icu).and_then(|name| Script::parse(name).ok()) {
-                collection.set_fallbacks(FallbackKey::new(script, None), chain.iter().copied());
-            }
-        }
-        let han = Script::from_bytes(*b"Hani");
-        for (lang, first) in by_lang {
-            let key = FallbackKey::from((han, if lang == "zh-cn" { "zh-SG" } else { lang }));
-            if key.is_default() {
-                continue;
-            }
-            collection.set_fallbacks(key, first.into_iter().chain(chain.iter().copied().filter(|id| Some(*id) != first)));
-        }
-        (collection, families)
+                // fontique ignores fontconfig's substitutions: each face without a font takes its metric alias's fonts under
+                // its own name, as `text::font::family_stack` does for profile text, and sans-serif is the fallback chain.
+                for (face, alias) in METRIC_ALIASES {
+                    if collection.family_id(face).is_some() {
+                        continue;
+                    }
+                    let Some(family) = collection.family_by_name(alias) else { continue };
+                    let blobs: Vec<_> = family
+                        .fonts()
+                        .iter()
+                        .filter_map(|font| match &font.source().kind {
+                            SourceKind::Memory(blob) => Some(blob.clone()),
+                            SourceKind::Path(_) => None,
+                        })
+                        .collect();
+                    for blob in blobs {
+                        collection.register_fonts(
+                            blob,
+                            Some(FontInfoOverride {
+                                family_name: Some(face),
+                                ..FontInfoOverride::default()
+                            }),
+                        );
+                    }
+                }
+                // `font-style: oblique` takes a family's italic face where it has no oblique one, as Chromium gets it from
+                // fontconfig, which ranks italic nearer oblique than upright; fontique would slant the upright face instead.
+                let names: Vec<String> = collection.family_names().map(String::from).collect();
+                for name in &names {
+                    let Some(family) = collection.family_by_name(name) else { continue };
+                    if family.fonts().iter().any(|font| matches!(font.style(), FontStyle::Oblique(_))) {
+                        continue;
+                    }
+                    let italics: Vec<_> = family
+                        .fonts()
+                        .iter()
+                        .filter_map(|font| match &font.source().kind {
+                            SourceKind::Memory(blob) if !upright.contains(&blob.id()) => Some(blob.clone()),
+                            _ => None,
+                        })
+                        .collect();
+                    for blob in italics {
+                        collection.register_fonts(
+                            blob,
+                            Some(FontInfoOverride {
+                                family_name: Some(name),
+                                style: Some(FontStyle::Oblique(None)),
+                                ..FontInfoOverride::default()
+                            }),
+                        );
+                    }
+                }
+                // Each generic family takes the faces Chromium's default font settings name for it (`GENERIC_FAMILIES`), and
+                // system-ui fontconfig's sans-serif, one face: its other characters fall back as below.
+                for (generic, names) in GENERIC_FAMILIES {
+                    let ids: Vec<_> = if names.is_empty() {
+                        FALLBACK_FAMILIES.iter().filter_map(|name| collection.family_id(name)).take(1).collect()
+                    } else {
+                        names.iter().filter_map(|name| collection.family_id(name)).collect()
+                    };
+                    collection.set_generic_families(generic, ids.into_iter());
+                }
+                // parley falls back to the first font of sans-serif, serif or monospace: without one, the last resort.
+                let generic_font = [GenericFamily::SansSerif, GenericFamily::Serif, GenericFamily::Monospace]
+                    .into_iter()
+                    .any(|generic| collection.generic_families(generic).next().is_some());
+                if !generic_font {
+                    let name = "PdfLapas last resort";
+                    collection.register_fonts(
+                        LAST_RESORT.clone(),
+                        Some(FontInfoOverride {
+                            family_name: Some(name),
+                            ..FontInfoOverride::default()
+                        }),
+                    );
+                    let ids: Vec<_> = collection.family_id(name).into_iter().collect();
+                    collection.set_generic_families(GenericFamily::SansSerif, ids.into_iter());
+                }
+                // Blink takes a fallback face as fontconfig gives it for the character, regular and upright whatever the run's
+                // weight and style, and emboldens it from weight 600 or slants it (`PlatformFallbackFontForCharacter`,
+                // blink/renderer/platform/fonts/linux/font_cache_linux.cc). Measured in the visual image: bold `x☆` in Arial
+                // draws ☆ in DejaVu Sans, not DejaVu Sans Bold. So each fallback family is an alias holding only its regular
+                // face, its weight 399 where it is not bold, as fontique emboldens past a face's weight + 200.
+                let mut regular = |name: &str| {
+                    let family = collection.family_by_name(name)?;
+                    let font = family.match_font(FontWidth::NORMAL, FontStyle::Normal, FontWeight::NORMAL, false)?.clone();
+                    // shortcut: fontique registers all the faces of a collection file (.ttc) at once, so a face after a file's
+                    // first (Noto Sans CJK KR, SC, TC and HK) keeps its family, whose bold face a bold run takes; alias it if
+                    // a fixture needs it.
+                    let (SourceKind::Memory(blob), 0) = (&font.source().kind, font.index()) else {
+                        return Some(family.id());
+                    };
+                    let alias = format!("{name} (fallback)");
+                    if let Some(id) = collection.family_id(&alias) {
+                        return Some(id);
+                    }
+                    collection.register_fonts(
+                        blob.clone(),
+                        Some(FontInfoOverride {
+                            family_name: Some(&alias),
+                            style: Some(FontStyle::Normal),
+                            weight: (font.weight().value() < 600.0).then_some(FontWeight::new(399.0)),
+                            ..FontInfoOverride::default()
+                        }),
+                    );
+                    collection.family_id(&alias)
+                };
+                let chain: Vec<_> = FALLBACK_FAMILIES.iter().filter_map(|name| regular(name)).collect();
+                let by_lang: Vec<_> = CJK_FALLBACK_BY_LANG.iter().map(|(lang, face)| (*lang, regular(face))).collect();
+                // Then DejaVu Serif, where fontconfig finds the mathematical italic letters MathML's `<mi>` draws (U+1D400 on),
+                // which no face of the chain has.
+                let chain: Vec<_> = chain.into_iter().chain(regular("DejaVu Serif")).collect();
+                // A character no face of its `font-family` list has falls back by its script, as Blink asks fontconfig's
+                // sans-serif per character: the slide text's chain, keyed for every script parley names a segment by (the ICU
+                // short names it converts them with), with Han's `lang` keys starting with that `lang`'s CJK face.
+                // zh-CN comes from Blitz as zh-SG (crates/vendor/blitz-dom/PATCHES.md): fontique gives zh-CN Han's default key.
+                // shortcut: Kana and Hangul have no `lang` keys, so they take the chain's Noto Sans CJK JP; other scripts'
+                // `lang` keys (Arabic `fa`, Hebrew `yi`, ...) get no fallback; key them when a fixture needs them.
+                let names = icu_properties::PropertyNamesShort::<icu_properties::props::Script>::new();
+                for value in 0..=u32::from(u8::MAX) {
+                    let Ok(icu) = icu_properties::props::Script::try_from_u32(value) else {
+                        continue;
+                    };
+                    if let Some(script) = names.get(icu).and_then(|name| Script::parse(name).ok()) {
+                        collection.set_fallbacks(FallbackKey::new(script, None), chain.iter().copied());
+                    }
+                }
+                let han = Script::from_bytes(*b"Hani");
+                for (lang, first) in by_lang {
+                    let key = FallbackKey::from((han, if lang == "zh-cn" { "zh-SG" } else { lang }));
+                    if key.is_default() {
+                        continue;
+                    }
+                    collection.set_fallbacks(key, first.into_iter().chain(chain.iter().copied().filter(|id| Some(*id) != first)));
+                }
+                (collection, families)
+            })
+            .clone()
     }
 
     /// Styles and lays out `document` with its pictures: each `<img>` and outermost inline `<svg>`'s picture, decoded
@@ -2776,6 +2781,36 @@ mod tests {
             r#"<div style="width:100%;height:100%;background:#E0E0E0"><div style="width:75%;height:200%;background:#4472C4"></div></div>"#,
             markup,
         )
+    }
+
+    #[test]
+    fn builds_blitz_fonts_once_for_the_registered_fonts() {
+        use base64::Engine as _;
+        let Some(font) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: Blitz fonts not checked");
+        };
+        let families = |r: &Renderer| {
+            let mut names: Vec<String> = r.blitz_fonts().1.into_values().collect();
+            names.sort_unstable();
+            names.dedup();
+            names
+        };
+        let mut r = Renderer::new();
+        assert!(families(&r).is_empty());
+        // Adding a font builds them again.
+        r.add_font(font.clone());
+        let registered = families(&r);
+        assert!(registered.contains(&"Liberation Sans".to_owned()), "{registered:?}");
+        // A deck's embedded font is in its components' fonts for its render only.
+        let uri = base64::engine::general_purpose::STANDARD.encode(&font);
+        let rule = format!(
+            r#"<style id="pdflapas-fonts">@font-face {{ font-family: "Embedded Sans"; font-style: normal; font-weight: 400; src: url(data:font/ttf;base64,{uri}); }}</style></head>"#
+        );
+        let deck = document(&component(r#"<p style="font-family:'Embedded Sans'">x</p>"#)).replacen("</head>", &rule, 1);
+        let list = r.component_display_list(&deck).unwrap();
+        assert!(list.contains("Embedded Sans"), "{list}");
+        assert_eq!(families(&r), registered);
+        assert_eq!(r.component_display_list(&deck).unwrap(), list);
     }
 
     #[test]

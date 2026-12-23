@@ -310,6 +310,20 @@ describe.skipIf(!ready)("addFlow", () => {
         await expect(pres.addFlow(slide, "Hi", { ...frame, fit: "shrink" })).rejects.toThrow(TypeError);
         await expect(pres.addFlow(slide, "Hi", { ...frame, valign: "middle" })).rejects.toThrow("top-aligned");
         await expect(pres.addFlow(slide, "Hi", { ...frame, columns: 0 })).rejects.toThrow("`columns` must be an integer");
+        // A misspelled break or a keep flag that is not a boolean is refused, not taken for a column break (#1140).
+        await expect(
+            pres.addFlow(
+                slide,
+                [
+                    { text: "a", options: { breakLine: true } },
+                    { text: "b", options: { breakBefore: "pagee" as never } },
+                ],
+                frame,
+            ),
+        ).rejects.toThrow(new TypeError('addFlow(): `breakBefore` must be "column" or "page", not pagee'));
+        await expect(pres.addFlow(slide, [{ text: "a", options: { keepWithNext: "yes" as never } }], frame)).rejects.toThrow("addFlow(): `keepWithNext` must be true or false, not yes");
+        await expect(pres.addFlow(slide, [{ text: "a", options: { keepTogether: 1 as never } }], frame)).rejects.toThrow("addFlow(): `keepTogether` must be true or false, not 1");
+        await expect(pres.addFlow(slide, "Hi", { ...frame, keepTogether: "no" as never })).rejects.toThrow("addFlow(): `keepTogether` must be true or false, not no");
         await expect(pres.addFlow(slide, "Hi", { ...frame, h: 0.1 })).rejects.toThrow(new RangeError("addFlow(): `h` is too short for one line of the flow's text in a column"));
         await expect(pres.addFlow(slide, "Hi", { ...frame, columns: 4, gap: 1 })).rejects.toThrow("addFlow(): `w` leaves no width");
     });

@@ -270,7 +270,7 @@ export class PuppeteerSlide implements PptxSlide {
         const inherited = { ...masterSlideNumber, ...master?.slideNumber };
         // Filled here, after every paginated table has added its pages, so `{pages}` counts them.
         const format = (this.slideNumberProps as Partial<Record<symbol, unknown>> | null)?.[PAGE_NUMBER_FORMAT];
-        const page = String(this.context.slideIndex + 1);
+        const page = String(this.context.slidePosition() + 1);
         const label = typeof format === "string" ? format.replaceAll("{page}", page).replaceAll("{pages}", String(this.context.slideCount())) : page;
         const slideNumber: NormalizedSlideObject[] = [];
 

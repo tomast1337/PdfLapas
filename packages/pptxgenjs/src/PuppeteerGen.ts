@@ -126,6 +126,14 @@ export type PuppeteerGenOptions = {
  * paragraph's index, its text (its trailing spaces kept, its line break left out), where its glyphs start (`x`) and how
  * wide they are without the spaces it ends in, its baseline, and the top and bottom of the slot it takes down its
  * paragraph: the next line's slot starts at this one's bottom, the next paragraph's after its spacing.
+ *
+ * Vertical text is measured in the box turned so its lines run left to right. For `vert`, `eaVert` and `mongolianVert`
+ * that is a quarter turn counter-clockwise: `x` and `width` run down the box from its top edge, `top`, `baseline` and
+ * `bottom` leftward from its right edge. For `vert270`, a quarter turn clockwise: `x` runs up from the box's bottom
+ * edge, `top` rightward from its left edge. A `mongolianVert` box's first line is at its left, so its `top` is the
+ * largest; TextMeasurement's `height` is then the box width that holds every line. `baseline` is the line's: on the
+ * PowerPoint target, `eaVert` and `mongolianVert` move each run's glyphs across the line by their face's placement
+ * there, a fraction of a point off it, as a raised or lowered run's are in any box.
  */
 export type MeasuredLine = { paragraph: number; text: string; x: number; width: number; baseline: number; top: number; bottom: number };
 
@@ -622,8 +630,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
      * drawing them (#1063): a measurement never disagrees with the render, because it is the render's own layout. The
      * deck is not changed. Needs a renderer that measures text: the WASM renderer (the Node entry's default, or
      * createWasmRenderer() from @pdflapas/wasm). PDFKit and Chromium lay text out with their own engines, so this throws
-     * for them rather than return another engine's lines. Throws as well for text that does not run left to right across
-     * the box (`vert`).
+     * for them rather than return another engine's lines. Vertical text is measured as MeasuredLine says; stacked text
+     * (`vert` "wordArtVert" or "wordArtVertRtl") throws.
      */
     async measureText(text: TextInput, options: PptxGenJS.TextPropsOptions = {}): Promise<TextMeasurement> {
         const renderer = checkedRenderer("measureText()", this.renderer, 'pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
@@ -660,10 +668,10 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
             throw new Error("measureText(): the renderer measured no text box");
         }
 
-        // shortcut: vertical and stacked text is refused, as its lines run down the box and MeasuredLine has no axis for
-        // that; report them along the rotated box when a caller flows vertical text.
-        if (!box.horizontal) {
-            throw new Error("measureText() measures text whose lines run left to right across the box; leave `vert` out");
+        // shortcut: stacked text is refused, as its characters stand upright one under another and a column has no
+        // baseline; report its columns when a caller flows stacked text.
+        if (!box.measured) {
+            throw new Error('measureText() measures horizontal and vertical text, not stacked text: use a `vert` other than "wordArtVert" and "wordArtVertRtl"');
         }
 
         const lines: MeasuredLine[] = [];

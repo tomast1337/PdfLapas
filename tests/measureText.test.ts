@@ -61,9 +61,10 @@ async function drawnWords(pdf: Uint8Array): Promise<Word[]> {
 /**
  * Checks the drawn words against the measured lines of a box drawn at `AT`: each word lies in one line's slot, the words
  * of each line spell its text, the first starts at its `x` and the last ends at `x + width`, and, in text of one face,
- * every line's words sit at the same height above its baseline.
+ * every line's words sit at the same height above its baseline. Returns how far each line's baseline is above its
+ * words' bottom, in pt.
  */
-function expectDrawnAsMeasured(words: readonly Word[], measured: TextMeasurement, label: string, target: RenderingTarget, oneFace = true): void {
+function expectDrawnAsMeasured(words: readonly Word[], measured: TextMeasurement, label: string, target: RenderingTarget, oneFace = true): number[] {
     const inLine: Word[][] = measured.lines.map(() => []);
 
     for (const word of words) {
@@ -99,6 +100,8 @@ function expectDrawnAsMeasured(words: readonly Word[], measured: TextMeasurement
     for (const rise of oneFace ? rises : []) {
         expect(Math.abs(rise - (rises[0] ?? 0)), `${label}: baselines`).toBeLessThan(0.05);
     }
+
+    return rises;
 }
 
 /** Measures `content` with the core form, draws it in a spec box of the measured height at `AT`, and compares. */
@@ -226,6 +229,65 @@ describe.skipIf(!ready)("measureText reports the lines drawn for bullets and rig
     });
 });
 
+describe.skipIf(!ready)("measureText reports the lines drawn for vertical text", () => {
+    const W = 3;
+    const H = 2;
+
+    for (const [target, Gen] of [
+        ["powerpoint", PuppeteerGenPowerPoint],
+        ["libreoffice", PuppeteerGen],
+    ] as const) {
+        test.each(["vert", "eaVert", "vert270", "mongolianVert"] as const)(
+            `%s (${target})`,
+            async vert => {
+                // The baselines across the box: as far from the drawn words as in the same text drawn horizontally.
+                const flat = new Gen(undefined, { renderer });
+                const flatOptions = { x: AT.x, y: AT.y, w: H, h: W, fontFace: "Arial", fontSize: 14 } as const;
+                const flatMeasured = await flat.measureText(LOREM, flatOptions);
+
+                flat.addSlide().addText(LOREM, flatOptions);
+                const [rise = 0] = expectDrawnAsMeasured(await drawnWords(await flat.toPdf()), flatMeasured, "horizontal", target);
+
+                for (const valign of ["top", "bottom"] as const) {
+                    const options = { x: AT.x, y: AT.y, w: W, h: H, fontFace: "Arial", fontSize: 14, valign, vert } as const;
+                    const pres = new Gen(undefined, { renderer });
+                    const measured = await pres.measureText(LOREM, options);
+
+                    pres.addSlide().addText(LOREM, options);
+                    expect(measured.lines.length).toBeGreaterThan(2);
+                    expect(measured.warnings).toEqual([]);
+
+                    // PowerPoint moves an upright column's runs off the line's baseline by their face's placement (MeasuredLine).
+                    const moved = target === "powerpoint" && (vert === "eaVert" || vert === "mongolianVert") ? 0.5 : 0.05;
+
+                    // The box turned so its lines run left to right (MeasuredLine): each drawn word's page box turned
+                    // into that frame, as if drawn horizontally at `AT`, then compared as horizontal lines are.
+                    const turned: Word[] = [];
+
+                    for (const word of await drawnWords(await pres.toPdf())) {
+                        const [x0, x1, y0, y1] = [word.xMin / PT_PER_IN - AT.x, word.xMax / PT_PER_IN - AT.x, word.yMin / PT_PER_IN - AT.y, word.yMax / PT_PER_IN - AT.y];
+                        // vert270: along up from the bottom edge, across from the left; the others: down from the top, across from the right.
+                        const [along0, along1, across0, across1] = vert === "vert270" ? [H - y1, H - y0, x0, x1] : [y0, y1, W - x1, W - x0];
+
+                        turned.push({ text: word.text, xMin: (AT.x + along0) * PT_PER_IN, xMax: (AT.x + along1) * PT_PER_IN, yMin: (AT.y + across0) * PT_PER_IN, yMax: (AT.y + across1) * PT_PER_IN });
+                    }
+
+                    for (const turnedRise of expectDrawnAsMeasured(turned, measured, `${vert} ${valign}`, target)) {
+                        expect(Math.abs(turnedRise - rise), `${vert} ${valign}: baseline across the box`).toBeLessThan(moved);
+                    }
+
+                    // The lines stack from the right edge, `mongolianVert`'s from the left, and hold the box's width.
+                    const tops = measured.lines.map(line => line.top);
+
+                    expect(tops).toEqual([...tops].sort((a, b) => (vert === "mongolianVert" ? b - a : a - b)));
+                    expect(measured.height).toBeLessThan(W);
+                }
+            },
+            60_000,
+        );
+    }
+});
+
 describe("measureText refuses what it cannot measure as drawn", () => {
     test("a renderer that does not measure text: PDFKit, Chromium, a pool or a custom one", async () => {
         const custom = { render: async () => new Uint8Array() };
@@ -250,11 +312,13 @@ describe("measureText refuses what it cannot measure as drawn", () => {
         });
     });
 
-    test.skipIf(!wasmBuilt)("text that does not run across the box", async () => {
+    test.skipIf(!wasmBuilt)("stacked text", async () => {
         const wasm = await createWasmRenderer({ fonts: await loadSystemFonts(), onMissingFont: "ignore" });
 
         try {
-            await expect(new PuppeteerGen(undefined, { renderer: wasm }).measureText("Hi", { w: 2, h: 2, vert: "vert" })).rejects.toThrow("measureText() measures text whose lines run left to right");
+            for (const vert of ["wordArtVert", "wordArtVertRtl"] as const) {
+                await expect(new PuppeteerGenPowerPoint(undefined, { renderer: wasm }).measureText("Hi", { w: 2, h: 2, vert })).rejects.toThrow("not stacked text");
+            }
         } finally {
             wasm.close();
         }

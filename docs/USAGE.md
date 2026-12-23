@@ -735,8 +735,9 @@ WASM also writes them to the XMP packet; Puppeteer writes no XMP.
 - `measureText(text: TextInput, options?: TextPropsOptions): Promise<TextMeasurement>`
     - Lays out the text box `addText(text, options)` would add, as the renderer draws it, and returns its `height` and
       `lines` (text, `x`, `width`, `baseline`, `top`, `bottom`, in inches from the box's top-left corner) and
-      `warnings`, without adding it. Needs the WASM renderer (the default); throws for PDFKit and Chromium, whose
-      layouts differ. See [CORE.md, "Measuring text"](CORE.md#measuring-text)
+      `warnings`, without adding it; vertical text in the box turned so its lines run left to right, stacked text
+      throws. Needs the WASM renderer (the default); throws for PDFKit and Chromium, whose layouts differ. See
+      [CORE.md, "Measuring text"](CORE.md#measuring-text)
 
 - `setPageSize(pageSize: PageSize): void`
     - Changes the page size of the presentation

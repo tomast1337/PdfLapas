@@ -267,7 +267,9 @@ root=$PWD
 # measured; budget = that size.
 # +650 B: measured line extents placed cluster by cluster, a right-to-left line's hanging spaces left out (#1078),
 # 2,731,718 -> 2,732,368 B measured; budget = that size.
-GZIP_BUDGET=2732368
+# -70 B: vertical text measured in the box turned so its lines run left to right, stacked text not (#1078),
+# 2,732,368 -> 2,732,298 B measured; budget = that size.
+GZIP_BUDGET=2732298
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

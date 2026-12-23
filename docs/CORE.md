@@ -250,6 +250,9 @@ top-aligned. The result, in inches from the box's top-left corner (insets includ
 - `lines`: each line's paragraph index, its text (its trailing spaces kept, a line break left out), where its glyphs
   start (`x`) and how wide they are without its trailing spaces, its baseline, and the `top` and `bottom` of the slot it
   takes down its paragraph. The next line of the paragraph starts at `bottom`; the next paragraph after its spacing.
+  A bullet's marker is not part of a line: a bulleted or numbered line's `x` is where its text starts, past the
+  indent. In a right-to-left paragraph the trailing spaces hang at the line's left, and `x` and `width` leave them out
+  there too.
 - `warnings`: what the layout could not do as asked, such as a face the renderer does not have (the text is measured,
   and drawn, in its fallback face).
 

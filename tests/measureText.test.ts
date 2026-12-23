@@ -180,6 +180,52 @@ describe.skipIf(!ready)("measureText reports the lines the WASM renderer draws",
     });
 });
 
+describe.skipIf(!ready)("measureText reports the lines drawn for bullets and right-to-left text", () => {
+    const LOREM_RTL = "مرحبا بالعالم هذا نص طويل جدا لاختبار التفاف الأسطر في مربع النص الضيق שלום עולם";
+
+    test.each([
+        ["a bullet", LOREM, { bullet: true }],
+        ["a bullet's indent", LOREM, { bullet: { indent: 40 } }],
+        [
+            "numbered paragraphs",
+            [
+                { text: LOREM, options: { bullet: { type: "number" as const }, breakLine: true } },
+                { text: "second", options: { bullet: { type: "number" as const } } },
+            ],
+            {},
+        ],
+        ["right-to-left text", LOREM_RTL, { rtlMode: true }],
+        ["left-to-right text in a right-to-left paragraph", LOREM, { rtlMode: true }],
+    ])("%s", async (_label, text, extra) => {
+        const options = { x: AT.x, y: AT.y, w: 3, h: 3, fontFace: "Arial", fontSize: 14, valign: "top", ...extra } as const;
+        const pres = new PuppeteerGenPowerPoint(undefined, { renderer });
+        const measured = await pres.measureText(text, options);
+
+        pres.addSlide().addText(text, options);
+        // The drawn words in rows by their bottom, less the markers left of the text.
+        const rows = new Map<number, Word[]>();
+
+        for (const word of await drawnWords(await pres.toPdf())) {
+            if (word.xMax > (AT.x + (measured.lines[0]?.x ?? 0)) * PT_PER_IN) {
+                const key = Math.round(word.yMax);
+
+                rows.set(key, [...(rows.get(key) ?? []), word]);
+            }
+        }
+
+        expect(measured.lines.length).toBeGreaterThan(1);
+        expect(rows.size).toBe(measured.lines.length);
+
+        for (const [index, bottom] of [...rows.keys()].sort((a, b) => a - b).entries()) {
+            const line = measured.lines[index] as MeasuredLine;
+            const row = rows.get(bottom) ?? [];
+
+            expect(Math.abs(Math.min(...row.map(word => word.xMin)) - (AT.x + line.x) * PT_PER_IN), `line ${index}: start`).toBeLessThan(0.05);
+            expect(Math.abs(Math.max(...row.map(word => word.xMax)) - (AT.x + line.x + line.width) * PT_PER_IN), `line ${index}: end`).toBeLessThan(END_SLACK.powerpoint);
+        }
+    });
+});
+
 describe("measureText refuses what it cannot measure as drawn", () => {
     test("a renderer that does not measure text: PDFKit, Chromium, a pool or a custom one", async () => {
         const custom = { render: async () => new Uint8Array() };

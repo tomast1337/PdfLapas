@@ -193,8 +193,8 @@ export function rasterImageSize(bytes: Uint8Array): ImageHeaderSize {
 
 // Where a data URI starts and its media type and parameters, whatever the type: Chromium sniffs a raster image's bytes,
 // so `data:application/octet-stream` draws a PNG as `data:image/png` does. The URL parser removes every tab, CR and LF
-// first, so `da\nta:` is a data URI too.
-const DATA_URI = /d[\t\n\r]*a[\t\n\r]*t[\t\n\r]*a[\t\n\r]*:((?:(?!data:)[^,])*),/gi;
+// first, so `da\nta:` is a data URI too, and the media type stops at the next one however it is split.
+const DATA_URI = /d[\t\n\r]*a[\t\n\r]*t[\t\n\r]*a[\t\n\r]*:((?:(?!d[\t\n\r]*a[\t\n\r]*t[\t\n\r]*a[\t\n\r]*:)[^,])*),/gi;
 const URL_TAB_OR_NEWLINE = /[\t\n\r]/g;
 // A base64 payload ends at the first character that is not base64, `%` (decoded first) or ASCII whitespace (skipped):
 // that character ends the URI or makes it invalid, so nothing past it is decoded.
@@ -382,11 +382,14 @@ function scanImages(text: string, depth: number, scan: ImageScan): ScanResult {
             }
 
             for (const reading of readings) {
-                if (scan.seen.has(reading.key)) {
+                // One view can read a URI's type wrong (an earlier `data:` took it in) and another right: the type is in the key.
+                const key = svg ? `svg;${charset};${reading.key}` : reading.key;
+
+                if (scan.seen.has(key)) {
                     continue;
                 }
 
-                scan.seen.add(reading.key);
+                scan.seen.add(key);
                 let size = rasterImageSize(reading.head);
 
                 // A JPEG's frame header or a GIF's first frame can sit past large metadata: read from the whole image.

@@ -97,6 +97,8 @@ describe("decoded-pixel limits (#360)", () => {
         expect(() => checkImagePixels(`<img src="data\t:image/png;ba\r\nse64,${base64}">`, limits)).toThrow(over);
         expect(() => checkImagePixels(`<img src="data:image/png,${percent.slice(0, 51)}\t${percent.slice(51)}">`, limits)).toThrow(over);
         expect(() => checkImagePixels(`<img src="${svgUri(`data:image/png;base64,${base64}`)}">`, limits)).toThrow(over);
+        // An earlier `data:` with no comma stops at a split one too, so its media type does not swallow it (#1130).
+        expect(() => checkImagePixels(`<p>data: see below</p><img src="d&#10;${svgUri(`data:image/png;base64,${base64}`).slice(1)}">`, limits)).toThrow(over);
         // Nested two deep, in a percent-encoded SVG whose encoding hides the inner `data:`, and in a UTF-16 document.
         expect(() => checkImagePixels(`<img src="${svgUri(svgUri(`data:image/png;base64,${base64}`))}">`, limits)).toThrow(over);
         expect(() => checkImagePixels(`<img src="${svgUri(`data:image/svg+xml,${encodeURIComponent(svg(`data:image/png;base64,${base64}`))}`)}">`, limits)).toThrow(over);

@@ -360,6 +360,21 @@ describe("core spec expansion", () => {
 
             expect(runs).toEqual(["INV-42", "INV-42"]);
         });
+
+        test("an id from a parameter is named where the block is used, so a repeat keeps it unique; the parameter keeps its value (#1138)", () => {
+            const blocks: BlockLibrary = { "label@1": { params: { id: { type: "string" } }, objects: [{ ...text({ x: 0, y: 0, w: 1, h: 1 }, [{ runs: [{ param: "id" }] }] as never), id: { param: "id" } } as never] } };
+            const spec = expandSpec(page([{ repeat: "rows", each: { kind: "block", id: "b", use: "label@1", params: { id: "item" } } }]) as DocumentInput, { data: { rows: [1, 2] }, blocks });
+            const ids: unknown[] = [];
+            const runs: unknown[] = [];
+
+            for (const object of spec.pages[0]!.objects) {
+                ids.push(object.id);
+                runs.push(object.kind === "text" && typeof object.content !== "string" ? object.content[0]!.runs[0] : undefined);
+            }
+
+            expect(ids).toEqual(["item/0", "item/1"]);
+            expect(runs).toEqual(["item", "item"]);
+        });
     });
 
     describe("binding", () => {

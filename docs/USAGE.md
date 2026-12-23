@@ -288,7 +288,7 @@ const { slides, overflow } = await pres.addFlow(
   objects, background and slide number, as `addSlide({ masterName })`), with its text in `continue`'s `x`, `y`,
   `w`, `h`, `columns` and `gap`, each the flow's own when unset. Without it the text stops at the frame. The new
   slides are inserted in reading order after the flow's slide, so the slides already after it move on and their
-  slide numbers count the new ones.
+  slide numbers count the new ones. A second flow on the same slide goes on after the first flow's new slides.
 - Paragraphs are `addText()`'s: a line feed or `breakLine` ends one. On a paragraph's first run,
   `keepWithNext` keeps it in the box where the next starts, `keepTogether` keeps its lines in one box,
   `breakBefore: "column" | "page"` starts it in a new column or on a new slide, and `orphans` and `widows`

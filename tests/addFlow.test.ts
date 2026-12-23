@@ -170,6 +170,36 @@ describe.skipIf(!ready)("addFlow", () => {
         expect(order).toEqual([...slides.map(() => "flow"), `Last|${slides.length + 1}|`]);
     });
 
+    test("a second continuing flow on a slide goes on after the first flow's slides, and after theirs (#1139)", async () => {
+        const pres = new PuppeteerGen(undefined, { renderer });
+        const first = pres.addSlide();
+        const frame = { y: 0.5, w: 3, h: 0.8, fontFace: "Arial", fontSize: 14, continue: {} };
+
+        pres.addSlide().addText("Last", { x: 0.5, y: 0.5, w: 3, h: 0.5 });
+
+        const a = await pres.addFlow(first, "alpha ".repeat(60), { ...frame, x: 0.5 });
+        // A flow from the first flow's last slide, whose slides the next flow on the first slide follows too.
+        const c = await pres.addFlow(a.slides.at(-1)!, "charlie ".repeat(40), { ...frame, x: 5 });
+        const b = await pres.addFlow(first, "bravo ".repeat(60), { ...frame, x: 5 });
+        const order: string[] = [];
+
+        for (const slide of pres.getModel().slides) {
+            const marks: string[] = [];
+
+            for (const object of slide.objects) {
+                const run = object.kind === "text" ? (object.text.paragraphs[0]?.runs[0]?.text ?? "") : "";
+
+                marks.push(run === "Last" ? "last" : run.charAt(0));
+            }
+
+            order.push(marks.join(""));
+        }
+
+        expect(c.slides.length).toBeGreaterThan(1);
+        expect(b.slides.length).toBeGreaterThan(1);
+        expect(order).toEqual(["ab", ...a.slides.slice(1, -1).map(() => "a"), "ac", ...c.slides.slice(1).map(() => "c"), ...b.slides.slice(1).map(() => "b"), "last"]);
+    });
+
     test.skipIf(!onPath("pdftotext")).each([
         ["", [{ text: `${LOREM} ${LOREM}` }]],
         [" after a soft break", [{ text: "A short line" }, { text: `${LOREM} ${LOREM}`, options: { softBreakBefore: true } }]],

@@ -37,6 +37,10 @@ export type FlowProps = PptxGenJS.TextPropsOptions &
 /** A laid-out flow: each slide's boxes, as addText() arguments, in column order (the first slide is the flow's own), and the runs that did not fit. */
 export type CompatFlowLayout = { slides: { runs: PptxGenJS.TextProps[]; options: PptxGenJS.TextPropsOptions }[][]; overflow: PptxGenJS.TextProps[] };
 
+/** An option the flow cannot honour: the error addFlow() throws for it. */
+type Invalid = { kind: "invalid"; error: TypeError | RangeError };
+type Checked = { kind: "valid" } | Invalid;
+
 // The caller's run options on a core run, and a paragraph's first run's, carried through the layout's slices and copies.
 const RUN_OPTIONS = Symbol("flowRunOptions");
 const PARAGRAPH_OPTIONS = Symbol("flowParagraphOptions");
@@ -48,25 +52,31 @@ const MAX_COLUMNS = 16;
 
 type Carried = { [RUN_OPTIONS]?: PptxGenJS.TextPropsOptions; [PARAGRAPH_OPTIONS]?: PptxGenJS.TextPropsOptions };
 
-/** A count option: an integer from `min` to `max`. Throws a TypeError naming it otherwise. */
-function checkedCount(name: string, value: unknown, min: number, max: number): void {
+/** A count option: an integer from `min` to `max`. Invalid with a TypeError naming it otherwise. */
+function checkedCount(name: string, value: unknown, min: number, max: number): Checked {
     if (value !== undefined && (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max)) {
-        throw new TypeError(`addFlow(): \`${name}\` must be an integer from ${min} to ${max}, not ${String(value)}`);
+        return { kind: "invalid", error: new TypeError(`addFlow(): \`${name}\` must be an integer from ${min} to ${max}, not ${String(value)}`) };
     }
+
+    return { kind: "valid" };
 }
 
 /** A keep option: true or false. */
-function checkedFlag(name: string, value: unknown): void {
+function checkedFlag(name: string, value: unknown): Checked {
     if (value !== undefined && typeof value !== "boolean") {
-        throw new TypeError(`addFlow(): \`${name}\` must be true or false, not ${String(value)}`);
+        return { kind: "invalid", error: new TypeError(`addFlow(): \`${name}\` must be true or false, not ${String(value)}`) };
     }
+
+    return { kind: "valid" };
 }
 
 /** A gap option: inches, 0 or more. */
-function checkedGap(name: string, value: unknown): void {
+function checkedGap(name: string, value: unknown): Checked {
     if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
-        throw new TypeError(`addFlow(): \`${name}\` must be a number of inches, 0 or more, not ${String(value)}`);
+        return { kind: "invalid", error: new TypeError(`addFlow(): \`${name}\` must be a number of inches, 0 or more, not ${String(value)}`) };
     }
+
+    return { kind: "valid" };
 }
 
 /**
@@ -115,7 +125,7 @@ function paragraphs(text: string | readonly FlowTextProps[], options: FlowProps)
 }
 
 /** The core paragraphs of `text`, each run's options and the paragraph's first run's carried along. */
-function flowParagraphs(text: string | readonly FlowTextProps[], options: FlowProps): FlowParagraph[] {
+function flowParagraphs(text: string | readonly FlowTextProps[], options: FlowProps): { kind: "paragraphs"; paragraphs: FlowParagraph[] } | Invalid {
     const flowed: FlowParagraph[] = [];
 
     for (const group of paragraphs(text, options)) {
@@ -145,14 +155,21 @@ function flowParagraphs(text: string | readonly FlowTextProps[], options: FlowPr
             }
         }
 
-        checkedCount("orphans", controls.orphans, 1, Number.MAX_SAFE_INTEGER);
-        checkedCount("widows", controls.widows, 1, Number.MAX_SAFE_INTEGER);
-        checkedFlag("keepWithNext", controls.keepWithNext);
-        checkedFlag("keepTogether", controls.keepTogether);
+        // The core takes any `breakBefore` but "page" for a column break.
+        const { breakBefore } = controls;
+        // The core takes any `breakBefore` but "page" for a column break.
+        const checks: Checked[] = [
+            checkedCount("orphans", controls.orphans, 1, Number.MAX_SAFE_INTEGER),
+            checkedCount("widows", controls.widows, 1, Number.MAX_SAFE_INTEGER),
+            checkedFlag("keepWithNext", controls.keepWithNext),
+            checkedFlag("keepTogether", controls.keepTogether),
+            breakBefore === undefined || breakBefore === "column" || breakBefore === "page" ? { kind: "valid" } : { kind: "invalid", error: new TypeError(`addFlow(): \`breakBefore\` must be "column" or "page", not ${String(breakBefore)}`) },
+        ];
 
-        // The core takes any other value for a column break.
-        if (controls.breakBefore !== undefined && controls.breakBefore !== "column" && controls.breakBefore !== "page") {
-            throw new TypeError(`addFlow(): \`breakBefore\` must be "column" or "page", not ${String(controls.breakBefore)}`);
+        for (const check of checks) {
+            if (check.kind === "invalid") {
+                return check;
+            }
         }
 
         // The core bullet the layout counts and splits by, as PptxGenJS draws the paragraph's: a number for `type:
@@ -183,7 +200,7 @@ function flowParagraphs(text: string | readonly FlowTextProps[], options: FlowPr
         flowed.push({ runs: runs.length ? runs : [""], ...controls, ...mirrored, ...unbulleted, ...justified, [PARAGRAPH_OPTIONS]: group[0]?.options ?? {} } as FlowParagraph);
     }
 
-    return flowed;
+    return { kind: "paragraphs", paragraphs: flowed };
 }
 
 /** A core box's paragraphs as addText() runs: the caller's options, with the bullet the layout gave each paragraph. */
@@ -253,8 +270,8 @@ function compatRuns(content: TextSpec["content"]): PptxGenJS.TextProps[] {
 
 /**
  * `text` laid out as a flow of `options` on a page `page` inches in size, by `measure` (PuppeteerGen measureText()'s
- * lines of addText() arguments). Throws a TypeError for an option the flow cannot honour, and a RangeError for a
- * column with no width or too short for one line.
+ * lines of addText() arguments). Invalid with a TypeError for an option the flow cannot honour, and with a RangeError
+ * for a column with no width or too short for one line.
  */
 export async function layoutCompatFlow(
     text: string | readonly FlowTextProps[],
@@ -262,35 +279,49 @@ export async function layoutCompatFlow(
     page: { width: number; height: number },
     emptyNumbered: "restarts" | "skipped",
     measure: (runs: PptxGenJS.TextProps[], options: PptxGenJS.TextPropsOptions) => Promise<{ lines: readonly MeasuredLine[] }>,
-): Promise<CompatFlowLayout> {
+): Promise<({ kind: "laid" } & CompatFlowLayout) | Invalid> {
     const { columns, gap, keepTogether, orphans, widows, continue: next, ...boxOptions } = options;
 
     for (const name of ["x", "y", "w", "h"] as const) {
         if (options[name] === undefined) {
-            throw new TypeError(`addFlow(): \`${name}\` is required; a flow fills the frame its x, y, w and h give`);
+            return { kind: "invalid", error: new TypeError(`addFlow(): \`${name}\` is required; a flow fills the frame its x, y, w and h give`) };
         }
     }
 
     // Each refused option would be dropped or would move lines the layout measured where they are.
     if ((options.fit && options.fit !== "none") || options.autoFit || options.shrinkText) {
-        throw new TypeError("addFlow(): a flow's boxes are never shrunk or resized to their text; leave `fit`, `autoFit` and `shrinkText` out");
+        return { kind: "invalid", error: new TypeError("addFlow(): a flow's boxes are never shrunk or resized to their text; leave `fit`, `autoFit` and `shrinkText` out") };
     }
 
     if ((options.vert && options.vert !== "horz") || options.rotate) {
-        throw new TypeError("addFlow(): a flow's lines run left to right across unrotated boxes; leave `vert` and `rotate` out");
+        return { kind: "invalid", error: new TypeError("addFlow(): a flow's lines run left to right across unrotated boxes; leave `vert` and `rotate` out") };
     }
 
     if (options.valign && options.valign !== "top") {
-        throw new TypeError("addFlow(): a flow's boxes are top-aligned, as it fills them from the top; leave `valign` out");
+        return { kind: "invalid", error: new TypeError("addFlow(): a flow's boxes are top-aligned, as it fills them from the top; leave `valign` out") };
     }
 
-    checkedCount("columns", columns, 1, MAX_COLUMNS);
-    checkedCount("continue.columns", next?.columns, 1, MAX_COLUMNS);
-    checkedCount("orphans", orphans, 1, Number.MAX_SAFE_INTEGER);
-    checkedCount("widows", widows, 1, Number.MAX_SAFE_INTEGER);
-    checkedFlag("keepTogether", keepTogether);
-    checkedGap("gap", gap);
-    checkedGap("continue.gap", next?.gap);
+    const checks: Checked[] = [
+        checkedCount("columns", columns, 1, MAX_COLUMNS),
+        checkedCount("continue.columns", next?.columns, 1, MAX_COLUMNS),
+        checkedCount("orphans", orphans, 1, Number.MAX_SAFE_INTEGER),
+        checkedCount("widows", widows, 1, Number.MAX_SAFE_INTEGER),
+        checkedFlag("keepTogether", keepTogether),
+        checkedGap("gap", gap),
+        checkedGap("continue.gap", next?.gap),
+    ];
+
+    for (const check of checks) {
+        if (check.kind === "invalid") {
+            return check;
+        }
+    }
+
+    const content = flowParagraphs(text, boxOptions);
+
+    if (content.kind === "invalid") {
+        return content;
+    }
 
     const frame = { x: convertToInches(options.x, page.width), y: convertToInches(options.y, page.height), w: convertToInches(options.w, page.width), h: convertToInches(options.h, page.height) };
     const nextFrame = next
@@ -307,7 +338,7 @@ export async function layoutCompatFlow(
         kind: "flow",
         id: "flow",
         frame,
-        content: flowParagraphs(text, boxOptions),
+        content: content.paragraphs,
         ...(columns === undefined ? {} : { columns }),
         ...(gap === undefined ? {} : { gap }),
         style: { ...(keepTogether === undefined ? {} : { keepTogether }), ...(orphans === undefined ? {} : { orphans }), ...(widows === undefined ? {} : { widows }) },
@@ -335,9 +366,10 @@ export async function layoutCompatFlow(
             const [issue] = error.issues;
             const name = issue?.path.replace("addFlow().continue.frame.", "continue.").replace("addFlow().frame.", "") ?? "";
 
-            throw new RangeError(`addFlow(): \`${name}\` ${issue?.message ?? error.message}`);
+            return { kind: "invalid", error: new RangeError(`addFlow(): \`${name}\` ${issue?.message ?? error.message}`) };
         }
 
+        // Not an option's fault: a renderer that failed, or a bug.
         throw error;
     }
 
@@ -353,5 +385,5 @@ export async function layoutCompatFlow(
         slides.push(boxes);
     }
 
-    return { slides, overflow: compatRuns(laid.overflow) };
+    return { kind: "laid", slides, overflow: compatRuns(laid.overflow) };
 }

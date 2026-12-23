@@ -970,6 +970,11 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
      */
     async addFlow(slide: PuppeteerSlide, text: string | readonly FlowTextProps[], options: FlowProps): Promise<{ slides: PuppeteerSlide[]; overflow: PptxGenJS.TextProps[] }> {
         const laid = await layoutCompatFlow(text, options, this.pageSize, RENDERING_TARGETS[this.target].emptyNumberedParagraph, (runs, boxOptions) => this.measureText(runs, boxOptions));
+
+        if (laid.kind === "invalid") {
+            throw laid.error;
+        }
+
         const masterName = options.continue?.masterName;
         const slides: PuppeteerSlide[] = [];
         // An earlier flow's continuation slides, and theirs, stay before this one's, so each flow reads on in order.

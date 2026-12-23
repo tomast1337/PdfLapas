@@ -639,4 +639,27 @@ describe("sparse table rows", () => {
         expect(holed[0]).toEqual(["a", "b"]);
         expect(holed[2]).toEqual(["c", "d"]);
     });
+
+    test("autoPage builds the same sparse rows as a table without it (#1119)", () => {
+        const texts = (rows: unknown[], autoPage: boolean) => {
+            const presentation = new PuppeteerGen();
+
+            presentation.addSlide().addTable(rows as PptxGenJS.TableRow[], { x: 0.5, y: 0.5, w: 6, autoPage });
+            const object = presentation.getModel().slides[0]!.objects[0]!;
+
+            if (object.kind !== "table") {
+                throw new Error("expected a table");
+            }
+
+            return object.table.rows.map(row => row.cells.map(cell => cell.text.paragraphs[0]!.runs[0]!.text));
+        };
+        const inRow = [
+            ["a", , "c"],
+            ["d", "e", "f"],
+        ];
+        const missingRow = [["a", "b"], , ["c", "d"]];
+
+        expect(texts(inRow, true)).toEqual(texts(inRow, false));
+        expect(texts(missingRow, true)).toEqual(texts(missingRow, false));
+    });
 });

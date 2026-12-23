@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test, vi } from "vitest";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as fc from "fast-check";
-import { CoreValidationError, type DocumentInput, type DocumentSpec, flow, type FlowParagraph, LayoutError, layoutSpec, measureText, snapshot, table, type TextSpec, text, toHtml, toModel, toPdf } from "../packages/pptxgenjs/src/core/node";
+import { CoreValidationError, type DocumentInput, type DocumentSpec, flow, type FlowParagraph, LayoutError, layoutSpec, measureText, shape, snapshot, table, type TextSpec, text, toHtml, toModel, toPdf } from "../packages/pptxgenjs/src/core/node";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -373,8 +373,7 @@ describe.skipIf(!ready)("flowing text", () => {
 
     test.skipIf(!onPath("pdftotext")).each(["wasm", "puppeteer", "pdfkit"] as const)("draws the first part's last line to the column's edge, as the lines before it (%s)", async kind => {
         const spec = page(flow({ x: 0.5, y: 0.5, w: 12, h: await holding(3) }, LOREM, { id: "f", style: { ...STYLE, align: "justify" }, columns: 4, gap: 0.2 }));
-        // PDFKit reports `text-justify` and `data-spec-id`, which it does not read yet, as not drawn.
-        const drawing = kind === "wasm" ? renderer : kind === "puppeteer" ? new PuppeteerPdfRenderer() : await createPdfkitRenderer({ fonts: await loadPdfkitFonts(), onUnsupported: "warn" });
+        const drawing = kind === "wasm" ? renderer : kind === "puppeteer" ? new PuppeteerPdfRenderer() : await createPdfkitRenderer({ fonts: await loadPdfkitFonts() });
         const pdf = await toPdf(spec, { renderer: drawing });
         const directory = await mkdtemp(join(tmpdir(), "core-flow-justify-"));
         let bbox = "";
@@ -401,6 +400,21 @@ describe.skipIf(!ready)("flowing text", () => {
 
         expect(ends.size).toBe(3);
         expect(Math.abs((last ?? 0) - (first ?? 0))).toBeLessThan(0.5);
+    });
+
+    test("a deck with ids and a justified paragraph renders on PDFKit under its default onUnsupported (#1122)", async () => {
+        const spec = page(
+            text({ x: 0.5, y: 0.5, w: 4, h: 2 }, LOREM, { id: "intro", style: { ...STYLE, align: "justify" } }),
+            shape({ x: 5, y: 0.5, w: 1, h: 1 }, { preset: "rect" }, undefined, { id: "badge" }),
+            table({ x: 0.5, y: 3, w: 4 }, [{ id: "head", cells: [{ content: "a" }, { content: "b" }] }], { id: "grid" }),
+        );
+        const html = (await toHtml(spec, { target: "powerpoint", renderer })).value.html;
+
+        expect(html).toContain("data-spec-id");
+        expect(html).toContain("text-justify: inter-word");
+        const pdf = await toPdf(spec, { target: "powerpoint", renderer: await createPdfkitRenderer({ fonts: await loadPdfkitFonts() }) });
+
+        expect(new TextDecoder().decode(pdf.value.subarray(0, 5))).toBe("%PDF-");
     });
 
     test("a box's page is the PDF page in a drawn result, after a paginated table's continuation pages", async () => {

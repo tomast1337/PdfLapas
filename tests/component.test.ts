@@ -219,4 +219,10 @@ test("refuses component markup that nests past what the deck's HTML allows, in m
     // Before the limit, 100k nested divs took 24 s and then overflowed the stack.
     expect(() => slide.addComponent({ type: "deep/open", version: 1, props: {} }, options)).toThrow("Component 'deep/open' version 1 rendered markup whose elements nest deeper than 252 levels");
     expect(performance.now() - start).toBeLessThan(500);
+    // Blitz parses with scripting off, so a <noscript> holds elements, not text (#1134).
+    p.registerComponent("deep/noscript", 1, { render: () => `<noscript>${"<div>".repeat(40_000)}</noscript><p>x</p>` });
+    const noscriptStart = performance.now();
+
+    expect(() => slide.addComponent({ type: "deep/noscript", version: 1, props: {} }, options)).toThrow("Component 'deep/noscript' version 1 rendered markup whose elements nest deeper than 252 levels");
+    expect(performance.now() - noscriptStart).toBeLessThan(1_000);
 });

@@ -754,15 +754,16 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         };
         const master = found.kind === "master" ? found.master : found.kind === "default" ? defaultMaster : null;
         const slideIndex = this.slides.length;
-        const slide = new PuppeteerSlide({
+        const slide: PuppeteerSlide = new PuppeteerSlide({
             ...this.slideContext(slideIndex, master),
+            slidePosition: () => this.slides.indexOf(slide),
             // addTableDefinition adds autoPage continuation slides on the master of the table's slide.
             continuationSlide: offset => {
-                let continuation = this.slides[slideIndex + offset];
+                let continuation = this.slides[this.slides.indexOf(slide) + offset];
 
                 while (!continuation) {
                     this.addSlide(found.kind === "master" ? { masterName: found.name } : found.kind === "default" ? { masterName: PPTX_DEFAULTS.presentation.layoutName } : undefined);
-                    continuation = this.slides[slideIndex + offset];
+                    continuation = this.slides[this.slides.indexOf(slide) + offset];
                 }
 
                 return continuation;
@@ -783,6 +784,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         return {
             pageSize: this.pageSize,
             slideIndex,
+            // Where it was added; addSlide() follows a slide that addFlow() moves.
+            slidePosition: () => slideIndex,
             slideCount: () => this.slides.length,
             components: this.components,
             bodyFontFace: () => this.bodyFontFace(),
@@ -946,7 +949,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
 
     /**
      * Text that flows through `options.columns` of its frame, `gap` inches apart, and, with `continue`, onto new slides
-     * on `continue.masterName`, added after the deck's last slide as addSlide() adds them, as many as the text needs
+     * on `continue.masterName`, inserted after `slide` in order (the slides after it move on), as many as the text needs
      * (docs/USAGE.md, "Flowing text"). `text` and `options` are addText()'s, each box drawn with them; the boxes are
      * top-aligned, their lines broken where the renderer breaks them (measureText(), so it needs a renderer that
      * measures text). A paragraph's first run may take the flow controls `keepWithNext`, `keepTogether`, `breakBefore`,
@@ -961,6 +964,15 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
 
         for (const [index, boxes] of laid.slides.entries()) {
             const drawn = index === 0 ? slide : this.addSlide(masterName === undefined ? undefined : { masterName });
+
+            // A new slide goes after the one before it in the flow, so the deck reads in the text's order (a slide of
+            // another deck keeps them at the end).
+            const after = this.slides.indexOf(slides.at(-1) ?? slide);
+
+            if (index > 0 && after >= 0) {
+                this.slides.pop();
+                this.slides.splice(after + 1, 0, drawn);
+            }
 
             for (const box of boxes) {
                 drawn.addText(box.runs, box.options);

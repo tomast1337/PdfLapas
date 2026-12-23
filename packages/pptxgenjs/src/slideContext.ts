@@ -43,8 +43,10 @@ export type PlaceholderMargin = PptxGenJS.TextPropsOptions["margin"];
 export type SlideContext = {
     /** The presentation's page size when the slide was added, which its percentage positions resolve against. */
     readonly pageSize: PageSize;
-    /** The slide's 0-based position: its slide number and the scope of its object ids. */
+    /** The slide's 0-based position when it was added: the scope of its object ids, which stays when slides move. */
     readonly slideIndex: number;
+    /** The slide's 0-based position now, which addFlow() moves by inserting slides before it: its slide number. */
+    readonly slidePosition: () => number;
     /** How many slides the presentation has now: a page number's `{pages}`, read when the model is made. */
     readonly slideCount: () => number;
     /** The presentation's registered components, which addComponent() renders once to check them. */

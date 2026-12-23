@@ -137,6 +137,35 @@ describe.skipIf(!ready)("addFlow", () => {
         expect(numbers(whole).at(-1)).toBe(last);
     });
 
+    test("continuation slides go right after the flow's slide, and the slides after it number on from them", async () => {
+        const pres = new PuppeteerGen(undefined, { renderer });
+        const first = pres.addSlide();
+        const last = pres.addSlide();
+
+        last.addText("Last", { x: 0.5, y: 0.5, w: 3, h: 0.5 });
+        last.slideNumber = { x: 9, y: 5 };
+
+        const { slides } = await pres.addFlow(first, `${LOREM} ${LOREM}`, { x: 0.5, y: 0.5, w: 3, h: 0.8, fontFace: "Arial", fontSize: 14, continue: {} });
+        const order: string[] = [];
+
+        for (const slide of pres.getModel().slides) {
+            let text = "";
+
+            for (const object of slide.objects) {
+                for (const paragraph of object.kind === "text" ? object.text.paragraphs : []) {
+                    for (const run of paragraph.runs) {
+                        text += `${run.text}|`;
+                    }
+                }
+            }
+
+            order.push(text.startsWith("Last") ? text : "flow");
+        }
+
+        expect(slides.length).toBeGreaterThan(2);
+        expect(order).toEqual([...slides.map(() => "flow"), `Last|${slides.length + 1}|`]);
+    });
+
     test("text that does not fit is returned and warned about; options a flow cannot honour throw", async () => {
         const pres = new PuppeteerGen(undefined, { renderer });
         const slide = pres.addSlide();

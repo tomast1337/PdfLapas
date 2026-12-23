@@ -263,7 +263,7 @@ its HTML.
 ## Flowing text (`addFlow`)
 
 `addFlow()` is a PdfLapas extension: text longer than one box fills `columns` of its frame and, with
-`continue`, new slides after the deck's last one, as many as it needs. It takes `addText()`'s runs and
+`continue`, new slides right after the flow's slide, as many as it needs. It takes `addText()`'s runs and
 options, so a long text box becomes a flow by changing the call; each column of each slide is one text box
 drawn with those options, its lines broken where the renderer breaks them ([`measureText`](#methods)), so it
 needs a renderer that measures text (the default WASM renderer). It is asynchronous, as measuring is.
@@ -286,7 +286,9 @@ const { slides, overflow } = await pres.addFlow(
   most 16) and `gap` (inches, default 0) place the columns: each `(w - gap × (columns - 1)) / columns` wide.
 - `continue` makes the text that does not fit go on: each new slide is added on `continue.masterName` (its
   objects, background and slide number, as `addSlide({ masterName })`), with its text in `continue`'s `x`, `y`,
-  `w`, `h`, `columns` and `gap`, each the flow's own when unset. Without it the text stops at the frame.
+  `w`, `h`, `columns` and `gap`, each the flow's own when unset. Without it the text stops at the frame. The new
+  slides are inserted in reading order after the flow's slide, so the slides already after it move on and their
+  slide numbers count the new ones.
 - Paragraphs are `addText()`'s: a line feed or `breakLine` ends one. On a paragraph's first run,
   `keepWithNext` keeps it in the box where the next starts, `keepTogether` keeps its lines in one box,
   `breakBefore: "column" | "page"` starts it in a new column or on a new slide, and `orphans` and `widows`

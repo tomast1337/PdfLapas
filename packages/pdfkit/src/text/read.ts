@@ -246,7 +246,8 @@ export function reportUnread(element: Element, style: Style, read: readonly stri
     }
 
     for (const { name } of element.attrs) {
-        if (name.startsWith("data-") && !read.includes(name)) {
+        // `data-spec-id` names the core object for its readers; it states nothing to draw.
+        if (name.startsWith("data-") && name !== "data-spec-id" && !read.includes(name)) {
             report(`attribute '${name}' on <${element.tagName}> is not drawn`);
         }
     }
@@ -523,6 +524,13 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
         if (alignLast !== "auto" && alignLast !== "justify") {
             report(`text-align-last '${alignLast}' is not drawn`);
+        }
+
+        // PDFKit justifies at spaces, which is `inter-word`.
+        const justify = take(paragraphStyle, "text-justify", "inter-word");
+
+        if (justify !== "inter-word") {
+            report(`text-justify '${justify}' is not drawn`);
         }
 
         const paragraphDirection = take(paragraphStyle, "direction", "ltr");

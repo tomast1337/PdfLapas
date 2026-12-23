@@ -44,6 +44,27 @@ describe("table auto-pagination", () => {
         expect(withNull).toEqual(paginateTableRows(rows(30), { autoPage: true, y: 1, w: 8 }, PAGE));
     });
 
+    test("a row whose last cell is a hole counts the lines of its last cell that exists (#1131)", () => {
+        const options: PptxGenJS.TableProps = { autoPage: true, x: 0.5, y: 0.5, w: 6, colW: [2, 2, 2] };
+        const holed = Array.from({ length: 60 }, () => {
+            const row: PptxGenJS.TableRow = [{ text: "x" }, { text: "y" }];
+
+            row.length = 3;
+
+            return row;
+        });
+        const pages = paginateTableRows(holed, options, PAGE);
+
+        expect(pages.map(page => page.rows.length)).toEqual([15, 15, 15, 15]);
+        expect(pages.map(page => page.rows.length)).toEqual(
+            paginateTableRows(
+                Array.from({ length: 60 }, (): PptxGenJS.TableRow => [{ text: "x" }, { text: "y" }]),
+                options,
+                PAGE,
+            ).map(page => page.rows.length),
+        );
+    });
+
     test("repeats the requested headers and honors the continuation start", () => {
         const input = rows(30);
         const pages = paginateTableRows(

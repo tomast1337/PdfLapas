@@ -94,16 +94,20 @@ describe.skipIf(!ready)("addFlow", () => {
 
     const items: PptxGenJS.TextProps[] = [];
     const lines: string[] = [];
+    // A paragraph without a bullet at level 1 leaves the level-0 list open, as addText() counts it.
+    const indented: PptxGenJS.TextProps[] = [];
 
     for (let index = 0; index < 12; index++) {
         items.push({ text: index === 4 ? LOREM : `Item ${index}`, options: { bullet: { type: "number" }, breakLine: true } });
         lines.push(index === 4 ? LOREM : `Item ${index}`);
+        indented.push(index === 4 ? { text: LOREM, options: { indentLevel: 1, breakLine: true } } : { text: `Item ${index}`, options: { bullet: { type: "number" }, breakLine: true } });
     }
 
     test.each([
-        ["on each run", items, {}],
-        ["on the box", lines.join("\n"), { bullet: { type: "number" } } as const],
-    ])("numbered paragraphs count on across boxes as in one addText() box, numbered %s", async (_, text, numbering) => {
+        ["on each run", items, {}, "12."],
+        ["on the box", lines.join("\n"), { bullet: { type: "number" } } as const, "12."],
+        ["around an indented paragraph without one", indented, {}, "11."],
+    ])("numbered paragraphs count on across boxes as in one addText() box, numbered %s", async (_, text, numbering, last) => {
         const options = { x: 0.5, y: 0.5, w: 4, h: 1.2, columns: 2, gap: 0.5, fontFace: "Arial", fontSize: 14, continue: {}, ...numbering };
         const pres = new PuppeteerGen(undefined, { renderer });
 
@@ -119,7 +123,7 @@ describe.skipIf(!ready)("addFlow", () => {
 
             for (const box of drawn(deck)) {
                 for (const { marker } of box) {
-                    if (marker !== "\u00A0") {
+                    if (marker !== "\u00A0" && marker !== "") {
                         found.push(marker);
                     }
                 }
@@ -130,7 +134,7 @@ describe.skipIf(!ready)("addFlow", () => {
 
         expect(drawn(pres).length).toBeGreaterThan(2);
         expect(numbers(pres)).toEqual(numbers(whole));
-        expect(numbers(whole).at(-1)).toBe("12.");
+        expect(numbers(whole).at(-1)).toBe(last);
     });
 
     test("text that does not fit is returned and warned about; options a flow cannot honour throw", async () => {

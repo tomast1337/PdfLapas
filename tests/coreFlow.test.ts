@@ -362,13 +362,32 @@ describe.skipIf(!ready)("flowing text", () => {
         ]);
         expect((await toHtml(spec, { renderer })).value.html.split("text-align-last: justify").length).toBe(5);
 
-        // shortcut: not on a part that holds a line break, which `alignLast` would justify too.
-        const broken = await layoutSpec(page(flow({ x: 0.5, y: 0.5, w: 3, h }, [{ runs: [`Short\n${LOREM}`] }], { id: "f", style: justified, continue: {} })), { renderer });
+        // A part holding a line break: only its last line takes `alignLast`, the line the break ends stays as it is,
+        // and the lines stay where one paragraph puts them.
+        const broken = await layoutSpec(page(flow({ x: 0.5, y: 0.5, w: 3, h }, [{ runs: [`Short\n${LOREM}`], bullet: { type: "number" }, spaceAfter: 6 }], { id: "f", style: justified, continue: {} })), { renderer });
+        const [head] = boxes(broken.spec);
+        const headParts = typeof head?.content === "string" ? [] : (head?.content ?? []);
 
         expect(boxes(broken.spec).length).toBeGreaterThan(1);
-        const [head] = boxes(broken.spec);
+        expect(headParts.map(({ alignLast, bullet, spaceBefore, spaceAfter }) => ({ alignLast, bullet: bullet && bullet.type, spaceBefore, spaceAfter }))).toEqual([
+            { alignLast: undefined, bullet: "number", spaceBefore: undefined, spaceAfter: 0 },
+            { alignLast: "justify", bullet: "bullet", spaceBefore: 0, spaceAfter: 6 },
+        ]);
+        expect(head ? texts(head)[0] : "").toBe("Short");
 
-        expect(typeof head?.content === "string" ? [] : head?.content.map(paragraph => paragraph.alignLast)).toEqual([undefined]);
+        const joined: FlowParagraph[] = [{ runs: [head ? texts(head).join("\n") : ""], bullet: { type: "number" } }];
+        const tops = async (content: TextSpec["content"]): Promise<number[]> => {
+            const measured = await measureText(content, { width: 3, style: justified, renderer });
+            const found: number[] = [];
+
+            for (const line of measured.lines) {
+                found.push(Math.round(line.top * 1000));
+            }
+
+            return found;
+        };
+
+        expect(await tops(headParts)).toEqual(await tops(joined));
     });
 
     test.skipIf(!onPath("pdftotext")).each(["wasm", "puppeteer", "pdfkit"] as const)("draws the first part's last line to the column's edge, as the lines before it (%s)", async kind => {

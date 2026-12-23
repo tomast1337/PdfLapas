@@ -338,7 +338,9 @@ const { value: pdf, flows, layoutWarnings } = await toPdf(spec);
   has the same bullet indent, with a bullet that draws nothing (U+00A0), and the spaces its first part ends in are
   left out (they hang past the line, as they do in one tall box). The line before the split is the first part's last
   line but not the paragraph's, so a justified paragraph's first part takes `alignLast: "justify"` and draws it
-  justified, as one tall box does (unless the part holds a line break, which `alignLast` would justify too).
+  justified, as one tall box does. As `alignLast` also justifies the lines a break ends, a part holding a line break
+  is two paragraphs: its lines up to its last break, and its last line with `alignLast`, `spaceBefore: 0` and the
+  rest's bullet (the first with `spaceAfter: 0`), so its lines stay where they were.
 - Numbered paragraphs count on from box to box as they count in one tall box, by the target's rules (a list goes on
   at its level while its style and start stay; a paragraph ends the lists at its level and deeper; PowerPoint skips
   an empty numbered paragraph, LibreOffice restarts after it): each box's lists start at the number their first

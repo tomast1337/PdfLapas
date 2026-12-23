@@ -43,7 +43,10 @@ export type PlaceholderMargin = PptxGenJS.TextPropsOptions["margin"];
 export type SlideContext = {
     /** The presentation's page size when the slide was added, which its percentage positions resolve against. */
     readonly pageSize: PageSize;
-    /** The slide's 0-based position when it was added: the scope of its object ids, which stays when slides move. */
+    /**
+     * The slide's 0-based position when it was added: the id scope addComponent() and addChartEx() check their markup
+     * with. The HTML scopes ids by the slide's position when it is written (render/slide.ts), so moved slides keep them unique.
+     */
     readonly slideIndex: number;
     /** The slide's 0-based position now, which addFlow() moves by inserting slides before it: its slide number. */
     readonly slidePosition: () => number;

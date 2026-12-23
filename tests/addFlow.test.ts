@@ -218,6 +218,34 @@ describe.skipIf(!ready)("addFlow", () => {
         }
     });
 
+    test("ids stay unique when continuation slides move a chart's slide on and a component goes on a new one", async () => {
+        const pres = new PuppeteerGen(undefined, { renderer });
+        const first = pres.addSlide();
+        const moved = pres.addSlide();
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect id="face" width="10" height="10"/></svg>';
+
+        pres.registerComponent("test/face", 1, { render: (_props, context) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect id="${context.idPrefix}-face" width="10" height="10"/></svg>` });
+        // The chart is the moved slide's object 1, scoped "slide-2-object-1" when it is added.
+        moved.addText("Before", { x: 0.5, y: 0.5, w: 3, h: 0.5 });
+        moved.addChartEx({ renderer: "svg", svg }, { x: 4, y: 1, w: 1, h: 1 });
+
+        const { slides } = await pres.addFlow(first, `${LOREM} ${LOREM}`, { x: 0.5, y: 0.5, w: 3, h: 0.8, fontFace: "Arial", fontSize: 14, continue: {} });
+
+        // The new second slide's object 1, after its flow box.
+        slides[1]?.addComponent({ type: "test/face", version: 1, props: {} }, { x: 4, y: 1, w: 1, h: 1 });
+
+        const ids: string[] = [];
+
+        for (const [, id = ""] of (await pres.toHtml()).html.matchAll(/\sid="([^"]+)"/g)) {
+            ids.push(id);
+        }
+
+        // Both are scoped by their slide's position when the HTML is written, so they differ; the chart's scope when it
+        // was added, which the component's now is, only checks its SVG.
+        expect(ids.filter(id => id.endsWith("-face")).sort()).toEqual(["slide-2-object-1-face", `slide-${slides.length + 1}-object-1-face`]);
+        expect(new Set(ids).size).toBe(ids.length);
+    });
+
     test("text that does not fit is returned and warned about; options a flow cannot honour throw", async () => {
         const pres = new PuppeteerGen(undefined, { renderer });
         const slide = pres.addSlide();

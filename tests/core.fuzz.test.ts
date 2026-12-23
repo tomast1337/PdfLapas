@@ -66,7 +66,14 @@ const textObject = record({
     wrap: optional(fc.boolean()),
     box: optional(box),
 });
-const shapeObject = record({ kind: fc.constant("shape"), id, frame: or(frame), geometry: or(record({ preset: or(fc.constantFrom("rect", "roundRect", "line", "custGeom", "toString", "heart")) })), style: optional(box) });
+const shapeObject = record({
+    kind: fc.constant("shape"),
+    id,
+    frame: or(frame),
+    geometry: or(record({ preset: or(fc.constantFrom("rect", "roundRect", "line", "custGeom", "toString", "heart")) })),
+    style: optional(box),
+    link: optional(fc.oneof(record({ url: or(fc.webUrl()) }), record({ page: or(fc.integer({ min: -1, max: 4 })) }))),
+});
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const inches = fc.double({ min: -1, max: 12, noNaN: true });
 const imageObject = record({
@@ -77,8 +84,19 @@ const imageObject = record({
     source: or(fc.oneof(record({ data: fc.constantFrom(PNG, "image/png;base64,iVBORw0KGgo=", "data:text/plain;base64,aGk=") }), record({ path: fc.constantFrom("a.png", "https://example.com/a.png", "") }))),
     sizing: optional(record({ type: or(fc.constantFrom("contain", "cover", "crop", "stretch")), w: or(inches), h: or(inches), x: optional(inches), y: optional(inches) })),
     transparency: optional(fc.double({ min: -10, max: 110, noNaN: true })),
+    rounding: optional(fc.boolean()),
+    shadow: optional(
+        record({
+            type: optional(fc.constantFrom("outer", "inner", "none")),
+            color: optional(color),
+            opacity: optional(fc.double({ min: -1, max: 2, noNaN: true })),
+            blur: optional(fc.double({ min: -1, max: 120, noNaN: true })),
+            offset: optional(fc.double({ min: -1, max: 220, noNaN: true })),
+            angle: optional(fc.double({ min: -10, max: 400, noNaN: true })),
+        }),
+    ),
     altText: optional(fc.string()),
-    link: optional(record({ url: or(fc.webUrl()) })),
+    link: optional(fc.oneof(record({ url: or(fc.webUrl()) }), record({ page: or(fc.integer({ min: -1, max: 4 })) }))),
 });
 const line = record({ color: or(color), width: or(fc.double({ min: -1, max: 30, noNaN: true })), dash: optional(fc.constantFrom("solid", "sysDash", "dash")) });
 const cellStyle = {
@@ -98,7 +116,7 @@ const tableObject = record({
     columns: optional(fc.array(inches, { minLength: 1, maxLength: 3 })),
     rowHeights: optional(fc.array(inches, { minLength: 1, maxLength: 4 })),
     style: optional(record(cellStyle)),
-    paginate: optional(record({ headerRows: optional(fc.integer({ min: -1, max: 3 })), startY: optional(inches) })),
+    paginate: optional(record({ headerRows: optional(fc.integer({ min: -1, max: 3 })), startY: optional(inches), lineWeight: optional(fc.double({ min: -2, max: 2, noNaN: true })), charWeight: optional(fc.double({ min: -2, max: 2, noNaN: true })) })),
 });
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><circle cx="2" cy="2" r="2"/></svg>';
 const boxFrame = record({ x: or(coord), y: or(coord), w: or(coord), h: or(coord) });
@@ -163,7 +181,14 @@ const someTable = fc.integer({ min: 1, max: 3 }).chain(columns =>
             ),
         ),
         style: maybe(record(someCellStyle)),
-        paginate: maybe(record({ headerRows: maybe(fc.integer({ min: 0, max: 2 })), startY: maybe(fc.double({ min: 0, max: 3, noNaN: true })) })),
+        paginate: maybe(
+            record({
+                headerRows: maybe(fc.integer({ min: 0, max: 2 })),
+                startY: maybe(fc.double({ min: 0, max: 3, noNaN: true })),
+                lineWeight: maybe(fc.double({ min: -1, max: 1, noNaN: true })),
+                charWeight: maybe(fc.double({ min: -1, max: 1, noNaN: true })),
+            }),
+        ),
     }),
 );
 const someImage = record({
@@ -172,6 +197,16 @@ const someImage = record({
     source: fc.constant({ data: PNG }),
     sizing: maybe(fc.oneof(record({ type: fc.constantFrom("contain", "cover"), w: size, h: size }), record({ type: fc.constant("crop"), w: size, h: size, x: fc.double({ min: 0, max: 2, noNaN: true }), y: fc.double({ min: 0, max: 2, noNaN: true }) }))),
     transparency: maybe(fc.double({ min: 0, max: 100, noNaN: true })),
+    rounding: maybe(fc.boolean()),
+    shadow: maybe(
+        record({
+            type: maybe(fc.constantFrom("outer", "inner")),
+            opacity: maybe(fc.double({ min: 0.01, max: 1, noNaN: true })),
+            blur: maybe(fc.double({ min: 0.1, max: 100, noNaN: true })),
+            offset: maybe(fc.double({ min: 0.1, max: 200, noNaN: true })),
+            angle: maybe(fc.double({ min: 0, max: 360, noNaN: true })),
+        }),
+    ),
     altText: maybe(fc.string()),
     link: maybe(record({ url: fc.webUrl() })),
 });

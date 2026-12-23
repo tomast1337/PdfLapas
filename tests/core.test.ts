@@ -167,6 +167,46 @@ function compatMediaDeck(target: RenderingTarget): PuppeteerGen {
     return deck;
 }
 
+const WORDY_ROWS = Array.from({ length: 12 }, (_, index) => [`Row ${index + 1}`, "Quarterly results by region"]);
+
+/** Rounded and shadowed images, links on shapes and images (to a URL and to a page), and autoPage's weights. */
+const GAPS_SPEC: DocumentSpec = {
+    version: 1,
+    pageSize: "16:9",
+    pages: [
+        {
+            objects: [
+                image({ x: 0.5, y: 0.5, w: 2, h: 2 }, { data: PNG }, { rounding: true, shadow: {}, link: { page: 2 } }),
+                image({ x: 3, y: 0.5, w: 2, h: 1.5, rotate: 20 }, { data: PNG }, { shadow: { type: "outer", color: "#FF0000", opacity: 0.5, blur: 3, offset: 6, angle: 0 } }),
+                image({ x: 5.5, y: 0.5, w: 2, h: 1.5 }, { data: PNG }, { shadow: { type: "inner", blur: 4, angle: 45 } }),
+                shape({ x: 0.5, y: 3, w: 2, h: 1 }, { preset: "rect" }, { fill: "#2E75B6" }, { link: { url: "https://example.com" } }),
+                shape({ x: 3, y: 3, w: 2, h: 1 }, { preset: "ellipse" }, undefined, { link: { page: 2 } }),
+            ],
+        },
+        { objects: [table({ x: 0.5, y: 0.5 }, WORDY_ROWS, { columns: [1, 2], paginate: { lineWeight: 0.5, charWeight: -0.5 } })] },
+    ],
+};
+
+/** The same deck through the PptxGenJS-compatible API, every shadow field given. */
+function compatGapsDeck(target: RenderingTarget): PuppeteerGen {
+    const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { target });
+    const first = deck.addSlide();
+    const image = { data: PNG, transparency: 0, rotate: 0, flipH: false, flipV: false };
+
+    first.addImage({ ...image, x: 0.5, y: 0.5, w: 2, h: 2, rounding: true, shadow: { type: "outer", color: "000000", opacity: 0.75, blur: 8, offset: 4, angle: 270 }, hyperlink: { slide: 2 } });
+    // PptxGenJS reads an angle of 0 as unset (270); 360 points the same way.
+    first.addImage({ ...image, x: 3, y: 0.5, w: 2, h: 1.5, rotate: 20, shadow: { type: "outer", color: "FF0000", opacity: 0.5, blur: 3, offset: 6, angle: 360 } });
+    first.addImage({ ...image, x: 5.5, y: 0.5, w: 2, h: 1.5, shadow: { type: "inner", color: "000000", opacity: 0.75, blur: 4, offset: 4, angle: 45 } });
+    first.addShape("rect", { x: 0.5, y: 3, w: 2, h: 1, fill: { color: "2E75B6" }, hyperlink: { url: "https://example.com" } });
+    first.addShape("ellipse", { x: 3, y: 3, w: 2, h: 1, hyperlink: { slide: 2 } });
+    deck.addSlide().addTable(
+        WORDY_ROWS.map(row => row.map(value => ({ text: value, options: { fontSize: 18, margin: [3.6, 7.2, 3.6, 7.2] as [number, number, number, number] } }))),
+        { fontFace: "Calibri", fontSize: 18, color: "000000", valign: "top", x: 0.5, y: 0.5, colW: [1, 2], autoPage: true, autoPageRepeatHeader: false, autoPageHeaderRows: 1, autoPageSlideStartY: 0.5, autoPageLineWeight: 0.5, autoPageCharWeight: -0.5 },
+    );
+
+    return deck;
+}
+
 const BADGE: ComponentDefinition<{ label: string }> = { schema: z.object({ label: z.string() }), render: ({ label }, { idPrefix }) => `<p id="${idPrefix}-badge">${label}</p>` };
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="5" fill="#2E75B6"/><text x="1" y="9">Hi</text></svg>';
 const COMPONENTS: CoreOptions["components"] = registrar => {
@@ -250,6 +290,22 @@ describe("core spec API", () => {
         expect(model).toEqual(deck.getModel());
         expect(warnings).toEqual([]);
         expect((await toHtml(COMPONENT_SPEC, { target, components: COMPONENTS })).value.html).toBe((await deck.toHtml()).html);
+    });
+
+    test.each(TARGETS)("image rounding and shadows, shape links, page links and autoPage weights give the compatibility layer's model and HTML (%s)", async target => {
+        const deck = compatGapsDeck(target);
+        const { value: model, warnings } = toModel(GAPS_SPEC, { target });
+
+        expect(model).toEqual(deck.getModel());
+        expect(warnings).toEqual([]);
+        expect((await toHtml(GAPS_SPEC, { target })).value.html).toBe((await deck.toHtml()).html);
+    });
+
+    test("autoPage's weights change where a paginated table breaks", () => {
+        const pages = (paginate: { lineWeight?: number; charWeight?: number }) => toModel({ version: 1, pageSize: "16:9", pages: [{ objects: [table({ x: 0.5, y: 0.5 }, WORDY_ROWS, { columns: [1, 2], paginate })] }] }).value.slides.length;
+
+        expect(pages({ lineWeight: 1 })).toBeGreaterThan(pages({}));
+        expect(pages({ charWeight: -1 })).toBeGreaterThan(pages({}));
     });
 
     test("a component's model survives JSON and draws the same HTML through modelToHtml", async () => {
@@ -424,6 +480,14 @@ describe("core spec API", () => {
             ["an image source of neither kind", base({ kind: "image", frame, source: { file: "a.png" } }), "pages[1].objects[0].source", "{ path }"],
             ["an unknown sizing", base({ kind: "image", frame, source: { data: PNG }, sizing: { type: "fill", w: 1, h: 1 } }), "pages[1].objects[0].sizing.type", 'sizing of type "contain", "cover" or "crop"'],
             ["crop offsets on contain", base({ kind: "image", frame, source: { data: PNG }, sizing: { type: "contain", w: 1, h: 1, x: 0 } }), "pages[1].objects[0].sizing", 'Unrecognized key: "x"'],
+            ["an image shadow's unknown key", base({ kind: "image", frame, source: { data: PNG }, shadow: { spread: 1 } }), "pages[1].objects[0].shadow", 'Unrecognized key: "spread"'],
+            ["an image shadow's blur of 0", base({ kind: "image", frame, source: { data: PNG }, shadow: { blur: 0 } }), "pages[1].objects[0].shadow.blur", ">0"],
+            ["an image shadow's opacity above 1", base({ kind: "image", frame, source: { data: PNG }, shadow: { opacity: 2 } }), "pages[1].objects[0].shadow.opacity", "<=1"],
+            ["an image shadow of type none", base({ kind: "image", frame, source: { data: PNG }, shadow: { type: "none" } }), "pages[1].objects[0].shadow.type", '"outer"|"inner"'],
+            ["a rounding that is not a boolean", base({ kind: "image", frame, source: { data: PNG }, rounding: 1 }), "pages[1].objects[0].rounding", "boolean"],
+            ["a shape link to page 0", base({ kind: "shape", frame, geometry: { preset: "rect" }, link: { page: 0 } }), "pages[1].objects[0].link.page", ">=1"],
+            ["a paginated table's line weight above 1", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a"]], paginate: { lineWeight: 2 } }), "pages[1].objects[0].paginate.lineWeight", "<=1"],
+            ["a paginated table's char weight below -1", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a"]], paginate: { charWeight: -2 } }), "pages[1].objects[0].paginate.charWeight", ">=-1"],
             ["an image of size 0", base({ kind: "image", frame: { ...frame, w: 0 }, source: { data: PNG } }), "pages[1].objects[0].frame.w", "above 0"],
             ["a colspan outside the grid", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [["a", "b"], [{ content: "c", colspan: 3 }]] }), "pages[1].objects[0].rows[1][0].colspan", "outside the table's 2 columns"],
             ["a rowspan outside the grid", base({ kind: "table", frame: { x: 1, y: 1, w: 2 }, rows: [[{ content: "a", rowspan: 3 }, "b"], ["c"]] }), "pages[1].objects[0].rows[0][0].rowspan", "outside the table's 2 rows"],

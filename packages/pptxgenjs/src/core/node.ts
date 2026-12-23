@@ -128,6 +128,7 @@ export type {
     FlowParagraph,
     FlowSpec,
     Frame,
+    ImageShadow,
     ImageSpec,
     LineDash,
     Link,

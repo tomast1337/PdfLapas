@@ -4,7 +4,7 @@ import { DEFAULT_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget } fro
 import type { NormalizedTable, NormalizedTableBorder, NormalizedTableRow } from "@pdflapas/model";
 import { builtInFontMetrics } from "#src/fontMetrics";
 import type { PageSize } from "#src/pageLayouts";
-import { type Px, inches, inchesToPixels, millimetersToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
+import { type Px, inches, inchesToPixels, MAX_TABLE_SPANS, millimetersToPixels, pointsToPixels, pt, px } from "@pdflapas/model";
 import { convertToPixels, emuToPixels, inch2EmuToPixels, smartParseEmu } from "#src/units";
 import { tableMarginPixels } from "#src/normalize/margin";
 import { TRANSPARENT } from "#src/color";
@@ -340,13 +340,15 @@ export function normalizeTable(
             // shortcut: the theme font (soft breaks, a cell without fontFace) is the default Calibri whatever the
             // deck's theme; pass pres.theme.bodyFontFace in once #256 settles the table normalizer's inputs.
             const theme = PPTX_DEFAULTS.theme.bodyFontFace;
-            const rowspan = span(cellOptions.rowspan);
+            // Spans over HTML's caps draw as the caps, which parseModel holds getModel() to. A rowspan past the last row
+            // draws to it in PptxGenJS 4.0.1 (its merge cells stop there) and in the HTML alike.
+            const rowspan = Math.min(span(cellOptions.rowspan), MAX_TABLE_SPANS.rowspan);
 
             while (taken.has(`${rowIndex},${column}`)) {
                 column++;
             }
 
-            const colspan = Math.min(span(cellOptions.colspan), Math.max(1, gridColumns - column));
+            const colspan = Math.min(span(cellOptions.colspan), Math.max(1, gridColumns - column), MAX_TABLE_SPANS.colspan);
             let cellWidth: number | undefined;
 
             if (column < gridColumns) {

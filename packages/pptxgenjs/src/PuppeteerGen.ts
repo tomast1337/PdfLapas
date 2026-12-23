@@ -174,6 +174,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     /** The chart options objects the deck's addChart() calls were given, which its slides read and extend. */
     private readonly chartOptionsSeen = new WeakSet<object>();
     private slides: PuppeteerSlide[] = [];
+    /** The last continuation slide each slide's flows added, which a later flow's continuation slides follow. */
+    private readonly flowEnds = new WeakMap<PuppeteerSlide, PuppeteerSlide>();
     /** defineSlideMaster() layouts by `title`; the first one defined under a title wins, as PptxGenJS finds it first. */
     private readonly masters = new Map<string, SlideMaster>();
     private readonly renderer: PresentationRenderer | undefined;
@@ -957,7 +959,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
 
     /**
      * Text that flows through `options.columns` of its frame, `gap` inches apart, and, with `continue`, onto new slides
-     * on `continue.masterName`, inserted after `slide` in order (the slides after it move on), as many as the text needs
+     * on `continue.masterName`, inserted after `slide` in order (the slides after it move on; after those an earlier flow
+     * from `slide` or from them added), as many as the text needs
      * (docs/USAGE.md, "Flowing text"). `text` and `options` are addText()'s, each box drawn with them; the boxes are
      * top-aligned, their lines broken where the renderer breaks them (measureText(), so it needs a renderer that
      * measures text). A paragraph's first run may take the flow controls `keepWithNext`, `keepTogether`, `breakBefore`,
@@ -969,13 +972,19 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         const laid = await layoutCompatFlow(text, options, this.pageSize, RENDERING_TARGETS[this.target].emptyNumberedParagraph, (runs, boxOptions) => this.measureText(runs, boxOptions));
         const masterName = options.continue?.masterName;
         const slides: PuppeteerSlide[] = [];
+        // An earlier flow's continuation slides, and theirs, stay before this one's, so each flow reads on in order.
+        let end = slide;
+
+        for (let next = this.flowEnds.get(end); next !== undefined; next = this.flowEnds.get(end)) {
+            end = next;
+        }
 
         for (const [index, boxes] of laid.slides.entries()) {
             const drawn = index === 0 ? slide : this.addSlide(masterName === undefined ? undefined : { masterName });
 
             // A new slide goes after the one before it in the flow, so the deck reads in the text's order (a slide of
             // another deck keeps them at the end).
-            const after = this.slides.indexOf(slides.at(-1) ?? slide);
+            const after = this.slides.indexOf(index === 1 ? end : (slides.at(-1) ?? slide));
 
             if (index > 0 && after >= 0) {
                 this.slides.pop();
@@ -987,6 +996,12 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
             }
 
             slides.push(drawn);
+        }
+
+        const last = slides.at(-1);
+
+        if (last !== undefined && last !== slide) {
+            this.flowEnds.set(slide, last);
         }
 
         if (laid.overflow.length) {

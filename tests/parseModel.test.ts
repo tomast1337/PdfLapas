@@ -235,6 +235,16 @@ describe("parseModel()", () => {
         expect(rejection(spaces, []).message).toContain("comes with wordCharacterSpacing");
     });
 
+    test("rejects alignLast on a paragraph that is not justified, which the renderers would not draw (#1135)", () => {
+        const paragraph = ["slides", 0, "objects", 0, "text", "paragraphs", 0] as const;
+
+        expect(rejection([...paragraph, "alignLast"], "justify").issues[0]?.path).toBe("model.slides[0].objects[0].text.paragraphs[0].alignLast");
+        const model = smallModel() as { slides: { objects: { text: { paragraphs: Json[] } }[] }[] };
+
+        Object.assign(model.slides[0]!.objects[0]!.text.paragraphs[0]!, { align: "justify", alignLast: "justify" });
+        expect(() => parseModel(model)).not.toThrow();
+    });
+
     test("rejects a keycap on a run that is not one keycap with U+FE0F, and an invalid keycap", () => {
         const keycap = { advance: 1.375, ring: { left: 0.125, descent: 0.21, size: 1.12, stroke: 0.07 }, base: { fontFace: "Segoe UI", fontWeight: 600, size: 0.702, rise: 0.11 } };
         const run = ["slides", 0, "objects", 0, "text", "paragraphs", 0, "runs", 0] as const;

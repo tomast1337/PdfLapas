@@ -2043,6 +2043,17 @@ describe("PDFKit renderer", () => {
         expect(renderer.warnings()).toEqual(["slide 1: object 'Text 0': a keycap is drawn as its base character, without its ring"]);
     });
 
+    test("reports text-align-last: justify on a paragraph that is not justified, as the WASM reader refuses it (#1135)", async () => {
+        const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
+        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+
+        pres.addSlide().addText("x", { x: 1, y: 1, w: 6, h: 1, fontFace: "Arial", margin: 0 });
+        const document = await pres.toHtml();
+
+        await renderer.render({ ...document, html: document.html.replace("text-align: left;", "text-align: left; text-align-last: justify;") });
+        expect(renderer.warnings()).toEqual(["slide 1: object 'Text 0': text-align-last 'justify' is not drawn with text-align 'left'"]);
+    });
+
     test("reads the LibreOffice target's non-breaking hyphen, U+2010, and rejects an unknown one", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         const pres = new PuppeteerGen(PAGE, { renderer, createDocument });

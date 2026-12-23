@@ -219,58 +219,63 @@ const textRun = z
 
 const textBox = z.strictObject({
     paragraphs: z.array(
-        z.strictObject({
-            runs: z.array(textRun),
-            align: z.enum(["left", "center", "right", "justify"]),
-            textJustify: z.literal("inter-word").optional(),
-            alignLast: z.literal("justify").optional(),
-            rtl: z.boolean(),
-            lineBox: z.strictObject({
-                height: nonNegativePx,
-                baseline: pxValue,
-                markBaseline: pxValue.optional(),
-                breakBaseline: pxValue.optional(),
-                baselineGrid: z.number().positive().finite().transform(px).optional(),
-                markHeight: nonNegativePx.optional(),
-                cellRoom: pxValue.optional(),
-                columnShift: pxValue.optional(),
-                wrapShift: pxValue.optional(),
-                shrink: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("fixed") }), z.strictObject({ kind: z.literal("bottom") }), z.strictObject({ kind: z.literal("top"), share: z.number().gt(0).lte(1) })]).optional(),
-            }),
-            spaceBefore: pxValue,
-            spaceAfter: pxValue,
-            tabStops: z.array(z.strictObject({ position: pxValue, alignment: z.enum(["left", "right", "center", "decimal"]) })),
-            defaultTabStop: nonNegativePx,
-            bullet: z
-                .strictObject({
-                    kind: z.enum(["bullet", "number"]),
-                    marker: z.string(),
-                    indent: pxValue,
-                    level: integerFrom(0),
-                    start: z.number().int(),
-                    numberType: z.string().optional(),
-                    column: z.strictObject({ letterSpacing: pxValue, textStart: nonNegativePx }).optional(),
-                })
-                .optional(),
-            marginLeft: nonNegativePx.optional(),
-            lineStartFaces: z
-                .array(
-                    z.strictObject({
-                        start: integerFrom(0),
-                        faces: z.array(z.strictObject({ face: fontFace, length: integerFrom(1), shift: z.strictObject({ x: pxValue, y: pxValue }).optional(), extent: z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx }).optional() })).min(1),
-                    }),
-                )
-                .optional(),
-            lineExtents: z
-                .strictObject({
-                    stretches: z.array(z.strictObject({ length: integerFrom(1), ascent: nonNegativePx, descent: nonNegativePx })).min(1),
-                    mark: z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx }).optional(),
-                    softBreak: z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx }).optional(),
-                    baselines: z.array(z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx, baseline: pxValue })).min(1),
-                })
-                .optional(),
-            id: specId,
-        }),
+        z
+            .strictObject({
+                runs: z.array(textRun),
+                align: z.enum(["left", "center", "right", "justify"]),
+                textJustify: z.literal("inter-word").optional(),
+                alignLast: z.literal("justify").optional(),
+                rtl: z.boolean(),
+                lineBox: z.strictObject({
+                    height: nonNegativePx,
+                    baseline: pxValue,
+                    markBaseline: pxValue.optional(),
+                    breakBaseline: pxValue.optional(),
+                    baselineGrid: z.number().positive().finite().transform(px).optional(),
+                    markHeight: nonNegativePx.optional(),
+                    cellRoom: pxValue.optional(),
+                    columnShift: pxValue.optional(),
+                    wrapShift: pxValue.optional(),
+                    shrink: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("fixed") }), z.strictObject({ kind: z.literal("bottom") }), z.strictObject({ kind: z.literal("top"), share: z.number().gt(0).lte(1) })]).optional(),
+                }),
+                spaceBefore: pxValue,
+                spaceAfter: pxValue,
+                tabStops: z.array(z.strictObject({ position: pxValue, alignment: z.enum(["left", "right", "center", "decimal"]) })),
+                defaultTabStop: nonNegativePx,
+                bullet: z
+                    .strictObject({
+                        kind: z.enum(["bullet", "number"]),
+                        marker: z.string(),
+                        indent: pxValue,
+                        level: integerFrom(0),
+                        start: z.number().int(),
+                        numberType: z.string().optional(),
+                        column: z.strictObject({ letterSpacing: pxValue, textStart: nonNegativePx }).optional(),
+                    })
+                    .optional(),
+                marginLeft: nonNegativePx.optional(),
+                lineStartFaces: z
+                    .array(
+                        z.strictObject({
+                            start: integerFrom(0),
+                            faces: z
+                                .array(z.strictObject({ face: fontFace, length: integerFrom(1), shift: z.strictObject({ x: pxValue, y: pxValue }).optional(), extent: z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx }).optional() }))
+                                .min(1),
+                        }),
+                    )
+                    .optional(),
+                lineExtents: z
+                    .strictObject({
+                        stretches: z.array(z.strictObject({ length: integerFrom(1), ascent: nonNegativePx, descent: nonNegativePx })).min(1),
+                        mark: z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx }).optional(),
+                        softBreak: z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx }).optional(),
+                        baselines: z.array(z.strictObject({ ascent: nonNegativePx, descent: nonNegativePx, baseline: pxValue })).min(1),
+                    })
+                    .optional(),
+                id: specId,
+            })
+            // The renderers justify the last line of a justified paragraph only (#1135).
+            .refine(paragraph => paragraph.alignLast === undefined || paragraph.align === "justify", { error: 'alignLast: "justify" needs align: "justify"', path: ["alignLast"] }),
     ),
     margin: z.tuple([pxValue, pxValue, pxValue, pxValue]),
     verticalAlign: z.enum(["top", "middle", "bottom"]),

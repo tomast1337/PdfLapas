@@ -524,6 +524,9 @@ export function readTextBox(box: Element, style: Style, report: Report): ReadTex
 
         if (alignLast !== "auto" && alignLast !== "justify") {
             report(`text-align-last '${alignLast}' is not drawn`);
+        } else if (alignLast === "justify" && align !== "justify") {
+            // The layout justifies the last line of a justified paragraph only; Chromium would justify this one (#1135).
+            report(`text-align-last 'justify' is not drawn with text-align '${align}'`);
         }
 
         // PDFKit justifies at spaces, which is `inter-word`.

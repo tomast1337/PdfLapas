@@ -269,7 +269,9 @@ root=$PWD
 # 2,731,718 -> 2,732,368 B measured; budget = that size.
 # -70 B: vertical text measured in the box turned so its lines run left to right, stacked text not (#1078),
 # 2,732,368 -> 2,732,298 B measured; budget = that size.
-GZIP_BUDGET=2732298
+# -18 B: <noscript> content counted as elements before html5ever builds it (#1134), text-align-last refused off a
+# justified paragraph (#1135), 2,732,298 -> 2,732,280 B measured; budget = that size.
+GZIP_BUDGET=2732280
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

@@ -674,10 +674,10 @@ widening its spaces (U+0020 and U+00A0, CSS's word separators) by the same amoun
 its advance, and a line without a space stays at its start, as PowerPoint justifies. The spaces a paragraph starts
 with are not widened: they keep their advance, and the first line's other spaces take its slack. Without it the renderer's
 `auto` applies, which in Chromium (and in LibreOffice) also widens each Han character. `text-align-last: justify`
-(the only value) widens the last line and those ending in a soft break too: the core spec's `alignLast`, which a
-flow sets on the first part of a split justified paragraph, whose last line is not the paragraph's. The WASM renderer
-justifies at spaces either way; Chromium has no `text-justify`, so the print step does it (see
-[Renderer workarounds](#renderer-workarounds)).
+(the only value, on a justified paragraph only) widens the last line and those ending in a soft break too: the core
+spec's `alignLast`, which a flow sets on the first part of a split justified paragraph, whose last line is not the
+paragraph's. The WASM renderer justifies at spaces either way; Chromium has no `text-justify`, so the print step does
+it (see [Renderer workarounds](#renderer-workarounds)).
 
 **Fallback faces.** On the PowerPoint target a run's (and its bullet's) `font-family` lists, after the face,
 the faces PowerPoint draws a character in when the face lacks it, the first that has it:

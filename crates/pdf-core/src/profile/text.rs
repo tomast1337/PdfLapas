@@ -341,6 +341,15 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
     if let Some(justify) = style.get("text-justify") {
         one_of("CSS property 'text-justify'", justify, &["inter-word"])?;
     }
+    let justify_last = style
+        .get("text-align-last")
+        .map(|last| one_of("CSS property 'text-align-last'", last, &["justify"]))
+        .transpose()?
+        .is_some();
+    // The layout justifies the last line of a justified paragraph only; Chromium would justify this one (#1135).
+    if justify_last && style.require("text-align")? != "justify" {
+        return Err("CSS property 'text-align-last': 'justify' needs 'text-align: justify'".into());
+    }
     let baseline = number_attr(element, "data-line-baseline")?;
     let height = style.require_px("line-height")?;
     let line_baseline = |name: &str| match element.attr(name)? {
@@ -359,11 +368,7 @@ fn paragraph(dom: &Dom<'_>, element: &Element<'_>) -> Result<Paragraph, String> 
                 ("justify", ParagraphAlign::Justify),
             ],
         )?,
-        justify_last: style
-            .get("text-align-last")
-            .map(|last| one_of("CSS property 'text-align-last'", last, &["justify"]))
-            .transpose()?
-            .is_some(),
+        justify_last,
         rtl: one_of("CSS property 'direction'", style.require("direction")?, &["ltr", "rtl"])? == "rtl",
         line_box: LineBox {
             height,
@@ -1854,6 +1859,12 @@ mod tests {
         let text = html("justify").unwrap().text.expect("text");
         assert!(matches!(text.paragraphs[..], [ref p] if p.justify_last));
         assert!(html("left").err().is_some_and(|e| e.contains("CSS property 'text-align-last': 'left'")));
+        let left = PARAGRAPH_STYLE.replace("text-align: left;", "text-align: left; text-align-last: justify;");
+        let error = text_object(&format!(
+            r#"<div class="text-paragraph" data-line-baseline="16" style="{left}"><span class="text-run" style="{RUN_STYLE}">x</span></div>"#
+        ))
+        .err();
+        assert!(error.is_some_and(|e| e.contains("'text-align-last': 'justify' needs 'text-align: justify'")));
     }
 
     #[test]

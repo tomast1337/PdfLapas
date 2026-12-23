@@ -13,11 +13,15 @@ use crate::text::tabs::{RTL_TAB_MARK, TAB_PLACEHOLDER};
 
 impl Renderer {
     /// Every text box of a PdfLapas HTML profile document, in slide and object order, laid out as `render_html` lays it
-    /// out, as JSON: `{"boxes":[{"name","horizontal","height","lines":[{"paragraph","text","x","width","baseline","top",
-    /// "bottom"}]}]}`. Lengths are px from the box's top-left corner, its insets included; `height` is the box height
-    /// that holds every line (fit `resize`'s). A line's `top` and `bottom` bound the slot it takes down its paragraph,
-    /// `x` and `width` its glyphs without the spaces it ends in. A box whose lines do not run left to right across it
-    /// (vertical or stacked text) reports `"horizontal":false` and no lines.
+    /// out, as JSON: `{"boxes":[{"name","horizontal","measured","height","lines":[{"paragraph","text","x","width",
+    /// "baseline","top","bottom"}]}]}`. Lengths are px from the box's top-left corner, its insets included; `height` is
+    /// the box height that holds every line (fit `resize`'s). A line's `top` and `bottom` bound the slot it takes down
+    /// its paragraph, `x` and `width` its glyphs without the spaces it ends in.
+    ///
+    /// Vertical text (`"horizontal":false`) is measured in the box turned so its lines run left to right: for `vert`,
+    /// `eaVert` and `mongolianVert` a quarter turn counter-clockwise (`x` down from the box's top edge, `top` leftward
+    /// from its right edge), for `vert270` clockwise (`x` up from its bottom edge, `top` rightward from its left edge);
+    /// `height` is then the box width that holds every line. Stacked text reports `"measured":false` and no lines.
     pub fn measure_text(&mut self, html: &str) -> Result<String, String> {
         self.with_components(html, |r, model, _| {
             r.find_missing_fonts(model);
@@ -30,26 +34,46 @@ impl Renderer {
                 let g = &object.style.geometry;
                 let (w, h) = (g.width.unwrap_or(0.0), g.height.unwrap_or(0.0));
                 r.fit_text(text, w, h, &mut layout);
-                let [top, _, bottom, left] = text.margin;
-                let content = layout.height + top + bottom;
+                let [top, right, bottom, left] = text.margin;
+                // The insets in the frame whose lines run left to right (draw_text's): before the lines along them,
+                // and before and after them across, and the box's extent across them.
+                let (along, before, after, block) = match text.direction {
+                    TextDirection::Vertical | TextDirection::EastAsianVertical | TextDirection::MongolianVertical => (top, right, left, w),
+                    TextDirection::Vertical270 => (bottom, left, right, w),
+                    _ => (left, top, bottom, h),
+                };
+                let content = layout.height + before + after;
                 let horizontal = text.direction == TextDirection::Horizontal;
+                // shortcut: stacked text (`wordArtVert`, `wordArtVertRtl`) is not measured, as its characters stand
+                // upright one under another and a column has no baseline; report its columns when a caller flows it.
+                let measured = horizontal || text.direction.is_vertical();
                 if !first {
                     out.push(',');
                 }
                 first = false;
                 out.push_str(r#"{"name":"#);
                 json_string(&mut out, object.style.object_name.as_deref().unwrap_or(""));
-                let _ = write!(out, r#","horizontal":{horizontal},"height":{content},"lines":["#);
-                if horizontal {
-                    // draw_text's anchor: the lines move down the inset box by the vertical alignment.
-                    let grown = if text.fit == TextFit::Resize { h.max(content) } else { h };
-                    let v0 = top
-                        + match text.vertical_align {
-                            VerticalAlign::Top => 0.0,
-                            VerticalAlign::Middle => (grown - content) / 2.0,
-                            VerticalAlign::Bottom => grown - content,
-                        };
-                    lines_json(&mut out, &layout, left, v0);
+                let _ = write!(out, r#","horizontal":{horizontal},"measured":{measured},"height":{content},"lines":["#);
+                if measured {
+                    // draw_text's anchor: the lines move across the inset box by the vertical alignment (a vertical
+                    // box is not grown across its lines).
+                    let grown = if horizontal && text.fit == TextFit::Resize {
+                        block.max(content)
+                    } else {
+                        block
+                    };
+                    let free = grown - content;
+                    let shift = match text.vertical_align {
+                        VerticalAlign::Top => 0.0,
+                        VerticalAlign::Middle => free / 2.0,
+                        VerticalAlign::Bottom => free,
+                    };
+                    // `mongolianVert` anchors from the far side, its slots mirrored across the text.
+                    let mongolian = text.direction == TextDirection::MongolianVertical;
+                    let v0 = before + if mongolian { free - shift } else { shift };
+                    // shortcut: `baseline` is the line's; a run's own move off it (`baseline_offset`, an `eaVert` run's
+                    // face placement) is not reported. Report the glyphs' when a caller seats things on them.
+                    lines_json(&mut out, &layout, along, v0, mongolian);
                 }
                 out.push_str("]}");
             }
@@ -60,8 +84,9 @@ impl Renderer {
     }
 }
 
-/// Each line of `layout` as JSON objects, the box's inset box at `left`, `v0`.
-fn lines_json(out: &mut String, layout: &BoxLayout, left: f32, v0: f32) {
+/// Each line of `layout` as JSON objects, the box's inset box at `left`, `v0`; `mirrored`, its slots mirrored across the
+/// text (`mongolianVert`).
+fn lines_json(out: &mut String, layout: &BoxLayout, left: f32, v0: f32, mirrored: bool) {
     let mut first = true;
     for (p, para) in layout.paras.iter().enumerate() {
         let baselines = layout.baselines.get(para.baselines.clone()).unwrap_or_default();
@@ -108,7 +133,8 @@ fn lines_json(out: &mut String, layout: &BoxLayout, left: f32, v0: f32) {
             if text == EMPTY_PARAGRAPH_TEXT {
                 text.clear();
             }
-            let slot = v0 + para.y + index as f32 * para.line_height;
+            let slot = para.slots_y + index as f32 * para.line_height;
+            let slot = v0 + if mirrored { layout.height - slot - para.line_height } else { slot };
             if !first {
                 out.push(',');
             }

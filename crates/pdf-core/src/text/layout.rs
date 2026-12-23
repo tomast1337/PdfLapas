@@ -121,6 +121,9 @@ pub(crate) struct ParaLayout {
     pub(crate) layout: Layout<Brush>,
     pub(crate) x: f32,
     pub(crate) y: f32,
+    /// Where its line slots start down the box: `y`, or in `mongolianVert`, whose slots are mirrored and `y` zeroed,
+    /// where they started before the mirror (measure_text).
+    pub(crate) slots_y: f32,
     /// This paragraph's line baselines in `BoxLayout::baselines`, below `y`.
     pub(crate) baselines: Range<usize>,
     /// The slot each line takes down the paragraph (stack_lines); 0 when stacked in columns.
@@ -783,6 +786,7 @@ impl Renderer {
                 layout,
                 x: if columns { 0.0 } else { x },
                 y: if columns { 0.0 } else { y },
+                slots_y: if columns { 0.0 } else { y },
                 baselines: first..out.baselines.len(),
                 line_height: if columns { 0.0 } else { line_box.height },
                 marker,

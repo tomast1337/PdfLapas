@@ -49,10 +49,10 @@ export type MeasuredTextLine = {
 
 /**
  * A text box as PresentationRenderer.measureText() reports it, in CSS px: `height` holds every line and the insets (the
- * height `fit: "resize"` grows the box to). A box whose lines do not run left to right across it (vertical or stacked
- * text) is `horizontal: false` and has no lines.
+ * height `fit: "resize"` grows the box to). Vertical text (`horizontal: false`) is measured in the box turned so its
+ * lines run left to right, as PuppeteerGen measureText() says. Stacked text is `measured: false` and has no lines.
  */
-export type MeasuredTextBox = { readonly name: string; readonly horizontal: boolean; readonly height: number; readonly lines: readonly MeasuredTextLine[] };
+export type MeasuredTextBox = { readonly name: string; readonly horizontal: boolean; readonly measured: boolean; readonly height: number; readonly lines: readonly MeasuredTextLine[] };
 
 /** What PresentationRenderer.measureText() returns: the document's text boxes in slide and object order, and what the layout could not do as asked. */
 export type TextBoxMeasurements = { readonly boxes: readonly MeasuredTextBox[]; readonly warnings: readonly string[]; readonly missingFonts: readonly MissingFont[] };

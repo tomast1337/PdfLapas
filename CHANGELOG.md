@@ -167,7 +167,8 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
   "Ids"). [#1064](https://github.com/tomast1337/PdfLapas/issues/1064)
 - `measureText()` in `@pdflapas/pptxgenjs/core` and on `PuppeteerGen` (with `addText()`'s text and options): a text
   box's lines and height, laid out by the WASM renderer's own text layout, so they are the lines it draws (docs/CORE.md,
-  "Measuring text"). [#1063](https://github.com/tomast1337/PdfLapas/issues/1063)
+  "Measuring text"). Vertical text (`vert`, `eaVert`, `vert270`, `mongolianVert`) is measured in the box turned so its
+  lines run left to right; stacked text throws. [#1063](https://github.com/tomast1337/PdfLapas/issues/1063)
 - Core spec bullets, numbered lists, indent levels, tab stops, page backgrounds, page numbers (with a page count) and
   links to a page; templates with slots, versioned blocks with parameters, and data binding (`bind`, `repeat` of one
   node or several), expanded by the new `expandSpec()` and the `data` and `blocks` options (docs/CORE.md, "Templates,

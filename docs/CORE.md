@@ -272,8 +272,21 @@ what that renderer draws, line breaks and positions, for both targets:
 | Renderer pools (`createWasmRendererPool`, PDFKit, native) | no       | throws; measure with a `createWasmRenderer()` renderer holding the same fonts                    |
 
 To draw with PDFKit or Chromium and still measure, measure with a WASM renderer holding the same fonts, knowing its
-lines can break elsewhere than the renderer that draws them. Lines that do not run left to right across the box
-(`vert` on `PuppeteerGen`) are not measured: `measureText` throws.
+lines can break elsewhere than the renderer that draws them.
+
+**Vertical text.** On `PuppeteerGen`, a box with `vert` is measured as drawn, in the box turned so its lines (columns
+on the page) run left to right, with the same fields as horizontal text:
+
+| `vert`                            | Turned                           | `x`, `width`                  | `top`, `baseline`, `bottom`  | `height`                            |
+| --------------------------------- | -------------------------------- | ----------------------------- | ---------------------------- | ----------------------------------- |
+| `vert`, `eaVert`, `mongolianVert` | a quarter turn counter-clockwise | down from the box's top edge  | leftward from its right edge | the box width that holds every line |
+| `vert270`                         | a quarter turn clockwise         | up from the box's bottom edge | rightward from its left edge | the box width that holds every line |
+
+A `mongolianVert` box stacks its lines from the left, so its first line has the largest `top`. `baseline` is the
+line's: on the PowerPoint target, `eaVert` and `mongolianVert` move each run's glyphs across the line by their face's
+placement there (a fraction of a point), as a raised or lowered run's glyphs are moved off it in any box. Stacked text
+(`wordArtVert`, `wordArtVertRtl`), whose characters stand upright one under another, is not measured: `measureText`
+throws.
 
 ## Flowing text
 
@@ -374,8 +387,9 @@ laid-out spec, which is the expanded spec when there is no flow.
 `PuppeteerGen` has the same layout as `addFlow()`, in `addText()`'s terms ([USAGE.md, "Flowing
 text"](USAGE.md#flowing-text-addflow)).
 
-Not done: text that runs right to left or vertically (not measured). Each column measures a window of paragraphs,
-doubled until it overflows, so a long document measures its text a few times over.
+Not done: text that runs right to left, and vertical text (`measureText` measures it; a flow lays its lines across the
+box). Each column measures a window of paragraphs, doubled until it overflows, so a long document measures its text a
+few times over.
 
 ## Errors
 

@@ -16,8 +16,9 @@ type Attrs<'a> = Vec<(&'a str, &'a str)>;
 const VOID_ELEMENTS: [&str; 13] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
 ];
-/// Elements whose content is text up to their end tag (raw text and escapable raw text).
-const RAW_TEXT_ELEMENTS: [&str; 9] = ["style", "script", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"];
+/// Elements whose content is text up to their end tag (raw text and escapable raw text). Not `<noscript>`: Blitz
+/// parses with scripting off, so html5ever builds its content as elements (#1134).
+const RAW_TEXT_ELEMENTS: [&str; 8] = ["style", "script", "textarea", "title", "xmp", "iframe", "noembed", "noframes"];
 /// Longest character reference name read before the `;` (`&#x10FFFF;` is 9 bytes after `&`).
 const MAX_REFERENCE_LEN: usize = 10;
 /// Deepest element nesting a parse reads: `MAX_ELEMENT_DEPTH` in `packages/model/src/elementDepth.ts`,
@@ -443,15 +444,14 @@ fn push(dom: &mut Dom<'_>, open: &[usize], node: Node) -> Result<(), String> {
 }
 
 /// Start tags html5ever's "in body" mode treats in ways `nests_too_deep` does not follow: tables, forms, scope markers,
-/// select, ruby, foreign content, templates, framesets, `<noscript>` (which depends on scripting) and `<plaintext>`.
-const UNFOLLOWED: [&str; 19] = [
+/// select, ruby, foreign content, templates, framesets and `<plaintext>`.
+const UNFOLLOWED: [&str; 18] = [
     "applet",
     "button",
     "form",
     "frameset",
     "marquee",
     "math",
-    "noscript",
     "object",
     "optgroup",
     "option",
@@ -464,6 +464,10 @@ const UNFOLLOWED: [&str; 19] = [
     "svg",
     "table",
     "template",
+];
+/// Start tags the "in head" mode takes before the body starts; any other start tag starts it.
+const HEAD_TAGS: [&str; 13] = [
+    "base", "basefont", "bgsound", "head", "html", "link", "meta", "noframes", "noscript", "script", "style", "template", "title",
 ];
 /// Start tags that close an open `<p>` and are then inserted (html5ever 0.40's "in body" rules).
 const P_CLOSERS: [&str; 27] = [
@@ -609,8 +613,14 @@ pub(crate) fn nests_too_deep(html: &str) -> Option<bool> {
     };
     let special_above = |open: &[&str], i: usize| open.get(i + 1..).is_some_and(|above| above.iter().any(|n| is_in(&SPECIAL, n)));
     let mut no_dash_after: Option<usize> = None;
+    // Whether the body has started, and whether `</head>` closed the head before it: a `<noscript>` in the head is no
+    // element of the body (its content goes to the head, or starts the body), one after `</head>` is.
+    let (mut in_body, mut after_head) = (false, false);
     let mut at = 0_usize;
     while let Some(lt) = find(at, b"<") {
+        if !in_body && bytes.get(at..lt).is_some_and(|text| text.iter().any(|&b| !is_space(b))) {
+            in_body = true;
+        }
         at = lt + 1;
         let next = bytes.get(at).copied();
         if bytes.get(at..at + 3) == Some(b"!--") {
@@ -649,6 +659,8 @@ pub(crate) fn nests_too_deep(html: &str) -> Option<bool> {
             if matches!(next, Some(b'!' | b'?' | b'/')) {
                 let Some(end) = find(at, b">") else { return Some(false) };
                 at = end + 1;
+            } else {
+                in_body = true;
             }
             continue;
         }
@@ -693,6 +705,11 @@ pub(crate) fn nests_too_deep(html: &str) -> Option<bool> {
         let is = |names: &[&str]| is_in(names, name);
         let nearest = |open: &[&str], names: &[&str]| open.iter().rposition(|n| is_in(names, n));
         if end_tag {
+            if !in_body && is(&["head"]) {
+                after_head = true;
+            } else if is(&["body", "html", "br"]) {
+                in_body = true;
+            }
             let target = if is(&["p", "dd", "dt"]) || is(&P_CLOSERS) {
                 nearest(&open, &[name])
             } else if is(&["li"]) {
@@ -720,6 +737,13 @@ pub(crate) fn nests_too_deep(html: &str) -> Option<bool> {
         }
         if is(&UNFOLLOWED) {
             return None;
+        }
+        if !in_body {
+            if !is(&HEAD_TAGS) || (after_head && is(&["noscript"])) {
+                in_body = true;
+            } else if is(&["noscript"]) {
+                continue;
+            }
         }
         // "Close a p element" in button scope: no button-scope boundary is followed, so any open `<p>`.
         if (is(&P_CLOSERS) || is(&HEADINGS) || is(&["hr", "xmp"]))
@@ -875,6 +899,11 @@ mod tests {
             "<h1><div>".repeat(129),
             "<dl><dt><div>".repeat(129),
             format!("<!-- <p> --><b title=\"<p>\"><p>{}", "<span class=x><p>x</p>".repeat(300)),
+            // Blitz parses with scripting off: a `<noscript>` in the body holds elements (#1134).
+            format!("<p>x</p><noscript>{}</noscript>", "<div>".repeat(40_000)),
+            format!("x{}", "<noscript>".repeat(257)),
+            format!("</head>{}", "<noscript>".repeat(257)),
+            format!("<noscript>{}", "<div>".repeat(257)),
         ] {
             assert_eq!(nests_too_deep(&deep), Some(true), "{deep}");
         }
@@ -899,6 +928,9 @@ mod tests {
             "<div><svg></div></svg>".repeat(1_000),
             "<select><div><span>".repeat(1_000),
             "<html><head><body><form>".repeat(1_000),
+            // In the head, a `<noscript>` is no element of the body, and one inside it is ignored.
+            "<noscript>".repeat(1_000),
+            format!("<noscript>{}", "<div>".repeat(256)),
         ] {
             assert_ne!(nests_too_deep(&shallow), Some(true), "{}", preview(&shallow));
         }

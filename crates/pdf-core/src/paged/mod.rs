@@ -3005,7 +3005,7 @@ mod tests {
     #[test]
     fn counts_depth_leniently_no_deeper_than_html5ever_builds() {
         // Tag soup: each document the lenient count refuses nests too deep in the DOM html5ever builds.
-        const TAGS: [&str; 44] = [
+        const TAGS: [&str; 47] = [
             "<div>",
             "</div>",
             "<span>",
@@ -3050,6 +3050,9 @@ mod tests {
             "<b title='</b>'>",
             "</body>",
             "<menu>",
+            "<noscript>",
+            "</noscript>",
+            "</head>",
         ];
         let (mut seed, mut refused) = (0x2545_f491_u32, 0);
         let mut next = || {
@@ -3058,6 +3061,14 @@ mod tests {
             seed ^= seed << 5;
             seed as usize
         };
+        // `<noscript>` before and after the body starts (#1134), then the soup.
+        let mut documents = vec![
+            "<noscript>".repeat(257),
+            format!("x{}", "<noscript>".repeat(257)),
+            format!("</head>{}", "<noscript>".repeat(257)),
+            format!("<noscript>{}", "<div>".repeat(257)),
+            format!("<body><noscript>{}", "<div>".repeat(256)),
+        ];
         for _ in 0..200 {
             // A few tags per document, so some of them nest deep.
             let mut tags = Vec::new();
@@ -3069,6 +3080,9 @@ mod tests {
                 html += tags[next() % tags.len()];
                 html += "<div>";
             }
+            documents.push(html);
+        }
+        for html in documents {
             if dom::nests_too_deep(&html) != Some(true) {
                 continue;
             }

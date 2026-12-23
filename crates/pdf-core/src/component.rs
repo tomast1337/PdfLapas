@@ -2821,6 +2821,7 @@ mod tests {
             format!("<!-->{deep}-->"),
             format!("<math><title>{deep}</title></math>"),
             format!("<SVG><title>{deep}</title></SVG>"),
+            format!("<noscript>{deep}</noscript>"),
         ] {
             let error = lay_out(&component(&markup)).unwrap_err();
             assert!(error.contains("nest deeper than 256 levels"), "{error}");

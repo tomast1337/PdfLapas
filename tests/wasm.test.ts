@@ -1582,6 +1582,11 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
         await expect(renderer.render({ html: `<meta name="pdflapas-profile" content="2">${nested}`, pageSize: PAGE })).rejects.toThrow("invalid PdfLapas HTML: elements nest deeper than 256 levels (toHtml() nests about a dozen)");
         // HTML that is not a profile document, paginated, has the same limit.
         await expect(renderer.render({ html: nested, pageSize: PAGE })).rejects.toThrow("HTML document: elements nest deeper than 256 levels");
+        // Blitz parses with scripting off: a <noscript>'s content is counted as elements before html5ever builds it (#1134).
+        const start = performance.now();
+
+        await expect(renderer.render({ html: `<p>x</p><noscript>${"<div>".repeat(40_000)}</noscript>`, pageSize: PAGE })).rejects.toThrow("HTML document: elements nest deeper than 256 levels");
+        expect(performance.now() - start).toBeLessThan(1_000);
     });
 
     test("an SVG image draws every group within MAX_ELEMENT_DEPTH and is reported and skipped past it, as PDFKit does (#669)", async () => {

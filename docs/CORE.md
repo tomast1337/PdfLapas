@@ -33,7 +33,8 @@ arguments with a `kind`, and an object literal with the same fields is the same 
   paragraphs `{ runs, ...paragraph style, ...text style }`; a run is a string or `{ text, ...text style }`, and a
   `"\n"` inside a run is a line break within the paragraph. Options: `style` (the box's text and paragraph style),
   `valign`, `inset`, `wrap`, `box: { fill, line }`.
-- `shape(frame, { preset }, style?)` / `{ kind: "shape", ... }`: a PptxGenJS `ShapeType` name, `style: { fill, line }`.
+- `shape(frame, { preset }, style?, { id, link }?)` / `{ kind: "shape", ... }`: a PptxGenJS `ShapeType` name,
+  `style: { fill, line }`; `link` makes the whole shape a link, as `addShape()`'s `hyperlink` does.
 - `image(frame, source, options?)` / `{ kind: "image", ... }`: `source` is `{ data }`, a
   `"data:image/<type>;base64,<data>"` URI, or `{ path }`, a file path (Node and Bun) or an http(s) URL (also the
   browser build). The frame is the picture's box; without `sizing` the picture is stretched to it. Options:
@@ -41,7 +42,12 @@ arguments with a `kind`, and an object literal with the same fields is the same 
       `h`, its own size in inches (nothing reads the image file's size);
     - `sizing: { type: "crop", w, h, x, y }`: the picture drawn `w` by `h` inches, the box showing it from `x`, `y`
       inches in;
-    - `transparency` (percent), `altText`, `link: { url }`; `rotate`, `flipH` and `flipV` in the frame.
+    - `transparency` (percent), `altText`, `link`; `rotate`, `flipH` and `flipV` in the frame;
+    - `rounding: true`: the picture clipped to the ellipse of its box, as PptxGenJS `rounding` does;
+    - `shadow: { type, color, opacity, blur, offset, angle }`, every field optional: `addImage()`'s `shadow`, `"outer"`
+      (default) or `"inner"`, `opacity` from 0 to 1, `blur` and `offset` in points, `angle` in degrees clockwise from
+      the right. An outer shadow is cast on the page, not turned with a rotated picture; the `"libreoffice"` target
+      draws no inner shadow on a picture, as LibreOffice does not.
 - `table(frame, rows, options?)` / `{ kind: "table", ... }`: `rows` of cells, or of `{ cells, id }` for a row with an
   [id](#ids); a cell is a string or
   `{ content, colspan, rowspan, ...cell style }`, `content` as a text box's. The cells cover the grid exactly once:
@@ -52,11 +58,13 @@ arguments with a `kind`, and an object literal with the same fields is the same 
     - `style`: the cell style every cell inherits. Cell style is the text and paragraph style plus `valign`, `fill`,
       `inset` (points, one value or `[top, right, bottom, left]`) and `border`: one line `{ color, width, dash }` for
       every side or `{ top, right, bottom, left }`, a side left out having none; `dash` is `"solid"` or `"sysDash"`.
-    - `paginate: { headerRows, startY }`: the rows that do not fit above the page's bottom 0.5in continue on new pages
+    - `paginate: { headerRows, startY, lineWeight, charWeight }`: the rows that do not fit above the page's bottom 0.5in continue on new pages
       right after this one, the first `headerRows` rows (default 0) repeated at the top, the table `startY` inches from
       the top (default 0.5). Rows are split as PptxGenJS `autoPage` estimates them (characters per line from the font
-      size), not by measuring the text; the runs keep their spaces and line breaks. A paginated table takes no frame
-      `h` or `rowHeights`.
+      size), not by measuring the text; the runs keep their spaces and line breaks. `lineWeight` and `charWeight`
+      (-1 to 1, default 0) tune that estimate as `autoPageLineWeight` and `autoPageCharWeight` do: a higher `lineWeight`
+      counts each line taller, so fewer rows fit on a page; a lower `charWeight` fits fewer characters on a line, so
+      text wraps onto more lines. A paginated table takes no frame `h` or `rowHeights`.
 - `component(frame, { type, version, props })` / `{ kind: "component", frame, component }`: a component as
   `addComponent()` draws it ([COMPONENTS.md](COMPONENTS.md)). `props` are JSON values; the definition that renders them
   is code, registered for each build through `options.components` (see [Output](#output)). The frame is
@@ -71,7 +79,7 @@ arguments with a `kind`, and an object literal with the same fields is the same 
 - Text style: `font`, `size`, `color`, `bold`, `italic`, `underline`, `strike` (`"single"`, `"double"`), `baseline`
   (`"super"`, `"sub"`), `letterSpacing`, `highlight`, `link`. Paragraph style: `align`, `lineSpacing`
   (`{ multiple }` or `{ exact }`), `spaceBefore`, `spaceAfter`, `bullet`, `tabStops`.
-- `link` (on a run or an image) is `{ url }`, an http:, https: or mailto: URL, or `{ page }`, a page of the document
+- `link` (on a run, a shape or an image) is `{ url }`, an http:, https: or mailto: URL, or `{ page }`, a page of the document
   from 1, counted as PptxGenJS `hyperlink: { slide }` counts slides, a paginated table's continuation pages included.
   A link is drawn in the colour and underline it inherits; there is no separate hyperlink style.
 - `bullet` is `{ type: "bullet", char? }` (one character from U+0000 to U+FFFF, default `"•"`), `{ type: "number",
@@ -105,13 +113,16 @@ table that repeats no header rows and continues 0.5in from the top; no bullet (a
 both with a 27pt indent at level 0) and no tab stops (a stop is left-aligned). A text box inherits `CORE_DEFAULTS`, then its
 `style`, the paragraph, the run. A table cell starts from the same defaults (so 18pt, not PptxGenJS's 12pt, and no
 border), then the table's `style`, the cell, the paragraph, the run. A shape or text box without `fill` or `line` has
-none; an image without `sizing` is stretched to its frame; a frame without `rotate`, `flipH` or `flipV` is upright. A
+none; an image without `sizing` is stretched to its frame, with square corners and no shadow, and a `shadow` that
+leaves a field out is outer, black, 0.75 opaque, with an 8pt blur and a 4pt offset at 270 degrees (straight up); a frame without `rotate`, `flipH` or `flipV` is upright. A
 value the spec leaves out is never PptxGenJS's default, and no options object is shared between runs.
 
 **Limits:** page sides from 1 to 56 inches; positions from -1,000 to 1,000 inches and sizes from 0 to 1,000 (or the
 same as a percentage); `rotate` from -360 to 360; `size` from 1 to 4,000pt; `letterSpacing` from -4,000 to 4,000pt;
 line and border `width` up to 1,584pt; `lineSpacing.multiple` up to 9.99; `exact`, `spaceBefore`, `spaceAfter` and
-`inset` and a bullet's `indent` up to 1,584pt; a list's `start` up to 32,767; tab stops and table `columns`, `rowHeights` and `startY` up to 56 inches; `transparency` from 0 to 100. Images
+`inset` and a bullet's `indent` up to 1,584pt; a list's `start` up to 32,767; tab stops and table `columns`, `rowHeights` and `startY` up to 56 inches; `transparency` from 0 to 100; a shadow's `blur` up to 100pt and
+`offset` up to 200pt, both above 0, `opacity` above 0 and up to 1 (PptxGenJS draws a 0 for any of the three as its
+default), `angle` from 0 to 360; `lineWeight` and `charWeight` from -1 to 1. Images
 and image paths have the limits of `imageSources`.
 
 ## Templates, blocks and data
@@ -410,12 +421,19 @@ registration that fails (a type registered twice), and the renderer's errors (`U
 
 Use `PuppeteerGen` for these meanwhile:
 
-- Text direction, autofit, shadows, glow, gradient fills, transparency of fills and lines, line heads, rounded image
-  corners (`rounding`), image shadows, link tooltips, links on shapes, a bullet colour or picture.
-- Table: `autoPageLineWeight` and `autoPageCharWeight`, a paginated table's bottom margin (fixed at 0.5in), a check
-  that no rowspan of a paginated table crosses a page break, cell text direction, `tableToSlides()`.
+- Text direction, autofit, shadows of text boxes and shapes, glow, gradient fills, transparency of fills and lines,
+  line heads, link tooltips, a bullet colour or picture.
+- Table: a paginated table's bottom margin (fixed at 0.5in), a check that no rowspan of a paginated table crosses a
+  page break, cell text direction.
 - Charts (`addChart()`, `addChartEx()` with ECharts options): they wait for an agreed chart spec.
-- Slide masters, placeholders, notes, rotation and flips of components and SVG objects.
+- Slide masters, placeholders, notes.
+- Rotation and flips of components and SVG objects: `addComponent()` refuses `rotate`, `flipH` and `flipV`, and
+  `addChartEx()` takes none, so the compatibility layer has nothing for the spec to map them onto.
 - A total-pages field: the page count is known only once paginated tables are laid out, after expansion. Template
   objects on a paginated table's continuation pages.
 - Units other than inches, points and page percentages: they come later as separate methods, not in this spec.
+
+`tableToSlides()` is not planned for the spec. It reads an HTML `<table>` (by element id from a document, as an
+element, or as markup parsed into one) and turns its styles into `addTable()` rows on new slides. A spec is plain JSON,
+with no document to read and no styles to compute, and what the call produces is already a `table` with `paginate`:
+write the table's rows into the spec instead.

@@ -52,7 +52,8 @@ export const CORE_DEFAULTS = Object.freeze({
     valign: "top",
     inset: Object.freeze(PPTX_DEFAULTS.text.marginIn.map(side => side * POINTS_PER_INCH)) as readonly [number, number, number, number],
     wrap: true,
-    paginate: Object.freeze({ headerRows: 0, startY: PPTX_DEFAULTS.slide.marginIn }),
+    paginate: Object.freeze({ headerRows: 0, startY: PPTX_DEFAULTS.slide.marginIn, lineWeight: 0, charWeight: 0 }),
+    shadow: Object.freeze({ type: "outer", color: "#000000", opacity: 0.75, blur: 8, offset: 4, angle: 270 }),
     bulletChar: PPTX_DEFAULTS.bullet.character,
     numberStyle: PPTX_DEFAULTS.bullet.numberType,
     numberStart: PPTX_DEFAULTS.bullet.numberStartAt,
@@ -543,7 +544,8 @@ export function specDeck<T extends PuppeteerGen>(spec: DocumentSpec, options: Co
 
                 slide.addText(runs, { ...textOptions, ...(object.allowOverlap ? { allowOverlap: true } : {}), ...objectId });
             } else if (object.kind === "image") {
-                const { frame, source, sizing, transparency = 0, altText, link } = object;
+                const { frame, source, sizing, transparency = 0, rounding = false, shadow, altText, link } = object;
+                const shade = shadow === undefined ? undefined : { ...CORE_DEFAULTS.shadow, ...setFields(shadow) };
 
                 // PptxGenJS's `w` and `h` are the picture's own size when it has a `sizing`, whose `w` and `h` are the box.
                 slide.addImage({
@@ -557,7 +559,9 @@ export function specDeck<T extends PuppeteerGen>(spec: DocumentSpec, options: Co
                     flipH: frame.flipH ?? false,
                     flipV: frame.flipV ?? false,
                     transparency,
-                    rounding: false,
+                    rounding,
+                    // Every field given, so no PptxGenJS default decides one; an angle of 0, which PptxGenJS reads as unset, is 360.
+                    ...(shade ? { shadow: { type: shade.type, color: shade.color.slice(1), opacity: shade.opacity, blur: shade.blur, offset: shade.offset, angle: shade.angle || 360 } } : {}),
                     ...(altText === undefined ? {} : { altText }),
                     ...(link === undefined ? {} : { hyperlink: hyperlink(link) }),
                     ...(object.allowOverlap ? { allowOverlap: true } : {}),
@@ -631,7 +635,17 @@ export function specDeck<T extends PuppeteerGen>(spec: DocumentSpec, options: Co
                         ...(rowH ? { rowH } : {}),
                         ...(object.allowOverlap ? { allowOverlap: true } : {}),
                         ...objectId,
-                        ...(paginate ? { autoPage: true, autoPageRepeatHeader: headerRows > 0, autoPageHeaderRows: Math.max(1, headerRows), autoPageSlideStartY: paginate.startY ?? CORE_DEFAULTS.paginate.startY, [KEEP_RUN_TEXT]: true } : {}),
+                        ...(paginate
+                            ? {
+                                  autoPage: true,
+                                  autoPageRepeatHeader: headerRows > 0,
+                                  autoPageHeaderRows: Math.max(1, headerRows),
+                                  autoPageSlideStartY: paginate.startY ?? CORE_DEFAULTS.paginate.startY,
+                                  autoPageLineWeight: paginate.lineWeight ?? CORE_DEFAULTS.paginate.lineWeight,
+                                  autoPageCharWeight: paginate.charWeight ?? CORE_DEFAULTS.paginate.charWeight,
+                                  [KEEP_RUN_TEXT]: true,
+                              }
+                            : {}),
                     });
                 } catch (error) {
                     // paginateTableRows throws this when the first row's insets and one line do not fit between the table's
@@ -670,7 +684,12 @@ export function specDeck<T extends PuppeteerGen>(spec: DocumentSpec, options: Co
                 throw new Error("specDeck(): lay a document's flows out (laidOutSpec) before drawing it");
             } else {
                 // `as`: the schema accepts only names of CORE_SVG_SHAPES, PptxGenJS's own ShapeType values.
-                slide.addShape(object.geometry.preset as PptxGenJS.SHAPE_NAME, { ...placed(object.frame, object.style), ...(object.allowOverlap ? { allowOverlap: true } : {}), ...objectId });
+                slide.addShape(object.geometry.preset as PptxGenJS.SHAPE_NAME, {
+                    ...placed(object.frame, object.style),
+                    ...(object.link === undefined ? {} : { hyperlink: hyperlink(object.link) }),
+                    ...(object.allowOverlap ? { allowOverlap: true } : {}),
+                    ...objectId,
+                });
             }
         }
     }

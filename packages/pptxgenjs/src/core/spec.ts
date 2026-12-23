@@ -167,18 +167,30 @@ export type TextSpec = {
 };
 
 /**
- * A preset shape by its PptxGenJS `ShapeType` name, such as `"rect"` or `"roundRect"`.
+ * A preset shape by its PptxGenJS `ShapeType` name, such as `"rect"` or `"roundRect"`. `link` makes the whole shape a
+ * link, as PptxGenJS `hyperlink` on addShape() does.
  *
  * @experimental The core spec may change in a minor release.
  */
-export type ShapeSpec = { kind: "shape"; id?: SpecId; frame: Frame; geometry: { preset: string }; style?: BoxStyle; allowOverlap?: boolean };
+export type ShapeSpec = { kind: "shape"; id?: SpecId; frame: Frame; geometry: { preset: string }; style?: BoxStyle; link?: Link; allowOverlap?: boolean };
+
+/**
+ * A picture's shadow, as PptxGenJS `shadow` on addImage() draws it: `blur` and `offset` in points, `angle` in degrees
+ * clockwise from the right (0 to 360), `opacity` from 0 to 1. Unset, a value is core's default (outer, black, 0.75
+ * opaque, 8pt blur, 4pt offset, 270 degrees). PptxGenJS draws a `blur`, `offset` or `opacity` of 0 as its default, so
+ * each is above 0.
+ *
+ * @experimental The core spec may change in a minor release.
+ */
+export type ImageShadow = { type?: "outer" | "inner"; color?: Color; opacity?: number; blur?: number; offset?: number; angle?: number };
 
 /**
  * A picture. `source` is a `"data:image/<type>;base64,<data>"` URI, or a `path`: a file path (Node entry) or an http(s)
  * URL, read before the PDF is drawn within CoreOptions `imageSources`. The frame is the picture's box on the page;
  * without `sizing` the picture is stretched to it. `sizing.w` and `sizing.h` are the picture's own size in inches:
  * `"contain"` and `"cover"` scale it into the box keeping that aspect ratio, `"crop"` draws it at that size with the
- * frame's top left `x` and `y` inches into it. `transparency` is in percent.
+ * frame's top left `x` and `y` inches into it. `transparency` is in percent. `rounding` clips the picture to the
+ * ellipse of its box, as PptxGenJS `rounding` does.
  *
  * @experimental The core spec may change in a minor release.
  */
@@ -189,6 +201,8 @@ export type ImageSpec = {
     source: { data: string } | { path: string };
     sizing?: { type: "contain" | "cover"; w: number; h: number } | { type: "crop"; w: number; h: number; x: number; y: number };
     transparency?: number;
+    rounding?: boolean;
+    shadow?: ImageShadow;
     altText?: string;
     link?: Link;
     allowOverlap?: boolean;
@@ -243,7 +257,9 @@ export type TableFrame = { x: Coord; y: Coord; w?: Coord; h?: Coord };
  * A table: rows of cells that cover the grid exactly once, the first row setting the column count. `columns` and
  * `rowHeights` are in inches; a row is at least its height and grows to fit its text. `paginate` continues the rows that
  * do not fit above the page's bottom 0.5in on new pages after this one, as PptxGenJS `autoPage` splits them, repeating
- * the first `headerRows` rows at `startY` inches from the top of each new page.
+ * the first `headerRows` rows at `startY` inches from the top of each new page. `lineWeight` and `charWeight` (-1 to 1,
+ * default 0) tune that estimate as PptxGenJS `autoPageLineWeight` and `autoPageCharWeight` do: a higher `lineWeight`
+ * counts each line taller, a higher `charWeight` fits more characters on a line.
  *
  * @experimental The core spec may change in a minor release.
  */
@@ -255,7 +271,7 @@ export type TableSpec = {
     columns?: readonly number[];
     rowHeights?: readonly number[];
     style?: CellStyle;
-    paginate?: { headerRows?: number; startY?: number };
+    paginate?: { headerRows?: number; startY?: number; lineWeight?: number; charWeight?: number };
     allowOverlap?: boolean;
 };
 
@@ -532,7 +548,7 @@ export function text(frame: Frame, content: TextSpec["content"], options: Omit<T
  *
  * @experimental The core spec may change in a minor release.
  */
-export function shape(frame: Frame, geometry: ShapeSpec["geometry"], style?: BoxStyle, options: Pick<ShapeSpec, "id" | "allowOverlap"> = {}): ShapeSpec {
+export function shape(frame: Frame, geometry: ShapeSpec["geometry"], style?: BoxStyle, options: Pick<ShapeSpec, "id" | "link" | "allowOverlap"> = {}): ShapeSpec {
     return structuredClone({ ...options, kind: "shape", frame, geometry, ...(style ? { style } : {}) });
 }
 

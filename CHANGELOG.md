@@ -182,6 +182,8 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
 - A paragraph's `alignLast: "justify"` in the core spec (`text-align-last: justify` in the HTML profile) justifies a
   justified paragraph's last line too; a flow sets it where it splits one, so the line before the split is drawn
   justified, as in one tall box. [#1078](https://github.com/tomast1337/PdfLapas/issues/1078)
+- Core spec image `rounding` and `shadow`, `link` on shapes (to a URL or a page), and a paginated table's `lineWeight`
+  and `charWeight` (`autoPageLineWeight`, `autoPageCharWeight`). [#459](https://github.com/tomast1337/PdfLapas/issues/459)
 - `toHtml()`, the self-contained HTML every renderer draws (docs/HTML_PROFILE.md), and `getModel()` /
   `parseModel()` for the JSON model (none of them in 0.1.1); `modelToPdf()` renders a model. [#813](https://github.com/tomast1337/PdfLapas/pull/813)
 - Worker pools: `createWasmRendererPool()` [#610](https://github.com/tomast1337/PdfLapas/pull/610) and

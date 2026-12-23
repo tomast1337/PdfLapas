@@ -9,7 +9,7 @@ import { SPEC_ID_PATTERN } from "#src/normalize/specId";
 import { CoreValidationError, type CoreValidationIssue } from "./errors";
 import type { CellSpec, Color, Coord, DocumentSpec, Paragraph, RowSpec, TableSpec } from "./spec";
 
-const { fontSizePt, charSpacingPt, lineWidthPt } = PPTX_DEFAULTS.limits;
+const { fontSizePt, charSpacingPt, lineWidthPt, shadowBlurPt, shadowOffsetPt } = PPTX_DEFAULTS.limits;
 // The page sides PowerPoint allows, in inches.
 const MIN_PAGE_INCHES = 1;
 const MAX_PAGE_INCHES = 56;
@@ -166,6 +166,7 @@ const shapeSchema = z.strictObject({
     frame: frameSchema,
     geometry: z.strictObject({ preset: z.string().refine(name => PRESETS.has(name), { error: 'expected a preset shape name of PptxGenJS ShapeType, such as "rect" or "roundRect"' }) }),
     style: boxStyleSchema.optional(),
+    link: linkSchema,
     allowOverlap: z.boolean().optional(),
 });
 
@@ -187,6 +188,18 @@ const imageSchema = z.strictObject({
         })
         .optional(),
     transparency: z.number().min(0).max(100).optional(),
+    rounding: z.boolean().optional(),
+    // Above 0: PptxGenJS draws a blur, offset or opacity of 0 as its default.
+    shadow: z
+        .strictObject({
+            type: z.enum(["outer", "inner"]).optional(),
+            color: color.optional(),
+            opacity: z.number().gt(0).max(1).optional(),
+            blur: z.number().gt(0).max(shadowBlurPt).optional(),
+            offset: z.number().gt(0).max(shadowOffsetPt).optional(),
+            angle: z.number().min(0).max(360).optional(),
+        })
+        .optional(),
     altText: z.string().optional(),
     link: linkSchema,
     allowOverlap: z.boolean().optional(),
@@ -220,7 +233,7 @@ const tableSchema = z
         columns: z.array(tableInches).min(1).optional(),
         rowHeights: z.array(tableInches).min(1).optional(),
         style: z.strictObject(cellStyleFields).optional(),
-        paginate: z.strictObject({ headerRows: z.number().int().min(0).optional(), startY: z.number().min(0).max(MAX_PAGE_INCHES).optional() }).optional(),
+        paginate: z.strictObject({ headerRows: z.number().int().min(0).optional(), startY: z.number().min(0).max(MAX_PAGE_INCHES).optional(), lineWeight: z.number().min(-1).max(1).optional(), charWeight: z.number().min(-1).max(1).optional() }).optional(),
         allowOverlap: z.boolean().optional(),
     })
     .superRefine((table: TableSpec, context) => {

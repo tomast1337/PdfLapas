@@ -328,29 +328,43 @@ export async function layoutFlow(
         for (const { paragraph, continued: rest, head, number } of items) {
             const { keepWithNext: _keepWithNext, keepTogether: _keep, breakBefore: _break, orphans: _orphans, widows: _widows, id: paragraphId, ...own } = paragraph;
             const bullet = own.bullet ?? style.bullet;
+            // The rest of a split paragraph keeps its bullet's indent and level, with a bullet that draws nothing.
+            const glyphless = bullet ? { bullet: { type: "bullet", char: NO_GLYPH, ...(bullet.indent === undefined ? {} : { indent: bullet.indent }), ...(bullet.level === undefined ? {} : { level: bullet.level }) } as const } : {};
             let drawn = {};
 
-            // The rest of a split paragraph keeps its bullet's indent and level, with a bullet that draws nothing.
-            if (rest && bullet) {
-                drawn = { bullet: { type: "bullet", char: NO_GLYPH, ...(bullet.indent === undefined ? {} : { indent: bullet.indent }), ...(bullet.level === undefined ? {} : { level: bullet.level }) } };
+            if (rest) {
+                drawn = glyphless;
             } else if (number && bullet && bullet.type === "number") {
                 // shortcut: two lists of one level and style that the flow tells apart only by their start count on in a
                 // box when the first's number there is the second's start; split them with a paragraph of another kind.
                 drawn = { bullet: { ...bullet, start: starts.get(number.list) ?? number.value } };
             }
 
-            // The first part's last line is not the paragraph's, so a justified one is drawn justified.
-            // shortcut: not when the part holds a line break, as `alignLast` would justify the line before it too; split
-            // the paragraph's alignment per line when a flow needs that.
-            let broken = false;
+            const ids = rest || paragraphId === undefined ? {} : { id: paragraphId };
 
-            for (const run of own.runs) {
-                broken ||= (typeof run === "string" ? run : run.text).includes("\n");
+            // The first part's last line is not the paragraph's, so a justified one is drawn justified.
+            if (!head || (own.align ?? style.align) !== "justify") {
+                content.push({ ...own, ...drawn, ...ids });
+                continue;
             }
 
-            const last = head && !broken && (own.align ?? style.align) === "justify" ? { alignLast: "justify" as const } : {};
+            let source = "";
 
-            content.push({ ...own, ...drawn, ...last, ...(rest || paragraphId === undefined ? {} : { id: paragraphId }) });
+            for (const run of own.runs) {
+                source += runObject(run).text;
+            }
+
+            const lastBreak = source.lastIndexOf("\n");
+
+            if (lastBreak < 0) {
+                content.push({ ...own, ...drawn, ...ids, alignLast: "justify" });
+                continue;
+            }
+
+            // `alignLast` justifies the lines a break ends too, so the part's lines up to its last break stay one
+            // paragraph, and its last line another, joined with no space between them and with the rest's bullet.
+            content.push({ ...own, ...drawn, ...ids, runs: sliceRuns(own.runs, 0, lastBreak), spaceAfter: 0 });
+            content.push({ ...own, ...glyphless, runs: sliceRuns(own.runs, lastBreak + 1, source.length), spaceBefore: 0, alignLast: "justify" });
         }
 
         return {

@@ -105,13 +105,13 @@ function split(item: Item, lines: readonly string[], count: number): [Item, Item
         for (let index = 0; index < text.length; index++) {
             const char = text[index] ?? "";
 
-            // The target's rules insert joiners and break opportunities into the measured text, draw U+2011 as a hyphen
-            // and an emoji selector as a text one: the line maps through them to the source.
+            // The target's rules insert joiners and break opportunities into the measured text, draw U+2011 as a hyphen,
+            // an emoji selector as a text one and a lone surrogate as U+FFFD: the line maps through them to the source.
             if (source[at] !== char && INSERTED.has(char)) {
                 continue;
             }
 
-            if (source[at] !== char && !(source[at] === "\u2011" && HYPHENS.has(char)) && !(source[at] === "\uFE0F" && char === "\uFE0E")) {
+            if (source[at] !== char && !(source[at] === "\u2011" && HYPHENS.has(char)) && !(source[at] === "\uFE0F" && char === "\uFE0E") && !(char === "\uFFFD" && /^[\uD800-\uDFFF]$/.test(source[at] ?? ""))) {
                 throw new Error(`flow layout: the measured line ${JSON.stringify(text)} is not the paragraph's text at ${at}`);
             }
 

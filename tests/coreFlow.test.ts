@@ -523,8 +523,9 @@ describe.skipIf(!ready)("flowing text", () => {
         );
     });
 
-    test.each(["powerpoint", "libreoffice"] as const)("splits text whose measured lines hold the joiners, breaks and hyphens normalization adds (%s)", async target => {
-        for (const source of [`Results improved.[1] ${LOREM}`, `f(x)(y) ${LOREM}`, `A non\u2011breaking hyphen ${LOREM}`, "这是一个测试，包含标点。".repeat(30)]) {
+    test.each(["powerpoint", "libreoffice"] as const)("splits text whose measured lines hold the joiners, breaks and hyphens normalization adds, or a lone surrogate (%s)", async target => {
+        // A lone surrogate, as slicing through an emoji leaves, is measured as U+FFFD (#1137).
+        for (const source of [`Results improved.[1] ${LOREM}`, `f(x)(y) ${LOREM}`, `A non\u2011breaking hyphen ${LOREM}`, "这是一个测试，包含标点。".repeat(30), `Cut \uD83D short \uDE00 ${LOREM}`]) {
             const laid = await layoutSpec(page(flow({ x: 0.5, y: 0.5, w: 6, h: 1.2 }, [{ runs: [source] }], { id: "f", style: STYLE, columns: 2, gap: 0.2, continue: {} })), { target, renderer });
             let joined = "";
 

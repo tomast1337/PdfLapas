@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type PptxGenJS from "pptxgenjs";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
-import type { FlowTextProps } from "../packages/pptxgenjs/src/addFlow";
+import { type FlowTextProps, layoutCompatFlow } from "../packages/pptxgenjs/src/addFlow";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
 import { onPath } from "./onPath";
@@ -44,6 +44,14 @@ function drawn(pres: PuppeteerGen): { text: string; marker: string }[][] {
 
     return boxes;
 }
+
+test("the flow layout returns an option it cannot honour as a value; only addFlow() throws it (#1141)", async () => {
+    const page = { width: 10, height: 5.625 };
+    const measure = (): Promise<{ lines: [] }> => Promise.reject(new Error("not measured"));
+
+    await expect(layoutCompatFlow("Hi", { x: 0.5, y: 0.5, w: 3 }, page, "skipped", measure)).resolves.toEqual({ kind: "invalid", error: new TypeError("addFlow(): `h` is required; a flow fills the frame its x, y, w and h give") });
+    await expect(layoutCompatFlow([{ text: "Hi", options: { widows: 0 } }], { x: 0.5, y: 0.5, w: 3, h: 1 }, page, "skipped", measure)).resolves.toMatchObject({ kind: "invalid", error: expect.any(TypeError) });
+});
 
 describe.skipIf(!ready)("addFlow", () => {
     test("flows runs through columns and onto slides on a master, each box drawing the caller's options", async () => {

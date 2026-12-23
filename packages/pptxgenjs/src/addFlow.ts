@@ -55,6 +55,13 @@ function checkedCount(name: string, value: unknown, min: number, max: number): v
     }
 }
 
+/** A keep option: true or false. */
+function checkedFlag(name: string, value: unknown): void {
+    if (value !== undefined && typeof value !== "boolean") {
+        throw new TypeError(`addFlow(): \`${name}\` must be true or false, not ${String(value)}`);
+    }
+}
+
 /** A gap option: inches, 0 or more. */
 function checkedGap(name: string, value: unknown): void {
     if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
@@ -140,6 +147,13 @@ function flowParagraphs(text: string | readonly FlowTextProps[], options: FlowPr
 
         checkedCount("orphans", controls.orphans, 1, Number.MAX_SAFE_INTEGER);
         checkedCount("widows", controls.widows, 1, Number.MAX_SAFE_INTEGER);
+        checkedFlag("keepWithNext", controls.keepWithNext);
+        checkedFlag("keepTogether", controls.keepTogether);
+
+        // The core takes any other value for a column break.
+        if (controls.breakBefore !== undefined && controls.breakBefore !== "column" && controls.breakBefore !== "page") {
+            throw new TypeError(`addFlow(): \`breakBefore\` must be "column" or "page", not ${String(controls.breakBefore)}`);
+        }
 
         // The core bullet the layout counts and splits by, as PptxGenJS draws the paragraph's: a number for `type:
         // "number"` counting from `numberStartAt || startAt || 1`, none for another truthy `type`, which PptxGenJS
@@ -274,6 +288,7 @@ export async function layoutCompatFlow(
     checkedCount("continue.columns", next?.columns, 1, MAX_COLUMNS);
     checkedCount("orphans", orphans, 1, Number.MAX_SAFE_INTEGER);
     checkedCount("widows", widows, 1, Number.MAX_SAFE_INTEGER);
+    checkedFlag("keepTogether", keepTogether);
     checkedGap("gap", gap);
     checkedGap("continue.gap", next?.gap);
 

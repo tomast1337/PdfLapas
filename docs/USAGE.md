@@ -295,8 +295,8 @@ const { slides, overflow } = await pres.addFlow(
   (default 1) are the fewest lines a split leaves in the first box and in the next. `keepTogether`, `orphans`
   and `widows` on the options apply to every paragraph.
 - A paragraph split between boxes goes on in the next box from its next line, with a bullet that draws nothing
-  where it had one; numbered paragraphs count on from box to box as in one box (each box's list starts at its
-  first number).
+  where it had one, and a justified one draws the line before the split justified, as one tall box does;
+  numbered paragraphs count on from box to box as in one box (each box's list starts at its first number).
 - It returns the `slides` it drew on (`slide` first) and the runs that did not fit (`overflow`), which
   `warnings()` also reports. Options that would move the measured lines throw a `TypeError`: `fit`, `autoFit`
   and `shrinkText`, `vert`, `rotate` and a `valign` other than `top`. A column too short for one line, or

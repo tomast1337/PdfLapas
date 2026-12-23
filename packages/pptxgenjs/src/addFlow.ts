@@ -7,6 +7,7 @@ import { CoreValidationError } from "./core/errors";
 import { layoutFlow, NO_GLYPH, UNBULLETED_LEVEL } from "./core/flow";
 import type { Bullet, FlowParagraph, FlowSpec, Run, TextSpec } from "./core/spec";
 import { textMarginPixels } from "./normalize/margin";
+import { ALIGN_LAST } from "./normalize/specId";
 import type { MeasuredLine } from "./PuppeteerGen";
 import { convertToInches } from "./units";
 
@@ -126,8 +127,9 @@ function flowParagraphs(text: string | readonly FlowTextProps[], options: FlowPr
         for (const run of group) {
             const { breakLine: _breakLine, keepWithNext: _keepWithNext, keepTogether: _keepTogether, breakBefore: _breakBefore, orphans: _orphans, widows: _widows, ...own } = run.options ?? {};
 
-            // `as`: a core run carries the caller's options under a symbol, which the core layout copies with the run.
-            runs.push({ text: run.text ?? "", [RUN_OPTIONS]: own } as Run);
+            // `as`: a core run carries the caller's options under a symbol, which the core layout copies with the run. A
+            // soft break before it is the core's line break, "\n", which compatRuns() turns back into one.
+            runs.push({ text: `${own.softBreakBefore ? "\n" : ""}${run.text ?? ""}`, [RUN_OPTIONS]: own } as Run);
         }
 
         for (const name of CONTROLS) {
@@ -160,8 +162,11 @@ function flowParagraphs(text: string | readonly FlowTextProps[], options: FlowPr
         // A paragraph drawn without a bullet keeps its level for the counting, as addText() counts it.
         const unbulleted: { [UNBULLETED_LEVEL]?: number } = !mirrored.bullet && level > 0 ? { [UNBULLETED_LEVEL]: level } : {};
 
+        // A justified paragraph tells the layout so, as the line before its split is justified too (`alignLast`).
+        const justified: Pick<FlowParagraph, "align"> = inherited.align === "justify" ? { align: "justify" } : {};
+
         // `as`: the paragraph's first run's options go along under a symbol, as the runs' do.
-        flowed.push({ runs: runs.length ? runs : [""], ...controls, ...mirrored, ...unbulleted, [PARAGRAPH_OPTIONS]: group[0]?.options ?? {} } as FlowParagraph);
+        flowed.push({ runs: runs.length ? runs : [""], ...controls, ...mirrored, ...unbulleted, ...justified, [PARAGRAPH_OPTIONS]: group[0]?.options ?? {} } as FlowParagraph);
     }
 
     return flowed;
@@ -187,22 +192,45 @@ function compatRuns(content: TextSpec["content"]): PptxGenJS.TextProps[] {
             override = { bullet: { type: "number", style: bullet.style, numberStartAt: bullet.start, ...(bullet.indent ? { indent: bullet.indent } : {}) } };
         }
 
-        for (const [runIndex, run] of paragraph.runs.entries()) {
-            const own = typeof run === "string" ? {} : ((run as Carried)[RUN_OPTIONS] ?? {});
-            const paragraphOptions: PptxGenJS.TextPropsOptions = {};
+        // The layout's `alignLast` on each run, as the core draws it, and the spacing it leaves out where it cuts a part
+        // at its last line break.
+        const drawn: PptxGenJS.TextPropsOptions = {};
 
-            if (runIndex === 0) {
-                for (const key of PARAGRAPH_KEYS) {
-                    if (carried[key] !== undefined) {
-                        Object.assign(paragraphOptions, { [key]: carried[key] });
+        Object.assign(drawn, paragraph.alignLast ? { [ALIGN_LAST]: true } : {}, paragraph.spaceBefore === 0 ? { paraSpaceBefore: 0 } : {}, paragraph.spaceAfter === 0 ? { paraSpaceAfter: 0 } : {});
+
+        for (const [runIndex, run] of paragraph.runs.entries()) {
+            const { softBreakBefore: _softBreakBefore, ...own } = typeof run === "string" ? {} : ((run as Carried)[RUN_OPTIONS] ?? {});
+            const pieces = (typeof run === "string" ? run : run.text).split("\n");
+
+            for (const [pieceIndex, piece] of pieces.entries()) {
+                const opens = runIndex === 0 && pieceIndex === 0;
+                const paragraphOptions: PptxGenJS.TextPropsOptions = {};
+
+                if (opens) {
+                    for (const key of PARAGRAPH_KEYS) {
+                        if (carried[key] !== undefined) {
+                            Object.assign(paragraphOptions, { [key]: carried[key] });
+                        }
                     }
                 }
-            }
 
-            runs.push({
-                text: typeof run === "string" ? run : run.text,
-                options: { ...own, ...paragraphOptions, ...(runIndex === 0 ? override : {}), breakLine: index < list.length - 1 && runIndex === paragraph.runs.length - 1 },
-            });
+                // A run's text before its soft break is empty, unless the paragraph starts there.
+                if (piece === "" && pieceIndex === 0 && pieces.length > 1 && !opens) {
+                    continue;
+                }
+
+                runs.push({
+                    text: piece,
+                    options: {
+                        ...own,
+                        ...paragraphOptions,
+                        ...(opens ? override : {}),
+                        ...drawn,
+                        ...(pieceIndex > 0 ? { softBreakBefore: true } : {}),
+                        breakLine: index < list.length - 1 && runIndex === paragraph.runs.length - 1 && pieceIndex === pieces.length - 1,
+                    },
+                });
+            }
         }
     }
 

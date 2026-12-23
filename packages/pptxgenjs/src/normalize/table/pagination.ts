@@ -86,7 +86,8 @@ export function paginateTableRows(
 
     const rows: PptxGenJS.TableCell[][] = [];
 
-    // Holes stay holes, as `.map` left them.
+    // Holes stay holes, as `.map` left them: the table without autoPage leaves a missing row a hole and a missing
+    // cell out, after counting it as a column.
     for (const [rowIndex, row] of inputRows.entries()) {
         if (!(rowIndex in inputRows)) {
             continue;
@@ -158,6 +159,12 @@ export function paginateTableRows(
     };
 
     for (const row of rows) {
+        // A missing row takes no room and stays a hole on its page.
+        if (row === undefined) {
+            pages.at(-1)!.rows.length += 1;
+            continue;
+        }
+
         // getSlidesForTableRows (E-3) reads `colW` at the cell's index, not its column, and for any `colspan` adds every
         // width from that index to the end (its `idx < idx + colspan` is always true).
         const widths = row.map((cell, index) => {
@@ -234,12 +241,19 @@ export function paginateTableRows(
 
             return cellLines;
         });
-        const cycles = Math.max(1, ...lines.map(cellLines => cellLines.length));
+        let cycles = 1;
+
+        // `lines` keeps the row's holes, which `for...of` reads as undefined.
+        for (const cellLines of lines) {
+            cycles = Math.max(cycles, cellLines?.length ?? 0);
+        }
+
         const weight = Math.min(1, Math.max(-1, options.autoPageLineWeight ?? PPTX_DEFAULTS.table.autoPageLineWeight));
         let perLine = 0;
 
         for (const cell of row) {
-            if (cell.options?.rowspan) {
+            // A hole in the row, which `row.map` above skips too.
+            if (cell === undefined || cell.options?.rowspan) {
                 continue;
             }
 
@@ -263,6 +277,10 @@ export function paginateTableRows(
         let bottom = 0;
 
         for (const cell of row) {
+            if (cell === undefined) {
+                continue;
+            }
+
             const own = Array.isArray(cell.options?.margin) ? cell.options.margin : undefined;
             const toInches = own && own[0] >= 1 ? (points: number) => pointsToInches(pt(points)) : (value: number) => value;
             const side = (index: 0 | 2, largest: number): number => {

@@ -2,12 +2,16 @@
 // flow layout, each box drawing the caller's options, its lines broken where the renderer breaks them.
 import { afterAll, describe, expect, test } from "vitest";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import type PptxGenJS from "pptxgenjs";
 import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
 import type { FlowTextProps } from "../packages/pptxgenjs/src/addFlow";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
+import { onPath } from "./onPath";
 
 const ready = existsSync(resolve(import.meta.dirname, "../packages/wasm/src/pdf_wasm_bg.wasm")) && installedAdvances("Arial") !== undefined;
 const renderer = ready ? await createWasmRenderer({ fonts: await loadSystemFonts(), onMissingFont: "ignore" }) : undefined;
@@ -164,6 +168,54 @@ describe.skipIf(!ready)("addFlow", () => {
 
         expect(slides.length).toBeGreaterThan(2);
         expect(order).toEqual([...slides.map(() => "flow"), `Last|${slides.length + 1}|`]);
+    });
+
+    test.skipIf(!onPath("pdftotext")).each([
+        ["", [{ text: `${LOREM} ${LOREM}` }]],
+        [" after a soft break", [{ text: "A short line" }, { text: `${LOREM} ${LOREM}`, options: { softBreakBefore: true } }]],
+    ] as const)("draws the line before a split justified to the column's edge%s", async (_, text) => {
+        const pres = new PuppeteerGen(undefined, { renderer });
+        const box = { fontFace: "Arial", fontSize: 14, align: "justify" } as const;
+        const measured = await pres.measureText("A\nB", { ...box, w: 3 });
+        const [one, two] = measured.lines;
+        // Three lines, the 0.05in insets above and below, and a hair.
+        const h = 3 * ((two?.top ?? 0) - (one?.top ?? 0)) + 0.11;
+
+        await pres.addFlow(pres.addSlide(), [...text], { ...box, x: 0.5, y: 0.5, w: 6.5, h, columns: 2, gap: 0.5, continue: {} });
+
+        const directory = await mkdtemp(join(tmpdir(), "add-flow-justify-"));
+        let bbox = "";
+
+        try {
+            const file = join(directory, "flow.pdf");
+
+            await writeFile(file, await pres.toPdf());
+            bbox = spawnSync("pdftotext", ["-bbox", "-f", "1", "-l", "1", file, "-"]).stdout.toString();
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
+
+        // Each line's right end in the first column (left of 3.5in, in pt), by its top.
+        const ends = new Map<number, number>();
+
+        for (const [, left = "", top = "", right = ""] of bbox.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)"/g)) {
+            if (Number(left) < 3.5 * 72) {
+                ends.set(Math.round(Number(top)), Math.max(ends.get(Math.round(Number(top))) ?? 0, Number(right)));
+            }
+        }
+
+        const lines = [...ends.entries()].sort(([a], [b]) => a - b).map(([, end]) => end);
+        const [first = 0, second = 0, last = 0] = lines;
+        // The full line that the soft break leaves out of the reckoning: the first, or the one after the short line.
+        const full = text.length === 1 ? first : second;
+
+        expect(lines).toHaveLength(3);
+        expect(Math.abs(last - full)).toBeLessThan(0.5);
+
+        if (text.length > 1) {
+            // The line the soft break ends stays as it is.
+            expect(full - first).toBeGreaterThan(36);
+        }
     });
 
     test("text that does not fit is returned and warned about; options a flow cannot honour throw", async () => {

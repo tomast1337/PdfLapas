@@ -37,7 +37,7 @@ type Item = { paragraph: FlowParagraph; continued: boolean; head?: boolean; numb
 export type FlowDefaults = { page: { width: number; height: number }; inset: readonly [number, number, number, number]; emptyNumbered: "restarts" | "skipped" };
 
 const LINE_FEED = /\r\n?/g;
-// Paragraphs measured at once for a column, doubled until they overflow it.
+// Paragraphs measured at once for a column past those whose height is known, doubled until they overflow it.
 const WINDOW = 8;
 // How far past a column's bottom a line may reach, in inches: float noise, not layout.
 const EPSILON = 0.001;
@@ -365,6 +365,11 @@ export async function layoutFlow(
         };
     };
 
+    // How far down a column each paragraph measured at a page's width reaches, to its next paragraph's first line: a
+    // column measures the paragraphs these say fit, and one more, rather than doubling a window from WINDOW.
+    const heights = new Map<FlowParagraph, number>();
+    let heightsWidth = 0;
+
     for (let flowPage = 0; queue.length; flowPage++) {
         // A new page takes the continuation's frame, columns and gap, each the flow's own when unset.
         const next = flowPage === 0 ? {} : (flow.continue ?? {});
@@ -396,7 +401,29 @@ export async function layoutFlow(
                 cut++;
             }
 
-            let count = Math.min(cut, WINDOW);
+            // Any window that holds the first line past the bottom lays the column out alike, as a box's earlier lines
+            // do not depend on its later paragraphs: the known heights only choose a window that likely does.
+            if (heightsWidth !== width) {
+                heights.clear();
+                heightsWidth = width;
+            }
+
+            let count = 0;
+            let reach = 0;
+
+            while (count < cut && reach <= h) {
+                const item = queue[count];
+                const height = item && heights.get(item.paragraph);
+
+                if (height === undefined) {
+                    break;
+                }
+
+                reach += height;
+                count++;
+            }
+
+            count = Math.min(cut, reach > h ? count : count + WINDOW);
             let lines = await measure(box(queue.slice(0, count), frame, id));
             let overflowing = lines.findIndex(line => line.bottom > h - bottom + EPSILON);
 
@@ -406,6 +433,24 @@ export async function layoutFlow(
                 overflowing = lines.findIndex(line => line.bottom > h - bottom + EPSILON);
             }
 
+            let firstTop = 0;
+
+            for (const [lineIndex, line] of lines.entries()) {
+                const previous = lines[lineIndex - 1];
+
+                if (previous?.paragraph === line.paragraph) {
+                    continue;
+                }
+
+                const paragraph = previous && queue[previous.paragraph]?.paragraph;
+
+                if (paragraph) {
+                    heights.set(paragraph, line.top - firstTop);
+                }
+
+                firstTop = line.top;
+            }
+
             let taken = count;
 
             if (overflowing >= 0) {
@@ -413,11 +458,13 @@ export async function layoutFlow(
                 const index = lines[overflowing]?.paragraph ?? 0;
                 const item = queue[index];
                 const own: string[] = [];
+                const tops: number[] = [];
                 let fitting = 0;
 
                 for (const [lineIndex, line] of lines.entries()) {
                     if (line.paragraph === index) {
                         own.push(line.text);
+                        tops.push(line.top);
                         fitting += lineIndex < overflowing ? 1 : 0;
                     }
                 }
@@ -450,6 +497,11 @@ export async function layoutFlow(
 
                 if (lead > 0 && item) {
                     const [first, second] = split(item, own, lead);
+                    const height = heights.get(item.paragraph);
+
+                    if (height !== undefined) {
+                        heights.set(second.paragraph, height - (tops[lead] ?? 0) + (tops[0] ?? 0));
+                    }
 
                     queue = [...queue.slice(0, index), first, second, ...queue.slice(index + 1)];
                     taken = index + 1;

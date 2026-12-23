@@ -506,6 +506,43 @@ describe.skipIf(!ready)("flowing text", () => {
         built.mockRestore();
     });
 
+    test("a long flow measures each column about once, reusing the heights of paragraphs it measured before", async () => {
+        let calls = 0;
+        const wasm = renderer as NonNullable<typeof renderer>;
+        const counting = {
+            render: wasm.render.bind(wasm),
+            measureText: (document: Parameters<typeof wasm.measureText>[0]) => {
+                calls++;
+
+                return wasm.measureText(document);
+            },
+        };
+        const content: FlowParagraph[] = [];
+
+        for (let index = 0; index < 200; index++) {
+            content.push({ runs: [`${index} ${LOREM.slice(0, 30 + ((index * 37) % 90))}`], id: `p${index}` });
+        }
+
+        const laid = await layoutSpec(page(flow({ x: 0.5, y: 0.5, w: 9, h: 4.5 }, content, { id: "f", columns: 3, gap: 0.3, style: { font: "Arial", size: 12 }, continue: {} })), { renderer: counting });
+        const placed: string[] = [];
+
+        for (const box of boxes(laid.spec)) {
+            for (const [index, joined] of texts(box).entries()) {
+                // The rest of a split paragraph has no id and continues the one before it.
+                if (index === 0 && (typeof box.content === "string" ? [] : box.content)[0]?.id === undefined && placed.length) {
+                    placed[placed.length - 1] += joined;
+                } else {
+                    placed.push(joined);
+                }
+            }
+        }
+
+        expect(placed.map(joined => joined.replaceAll(" ", ""))).toEqual(content.map(p => p.runs.join("").replaceAll(" ", "")));
+        // 26 boxes; doubling a window of 8 for each made 45 calls.
+        expect(laid.flows[0]?.boxes.length).toBe(26);
+        expect(calls).toBeLessThanOrEqual(29);
+    });
+
     test(
         "property: every paragraph is placed once, in order, and no box's lines reach past its bottom",
         async () => {

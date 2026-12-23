@@ -298,8 +298,20 @@ export function paginateTableRows(
         const rowHeight = margins + cycles * perLine;
         // getSlidesForTableRows (step 6, E-5) adds a line cycle to the used height only when it reaches the row's last
         // cell, and stops once every cell is out of lines: when the last cell is shorter than the tallest one, the row's
-        // final line fits on the page but is left out of the used height.
-        const uncounted = (lines.at(-1)?.length ?? 0) < cycles ? perLine : 0;
+        // final line fits on the page but is left out of the used height. Its rowCellLines has no holes, so the last
+        // cell is the last one the row holds.
+        let lastLines = 0;
+
+        for (let index = lines.length - 1; index >= 0; index--) {
+            const cellLines = lines[index];
+
+            if (cellLines !== undefined) {
+                lastLines = cellLines.length;
+                break;
+            }
+        }
+
+        const uncounted = lastLines < cycles ? perLine : 0;
 
         if (used + rowHeight <= available()) {
             pages.at(-1)!.rows.push(row.map((cell, index) => cellFromLines(cell, lines[index] ?? [], keepRunText)));

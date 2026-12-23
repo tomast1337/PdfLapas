@@ -186,6 +186,24 @@ describe.skipIf(!canRender)("native backend render", () => {
         const deck = new PuppeteerGen(PAGE, { renderer: native });
 
         expect((await deck.measureText("Hello", { x: 1, y: 1, w: 2, h: 1 })).lines).toHaveLength(1);
+        // warnings() and missingFonts() are the last call's, measureText and the display lists included (#1136).
+        const missing = new PuppeteerGen(PAGE);
+
+        missing.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1, fontFace: "No Such Face", objectName: "Body" });
+        const missingDocument = await missing.toHtml();
+        const reports = () => JSON.stringify([wasm.warnings(), wasm.missingFonts()]) === JSON.stringify([native.warnings(), native.missingFonts()]);
+
+        await native.measureText(missingDocument);
+        await wasm.measureText(missingDocument);
+        expect(native.missingFonts()).toMatchObject([{ face: "No Such Face", objects: ["slide 1 'Body'"] }]);
+        expect(reports()).toBe(true);
+        native.componentDisplayList(missingDocument);
+        wasm.componentDisplayList(missingDocument);
+        expect(reports()).toBe(true);
+        await native.measureText(missingDocument);
+        await native.documentDisplayList(paged);
+        await wasm.documentDisplayList(paged);
+        expect([native.missingFonts(), reports()]).toEqual([[], true]);
     }, 120_000);
 
     test("renders every paginated fixture to the WASM renderer's bytes, its URLs loaded the same way, alone and on pool threads", async () => {

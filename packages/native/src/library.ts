@@ -247,10 +247,9 @@ class NativeLibraryRenderer<P, W> implements NativeRenderer {
         const { symbols } = this.#library;
         const out = this.#out;
         // `as`: the JSON is pdf-core's measure_text output, whose shape TextBoxMeasurements["boxes"] states.
-        const { boxes } = JSON.parse(DECODER.decode(this.#call(handle => symbols.pdflapas_measure_text(handle, html, html.byteLength, out)))) as Pick<TextBoxMeasurements, "boxes">;
-        const { warnings, missingFonts } = readReport(this.#call(handle => symbols.pdflapas_report(handle, out)));
+        const { boxes } = JSON.parse(DECODER.decode(this.#reported(handle => symbols.pdflapas_measure_text(handle, html, html.byteLength, out)))) as Pick<TextBoxMeasurements, "boxes">;
 
-        return { boxes, warnings, missingFonts };
+        return { boxes, warnings: this.warnings(), missingFonts: this.missingFonts() };
     }
 
     /**
@@ -263,7 +262,7 @@ class NativeLibraryRenderer<P, W> implements NativeRenderer {
         const { symbols } = this.#library;
         const out = this.#out;
 
-        return DECODER.decode(this.#call(handle => symbols.pdflapas_component_display_list(handle, html, html.byteLength, out)));
+        return DECODER.decode(this.#reported(handle => symbols.pdflapas_component_display_list(handle, html, html.byteLength, out)));
     }
 
     /**
@@ -300,10 +299,21 @@ class NativeLibraryRenderer<P, W> implements NativeRenderer {
             size,
             options,
             "documentDisplayList",
-            () => this.#call(handle => symbols.pdflapas_document_display_list(handle, html, html.byteLength, ...size, out)),
+            () => this.#reported(handle => symbols.pdflapas_document_display_list(handle, html, html.byteLength, ...size, out)),
         );
 
         return DECODER.decode(list);
+    }
+
+    /** `#call(run)`, its report kept for warnings() and missingFonts() (none if it fails), as WasmRenderer's binding keeps the last call's. */
+    #reported(run: (handle: P) => number): Uint8Array {
+        this.#warnings = [];
+        this.#missingFonts = [];
+        const output = this.#call(run);
+
+        ({ warnings: this.#warnings, missingFonts: this.#missingFonts } = readReport(this.#call(handle => this.#library.symbols.pdflapas_report(handle, this.#out))));
+
+        return output;
     }
 
     /** One call into the library on the open renderer: its output, or its error thrown. */

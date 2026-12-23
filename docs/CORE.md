@@ -344,9 +344,9 @@ const { value: pdf, flows, layoutWarnings } = await toPdf(spec);
 - Numbered paragraphs count on from box to box as they count in one tall box, by the target's rules (a list goes on
   at its level while its style and start stay; a paragraph ends the lists at its level and deeper; PowerPoint skips
   an empty numbered paragraph, LibreOffice restarts after it): each box's lists start at the number their first
-  paragraph in the box has in the flow, so the laid-out spec's paragraphs carry that `start`. Two lists of one level
-  and style that differ only by their start may run together in a box where the first's number there is the
-  second's start; put a paragraph of another kind between them.
+  paragraph in the box has in the flow, so the laid-out spec's paragraphs carry that `start`. As a box runs two lists
+  of one level and style together where the second's start is the first's number in it, the second starts the next
+  column then, so its numbers stay those of one tall box.
 
 **Where it is laid out.** Measuring is asynchronous, so the layout is a step of its own: `toHtml()`, `toPdf()` and
 `snapshot()` lay a document out before drawing it, and `layoutSpec(spec, options?)` returns

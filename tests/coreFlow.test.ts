@@ -302,6 +302,31 @@ describe.skipIf(!ready)("flowing text", () => {
         expect(whole.slice(0, 7)).toEqual(["1.", "2.", "3.", "4.", "1.", ...(target === "powerpoint" ? ["5.", "6."] : ["1.", "2."])]);
     });
 
+    test("a list whose start is an earlier list's number in a box starts the next column, so it does not go on with it", async () => {
+        const number = { type: "number" } as const;
+        const content: FlowParagraph[] = [
+            { runs: ["A"], bullet: number },
+            { runs: ["B"], bullet: number },
+            { runs: ["C"], bullet: number },
+            { runs: ["X"], bullet: { ...number, start: 3 } },
+            { runs: ["Y"], bullet: { ...number, start: 3 } },
+        ];
+        const laid = await layoutSpec(page(flow({ x: 0.5, y: 0.5, w: 3, h: await holding(2) }, content, { id: "f", style: STYLE, continue: {} })), { renderer });
+        const found: string[] = [];
+
+        for (const slide of toModel(laid.spec).value.slides) {
+            for (const object of slide.objects) {
+                for (const paragraph of object.kind === "text" ? object.text.paragraphs : []) {
+                    found.push(paragraph.bullet?.kind === "number" ? paragraph.bullet.marker : "");
+                }
+            }
+        }
+
+        // In one tall box X starts a new list at 3; in C's box, whose list starts at 3, it would draw 4.
+        expect(found).toEqual(["1.", "2.", "3.", "3.", "4."]);
+        expect(boxes(laid.spec).map(box => texts(box))).toEqual([["A", "B"], ["C"], ["X", "Y"]]);
+    });
+
     test("a flow among a continuation template's objects fills its frame on each continuation page", async () => {
         const content: FlowParagraph[] = [];
 

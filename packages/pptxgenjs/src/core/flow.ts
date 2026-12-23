@@ -335,8 +335,6 @@ export async function layoutFlow(
             if (rest) {
                 drawn = glyphless;
             } else if (number && bullet && bullet.type === "number") {
-                // shortcut: two lists of one level and style that the flow tells apart only by their start count on in a
-                // box when the first's number there is the second's start; split them with a paragraph of another kind.
                 drawn = { bullet: { ...bullet, start: starts.get(number.list) ?? number.value } };
             }
 
@@ -379,6 +377,46 @@ export async function layoutFlow(
         };
     };
 
+    /**
+     * The index of the first of `items` that a box holding them would number other than the flow does, or their count.
+     * The box counts as one box does (sequenceIndex) from the starts box() gives its lists, so a list whose start is the
+     * number an earlier list of its level and style has in the box would go on with it there.
+     */
+    const clash = (items: readonly Item[]): number => {
+        const starts = new Map<number, number>();
+        let drawn: { level: number; style: string; start: number; next: number }[] = [];
+
+        for (const [index, { paragraph, continued: rest, number }] of items.entries()) {
+            const bullet = paragraph.bullet ?? style.bullet;
+            const level = bullet ? (bullet.level ?? 0) : 0;
+            const shallower = drawn.filter(list => list.level < level);
+
+            // The rest of a split paragraph draws a bullet with no glyph, which ends the lists at its level.
+            if (rest || !number || !bullet || bullet.type !== "number") {
+                drawn = shallower;
+                continue;
+            }
+
+            const numberStyle = bullet.style ?? PPTX_DEFAULTS.bullet.numberType;
+            const start = starts.get(number.list) ?? number.value;
+            const at = drawn.find(list => list.level === level && list.style === numberStyle && list.start === start)?.next ?? 0;
+            let empty = true;
+
+            if (start + at !== number.value) {
+                return index;
+            }
+
+            for (const run of paragraph.runs) {
+                empty &&= (typeof run === "string" ? run : run.text) === "";
+            }
+
+            starts.set(number.list, start);
+            drawn = [...shallower, { level, style: numberStyle, start, next: emptyNumbered === "skipped" ? at + (empty ? 0 : 1) : empty ? 0 : at + 1 }];
+        }
+
+        return items.length;
+    };
+
     // How far down a column each paragraph measured at a page's width reaches, to its next paragraph's first line: a
     // column measures the paragraphs these say fit, and one more, rather than doubling a window from WINDOW.
     const heights = new Map<FlowParagraph, number>();
@@ -414,6 +452,9 @@ export async function layoutFlow(
             while (cut < queue.length && queue[cut]?.paragraph.breakBefore === undefined) {
                 cut++;
             }
+
+            // A list that would go on with an earlier one in this box starts the next column, so it counts as it should.
+            cut = clash(queue.slice(0, cut));
 
             // Any window that holds the first line past the bottom lays the column out alike, as a box's earlier lines
             // do not depend on its later paragraphs: the known heights only choose a window that likely does.

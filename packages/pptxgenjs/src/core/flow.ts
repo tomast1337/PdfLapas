@@ -45,6 +45,10 @@ const EPSILON = 0.001;
 // A bullet with no glyph: the rest of a split paragraph keeps its bullet's indent, so its lines wrap as they did.
 export const NO_GLYPH = "\u00A0";
 
+// The indent level of a paragraph without a bullet, which addFlow() sets from `indentLevel`, as PptxGenJS writes `lvl`
+// with or without one: numbered lists count by it (normalize/text.ts paragraphLevel). The core spec has no such field.
+export const UNBULLETED_LEVEL = Symbol("unbulletedLevel");
+
 // U+2060 WORD JOINER and U+200B ZERO WIDTH SPACE, which normalization adds to a run's text (normalize/text.ts).
 const INSERTED: ReadonlySet<string> = new Set(["\u2060", "\u200B"]);
 // What a U+2011 NON-BREAKING HYPHEN is drawn as.
@@ -278,7 +282,7 @@ export async function layoutFlow(
 
     for (const item of queue) {
         const bullet = item.paragraph.bullet ?? style.bullet;
-        const level = bullet ? (bullet.level ?? 0) : 0;
+        const level = bullet ? (bullet.level ?? 0) : ((item.paragraph as { [UNBULLETED_LEVEL]?: number })[UNBULLETED_LEVEL] ?? 0);
         const shallower = open.filter(list => list.level < level);
 
         if (!bullet || bullet.type !== "number") {
@@ -388,7 +392,7 @@ export async function layoutFlow(
 
         for (const [index, { paragraph, continued: rest, number }] of items.entries()) {
             const bullet = paragraph.bullet ?? style.bullet;
-            const level = bullet ? (bullet.level ?? 0) : 0;
+            const level = bullet ? (bullet.level ?? 0) : ((paragraph as { [UNBULLETED_LEVEL]?: number })[UNBULLETED_LEVEL] ?? 0);
             const shallower = drawn.filter(list => list.level < level);
 
             // The rest of a split paragraph draws a bullet with no glyph, which ends the lists at its level.

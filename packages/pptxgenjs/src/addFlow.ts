@@ -4,7 +4,7 @@
 import type PptxGenJS from "pptxgenjs";
 import { PPTX_DEFAULTS } from "./defaults";
 import { CoreValidationError } from "./core/errors";
-import { layoutFlow, NO_GLYPH } from "./core/flow";
+import { layoutFlow, NO_GLYPH, UNBULLETED_LEVEL } from "./core/flow";
 import type { Bullet, FlowParagraph, FlowSpec, Run, TextSpec } from "./core/spec";
 import { textMarginPixels } from "./normalize/margin";
 import type { MeasuredLine } from "./PuppeteerGen";
@@ -157,8 +157,11 @@ function flowParagraphs(text: string | readonly FlowTextProps[], options: FlowPr
             mirrored = { bullet: { type: "bullet", level, ...indent } };
         }
 
+        // A paragraph drawn without a bullet keeps its level for the counting, as addText() counts it.
+        const unbulleted: { [UNBULLETED_LEVEL]?: number } = !mirrored.bullet && level > 0 ? { [UNBULLETED_LEVEL]: level } : {};
+
         // `as`: the paragraph's first run's options go along under a symbol, as the runs' do.
-        flowed.push({ runs: runs.length ? runs : [""], ...controls, ...mirrored, [PARAGRAPH_OPTIONS]: group[0]?.options ?? {} } as FlowParagraph);
+        flowed.push({ runs: runs.length ? runs : [""], ...controls, ...mirrored, ...unbulleted, [PARAGRAPH_OPTIONS]: group[0]?.options ?? {} } as FlowParagraph);
     }
 
     return flowed;

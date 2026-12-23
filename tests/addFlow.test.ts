@@ -246,6 +246,26 @@ describe.skipIf(!ready)("addFlow", () => {
         expect(new Set(ids).size).toBe(ids.length);
     });
 
+    test("text with a lone surrogate splits, its boxes drawing what one addText() box draws (#1137)", async () => {
+        // What slicing through an emoji's surrogate pair leaves.
+        const text = `Cut \uD83D short ${LOREM} ${LOREM}`;
+        const pres = new PuppeteerGen(undefined, { renderer });
+        const { slides } = await pres.addFlow(pres.addSlide(), text, { x: 0.5, y: 0.5, w: 3, h: 0.8, fontFace: "Arial", fontSize: 14, continue: {} });
+        const whole = new PuppeteerGen(undefined, { renderer });
+
+        whole.addSlide().addText(text, { x: 0.5, y: 0.5, w: 3, h: 7, fontFace: "Arial", fontSize: 14 });
+
+        let flowed = "";
+
+        for (const box of drawn(pres)) {
+            flowed += box[0]?.text ?? "";
+        }
+
+        expect(slides.length).toBeGreaterThan(1);
+        expect(flowed.replaceAll(" ", "")).toBe((drawn(whole)[0]?.[0]?.text ?? "").replaceAll(" ", ""));
+        expect(flowed).toContain("\uD83D");
+    });
+
     test("text that does not fit is returned and warned about; options a flow cannot honour throw", async () => {
         const pres = new PuppeteerGen(undefined, { renderer });
         const slide = pres.addSlide();

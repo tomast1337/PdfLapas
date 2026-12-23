@@ -151,6 +151,30 @@ if (!wasmBuilt) {
             await hanging.close();
         });
 
+        // #1133: a job given to a worker still starting times its render only, and a timed-out worker is always replaced.
+        test("keeps its size when renders time out on workers that start slowly", async () => {
+            let started = 0;
+            const slow = new WasmWorkerPool(
+                () => {
+                    started += 1;
+
+                    return new Worker(`const { parentPort } = require("node:worker_threads"); parentPort.on("message", () => {}); setTimeout(() => parentPort.postMessage({ kind: "ready" }), 300)`, { eval: true });
+                },
+                1,
+                "ignore",
+                false,
+                100,
+            );
+            const expected = "A WasmRendererPool render took longer than renderTimeoutMs (100 ms), so the pool ended its worker; the pool replaced the worker";
+            const queued = [slow.render(first), slow.render(first)];
+
+            await expect(queued[0]).rejects.toThrow(expected);
+            await expect(queued[1]).rejects.toThrow(expected);
+            await expect(slow.render(first)).rejects.toThrow(expected);
+            expect(started).toBe(4);
+            await slow.close();
+        });
+
         test("rejects renders after close() and rejects bad options", async () => {
             const closing = await createWasmRendererPool({ ...options, workers: 1 });
             const pending = closing.render(first).catch((error: unknown) => error);

@@ -154,6 +154,19 @@ describe("parseModel()", () => {
         expect(invalid(model).issues[0]?.path).toBe("model.slides[0].objects[0].table.rows[0].cells[0].rowspan");
     });
 
+    test("getModel() caps a table cell's spans at HTML's, so parseModel takes them back (#1132)", () => {
+        const pres = new PuppeteerGen();
+
+        pres.addSlide().addTable([[{ text: "a", options: { rowspan: 70_000 } }, { text: "b" }], [{ text: "c" }]], { x: 0.5, y: 0.5, w: 6 });
+        pres.addSlide().addTable([[{ text: "a", options: { colspan: 1500 } }], [{ text: "b" }]], { x: 0.5, y: 0.5, w: 6 });
+        const model: unknown = JSON.parse(JSON.stringify(pres.getModel()));
+        const cells = (slide: number) => (model as { slides: { objects: { table: { rows: { cells: { colspan: number; rowspan: number }[] }[] } }[] }[] }).slides[slide]!.objects[0]!.table.rows[0]!.cells[0]!;
+
+        expect(cells(0).rowspan).toBe(MAX_TABLE_SPANS.rowspan);
+        expect(cells(1).colspan).toBe(MAX_TABLE_SPANS.colspan);
+        expect(parseModel(model)).toEqual(model);
+    });
+
     test("rejects a shadow blur or glow size over the API limit and accepts it at the limit", () => {
         const shadowBlur = pointsToPixels(pt(PPTX_DEFAULTS.limits.shadowBlurPt));
         const glowSize = pointsToPixels(pt(PPTX_DEFAULTS.limits.glowSizePt));

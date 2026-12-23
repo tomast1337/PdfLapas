@@ -265,7 +265,9 @@ root=$PWD
 # 2,731,097 B measured; budget = that size.
 # +621 B: clip-path on SVG shapes and text, drawn as a <g> around them would (#1080), 2,731,097 -> 2,731,718 B
 # measured; budget = that size.
-GZIP_BUDGET=2731718
+# +650 B: measured line extents placed cluster by cluster, a right-to-left line's hanging spaces left out (#1078),
+# 2,731,718 -> 2,732,368 B measured; budget = that size.
+GZIP_BUDGET=2732368
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

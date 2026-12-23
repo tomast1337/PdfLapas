@@ -660,6 +660,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
             throw new Error("measureText(): the renderer measured no text box");
         }
 
+        // shortcut: vertical and stacked text is refused, as its lines run down the box and MeasuredLine has no axis for
+        // that; report them along the rotated box when a caller flows vertical text.
         if (!box.horizontal) {
             throw new Error("measureText() measures text whose lines run left to right across the box; leave `vert` out");
         }

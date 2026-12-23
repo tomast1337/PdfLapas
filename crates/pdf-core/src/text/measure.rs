@@ -66,22 +66,36 @@ fn lines_json(out: &mut String, layout: &BoxLayout, left: f32, v0: f32) {
     for (p, para) in layout.paras.iter().enumerate() {
         let baselines = layout.baselines.get(para.baselines.clone()).unwrap_or_default();
         for (index, (line, baseline)) in para.layout.lines().zip(baselines).enumerate() {
-            // The glyphs' extent along the line, as draw_layout places them; the spaces it ends in hang past it.
-            let (mut start, mut end) = (f32::INFINITY, f32::NEG_INFINITY);
+            // The glyphs' extent along the line, as draw_layout places them, less the spaces the line ends in: they hang
+            // past its right end, or its left one in a right-to-left paragraph, so each cluster is placed on its own.
+            let range = line.text_range();
+            let content_end = range.start + para.text.get(range).unwrap_or_default().trim_end_matches([' ', '\u{3000}', '\t', '\n']).len();
+            let (mut start, mut end, mut blank) = (f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY);
             for item in line.items() {
-                let (from, advance) = match item {
-                    PositionedLayoutItem::GlyphRun(run) => (run.offset(), run.advance()),
-                    PositionedLayoutItem::InlineBox(b) => (b.x, b.width),
-                };
-                start = start.min(from);
-                end = end.max(from + advance);
+                match item {
+                    PositionedLayoutItem::GlyphRun(glyph_run) => {
+                        let mut pen = glyph_run.offset();
+                        blank = blank.min(pen);
+                        for cluster in glyph_run.run().visual_clusters() {
+                            let advance = cluster.advance();
+                            if cluster.text_range().start < content_end {
+                                start = start.min(pen);
+                                end = end.max(pen + advance);
+                            }
+                            pen += advance;
+                        }
+                    }
+                    PositionedLayoutItem::InlineBox(b) => {
+                        start = start.min(b.x);
+                        end = end.max(b.x + b.width);
+                    }
+                }
             }
-            // shortcut: a right-to-left line's spaces hang at its left, so its x includes them; measure them on the
-            // left when a caller lays out right-to-left text.
+            // A line of spaces alone starts where they do, and has no width.
             let (x, width) = if start.is_finite() {
-                (start, (end - start - line.metrics().hanging_advance).max(0.0))
+                (start, (end - start).max(0.0))
             } else {
-                (0.0, 0.0)
+                (if blank.is_finite() { blank } else { 0.0 }, 0.0)
             };
             let mut text = String::new();
             for c in para.text.get(line.text_range()).unwrap_or_default().chars() {

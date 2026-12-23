@@ -158,7 +158,8 @@ its own ids free of `/` never clashes with a composed one:
 
 - a template's object or slot default `x` on a page becomes `<page id>/x`, or `page<n>/x` for a page without an id,
   `n` its place in the expanded document from 0; a slot filled by the page keeps the page's ids;
-- a block's object `x` becomes `<use id>/x`; a block whose objects have ids needs an `id` on its use;
+- a block's object `x` becomes `<use id>/x`; a block whose objects have ids needs an `id` on its use. An id given as
+  `{ param }` is named where the block is used instead, so a use in a repeat makes it `x/<index>`;
 - a node `x` inside a repeat becomes `x/<index>`, the item's place from 0, after the rules above; an id given as
   `{ bind }` is used as it is.
 

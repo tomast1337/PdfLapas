@@ -28,10 +28,13 @@ const TEMPLATE_PAGE_FIELDS = ["background", "pageNumber"] as const;
 
 type Plain = Record<string, unknown>;
 
-/** Where a node is read in: the repeat items in scope, the block whose parameters it reads, and how its ids are named. */
+/**
+ * Where a node is read in: the repeat items in scope, the block whose parameters it reads (and how ids are named where
+ * it is used), and how its ids are named.
+ */
 type Context = {
     readonly scope: readonly { name: string; value: unknown }[];
-    readonly block: { use: string; params: Plain } | undefined;
+    readonly block: { use: string; params: Plain; idOf: (id: string) => string } | undefined;
     readonly depth: number;
     readonly idOf: (id: string) => string;
 };
@@ -255,6 +258,12 @@ function expandDocument(input: unknown, options: ExpandOptions): { document: unk
 
             if (key === "id" && typeof value === "string") {
                 entries.push([key, context.idOf(value)]);
+            } else if (key === "id" && isPlain(value) && nodeKind(value) === "param") {
+                // An id from a parameter is named where the block is used, as the parameter was before #1095, so a repeat
+                // keeps it unique.
+                const resolved = walk(value, src ? `${src}.${key}` : key, keyDst, context);
+
+                entries.push([key, typeof resolved === "string" && context.block ? context.block.idOf(resolved) : resolved]);
             } else if (key === "continue" && node.kind === "flow" && isPlain(value)) {
                 entries.push([key, flowContinue(value, src ? `${src}.${key}` : key, keyDst, context)]);
             } else if (key === "component" && node.kind === "component") {
@@ -440,7 +449,7 @@ function expandDocument(input: unknown, options: ExpandOptions): { document: unk
         let missingId = false;
         const blockContext: Context = {
             scope: [],
-            block: { use, params },
+            block: { use, params, idOf: context.idOf },
             depth: context.depth + 1,
             idOf: id => {
                 if (useId === undefined && !missingId) {

@@ -85,6 +85,8 @@ export class PdfkitWorkerPool implements PdfkitRendererPool {
                 slot.ready = true;
                 if (slot.job === undefined) {
                     slot.thread.unref();
+                } else {
+                    this.#arm(slot);
                 }
 
                 return;
@@ -128,7 +130,7 @@ export class PdfkitWorkerPool implements PdfkitRendererPool {
                 // `as`: Node's worker errors carry a string `code`; ERR_WORKER_OUT_OF_MEMORY is the heap limit (workerHeapMb).
                 const outOfMemory = (slot.crash as { code?: unknown } | undefined)?.code === "ERR_WORKER_OUT_OF_MEMORY";
                 // A worker that never started is not replaced (below), so the pool keeps one worker fewer from now on.
-                const next = slot.ready ? "the pool replaced the worker, render the document again" : `the worker failed to start and is not replaced; the pool now has ${this.#slots.length} workers`;
+                const next = slot.ready || slot.timedOut ? "the pool replaced the worker, render the document again" : `the worker failed to start and is not replaced; the pool now has ${this.#slots.length} workers`;
                 const message = slot.timedOut
                     ? `A PdfkitRendererPool render took longer than renderTimeoutMs (${this.#renderTimeoutMs} ms), so the pool ended its worker; ${next}`
                     : outOfMemory
@@ -143,8 +145,8 @@ export class PdfkitWorkerPool implements PdfkitRendererPool {
                 return;
             }
 
-            // A worker that never started would fail again the same way: replace only one that had started.
-            if (slot.ready) {
+            // A worker that never started would fail again the same way: replace only one that had started, or that the pool ended.
+            if (slot.ready || slot.timedOut) {
                 this.#start();
             } else if (this.#slots.length === 0) {
                 for (const job of this.#queue.splice(0)) {
@@ -172,17 +174,26 @@ export class PdfkitWorkerPool implements PdfkitRendererPool {
             slot.job = job;
             // A render in flight keeps the process alive until it settles.
             slot.thread.ref();
-            if (this.#renderTimeoutMs !== undefined) {
-                // Ending the worker rejects the job and replaces the worker (the "exit" handler).
-                slot.timer = setTimeout(() => {
-                    slot.timedOut = true;
-                    void slot.thread.terminate();
-                }, this.#renderTimeoutMs);
+            // A worker still parsing its fonts arms the timer once it posts "ready": start-up is not render time.
+            if (slot.ready) {
+                this.#arm(slot);
             }
 
             // Structured clone copies the document once; its image data URIs are strings, which cannot be transferred.
             slot.thread.postMessage(job.document);
         }
+    }
+
+    /** Starts the job's renderTimeoutMs timer; ending the worker rejects the job and replaces the worker (the "exit" handler). */
+    #arm(slot: PoolSlot): void {
+        if (this.#renderTimeoutMs === undefined) {
+            return;
+        }
+
+        slot.timer = setTimeout(() => {
+            slot.timedOut = true;
+            void slot.thread.terminate();
+        }, this.#renderTimeoutMs);
     }
 
     #noWorkersError(): Error {

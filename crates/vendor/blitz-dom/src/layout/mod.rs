@@ -679,7 +679,8 @@ impl LayoutPassState<'_> {
                         }
                         compute_flexbox_layout(self, node_id, inputs)
                     }
-                    Display::Grid => compute_grid_layout(self, node_id, inputs),
+                    // stylo_taffy's grid-lanes feature is off, so GridLanes never comes up.
+                    Display::Grid | Display::GridLanes => compute_grid_layout(self, node_id, inputs),
                     Display::None => taffy::LayoutOutput::HIDDEN,
                 }
             }
@@ -1003,6 +1004,7 @@ impl PrintTree for TaffyDebugTree<'_> {
                         FlexDirection::Column | FlexDirection::ColumnReverse => "FLEX COL",
                     },
                     Display::Grid => "GRID",
+                    Display::GridLanes => "GRID LANES",
                     Display::Block => "BLOCK",
                     Display::FlowRoot => "FLOW ROOT",
                     Display::None => "NONE",

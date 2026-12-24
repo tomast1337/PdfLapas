@@ -12,7 +12,7 @@ blitz-dom = { version = "=0.3.0-beta.6", default-features = false, features = ["
 blitz-html = { version = "=0.3.0-beta.6", default-features = false }
 blitz-traits = { version = "=0.3.0-beta.6", default-features = false }
 # Already in the tree through blitz-dom (same version and features): the computed values of component markup.
-style = { package = "stylo", version = "0.24.0" }
+style = { package = "stylo", version = "0.26.0" }
 # Already in the tree through krilla (same version): image data-URI payloads.
 base64 = "0.23.1"
 # Already in the tree through png (same version): the zlib-compressed tables of an embedded WOFF font.

@@ -15,7 +15,9 @@ use style::device::servo::MediaData;
 use style::media_queries::MediaType;
 use style::properties::ComputedValues;
 use style::properties::style_structs::Font;
-use style::queries::values::PrefersColorScheme;
+use style::queries::values::{
+    PrefersColorScheme, PrefersContrast, PrefersReducedMotion, PrefersReducedTransparency,
+};
 use style::servo::media_features::PointerCapabilities;
 
 use crate::font_metrics::BlitzFontMetricsProvider;
@@ -70,6 +72,8 @@ pub(crate) fn make_device(
         ComputedValues::initial_values_with_font_override(Font::initial_values()),
         Box::new(BlitzFontMetricsProvider { font_ctx }),
         "Submit Query".into(),
+        // A fixed key, not upstream's random one: CSS random() stays the same from render to render.
+        (0, 0),
         make_media_data(viewport, media_type),
     )
 }
@@ -90,6 +94,9 @@ pub(crate) fn make_media_data(viewport: &Viewport, media_type: MediaType) -> Med
             ColorScheme::Light => PrefersColorScheme::Light,
             ColorScheme::Dark => PrefersColorScheme::Dark,
         },
+        prefers_contrast: PrefersContrast::NoPreference,
+        prefers_reduced_motion: PrefersReducedMotion::NoPreference,
+        prefers_reduced_transparency: PrefersReducedTransparency::NoPreference,
         primary_pointer_capabilities: PointerCapabilities::default(),
         all_pointer_capabilities: PointerCapabilities::default(),
     }

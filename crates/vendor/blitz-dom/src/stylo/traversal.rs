@@ -181,7 +181,9 @@ impl crate::document::BaseDocument {
         self.has_active_animations = sets.values().any(|state| state.needs_animation_ticks());
 
         // Maybe run garbage collection. Stylo has internal to determine whether to run or not.
-        self.stylist.rule_tree().maybe_gc();
+        // SAFETY: `root()` is the rule tree's root, and `traverse_dom` has returned, so no
+        // style thread still holds references into the tree.
+        unsafe { self.stylist.rule_tree().root().maybe_gc() };
 
         style::thread_state::exit(ThreadState::LAYOUT);
     }

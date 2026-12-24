@@ -163,7 +163,7 @@ optional = true
 version = "1"
 
 [dependencies.selectors]
-version = "0.43.0"
+version = "0.44.0"
 package = "selectors"
 
 [dependencies.skrifa]
@@ -178,23 +178,23 @@ version = "1.0.7"
 version = "1"
 
 [dependencies.style]
-version = "0.24.0"
+version = "0.26.0"
 package = "stylo"
 
 [dependencies.style_config]
-version = "0.24.0"
+version = "0.26.0"
 package = "stylo_static_prefs"
 
 [dependencies.style_dom]
-version = "0.24.0"
+version = "0.26.0"
 package = "stylo_dom"
 
 [dependencies.style_traits]
-version = "0.24.0"
+version = "0.26.0"
 package = "stylo_traits"
 
 [dependencies.stylo_taffy]
-version = "=0.3.0-beta.6"
+version = "=0.3.0-beta.8"
 features = ["default"]
 default-features = false
 
@@ -203,7 +203,7 @@ version = "0.16.2"
 optional = true
 
 [dependencies.taffy]
-version = "0.16.0"
+version = "0.17.0"
 features = [
     "std",
     "flexbox",

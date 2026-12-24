@@ -99,6 +99,24 @@ both took Noto Sans CJK JP, where Chromium draws the first in Noto Sans CJK SC. 
 as `zh-SG`, which fontique keys apart (pdf-core sets that key to Noto Sans CJK SC) and which shapes and breaks lines as
 `zh-CN` does.
 
+## Stylo 0.26 (#1128)
+
+`Cargo.toml` takes stylo 0.26, selectors 0.44, stylo_taffy 0.3.0-beta.8 and taffy 0.17 in place of 0.24, 0.43,
+beta.6 and 0.16, so the whole tree has one Stylo. The source follows Stylo's API the
+way upstream blitz-dom 0.3.0-beta.8 does, without beta.8's other changes:
+
+- `src/document.rs`: `ServoElementSnapshot`'s changed-attribute booleans are now `SnapshotFlags`.
+- `src/stylo/device.rs`: `Device::new` takes a key for CSS `random()`; it is `(0, 0)`, not upstream's random key, so
+  output stays the same from render to render. `MediaData` gains the `prefers-contrast`, `prefers-reduced-motion` and
+  `prefers-reduced-transparency` fields, all `no-preference`.
+- `src/stylo/dom.rs`: `synthesize_presentational_hints_for_legacy_attributes` lost its visited-handling argument, and
+  `:-servo-nonzero-border` is `NonTSPseudoClass::MozTableBorderNonzero`.
+- `src/stylo/traversal.rs`: `maybe_gc` is `unsafe` and runs on the rule tree's root.
+- New enum variants: `DisplayOutside::InternalRuby` counts as inline (`src/layout/construct.rs`); the ruby,
+  `-webkit-box` and `math` `DisplayInside` values in a table are ignored like `flow` (`src/layout/table.rs`); Taffy's
+  `Display::GridLanes` lays out as a grid (`src/layout/mod.rs`, never reached: stylo_taffy's `grid-lanes` feature is
+  off); the new `alignment-baseline` keywords map to Parley's nearest, as upstream (`src/stylo_to_parley.rs`).
+
 ## Dropping it
 
 Drop this directory and the two `[patch.crates-io]` entries once a release that the project's parley and stylo pins

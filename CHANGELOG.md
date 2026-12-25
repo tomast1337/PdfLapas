@@ -40,6 +40,9 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
   [#1020](https://github.com/tomast1337/PdfLapas/issues/1020)
 - `@pdflapas/native` and its seven platform packages are in the zip.
   [#1001](https://github.com/tomast1337/PdfLapas/pull/1001)
+- **Bun 1.3 or newer** (`engines.bun >=1.3.0`). Under Bun 1.2.23, about one in 300 renders through a WASM pool that
+  builds the HTML in its workers trapped, aborted Bun or gave other bytes; Bun 1.3.0 and later did not.
+  [#1147](https://github.com/tomast1337/PdfLapas/issues/1147)
 
 #### Package names and imports
 

@@ -39,7 +39,7 @@ Every package in this repository is at 1.0.0 and unpublished. `@pdflapas/pptxgen
 `puppeteer` are optional peers, loaded only for `renderer: "puppeteer"`. The renderers depend on
 `@pdflapas/model` (`@pdflapas/pdfkit` also on `@pdflapas/wasm`, an optional peer), and so does `@pdflapas/diff` ([usage](docs/USAGE.md#diffing-two-versions-of-a-deck));
 `@pdflapas/react` takes `react` and `react-dom` 19 as peers. Node.js 22 or newer and
-Bun 1.2 or newer are supported.
+Bun 1.3 or newer are supported.
 
 ## How they fit
 

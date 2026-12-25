@@ -289,6 +289,10 @@ impl Renderer {
             ..DocumentConfig::default()
         };
         let mut document = HtmlDocument::from_html(html, config);
+        // Blitz reads a document that starts `<?xml`, or declares the XHTML namespace, as XML: that can build no element (#1154).
+        if document.try_root_element().is_none() {
+            return Err("it has no root element".into());
+        }
         // Building the DOM does not recurse; styling and laying it out do. Measured without recursion (#1023, #1110): the
         // lenient count above refuses only what surely nests too deep.
         if crate::component::nests_too_deep(&document) {
@@ -3152,5 +3156,15 @@ mod tests {
         let pdf = r.render_document("<p>hello</p>", (4.0, 3.0)).unwrap();
         assert!(pdf.starts_with(b"%PDF"));
         assert!(r.render_document("x", (0.0, 3.0)).is_err());
+    }
+
+    #[test]
+    fn refuses_a_document_without_a_root_element() {
+        // The render_document fuzzer's input (#1154): `<?xml` sends Blitz to its XML parser, which builds no element.
+        let mut r = Renderer::new();
+        let html = "<?xml\r\r\r\r\r<style>\u{12}\r<#hpc\0";
+        assert_eq!(r.render_document(html, (4.0, 3.0)).unwrap_err(), "HTML document: it has no root element");
+        assert_eq!(r.document_display_list(html, (4.0, 3.0)).unwrap_err(), "HTML document: it has no root element");
+        assert!(r.render_document("<p>next</p>", (4.0, 3.0)).is_ok());
     }
 }

@@ -277,6 +277,12 @@ describe("core spec expansion", () => {
             expect(issues).toContainEqual({ path, message: expect.stringContaining(message) });
         });
 
+        test("an unknown template of a repeated page is named once, not dropped for repeating (#1151)", () => {
+            const issues = issuesOf({ version: 1, pageSize: "16:9", pages: [{ repeat: "rows", each: { template: "plain", objects: [] } }] }, { data: { rows: [{ label: "" }, { label: "" }] } });
+
+            expect(issues).toEqual([{ path: "pages[0].each.template", message: 'no template "plain"; the document has none' }]);
+        });
+
         test("a problem in a template's object is named once, in the template", () => {
             const issues = issuesOf({ version: 1, pageSize: "16:9", templates: { plain: { objects: [{ kind: "shape", frame: { x: 0, y: 0, w: -1, h: 1 }, geometry: { preset: "rect" } }] } }, pages: [{ template: "plain" }, { template: "plain" }] });
 

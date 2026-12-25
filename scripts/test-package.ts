@@ -8,6 +8,8 @@ import { build } from "esbuild";
 import { NATIVE_PLATFORM, readPackages } from "./release.ts";
 
 const projectRoot = resolve(import.meta.dirname, "..");
+// Where the WASM consumer writes the two PDFs of a byte mismatch; CI uploads it when the job fails.
+const mismatchDirectory = resolve(projectRoot, ".test-package");
 const temporaryRoot = await mkdtemp(join(tmpdir(), "pdflapas-consumer-"));
 const rootMetadata = JSON.parse(await readFile(resolve(projectRoot, "package.json"), "utf8")) as { devDependencies: Record<string, string> };
 // Bun is an optional runtime: each consumer also runs under it when it is installed, as in CI's packed-package jobs.
@@ -461,6 +463,29 @@ console.log("html entry package consumer passed");
 import PuppeteerGen, { PAGE_SIZES } from "${names.main}";
 import { createWasmRenderer, createWasmRendererPool, loadSystemFonts } from "${names.wasm}";
 
+// On a mismatch, both PDFs go to CI's "Upload mismatching PDFs" step, and the error names the first differing byte (#1147).
+async function expectSameBytes(name: string, file: string, actual: Uint8Array, expected: Uint8Array): Promise<void> {
+    let offset = 0;
+
+    while (offset < actual.length && offset < expected.length && actual[offset] === expected[offset]) {
+        offset++;
+    }
+
+    if (offset === actual.length && offset === expected.length) {
+        return;
+    }
+
+    // The consumer compiles without Node's types: name the module as a string, and its two functions here.
+    const { mkdir, writeFile } = (await import("node:fs/promises" as string)) as { mkdir(path: string, options: { recursive: true }): Promise<unknown>; writeFile(path: string, data: Uint8Array): Promise<void> };
+    const directory = ${JSON.stringify(mismatchDirectory)};
+    const prefix = \`\${directory}/\${file}-\${"Bun" in globalThis ? "bun" : "node"}\`;
+
+    await mkdir(directory, { recursive: true });
+    await writeFile(\`\${prefix}-actual.pdf\`, actual);
+    await writeFile(\`\${prefix}-expected.pdf\`, expected);
+    throw new Error(\`\${name} rendered other bytes than createWasmRenderer(): \${actual.length} bytes against \${expected.length}, first difference at offset \${offset}; both PDFs are in \${directory}\`);
+}
+
 const fonts = await loadSystemFonts();
 const renderer = await createWasmRenderer({ fonts });
 const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
@@ -473,7 +498,7 @@ if (!pdf.startsWith("%PDF-") || pdf.match(/\\/Type\\s*\\/Page\\b(?!s)/g)?.length
 const pool = await createWasmRendererPool({ fonts, workers: 1 });
 const pooled = await pool.render(await presentation.toHtml());
 if (pool.renderModelHtml !== undefined) throw new Error("a default createWasmRendererPool() exposes renderModelHtml(), so its workers would load the HTML builder");
-if (pooled.length !== bytes.length || pooled.some((byte, index) => byte !== bytes[index])) throw new Error("createWasmRendererPool() rendered other bytes than createWasmRenderer()");
+await expectSameBytes("createWasmRendererPool()", "pool", pooled, bytes);
 await pool.close();
 // With buildHtmlInWorkers, toPdf() through the pool builds the HTML in the worker with the main package's dist/modelHtml.js (#614).
 const htmlPool = await createWasmRendererPool({ fonts, workers: 1, buildHtmlInWorkers: true });
@@ -484,7 +509,7 @@ inWorker.addSlide().addText("WASM package consumer", { x: 1, y: 1, w: 4, h: 1, f
 inWorker.addSlide().addShape("roundRect", { x: 1, y: 1, w: 2, h: 1, fill: { color: "0088CC" } });
 const workerBytes = await inWorker.toPdf();
 await htmlPool.close();
-if (workerBytes.length !== bytes.length || workerBytes.some((byte, index) => byte !== bytes[index])) throw new Error("toPdf() through the pool rendered other bytes than createWasmRenderer()");
+await expectSameBytes("toPdf() through the pool", "pool-worker-html", workerBytes, bytes);
 console.log(\`WASM package consumer generated a PDF under \${"Bun" in globalThis ? "Bun" : "Node.js"}\`);
 `;
     const wasmConsumerPath = join(consumerDirectory, "wasm-consumer.ts");

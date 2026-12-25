@@ -330,6 +330,18 @@ jobs:
       - name: Build and test the packed package
         run: npm run test:package
 
+      # The WASM consumer writes both PDFs here when a pooled render's bytes differ (#1147).
+      - name: Upload mismatching PDFs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-mismatch-node-${{ matrix.node }}
+          path: .test-package/
+          # upload-artifact skips dot directories unless told.
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+
   visual:
     name: Visual parity
     needs: wasm

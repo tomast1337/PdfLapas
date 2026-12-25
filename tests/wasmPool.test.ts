@@ -130,6 +130,36 @@ if (!wasmBuilt) {
             await killable.close();
         });
 
+        // #1152: after a trap the binding throws on every call, warnings() included.
+        test("rejects a render whose renderer traps with the trap's own error, replaces the worker, and renders the next one", async () => {
+            const threads: Worker[] = [];
+            const workerData: PoolWorkerData = { fonts, wasm: await WebAssembly.compile(await readFile(new URL("../packages/wasm/src/pdf_wasm_bg.wasm", import.meta.url))), onUnsupported: "warn" };
+            const trapping = new WasmWorkerPool(
+                () => {
+                    const thread = new Worker(new URL("../packages/wasm/src/nodeWorker.ts", import.meta.url), { workerData });
+
+                    threads.push(thread);
+
+                    return thread;
+                },
+                1,
+                "ignore",
+                true,
+            );
+            // Imported by the worker that builds the HTML: its renderer then traps the way a trapped binding does.
+            const trap = `
+            import { WasmRenderer } from ${JSON.stringify(new URL("../packages/wasm/src/browser.ts", import.meta.url).href)};
+            WasmRenderer.prototype.render = () => { throw new WebAssembly.RuntimeError("Unreachable code should not be executed"); };
+            WasmRenderer.prototype.warnings = () => { throw new Error("recursive use of an object detected which would lead to unsafe aliasing in rust"); };
+            export const modelHtml = () => ({});`;
+
+            await trapping.started();
+            await expect(trapping.renderModelHtml?.({ model: new PuppeteerGen(PAGE).getModel(), images: new Map(), htmlModule: `data:text/javascript,${encodeURIComponent(trap)}` })).rejects.toThrow("Unreachable code should not be executed");
+            expect(await trapping.render(first)).toEqual(await single.render(first));
+            expect(threads).toHaveLength(2);
+            await trapping.close();
+        });
+
         // #1088: a worker that never answers is ended at renderTimeoutMs and replaced.
         test("rejects a render past renderTimeoutMs and replaces its worker", async () => {
             let started = 0;

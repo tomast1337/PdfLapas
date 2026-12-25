@@ -43,8 +43,8 @@ const MAX_DEFAULT_POOL_WORKERS = 8;
 
 type PoolJob = { readonly request: PoolRequest; readonly resolve: (pdf: Uint8Array) => void; readonly reject: (error: unknown) => void };
 
-/** A worker thread and the one document it renders, if any: one document in flight per worker. */
-type PoolSlot = { readonly thread: Worker; job: PoolJob | undefined; ready: boolean; crash: Error | undefined; timer: ReturnType<typeof setTimeout> | undefined; timedOut: boolean };
+/** A worker thread and the one document it renders, if any: one document in flight per worker; `trapped`, ending since its renderer trapped. */
+type PoolSlot = { readonly thread: Worker; job: PoolJob | undefined; ready: boolean; crash: Error | undefined; timer: ReturnType<typeof setTimeout> | undefined; timedOut: boolean; trapped: boolean };
 
 /**
  * WasmRenderers in worker threads (Node/Bun only), so renders use several cores and never block the caller's event
@@ -96,7 +96,7 @@ export class WasmWorkerPool implements WasmRendererPool {
     }
 
     #start(): void {
-        const slot: PoolSlot = { thread: this.#spawn(), job: undefined, ready: false, crash: undefined, timer: undefined, timedOut: false };
+        const slot: PoolSlot = { thread: this.#spawn(), job: undefined, ready: false, crash: undefined, timer: undefined, timedOut: false, trapped: false };
 
         this.#slots.push(slot);
         slot.thread.on("message", (message: PoolWorkerMessage) => {
@@ -126,6 +126,11 @@ export class WasmWorkerPool implements WasmRendererPool {
             this.#missingFonts = message.missingFonts;
             if (message.kind === "error") {
                 job?.reject(message.error);
+                // A trapped renderer fails every later render: end its worker, which "exit" replaces.
+                if (message.trapped) {
+                    slot.trapped = true;
+                    void slot.thread.terminate();
+                }
             } else {
                 // As WasmRenderer.render() does once the document rendered.
                 try {
@@ -175,7 +180,7 @@ export class WasmWorkerPool implements WasmRendererPool {
     /** Hands queued documents to free workers, oldest first. */
     #pump(): void {
         for (const slot of this.#slots) {
-            if (slot.job !== undefined) {
+            if (slot.job !== undefined || slot.trapped) {
                 continue;
             }
 

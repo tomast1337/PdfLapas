@@ -42,6 +42,9 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # Visual parity artifacts
 .visual-parity/
 
+# The two PDFs of a byte mismatch in scripts/test-package.ts's WASM consumer
+.test-package/
+
 # Local planning and agent working notes (not committed)
 notes/*
 

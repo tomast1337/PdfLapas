@@ -10,12 +10,12 @@ export type PoolWorkerData = { readonly fonts: readonly Uint8Array[]; readonly w
 /** What the pool posts a worker per render: the HTML document, or the model and the module that builds its HTML (renderModelHtml()). */
 export type PoolRequest = { readonly kind: "document"; readonly document: HtmlPresentationDocument } | { readonly kind: "model"; readonly model: NormalizedPresentation; readonly images: ReadonlyMap<string, DataUri>; readonly htmlModule: string };
 
-/** What a worker posts back: once whether it started, then one message per document. */
+/** What a worker posts back: once whether it started, then one message per document; `trapped`, a renderer that cannot render again. */
 export type PoolWorkerMessage =
     | { readonly kind: "ready" }
     | { readonly kind: "failed-to-start"; readonly error: Error }
     | { readonly kind: "pdf"; readonly pdf: Uint8Array; readonly warnings: string[]; readonly missingFonts: MissingFont[] }
-    | { readonly kind: "error"; readonly error: Error; readonly warnings: string[]; readonly missingFonts: MissingFont[] };
+    | { readonly kind: "error"; readonly error: Error; readonly warnings: string[]; readonly missingFonts: MissingFont[]; readonly trapped: boolean };
 
 const port = parentPort;
 
@@ -61,7 +61,19 @@ if (renderer !== undefined) {
 
             port.postMessage({ kind: "pdf", pdf, warnings: started.warnings(), missingFonts: started.missingFonts() } satisfies PoolWorkerMessage, [bytes]);
         } catch (error) {
-            port.postMessage({ kind: "error", error: error instanceof Error ? error : new Error(String(error)), warnings: started.warnings(), missingFonts: started.missingFonts() } satisfies PoolWorkerMessage);
+            let warnings: string[] = [];
+            let missingFonts: MissingFont[] = [];
+            let trapped = false;
+
+            // After a trap the binding refuses every call ("recursive use of an object"): the render's own error still goes back.
+            try {
+                warnings = started.warnings();
+                missingFonts = started.missingFonts();
+            } catch {
+                trapped = true;
+            }
+
+            port.postMessage({ kind: "error", error: error instanceof Error ? error : new Error(String(error)), warnings, missingFonts, trapped } satisfies PoolWorkerMessage);
         }
     });
     port.postMessage({ kind: "ready" } satisfies PoolWorkerMessage);

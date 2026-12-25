@@ -3399,6 +3399,10 @@ mod tests {
             sign.0 < three.0 && (overbar[0] - three.0).abs() < 0.5 && overbar[1] < three.1 - 10.0,
             "{texts:?} {fills:?}"
         );
+        // A block in a token: its `<math>`, a box before the token turns inline-block, keeps no stale layout children,
+        // which a debug build asserts (#1154).
+        let block = lay_out(&component("<math><mi>x<div>y</div></mi></math>"));
+        assert!(block.is_ok(), "{block:?}");
     }
 
     #[test]

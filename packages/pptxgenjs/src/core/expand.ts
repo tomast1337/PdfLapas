@@ -762,11 +762,14 @@ export function checkedExpansion(input: unknown, options: ExpandOptions): { kind
     const all: CoreValidationIssue[] = [];
 
     for (const found of [...issues, ...(checked.kind === "invalid" ? checked.issues : [])]) {
-        const path = issues.includes(found) ? found.path : sourcePath(found.path, sources);
+        const expansion = issues.includes(found);
+        const path = expansion ? found.path : sourcePath(found.path, sources);
         let refused = false;
 
+        // An issue under one of expansion's own follows from it. Expansion's own issues at the same path (a repeat's
+        // template, refused for each row) never refuse each other, so the shortest path always stays listed.
         for (const own of issues) {
-            refused ||= own !== found && path.startsWith(own.path);
+            refused ||= own !== found && path.startsWith(own.path) && !(expansion && path === own.path);
         }
 
         // A template's object is checked on each page that uses it, and says the same each time.

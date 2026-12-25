@@ -3167,4 +3167,16 @@ mod tests {
         assert_eq!(r.document_display_list(html, (4.0, 3.0)).unwrap_err(), "HTML document: it has no root element");
         assert!(r.render_document("<p>next</p>", (4.0, 3.0)).is_ok());
     }
+
+    #[test]
+    fn lays_out_blocks_inside_math_content() {
+        // The render_document fuzzer's input (#1154): a block inside `<mi>` left the layout tree inconsistent, which
+        // a debug build asserts.
+        let mut r = Renderer::new();
+        if let Some(font) = liberation_sans() {
+            r.add_font(font);
+        }
+        assert!(r.render_document("<math><mi>x</ath>6m<div>ath>6", (4.0, 3.0)).is_ok());
+        assert!(r.render_document("<p>next</p>", (4.0, 3.0)).is_ok());
+    }
 }

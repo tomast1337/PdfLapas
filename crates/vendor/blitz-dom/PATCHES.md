@@ -117,6 +117,15 @@ way upstream blitz-dom 0.3.0-beta.8 does, without beta.8's other changes:
   `Display::GridLanes` lays out as a grid (`src/layout/mod.rs`, never reached: stylo_taffy's `grid-lanes` feature is
   off); the new `alignment-baseline` keywords map to Parley's nearest, as upstream (`src/stylo_to_parley.rs`).
 
+## Stale layout children in an inline layout (#1154)
+
+A box whose display changes so that it becomes part of an inline layout (an inline `display: inline` or
+`display: contents` element its inline root walks through) kept the `layout_children` it had as a box, while the
+walk re-parented those children to the inline root. `resolve`'s debug check of `layout_parent` then failed: the
+fuzzer's `<math><mi>x<div>…` turned `<math>` from a box (around a block in `<mi>`) into inline content once
+pdf-core's MathML rules made `<mi>` an inline-block. `find_inline_layout_embedded_boxes_recursive`
+(`src/layout/construct.rs`) now clears them, as a fresh construction leaves them.
+
 ## Dropping it
 
 Drop this directory and the two `[patch.crates-io]` entries once a release that the project's parley and stylo pins
@@ -127,4 +136,4 @@ the paged and CSS fidelity suites. The list changes stay until upstream numbers 
 the `list-markers` and `list-numbering` fixtures. The request destination stays until upstream's requests say what they
 fetch: then check the `resources/` fixtures of the paged suite. The layout size stays until upstream lets the initial containing block
 differ from the viewport: then check the `named/` fixtures of the paged suite. The Simplified Chinese key stays until fontique keys `zh-CN`
-apart from no language. To update instead, unpack the new `.crate` here, reapply these changes and update this file.
+apart from no language. The stale layout children fix stays until upstream's inline layout clears them. To update instead, unpack the new `.crate` here, reapply these changes and update this file.

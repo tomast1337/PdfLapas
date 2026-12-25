@@ -273,7 +273,9 @@ root=$PWD
 # justified paragraph (#1135), 2,732,298 -> 2,732,280 B measured; budget = that size.
 # +18,786 B: Stylo 0.26 with stylo_taffy 0.3.0-beta.8, taffy 0.17 and rustc 1.96.0, stylo vendored (#1128),
 # 2,732,280 -> 2,751,066 B measured; budget = that size.
-GZIP_BUDGET=2751066
+# -95 B: a document without a root element refused, stale layout children cleared in inline layout (#1154),
+# 2,751,066 -> 2,750,971 B measured; budget = that size.
+GZIP_BUDGET=2750971
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

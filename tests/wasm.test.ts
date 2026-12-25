@@ -1589,6 +1589,15 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
         expect(performance.now() - start).toBeLessThan(1_000);
     });
 
+    test("the render_document fuzzer's documents are refused or drawn, and the renderer keeps rendering (#1154)", async () => {
+        const renderer = await createWasmRenderer({ fonts: systemFonts });
+
+        // `<?xml` sends Blitz to its XML parser, which builds no element here.
+        await expect(renderer.render({ html: "<?xml\r\r\r\r\r<style>\u0012\r<#hpc\0", pageSize: PAGE })).rejects.toThrow("HTML document: it has no root element");
+        expect(ascii(await renderer.render({ html: "<math><mi>x</ath>6m<div>ath>6", pageSize: PAGE }))).toMatch(/^%PDF/);
+        expect(ascii(await renderer.render({ html: "<p>next</p>", pageSize: PAGE }))).toMatch(/^%PDF/);
+    });
+
     test("an SVG image draws every group within MAX_ELEMENT_DEPTH and is reported and skipped past it, as PDFKit does (#669)", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts, onUnsupported: "warn" });
         const pres = new PuppeteerGen(PAGE, { renderer });

@@ -305,8 +305,9 @@ export async function createWasmRendererPool(options: WasmRendererPoolOptions): 
         throw new Error(`createWasmRendererPool() needs renderTimeoutMs to be a positive integer number of milliseconds, got ${timeout}`);
     }
 
-    // Compiled once here; each worker only instantiates it.
-    const wasm = await WebAssembly.compile(await readWasmBinary());
+    // Compiled once here; each worker only instantiates it. `as`: readFile() never returns a SharedArrayBuffer view,
+    // though Node's types say it could.
+    const wasm = await WebAssembly.compile((await readWasmBinary()) as Uint8Array<ArrayBuffer>);
     // The font bytes once, in shared memory, rather than a copy per worker on top of the copy each renderer keeps.
     const fonts: Uint8Array[] = [];
 

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { renderedPage, renderedSlide } from "./renderedPage";
 import { Component, createElement, useEffect, useId } from "react";
 import { z } from "zod";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { registerReactComponent } from "../packages/react/src/index";
 
 type MetricProps = {
@@ -18,7 +18,7 @@ const geometry = { x: 1, y: 2, w: 3, h: 1 };
 
 test("React uses the shared Zod props schema for defaults and validation", () => {
     const schema = z.object({ label: z.string().default("Revenue"), value: z.number() });
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     registerReactComponent(p, "schema/metric", 1, Metric, { schema });
     const slide = p.addSlide();
@@ -32,7 +32,7 @@ test("React uses the shared Zod props schema for defaults and validation", () =>
 });
 
 test("React adapter renders typed function components through the HTML registry", () => {
-    const presentation = new PuppeteerGen();
+    const presentation = new PdfLapas();
 
     expect(registerReactComponent(presentation, "metric", 1, Metric, { schema: metricSchema })).toBe(presentation);
     const slide = presentation.addSlide();
@@ -46,7 +46,7 @@ test("React adapter renders typed function components through the HTML registry"
 });
 
 test("prop parsing validates saved data before rendering", () => {
-    const presentation = new PuppeteerGen();
+    const presentation = new PdfLapas();
 
     registerReactComponent(presentation, "metric", 1, Metric, {
         parseProps(props) {
@@ -72,7 +72,7 @@ test("useId stays unique across component types and slides, and deterministic ac
         return createElement("div", null, createElement("label", { htmlFor: id }, "Value"), createElement("input", { id, readOnly: true, value: "42" }));
     }
     function render() {
-        const p = new PuppeteerGen();
+        const p = new PdfLapas();
 
         registerReactComponent(p, "label", 1, Label, noProps);
         registerReactComponent(p, "other-label", 1, Label, noProps);
@@ -110,7 +110,7 @@ test("class components work and client effects do not run during static export",
 
         return createElement(ClassMetric, { label: "Total", value: 7 });
     }
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     registerReactComponent(p, "class", 1, WithEffect, noProps);
     p.addSlide().addComponent({ type: "class", version: 1, props: {} }, geometry);
@@ -122,7 +122,7 @@ test("renderer exceptions and duplicate registrations remain explicit", () => {
     function Broken(): never {
         throw new Error("React render failed");
     }
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     registerReactComponent(p, "broken", 1, Broken, noProps);
     expect(() => registerReactComponent(p, "broken", 1, Metric, { schema: metricSchema })).toThrow("already registered");
@@ -133,7 +133,7 @@ test("renderer exceptions and duplicate registrations remain explicit", () => {
 });
 
 test("prop parser return types are checked against the React component", () => {
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     registerReactComponent(p, "typecheck", 1, Metric, {
         // @ts-expect-error Metric requires a numeric value; options cannot widen its inferred props.
@@ -142,7 +142,7 @@ test("prop parser return types are checked against the React component", () => {
 });
 
 test("a component without a schema or parseProps is refused, since its props come from the model", () => {
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     // @ts-expect-error schema or parseProps is required.
     expect(() => registerReactComponent(p, "unchecked", 1, Metric)).toThrow('registerReactComponent("unchecked") needs a schema or parseProps');

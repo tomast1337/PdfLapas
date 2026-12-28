@@ -6,7 +6,7 @@
 // every context measured: CONTEXT_BOXES.
 import { type GlyphAdvances, PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
-import type { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../packages/pptxgenjs/src/node";
 
 /** Where the line sits: a text box aligned so, a shape's text rectangle, a one-cell table, or a right-to-left box. */
 export type BoxFloorContext = "left" | "center" | "right" | "justify" | "roundRect" | "ellipse" | "table" | "rtl";
@@ -132,7 +132,7 @@ export function boxFloorCases(font: GlyphAdvances): BoxFloorCase[] {
 }
 
 /** Each case in a box of its own slide, Arial, top anchored, as in the measured decks (a shape's insets follow its height). */
-export function boxFloorDeck(presentation: PuppeteerGen, cases: readonly BoxFloorCase[]): PuppeteerGen {
+export function boxFloorDeck(presentation: PdfLapas, cases: readonly BoxFloorCase[]): PdfLapas {
     for (const { context = "left", fontSize, text, insetPt, widthEmu } of cases) {
         const slide = presentation.addSlide();
         const line = `${text} xo`;

@@ -1,11 +1,11 @@
 # Core spec API (experimental)
 
 `@pdflapas/pptxgenjs/core` describes a document as plain data and turns it into the model, the HTML or the PDF that
-`PuppeteerGen` gives for the same deck. It is **experimental**: the spec types may change in a minor release. Design
+`PdfLapas` gives for the same deck. It is **experimental**: the spec types may change in a minor release. Design
 and plan: [#459](https://github.com/tomast1337/PdfLapas/issues/459), [design/NATIVE_API.md](design/NATIVE_API.md).
 
 It covers **text boxes, preset shapes, images, tables, components and SVG objects**. What it does not cover yet is
-listed under [Not yet](#not-yet); use `PuppeteerGen` for it meanwhile. A runnable example with every kind of object:
+listed under [Not yet](#not-yet); use `PdfLapas` for it meanwhile. A runnable example with every kind of object:
 [`examples/core-api.ts`](../examples/core-api.ts).
 
 ```ts
@@ -221,9 +221,9 @@ differently than asked without failing.
 `options.regions` adds `regions` ([Ids](#ids)). `options.target` is `"powerpoint"` (default) or `"libreoffice"`. `options.renderer` draws the PDF; under Node and Bun
 it defaults to the shared WASM renderer of `@pdflapas/pptxgenjs` (`closeDefaultRenderer()` frees it); the browser
 build needs one, such as `createWasmRenderer({ fonts })`. `options.imageSources` confines and limits the image paths and
-URLs a spec reads, as the PuppeteerGen option does: a server that builds specs it did not write sets `baseDir` or
+URLs a spec reads, as the PdfLapas option does: a server that builds specs it did not write sets `baseDir` or
 `allowLocalPaths: false`, and `allowedHosts`. `options.components` is called once per build with a registrar whose
-`registerComponent(type, version, definition)` is PuppeteerGen's, so `registerReactComponent()` of `@pdflapas/react`
+`registerComponent(type, version, definition)` is PdfLapas's, so `registerReactComponent()` of `@pdflapas/react`
 takes it as it takes a presentation:
 
 ```ts
@@ -268,7 +268,7 @@ top-aligned. The result, in inches from the box's top-left corner (insets includ
 - `warnings`: what the layout could not do as asked, such as a face the renderer does not have (the text is measured,
   and drawn, in its fallback face).
 
-`PuppeteerGen` has the same method for PptxGenJS-style code: `pres.measureText(text, options)` takes `addText()`'s
+`PdfLapas` has the same method for PptxGenJS-style code: `pres.measureText(text, options)` takes `addText()`'s
 text and options and measures the box `addText()` would add, as drawn (its `valign`, insets and `fit` included),
 without adding it or changing the presentation.
 
@@ -286,7 +286,7 @@ what that renderer draws, line breaks and positions, for both targets:
 To draw with PDFKit or Chromium and still measure, measure with a WASM renderer holding the same fonts, knowing its
 lines can break elsewhere than the renderer that draws them.
 
-**Vertical text.** On `PuppeteerGen`, a box with `vert` is measured as drawn, in the box turned so its lines (columns
+**Vertical text.** On `PdfLapas`, a box with `vert` is measured as drawn, in the box turned so its lines (columns
 on the page) run left to right, with the same fields as horizontal text:
 
 | `vert`                            | Turned                           | `x`, `width`                  | `top`, `baseline`, `bottom`  | `height`                            |
@@ -396,7 +396,7 @@ carries none in the laid-out spec, so each id is there once, and its region stil
 paragraph id has one region in each box it lands in, `path` its place in the laid-out spec. Region paths name the
 laid-out spec, which is the expanded spec when there is no flow.
 
-`PuppeteerGen` has the same layout as `addFlow()`, in `addText()`'s terms ([USAGE.md, "Flowing
+`PdfLapas` has the same layout as `addFlow()`, in `addText()`'s terms ([USAGE.md, "Flowing
 text"](USAGE.md#flowing-text-addflow)).
 
 Not done: text that runs right to left, and vertical text (`measureText` measures it; a flow lays its lines across the
@@ -415,11 +415,11 @@ every problem as `{ path, message }`, with paths such as `pages[1].objects[0].fr
 that is not one drawable `<svg>` root, throw one too, when the object is laid out. Errors reading an image
 (`UnresolvedImageError`, a missing file, a refused URL), a component's own validation and rendering errors, a
 registration that fails (a type registered twice), and the renderer's errors (`UnsupportedFeatureError`,
-`MissingFontError`) come through as they do for PuppeteerGen. The spec is copied, never modified.
+`MissingFontError`) come through as they do for PdfLapas. The spec is copied, never modified.
 
 ## Not yet
 
-Use `PuppeteerGen` for these meanwhile:
+Use `PdfLapas` for these meanwhile:
 
 - Text direction, autofit, shadows of text boxes and shapes, glow, gradient fills, transparency of fills and lines,
   line heads, link tooltips, a bullet colour or picture.

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "vitest";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 
@@ -7,7 +7,7 @@ afterAll(closeBrowser);
 
 /** A deck with a link and a table, printed by `renderer`, as latin1 text. Layout does not matter here, only the PDF's objects. */
 async function printed(renderer: PuppeteerPdfRenderer): Promise<string> {
-    const pres = new PuppeteerGen(undefined, { renderer });
+    const pres = new PdfLapas(undefined, { renderer });
     const slide = pres.addSlide();
 
     slide.addText([{ text: "Lorem ipsum", options: { hyperlink: { url: "https://example.com/" } } }], { x: 1, y: 0.5, w: 4, h: 0.5, fontFace: "Arial" });

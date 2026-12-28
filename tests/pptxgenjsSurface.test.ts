@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import pptxgen from "pptxgenjs";
 import { API_COMPATIBILITY, type ApiEntry } from "../packages/pptxgenjs/src/compatibility";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { UnsupportedFeatureError } from "../packages/pptxgenjs/src/UnsupportedFeatureError";
 
 function namesWith(table: Readonly<Record<string, ApiEntry>>, statuses: readonly ApiEntry["status"][]): string[] {
@@ -17,7 +17,7 @@ function namesWith(table: Readonly<Record<string, ApiEntry>>, statuses: readonly
 }
 
 // One call per unsupported or partial member: each must throw UnsupportedFeatureError.
-const PROBES: Record<"presentation" | "slide", Record<string, (pres: PuppeteerGen) => unknown>> = {
+const PROBES: Record<"presentation" | "slide", Record<string, (pres: PdfLapas) => unknown>> = {
     presentation: {},
     slide: {
         addMedia: pres => pres.addSlide().addMedia({ type: "video", path: "movie.mp4", x: 0, y: 0, w: 1, h: 1 }),
@@ -49,8 +49,8 @@ describe("the pptxgenjs 4.0.1 runtime surface", () => {
             expect(Object.keys(table).filter(name => !runtime.includes(name))).toEqual([]);
         });
 
-        test(`PuppeteerGen's ${surface} has every implemented, partial and unsupported member`, () => {
-            const pres = new PuppeteerGen();
+        test(`PdfLapas's ${surface} has every implemented, partial and unsupported member`, () => {
+            const pres = new PdfLapas();
             const ours = surface === "presentation" ? pres : pres.addSlide();
             const expected = namesWith(table, ["implemented", "partial", "unsupported"]);
 
@@ -64,7 +64,7 @@ describe("the pptxgenjs 4.0.1 runtime surface", () => {
                     name,
                     error: (() => {
                         try {
-                            probe(new PuppeteerGen());
+                            probe(new PdfLapas());
                         } catch (error) {
                             return error instanceof UnsupportedFeatureError;
                         }

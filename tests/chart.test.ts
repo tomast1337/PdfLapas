@@ -9,7 +9,7 @@ import { formatChartNumber } from "../packages/pptxgenjs/src/chart/format";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { normalizeChart } from "../packages/pptxgenjs/src/normalize/chart";
 import { normalizeColor } from "../packages/pptxgenjs/src/normalize/style";
-import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapas, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { unresolvedModelHtml } from "../packages/pptxgenjs/src/render/document";
 
 // The OOXML tick-mark names, untyped in PptxGenJS: its typed "inside" and "outside" draw no tick (#630).
@@ -93,7 +93,7 @@ describe("chart normalization and rendering", () => {
     });
 
     test("renders supported charts as inline SVG and remains chainable", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
         const result = slide.addChart("bar", categoricalData, {
             x: 1,
@@ -121,7 +121,7 @@ describe("chart normalization and rendering", () => {
     test("keeps every axis label inside the chart frame, less the plot-area gap, as PowerPoint sizes the plot area", () => {
         // #443: "$120,000" on a column chart's value axis, long names on a horizontal bar chart's category axis and its last
         // value label, centered on the plot's right edge, overflowed the fixed 6% and 2% gutters and were clipped.
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
         const names = ["Lorem ipsum dolor", "Sit amet", "Consectetur elit"];
         const options = { y: 0.5, w: 4.4, h: 4.1, fontSize: 11, valAxisMinVal: 0, valAxisLabelFormatCode: "$#,##0" } as const;
@@ -156,7 +156,7 @@ describe("chart normalization and rendering", () => {
     });
 
     test("renders every initial 2D chart family", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addChart("line", categoricalData, { x: 0, y: 0, w: 3, h: 2 });
@@ -178,7 +178,7 @@ describe("chart normalization and rendering", () => {
 
     test("sizes the pie in the plot area the title and legend leave and the hole as the target reads c:holeSize (#468)", () => {
         // The first slice's outer arc starts at 12 o'clock: its top is the ring's top, its x the ring's center.
-        const ring = (presentation: PuppeteerGen, type: "pie" | "doughnut", options: PptxGenJS.IChartOpts) => {
+        const ring = (presentation: PdfLapas, type: "pie" | "doughnut", options: PptxGenJS.IChartOpts) => {
             presentation.addSlide().addChart(type, [categoricalData[0]!], { x: 0, y: 0, w: 4.4, h: 4.1, ...options });
             const path = renderedPage(presentation).querySelector('.slide-chart path[ecmeta_ssr_type="chart"]');
             const numbers = (path?.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
@@ -191,7 +191,7 @@ describe("chart normalization and rendering", () => {
         const inset = pointsToPixels(pt(layout.insetPt));
         // A bottom legend: two insets and 1.05 legend font sizes below the ring, an inset above it.
         const radius = (height - inset - (2 * inset + pointsToPixels(pt(10)) * layout.legendBandEm)) / 2;
-        const pie = ring(new PuppeteerGen(), "pie", { showLegend: true, legendPos: "b" }).numbers;
+        const pie = ring(new PdfLapas(), "pie", { showLegend: true, legendPos: "b" }).numbers;
 
         // ECharts starts the slice at the arc's top (M cx top), then its radius (A r r).
         expect(pie[0]).toBeCloseTo(width / 2, 1);
@@ -199,27 +199,27 @@ describe("chart normalization and rendering", () => {
         expect(pie[2]).toBeCloseTo(radius, 1);
 
         // A title band: 2% of the height, 1.7 title font sizes and 14pt.
-        const titled = ring(new PuppeteerGen(), "pie", { showTitle: true, title: "T" }).numbers;
+        const titled = ring(new PdfLapas(), "pie", { showTitle: true, title: "T" }).numbers;
         const titleBand = height * PPTX_DEFAULTS.chart.plotAreaGapRatio + pointsToPixels(pt(18)) * layout.titleBandEm + pointsToPixels(pt(layout.titleBandPt));
 
         expect(titled[1]).toBeCloseTo(titleBand, 1);
         expect(titled[2]).toBeCloseTo((height - titleBand - inset) / 2, 1);
 
         // LibreOffice draws every hole at half the ring; PowerPoint reads holeSize.
-        const holeSize = (presentation: PuppeteerGen) => {
+        const holeSize = (presentation: PdfLapas) => {
             const object = ring(presentation, "doughnut", { holeSize: 75 }).model;
 
             return object?.kind === "chart" ? object.chart.doughnutHoleSize : undefined;
         };
 
-        expect(holeSize(new PuppeteerGen())).toBe(PPTX_DEFAULTS.chart.doughnutHoleSizePct);
-        expect(holeSize(new PuppeteerGenPowerPoint())).toBe(75);
+        expect(holeSize(new PdfLapas())).toBe(PPTX_DEFAULTS.chart.doughnutHoleSizePct);
+        expect(holeSize(new PdfLapasPowerPoint())).toBe(75);
     });
 
     test("draws no slice labels on pie and doughnut charts, as PptxGenJS's per-point c:dLbl turn them off", () => {
         // PptxGenJS 4.0.1 writes, for each point, `<c:dLbl>` with showVal, showCatName and showPercent "0" when
         // showValue, showLabel and showPercent are unset: PowerPoint and LibreOffice draw no slice labels.
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addChart("pie", [categoricalData[0]!], { x: 0, y: 0, w: 3, h: 2 });
@@ -325,7 +325,7 @@ describe("chart normalization and rendering", () => {
     });
 
     test("draws area, radar, scatter, bubble and bar3D data labels with the series name and the value", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
         const one = [{ name: "North", labels: ["A", "B", "C"], values: [3, 5, 4] }];
 
@@ -347,19 +347,19 @@ describe("chart normalization and rendering", () => {
 
     test("joins a series name and a value with the target's separator", () => {
         const one = [{ name: "North", labels: ["A", "B", "C"], values: [3, 5, 4] }];
-        const label = (presentation: PuppeteerGen) => {
+        const label = (presentation: PdfLapas) => {
             presentation.addSlide().addChart("bar", one, { x: 0, y: 0, w: 3, h: 2, showValue: true, showSerName: true });
 
             return Array.from(renderedPage(presentation).querySelectorAll(".slide-chart svg text"), text => text.textContent ?? "");
         };
 
         // LibreOffice prints "North; 5", PowerPoint "North, 5" (#477, #568).
-        expect(label(new PuppeteerGen())).toContain("North; 5");
-        expect(label(new PuppeteerGenPowerPoint())).toContain("North, 5");
+        expect(label(new PdfLapas())).toContain("North; 5");
+        expect(label(new PdfLapasPowerPoint())).toContain("North, 5");
     });
 
     test("draws each bar and line value and each slice's category and percentage in the data-label style", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
         const thousands = [{ name: "S", labels: ["A", "B"], values: [1200, 3400] }];
 
@@ -386,7 +386,7 @@ describe("chart normalization and rendering", () => {
         // (213.2, 192.5) in the chart, the "20" label (bisector at 9 o'clock) left of a point 1.5mm outside the rim,
         // and keeps the inEnd ring 367px wide at (211.2, 196.8), "20" right of a point 1.5mm inside it.
         expect(normalizeChart("pie", [categoricalData[0]!], { showValue: true, dataLabelPosition: "outEnd" }).dataLabels.position).toBe("outEnd");
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
         const data = [{ name: "S", labels: ["Lorem", "Ipsum", "Dolor", "Sit"], values: [40, 25, 20, 15] }];
 
@@ -418,7 +418,7 @@ describe("chart normalization and rendering", () => {
         // A 4.4 x 4.1in pie without title or legend: a 183.8px ring at (211.2, 196.8). LibreOffice centers explicit
         // bestFit labels 167 to 170px from its center, PowerPoint (with no dataLabelPosition) 162 to 168px.
         const data = [{ name: "S", labels: ["Lorem", "Ipsum", "Dolor", "Sit"], values: [40, 25, 20, 15] }];
-        const labels = (presentation: PuppeteerGen, content: string) => {
+        const labels = (presentation: PdfLapas, content: string) => {
             const found: { anchor: string | null; distance: number }[] = [];
 
             for (const text of renderedPage(presentation).querySelectorAll(".slide-chart svg text")) {
@@ -431,8 +431,8 @@ describe("chart normalization and rendering", () => {
 
             return found;
         };
-        const libreOffice = new PuppeteerGen();
-        const powerPoint = new PuppeteerGenPowerPoint();
+        const libreOffice = new PdfLapas();
+        const powerPoint = new PdfLapasPowerPoint();
 
         libreOffice.addSlide().addChart("pie", data, { x: 0, y: 0, w: 4.4, h: 4.1, showValue: true, dataLabelPosition: "bestFit" });
         powerPoint.addSlide().addChart("pie", data, { x: 0, y: 0, w: 4.4, h: 4.1, showValue: true });
@@ -448,7 +448,7 @@ describe("chart normalization and rendering", () => {
         }
 
         // With no dataLabelPosition LibreOffice draws them at ctr's mid-radius (pieUnsetLabelPosition).
-        const unset = new PuppeteerGen();
+        const unset = new PdfLapas();
 
         unset.addSlide().addChart("pie", data, { x: 0, y: 0, w: 4.4, h: 4.1, showValue: true });
         expect(unset.getModel().slides[0]?.objects[0]).toMatchObject({ chart: { dataLabels: { position: "ctr" } } });
@@ -457,7 +457,7 @@ describe("chart normalization and rendering", () => {
         expect(normalizeChart("pie", data, { showValue: true, dataLabelPosition: "bestFit" }, "libreoffice").dataLabels.position).toBe("bestFit");
 
         // A 0.72 degree slice is too narrow for its label, which goes outside the ring, shrunk to make room for it (#572).
-        const narrow = new PuppeteerGen();
+        const narrow = new PdfLapas();
 
         narrow.addSlide().addChart("pie", [{ name: "S", labels: ["Lorem", "Ipsum"], values: [499, 1] }], { x: 0, y: 0, w: 4.4, h: 4.1, showValue: true, dataLabelPosition: "bestFit" });
         const sector = renderedPage(narrow).querySelector(".slide-chart svg path")?.getAttribute("d") ?? "";
@@ -478,7 +478,7 @@ describe("chart normalization and rendering", () => {
     test("shrinks a bestFit pie's ring for each label too wide for its slice of LibreOffice's first, small ring, and keeps it for PowerPoint (#572)", () => {
         // LibreOffice 26.2.7 on a 6 x 4.4in pie, 12pt Arial percentages at 96 dpi: a 40/25/20/15 ring 395px wide, a
         // 70/15/8/4/3 one 373px, though every label of both lies in its slice. PowerPoint keeps both at 393px.
-        const ringWidth = (values: number[], presentation: PuppeteerGen = new PuppeteerGen()) => {
+        const ringWidth = (values: number[], presentation: PdfLapas = new PdfLapas()) => {
             presentation.addSlide().addChart("pie", [{ name: "S", labels: values.map(String), values }], { x: 0, y: 0, w: 6, h: 4.4, showPercent: true, showValue: false, dataLabelPosition: "bestFit", dataLabelFontFace: "Arial" });
             let radius = 0;
 
@@ -491,20 +491,20 @@ describe("chart normalization and rendering", () => {
 
         expect(ringWidth([40, 25, 20, 15])).toBeCloseTo(395, -1);
         expect(ringWidth([70, 15, 8, 4, 3])).toBeCloseTo(373, -1);
-        expect(ringWidth([70, 15, 8, 4, 3], new PuppeteerGenPowerPoint())).toBeCloseTo(395, -1);
+        expect(ringWidth([70, 15, 8, 4, 3], new PdfLapasPowerPoint())).toBeCloseTo(395, -1);
     });
 
     test("wraps a long outEnd pie label where LibreOffice does, and keeps one line per field for PowerPoint (#558)", () => {
         const data = [{ name: "S", labels: ["Lorem", "Ipsum", "Dolor", "Sit"], values: [40, 25, 20, 15] }];
-        const texts = (presentation: PuppeteerGen) => {
+        const texts = (presentation: PdfLapas) => {
             presentation.addSlide().addChart("pie", data, { x: 0, y: 0, w: 4.4, h: 4.1, showLabel: true, showPercent: true, showValue: false, dataLabelPosition: "outEnd", dataLabelFontFace: "Arial" });
 
             return Array.from(renderedPage(presentation).querySelectorAll(".slide-chart svg text"), text => text.textContent);
         };
 
         // LibreOffice 26.2.6 wraps the label on the right to 80% of the room beside its rim point; the left ones fit.
-        expect(texts(new PuppeteerGen())).toEqual(expect.arrayContaining(["Lor", "em", "40", "%", "Dolor", "20%"]));
-        expect(texts(new PuppeteerGenPowerPoint())).toEqual(expect.arrayContaining(["Lorem", "40%", "Dolor", "20%"]));
+        expect(texts(new PdfLapas())).toEqual(expect.arrayContaining(["Lor", "em", "40", "%", "Dolor", "20%"]));
+        expect(texts(new PdfLapasPowerPoint())).toEqual(expect.arrayContaining(["Lorem", "40%", "Dolor", "20%"]));
     });
 
     test("draws a combo chart's areas behind its bars, on the ticks, and lists them where the target does (#538)", () => {
@@ -512,7 +512,7 @@ describe("chart normalization and rendering", () => {
         const bars: PptxGenJS.IChartMulti = { type: "bar", data: [{ name: "A", labels, values: [3, 5, 4, 7] }], options: {} };
         const areas: PptxGenJS.IChartMulti = { type: "area", data: [{ name: "R", labels, values: [2, 3, 2, 3] }], options: {} };
         const drawn = (target: "libreoffice" | "powerpoint", types: PptxGenJS.IChartMulti[]) => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
 
             // `as Function`: PptxGenJS types the second argument as data; a combo call passes the options there.
             (presentation.addSlide().addChart as Function)(types, { x: 0, y: 0, w: 4.4, h: 4.1, chartColors: ["4472C4", "ED7D31"], showLegend: true, legendPos: "b" });
@@ -547,7 +547,7 @@ describe("chart normalization and rendering", () => {
         expect(drawn("libreoffice", [areas, bars]).chart).toEqual({ categoriesOnTicks: true, legendListsAreasFirst: true });
         // An unstacked area group's series overlap: LibreOffice draws the first in front (firstAreaSeriesInFront).
         const overlapping = (target: "libreoffice" | "powerpoint") => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
             const twoAreas = { ...areas, data: [...areas.data, { name: "S", labels, values: [1, 2, 1, 2] }] };
 
             (presentation.addSlide().addChart as Function)([{ type: "line", data: [{ name: "L", labels, values: [4, 6, 5, 7] }], options: {} }, twoAreas], { x: 0, y: 0, w: 4.4, h: 4.1, chartColors: ["4472C4", "ED7D31"] });
@@ -573,7 +573,7 @@ describe("chart normalization and rendering", () => {
     });
 
     test("puts a negative bar's label past its own end, as LibreOffice 26.2 does (#478)", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
         const data = [{ name: "S", labels: ["A", "B", "C", "D"], values: [5, -3, 7, -6] }];
 
@@ -679,7 +679,7 @@ describe("chart normalization and rendering", () => {
     });
 
     test("draws the category labels, title and gridlines in their own style and lowers the plot for the title", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
         const options = { y: 0, w: 4, h: 3 } as const;
 
@@ -739,7 +739,7 @@ describe("chart normalization and rendering", () => {
         expect(normalizeChart("bar", categoricalData, { plotArea: { border: {}, fill: { transparency: 50 } } }).plotArea).toMatchObject({ fill: { visible: false }, borderVisible: true, borderColor: "#363636", borderWidth: 1 });
 
         // Out-of-range values are dropped with PptxGenJS's warning in warnings(), then `|| default`: w 0 is the full width.
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addChart("bar", categoricalData, { layout: { x: 2, y: 0.1, w: 0, h: -1 } });
         expect(normalizeChart("bar", categoricalData, { layout: { x: 2, y: 0.1, w: 0, h: -1 } }).plotLayout).toEqual({ x: 0, y: 0.1, w: 1, h: 1 });
@@ -765,7 +765,7 @@ describe("chart normalization and rendering", () => {
     });
 
     test("draws the plot area fill and border on the plot rectangle and places it by the manual layout", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addChart("bar", categoricalData, { x: 0, y: 0, w: 4, h: 3, plotArea: { fill: { color: "F2F2F2" }, border: { pt: 1, color: "7F7F7F" } }, layout: { x: 0.25, y: 0.1, w: 0.5, h: 0.6 } });
@@ -1029,7 +1029,7 @@ describe("chart normalization and rendering", () => {
     test("draws a horizontal combo chart's line across the categories or along the bars, as the target does (#696)", () => {
         // PowerPoint's PDF export of the bar and line combo B2 (bar type barDir bar, the chart's unset): horizontal bars and
         // the line as on a column chart; LibreOffice 26.2 draws the line along the bars.
-        const linePoints = (presentation: PuppeteerGen) => {
+        const linePoints = (presentation: PdfLapas) => {
             presentation.addSlide().addChart(
                 [
                     { type: "bar", data: categoricalData, options: { barDir: "bar" } },
@@ -1051,7 +1051,7 @@ describe("chart normalization and rendering", () => {
             // A bar's extent across and up.
             return { bar: [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)], points: points.slice(0, 3) };
         };
-        const powerPoint = linePoints(new PuppeteerGenPowerPoint());
+        const powerPoint = linePoints(new PdfLapasPowerPoint());
         const [p0, p1, p2] = powerPoint.points;
 
         expect(powerPoint.bar[0] ?? 0).toBeGreaterThan(powerPoint.bar[1] ?? 0);
@@ -1062,7 +1062,7 @@ describe("chart normalization and rendering", () => {
         expect(p1?.[1] ?? 0).toBeLessThan(p0?.[1] ?? 0);
         expect((p0?.[1] ?? 0) - (p1?.[1] ?? 0)).toBeCloseTo((p1?.[1] ?? 0) - (p2?.[1] ?? 0), 0);
         // Along the bars: y by category (A at the bottom), x right by the value.
-        const [q0, q1] = linePoints(new PuppeteerGen()).points;
+        const [q0, q1] = linePoints(new PdfLapas()).points;
 
         expect(q1?.[1] ?? 0).toBeLessThan(q0?.[1] ?? 0);
         expect(q1?.[0] ?? 0).toBeGreaterThan(q0?.[0] ?? 0);
@@ -1088,7 +1088,7 @@ describe("chart normalization and rendering", () => {
         // value axis up the plot's right edge, numbered 0..10 right of it in B5, left of the category names in B6; the
         // line at each secondary category's middle, at its value up that axis.
         const drawn = (chartOptions: PptxGenJS.IChartOpts, barType: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGenPowerPoint();
+            const presentation = new PdfLapasPowerPoint();
 
             // PptxGenJS takes a combo chart's options second, where its declarations type the data.
             (presentation.addSlide().addChart as Function)(combo({ ...both, chartColors: ["000000"] }, barType), { x: 0, y: 0, w: 6, h: 4.5, ...axes, ...chartOptions });
@@ -1185,7 +1185,7 @@ describe("chart normalization and rendering", () => {
         // The SVG: the secondary labels in their color, reversed, and its title; the primary labels below them on
         // PowerPoint, at their height on LibreOffice.
         const labels = (target: "libreoffice" | "powerpoint") => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
 
             const slide = presentation.addSlide();
 
@@ -1237,7 +1237,7 @@ describe("chart normalization and rendering", () => {
     test("numbers a scatter chart's x axis as PowerPoint does, from 0 by the room its labels leave (scatterXAxisScale, #616)", () => {
         // The x axis's labels, the lowest texts (the y labels stand beside a y axis at x 0, #584).
         const xLabels = (target: "libreoffice" | "powerpoint", x: number[], wide: boolean, count: number): string[] => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
 
             presentation.addSlide().addChart(
                 "scatter",
@@ -1278,7 +1278,7 @@ describe("chart normalization and rendering", () => {
 
     test("keeps a bar3D date axis's labels above its data table on PowerPoint (#631)", () => {
         const labels = (target: "libreoffice" | "powerpoint"): string[] => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
             const data = [{ name: "Lorem", labels: ["45294", "45303", "45316", "45327", "45342", "45353"], values: [3, 5, 4, 7, 6, 8] }];
 
             presentation.addSlide().addChart("bar3D", data, { x: 0, y: 0, w: 4.4, h: 3, showDataTable: true, catLabelFormatCode: "mmm-yy", catAxisBaseTimeUnit: "months" });
@@ -1294,7 +1294,7 @@ describe("chart normalization and rendering", () => {
 
     test("counts a scatter or bubble y axis's step room over the padded range on PowerPoint (#643)", () => {
         const count = (type: "scatter" | "bubble" | "line"): unknown => {
-            const presentation = new PuppeteerGen(undefined, { target: "powerpoint" });
+            const presentation = new PdfLapas(undefined, { target: "powerpoint" });
 
             presentation.addSlide().addChart(type, type === "line" ? categoricalData : type === "bubble" ? bubbleData : scatterData, { x: 0, y: 0, w: 4.4, h: 2.1 });
             const object = presentation.getModel().slides[0]?.objects[0];
@@ -1309,7 +1309,7 @@ describe("chart normalization and rendering", () => {
 
     test("steps a bar3D value axis by the target's label heights per step (bar3DLabelHeightsPerStep, #541)", () => {
         const ticks = (target: "libreoffice" | "powerpoint", options: PptxGenJS.IChartOpts = {}, series: number[][] = [[3, 5, 4, 7]]): string[] => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
             const data = series.map((values, index) => ({ name: `S${index + 1}`, labels: ["Q1", "Q2", "Q3", "Q4"], values }));
 
             presentation.addSlide().addChart("bar3D", data, { x: 1, y: 1.3, w: 3.2, h: 3, showLegend: true, legendPos: "b", ...options });
@@ -1349,7 +1349,7 @@ describe("chart normalization and rendering", () => {
 
     test("steps a 2D value axis by the room its labels have on the target (valueAxisStepRoom, #585, #589)", () => {
         const scale = (target: "libreoffice" | "powerpoint", type: "bar" | "line", values: number[], options: PptxGenJS.IChartOpts, names = ["A", "B", "C", "D"]): string => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
 
             presentation.addSlide().addChart(type, [{ name: "Lorem", labels: names, values }], { x: 0.3, y: 0.7, w: 6, valAxisLabelFontFace: "Arial", valAxisLabelFontSize: 10, ...options });
             const svg = renderedPage(presentation).querySelector(".slide-chart svg");
@@ -1389,7 +1389,7 @@ describe("chart normalization and rendering", () => {
     test("steps a bar3D value axis as LibreOffice does, by valAxisMajorUnit when set (#541)", () => {
         const one: PptxGenJS.OptsChartData[] = [{ name: "Lorem", labels: ["A", "B", "C", "D"], values: [3, 5, 4, 7] }];
         const ticks = (options: PptxGenJS.IChartOpts, h = 4.8): string[] => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart("bar3D", one, { x: 0.5, y: 0.6, w: 9, h, fontFace: "Arial", valAxisLabelFontSize: 14, ...options });
             const svg = renderedPage(presentation).querySelector(".slide-chart svg");
@@ -1405,7 +1405,7 @@ describe("chart normalization and rendering", () => {
         expect(ticks({ valAxisMaxVal: 10 })).toEqual(["0", "2", "4", "6", "8", "10"]);
         expect(ticks({ valAxisMinVal: 2, valAxisMaxVal: 9 })).toEqual(["2", "3", "4", "5", "6", "7", "8", "9"]);
         // The labels take the value axis's font and format.
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addChart("bar3D", one, { x: 0, y: 0, w: 6, h: 4, valAxisLabelFontSize: 9, valAxisLabelColor: "FF0000", valAxisLabelFormatCode: "0.0" });
         const label = renderedPage(presentation).querySelector(".slide-chart svg text[text-anchor='end']");
@@ -1415,7 +1415,7 @@ describe("chart normalization and rendering", () => {
 
     test("names the bar3D depth slots only when there are several, or a single series where the target does (#541)", () => {
         const depthLabels = (data: PptxGenJS.OptsChartData[], options: PptxGenJS.IChartOpts = {}, target: "libreoffice" | "powerpoint" = "libreoffice"): (string | null)[] => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
 
             presentation.addSlide().addChart("bar3D", data, { x: 0, y: 0, w: 6, h: 4, ...options });
 
@@ -1438,7 +1438,7 @@ describe("chart normalization and rendering", () => {
     test("shapes a bar3D box like its plot area where the target does (bar3DBox)", () => {
         // The value axis's drawn length in points, from its 0 label to its 10 label.
         const axisLength = (grouping: "clustered" | "standard", w: number, series: number[][]): number => {
-            const presentation = new PuppeteerGen(undefined, { target: "powerpoint" });
+            const presentation = new PdfLapas(undefined, { target: "powerpoint" });
             const data = series.map((values, index) => ({ name: `S${index + 1}`, labels: ["Q1", "Q2", "Q3", "Q4"], values }));
 
             presentation.addSlide().addChart("bar3D", data, {
@@ -1485,7 +1485,7 @@ describe("chart normalization and rendering", () => {
     test("stands a clustered bar3D chart's series side by side in one depth row where the target does (bar3DClusteredSideBySide)", () => {
         // Each bar's front face: its left x and its bottom y, per series, in the first category.
         const fronts = (target: "libreoffice" | "powerpoint"): { x: number; y: number }[] => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
 
             presentation.addSlide().addChart("bar3D", categoricalData, { x: 0, y: 0, w: 6, h: 4, barGrouping: "clustered" });
             const marks = renderedPage(presentation).querySelectorAll(".bar3d-mark[data-category='0']");
@@ -1519,7 +1519,7 @@ describe("chart normalization and rendering", () => {
         const shapes = ["box", "cylinder", "cone", "coneToMax", "pyramid", "pyramidToMax"] as const;
 
         for (const shape of shapes) {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart("bar3D", categoricalData, {
                 x: 0,
@@ -1539,7 +1539,7 @@ describe("chart normalization and rendering", () => {
 
     test("escapes the bar3D title, series names and model strings it writes into attributes (#283)", () => {
         const tricky = `a<b & "c" 'd'`;
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addChart(
             "bar3D",
@@ -1575,7 +1575,7 @@ describe("chart normalization and rendering", () => {
 
     test("projects bar3D through the view3D camera PptxGenJS writes", () => {
         const walls = (options: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart("bar3D", categoricalData, { x: 0, y: 0, w: 6, h: 3.3, ...options });
             const page = renderedPage(presentation);
@@ -1607,7 +1607,7 @@ describe("chart normalization and rendering", () => {
 
     test("sizes the automatic plot-area bands from the text, not the chart height, as LibreOffice lays them out (#528)", () => {
         const chartPlot = (hInches: number, options: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart("bar", categoricalData, { x: 0, y: 0, w: 5, h: hInches, ...options });
             const svg = renderedPage(presentation).querySelector(".slide-chart svg");
@@ -1679,7 +1679,7 @@ describe("chart normalization and rendering", () => {
 
     test("places a top-right legend as each target draws it: beside the plot in LibreOffice, above it in PowerPoint (#536)", () => {
         const data = ["Lorem", "Ipsum", "Dolor"].map((name, index) => ({ name, labels: ["Q1", "Q2"], values: [index + 1, index + 2] }));
-        const layout = (presentation: PuppeteerGen, options: PptxGenJS.IChartOpts) => {
+        const layout = (presentation: PdfLapas, options: PptxGenJS.IChartOpts) => {
             presentation.addSlide().addChart("bar", structuredClone(data), { x: 0, y: 0, w: 4.4, h: 4.1, ...options });
             const svg = renderedPage(presentation).querySelector(".slide-chart svg");
             const rows: number[] = [];
@@ -1709,9 +1709,9 @@ describe("chart normalization and rendering", () => {
         const keySize = Math.round(legendPx * PPTX_DEFAULTS.chart.legendKeyFontRatio);
         // LibreOffice 26.2: in the chart's top corner, the first key centered 0.83 legend font sizes down, one entry every
         // 1.43; the plot keeps its top and its side band.
-        const libreOffice = layout(new PuppeteerGen(), { showLegend: true, legendPos: "tr" });
-        const libreOfficeRight = layout(new PuppeteerGen(), { showLegend: true, legendPos: "r" });
-        const plain = layout(new PuppeteerGen(), {});
+        const libreOffice = layout(new PdfLapas(), { showLegend: true, legendPos: "tr" });
+        const libreOfficeRight = layout(new PdfLapas(), { showLegend: true, legendPos: "r" });
+        const plain = layout(new PdfLapas(), {});
         const vertical = PPTX_DEFAULTS.chart.verticalLegend;
 
         expect(libreOffice.keys[0]?.y ?? NaN).toBeCloseTo(vertical.firstKeyCenterEm * legendPx - keySize / 2, 1);
@@ -1723,8 +1723,8 @@ describe("chart normalization and rendering", () => {
 
         // PowerPoint (its PDF export of a 4.4 x 4.1in stacked column chart): the first key's top 16.6px down, the last
         // key's bottom 70.6px, the top gridline 87.6px (14.6px without the legend), the plot area its full width.
-        const powerPoint = layout(new PuppeteerGenPowerPoint(), { showLegend: true, legendPos: "tr", barGrouping: "stacked" });
-        const powerPointPlain = layout(new PuppeteerGenPowerPoint(), { barGrouping: "stacked" });
+        const powerPoint = layout(new PdfLapasPowerPoint(), { showLegend: true, legendPos: "tr", barGrouping: "stacked" });
+        const powerPointPlain = layout(new PdfLapasPowerPoint(), { barGrouping: "stacked" });
 
         expect(Math.abs((powerPoint.keys[0]?.y ?? NaN) - 16.6)).toBeLessThan(0.6);
         expect(Math.abs((powerPoint.keys[2]?.y ?? NaN) + keySize - 70.6)).toBeLessThan(0.6);
@@ -1740,7 +1740,7 @@ describe("chart normalization and rendering", () => {
         const width = inchesToPixels(inches(4.4));
         // The gridlines' horizontal extent: the plot area's left and right edges.
         const plot = (type: "bar" | "line", options: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart(type, categoricalData, { x: 0, y: 0, w: 4.4, h: 4.1, showLegend: true, ...options });
             const xs: number[] = [];
@@ -1778,7 +1778,7 @@ describe("chart normalization and rendering", () => {
 
     test("draws a point marker as PptxGenJS's c:marker writes it: size in points, its outline, none on area series", () => {
         const markers = (type: "area" | "line" | "radar" | "scatter", options: PptxGenJS.IChartOpts = {}, target: "libreoffice" | "powerpoint" = "libreoffice") => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
 
             presentation.addSlide().addChart(type, categoricalData, { x: 0, y: 0, w: 5, h: 3, ...options });
 
@@ -1817,7 +1817,7 @@ describe("chart normalization and rendering", () => {
 
     test("fills an area series at chartColorsOpacity with no edge line, as PptxGenJS writes its c:spPr (#520)", () => {
         const areaPaths = (options: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart("area", categoricalData, { x: 0, y: 0, w: 5, h: 3, chartColors: ["4472C4", "ED7D31"], lineSize: 3, ...options });
 
@@ -1835,7 +1835,7 @@ describe("chart normalization and rendering", () => {
 
     test("draws a standard area chart's first series in front where the target does (firstAreaSeriesInFront, #533)", () => {
         const drawn = (options: PptxGenJS.IChartOpts, target: "libreoffice" | "powerpoint" = "libreoffice") => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
 
             presentation.addSlide().addChart("area", categoricalData, { x: 0, y: 0, w: 5, h: 3, chartColors: ["4472C4", "ED7D31"], ...options });
             const object = presentation.getModel().slides[0]?.objects[0];
@@ -1869,7 +1869,7 @@ describe("chart normalization and rendering", () => {
         ];
         // The stroked, unfilled series paths (axis and grid lines are gray).
         const seriesLines = (options: PptxGenJS.IChartOpts = {}) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart("scatter", xyData, { x: 0, y: 0, w: 5, h: 3, chartColors: ["4472C4", "ED7D31"], ...options });
             const lines = [];
@@ -1894,7 +1894,7 @@ describe("chart normalization and rendering", () => {
         expect(seriesLines({ lineDataSymbol: "none" })).toHaveLength(2);
 
         // The markers keep their outline in the series color.
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addChart("scatter", xyData, { x: 0, y: 0, w: 5, h: 3, chartColors: ["4472C4", "ED7D31"] });
         const marker = renderedPage(presentation).querySelector('.slide-chart path[ecmeta_ssr_type="chart"][ecmeta_series_index="1"][ecmeta_data_index]');
@@ -1913,7 +1913,7 @@ describe("chart normalization and rendering", () => {
         ];
         // The gridlines: vertical ones at each x step, horizontal ones at each y step.
         const steps = (options: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart("scatter", structuredClone(xyData), { x: 0, y: 0, w: 5, h: 3, ...options });
             const columns: number[] = [];
@@ -1985,7 +1985,7 @@ describe("chart normalization and rendering", () => {
 
         // The vertical (x) and horizontal (y) split lines, by their stroke.
         const gridStrokes = (type: "bubble" | "scatter", options: PptxGenJS.IChartOpts = {}) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
             const data = type === "bubble" ? [xyData[0]!, { ...xyData[1]!, sizes: [1, 2, 3, 4] }] : xyData;
 
             presentation.addSlide().addChart(type, data, { x: 0, y: 0, w: 5, h: 3, ...options });
@@ -2017,7 +2017,7 @@ describe("chart normalization and rendering", () => {
 
     test("keys bar entries with a square 0.6 of the legend font size and keeps line entries as a line", () => {
         const legendKeys = (type: "bar" | "line", options: PptxGenJS.IChartOpts = {}) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart(type, categoricalData, { x: 0, y: 0, w: 5, h: 3, showLegend: true, legendPos: "b", ...options });
 
@@ -2029,7 +2029,7 @@ describe("chart normalization and rendering", () => {
         expect(legendKeys("bar", { legendFontSize: 20 })).toEqual(["M0 0L16 0L16 16L0 16Z", "M0 0L16 0L16 16L0 16Z"]);
         expect(legendKeys("line").some(d => d?.includes("L8 8"))).toBe(false);
 
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addChart("bar3D", categoricalData, { x: 0, y: 0, w: 5, h: 3, showLegend: true });
         const key = renderedPage(presentation).querySelector(".slide-chart rect");
@@ -2050,7 +2050,7 @@ describe("chart normalization and rendering", () => {
         expect(varies("bar", categoricalData, { chartColors: ["4472C4", "ED7D31"] })).toEqual([false, false]);
         expect(varies("line", one, { chartColors: ["4472C4", "ED7D31"] })).toEqual([false]);
 
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addChart("bar", one, { x: 0, y: 0, w: 5, h: 3, chartColors: ["4472C4", "ED7D31"], showLegend: true, legendPos: "b" });
         const svg = renderedPage(presentation).querySelector(".slide-chart svg");
@@ -2077,7 +2077,7 @@ describe("chart normalization and rendering", () => {
         expect(points("bar3D", { chartColors: ["FF0000"] })).toEqual({ fill: undefined, lines: undefined });
         expect(normalizeChart("bar3D", categoricalData, { chartColors: colors }).series.map(series => series.pointLineColors)).toEqual([undefined, undefined]);
 
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addChart("bar3D", one, { x: 0, y: 0, w: 5, h: 3, chartColors: colors, showLegend: true, legendPos: "b" });
@@ -2098,7 +2098,7 @@ describe("chart normalization and rendering", () => {
         const colors = ["FF0000", "00AA00"];
         // Each chart's legendListsPoints, and its legend entries as [text, key fill, key outline].
         const drawn = (target: "libreoffice" | "powerpoint", type: PptxGenJS.CHART_NAME, data: PptxGenJS.OptsChartData[], options: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
 
             presentation.addSlide().addChart(type, data, { x: 0, y: 0, w: 5, h: 3, chartColors: colors, showLegend: true, legendPos: "b", ...options });
             const object = presentation.getModel().slides[0]?.objects[0];
@@ -2150,7 +2150,7 @@ describe("chart normalization and rendering", () => {
         });
         expect(drawn("libreoffice", "bar", one, {})).toEqual({ listsPoints: undefined, entries: [["First", "#FF0000", null]] });
         // A combo chart's single-series bar type, one chartColors entry (no c:dPt) or two series keep the series entries.
-        const combo = new PuppeteerGen(undefined, { target: "powerpoint" });
+        const combo = new PdfLapas(undefined, { target: "powerpoint" });
 
         (combo.addSlide().addChart as Function)(
             [
@@ -2169,7 +2169,7 @@ describe("chart normalization and rendering", () => {
     test("runs a clustered horizontal bar chart's series bottom-up and lists its legend from the last series, as LibreOffice and PowerPoint draw it (#472)", () => {
         // For each fill, the top of each bar (by category) and the legend text in order.
         const drawn = (options: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart("bar", categoricalData, { x: 0, y: 0, w: 5, h: 3, chartColors: ["4472C4", "ED7D31"], showLegend: true, legendPos: "b", ...options });
             const svg = renderedPage(presentation).querySelector(".slide-chart svg");
@@ -2212,7 +2212,7 @@ describe("chart normalization and rendering", () => {
 
     test("lists a stacked column or area chart's legend from the last series when it is vertical, as LibreOffice draws it (#508)", () => {
         const legend = (type: "area" | "bar", options: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart(type, categoricalData, { x: 0, y: 0, w: 5, h: 3, showLegend: true, ...options });
             const names: string[] = [];
@@ -2251,7 +2251,7 @@ describe("chart normalization and rendering", () => {
 
         // Each first-series bar's thickness (a horizontal bar's height) in px.
         const thickness = (options: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart("bar", categoricalData, { x: 0, y: 0, w: 5, h: 3, barDir: "bar", chartColors: ["4472C4", "ED7D31"], ...options });
             const heights = new Set<number>();
@@ -2274,7 +2274,7 @@ describe("chart normalization and rendering", () => {
     test("draws outside major tick marks on the category axis, as PptxGenJS writes them", () => {
         // PptxGenJS 4.0.1: `<c:majorTickMark val="${catAxisMajorTickMark || 'out'}"/>` on every category axis but scatter's.
         expect(normalizeChart("bar", categoricalData).categoryMajorTickMark).toBe("outside");
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addChart("bar", categoricalData, { x: 0, y: 0, w: 5, h: 3, valAxisMajorTickMark: "none" });
         const paths = Array.from(renderedPage(presentation).querySelectorAll(".slide-chart path"), path => path.getAttribute("d") ?? "");
@@ -2290,7 +2290,7 @@ describe("chart normalization and rendering", () => {
 
     test("draws the bar3D legend in the legend font, not the axis-label font", () => {
         const legendText = (options: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addChart("bar3D", categoricalData, { x: 0, y: 0, w: 5, h: 3, showLegend: true, ...options });
             const text = renderedPage(presentation).querySelector(".bar3d-legend");
@@ -2314,7 +2314,7 @@ describe("chart normalization and rendering", () => {
         expect(chart.type).toBe("mixed");
         expect(chart.series.map(series => series.type)).toEqual(["bar", "line", "area"]);
 
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         expect(
@@ -2357,7 +2357,7 @@ describe("chart normalization and rendering", () => {
             { minimum: 0, maximum: 500, hidden: false, showTitle: true, title: "Revenue" },
         ]);
 
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         (slide.addChart as Function)(mixed, { ...options, x: 1, y: 1, w: 6, h: 3 });
@@ -2427,7 +2427,7 @@ describe("chart normalization and rendering", () => {
             gridLineCap: "round",
         });
 
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addChart("bar", categoricalData, { ...options, x: 1, y: 1, w: 6, h: 3 });
         const svg = renderedPage(presentation).querySelector(".slide-chart svg");
@@ -2490,7 +2490,7 @@ describe("chart normalization and rendering", () => {
     });
 
     test("supports native ECharts and trusted SVG extension inputs", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         expect(
@@ -2515,7 +2515,7 @@ describe("chart normalization and rendering", () => {
     });
 
     test("rejects external resources in extension SVG", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         expect(() =>
@@ -2545,13 +2545,13 @@ describe("chart normalization and rendering", () => {
         ["a CSS-escaped url(", '<rect style="fill:\\75 rl(https://example.com/a)" width="1" height="1"/>', "must not reference external resources"],
         ["an entity-escaped url(", '<rect fill="&#117;rl(https://example.com/a)" width="1" height="1"/>', "must not reference external resources"],
     ])("refuses %s in extension SVG", (_case, inner, message) => {
-        const slide = new PuppeteerGen().addSlide();
+        const slide = new PdfLapas().addSlide();
 
         expect(() => slide.addChartEx({ renderer: "svg", svg: `<svg xmlns="http://www.w3.org/2000/svg">${inner}</svg>` }, { x: 0, y: 0, w: 1, h: 1 })).toThrow(message);
     });
 
     test("keeps same-document references in extension SVG", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const svg =
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><linearGradient id="g"><stop offset="0" stop-color="#000"/></linearGradient><clipPath id="c"><rect width="5" height="5"/></clipPath><symbol id="s"><circle r="1"/></symbol></defs><rect width="10" height="10" style="fill: url(\'#g\')" clip-path="url(#c)"/><use href="#s"/></svg>';
 
@@ -2565,7 +2565,7 @@ describe("chart normalization and rendering", () => {
 
     // #1023: every attribute was rewritten once per id, so 8,000 self-referencing rects took 15 s.
     test("renames the ids of extension SVG in time linear in its size", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         let inner = "";
 
         for (let index = 0; index < 20_000; index++) {
@@ -2584,7 +2584,7 @@ describe("chart normalization and rendering", () => {
 
 describe("chart axis and plot-area options on every chart type (#561, #479)", () => {
     const quarters = [{ name: "North", labels: ["Q1", "Q2", "Q3", "Q4"], values: [3, 5, 4, 7] }];
-    const chartSvgs = (presentation: PuppeteerGen) => Array.from(renderedPage(presentation).querySelectorAll(".slide-chart svg"));
+    const chartSvgs = (presentation: PdfLapas) => Array.from(renderedPage(presentation).querySelectorAll(".slide-chart svg"));
     const textsOf = (svg: Element | undefined) => Array.from(svg?.querySelectorAll("text") ?? [], text => text.textContent ?? "");
     // ECharts places its text by a translate transform.
     const textY = (svg: Element | undefined, content: string) =>
@@ -2625,7 +2625,7 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
     });
 
     test("draws a radar chart's value labels, rings, spokes, category labels and series styles", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addChart("radar", quarters, { x: 0, y: 0, w: 4, h: 3, valAxisLabelFormatCode: "0.0", valGridLine: { color: "FF0000" }, valAxisLineColor: "0000FF", catAxisLabelColor: "00B050", lineSize: 4 });
@@ -2660,7 +2660,7 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
     });
 
     test("draws a bar3D chart's value axis options and rejects the ones it cannot draw", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addChart("bar3D", quarters, { x: 0, y: 0, w: 4, h: 3, valAxisHidden: true });
@@ -2691,7 +2691,7 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
     });
 
     test("draws a bar3D chart's category labels, title and gridlines, its legend position and its layout", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addChart("bar3D", quarters, { x: 0, y: 0, w: 4, h: 3, catAxisLabelColor: "C00000", catAxisLabelFontBold: true, showCatAxisTitle: true, catAxisTitle: "Quarter", catGridLine: { color: "00B050" } });
@@ -2721,7 +2721,7 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
     });
 
     test("reverses a value axis for valAxisOrientation maxMin and validates the value", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addChart("line", quarters, { x: 0, y: 0, w: 4, h: 3, valAxisOrientation: "maxMin" } as unknown as PptxGenJS.IChartOpts);
@@ -2735,7 +2735,7 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
     });
 
     test("never smooths an area chart, as PptxGenJS writes <c:smooth> on line series only", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addChart("area", quarters, { x: 0, y: 0, w: 4, h: 3, lineSmooth: true });
@@ -2748,7 +2748,7 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
     });
 
     test("draws a scatter chart's value axis options and its x axis in the category axis style", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addChart("scatter", scatterData, { x: 0, y: 0, w: 4, h: 3, valAxisHidden: true, showCatAxisTitle: true, catAxisTitle: "Width", catAxisLabelColor: "C00000" });
@@ -2762,7 +2762,7 @@ describe("chart axis and plot-area options on every chart type (#561, #479)", ()
     });
 
     test("places a pie chart by its manual layout", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addChart("pie", quarters, { x: 0, y: 0, w: 4, h: 3, layout: { x: 0, y: 0, w: 0.5, h: 0.5 } });
@@ -2786,7 +2786,7 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         { name: "Ipsum", labels: ["Q1", "Q2", "Q3", "Q4"], values: [5, 2, 6, 4] },
     ];
     const chartSvg = (type: PptxGenJS.CHART_NAME, data: PptxGenJS.OptsChartData[], options: PptxGenJS.IChartOpts) => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addChart(type, data, { x: 0, y: 0, w: 6, h: 4, ...options });
 
@@ -2844,7 +2844,7 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         // PowerPoint's PDF export draws a bubble chart's y axis at x 0.5, 1.5, 2.5 and 19.5 for catAxisCrossesAt 1, 2, 3
         // and 20 (bubbleCategoryCrossingShift), LibreOffice at that x value.
         const bubbleCrossing = (target: "libreoffice" | "powerpoint", type: "bubble" | "scatter"): unknown => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
             const data = type === "bubble" ? [xy[0], { ...xy[1], sizes: [4, 9, 6, 12, 5, 7] }] : xy;
 
             presentation.addSlide().addChart(type, data, { x: 1, y: 1, w: 4, h: 3, catAxisCrossesAt: 2 } as PptxGenJS.IChartOpts);
@@ -3061,7 +3061,7 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         // Drawn as a stack per date of the slot, series by series (PowerPoint's export of the measured deck: the bottom
         // series shows up to its smallest value in the slot, the top reaches the largest total), and a combo's unstacked
         // areas still swap among themselves where the first is in front (LibreOffice), found where they are drawn.
-        const comboPresentation = new PuppeteerGen();
+        const comboPresentation = new PdfLapas();
         const areas = [
             { name: "R", labels: ["45292", "45293", "45323"], values: [1, 1, 1] },
             { name: "S", labels: ["45292", "45293", "45323"], values: [2, 2, 2] },
@@ -3122,7 +3122,7 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         // bar3D lays its bars on the time line too, and a data table under it has a column per category, named by its
         // date, as LibreOffice 26.2.6 draws it (#631).
         expect(normalizeChart("bar3D", dates(["45292", "45352"]), { catLabelFormatCode: "mmm-yy" }).categoryAxis.dateSlots).toEqual({ labels: ["Jan-24", "Feb-24", "Mar-24"], categorySlots: [0, 2] });
-        const bar3DTable = new PuppeteerGen();
+        const bar3DTable = new PdfLapas();
 
         bar3DTable.addSlide().addChart("bar3D", dates(["45292", "45352"]), { x: 0, y: 0, w: 5, h: 4, catLabelFormatCode: "mmm-yy", showDataTable: true });
         const cells = Array.from(renderedPage(bar3DTable).querySelectorAll(".bar3d-table"), cell => cell.textContent);
@@ -3130,7 +3130,7 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         expect(cells).toEqual(["Jan-24", "Mar-24", "Lorem", "1", "2"]);
         // PowerPoint keeps the floor's turned labels and puts the table below them, its header 36.8pt above the chart's
         // bottom on a 4.4 x 3in chart of six months (#643).
-        const monthsTable = new PuppeteerGenPowerPoint();
+        const monthsTable = new PdfLapasPowerPoint();
 
         monthsTable.addSlide().addChart("bar3D", dates(months), { x: 0, y: 0, w: 4.4, h: 3, catLabelFormatCode: "mmm-yy", showDataTable: true });
         const monthsSvg = renderedPage(monthsTable).querySelector("svg");
@@ -3282,7 +3282,7 @@ describe("chart category-axis, data-table and point options (#566, #567, #548, #
         const pieData = [{ name: "Share", labels: ["Lorem", "Ipsum"], values: [40, 60] }];
         const plotArea = { fill: { color: "FFF2CC" }, border: { color: "0000FF", pt: 3 } };
         const page = (target: "libreoffice" | "powerpoint", add: (slide: PptxGenJS.Slide) => void) => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
 
             add(presentation.addSlide() as unknown as PptxGenJS.Slide);
 

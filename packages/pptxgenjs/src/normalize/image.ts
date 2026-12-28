@@ -77,7 +77,7 @@ export const IMAGE_SOURCE_LIMITS = Object.freeze({
 });
 
 /**
- * How the default resolvers treat image paths and URLs (PuppeteerGen option `imageSources`). Unset, they accept
+ * How the default resolvers treat image paths and URLs (PdfLapas option `imageSources`). Unset, they accept
  * what PptxGenJS accepts, any readable image path and any http(s) URL, within IMAGE_SOURCE_LIMITS. A server that
  * renders decks built from user input narrows them (docs/USAGE.md, "Running PdfLapas on a server").
  */
@@ -116,13 +116,13 @@ export function imageResolver(
 
     if (sourceOptions !== undefined) {
         if (typeof sourceOptions !== "object" || sourceOptions === null) {
-            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources\` must be an object, got ${JSON.stringify(sourceOptions)}`) };
+            return { kind: "invalid", error: new TypeError(`PdfLapas option \`imageSources\` must be an object, got ${JSON.stringify(sourceOptions)}`) };
         }
 
         const unknownKey = Object.keys(sourceOptions).find(key => !IMAGE_SOURCE_KEYS.has(key));
 
         if (unknownKey) {
-            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources\` has unknown key "${unknownKey}"; expected one of ${[...IMAGE_SOURCE_KEYS].join(", ")}`) };
+            return { kind: "invalid", error: new TypeError(`PdfLapas option \`imageSources\` has unknown key "${unknownKey}"; expected one of ${[...IMAGE_SOURCE_KEYS].join(", ")}`) };
         }
 
         const { timeoutMs, maxBytes, maxTotalBytes, baseDir, allowRemote, allowLocalPaths, allowedHosts, maxRedirects } = sourceOptions as Record<string, unknown>; // `as`: checked it is a non-null object
@@ -133,28 +133,28 @@ export function imageResolver(
             ["maxTotalBytes", maxTotalBytes, true],
         ] as const) {
             if (value !== undefined && !(typeof value === "number" && value > 0 && Number.isFinite(value) && (!integer || Number.isInteger(value)))) {
-                return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.${name}\` must be a positive ${integer ? "integer" : "number"}, got ${JSON.stringify(value)}`) };
+                return { kind: "invalid", error: new TypeError(`PdfLapas option \`imageSources.${name}\` must be a positive ${integer ? "integer" : "number"}, got ${JSON.stringify(value)}`) };
             }
         }
 
         if (baseDir !== undefined && (typeof baseDir !== "string" || !baseDir)) {
-            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.baseDir\` must be a non-empty directory path, got ${JSON.stringify(baseDir)}`) };
+            return { kind: "invalid", error: new TypeError(`PdfLapas option \`imageSources.baseDir\` must be a non-empty directory path, got ${JSON.stringify(baseDir)}`) };
         }
 
         if (allowRemote !== undefined && typeof allowRemote !== "boolean") {
-            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.allowRemote\` must be a boolean, got ${JSON.stringify(allowRemote)}`) };
+            return { kind: "invalid", error: new TypeError(`PdfLapas option \`imageSources.allowRemote\` must be a boolean, got ${JSON.stringify(allowRemote)}`) };
         }
 
         if (allowLocalPaths !== undefined && typeof allowLocalPaths !== "boolean") {
-            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.allowLocalPaths\` must be a boolean, got ${JSON.stringify(allowLocalPaths)}`) };
+            return { kind: "invalid", error: new TypeError(`PdfLapas option \`imageSources.allowLocalPaths\` must be a boolean, got ${JSON.stringify(allowLocalPaths)}`) };
         }
 
         if (allowedHosts !== undefined && !(Array.isArray(allowedHosts) && allowedHosts.every(host => typeof host === "string" && host.length > 0))) {
-            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.allowedHosts\` must be an array of host names, got ${JSON.stringify(allowedHosts)}`) };
+            return { kind: "invalid", error: new TypeError(`PdfLapas option \`imageSources.allowedHosts\` must be an array of host names, got ${JSON.stringify(allowedHosts)}`) };
         }
 
         if (maxRedirects !== undefined && !(typeof maxRedirects === "number" && Number.isInteger(maxRedirects) && maxRedirects >= 0)) {
-            return { kind: "invalid", error: new TypeError(`PuppeteerGen option \`imageSources.maxRedirects\` must be a whole number from 0, got ${JSON.stringify(maxRedirects)}`) };
+            return { kind: "invalid", error: new TypeError(`PdfLapas option \`imageSources.maxRedirects\` must be a whole number from 0, got ${JSON.stringify(maxRedirects)}`) };
         }
 
         imageSources = sourceOptions as ImageSourceOptions; // `as`: every key was checked above
@@ -165,14 +165,14 @@ export function imageResolver(
     }
 
     if (options.imageSources !== undefined) {
-        return { kind: "invalid", error: new TypeError("PuppeteerGen options `imageSources` and `resolveImage` cannot be combined: `imageSources` configures the default resolver; apply the limits inside your resolveImage instead") };
+        return { kind: "invalid", error: new TypeError("PdfLapas options `imageSources` and `resolveImage` cannot be combined: `imageSources` configures the default resolver; apply the limits inside your resolveImage instead") };
     }
 
     return { kind: "resolver", resolve: options.resolveImage };
 }
 
 export function imageTooLargeError(source: string, bytes: number, maxBytes: number): Error {
-    return new Error(`Image is larger than ${maxBytes} bytes (${bytes} bytes): ${source}; shrink it or raise the PuppeteerGen option imageSources.maxBytes`);
+    return new Error(`Image is larger than ${maxBytes} bytes (${bytes} bytes): ${source}; shrink it or raise the PdfLapas option imageSources.maxBytes`);
 }
 
 function isTimeout(error: unknown): boolean {
@@ -234,11 +234,11 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
         const shown = shownImageSource(source);
 
         if (options.allowRemote === false) {
-            throw new Error(`Remote image URLs are not allowed (PuppeteerGen option imageSources.allowRemote is false): ${shown}`);
+            throw new Error(`Remote image URLs are not allowed (PdfLapas option imageSources.allowRemote is false): ${shown}`);
         }
 
         const timeoutMs = options.timeoutMs ?? IMAGE_SOURCE_LIMITS.timeoutMs;
-        const timeoutError = (error: unknown) => new Error(`Image fetch timed out after ${timeoutMs} ms: ${shown}; check the server or raise the PuppeteerGen option imageSources.timeoutMs`, { cause: error });
+        const timeoutError = (error: unknown) => new Error(`Image fetch timed out after ${timeoutMs} ms: ${shown}; check the server or raise the PdfLapas option imageSources.timeoutMs`, { cause: error });
         let response: Response;
 
         try {
@@ -261,7 +261,7 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
                     }
 
                     if (allowedHosts && !allowedHosts.some(host => host.toLowerCase() === url.hostname)) {
-                        throw new Error(`Image host '${url.hostname}' is not in the PuppeteerGen option imageSources.allowedHosts: ${shown}; add the host or embed the image as a data URI`);
+                        throw new Error(`Image host '${url.hostname}' is not in the PdfLapas option imageSources.allowedHosts: ${shown}; add the host or embed the image as a data URI`);
                     }
 
                     const hop = await fetch(url, { signal, redirect: "manual" });
@@ -282,7 +282,7 @@ export async function resolveRemoteImageSource(source: string, options: ImageSou
                     const limit = maxRedirects ?? IMAGE_SOURCE_LIMITS.maxRedirects;
 
                     if (redirects >= limit) {
-                        throw new Error(`Image fetch was redirected more than ${limit} times: ${shown}; raise the PuppeteerGen option imageSources.maxRedirects`);
+                        throw new Error(`Image fetch was redirected more than ${limit} times: ${shown}; raise the PdfLapas option imageSources.maxRedirects`);
                     }
 
                     url = new URL(location, url);

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { HtmlPresentationDocument, ModelHtmlRequest, PresentationRenderer } from "@pdflapas/model";
 import { blacklineSideBySide, sideBySideComponents } from "@pdflapas/diff";
 import { modelToHtml as coreModelToHtml, modelToPdf as coreModelToPdf, InvalidModelError } from "../packages/pptxgenjs/src/html";
-import { modelToHtml, modelToPdf, PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { modelToHtml, modelToPdf, PdfLapas } from "../packages/pptxgenjs/src/node";
 
 // An image by file path: the Node entry resolves it as toHtml() does, the browser-safe entry refuses it.
 const IMAGE_PATH = resolve(import.meta.dirname, "visual/wasm/images/sample.png");
@@ -20,8 +20,8 @@ class RecordingRenderer implements PresentationRenderer {
 }
 
 /** A deck with a path image, a component and document properties; `renderer` is its toPdf() renderer. */
-function deck(renderer?: PresentationRenderer): PuppeteerGen {
-    const pres = new PuppeteerGen(undefined, { renderer, resolveFontMetrics: null, resolveGlyphAdvances: null, pdfMetadata: { keywords: "lorem" } });
+function deck(renderer?: PresentationRenderer): PdfLapas {
+    const pres = new PdfLapas(undefined, { renderer, resolveFontMetrics: null, resolveGlyphAdvances: null, pdfMetadata: { keywords: "lorem" } });
 
     pres.title = "Lorem ipsum";
     pres.addSlide().addText("Lorem ipsum dolor", { x: 0.5, y: 0.5, w: 4, h: 1, fontFace: "Arial", color: "336699" });

@@ -3,7 +3,7 @@
 // Pure but for `measure`: the spec is read, never written. Browser-safe.
 import { POINTS_PER_INCH } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "#src/defaults";
-import type { MeasuredLine } from "#src/PuppeteerGen";
+import type { MeasuredLine } from "#src/PdfLapas";
 import { CoreValidationError } from "./errors";
 import type { Coord, DocumentSpec, FlowParagraph, FlowSpec, ObjectSpec, PageSpec, Paragraph, Run, TextSpec } from "./spec";
 

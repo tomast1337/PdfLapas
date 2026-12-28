@@ -9,8 +9,8 @@ import { decodePng, encodePng, MemoryImage } from "image-in-browser";
 import { JSDOM } from "jsdom";
 import PDFDocument from "pdfkit";
 import type PptxGenJS from "pptxgenjs";
-import { modelToHtml, PuppeteerGen } from "../packages/pptxgenjs/src/html";
-import { PuppeteerGen as NodePuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { modelToHtml, PdfLapas } from "../packages/pptxgenjs/src/html";
+import { PdfLapas as NodePdfLapas } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { createPdfkitRenderer as createBrowserPdfkitRenderer, loadSystemFonts as browserLoadSystemFonts, type PdfkitRenderer } from "../packages/pdfkit/src/browser";
@@ -136,8 +136,8 @@ function texts(content: string): { x: number; baseline: number; size: number }[]
     return pieces;
 }
 
-async function render(renderer: PdfkitRenderer, populate: (pres: PuppeteerGen) => void): Promise<Uint8Array> {
-    const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+async function render(renderer: PdfkitRenderer, populate: (pres: PdfLapas) => void): Promise<Uint8Array> {
+    const pres = new PdfLapas(PAGE, { renderer, createDocument });
 
     populate(pres);
 
@@ -159,7 +159,7 @@ describe("PDFKit renderer", () => {
     // before; a change of paint starts another.
     test("draws a line's run as one text object, a new one where the paint changes", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint" });
 
         pres.addSlide().addText([{ text: "Lorem ipsum dolor sit " }, { text: "amet", options: { color: "FF0000" } }], { x: 0.5, y: 0.5, w: 6, h: 1, fontFace: "Arial", fontSize: 12 });
         const content = pageContents(await pres.toPdf())[0] ?? "";
@@ -234,7 +234,7 @@ describe("PDFKit renderer", () => {
 
     test("reads a data URI's parameters before base64, and names the image whose payload does not decode (#448)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument });
 
         pres.addSlide().addImage({ data: PNG, x: 2, y: 1, w: 1, h: 0.5 });
         const document = await pres.toHtml();
@@ -249,7 +249,7 @@ describe("PDFKit renderer", () => {
     test("throws on what it cannot draw, or lists it in warnings() under onUnsupported: warn", async () => {
         // A keycap's ring (the PowerPoint target writes keycaps) is one thing PDFKit still reports.
         const render = (renderer: PdfkitRenderer) => {
-            const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+            const pres = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint" });
 
             pres.addSlide().addTable([[{ text: "x1\uFE0F\u20E3", options: { fontFace: "Arial" } }]], { x: 1, y: 1, w: 2 });
 
@@ -268,7 +268,7 @@ describe("PDFKit renderer", () => {
 
     test("draws a chart's SVG in its box, clipped to it, as pdf-core draws it (#651)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
 
         deck.addSlide().addChart("bar", [{ name: "Lorem", labels: ["ipsum", "dolor"], values: [1, 2] }], { x: 1, y: 1, w: 4, h: 3 });
         const content = pageContents(await renderer.render(await deck.toHtml()))[0] ?? "";
@@ -351,7 +351,7 @@ describe("PDFKit renderer", () => {
 
     test("draws a component's nested sized boxes itself and other markup from @pdflapas/wasm's display list (#651, #871)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
 
         deck.registerComponent("test/bar", 1, { render: () => `<div style="width:100%;height:100%;background:#E0E0E0"><div style="width:75%;height:200%;background:#4472C4"></div></div>` });
         deck.registerComponent("test/text", 1, { render: () => `<div style="width:100%;height:100%;background:#E0E0E0;font-family:Arial"><strong>Lorem</strong> ipsum</div>` });
@@ -419,7 +419,7 @@ describe("PDFKit renderer", () => {
 
     test("draws a component's <img> and inline <svg> from the display list, clipped to their content boxes (#890)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
 
         deck.registerComponent("test/pictures", 1, {
             render: () => `<div style="display:flex"><img src="${PNG}" style="width:40px;height:20px;border-radius:4px"><svg width="40" height="20"><rect width="40" height="20" fill="#FF0000"/></svg></div>`,
@@ -437,7 +437,7 @@ describe("PDFKit renderer", () => {
 
     test("draws a component's gradients, shadows, transforms and dashed borders from the display list (#892)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
 
         deck.registerComponent("test/effects", 1, {
             render: () =>
@@ -464,7 +464,7 @@ describe("PDFKit renderer", () => {
     test.skipIf(!pdftotext)("keeps the text of a transformed component box extractable, in PDFKit and WASM (#892)", async () => {
         const pdfkit = await createPdfkitRenderer({ fonts: systemFonts });
         const wasm = await createWasmRenderer({ fonts: await loadWasmSystemFonts() });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
 
         deck.registerComponent("test/turned", 1, {
             render: () => `<div style="margin:20px;width:200px;font-family:Arial;font-size:16px;transform:rotate(-5deg) scale(1.2);box-shadow:0 2px 6px #808080;background:linear-gradient(#FFFFFF, #E0E0E0)">Lorem ipsum dolor</div>`,
@@ -506,7 +506,7 @@ describe("PDFKit renderer", () => {
 
         const pdfkit = await createPdfkitRenderer({ fonts: [...liberationSans, ...emojiFont] });
         const wasm = await createWasmRenderer({ fonts: [...liberationSans, ...emojiFont] });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
 
         deck.registerComponent("test/emoji", 1, { render: () => `<p style="margin:0;font-family:'Liberation Sans';font-size:20px">Lorem 🙂 ipsum</p>` });
         deck.addSlide().addComponent({ type: "test/emoji", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 1 });
@@ -549,7 +549,7 @@ describe("PDFKit renderer", () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="10" y="30" font-family="Liberation Sans" font-size="16">Lorem</text></svg>`;
         const directory = await mkdtemp(join(tmpdir(), "pdfkit-svg-text-"));
-        const text = async (deck: NodePuppeteerGen) => {
+        const text = async (deck: NodePdfLapas) => {
             const file = join(directory, "deck.pdf");
 
             await writeFile(file, await renderer.render(await deck.toHtml()));
@@ -561,13 +561,13 @@ describe("PDFKit renderer", () => {
 
         try {
             // A component's text in the same face comes first: its glyphs are fontkit's cached ones from then on.
-            const first = new NodePuppeteerGen(PAGE);
+            const first = new NodePdfLapas(PAGE);
 
             first.registerComponent("test/text", 1, { render: () => `<p style="margin:0;font-family:'Liberation Sans';font-size:16px">Lorem</p>` });
             first.addSlide().addComponent({ type: "test/text", version: 1, props: {} }, { x: 1, y: 1, w: 2, h: 1 });
             expect(await text(first)).toBe("Lorem");
 
-            const second = new NodePuppeteerGen(PAGE);
+            const second = new NodePdfLapas(PAGE);
 
             second.registerComponent("test/svg", 1, { render: () => svg });
             second.addSlide().addImage({ data: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, x: 1, y: 1, w: 2, h: 1 });
@@ -582,7 +582,7 @@ describe("PDFKit renderer", () => {
 
     test.skipIf(!cjkSans.length)("writes a font's ascent and descent as Chromium does, for slide and component text alike (#880, #922)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: [...liberationSans, ...cjkSans] });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
         const slide = deck.addSlide();
 
         slide.addText("Lorem 日本", { x: 1, y: 3, w: 4, h: 0.5, fontFace: "Noto Sans CJK JP" });
@@ -600,7 +600,7 @@ describe("PDFKit renderer", () => {
 
     test.skipIf(!pdftotext)("reads each span of a component line once, where its spans share one face and size (#878)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
 
         // The plain style comes back after the red span, in the same shaped run.
         deck.registerComponent("test/spans", 1, {
@@ -625,7 +625,7 @@ describe("PDFKit renderer", () => {
     test.skipIf(!pdftotext)("keeps justified, letter-spaced and word-spaced component text extractable as the same words, in PDFKit and WASM (#894)", async () => {
         const pdfkit = await createPdfkitRenderer({ fonts: systemFonts });
         const wasm = await createWasmRenderer({ fonts: await loadWasmSystemFonts() });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
         const words = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore";
         const p = "margin:0;font-family:Arial;font-size:14px;line-height:16px";
 
@@ -656,7 +656,7 @@ describe("PDFKit renderer", () => {
     test.skipIf(!pdftotext)("draws decorations, list markers, floats and <hr>, the text extracting as Chromium's does, in PDFKit and WASM (#873)", async () => {
         const pdfkit = await createPdfkitRenderer({ fonts: systemFonts });
         const wasm = await createWasmRenderer({ fonts: await loadWasmSystemFonts() });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
 
         // Underlined words read as the same words; bullets are shapes, numbers text before their item, as in Chromium's PDF.
         deck.registerComponent("test/inline", 1, {
@@ -694,7 +694,7 @@ describe("PDFKit renderer", () => {
     test.skipIf(!pdftotext)("leaves the glyphs a component clips away out of the text layer, as Chromium does, in PDFKit and WASM (#879)", async () => {
         const pdfkit = await createPdfkitRenderer({ fonts: systemFonts });
         const wasm = await createWasmRenderer({ fonts: await loadWasmSystemFonts() });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
         const line = "white-space:nowrap;overflow:hidden;font-family:Arial;font-size:14px";
 
         // Partly outside (the glyph the clip cuts stays), fully outside (the line below the box), and nested clips.
@@ -724,7 +724,7 @@ describe("PDFKit renderer", () => {
     test("loads @pdflapas/wasm only for a component it cannot draw as boxes, and reports by name when it is not installed (#871)", async () => {
         const faces = facesOf(liberationSans);
         const html = async (markup: string | undefined) => {
-            const deck = new NodePuppeteerGen(PAGE);
+            const deck = new NodePdfLapas(PAGE);
 
             deck.addSlide().addText("Lorem", { x: 1, y: 1, w: 3, h: 1 });
             if (markup !== undefined) {
@@ -754,7 +754,7 @@ describe("PDFKit renderer", () => {
 
     test("rejects the component markup the WASM renderer rejects, with its message (#871)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const deck = new NodePuppeteerGen(PAGE);
+        const deck = new NodePdfLapas(PAGE);
 
         deck.registerComponent("test/filter", 1, { render: () => '<div style="filter: blur(2px)">Lorem</div>' });
         deck.addSlide().addComponent({ type: "test/filter", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Lorem" });
@@ -767,7 +767,7 @@ describe("PDFKit renderer", () => {
     test("turns vertical text a quarter, its lines down or up the box as pdf-core's draw_text does (#647)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
         // A 1 x 3 in box at (1 in, 1 in): 96 x 288 px from (96, 96), two lines of 18 pt Arial, top-anchored.
-        const box = (vert: PptxGenJS.TextPropsOptions["vert"]) => (pres: PuppeteerGen) => pres.addSlide().addText("Ab\nCd", { x: 1, y: 1, w: 1, h: 3, fontFace: "Arial", fontSize: 18, margin: 0, valign: "top", vert });
+        const box = (vert: PptxGenJS.TextPropsOptions["vert"]) => (pres: PdfLapas) => pres.addSlide().addText("Ab\nCd", { x: 1, y: 1, w: 1, h: 3, fontFace: "Arial", fontSize: 18, margin: 0, valign: "top", vert });
         const drawn = async (vert: PptxGenJS.TextPropsOptions["vert"]) => {
             const content = pageContents(await render(renderer, box(vert)))[0] ?? "";
 
@@ -806,7 +806,7 @@ describe("PDFKit renderer", () => {
 
     test("grows a turned fit: resize box down by its lines' extent across it, as pdf-core does (#828)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument });
 
         // A 0.5 x 0.5 in box at (1 in, 1 in): five lines of 12 pt Arial wrapped at the 48 px height, 19.2 px each, as WASM draws it.
         pres.addSlide().addText("Lorem ipsum dolor sit amet", { x: 1, y: 1, w: 0.5, h: 0.5, margin: 0, fontFace: "Arial", fontSize: 12, fill: { color: "E0E0E0" }, vert: "vert270" });
@@ -832,7 +832,7 @@ describe("PDFKit renderer", () => {
 
     test("stacks wordArtVert text one character a line on the LibreOffice target, as pdf-core's stack_lines does (#828)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "libreoffice" });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument, target: "libreoffice" });
 
         pres.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 2, h: 1.5, margin: 0, fontFace: "Arial", fontSize: 18, vert: "wordArtVert", valign: "top" });
         const placed = texts(pageContents(await pres.toPdf())[0] ?? "");
@@ -850,7 +850,7 @@ describe("PDFKit renderer", () => {
     test("stacks wordArtVert and wordArtVertRtl text in columns on the PowerPoint target, as pdf-core does (#828)", async () => {
         const draw = async (vert: "wordArtVert" | "wordArtVertRtl") => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-            const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+            const pres = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint" });
 
             pres.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 2, h: 1.5, margin: 0, fontFace: "Arial", fontSize: 18, underline: { style: "sng" }, vert, valign: "top" });
             const content = pageContents(await pres.toPdf())[0] ?? "";
@@ -979,7 +979,7 @@ describe("PDFKit renderer", () => {
 
         test("reports a table whose grid has more cells than the renderer draws, in bounded time (#448)", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-            const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+            const pres = new PdfLapas(PAGE, { renderer, createDocument });
 
             pres.addSlide().addTable([[{ text: "a" }, { text: "b" }]], grid);
             const document = await pres.toHtml();
@@ -999,7 +999,7 @@ describe("PDFKit renderer", () => {
     test("draws shadows and glows within a per-render mask sample budget, as pdf-core does (GHSA-mc68-2mrj-jwhm)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
         // Shapes larger than the mask's longest side each take a full mask: the budget holds four of them.
-        const shadowed = (count: number) => (pres: PuppeteerGen) => {
+        const shadowed = (count: number) => (pres: PdfLapas) => {
             const slide = pres.addSlide();
 
             for (let index = 0; index < count; index++) {
@@ -1048,7 +1048,7 @@ describe("PDFKit renderer", () => {
     // #448: the mask budget counted samples, not edges; a shadowed path of 40 000 tall curves took 3.9 s and +1 GB.
     test("charges a shadow's outline edges to the budget, and reports one with too many", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument });
 
         pres.addSlide().addShape("triangle", { x: 1, y: 1, w: 4, h: 3, fill: { color: "4472C4" }, shadow: { type: "outer", blur: 6, offset: 4, angle: 45, color: "000000", opacity: 0.5 } });
         const document = await pres.toHtml();
@@ -1080,7 +1080,7 @@ describe("PDFKit renderer", () => {
 
         const renderer = await createPdfkitRenderer({ fonts });
         const reference = await createPdfkitRenderer({ fonts: liberationSans });
-        const populate = (pres: PuppeteerGen) => pres.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 4, h: 1, fontFace: "Liberation Sans" });
+        const populate = (pres: PdfLapas) => pres.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 4, h: 1, fontFace: "Liberation Sans" });
 
         for (const font of fonts) {
             font.fill(0);
@@ -1115,7 +1115,7 @@ describe("PDFKit renderer", () => {
             image.setPixelRgba(0, 0, 255, 0, 0, 0);
             image.setPixelRgba(1, 0, 255, 0, 0, 255);
             const data = `data:image/png;base64,${Buffer.from(encodePng({ image })).toString("base64")}`;
-            const deck = new PuppeteerGen(PAGE, { createDocument });
+            const deck = new PdfLapas(PAGE, { createDocument });
 
             deck.addSlide().addImage({ data, x: 1, y: 1, w: 2, h: 1 });
             const { html } = await deck.toHtml();
@@ -1151,7 +1151,7 @@ describe("PDFKit renderer", () => {
             // asynchronous inflate: unordered, the object numbers followed whichever inflate ended first.
             const renderer = await createPdfkitRenderer({ fonts: systemFonts });
             // The Node entry reads the deck's picture files.
-            const html = await populateWebpDeck(new NodePuppeteerGen()).toHtml();
+            const html = await populateWebpDeck(new NodePdfLapas()).toHtml();
             const first = await renderer.render(html);
             const second = await renderer.render(html);
 
@@ -1603,7 +1603,7 @@ describe("PDFKit renderer", () => {
 
     test("reports a -webkit-text-stroke with a width or a colour alone, the profile's form being both (#430)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument });
 
         pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1, fontFace: "Arial", outline: { size: 1, color: "00FF00" } });
         const document = await pres.toHtml();
@@ -1749,13 +1749,13 @@ describe("PDFKit renderer", () => {
 
         test("draws a picture's inner shadow over it, and reports one on a shape as pdf-core does", async () => {
             const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-            const picture = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+            const picture = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint" });
 
             picture.addSlide().addImage({ data: PNG, x: 1, y: 1, w: 1, h: 1, shadow: { type: "inner", blur: 6, offset: 4, angle: 45, color: "000000", opacity: 0.5 } });
             const [content = ""] = pageContents(await picture.toPdf());
 
             expect(content.indexOf("/FX1 Do")).toBeGreaterThan(content.indexOf("/I1 Do"));
-            const shape = new PuppeteerGen(PAGE, { renderer, createDocument });
+            const shape = new PdfLapas(PAGE, { renderer, createDocument });
 
             shape.addSlide().addShape("rect", { x: 1, y: 1, w: 1, h: 1, fill: { color: "FF0000" }, shadow: { type: "outer", blur: 6, offset: 4, angle: 45, color: "000000", opacity: 0.5 } });
             const { html, pageSize } = await shape.toHtml();
@@ -1977,7 +1977,7 @@ describe("PDFKit renderer", () => {
 
     test("writes the same bytes for the same deck, produced by PdfLapas", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const populate = (pres: PuppeteerGen) => pres.addSlide().addText("Same", { x: 1, y: 1, w: 2, h: 1 });
+        const populate = (pres: PdfLapas) => pres.addSlide().addText("Same", { x: 1, y: 1, w: 2, h: 1 });
         const pdf = Buffer.from(await render(renderer, populate));
 
         expect(pdf.equals(Buffer.from(await render(renderer, populate)))).toBe(true);
@@ -1991,7 +1991,7 @@ describe("PDFKit renderer", () => {
 
     test("writes the deck's PDF properties, a date alone as both dates, and refuses a date that is not UTC ISO", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, pdfMetadata: { keywords: "a, b", creator: "Maker", producer: "Press", creationDate: new Date("2026-11-19T12:34:56.789Z") } });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument, pdfMetadata: { keywords: "a, b", creator: "Maker", producer: "Press", creationDate: new Date("2026-11-19T12:34:56.789Z") } });
 
         pres.addSlide();
         const source = Buffer.from(await pres.toPdf()).toString("latin1");
@@ -2009,7 +2009,7 @@ describe("PDFKit renderer", () => {
 
     test("reads the PowerPoint target's word spans, fallback faces and non-breaking hyphen", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint" });
 
         pres.addSlide().addText("Lorem ipsum dolor sit amet non\u2011breaking", { x: 1, y: 1, w: 6, h: 1, fontFace: "Arial", fontSize: 10, margin: 0 });
         const document = await pres.toHtml();
@@ -2023,7 +2023,7 @@ describe("PDFKit renderer", () => {
         expect(renderer.warnings()).toEqual([]);
         // Each word at its own spacing (Tc), and the text between them at the run's 0, inside the line's one text object.
         expect([...content.matchAll(/([\d.-]+) Tc/g)].map(match => match[1])).toEqual(["1.5", "0", "0.5", "0"]);
-        const doc = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+        const doc = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint" });
 
         doc.addSlide().addText("x", { x: 1, y: 1, w: 1, h: 1 });
         const bare = await doc.toHtml();
@@ -2033,7 +2033,7 @@ describe("PDFKit renderer", () => {
 
     test("draws a keycap as its base character and reports its ring", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint" });
 
         pres.addSlide().addText("x1\uFE0F\u20E3", { x: 1, y: 1, w: 6, h: 1, fontFace: "Arial", fontSize: 24, margin: 0 });
         const document = await pres.toHtml();
@@ -2045,7 +2045,7 @@ describe("PDFKit renderer", () => {
 
     test("reports text-align-last: justify on a paragraph that is not justified, as the WASM reader refuses it (#1135)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint" });
 
         pres.addSlide().addText("x", { x: 1, y: 1, w: 6, h: 1, fontFace: "Arial", margin: 0 });
         const document = await pres.toHtml();
@@ -2056,7 +2056,7 @@ describe("PDFKit renderer", () => {
 
     test("reads the LibreOffice target's non-breaking hyphen, U+2010, and rejects an unknown one", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument });
 
         pres.addSlide().addText("non‑breaking", { x: 1, y: 1, w: 6, h: 1, fontFace: "Arial", fontSize: 10, margin: 0 });
         const document = await pres.toHtml();
@@ -2091,7 +2091,7 @@ describe("PDFKit renderer", () => {
     test("fills a highlight band about the baseline under the glyphs, and the line box without one", async () => {
         const renderer = await createPdfkitRenderer({ fonts: await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ }), onUnsupported: "warn" });
         const highlighted = async (target: "powerpoint" | "libreoffice", edit: (html: string) => string = html => html) => {
-            const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target });
+            const pres = new PdfLapas(PAGE, { renderer, createDocument, target });
 
             pres.addSlide().addText("Ab cd", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 18, highlight: "FFFF00", margin: 0, valign: "top" });
             const document = await pres.toHtml();
@@ -2126,7 +2126,7 @@ describe("PDFKit renderer", () => {
         // "Ab cd" at 24px underlined on the LibreOffice target, its HTML rewritten by `edit`; its band and the drawn rects.
         const underlined = async (edit: (html: string) => string = html => html, options: PptxGenJS.TextPropsOptions = {}) => {
             const renderer = await createPdfkitRenderer({ fonts: await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ }), onUnsupported: "warn" });
-            const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+            const pres = new PdfLapas(PAGE, { renderer, createDocument });
 
             pres.addSlide().addText("Ab cd", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 18, underline: { style: "sng" }, margin: 0, valign: "top", ...options });
             const document = await pres.toHtml();
@@ -2238,7 +2238,7 @@ describe("PDFKit renderer", () => {
         const font = createFont(Buffer.from(file)) as Font; // `as`: a .ttf holds one font, not a collection
         const renderer = await createPdfkitRenderer({ fonts });
         const underlined = async (runs: PptxGenJS.TextProps[]) => {
-            const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+            const pres = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint" });
 
             pres.addSlide().addText(runs, { x: 1, y: 1, w: 8, h: 1, fontFace: "Arial", margin: 0, valign: "top" });
             const content = pageContents(await pres.toPdf())[0] ?? "";
@@ -2290,7 +2290,7 @@ describe("PDFKit renderer", () => {
         // 24pt), whichever run each piece is under; one starting with Latin keeps `dbl` (#794). Liberation Sans has no Han:
         // the boxes are drawn with that reported.
         const lineStart = async (runs: PptxGenJS.TextProps[]) => {
-            const pres = new PuppeteerGen(PAGE, { renderer: await createPdfkitRenderer({ fonts, onUnsupported: "warn" }), createDocument, target: "powerpoint" });
+            const pres = new PdfLapas(PAGE, { renderer: await createPdfkitRenderer({ fonts, onUnsupported: "warn" }), createDocument, target: "powerpoint" });
 
             pres.addSlide().addText(runs, { x: 1, y: 1, w: 8, h: 1, fontFace: "Arial", fontSize: 24, margin: 0, valign: "top" });
             const content = pageContents(await pres.toPdf())[0] ?? "";
@@ -2312,7 +2312,7 @@ describe("PDFKit renderer", () => {
         ).toEqual([expect.closeTo(8 * grid, 3), expect.closeTo(8 * grid, 3)]);
         // Its top a whole number of steps from the text block's top, here the box's top and its 5.3pt inset (#794), where
         // the unstretched text puts it (#942).
-        const inset = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+        const inset = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint" });
 
         inset.addSlide().addText("Lorem ipsum", { x: 1, y: 1.0137, w: 3, h: 1, fontFace: "Arial", fontSize: 24, margin: 5.3, valign: "top", underline: { style: "sng" } });
         // The first rect is the slide background.
@@ -2355,7 +2355,7 @@ describe("PDFKit renderer", () => {
         const arial = { unitsPerEm: font.unitsPerEm, winAscent: 1854, winDescent: 434 };
         const underlined = async (underline?: { position: number; thickness: number }, style: PptxGenJS.TextPropsOptions["underline"] = { style: "sng" }) => {
             const fontMetrics = { Arial: { ...arial, ...(underline ? { underline } : {}) } };
-            const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint", fontMetrics });
+            const pres = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint", fontMetrics });
 
             pres.addSlide().addText("Band", { x: 1, y: 1, w: 8, h: 1, fontFace: "Arial", fontSize: 18, underline: style, margin: 0, valign: "top" });
             const content = pageContents(await pres.toPdf())[0] ?? "";
@@ -2397,7 +2397,7 @@ describe("PDFKit renderer", () => {
         const renderer = await createPdfkitRenderer({ fonts: liberationSans });
         // Arial's post band (217 and 150 of 2048) and Liberation Sans's OS/2 strike band, Arial's (530 and 102).
         const fontMetrics = { Arial: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } };
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint", fontMetrics });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint", fontMetrics });
 
         pres.addSlide().addText(
             [
@@ -2421,7 +2421,7 @@ describe("PDFKit renderer", () => {
 
     test("moves a box's underlines and strikes by its data-decoration-shift, its glyphs staying put (#942)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: liberationSans });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument, target: "powerpoint" });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument, target: "powerpoint" });
 
         pres.addSlide().addText(
             [
@@ -2627,7 +2627,7 @@ describe("PDFKit renderer", () => {
 
     test("refuses elements nested past the renderer's depth instead of exhausting the stack (#448)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument });
 
         pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1">${"<g>".repeat(300)}<rect width="1" height="1"/>${"</g>".repeat(300)}</svg>`)}`, x: 1, y: 1, w: 1, h: 1 });
         const document = await pres.toHtml();
@@ -2639,7 +2639,7 @@ describe("PDFKit renderer", () => {
 
     test("stops parsing at the depth limit, so deep nesting costs milliseconds, not seconds (GHSA-mc68-2mrj-jwhm)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument });
 
         // HTML elements inside <svg> leave SVG parsing, which is where parse5 is quadratic in depth (100k took 14 s)
         pres.addSlide().addImage({ data: `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1">${"<div>".repeat(100_000)}</svg>`)}`, x: 1, y: 1, w: 1, h: 1 });
@@ -2658,7 +2658,7 @@ describe("PDFKit renderer", () => {
 
     test("refuses a number too large to be finite with the input it read, and reports such a shadow (#448)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument });
         const slide = pres.addSlide();
 
         slide.addShape("rect", { x: 1, y: 1, w: 2, h: 1, fill: { color: "4472C4" }, line: { color: "000000", width: 1 }, shadow: { type: "outer", blur: 6, offset: 4, angle: 45, color: "000000", opacity: 0.5 } });
@@ -2684,7 +2684,7 @@ describe("PDFKit renderer", () => {
 
     test("throws an invalid table cell, cell text, shape path or picture from render(), as read deep in the drawing (#1082)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument });
         const slide = pres.addSlide();
 
         slide.addTable([[{ text: "Cell" }]], { x: 1, y: 1, w: 2 });
@@ -2706,7 +2706,7 @@ describe("PDFKit renderer", () => {
 
     test("refuses a shrink rule that never fits or takes more steps than toHtml() writes, and shrinks with its own (#448)", async () => {
         const renderer = await createPdfkitRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer, createDocument });
+        const pres = new PdfLapas(PAGE, { renderer, createDocument });
 
         pres.addSlide().addText("Shrink ".repeat(400), { x: 1, y: 1, w: 2, h: 1, fontSize: 18, fit: "shrink" });
         const document = await pres.toHtml();

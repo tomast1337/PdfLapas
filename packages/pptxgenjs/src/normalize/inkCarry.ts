@@ -4,7 +4,7 @@ import { RENDERING_TARGETS, type RenderingTarget } from "#src/target/index";
 /**
  * A presentation's slots of stacking by glyph ink (StackedInk.carrySlots, #740): the slot the next text box takes, and
  * which slots a box whose text held U+FE0F or U+20E3 marked. Created afresh each time the deck is laid out, which takes
- * the slots slide by slide in file order (PuppeteerSlide.toModel, #747).
+ * the slots slide by slide in file order (PdfLapasSlide.toModel, #747).
  */
 export type InkCarry = { next: number; readonly marked: boolean[] };
 

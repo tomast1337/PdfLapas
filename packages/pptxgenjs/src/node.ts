@@ -17,7 +17,7 @@ import { modelFontFaces } from "./render/fontFace";
 import { checkedRenderer, type ModelToPdfOptions as CoreModelToPdfOptions, trustedModelToPdf } from "./render/pdf";
 import type { PageSizeInput } from "./pageLayouts";
 import type { PptxWriteFileProps } from "./pptx";
-import { PuppeteerGen as CorePuppeteerGen, type PuppeteerGenOptions as CorePuppeteerGenOptions } from "./PuppeteerGen";
+import { PdfLapas as CorePdfLapas, type PdfLapasOptions as CorePdfLapasOptions } from "./PdfLapas";
 import { POWERPOINT_FACES } from "./target";
 
 export function createNodeDocument(): Document {
@@ -46,7 +46,7 @@ export async function resolveImageSource(source: string, options: ImageSourceOpt
     }
 
     if (options.allowLocalPaths === false) {
-        throw new Error(`Local image paths are not allowed (PuppeteerGen option imageSources.allowLocalPaths is false): ${source}; use a data URI${options.allowRemote === false ? "" : " or an http(s) URL"}`);
+        throw new Error(`Local image paths are not allowed (PdfLapas option imageSources.allowLocalPaths is false): ${source}; use a data URI${options.allowRemote === false ? "" : " or an http(s) URL"}`);
     }
 
     const path = source.startsWith("file:") ? fileURLToPath(source) : resolve(options.baseDir ?? process.cwd(), source);
@@ -71,7 +71,7 @@ export async function resolveImageSource(source: string, options: ImageSourceOpt
 
     if (options.baseDir !== undefined) {
         const base = await realpath(options.baseDir).catch((error: unknown) => {
-            throw new Error(`PuppeteerGen option imageSources.baseDir is not a readable directory: ${options.baseDir}`, { cause: error });
+            throw new Error(`PdfLapas option imageSources.baseDir is not a readable directory: ${options.baseDir}`, { cause: error });
         });
         const inside = relative(base, real);
 
@@ -558,8 +558,8 @@ export async function modelToPdf(model: unknown, options: ModelToPdfOptions = {}
     });
 }
 
-/** PuppeteerGen's options in the Node entry: `renderer` may also be "puppeteer", and defaults to the shared WASM renderer. */
-export type PuppeteerGenOptions = Omit<CorePuppeteerGenOptions, "renderer"> & {
+/** PdfLapas's options in the Node entry: `renderer` may also be "puppeteer", and defaults to the shared WASM renderer. */
+export type PdfLapasOptions = Omit<CorePdfLapasOptions, "renderer"> & {
     /**
      * Draws the HTML: a PresentationRenderer, or "puppeteer" (needs @pdflapas/puppeteer and puppeteer installed). Default: the shared WASM renderer.
      * The "puppeteer" value is deprecated but still supported: prefer the default, or `createWasmRenderer({ fonts })`
@@ -569,8 +569,8 @@ export type PuppeteerGenOptions = Omit<CorePuppeteerGenOptions, "renderer"> & {
     renderer?: PresentationRenderer | "puppeteer";
 };
 
-export class PuppeteerGen extends CorePuppeteerGen {
-    constructor(pageSize?: PageSizeInput, options: PuppeteerGenOptions = {}) {
+export class PdfLapas extends CorePdfLapas {
+    constructor(pageSize?: PageSizeInput, options: PdfLapasOptions = {}) {
         const { imageSources: _applied, ...rest } = options;
         const renderer = nodeRenderer(options.renderer);
         const resolver = imageResolver(options, resolveImageSource);
@@ -602,16 +602,16 @@ export class PuppeteerGen extends CorePuppeteerGen {
     }
 }
 
-/** PuppeteerGen with the LibreOffice rendering target, the default: the PDF matches LibreOffice's export of the .pptx. */
-export class PuppeteerGenLibreOffice extends PuppeteerGen {
-    constructor(pageSize?: PageSizeInput, options: Omit<PuppeteerGenOptions, "target"> = {}) {
+/** PdfLapas with the LibreOffice rendering target, the default: the PDF matches LibreOffice's export of the .pptx. */
+export class PdfLapasLibreOffice extends PdfLapas {
+    constructor(pageSize?: PageSizeInput, options: Omit<PdfLapasOptions, "target"> = {}) {
         super(pageSize, { ...options, target: "libreoffice" });
     }
 }
 
-/** PuppeteerGen with the PowerPoint rendering target: the PDF matches PowerPoint's rendering of the .pptx (text under 12pt is not kerned). */
-export class PuppeteerGenPowerPoint extends PuppeteerGen {
-    constructor(pageSize?: PageSizeInput, options: Omit<PuppeteerGenOptions, "target"> = {}) {
+/** PdfLapas with the PowerPoint rendering target: the PDF matches PowerPoint's rendering of the .pptx (text under 12pt is not kerned). */
+export class PdfLapasPowerPoint extends PdfLapas {
+    constructor(pageSize?: PageSizeInput, options: Omit<PdfLapasOptions, "target"> = {}) {
         super(pageSize, { ...options, target: "powerpoint" });
     }
 }

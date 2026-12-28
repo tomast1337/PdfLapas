@@ -4,13 +4,13 @@ import { join } from "node:path";
 import type PptxGenJS from "pptxgenjs";
 import { createElement } from "react";
 import { z } from "zod";
-import { PuppeteerGen } from "../../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../../packages/pptxgenjs/src/node";
 import { inchesToPixels, inches, pixelsToInches, px } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../../packages/pptxgenjs/src/defaults";
 import { registerReactComponent } from "../../packages/react/src/index";
 import { CROP_TARGET } from "./thresholds";
 
-type Presentation = PptxGenJS | PuppeteerGen;
+type Presentation = PptxGenJS | PdfLapas;
 
 const CURVED_SHAPES = ["curvedRightArrow", "curvedLeftArrow", "curvedUpArrow", "curvedDownArrow"] as const;
 const CURVED_CASES = CURVED_SHAPES.flatMap((shape, index) => [
@@ -718,6 +718,7 @@ export function populateParityFixture(presentation: Presentation): void {
         fill: { color: "17365D" },
         line: { color: "17365D", transparency: 100 },
     });
+    // Slide text from before the rename to PdfLapas, kept so the recorded HTML hashes and visual baselines hold.
     slide.addText("PuppeteerGen visual parity", {
         x: 0.5,
         y: 0.15,
@@ -969,6 +970,7 @@ export function populateParityFixture(presentation: Presentation): void {
             valign: "middle",
         },
     );
+    // Slide text from before the rename to PdfLapas, kept so the recorded HTML hashes and visual baselines hold.
     runsSlide.addText([{ text: "PuppeteerGen link", options: { hyperlink: { url: "https://example.com" } } }], {
         x: 3,
         y: 4.1,
@@ -1954,7 +1956,7 @@ export function populateParityFixture(presentation: Presentation): void {
     });
 
     // The tableToSlides() source: PptxGenJS takes the id of a table in the global document, so the table goes there;
-    // PuppeteerGen takes the markup, which it parses into a createDocument() document (jsdom in Node).
+    // PdfLapas takes the markup, which it parses into a createDocument() document (jsdom in Node).
     const cellStyle = "font-family:Arial;font-size:12px;color:#363636;padding:4px;border:1px solid #9EADBA";
     const html = `
         <table id="visual-html-table" style="width:600px;border-collapse:collapse">
@@ -1974,14 +1976,14 @@ export function populateParityFixture(presentation: Presentation): void {
             }).join("")}</tbody>
         </table>`;
 
-    if (!(presentation instanceof PuppeteerGen)) {
+    if (!(presentation instanceof PdfLapas)) {
         const host = globalThis.document.createElement("div");
 
         host.innerHTML = html;
         globalThis.document.body.appendChild(host);
     }
 
-    presentation.tableToSlides(presentation instanceof PuppeteerGen ? html : "visual-html-table", {
+    presentation.tableToSlides(presentation instanceof PdfLapas ? html : "visual-html-table", {
         w: 10,
         // The slide height: the same pages as without `h`, which PptxGenJS uses only to paginate (#224), so the
         // drawn rows still size to their content instead of sharing the 5.625in.
@@ -2900,7 +2902,7 @@ export function populateComponentFixture(presentation: Presentation): void {
         { x: 1, y: 2, w: 6, h: 1 },
     ];
 
-    if (presentation instanceof PuppeteerGen) {
+    if (presentation instanceof PdfLapas) {
         const schema = z.object({ percent: z.number().min(0).max(100).default(75) });
 
         presentation.registerComponent("fixture/progress", 1, {
@@ -4241,7 +4243,7 @@ export const HTML_COMPONENT_BOXES = {
 export function populateHtmlComponentFixture(presentation: Presentation): void {
     const { metric, badge, card } = HTML_COMPONENT_BOXES;
 
-    if (presentation instanceof PuppeteerGen) {
+    if (presentation instanceof PdfLapas) {
         registerReactComponent(
             presentation,
             "acme/metric",

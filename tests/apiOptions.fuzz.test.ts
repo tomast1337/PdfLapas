@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest";
 import * as fc from "fast-check";
 import type PptxGenJS from "pptxgenjs";
 import { UnsupportedChartError } from "../packages/pptxgenjs/src/chart/errors";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/html";
 import { InvalidModelError } from "../packages/pptxgenjs/src/modelSchema";
 import { UNDERLINE_TYPES } from "../packages/pptxgenjs/src/target";
 import { UnsupportedFeatureError } from "../packages/pptxgenjs/src/UnsupportedFeatureError";
@@ -477,8 +477,8 @@ const call = fc.oneof(textCall, tableCall, shapeCall, imageCall, chartCall);
 // --- Building the deck ------------------------------------------------------------------------------------------
 
 /** The deck `call` builds on one fresh presentation, which every property builds again from a copy of `call`. */
-function buildDeck(call: ApiCall): PuppeteerGen {
-    const pres = new PuppeteerGen();
+function buildDeck(call: ApiCall): PdfLapas {
+    const pres = new PdfLapas();
     const slide = pres.addSlide();
 
     if (call.method === "text") {

@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { JSDOM } from "jsdom";
 import type PptxGenJS from "pptxgenjs";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
-import { PuppeteerGen as NodePuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/html";
+import { PdfLapas as NodePdfLapas } from "../packages/pptxgenjs/src/node";
 import { convertPdfOutput, resolveFileName, resolveOutputType } from "../packages/pptxgenjs/src/output";
 import type { HtmlPresentationDocument, PresentationRenderer } from "../packages/pptxgenjs/src/render/document";
 
@@ -22,7 +22,7 @@ class FakeRenderer implements PresentationRenderer {
 }
 
 function deck(renderer = new FakeRenderer()) {
-    const pres = new PuppeteerGen(undefined, { renderer, createDocument: () => new JSDOM("<!DOCTYPE html><html><head></head><body></body></html>").window.document });
+    const pres = new PdfLapas(undefined, { renderer, createDocument: () => new JSDOM("<!DOCTYPE html><html><head></head><body></body></html>").window.document });
 
     pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1 });
 
@@ -157,13 +157,13 @@ describe("writeFile()", () => {
         const { pres, renderer } = deck();
 
         await expect(pres.writeFile()).rejects.toThrow(TypeError);
-        await expect(new NodePuppeteerGen(undefined, { renderer }).writeFile()).rejects.toThrow("writeFile() needs a file name");
+        await expect(new NodePdfLapas(undefined, { renderer }).writeFile()).rejects.toThrow("writeFile() needs a file name");
         expect(renderer.calls).toBe(0);
     });
 
     test("the Node entry writes the PDF under that name and returns it", async () => {
         const base = join(tmpdir(), `pdflapas-write-${crypto.randomUUID()}`);
-        const pres = new NodePuppeteerGen(undefined, { renderer: new FakeRenderer() });
+        const pres = new NodePdfLapas(undefined, { renderer: new FakeRenderer() });
 
         pres.addSlide();
         try {

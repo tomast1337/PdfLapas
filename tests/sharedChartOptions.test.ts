@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import PptxGenJSRuntime from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 
 // A function: PptxGenJS writes onto the data too (labels become arrays of levels).
 function data(): PptxGenJS.OptsChartData[] {
@@ -58,8 +58,8 @@ describe("a chart options object shared between charts (#638)", () => {
     });
 
     test("draws each chart from its options at its own call and warns once, without writing onto the object", async () => {
-        const reused = new PuppeteerGen();
-        const copied = new PuppeteerGen();
+        const reused = new PdfLapas();
+        const copied = new PdfLapas();
         const options = lineOptions();
 
         for (const type of ["line", "line", "bar"] as const) {
@@ -111,7 +111,7 @@ describe("options objects PptxGenJS writes stable values onto (#638)", () => {
         const models = [];
 
         for (const reuse of [true, false]) {
-            const pres = new PuppeteerGen();
+            const pres = new PdfLapas();
 
             addTwice(pres, reuse);
             expect(pres.warnings()).toEqual([]);

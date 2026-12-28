@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import { JSDOM } from "jsdom";
 import { htmlDocument } from "../packages/model/src/index";
 import { pptxHtmlDocument } from "../packages/pptxgenjs/src/html";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/index";
+import { PdfLapas } from "../packages/pptxgenjs/src/index";
 import { PAGE_SIZES, pageSize } from "../packages/pptxgenjs/src/pageLayouts";
 import { closeBrowser, PuppeteerPdfRenderer, printHtml } from "../packages/puppeteer/src/index";
 import { HAND_WRITTEN_OBJECTS, handWrittenDocument } from "./handWrittenHtml";
@@ -74,7 +74,7 @@ describe("htmlDocument() from @pdflapas/model", () => {
 
 describe("pptxHtmlDocument()", () => {
     test("returns a toHtml() document as it is, with its page size", async () => {
-        const pres = new PuppeteerGen(PAGE_SIZES.LETTER.portrait);
+        const pres = new PdfLapas(PAGE_SIZES.LETTER.portrait);
 
         pres.addSlide().addText("Stored", { x: 1, y: 1, w: 3, h: 1 });
         const stored = await pres.toHtml();
@@ -96,7 +96,7 @@ describe("pptxHtmlDocument()", () => {
 
 describe("printHtml()", () => {
     test("writes the Puppeteer print step into the document, without a script", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addText("Preview", { x: 1, y: 1, w: 3, h: 1 });
         const preview = printHtml((await pres.toHtml()).html);
@@ -152,7 +152,7 @@ describe("Puppeteer renderer", () => {
     }, 60_000);
 
     test("prints an edited toHtml() document and a hand-written one through pptxHtmlDocument()", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addText("Draft", { x: 1, y: 1, w: 3, h: 1 });
         const edited = (await pres.toHtml()).html.replace(">Draft</span>", ">Final</span>");

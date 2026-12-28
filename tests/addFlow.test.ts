@@ -1,4 +1,4 @@
-// PuppeteerGen addFlow() (#1078): addText()'s runs and options flowed through columns and onto new slides by the core
+// PdfLapas addFlow() (#1078): addText()'s runs and options flowed through columns and onto new slides by the core
 // flow layout, each box drawing the caller's options, its lines broken where the renderer breaks them.
 import { afterAll, describe, expect, test } from "vitest";
 import { existsSync } from "node:fs";
@@ -7,7 +7,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type PptxGenJS from "pptxgenjs";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { type FlowTextProps, layoutCompatFlow } from "../packages/pptxgenjs/src/addFlow";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { installedAdvances } from "./installedFonts";
@@ -21,7 +21,7 @@ afterAll(() => renderer?.close());
 const LOREM = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.";
 
 /** Each text object's paragraphs in a deck's model: their text and their bullet's marker. */
-function drawn(pres: PuppeteerGen): { text: string; marker: string }[][] {
+function drawn(pres: PdfLapas): { text: string; marker: string }[][] {
     const boxes: { text: string; marker: string }[][] = [];
 
     for (const slide of pres.getModel().slides) {
@@ -55,7 +55,7 @@ test("the flow layout returns an option it cannot honour as a value; only addFlo
 
 describe.skipIf(!ready)("addFlow", () => {
     test("flows runs through columns and onto slides on a master, each box drawing the caller's options", async () => {
-        const pres = new PuppeteerGen(undefined, { renderer });
+        const pres = new PdfLapas(undefined, { renderer });
 
         pres.defineSlideMaster({ title: "MORE", objects: [{ text: { text: "Continued", options: { x: 0.5, y: 0.1, w: 4, h: 0.4 } } }] });
 
@@ -121,16 +121,16 @@ describe.skipIf(!ready)("addFlow", () => {
         ["around an indented paragraph without one", indented, {}, "11."],
     ])("numbered paragraphs count on across boxes as in one addText() box, numbered %s", async (_, text, numbering, last) => {
         const options = { x: 0.5, y: 0.5, w: 4, h: 1.2, columns: 2, gap: 0.5, fontFace: "Arial", fontSize: 14, continue: {}, ...numbering };
-        const pres = new PuppeteerGen(undefined, { renderer });
+        const pres = new PdfLapas(undefined, { renderer });
 
         await pres.addFlow(pres.addSlide(), text, options);
 
-        const whole = new PuppeteerGen(undefined, { renderer });
+        const whole = new PdfLapas(undefined, { renderer });
 
         whole.addSlide().addText(text, { x: 0.5, y: 0.5, w: 1.75, h: 7, fontFace: "Arial", fontSize: 14, ...numbering });
 
         /** The numbers drawn, in order. */
-        const numbers = (deck: PuppeteerGen): string[] => {
+        const numbers = (deck: PdfLapas): string[] => {
             const found: string[] = [];
 
             for (const box of drawn(deck)) {
@@ -150,7 +150,7 @@ describe.skipIf(!ready)("addFlow", () => {
     });
 
     test("continuation slides go right after the flow's slide, and the slides after it number on from them", async () => {
-        const pres = new PuppeteerGen(undefined, { renderer });
+        const pres = new PdfLapas(undefined, { renderer });
         const first = pres.addSlide();
         const last = pres.addSlide();
 
@@ -179,7 +179,7 @@ describe.skipIf(!ready)("addFlow", () => {
     });
 
     test("a second continuing flow on a slide goes on after the first flow's slides, and after theirs (#1139)", async () => {
-        const pres = new PuppeteerGen(undefined, { renderer });
+        const pres = new PdfLapas(undefined, { renderer });
         const first = pres.addSlide();
         const frame = { y: 0.5, w: 3, h: 0.8, fontFace: "Arial", fontSize: 14, continue: {} };
 
@@ -212,7 +212,7 @@ describe.skipIf(!ready)("addFlow", () => {
         ["", [{ text: `${LOREM} ${LOREM}` }]],
         [" after a soft break", [{ text: "A short line" }, { text: `${LOREM} ${LOREM}`, options: { softBreakBefore: true } }]],
     ] as const)("draws the line before a split justified to the column's edge%s", async (_, text) => {
-        const pres = new PuppeteerGen(undefined, { renderer });
+        const pres = new PdfLapas(undefined, { renderer });
         const box = { fontFace: "Arial", fontSize: 14, align: "justify" } as const;
         const measured = await pres.measureText("A\nB", { ...box, w: 3 });
         const [one, two] = measured.lines;
@@ -257,7 +257,7 @@ describe.skipIf(!ready)("addFlow", () => {
     });
 
     test("ids stay unique when continuation slides move a chart's slide on and a component goes on a new one", async () => {
-        const pres = new PuppeteerGen(undefined, { renderer });
+        const pres = new PdfLapas(undefined, { renderer });
         const first = pres.addSlide();
         const moved = pres.addSlide();
         const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect id="face" width="10" height="10"/></svg>';
@@ -287,9 +287,9 @@ describe.skipIf(!ready)("addFlow", () => {
     test("text with a lone surrogate splits, its boxes drawing what one addText() box draws (#1137)", async () => {
         // What slicing through an emoji's surrogate pair leaves.
         const text = `Cut \uD83D short ${LOREM} ${LOREM}`;
-        const pres = new PuppeteerGen(undefined, { renderer });
+        const pres = new PdfLapas(undefined, { renderer });
         const { slides } = await pres.addFlow(pres.addSlide(), text, { x: 0.5, y: 0.5, w: 3, h: 0.8, fontFace: "Arial", fontSize: 14, continue: {} });
-        const whole = new PuppeteerGen(undefined, { renderer });
+        const whole = new PdfLapas(undefined, { renderer });
 
         whole.addSlide().addText(text, { x: 0.5, y: 0.5, w: 3, h: 7, fontFace: "Arial", fontSize: 14 });
 
@@ -305,7 +305,7 @@ describe.skipIf(!ready)("addFlow", () => {
     });
 
     test("text that does not fit is returned and warned about; options a flow cannot honour throw", async () => {
-        const pres = new PuppeteerGen(undefined, { renderer });
+        const pres = new PdfLapas(undefined, { renderer });
         const slide = pres.addSlide();
         const frame = { x: 0.5, y: 0.5, w: 3, h: 0.8, fontFace: "Arial", fontSize: 14 };
         const result = await pres.addFlow(slide, `${LOREM}\nSecond paragraph`, frame);

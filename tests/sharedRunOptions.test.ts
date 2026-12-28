@@ -2,11 +2,11 @@ import { describe, expect, test } from "vitest";
 import PptxGenJSRuntime from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
 import type { NormalizedTextBox } from "@pdflapas/model";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { pointsToPixels, pt } from "@pdflapas/model";
 
-/** The calls a deck makes, run on PptxGenJS and on PuppeteerGen alike. */
-type Deck = (pres: PptxGenJS | PuppeteerGen) => void;
+/** The calls a deck makes, run on PptxGenJS and on PdfLapas alike. */
+type Deck = (pres: PptxGenJS | PdfLapas) => void;
 
 type Paragraph = {
     align: string;
@@ -61,7 +61,7 @@ async function pptxGenJsParagraphs(deck: Deck): Promise<Paragraph[]> {
 
 /** The model's paragraphs in the same order. The first and last paragraph of a box keep their XML spacing out of the model, so they are compared as written. */
 function modelParagraphs(deck: Deck): Paragraph[] {
-    const pres = new PuppeteerGen();
+    const pres = new PdfLapas();
 
     deck(pres);
     const boxes = pres.getModel().slides.flatMap(slide =>
@@ -235,7 +235,7 @@ describe("run options shared between boxes take what PptxGenJS 4.0.1 wrote onto 
         }
 
         const written = await pptxGenJsParagraphs(deck);
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         deck(pres);
         const sizes = pres
@@ -279,7 +279,7 @@ describe("run options shared between boxes take what PptxGenJS 4.0.1 wrote onto 
 
     test("the caller's options are left as they were", () => {
         const item = { breakLine: true };
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
         const slide = pres.addSlide();
 
         slide.addText([{ text: "A", options: item }], { x: 1, y: 1, fontSize: 20, color: "AA0000" });
@@ -290,7 +290,7 @@ describe("run options shared between boxes take what PptxGenJS 4.0.1 wrote onto 
     test("each presentation keeps its own record", () => {
         const item = { breakLine: true };
         const sizes = [20, 8].map(fontSize => {
-            const pres = new PuppeteerGen();
+            const pres = new PdfLapas();
 
             pres.addSlide().addText([{ text: "A", options: item }], { x: 1, y: 1, fontSize });
 

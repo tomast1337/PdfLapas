@@ -128,7 +128,7 @@ const KEYCAP = Object.freeze({
  * Malgun Gothic (452 modelled), 334 to 354 for MS Gothic (340) and 955 to 973 for Yu Gothic (964), and below 288 to
  * 301 for Microsoft JhengHei (307 bold), 282 to 307 for MS Gothic (307 bold), 522 to 535 for Malgun Gothic (520 bold)
  * and 308 to 327 for Yu Gothic, at 18 and 28pt; 10pt steps are 1/600 in, 25 units, apart.
- * Which shapes take a slot, and in which order, is in `normalize/inkCarry.ts` and `PuppeteerSlide.toModel`.
+ * Which shapes take a slot, and in which order, is in `normalize/inkCarry.ts` and `PdfLapasSlide.toModel`.
  * shortcut: an emoji not in `emojiInk`, or a character drawn from another face without a measured room below, keeps
  * the box's cells; measure them when a deck needs them.
  */

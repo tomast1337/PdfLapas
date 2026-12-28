@@ -4,7 +4,7 @@
 import { describe, expect, test } from "vitest";
 import { resolve } from "node:path";
 import * as fc from "fast-check";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/html";
 import { InvalidModelError, parseModel } from "../packages/pptxgenjs/src/modelSchema";
 import { modelToHtml } from "../packages/pptxgenjs/src/render/document";
 import type { WasmRenderer } from "../packages/wasm/src/browser";
@@ -64,7 +64,7 @@ function expectRendererReport(error: unknown): void {
 
 /** Small valid decks to mutate: text with rich runs and a link, a shape, an image, a table, and a chart. */
 function baseModels(): unknown[] {
-    const deck = new PuppeteerGen();
+    const deck = new PdfLapas();
 
     deck.addSlide().addText(
         [
@@ -83,7 +83,7 @@ function baseModels(): unknown[] {
         { x: 1, y: 1, w: 4, colW: [2, 2], border: { type: "solid", pt: 1, color: "000000" }, fontSize: 12 },
     );
 
-    const chart = new PuppeteerGen();
+    const chart = new PdfLapas();
 
     chart.addSlide().addChart("bar", [{ name: "Series", labels: ["A", "B", "C"], values: [3, 5, 4] }], { x: 1, y: 1, w: 4, h: 3, showLegend: true });
 

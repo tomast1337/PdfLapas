@@ -8,7 +8,7 @@ import * as fc from "fast-check";
 import type { HtmlPresentationDocument } from "../packages/model/src/index";
 import type { PdfkitRenderer } from "../packages/pdfkit/src/browser";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/html";
 import { FUZZ_SEED, fuzzRuns, fuzzTimeout } from "./fuzzConfig";
 
 const RUNS = fuzzRuns(150);
@@ -42,7 +42,7 @@ const INTERNAL_FAILURE = [
 
 /** Small decks whose HTML holds each element the profile writes: rich text with a link, shapes, images, a table, a chart. */
 async function baseDocuments(): Promise<HtmlPresentationDocument[]> {
-    const deck = new PuppeteerGen();
+    const deck = new PdfLapas();
 
     deck.addSlide().addText(
         [

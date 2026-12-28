@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
-import { modelToHtml, modelToPdf, PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { modelToHtml, modelToPdf, PdfLapas } from "../packages/pptxgenjs/src/node";
 
 // PdfLapas never modifies what the caller passes (AGENTS.md "Design"): every input below is deeply frozen, so a write
 // onto it throws in these strict-mode modules, and one object reused across calls draws as copies of it would.
@@ -176,9 +176,9 @@ function inputs() {
 }
 
 /** Adds every call of the public API with the inputs, returning the presentation. */
-function buildDeck(input: ReturnType<typeof inputs>): PuppeteerGen {
+function buildDeck(input: ReturnType<typeof inputs>): PdfLapas {
     // A renderer that returns fixed bytes, so write() and stream() run without a browser.
-    const pres = new PuppeteerGen(undefined, { renderer: { render: async () => new Uint8Array([37, 80, 68, 70]) }, resolveFontMetrics: null, resolveGlyphAdvances: null });
+    const pres = new PdfLapas(undefined, { renderer: { render: async () => new Uint8Array([37, 80, 68, 70]) }, resolveFontMetrics: null, resolveGlyphAdvances: null });
 
     pres.defineLayout(input.layout);
     pres.layout = input.layout.name;
@@ -231,7 +231,7 @@ describe("caller input", () => {
         const model = pres.getModel();
         const html = (await pres.toHtml()).html;
 
-        // The changed theme makes the title fill be drawn again (PuppeteerSlide.toModel), from its own copy.
+        // The changed theme makes the title fill be drawn again (PdfLapasSlide.toModel), from its own copy.
         scramble(input);
         expect(pres.getModel()).toEqual(model);
         expect((await pres.toHtml()).html).toBe(html);
@@ -251,7 +251,7 @@ describe("caller input", () => {
 
     test("a typed array given as chart values is left as it was", () => {
         const values = new Float64Array([3, 5, 4]);
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addChart("bar", deepFreeze([{ name: "S", labels: ["A", "B", "C"], values }]) as unknown as PptxGenJS.OptsChartData[], { x: 1, y: 1, w: 4, h: 3 });
         pres.getModel();
@@ -267,7 +267,7 @@ describe("caller input", () => {
         const chart = { x: 0.5, y: 3.5, w: 3, h: 2, chartColors: ["4472C4"] };
         const data = [{ name: "S", labels: ["A", "B"], values: [1, 2] }];
         const deck = (reuse: boolean) => {
-            const pres = new PuppeteerGen();
+            const pres = new PdfLapas();
 
             for (let index = 0; index < 3; index += 1) {
                 const slide = pres.addSlide();

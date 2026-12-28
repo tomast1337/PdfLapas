@@ -7,12 +7,12 @@ import { outlinedTable } from "../packages/diff/src/tableGhosts";
 import { inches, inchesToPixels, px } from "../packages/model/src/units";
 import type { CssColor, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "../packages/model/src/types";
 import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
-import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import type { PdfLapasSlide } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { spawnSync } from "node:child_process";
 import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
-type SlideBuilder = (slide: PuppeteerSlide) => void;
+type SlideBuilder = (slide: PdfLapasSlide) => void;
 
 const text =
     (words: string, y = 0.5, name?: string): SlideBuilder =>
@@ -22,7 +22,7 @@ const text =
 
 /** A synthetic deck: one slide per list of builders, Arial text. */
 function deck(slides: readonly (readonly SlideBuilder[])[]): NormalizedPresentation {
-    const pres = new PuppeteerGen();
+    const pres = new PdfLapas();
 
     for (const builders of slides) {
         const slide = pres.addSlide();

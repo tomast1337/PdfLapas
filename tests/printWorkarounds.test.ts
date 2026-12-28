@@ -7,7 +7,7 @@ import { pdfContentStreams } from "./pdfContentStreams";
 import { JSDOM } from "jsdom";
 import type PptxGenJS from "pptxgenjs";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
-import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapas, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { PRINT_ZOOM, printHtml, printZoom } from "../packages/puppeteer/src/printWorkarounds";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { inchesToPixels, inchesToPoints, MAX_ELEMENT_DEPTH, pixelsToInches, pointsToInches, pointsToPixels, inches, pt, px } from "@pdflapas/model";
@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 import { onPath } from "./onPath";
 
 /** The document Puppeteer prints, parsed for structural assertions. */
-async function printedPage(presentation: PuppeteerGen): Promise<Document> {
+async function printedPage(presentation: PdfLapas): Promise<Document> {
     return new JSDOM(printHtml((await presentation.toHtml()).html)).window.document;
 }
 
@@ -23,7 +23,7 @@ afterAll(() => closeBrowser());
 
 describe("Puppeteer print workarounds", () => {
     test("moves each paragraph so the strut's centred baseline lands on data-line-baseline", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText("Horizontal", { x: 1, y: 1, w: 4, h: 1 });
@@ -39,7 +39,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("prints each baseline at data-line-baseline, within half a print device px", async () => {
-        const presentation = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+        const presentation = new PdfLapas(undefined, { renderer: "puppeteer" });
         const slide = presentation.addSlide();
         const boxes = [
             { fontSize: 6, y: 0.3137 },
@@ -74,7 +74,7 @@ describe("Puppeteer print workarounds", () => {
     }, 60_000);
 
     test("prints a line whose box crosses the page's end on its slide's page when another slide follows (#966)", async () => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
+        const presentation = new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" });
 
         // Bottom-anchored 2x lines: the second line's box ends 0.2in past the page, its glyphs on it.
         presentation.addSlide().addText("Lorem\nipsum", { x: 1, y: 5.4, w: 4, h: 0.3, fontFace: "Arial", fontSize: 32, lineSpacingMultiple: 2, valign: "bottom", margin: 0 });
@@ -98,7 +98,7 @@ describe("Puppeteer print workarounds", () => {
     }, 60_000);
 
     test("undoes Chromium's whole-px SVG root snap, in the object's pre-transform space (issue #42)", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addShape("rect", { x: 1, y: 1, w: 1, h: 1 });
@@ -116,7 +116,7 @@ describe("Puppeteer print workarounds", () => {
 
     // PptxGenJS writes <a:ext cx="0"> and PowerPoint and LibreOffice draw the stroke; Chromium paints no SVG root 0px wide.
     test("prints a zero-width line as a stroke at its x, from its y over its height", async () => {
-        const presentation = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+        const presentation = new PdfLapas(undefined, { renderer: "puppeteer" });
 
         presentation.addSlide().addShape("line", { x: 3.13, y: 1.07, w: 0, h: 2, line: { color: "2CA8E2", width: 1 } });
         const content = pdfContentStreams(await presentation.toPdf()).join("\n");
@@ -128,7 +128,7 @@ describe("Puppeteer print workarounds", () => {
 
     // A cell has no autofit (PptxGenJS writes a bare <a:bodyPr/>), so hand-written cell shrink fails, as in WASM (#197).
     test("fails on a table cell with a text fit other than none", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addTable([[{ text: "Cell" }]], { x: 1, y: 1, w: 2, objectName: "Grid" });
         const html = (await presentation.toHtml()).html;
@@ -140,7 +140,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("draws a dash pattern that starts with a gap as the same pattern shifted by an offset", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addShape("line", { x: 1, y: 1, w: 4, h: 0, line: { color: "ED7D31", width: 2.25, dashType: "dash", beginArrowType: "oval" } });
@@ -162,7 +162,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("reads a dash pattern separated by commas and/or whitespace, as SVG allows", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addShape("line", { x: 1, y: 1, w: 4, h: 0, line: { color: "ED7D31", width: 2.25, dashType: "dash", beginArrowType: "oval" } });
         const { html } = await presentation.toHtml();
@@ -180,7 +180,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("draws a text box's line as an outline centred on its edge, which leaves the text where its inset puts it", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText("outlined", { x: 1, y: 1, w: 2, h: 1, line: { color: "FF0000", width: 3, dashType: "dash" } });
@@ -193,7 +193,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("offsets a table by half its first row's widest top border and its first column's widest left border, which DrawingML centres on the grid", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
         const cell = (pt: number) => ({ text: "x", options: { border: { type: "solid" as const, pt, color: "000000" } } });
 
@@ -208,7 +208,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("grows each bordered cell's text box over the inner half of its borders, where DrawingML measures the margins from", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
         const table = (text: string, position: { y: number; h?: number }, textDirection?: "vert") =>
             slide.addTable([[{ text, options: { textDirection, border: [{ type: "solid", pt: 3, color: "000000" }, { type: "none" }, { type: "solid", pt: 1.5, color: "000000" }, { type: "none" }] } }]], { x: 1, w: 4, ...position });
@@ -226,7 +226,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("grows a cell's text box over the half of a neighbour's wider border that Chromium collapses into it", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const line = { type: "solid", pt: 1.5, color: "000000" } as const;
         const none = { type: "none" } as const;
 
@@ -257,7 +257,7 @@ describe("Puppeteer print workarounds", () => {
     // PowerPoint keeps 0.2667in rows of 10pt text (0.05in margins, filling the row) 19.2pt apart whatever the borders;
     // Chromium grew each row by the half of the border above it that the cell itself does not write.
     test("prints rows at their height when the borders between them belong to one side only", async () => {
-        const presentation = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+        const presentation = new PdfLapas(undefined, { renderer: "puppeteer" });
         const line = { type: "solid", pt: 0.5, color: "000000" } as const;
         const none = { type: "none" } as const;
         const rows = (count: number): PptxGenJS.TableRow[] => Array.from({ length: count }, (_, index) => [{ text: `Row ${index + 1}`, options: { fill: { color: index % 2 ? "FF0000" : "0000FF" }, border: [none, none, line, none] } }]);
@@ -300,7 +300,7 @@ describe("Puppeteer print workarounds", () => {
     }, 60_000);
 
     test("measures the inset and offset from the border width Chromium lays out, floored to a whole print device px", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addTable([[{ text: "x", options: { border: { type: "solid", pt: 1, color: "000000" } } }]], { x: 1, y: 1, w: 4 });
         const page = await printedPage(presentation);
@@ -369,7 +369,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("appends Chromium's fallback list to each run's and bullet's face", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addText(
             [
@@ -414,7 +414,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test.skipIf(!onPath("pdftotext"))("writes no empty paragraph's U+200B and no word joiner into the PDF's text", async () => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
+        const presentation = new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" });
         const slide = presentation.addSlide();
 
         // Verdana has no U+200B: the fallback face drew it with an advance, and pdftotext joined it to the line beside it.
@@ -439,7 +439,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("draws a run's strike on a span of its own, in the text colour, and keeps the underline's colour and style on the run (#470)", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
         const slide = presentation.addSlide();
         const underline = { style: "dotted", color: "FF0000" } as const;
 
@@ -469,7 +469,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("leaves a run whose decorations state their bands in em to prepareForPrint, and Chromium draws none of them", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addText([{ text: "Both", options: { strike: "dblStrike", underline: { style: "dbl" } } }, { text: "Plain" }], { x: 1, y: 1, w: 6, h: 1, fontFace: "Arial" });
         const [both, plain] = (await printedPage(presentation)).querySelectorAll<HTMLElement>(".text-run");
@@ -479,7 +479,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("draws an underline and a strike at the bands the run states, from its baseline (#396, #489)", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addText([{ text: "Underline", options: { strike: "sngStrike", underline: { style: "sng" } } }], { x: 1, y: 1.07, w: 6, h: 1, fontFace: "Arial", fontSize: 24 });
         const document = await presentation.toHtml();
@@ -501,7 +501,7 @@ describe("Puppeteer print workarounds", () => {
     }, 60_000);
 
     test("ends the PowerPoint target's strike before the spaces hanging at a wrap, as PowerPoint draws it (#948)", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         // "Lorem  " and "ipsum " wrap; "dolor" ends the paragraph.
         presentation.addSlide().addText([{ text: "Lorem  ipsum dolor", options: { strike: "sngStrike" } }], { x: 1, y: 1, w: 0.9, h: 1.5, fontFace: "Arial", fontSize: 18, margin: 0, valign: "top" });
@@ -534,7 +534,7 @@ describe("Puppeteer print workarounds", () => {
     }, 60_000);
 
     test("draws the PowerPoint target's highlight as the band the run states, under the glyphs and in place of the run's background (#819)", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         // y: where the band and Chromium's baseline, each on its own 1 / PRINT_ZOOM step, fall within half a step both
         // with and without the PowerPoint target's text stretch; at some y (1.07 in with it, 1.08 without) they are 0.086 px apart.
@@ -559,7 +559,7 @@ describe("Puppeteer print workarounds", () => {
 
     test("draws a vertical box's underline and strike across its line, on the glyphs' under side of the baseline (#570, #654)", async () => {
         for (const vert of ["vert", "vert270"] as const) {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addText([{ text: "Underline", options: { strike: "sngStrike", underline: { style: "sng" } } }], { x: 1, y: 1, w: 1, h: 4, fontFace: "Arial", fontSize: 24, vert });
             const document = await presentation.toHtml();
@@ -583,7 +583,7 @@ describe("Puppeteer print workarounds", () => {
     }, 60_000);
 
     test("draws the underlines of a stacked column from the column's baseline in its largest run's band (#758, #761)", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         // "Lo" at 12pt, then "rem" at 28pt in the same column and "ipsum" in the next.
         presentation.addSlide().addText(
@@ -634,7 +634,7 @@ describe("Puppeteer print workarounds", () => {
     // column draw one underline 1.44pt thick, the 20pt run's, whose "m" is the column's widest character, its band the
     // face's underline position left of that character's advance.
     test("draws the underlines of a stacked column from its widest character's advance in that run's band (#769)", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText(
             [
@@ -668,7 +668,7 @@ describe("Puppeteer print workarounds", () => {
     test("runs a line-band underline's dash pattern on across runs of one look, and starts it again at a colour change (#397)", async () => {
         // A face no runner has, its post band (Arial's) given through fontMetrics, so the HTML states the band in em and
         // the print step draws the dashes whatever fonts are installed (#391).
-        const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { Lorem: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } } });
+        const presentation = new PdfLapasPowerPoint(undefined, { fontMetrics: { Lorem: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } } });
 
         presentation.addSlide().addText(
             [
@@ -698,7 +698,7 @@ describe("Puppeteer print workarounds", () => {
 
     test("rounds a line-band underline's averaged thickness to the grid the HTML states (#794)", async () => {
         // As above, Arial's post band through fontMetrics; a 10pt then a 30pt run on one line.
-        const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { Lorem: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } } });
+        const presentation = new PdfLapasPowerPoint(undefined, { fontMetrics: { Lorem: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } } });
 
         presentation.addSlide().addText(
             [
@@ -727,7 +727,7 @@ describe("Puppeteer print workarounds", () => {
     }, 60_000);
 
     test("rounds a line-band double underline's pieces to the grid at the line's thickness, down on an East Asian line (#794)", async () => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { Lorem: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } } });
+        const presentation = new PdfLapasPowerPoint(undefined, { fontMetrics: { Lorem: { unitsPerEm: 2048, winAscent: 1854, winDescent: 434, underline: { position: -217, thickness: 150 } } } });
 
         // A 12 then a 24pt run, double underlined: the line's band 1.32pt (11 steps), as PowerPoint draws it.
         presentation.addSlide().addText(
@@ -774,7 +774,7 @@ describe("Puppeteer print workarounds", () => {
             Calibri: { unitsPerEm: 2048, winAscent: 1950, winDescent: 550, underline: { position: -113, thickness: 134 } },
             "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, underline: { position: -24, thickness: 13 } },
         };
-        const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics, resolveFontMetrics: null, resolveGlyphAdvances: null });
+        const presentation = new PdfLapasPowerPoint(undefined, { fontMetrics, resolveFontMetrics: null, resolveGlyphAdvances: null });
         const box = { x: 1, y: 0.3, w: 5, h: 3, fontFace: "Calibri", fontSize: 40, vert: "eaVert", valign: "top", margin: 0 } as const;
         const latin = " Lorem ipsum dolor sit amet consectetur";
 
@@ -825,7 +825,7 @@ describe("Puppeteer print workarounds", () => {
             throw new Error("Liberation Sans is not installed");
         }
 
-        const presentation = new PuppeteerGenPowerPoint(undefined, {
+        const presentation = new PdfLapasPowerPoint(undefined, {
             fontMetrics,
             resolveFontMetrics: null,
             resolveGlyphAdvances: face => (face === "Arial" ? { kind: "advances", advances } : { kind: "unknown" }),
@@ -878,7 +878,7 @@ describe("Puppeteer print workarounds", () => {
         // In the frame of the box's first `cm`: a sheared glyph is drawn under a `cm` of the scale and the shear, its
         // origin on the baseline at the `Tm`; upright glyphs under one plain scale.
         const content = async (italic: boolean) => {
-            const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
+            const presentation = new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" });
 
             presentation.addSlide().addText([{ text: "中文", options: { italic, fontFace: "Arial", fontSize: 28 } }], { x: 1, y: 1, w: 4, h: 1 });
 
@@ -898,7 +898,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("names the object when a run's decoration geometry is malformed", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addText([{ text: "Run", options: { strike: "sngStrike", underline: { style: "dbl" } } }], { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", objectName: "Title" });
         const document = await presentation.toHtml();
@@ -911,7 +911,7 @@ describe("Puppeteer print workarounds", () => {
     }, 60_000);
 
     test("names the object when a paragraph has no line box", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addText("Text", { x: 1, y: 1, w: 4, h: 1, objectName: "Title" });
         const html = (await presentation.toHtml()).html.replace(/ data-line-baseline="[^"]*"/, "");
@@ -922,7 +922,7 @@ describe("Puppeteer print workarounds", () => {
     // Chromium paints an inset box-shadow under the box's content, where the <img> would hide it.
     test("draws a picture's inner shadow on a box laid over the picture, inside its rounded frame", async () => {
         const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation
             .addSlide()
@@ -944,7 +944,7 @@ describe("Puppeteer print workarounds", () => {
 
     // LibreOffice, WASM and PDFKit cast a text box's shadow from everything it draws, under it (#626).
     test("casts a text box's shadow from its fill, or from its glyphs alone where it has no fill", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
         const slide = presentation.addSlide();
         const shadow = (): PptxGenJS.ShadowProps => ({ type: "outer", blur: 1, offset: 8, angle: 180, color: "000000", opacity: 1 });
 
@@ -1005,7 +1005,7 @@ describe("Puppeteer print workarounds", () => {
     // s * blur(glyphs * (1 - a * box)), so a plain box's filter weighs the glyphs by the box and divides by 1 - F through
     // a table on the blurred box; a shape's fill and shadow are its svg's, so its filter weighs them by the svg's geometry.
     test("casts a translucent box's glyph shadow from a copy of its text behind the fill", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
         const slide = presentation.addSlide();
         const shadow = (): PptxGenJS.ShadowProps => ({ type: "outer", blur: 6, offset: 12, angle: 90, color: "1F3864", opacity: 0.5 });
 
@@ -1077,7 +1077,7 @@ describe("Puppeteer print workarounds", () => {
     test.skipIf(!onPath("pdftotext"))(
         "prints a translucent box's glyph shadow without writing its text twice",
         async () => {
-            const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
+            const presentation = new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" });
 
             presentation.addSlide().addText("Lorem ipsum", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fill: { color: "4472C4", transparency: 30 }, shadow: { type: "outer", blur: 4, offset: 14, angle: 90, color: "000000", opacity: 1 } });
             const directory = await mkdtemp(join(tmpdir(), "glyph-shadow-"));
@@ -1099,7 +1099,7 @@ describe("Puppeteer print workarounds", () => {
     // addText rejects an inner shadow (tests/shape.test.ts): hand-written HTML can still write one on a text box or run,
     // where Chromium would draw it differently from the WASM renderer, or outside the glyphs.
     test("fails on an inner shadow on a text box or a run", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addText("Inset", { x: 1, y: 1, w: 2, h: 1, objectName: "Box", shadow: { type: "outer", blur: 3, offset: 3, angle: 45 } });
         const html = (await presentation.toHtml()).html;
@@ -1115,7 +1115,7 @@ describe("Puppeteer print workarounds", () => {
 
     // Hand-written HTML can still mark a shape's shadow inset; drop-shadow() would draw it outside the shape (#198).
     test("fails on an inner shadow on a shape instead of drawing it as an outer one", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addShape("ellipse", { x: 1, y: 1, w: 1, h: 1, objectName: "Inset", shadow: { type: "outer", blur: 3, offset: 3, angle: 45 } });
         const html = (await presentation.toHtml()).html;
@@ -1126,7 +1126,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("changes only the bytes it rewrites, the same way every time", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText("Text", { x: 1, y: 1, w: 4, h: 1 });
@@ -1149,7 +1149,7 @@ describe("Puppeteer print workarounds", () => {
         const shifts: string[] = [];
 
         for (const vert of ["horz", "vert", "vert270", "eaVert", "mongolianVert", "wordArtVert"] as const) {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addText("Text", { x: 1, y: 1, w: 4, h: 1, vert });
             const paragraph = new JSDOM(printHtml((await presentation.toHtml()).html)).window.document.querySelector<HTMLElement>(".text-paragraph");
@@ -1165,7 +1165,7 @@ describe("Puppeteer print workarounds", () => {
         const shifts: string[] = [];
 
         for (const vert of ["eaVert", "mongolianVert"] as const) {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addText("Text \u65E5\u672C", { x: 1, y: 1, w: 4, h: 1, vert });
             const paragraph = new JSDOM(printHtml((await presentation.toHtml()).html)).window.document.querySelector<HTMLElement>(".text-paragraph");
@@ -1177,7 +1177,7 @@ describe("Puppeteer print workarounds", () => {
     });
 
     test("keeps data: URI payloads byte for byte while it skips them in the parse", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
         const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 

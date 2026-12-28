@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { linkUrlCheck, type HtmlPresentationDocument } from "../packages/model/src/index";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/html";
 import { normalizeHyperlink } from "../packages/pptxgenjs/src/normalize/link";
 import { normalizeImage, normalizeShape, normalizeTextRun } from "./normalizers";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
@@ -40,7 +40,7 @@ describe("hyperlink normalization", () => {
     });
 
     test("the slide methods throw the link's error when called", () => {
-        const slide = new PuppeteerGen().addSlide();
+        const slide = new PdfLapas().addSlide();
         const message = "hyperlink url 'javascript:alert(1)' is not supported: use an http:, https: or mailto: URL";
 
         expect(() => slide.addText([{ text: "x", options: { hyperlink: { url: "javascript:alert(1)" } } }])).toThrow(message);
@@ -62,7 +62,7 @@ describe("link schemes in the renderers", () => {
 
     /** A one-slide deck with a linked run and a linked shape, its HTML hrefs replaced by `href` (out-of-profile HTML). */
     async function deckWithLinks(href: string): Promise<HtmlPresentationDocument> {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const slide = presentation.addSlide();
 
         slide.addText([{ text: "Run", options: { hyperlink: { url: "https://example.com/run" } } }], { x: 1, y: 1, w: 3, h: 0.5, objectName: "Text" });
@@ -88,7 +88,7 @@ describe("link schemes in the renderers", () => {
         const renderer = await createPdfkitRenderer({ fonts: await loadSystemFonts() });
 
         await expect(renderer.render(await deckWithLinks("file:///etc/hosts"))).rejects.toThrow("to 'file:///etc/hosts': a link must be an http:, https: or mailto: URL");
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("rect", { x: 1, y: 2, w: 2, h: 1, fill: { color: "0088CC" }, hyperlink: { slide: 2 } });
         presentation.addSlide();

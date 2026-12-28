@@ -4,7 +4,7 @@ import { renderedPage, renderedSlide } from "./renderedPage";
 import { z } from "zod";
 import { normalizeComponent } from "../packages/pptxgenjs/src/components/normalize";
 import { COMPONENT_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { completeProfileHtml } from "../packages/pptxgenjs/src/render/completion";
 import { printHtml } from "../packages/puppeteer/src/printWorkarounds";
@@ -13,7 +13,7 @@ const input = { type: "example/metric", version: 1, props: { label: "Revenue", v
 const options = { x: 1, y: 2, w: 3, h: 1 };
 
 test("Zod infers HTML props, applies defaults and validates before changing the slide", () => {
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     p.registerComponent("schema/card", 1, {
         schema: z.object({ label: z.string().default("Total"), value: z.number() }),
@@ -35,7 +35,7 @@ test("Zod infers HTML props, applies defaults and validates before changing the 
 });
 
 test("Zod transforms run once for each render and must produce JSON-compatible props", () => {
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     p.registerComponent("schema/transform", 1, {
         schema: z.object({ value: z.string().transform(value => Number(value) + 1) }),
@@ -63,7 +63,7 @@ test("normalizes inches and snapshots props without materializing renderer code"
 });
 
 test("registered HTML components render in insertion order, clip and remain chainable", () => {
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     expect(p.registerComponent(input.type, 1, { render: props => `<strong>${props.label}</strong>` })).toBe(p);
     const slide = p.addSlide();
@@ -84,7 +84,7 @@ test("registered HTML components render in insertion order, clip and remain chai
 });
 
 test("context supports DOM renderers, pixel bounds, stable id prefixes and safe text assignment", () => {
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
     const returned: HTMLElement[] = [];
     const prefixes: string[] = [];
 
@@ -112,8 +112,8 @@ test("context supports DOM renderers, pixel bounds, stable id prefixes and safe 
 });
 
 test("registry is per presentation, supports multiple exact versions and late registration", () => {
-    const a = new PuppeteerGen();
-    const b = new PuppeteerGen();
+    const a = new PdfLapas();
+    const b = new PdfLapas();
     const slide = a.addSlide();
 
     a.registerComponent(input.type, 1, { render: () => "v1" });
@@ -126,7 +126,7 @@ test("registry is per presentation, supports multiple exact versions and late re
 });
 
 test("validation and renderer failures leave no partial slide objects", () => {
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     p.registerComponent(input.type, 1, {
         validate: () => {
@@ -143,7 +143,7 @@ test("validation and renderer failures leave no partial slide objects", () => {
 });
 
 test("rejects nonserializable props, invalid identity and unsupported geometry", () => {
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     p.registerComponent(input.type, 1, { render: () => "" });
     const slide = p.addSlide();
@@ -165,7 +165,7 @@ test("rejects nonserializable props, invalid identity and unsupported geometry",
 });
 
 test("HTML images enter the existing image-resolution pipeline", () => {
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     p.registerComponent("images", 1, { render: () => '<img src="./logo.png"><img src="https://example.com/logo.png">' });
     const slide = p.addSlide();
@@ -179,7 +179,7 @@ test("HTML images enter the existing image-resolution pipeline", () => {
 });
 
 test("a renderer that changes its props changes neither the model nor the next toHtml()", async () => {
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     p.registerComponent("mutating/count", 1, {
         render: props => {
@@ -199,7 +199,7 @@ test("a renderer that changes its props changes neither the model nor the next t
 test("refuses component markup that nests past what the deck's HTML allows, in milliseconds", async () => {
     // html, body, the .slide-container and the host hold the content, so 252 nested divs reach MAX_ELEMENT_DEPTH (256).
     const nested = (depth: number) => `${"<div>".repeat(depth)}x${"</div>".repeat(depth)}`;
-    const p = new PuppeteerGen();
+    const p = new PdfLapas();
 
     p.registerComponent("deep/markup", 1, { schema: z.object({ depth: z.number() }), render: props => nested(props.depth) });
     const slide = p.addSlide();

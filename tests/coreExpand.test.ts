@@ -2,7 +2,7 @@
 // draw from it, its ids and regions, and its errors.
 import { describe, expect, test } from "vitest";
 import { type BlockLibrary, CoreValidationError, type DocumentInput, type DocumentSpec, expandSpec, type ExpandOptions, shape, table, text, toHtml, toModel } from "../packages/pptxgenjs/src/core/browser";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/html";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import type { RenderingTarget } from "../packages/pptxgenjs/src/target/index";
 
@@ -199,7 +199,7 @@ describe("core spec expansion", () => {
             pageSize: "16:9",
             pages: [{ objects: [], pageNumber: { frame: { x: 9, y: 5, w: 0.8, h: 0.4 }, style: { font: "Arial", color: "#FF0000", bold: true }, align: "center", valign: "middle", inset: [1, 2, 3, 4] } }, { objects: [] }],
         };
-        const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { target });
+        const deck = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { target });
 
         deck.addSlide().slideNumber = { x: 9, y: 5, w: 0.8, h: 0.4, fontFace: "Arial", fontSize: 18, color: "FF0000", bold: true, align: "center", valign: "middle", margin: [1, 2, 3, 4] };
         deck.addSlide();

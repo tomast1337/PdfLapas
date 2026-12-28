@@ -1,9 +1,8 @@
 # Output and backends
 
 How a presentation becomes HTML or PDF: the output methods, the default WASM backend, the opt-in Puppeteer
-backend, custom renderers, the browser-safe `/html` entry and the PDFKit backend. The main class is still named
-`PuppeteerGen` (the default export of `@pdflapas/pptxgenjs`); the samples below import it under that
-name.
+backend, custom renderers, the browser-safe `/html` entry and the PDFKit backend. The main class is `PdfLapas`
+(the default export of `@pdflapas/pptxgenjs`); the samples below import it under that name.
 
 ## HTML only
 
@@ -38,9 +37,9 @@ const model = parseModel(JSON.parse(stored));
 ```
 
 ```typescript
-import PuppeteerGen from "@pdflapas/pptxgenjs";
+import PdfLapas from "@pdflapas/pptxgenjs";
 
-const pres = new PuppeteerGen();
+const pres = new PdfLapas();
 pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1 });
 
 const { html, pageSize } = await pres.toHtml(); // no browser launched
@@ -52,11 +51,11 @@ const pdf = await pres.toPdf(); // Uint8Array from the default WASM renderer
 Every renderer reads only `{ html, pageSize }`, so HTML that did not come from `toHtml()` in this process
 renders too: a stored document, an edited one, or one written by hand.
 
-| Input                                                                           | Puppeteer | WASM                                                                                   |
-| ------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------- |
-| `toHtml()` output, stored or edited, through `pptxHtmlDocument()`               | Yes       | Yes                                                                                    |
-| Hand-written [profile v1 or v2](./HTML_PROFILE.md) through `pptxHtmlDocument()` | Yes       | Yes                                                                                    |
-| Any other HTML, through `render({ html, pageSize })`                            | Yes       | Paginated, [a subset](#paginated-html-documents): an error names what it does not draw |
+| Input                                                                           | WASM (default)                                                                         | Puppeteer (opt-in) |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------ |
+| `toHtml()` output, stored or edited, through `pptxHtmlDocument()`               | Yes                                                                                    | Yes                |
+| Hand-written [profile v1 or v2](./HTML_PROFILE.md) through `pptxHtmlDocument()` | Yes                                                                                    | Yes                |
+| Any other HTML, through `render({ html, pageSize })`                            | Paginated, [a subset](#paginated-html-documents): an error names what it does not draw | Yes                |
 
 `pptxHtmlDocument(html)` (from `@pdflapas/pptxgenjs` or the browser-safe `/html` entry) checks that `html`
 is a profile document (`<meta name="pdflapas-profile" content="2">`) and fills the values PptxGenJS
@@ -276,9 +275,9 @@ the fonts (about 330 MB of RSS each with the system fonts). A server that render
 `createWasmRendererPool()` ([Rendering in worker threads](./USAGE.md#rendering-in-worker-threads-wasm)).
 
 ```typescript
-import PuppeteerGen, { closeDefaultRenderer } from "@pdflapas/pptxgenjs";
+import PdfLapas, { closeDefaultRenderer } from "@pdflapas/pptxgenjs";
 
-const pres = new PuppeteerGen();
+const pres = new PdfLapas();
 pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1 });
 await pres.writeFile({ fileName: "hello.pdf" }); // the shared WASM renderer, started here
 await closeDefaultRenderer(); // optional: a long-running process frees its memory
@@ -298,12 +297,12 @@ print with Chromium, then pass `renderer: "puppeteer"` (the Node entry loads `@p
 render) or a `PuppeteerPdfRenderer` instance:
 
 ```typescript
-import PuppeteerGen, { modelToPdf } from "@pdflapas/pptxgenjs";
+import PdfLapas, { modelToPdf } from "@pdflapas/pptxgenjs";
 import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
 
-const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+const pres = new PdfLapas(undefined, { renderer: "puppeteer" });
 const pdf = await modelToPdf(model, { renderer: "puppeteer" });
-// Or with options: new PuppeteerGen(undefined, { renderer: new PuppeteerPdfRenderer({ tagged: true }) })
+// Or with options: new PdfLapas(undefined, { renderer: new PuppeteerPdfRenderer({ tagged: true }) })
 ```
 
 Without them, `renderer: "puppeteer"` throws on the first render: `renderer "puppeteer" needs the optional packages
@@ -357,12 +356,12 @@ are merged over the defaults, so `args` replaces the default args. Renderers
 with the same options share one browser:
 
 ```typescript
-import PuppeteerGen from "@pdflapas/pptxgenjs";
+import PdfLapas from "@pdflapas/pptxgenjs";
 import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
 
 // Keep Chromium's sandbox (needs a non-root user or a configured sandbox).
 const renderer = new PuppeteerPdfRenderer({ launchOptions: { args: [] } });
-const pres = new PuppeteerGen(undefined, { renderer });
+const pres = new PdfLapas(undefined, { renderer });
 ```
 
 ### Missing fonts (`onMissingFont`)
@@ -387,10 +386,10 @@ Carlito, Cambria in Caladea. Segoe UI drawn in Liberation Sans is reported: its
 widths differ. Chart text is not checked.
 
 ```typescript
-import PuppeteerGen, { MissingFontError } from "@pdflapas/pptxgenjs";
+import PdfLapas, { MissingFontError } from "@pdflapas/pptxgenjs";
 import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
 
-const pres = new PuppeteerGen(undefined, { renderer: new PuppeteerPdfRenderer({ onMissingFont: "throw" }) });
+const pres = new PdfLapas(undefined, { renderer: new PuppeteerPdfRenderer({ onMissingFont: "throw" }) });
 pres.addSlide().addText("Q3", { x: 1, y: 1, w: 4, h: 1, fontFace: "Corporate Sans" });
 try {
     await pres.writeFile({ fileName: "q3.pdf" });
@@ -453,7 +452,7 @@ Any object implementing `PresentationRenderer` can turn the HTML into a PDF
 default WASM renderer.
 
 ```typescript
-import PuppeteerGen, { PAGE_SIZES, type HtmlPresentationDocument, type PresentationRenderer } from "@pdflapas/pptxgenjs";
+import PdfLapas, { PAGE_SIZES, type HtmlPresentationDocument, type PresentationRenderer } from "@pdflapas/pptxgenjs";
 
 const remoteRenderer: PresentationRenderer = {
     async render({ html, pageSize }: HtmlPresentationDocument): Promise<Uint8Array> {
@@ -465,7 +464,7 @@ const remoteRenderer: PresentationRenderer = {
     },
 };
 
-const pres = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: remoteRenderer });
+const pres = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: remoteRenderer });
 ```
 
 A renderer that runs in other threads may also implement the optional `renderModelHtml({ model, images, htmlModule })`:
@@ -496,9 +495,9 @@ this entry in headless Chromium on every CI run (text, shapes, images, tables,
 charts, components, `toHtml()`, and `toPdf()` with an injected renderer).
 
 ```typescript
-import PuppeteerGen from "@pdflapas/pptxgenjs/html";
+import PdfLapas from "@pdflapas/pptxgenjs/html";
 
-const pres = new PuppeteerGen();
+const pres = new PdfLapas();
 pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1 });
 const { html } = await pres.toHtml();
 
@@ -508,7 +507,7 @@ frame.srcdoc = html;
 frame.onload = () => frame.contentWindow?.print();
 ```
 
-Constructor options (both entries): `new PuppeteerGen(pageSize?, options?)`
+Constructor options (both entries): `new PdfLapas(pageSize?, options?)`
 
 | Option                                               | Node entry default                                                                                                       | `/html` default                                                      |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
@@ -615,11 +614,11 @@ are ~50 MB together, so in a browser supply your own (ideally subsetted) fonts.
 
 ```typescript
 // Node / Bun
-import PuppeteerGen from "@pdflapas/pptxgenjs";
+import PdfLapas from "@pdflapas/pptxgenjs";
 import { createWasmRenderer, loadSystemFonts } from "@pdflapas/wasm";
 
 const renderer = await createWasmRenderer({ fonts: await loadSystemFonts() });
-const pres = new PuppeteerGen(undefined, { renderer });
+const pres = new PdfLapas(undefined, { renderer });
 pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1, fontFace: "Calibri" });
 await pres.writeFile({ fileName: "hello.pdf" });
 ```
@@ -630,13 +629,13 @@ A renderer draws on the thread that calls it. On a server, `createWasmRendererPo
 
 ```typescript
 // Browser
-import PuppeteerGen from "@pdflapas/pptxgenjs/html";
+import PdfLapas from "@pdflapas/pptxgenjs/html";
 import { createWasmRenderer } from "@pdflapas/wasm";
 
 const font = new Uint8Array(await (await fetch("/fonts/Carlito-Regular.ttf")).arrayBuffer());
 // `wasm` defaults to pdf_wasm_bg.wasm next to the module; pass a URL or bytes if your bundler moves it.
 const renderer = await createWasmRenderer({ fonts: [font], onUnsupported: "warn" });
-const pres = new PuppeteerGen(undefined, { renderer });
+const pres = new PdfLapas(undefined, { renderer });
 pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1 });
 const pdf = await pres.write({ outputType: "blob" });
 ```
@@ -720,11 +719,11 @@ in the first face that has its glyph. A face neither supplied nor aliased goes t
 draws only the emoji a component's layout puts in it, as images; slide text is shaped in outline faces only.
 
 ```typescript
-import PuppeteerGen from "@pdflapas/pptxgenjs";
+import PdfLapas from "@pdflapas/pptxgenjs";
 import { createPdfkitRenderer, loadSystemFonts } from "@pdflapas/pdfkit";
 
 const renderer = await createPdfkitRenderer({ fonts: await loadSystemFonts(), onUnsupported: "warn" });
-const pres = new PuppeteerGen(undefined, { renderer });
+const pres = new PdfLapas(undefined, { renderer });
 pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1, fontFace: "Calibri" });
 await pres.writeFile({ fileName: "hello.pdf" });
 ```

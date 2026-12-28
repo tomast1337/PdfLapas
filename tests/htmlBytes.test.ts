@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { createHash } from "node:crypto";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { completeProfileHtml } from "../packages/pptxgenjs/src/render/completion";
 import { buildCrossRuntimeDeck } from "./crossRuntimeDeck";
 import { populateParityFixture } from "./visual/fixture";
@@ -71,13 +71,13 @@ const EXPECTED_SHA256: Record<string, string> = {
 describe("toHtml() bytes", () => {
     test("match the recorded hashes for the fixture, the cross-runtime deck and every WASM deck, and need no completion", async () => {
         const html: Record<string, string> = {};
-        const fixture = new PuppeteerGen();
+        const fixture = new PdfLapas();
 
         populateParityFixture(fixture);
         html.fixture = (await fixture.toHtml()).html;
-        html["cross-runtime"] = (await buildCrossRuntimeDeck(PuppeteerGen, PNG).toHtml()).html;
+        html["cross-runtime"] = (await buildCrossRuntimeDeck(PdfLapas, PNG).toHtml()).html;
         for (const [name, deck] of Object.entries(DECKS)) {
-            html[`wasm-${name}`] = (await deck.populate(new PuppeteerGen()).toHtml()).html;
+            html[`wasm-${name}`] = (await deck.populate(new PdfLapas()).toHtml()).html;
         }
 
         expect(Object.fromEntries(Object.entries(html).map(([name, document]) => [name, createHash("sha256").update(document).digest("hex")]))).toEqual(EXPECTED_SHA256);

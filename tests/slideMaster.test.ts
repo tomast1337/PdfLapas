@@ -5,7 +5,7 @@ import type PptxGenJS from "pptxgenjs";
 import { inchesToPixels, pixelsToPoints, pointsToPixels, px, inches, pt } from "@pdflapas/model";
 import type { NormalizedSlide, NormalizedSlideObject, NormalizedTextRun } from "../packages/model/src/index";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
-import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapas, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -74,7 +74,7 @@ afterEach(() => {
 
 describe("defineSlideMaster", () => {
     test("draws the master's objects in order under the slide's own, then the slide number, as PptxGenJS's layout sits under its slide", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster(REPORT_MASTER);
         pres.addSlide({ masterName: "REPORT" }).addText("Body", { x: 1, y: 2, w: 4, h: 1 });
@@ -90,7 +90,7 @@ describe("defineSlideMaster", () => {
     });
 
     test("draws the same master layer on every slide added on it, and nothing on other slides", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster(REPORT_MASTER);
         pres.addSlide({ masterName: "REPORT" });
@@ -105,7 +105,7 @@ describe("defineSlideMaster", () => {
     });
 
     test("a slide shows the master's background until it sets its own, which replaces color and picture alike", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster({ title: "COLOR", background: { color: "EEF2FF" } });
         pres.defineSlideMaster({ title: "PICTURE", background: { data: PNG } });
@@ -114,7 +114,7 @@ describe("defineSlideMaster", () => {
         pres.addSlide({ masterName: "PICTURE" });
         pres.addSlide({ masterName: "PICTURE" }).background = { color: "FFEEEE" };
         pres.addSlide({ masterName: "COLOR" }).bkgd = "FFEEEE";
-        const plain = new PuppeteerGen();
+        const plain = new PdfLapas();
 
         plain.addSlide().background = { color: "EEF2FF" };
         plain.addSlide().background = { color: "FFEEEE" };
@@ -129,7 +129,7 @@ describe("defineSlideMaster", () => {
     });
 
     test("the deprecated `bkgd` sets the master's background as PptxGenJS's createSlideMaster does", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster({ title: "OLD", bkgd: "EEF2FF" });
         pres.defineSlideMaster({ title: "NEW", background: { color: "EEF2FF" } });
@@ -145,7 +145,7 @@ describe("defineSlideMaster", () => {
 
     test("slides added on the master start with its slideNumber, as PptxGenJS's Slide constructor copies the layout's", () => {
         const reference = new pptxgen();
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         reference.defineSlideMaster(REPORT_MASTER);
         pres.defineSlideMaster(REPORT_MASTER);
@@ -164,7 +164,7 @@ describe("defineSlideMaster", () => {
     });
 
     test("an unknown master name adds a plain slide, as PptxGenJS does, and warns", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster(REPORT_MASTER);
         pres.addSlide({ masterName: "REPROT" });
@@ -179,7 +179,7 @@ describe("defineSlideMaster", () => {
     });
 
     test("the first master defined under a title wins, and later changes to the props do not reach it", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
         const props: PptxGenJS.SlideMasterProps = { title: "M", objects: [{ text: { text: "First", options: { x: 1, y: 1, w: 2, h: 1 } } }] };
 
         pres.defineSlideMaster(props);
@@ -191,7 +191,7 @@ describe("defineSlideMaster", () => {
     });
 
     test("throws without a title, as PptxGenJS does, and on a margin that is not inches", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         expect(() => pres.defineSlideMaster({} as PptxGenJS.SlideMasterProps)).toThrow("defineSlideMaster() object argument requires a `title` value");
         expect(() => new pptxgen().defineSlideMaster({} as PptxGenJS.SlideMasterProps)).toThrow("defineSlideMaster() object argument requires a `title` value");
@@ -199,7 +199,7 @@ describe("defineSlideMaster", () => {
     });
 
     test("a master's text resolves its default font when it is defined, so a later theme font throws as after slide text", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster({ title: "M", objects: [{ text: { text: "Header", options: { x: 1, y: 1, w: 2, h: 1 } } }] });
         expect(() => {
@@ -208,7 +208,7 @@ describe("defineSlideMaster", () => {
     });
 
     test("warns about an object key PptxGenJS ignores", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster({ title: "M", objects: [{ table: {} } as unknown as { rect: PptxGenJS.ShapeProps }] });
         pres.addSlide({ masterName: "M" });
@@ -217,7 +217,7 @@ describe("defineSlideMaster", () => {
     });
 
     test("draws a master chart from its { type, data, opts }", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster({
             title: "M",
@@ -229,7 +229,7 @@ describe("defineSlideMaster", () => {
     });
 
     test("toHtml() writes the master's objects as ordinary slide elements before the slide's own", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster(REPORT_MASTER);
         pres.addSlide({ masterName: "REPORT" }).addText("Body", { x: 1, y: 2, w: 4, h: 1 });
@@ -246,7 +246,7 @@ describe("a master's margin", () => {
     const rows: PptxGenJS.TableRow[] = Array.from({ length: 40 }, (_, index) => [{ text: `Row ${index}` }]);
 
     test("starts autoPage continuation tables at its top margin, on slides added on the same master", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster({ title: "M", margin: [1.5, 0.5, 1, 0.5], objects: [{ text: { text: "Header", options: { x: 0, y: 0, w: 5, h: 0.5 } } }] });
         pres.addSlide({ masterName: "M" }).addTable(rows, { x: 0.5, y: 1.5, w: 9, autoPage: true });
@@ -260,7 +260,7 @@ describe("a master's margin", () => {
     test("replaces tableToSlides' slideMargin, and every page is added on the master", () => {
         const html = '<table style="width:600px"><tr><td>A</td></tr></table>';
         const tableX = (masterSlideName?: string) => {
-            const pres = new PuppeteerGen();
+            const pres = new PdfLapas();
 
             pres.defineSlideMaster({ title: "M", margin: 1, objects: [{ rect: { x: 0, y: 0, w: 1, h: 1 } }] });
             pres.tableToSlides(html, { slideMargin: 0.25, ...(masterSlideName ? { masterSlideName } : {}) });
@@ -269,7 +269,7 @@ describe("a master's margin", () => {
             return { order: paintOrder(slide), x: slide?.objects.at(-1)?.style.geometry.x };
         };
         const withMargin = (slideMargin: number) => {
-            const pres = new PuppeteerGen();
+            const pres = new PdfLapas();
 
             pres.tableToSlides(html, { slideMargin });
 
@@ -299,8 +299,8 @@ describe("addText and addImage({ placeholder })", () => {
      * slide, whose text has no space before its first paragraph, as a filled placeholder's has none.
      */
     function filledAndPlain(fill: (slide: PptxGenJS.Slide) => void, plain: (slide: PptxGenJS.Slide) => void, theme?: PptxGenJS.ThemeProps) {
-        const filled = new PuppeteerGen();
-        const explicit = new PuppeteerGen();
+        const filled = new PdfLapas();
+        const explicit = new PdfLapas();
 
         if (theme) {
             filled.theme = theme;
@@ -373,8 +373,8 @@ describe("addText and addImage({ placeholder })", () => {
         expect(slideXml.match(/<a:latin typeface="[^"]*"/g)).toEqual(['<a:latin typeface="Arial"']);
         expect(themeXml).toContain('<a:majorFont><a:latin typeface="Georgia"');
 
-        const before = new PuppeteerGen();
-        const after = new PuppeteerGen();
+        const before = new PdfLapas();
+        const after = new PdfLapas();
 
         before.theme = { headFontFace: "Georgia" };
         before.defineSlideMaster(PLACEHOLDER_MASTER);
@@ -409,7 +409,7 @@ describe("addText and addImage({ placeholder })", () => {
             expect(slideXml).toContain('<a:bodyPr wrap="none" rtlCol="0" anchor="ctr"><a:spAutoFit/></a:bodyPr>');
         }
 
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster(PLACEHOLDER_MASTER);
         // Another placeholder's fill keeps its own.
@@ -436,7 +436,7 @@ describe("addText and addImage({ placeholder })", () => {
     });
 
     test("a placeholder's later fills keep an inset an earlier fill gave, as PptxGenJS writes it onto the shared _bodyProp only when given", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster(PLACEHOLDER_MASTER);
         pres.addSlide({ masterName: "PH" }).addText("Side", { placeholder: "side", inset: 0.5 });
@@ -476,7 +476,7 @@ describe("addText and addImage({ placeholder })", () => {
         // The last inset given (0.4in) until a margin is written; then the last margin written, in slide order.
         expect(insets).toEqual(["365760 365760 365760 365760", "63500 63500 63500 63500", "63500 63500 63500 63500", "12700 50800 25400 38100", "12700 50800 25400 38100"]);
 
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster(PLACEHOLDER_MASTER);
 
@@ -541,7 +541,7 @@ describe("addText and addImage({ placeholder })", () => {
         expect(slideXml.match(/<a:spcBef>.*?<\/a:spcBef>/g)).toEqual(['<a:spcBef><a:spcPts val="300"/></a:spcBef>']);
         expect(masterXml).toMatch(/<p:bodyStyle>\s*<a:lvl1pPr[^>]*><a:spcBef><a:spcPct val="20000"\/><\/a:spcBef>/);
 
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster(PLACEHOLDER_MASTER);
         pres.addSlide({ masterName: "PH" }).addText(runs, { placeholder: "side" });
@@ -550,7 +550,7 @@ describe("addText and addImage({ placeholder })", () => {
         // LibreOffice takes the percentage of the paragraph's largest run, not its first or the box's 32pt.
         expect(text?.kind === "text" ? text.text.paragraphs.map(paragraph => Math.round(pixelsToPoints(paragraph.spaceBefore) * 100) / 100) : []).toEqual([0, 8, 2.4, 3]);
 
-        const powerPoint = new PuppeteerGenPowerPoint();
+        const powerPoint = new PdfLapasPowerPoint();
 
         powerPoint.defineSlideMaster(PLACEHOLDER_MASTER);
         powerPoint.addSlide({ masterName: "PH" }).addText(runs, { placeholder: "side" });
@@ -579,7 +579,7 @@ describe("addText and addImage({ placeholder })", () => {
         // genXmlPlaceholder looks the type up twice in PLACEHOLDER_TYPES, whose keys are "image" and "table".
         expect(layoutXml.match(/<p:ph[^>]*>/g)?.map(tag => /type="(\w+)"/.exec(tag)?.[1] ?? "none")).toEqual(["none", "none", "chart"]);
 
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster(master);
         const slide = pres.addSlide({ masterName: "TYPES" });
@@ -616,7 +616,7 @@ describe("addText and addImage({ placeholder })", () => {
             'addText({ placeholder: "nope" }): the slide\'s master has no placeholder of that name, so the object is drawn from its own options, as PptxGenJS does. Name a placeholder of the master in addSlide({ masterName }), or remove `placeholder`.',
             'addImage({ placeholder: "nope" }): the slide\'s master has no placeholder of that name, so the object is drawn from its own options, as PptxGenJS does. Name a placeholder of the master in addSlide({ masterName }), or remove `placeholder`.',
         ]);
-        const withoutMaster = new PuppeteerGen();
+        const withoutMaster = new PdfLapas();
 
         withoutMaster.addSlide().addText("Lost", { placeholder: "nope", x: 1, y: 4, w: 3, h: 0.5 });
         expect(withoutMaster.warnings()[0]).toContain("the slide was added without a master");
@@ -632,13 +632,13 @@ describe("addText and addImage({ placeholder })", () => {
     });
 
     test("throws on a placeholder without a name, which no text could fill", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         expect(() => pres.defineSlideMaster({ title: "M", objects: [{ placeholder: {} as { options: PptxGenJS.PlaceholderProps } }] })).toThrow("objects[0].placeholder needs `options: { name, type, x, y, w, h }`");
     });
 
     test("toHtml() writes the filled placeholder as an ordinary text element, and the master's prompt text nowhere", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.defineSlideMaster(PLACEHOLDER_MASTER);
         pres.addSlide({ masterName: "PH" }).addText("Filled title", { placeholder: "title" });
@@ -655,7 +655,7 @@ describe('the built-in "DEFAULT" master', () => {
 
     test("starts with the slideNumber a slide's setter wrote last, as PptxGenJS's Slide constructor copies the DEFAULT layout's", async () => {
         const reference = new pptxgen();
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         for (const deck of [reference, pres]) {
             deck.defineSlideMaster({ title: "M", slideNumber: { x: 2, y: 5 } });
@@ -682,7 +682,7 @@ describe('the built-in "DEFAULT" master', () => {
     // PptxGenJS reads `slideMargin` on autoPage tables, which its TableProps declaration leaves out.
     type AutoPageTableProps = PptxGenJS.TableProps & { slideMargin?: number };
     const plainSlideCount = (slideMargin: number) => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
         const options: AutoPageTableProps = { x: 0.5, y: 0.5, w: 9, autoPage: true, slideMargin };
 
         pres.addSlide().addTable(rows, options);
@@ -700,7 +700,7 @@ describe('the built-in "DEFAULT" master', () => {
         const slideXml = await zip.file("ppt/slides/slide2.xml")?.async("string");
         const rels = await zip.file("ppt/slides/_rels/slide2.xml.rels")?.async("string");
         const referenceY = Number(/<p:xfrm><a:off x="\d+" y="(\d+)"/.exec(slideXml ?? "")?.[1]) / PPTX_DEFAULTS.units.emuPerInch;
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide({ masterName: "DEFAULT" }).addTable(rows, options);
         const slides = pres.getModel().slides;

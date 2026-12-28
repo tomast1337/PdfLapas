@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type PptxGenJS from "pptxgenjs";
-import type { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../../../packages/pptxgenjs/src/node";
 
 export const EFFECT_PAGES = 2;
 
@@ -16,7 +16,7 @@ const SAMPLE_PNG = `data:image/png;base64,${readFileSync(join(import.meta.dirnam
 const title = { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 } as const;
 const soft = { type: "outer", color: "000000", opacity: 0.4, blur: 4, offset: 4, angle: 45 } as const;
 
-export function populateEffectDeck<T extends PptxGenJS | PuppeteerGen>(presentation: T): T {
+export function populateEffectDeck<T extends PptxGenJS | PdfLapas>(presentation: T): T {
     const shadows = presentation.addSlide() as PptxGenJS.Slide;
 
     shadows.addText("Drop shadows", { ...title });

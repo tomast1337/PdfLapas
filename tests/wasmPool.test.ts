@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { HtmlPresentationDocument, PresentationRenderer } from "@pdflapas/model";
-import { PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapas, PdfLapasLibreOffice, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { createWasmRendererPool as browserCreateWasmRendererPool } from "../packages/wasm/src/browser";
 import { createWasmRenderer, createWasmRendererPool, loadSystemFonts, WasmWorkerPool } from "../packages/wasm/src/node";
@@ -35,7 +35,7 @@ if (!wasmBuilt) {
 
     for (const name of ["text", "tables", "images", "emoji", "shapes"]) {
         const deck = DECKS[name];
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         if (deck === undefined) {
             throw new Error(`No ${name} deck in tests/visual/wasm/decks.ts`);
@@ -154,7 +154,7 @@ if (!wasmBuilt) {
             export const modelHtml = () => ({});`;
 
             await trapping.started();
-            await expect(trapping.renderModelHtml?.({ model: new PuppeteerGen(PAGE).getModel(), images: new Map(), htmlModule: `data:text/javascript,${encodeURIComponent(trap)}` })).rejects.toThrow("Unreachable code should not be executed");
+            await expect(trapping.renderModelHtml?.({ model: new PdfLapas(PAGE).getModel(), images: new Map(), htmlModule: `data:text/javascript,${encodeURIComponent(trap)}` })).rejects.toThrow("Unreachable code should not be executed");
             expect(await trapping.render(first)).toEqual(await single.render(first));
             expect(threads).toHaveLength(2);
             await trapping.close();
@@ -239,13 +239,13 @@ if (!wasmBuilt) {
                     return renderModelHtml(request);
                 },
             };
-            const populators: [string, (presentation: PuppeteerGen) => void][] = [["fixture", populateParityFixture]];
+            const populators: [string, (presentation: PdfLapas) => void][] = [["fixture", populateParityFixture]];
 
             for (const [name, deck] of Object.entries(DECKS)) {
                 populators.push([name, presentation => deck.populate(presentation)]);
             }
 
-            for (const Gen of [PuppeteerGenLibreOffice, PuppeteerGenPowerPoint]) {
+            for (const Gen of [PdfLapasLibreOffice, PdfLapasPowerPoint]) {
                 for (const [name, populate] of populators) {
                     const before = new Gen(undefined, { renderer: pool });
                     const after = new Gen(undefined, { renderer: counted });
@@ -285,8 +285,8 @@ if (!wasmBuilt) {
                 render: async () => (calls.push("render"), new Uint8Array()),
                 renderModelHtml: async () => (calls.push("renderModelHtml"), new Uint8Array()),
             };
-            const plain = new PuppeteerGen(PAGE, { renderer: spy });
-            const withComponent = new PuppeteerGen(PAGE, { renderer: spy });
+            const plain = new PdfLapas(PAGE, { renderer: spy });
+            const withComponent = new PdfLapas(PAGE, { renderer: spy });
 
             plain.addSlide().addText("plain", { x: 1, y: 1, w: 2, h: 1 });
             withComponent.registerComponent("test/text", 1, { render: props => String(props.label) });
@@ -315,7 +315,7 @@ if (!wasmBuilt) {
             expect(pool.renderModelHtml).toBeUndefined();
             for (const buildHtmlInWorkers of [false, true]) {
                 const probed = new WasmWorkerPool(spawn, 1, "ignore", buildHtmlInWorkers);
-                const presentation = new PuppeteerGen(PAGE, { renderer: probed });
+                const presentation = new PdfLapas(PAGE, { renderer: probed });
 
                 await probed.started();
                 presentation.addSlide().addText("probe", { x: 1, y: 1, w: 2, h: 1 });
@@ -327,7 +327,7 @@ if (!wasmBuilt) {
         });
 
         test("renderModelHtml() rejects a module without modelHtml, and keeps rendering", async () => {
-            const model = new PuppeteerGen(PAGE).getModel();
+            const model = new PdfLapas(PAGE).getModel();
 
             await expect(htmlPool.renderModelHtml?.({ model, images: new Map(), htmlModule: new URL("../packages/model/src/index.ts", import.meta.url).href })).rejects.toThrow(/has no modelHtml\(model, images\) export/);
             expect(await htmlPool.render(first)).toEqual(await single.render(first));

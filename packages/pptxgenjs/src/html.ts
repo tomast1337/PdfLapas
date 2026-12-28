@@ -5,7 +5,8 @@ import { parseComponentProps } from "./components/schema";
 import { PPTX_DEFAULTS, PPTX_DEFAULTS_VERSION } from "./defaults";
 import { FontFileError, readFontWinMetrics, readGlyphAdvances, readVariableInstances } from "./fontMetrics";
 import { tableMarginToCSS, textMarginToCSS } from "./normalize/margin";
-import { PuppeteerGen } from "./PuppeteerGen";
+import { PdfLapas, type PdfLapasOptions } from "./PdfLapas";
+import type { PdfLapasSlide } from "./PdfLapasSlide";
 import { UnsupportedFeatureError } from "./UnsupportedFeatureError";
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from "./pageLayouts";
 import { alignToCSS, valignToCSS } from "./alignment";
@@ -57,7 +58,7 @@ export {
     PPTX_DEFAULTS_VERSION,
     // Stored, edited or hand-written profile HTML -> the renderer input, completed with PptxGenJS defaults (#69).
     pptxHtmlDocument,
-    PuppeteerGen,
+    PdfLapas,
     percentageToPixels,
     // Reads a font file's metrics for the `fontMetrics` option (#249).
     readFontWinMetrics,
@@ -79,7 +80,16 @@ export {
     UnsupportedFeatureError,
     valignToCSS,
 };
-export default PuppeteerGen;
+export default PdfLapas;
+// The names before the rename to PdfLapas, kept so existing imports work.
+/** @deprecated Use PdfLapas. */
+export const PuppeteerGen = PdfLapas;
+/** @deprecated Use PdfLapas. */
+export type PuppeteerGen = PdfLapas;
+/** @deprecated Use PdfLapasOptions. */
+export type PuppeteerGenOptions = PdfLapasOptions;
+/** @deprecated Use PdfLapasSlide. */
+export type PuppeteerSlide = PdfLapasSlide;
 
 export type { FontVariation, VariableInstance } from "./fontMetrics";
 export type { UnsupportedChartDetails, UnsupportedChartReason } from "./chart/errors";
@@ -100,8 +110,8 @@ export { compareSnapshots, snapshot, type DocumentSnapshot, type SnapshotChange,
 export type { ImageSourceOptions } from "./normalize/image";
 export type { PdfMetadataOptions } from "./normalize/pdfMetadata";
 export type { TableHtmlLimits } from "./normalize/table/htmlLimits";
-export type { MeasuredLine, PuppeteerGenOptions, TextMeasurement } from "./PuppeteerGen";
-export type { PuppeteerSlide } from "./PuppeteerSlide";
+export type { MeasuredLine, PdfLapasOptions, TextMeasurement } from "./PdfLapas";
+export type { PdfLapasSlide } from "./PdfLapasSlide";
 export type { Orientation, PageLayout, PageSize, PageSizeInput, PageSizeName } from "./pageLayouts";
 export type { PptxGenJSLike, PptxShapeProps, PptxSlide, PptxTableProps, PptxTableRow, PptxTextProps, PptxTextPropsOptions, PptxWriteFileProps, PptxWriteProps } from "./pptx";
 export type { HtmlPresentationDocument, ModelToHtmlOptions, PresentationRenderer } from "./render/document";

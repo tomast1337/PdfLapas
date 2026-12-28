@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type PptxGenJS from "pptxgenjs";
-import type { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../../../packages/pptxgenjs/src/node";
 
 export const FORMAT_PAGES = 1;
 
@@ -25,7 +25,7 @@ const dataUri = (name: string, mime: string) => `data:${mime};base64,${readFileS
 const title = { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 } as const;
 const label = { fontFace: "Arial", fontSize: 14, color: "363636", align: "center", margin: 0 } as const;
 
-function populateFormatSlide<T extends PptxGenJS | PuppeteerGen>(presentation: T, pictures: FormatPictures, mime: string): T {
+function populateFormatSlide<T extends PptxGenJS | PdfLapas>(presentation: T, pictures: FormatPictures, mime: string): T {
     const slide = presentation.addSlide() as PptxGenJS.Slide;
 
     slide.addText(pictures.title, { ...title });
@@ -61,10 +61,10 @@ function populateFormatSlide<T extends PptxGenJS | PuppeteerGen>(presentation: T
     return presentation;
 }
 
-export function populateGifDeck<T extends PptxGenJS | PuppeteerGen>(presentation: T): T {
+export function populateGifDeck<T extends PptxGenJS | PdfLapas>(presentation: T): T {
     return populateFormatSlide(presentation, { title: "GIF images", sample: "sample.gif", badge: "badge.gif", variant: { file: "animated.gif", label: "Animated" } }, "image/gif");
 }
 
-export function populateWebpDeck<T extends PptxGenJS | PuppeteerGen>(presentation: T): T {
+export function populateWebpDeck<T extends PptxGenJS | PdfLapas>(presentation: T): T {
     return populateFormatSlide(presentation, { title: "WebP images", sample: "sample.webp", badge: "badge.webp", variant: { file: "lossy.webp", label: "Lossy" } }, "image/webp");
 }

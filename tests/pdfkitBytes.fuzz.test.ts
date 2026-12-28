@@ -8,7 +8,7 @@ import { extname, join } from "node:path";
 import * as fc from "fast-check";
 import { create } from "fontkit";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/html";
 import { FUZZ_SEED, fuzzRuns, fuzzTimeout } from "./fuzzConfig";
 
 const IMAGES = join(import.meta.dirname, "visual/wasm/images");
@@ -193,7 +193,7 @@ describe("PDFKit renderer over damaged font and image files (#661)", () => {
 
         for (const font of fonts) {
             const renderer = await createPdfkitRenderer({ fonts: [font.bytes], onUnsupported: "warn", onMissingFont: "ignore" });
-            const deck = new PuppeteerGen();
+            const deck = new PdfLapas();
 
             deck.addSlide().addText(TEXT, { x: 1, y: 1, w: 6, h: 1, fontFace: font.family, bold: true });
             expect(new TextDecoder().decode((await renderer.render(await deck.toHtml())).subarray(0, 5))).toBe("%PDF-");
@@ -211,7 +211,7 @@ describe("PDFKit renderer over damaged font and image files (#661)", () => {
                         return;
                     }
 
-                    const deck = new PuppeteerGen();
+                    const deck = new PdfLapas();
 
                     deck.addSlide().addText(
                         [
@@ -251,7 +251,7 @@ describe("PDFKit renderer over damaged font and image files (#661)", () => {
 
                     // Half the runs edit the first 64 bytes only: the signature, the header and the first chunk or segment.
                     const bytes = mutate(image.bytes, [header ? [0, 64] : [0, image.bytes.length]], edits);
-                    const deck = new PuppeteerGen();
+                    const deck = new PdfLapas();
 
                     try {
                         deck.addSlide().addImage({ data: `data:${image.mime};base64,${Buffer.from(bytes).toString("base64")}`, x: 1, y: 1, w: 2, h: 2 });

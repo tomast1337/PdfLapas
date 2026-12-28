@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapasLibreOffice, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
@@ -30,7 +30,7 @@ const WORD_HEIGHT_PER_PT = 0.905 + 0.212;
 describe("a shrink box takes LibreOffice's first autofit level that fits, in every renderer", () => {
     const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
     const ready = pdftotext !== null && installedAdvances("Arial", false, false) !== undefined;
-    const deck = (presentation: PuppeteerGenLibreOffice) => {
+    const deck = (presentation: PdfLapasLibreOffice) => {
         for (const { sentences } of CASES) {
             presentation.addSlide().addText(Array<string>(sentences).fill(SENTENCE).join(" "), { x: 0.5, y: 0.5, w: 4.4, h: 1.6, fontSize: 16, fontFace: "Arial", valign: "top", fit: "shrink" });
         }
@@ -69,9 +69,9 @@ describe("a shrink box takes LibreOffice's first autofit level that fits, in eve
         }
     };
 
-    test.skipIf(!ready)("in the WASM renderer", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: await createWasmRenderer({ fonts: await loadSystemFonts() }) })).toPdf()), 60_000);
-    test.skipIf(!ready)("in the PDFKit renderer", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: await createPdfkitRenderer({ fonts: await loadPdfkitFonts() }) })).toPdf()), 60_000);
-    test.skipIf(!ready)("in Chromium", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: "puppeteer" })).toPdf()), 60_000);
+    test.skipIf(!ready)("in the WASM renderer", async () => check(await deck(new PdfLapasLibreOffice(undefined, { renderer: await createWasmRenderer({ fonts: await loadSystemFonts() }) })).toPdf()), 60_000);
+    test.skipIf(!ready)("in the PDFKit renderer", async () => check(await deck(new PdfLapasLibreOffice(undefined, { renderer: await createPdfkitRenderer({ fonts: await loadPdfkitFonts() }) })).toPdf()), 60_000);
+    test.skipIf(!ready)("in Chromium", async () => check(await deck(new PdfLapasLibreOffice(undefined, { renderer: "puppeteer" })).toPdf()), 60_000);
 });
 
 describe("a shrunk spaced line moves as LibreOffice shortens it (ImpEditEngine::CreateLines)", () => {
@@ -89,7 +89,7 @@ describe("a shrunk spaced line moves as LibreOffice shortens it (ImpEditEngine::
 
     test("the HTML writes data-text-fit-line only in a shrink box", async () => {
         const html = async (fit: "shrink" | "none") => {
-            const presentation = new PuppeteerGenLibreOffice();
+            const presentation = new PdfLapasLibreOffice();
 
             presentation.addSlide().addText("Lorem ipsum", { x: 0.5, y: 0.5, w: 4, h: 1, fontSize: 16, lineSpacingMultiple: 0.8, fit });
             presentation.addSlide().addText("Lorem ipsum", { x: 0.5, y: 0.5, w: 4, h: 1, fontSize: 16, lineSpacing: 30, fit });
@@ -118,7 +118,7 @@ describe("a shrunk spaced line moves as LibreOffice shortens it (ImpEditEngine::
     ] as const;
     const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
     const ready = pdftotext !== null && installedAdvances("Arial", false, false) !== undefined;
-    const deck = (presentation: PuppeteerGenLibreOffice) => {
+    const deck = (presentation: PdfLapasLibreOffice) => {
         for (const { spacing, lines, valign } of SPACED) {
             const runs: { text: string; options: { breakLine: boolean } }[] = [];
 
@@ -166,9 +166,9 @@ describe("a shrunk spaced line moves as LibreOffice shortens it (ImpEditEngine::
         }
     };
 
-    test.skipIf(!ready)("in the WASM renderer", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: await createWasmRenderer({ fonts: await loadSystemFonts() }) })).toPdf()), 60_000);
-    test.skipIf(!ready)("in the PDFKit renderer", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: await createPdfkitRenderer({ fonts: await loadPdfkitFonts() }) })).toPdf()), 60_000);
-    test.skipIf(!ready)("in Chromium", async () => check(await deck(new PuppeteerGenLibreOffice(undefined, { renderer: "puppeteer" })).toPdf()), 60_000);
+    test.skipIf(!ready)("in the WASM renderer", async () => check(await deck(new PdfLapasLibreOffice(undefined, { renderer: await createWasmRenderer({ fonts: await loadSystemFonts() }) })).toPdf()), 60_000);
+    test.skipIf(!ready)("in the PDFKit renderer", async () => check(await deck(new PdfLapasLibreOffice(undefined, { renderer: await createPdfkitRenderer({ fonts: await loadPdfkitFonts() }) })).toPdf()), 60_000);
+    test.skipIf(!ready)("in Chromium", async () => check(await deck(new PdfLapasLibreOffice(undefined, { renderer: "puppeteer" })).toPdf()), 60_000);
 });
 
 // Chromium put each run's 0-height inline box at its glyphs' middle, above an exact line shorter than the text's ascent less
@@ -182,7 +182,7 @@ describe("exact line spacing shorter than the text keeps its pitch in Chromium",
         { sizes: [24], pitchPt: 10 },
         { sizes: [12, 28], pitchPt: 8 },
     ] as const;
-    const pitches = async (presentation: PuppeteerGenLibreOffice | PuppeteerGenPowerPoint) => {
+    const pitches = async (presentation: PdfLapasLibreOffice | PdfLapasPowerPoint) => {
         for (const { sizes, pitchPt } of CASES) {
             const runs: { text: string; options: { fontSize: number; breakLine?: boolean } }[] = [];
 
@@ -224,6 +224,6 @@ describe("exact line spacing shorter than the text keeps its pitch in Chromium",
     };
     const expected = CASES.map(({ pitchPt }) => pitchPt);
 
-    test.skipIf(!ready)("on the LibreOffice target", async () => expect(await pitches(new PuppeteerGenLibreOffice(undefined, { renderer: "puppeteer" }))).toEqual(expected), 60_000);
-    test.skipIf(!ready)("on the PowerPoint target", async () => expect(await pitches(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" }))).toEqual(expected), 60_000);
+    test.skipIf(!ready)("on the LibreOffice target", async () => expect(await pitches(new PdfLapasLibreOffice(undefined, { renderer: "puppeteer" }))).toEqual(expected), 60_000);
+    test.skipIf(!ready)("on the PowerPoint target", async () => expect(await pitches(new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" }))).toEqual(expected), 60_000);
 });

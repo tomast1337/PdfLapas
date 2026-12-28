@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "vitest";
 import { resolve } from "node:path";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
 import { buildCrossRuntimeDeck } from "./crossRuntimeDeck";
 import * as esbuild from "esbuild";
@@ -48,7 +48,7 @@ describe("html entry in Chromium", () => {
                     async (source: string, png: string) => {
                         const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
                         // Vitest rewrites an import() in the test file, this function's source included: Chromium gets one Vite does not see.
-                        const { default: PuppeteerGen, modelToHtml, PAGE_SIZES } = await new Function("url", "return import(url)")(url);
+                        const { default: PdfLapas, modelToHtml, PAGE_SIZES } = await new Function("url", "return import(url)")(url);
                         const page = PAGE_SIZES.SCREEN_16X9.landscape;
                         const received: unknown[] = [];
                         const renderer = {
@@ -58,7 +58,7 @@ describe("html entry in Chromium", () => {
                                 return new TextEncoder().encode("%PDF-fake");
                             },
                         };
-                        const pres = new PuppeteerGen(page, { renderer });
+                        const pres = new PdfLapas(page, { renderer });
 
                         pres.addSlide()
                             .addText("Plain text", { x: 0.5, y: 0.5, w: 4, h: 0.5 })
@@ -93,14 +93,14 @@ describe("html entry in Chromium", () => {
                                 () => "resolved",
                                 (error: Error) => error.message,
                             );
-                        const filePath = new PuppeteerGen(page);
+                        const filePath = new PdfLapas(page);
 
                         filePath.addSlide().addImage({ path: "images/logo.png", x: 1, y: 1, w: 1, h: 1 });
-                        const noRenderer = new PuppeteerGen(page);
+                        const noRenderer = new PdfLapas(page);
 
                         noRenderer.addSlide();
                         // The exported model step with its browser defaults gives toHtml()'s bytes.
-                        const modelOnly = new PuppeteerGen(page);
+                        const modelOnly = new PdfLapas(page);
 
                         modelOnly.addSlide().addText("Model only", { x: 1, y: 1, w: 3, h: 1 }).addImage({ data: png, x: 5, y: 1, w: 1, h: 1 });
                         const fromModel = (await modelToHtml(modelOnly.getModel())).html === (await modelOnly.toHtml()).html;
@@ -199,7 +199,7 @@ describe("html entry in Chromium", () => {
                 await page.close();
             }
         });
-        const nodeHtml = (await buildCrossRuntimeDeck(PuppeteerGen, PNG_DATA).toHtml()).html;
+        const nodeHtml = (await buildCrossRuntimeDeck(PdfLapas, PNG_DATA).toHtml()).html;
 
         expect(nodeHtml).toContain('<meta name="pdflapas-profile" content="2">');
         // Values the CSSOM would rewrite (#69 finding 4) are written verbatim.

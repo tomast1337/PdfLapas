@@ -5,7 +5,7 @@
 // 64 boxes, where pairs unrounded give 33, rounded half up 47, the pair before the line's first word counted in it 60
 // and the pair after its last word left out 58. 10 boxes end exactly at the box, 10 one 1/14400 in past it.
 import { type GlyphAdvances, PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
-import type { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 
 type Face = "Arial" | "Calibri";
@@ -134,7 +134,7 @@ export function kernBreakCases(fonts: Readonly<Partial<Record<Face, GlyphAdvance
 }
 
 /** Each case in a box of its own on a slide of its own, margin 0, top anchored, as in the measured deck. */
-export function kernBreakDeck(presentation: PuppeteerGen, cases: readonly KernBreakCase[]): PuppeteerGen {
+export function kernBreakDeck(presentation: PdfLapas, cases: readonly KernBreakCase[]): PdfLapas {
     for (const { face, fontSize, text, widthPt } of cases) {
         // 0.002pt over the grid width, as the measured deck: PptxGenJS's EMU rounding never takes the box a step under.
         presentation.addSlide().addText(text, { x: 0.3, y: 0.3, w: (widthPt + 0.002) / PPTX_DEFAULTS.units.pointsPerInch, h: 4, margin: 0, valign: "top", align: "left", fontFace: face, fontSize });

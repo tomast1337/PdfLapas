@@ -1,6 +1,6 @@
-# Contributing to PuppeteerGen
+# Contributing to PdfLapas
 
-Thank you for helping improve PuppeteerGen. Contributions should preserve the
+Thank you for helping improve PdfLapas. Contributions should preserve the
 PptxGenJS-compatible API while keeping HTML and PDF output as visually close to
 PowerPoint as practical.
 

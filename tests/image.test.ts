@@ -6,7 +6,7 @@ import { unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PuppeteerGen, resolveImageSource } from "../packages/pptxgenjs/src/node";
+import { PdfLapas, resolveImageSource } from "../packages/pptxgenjs/src/node";
 import { normalizeImage } from "./normalizers";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 
@@ -130,7 +130,7 @@ describe("image normalization", () => {
 
 describe("image DOM rendering", () => {
     test("uses sizing dimensions and clips crop offsets", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const slide = presentation.addSlide();
 
         slide.addImage({
@@ -158,7 +158,7 @@ describe("image DOM rendering", () => {
     });
 
     test("renders contain, cover, and clickable accessible images", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const slide = presentation.addSlide();
 
         slide.addImage({

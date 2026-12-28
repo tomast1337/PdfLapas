@@ -12,7 +12,7 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 
 | Package                       | What it is                                                                                           |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `@pdflapas/pptxgenjs`         | The PptxGenJS 4.0.1-compatible API (`PuppeteerGen`), option normalization, `toHtml()` and `toPdf()`  |
+| `@pdflapas/pptxgenjs`         | The PptxGenJS 4.0.1-compatible API (`PdfLapas`), option normalization, `toHtml()` and `toPdf()`      |
 | `@pdflapas/model`             | The normalized presentation model (plain JSON data) and the renderer interface                       |
 | `@pdflapas/wasm`              | The default renderer: Rust compiled to WebAssembly, for Node, Bun and browsers                       |
 | `@pdflapas/puppeteer`         | The Chromium renderer, an optional peer, supported but discouraged                                   |
@@ -60,8 +60,13 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 
 - The re-exporting `puppeteer-pptxgenjs` shim was removed from the repository; 0.1.1 stays on npm and is not
   updated. [#320](https://github.com/tomast1337/PdfLapas/pull/320)
-- The default export is still the class `PuppeteerGen`; `PuppeteerGenPowerPoint` and `PuppeteerGenLibreOffice`
-  are new subclasses (below).
+- **The class `PuppeteerGen` is now `PdfLapas`**, so the name no longer ties the API to Chromium, which is an
+  opt-in renderer. `PuppeteerGenPowerPoint`, `PuppeteerGenLibreOffice`, `PuppeteerGenOptions` and `PuppeteerSlide`
+  are now `PdfLapasPowerPoint`, `PdfLapasLibreOffice`, `PdfLapasOptions` and `PdfLapasSlide`. The old names are
+  still exported as `@deprecated` aliases of the same classes and types, so no import breaks. The default export is
+  `PdfLapas`; `PdfLapasPowerPoint` and `PdfLapasLibreOffice` are new subclasses (below).
+- The README presents the default WASM renderer only: its support table lists what WASM (and native) draws, counted
+  from `WASM_COMPATIBILITY`, and Chromium (`@pdflapas/puppeteer`) is a short note on when to opt in.
 
 #### Rendering
 
@@ -93,10 +98,10 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 
 #### Rendering targets
 
-- **`PuppeteerGenPowerPoint`** (or `new pptxgen(undefined, { target: "powerpoint" })`) lays text out as PowerPoint
+- **`PdfLapasPowerPoint`** (or `new pptxgen(undefined, { target: "powerpoint" })`) lays text out as PowerPoint
   draws the same PptxGenJS deck: its kerning, advance and baseline grids, line breaking, underlines and East Asian
   fallback, measured against PowerPoint's PDF export of synthetic decks. The default export and
-  `PuppeteerGenLibreOffice` keep the LibreOffice target, so default output is unchanged by it. An unknown `target`
+  `PdfLapasLibreOffice` keep the LibreOffice target, so default output is unchanged by it. An unknown `target`
   throws a `TypeError`. [#147](https://github.com/tomast1337/PdfLapas/pull/147)
 
 #### Removed or now refused
@@ -145,12 +150,12 @@ the unpublished 0.x builds of this repository (`@pdfdeck/*`, then `@pdflapas/*` 
 
 #### Types and exports
 
-- **Font resolvers return tagged results.** `PuppeteerGenOptions.resolveFontMetrics` and `resolveGlyphAdvances`
+- **Font resolvers return tagged results.** `PdfLapasOptions.resolveFontMetrics` and `resolveGlyphAdvances`
   (and `GlyphAdvanceLookup`) return `FontMetricsResult` and `GlyphAdvancesResult` (`{ kind: ... }`) instead of
   a value or `undefined`. [#455](https://github.com/tomast1337/PdfLapas/pull/455)
 - `resolveInstalledFontMetrics` and `resolveInstalledGlyphAdvances` may also return `UnreadableFont`
   (`{ kind: "unreadable", face, path, reason }`) for an installed font file they cannot parse, which is now listed
-  by the new `PuppeteerGen.warnings()` instead of a `console.warn`.
+  by the new `PdfLapas.warnings()` instead of a `console.warn`.
   [#461](https://github.com/tomast1337/PdfLapas/pull/461)
 - `@pdflapas/model`: `webpSize` and `rasterImageSize` return `ImageHeaderSize` (`{ kind: "size", width, height }`
   or why there is none) instead of a tuple or `undefined`; `profileMetaPrefix` is removed, use
@@ -168,7 +173,7 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
 - Core spec ids: an optional unique `id` on objects, paragraphs, table rows and cells, carried to the model and the
   HTML (`data-spec-id`), paired first by `diffDecks()`, and mapped to page boxes with `regions: true` (docs/CORE.md,
   "Ids"). [#1064](https://github.com/tomast1337/PdfLapas/issues/1064)
-- `measureText()` in `@pdflapas/pptxgenjs/core` and on `PuppeteerGen` (with `addText()`'s text and options): a text
+- `measureText()` in `@pdflapas/pptxgenjs/core` and on `PdfLapas` (with `addText()`'s text and options): a text
   box's lines and height, laid out by the WASM renderer's own text layout, so they are the lines it draws (docs/CORE.md,
   "Measuring text"). Vertical text (`vert`, `eaVert`, `vert270`, `mongolianVert`) is measured in the box turned so its
   lines run left to right; stacked text throws. [#1063](https://github.com/tomast1337/PdfLapas/issues/1063)
@@ -180,7 +185,7 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
   `keepTogether`, `breakBefore`, `orphans` and `widows`, its lines broken by the target's own text metrics; laid out
   by `toHtml()`, `toPdf()`, `snapshot()` and the new `layoutSpec()`, which report each flow's boxes and the text that
   did not fit (docs/CORE.md, "Flowing text"). [#1065](https://github.com/tomast1337/PdfLapas/issues/1065)
-- `PuppeteerGen.addFlow()`: `addText()`'s runs and options flowed through columns and onto new slides on a master,
+- `PdfLapas.addFlow()`: `addText()`'s runs and options flowed through columns and onto new slides on a master,
   with the same layout as a core flow (docs/USAGE.md, "Flowing text"). [#1078](https://github.com/tomast1337/PdfLapas/issues/1078)
 - A paragraph's `alignLast: "justify"` in the core spec (`text-align-last: justify` in the HTML profile) justifies a
   justified paragraph's last line too; a flow sets it where it splits one, so the line before the split is drawn
@@ -197,7 +202,7 @@ Not breaking, listed so a user of 0.1.1 knows they exist.
   stays the recommended backend. [#613](https://github.com/tomast1337/PdfLapas/pull/613),
   [#1000](https://github.com/tomast1337/PdfLapas/pull/1000)
 - A native renderer has `measureText()`, `componentDisplayList()` and `documentDisplayList()`, as a WASM one does, so
-  `PuppeteerGen.measureText()` and the wrapped-line `textOverflow` count work with it.
+  `PdfLapas.measureText()` and the wrapped-line `textOverflow` count work with it.
   [#1097](https://github.com/tomast1337/PdfLapas/issues/1097)
 - `@pdflapas/pdfkit`, an experimental pure-JavaScript renderer. [#316](https://github.com/tomast1337/PdfLapas/pull/316)
 - `@pdflapas/diff` with the `diff:decks` and `blackline` command lines.

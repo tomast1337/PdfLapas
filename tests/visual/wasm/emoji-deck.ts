@@ -1,7 +1,7 @@
 // Emoji and CJK fallback deck. Needs Noto Color Emoji and Noto Sans CJK, which the pinned
 // visual image (tests/visual/Dockerfile) installs.
 import type PptxGenJS from "pptxgenjs";
-import type { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../../../packages/pptxgenjs/src/node";
 
 export const EMOJI_PAGES = 3;
 
@@ -16,7 +16,7 @@ function boxes(slide: PptxGenJS.Slide, items: Box[]): void {
     }
 }
 
-export function populateEmojiDeck<T extends PptxGenJS | PuppeteerGen>(presentation: T): T {
+export function populateEmojiDeck<T extends PptxGenJS | PdfLapas>(presentation: T): T {
     const emoji = presentation.addSlide();
 
     emoji.addText("Emoji fallback", { ...title });

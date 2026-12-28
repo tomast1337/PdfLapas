@@ -1,12 +1,12 @@
 import pptxgen from "pptxgenjs";
-import { PAGE_SIZES, PuppeteerGen } from "@pdflapas/pptxgenjs";
+import { PAGE_SIZES, PdfLapas } from "@pdflapas/pptxgenjs";
 
 // The file name is passed in: class names are minified in the built packages, so they cannot name the output.
-function main(pres: pptxgen | PuppeteerGen, fileName: string) {
+function main(pres: pptxgen | PdfLapas, fileName: string) {
     // First slide with simple text
     const slide1 = pres.addSlide();
 
-    slide1.addText("Hello World from PptxGenJS/PuppeteerGen!", {
+    slide1.addText("Hello World from PptxGenJS/PdfLapas!", {
         x: 1,
         y: 1,
         w: 8,
@@ -69,8 +69,8 @@ function main(pres: pptxgen | PuppeteerGen, fileName: string) {
 // Create presentation with PptxGenJS
 const pres1 = new pptxgen();
 
-// Create presentation with PuppeteerGen using 16:9 layout
-const pres2 = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+// Create presentation with PdfLapas using 16:9 layout
+const pres2 = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 
 // Run both
 main(pres1, "Hello-World-PptxGenJS.pptx");

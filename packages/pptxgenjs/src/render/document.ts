@@ -18,7 +18,7 @@ export type ModelToHtmlOptions = {
      */
     resolveImage?: (source: string) => Promise<string>;
     /**
-     * Limits and confinement of the default resolver, as PuppeteerGenOptions.imageSources (`baseDir` and
+     * Limits and confinement of the default resolver, as PdfLapasOptions.imageSources (`baseDir` and
      * `allowLocalPaths` apply in the Node entry, which reads file paths). Cannot be combined with `resolveImage`.
      */
     imageSources?: ImageSourceOptions;
@@ -29,10 +29,10 @@ export type ModelToHtmlOptions = {
     createDocument?: () => Document;
     /**
      * `"subset"`: the HTML embeds the fonts its text is drawn in, subset to the characters drawn, as
-     * PuppeteerGenOptions.embedFonts does; a face left out (its licence forbids it, or it cannot be read) is a console warning.
+     * PdfLapasOptions.embedFonts does; a face left out (its licence forbids it, or it cannot be read) is a console warning.
      */
     embedFonts?: "subset";
-    /** Finds the font files `embedFonts` reads, as PuppeteerGenOptions.resolveFontFile. Default: none; from the Node entry, fontconfig. */
+    /** Finds the font files `embedFonts` reads, as PdfLapasOptions.resolveFontFile. Default: none; from the Node entry, fontconfig. */
     resolveFontFile?: FontFileLookup | null;
 };
 
@@ -150,7 +150,7 @@ export async function resolveModelImages(
             // The base64 payload's decoded size: 3 bytes per 4 characters, less one per `=` of padding.
             totalBytes += Math.floor(((uri.length - uri.indexOf(",") - 1) * 3) / 4) - (uri.endsWith("==") ? 2 : uri.endsWith("=") ? 1 : 0);
             if (totalBytes > maxTotalBytes) {
-                throw new Error(`Images are larger than ${maxTotalBytes} bytes together (${totalBytes} bytes with ${shownImageSource(source)}); shrink them or raise the PuppeteerGen option imageSources.maxTotalBytes`);
+                throw new Error(`Images are larger than ${maxTotalBytes} bytes together (${totalBytes} bytes with ${shownImageSource(source)}); shrink them or raise the PdfLapas option imageSources.maxTotalBytes`);
             }
 
             images.set(source, uri);

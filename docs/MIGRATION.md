@@ -8,8 +8,10 @@ those of PptxGenJS 4.0.1.
 +import pptxgen from "@pdflapas/pptxgenjs";
 ```
 
-The default export is the class `PuppeteerGen` (it keeps that name until the rename planned in
-[#22](https://github.com/tomast1337/Puppeter-PptxGenJS/issues/22)); any local name works. In a web
+The default export is the class `PdfLapas`; any local name works. Its names before 1.0.0, `PuppeteerGen`,
+`PuppeteerGenPowerPoint`, `PuppeteerGenLibreOffice`, `PuppeteerGenOptions` and `PuppeteerSlide`, are still
+exported as deprecated aliases of `PdfLapas`, `PdfLapasPowerPoint`, `PdfLapasLibreOffice`, `PdfLapasOptions` and
+`PdfLapasSlide`. In a web
 page, import `@pdflapas/pptxgenjs/html` instead and pass a renderer (see [Choosing a backend](../README.md#choosing-a-backend)).
 
 **What you get.** The output methods keep PptxGenJS's call shapes and return a PDF where PptxGenJS
@@ -143,14 +145,14 @@ does with each PptxGenJS presentation and slide member; `COMPATIBILITY` does the
 the one whose output your PDFs should match; the target is set once, on the constructor:
 
 ```typescript
-import { PuppeteerGenPowerPoint } from "@pdflapas/pptxgenjs";
+import { PdfLapasPowerPoint } from "@pdflapas/pptxgenjs";
 
-const pres = new PuppeteerGenPowerPoint(); // or new pptxgen(undefined, { target: "powerpoint" })
+const pres = new PdfLapasPowerPoint(); // or new pptxgen(undefined, { target: "powerpoint" })
 ```
 
-- `PuppeteerGenLibreOffice`, the default export and `PuppeteerGen` match LibreOffice rendering, the
+- `PdfLapasLibreOffice`, the default export and `PdfLapas` match LibreOffice rendering, the
   reference the fidelity scores are measured against. Existing code keeps this behaviour.
-- `PuppeteerGenPowerPoint` matches PowerPoint rendering. PptxGenJS writes `kern="1200"` in its default
+- `PdfLapasPowerPoint` matches PowerPoint rendering. PptxGenJS writes `kern="1200"` in its default
   text style and `kern="0"` on a run with `charSpacing`; PowerPoint reads them, so text under 12pt and
   text with `charSpacing` is drawn without the font's pair kerning, and a line that just fits kerned
   may wrap. It kerns a font with a `kern` table only when that table is Microsoft-format (version 0), so text

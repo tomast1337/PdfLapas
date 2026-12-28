@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/index";
+import { PdfLapasLibreOffice, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/index";
 
 const OPTIONS = { resolveFontMetrics: null, resolveGlyphAdvances: null } as const;
 // Slide size in inches, and the MediaBox in points of PowerPoint's PDF export of a synthetic deck of that size (#849).
@@ -14,7 +14,7 @@ const POWERPOINT_PAGES: readonly (readonly [width: number, height: number, media
     [20, 11.25, [1440, 810]],
 ];
 
-function deck(target: typeof PuppeteerGenPowerPoint | typeof PuppeteerGenLibreOffice, width: number, height: number) {
+function deck(target: typeof PdfLapasPowerPoint | typeof PdfLapasLibreOffice, width: number, height: number) {
     const pres = new target(undefined, OPTIONS);
 
     pres.defineLayout({ name: "Lorem", width, height });
@@ -27,7 +27,7 @@ function deck(target: typeof PuppeteerGenPowerPoint | typeof PuppeteerGenLibreOf
 describe("PowerPoint's PDF page (#849)", () => {
     for (const [width, height, [mediaWidth, mediaHeight]] of POWERPOINT_PAGES) {
         test(`${width} x ${height} in prints on ${mediaWidth} x ${mediaHeight}pt`, async () => {
-            const pres = deck(PuppeteerGenPowerPoint, width, height);
+            const pres = deck(PdfLapasPowerPoint, width, height);
             const { pageSize } = pres.getModel();
 
             expect(pageSize.width * 72).toBeCloseTo(mediaWidth, 9);
@@ -41,12 +41,12 @@ describe("PowerPoint's PDF page (#849)", () => {
 
     test("an exact half of a 1/600 in step rounds up, a 1/576 in step to the nearest", () => {
         // 4764 steps of 1/576 in are 4962.5 of 1/600 in; 8.27 in is 4763.52 steps, 11.69 in 6733.44.
-        expect(deck(PuppeteerGenPowerPoint, 4764 / 576, 6733 / 576).getModel().pageSize).toMatchObject({ width: 4963 / 600, height: 7014 / 600 });
+        expect(deck(PdfLapasPowerPoint, 4764 / 576, 6733 / 576).getModel().pageSize).toMatchObject({ width: 4963 / 600, height: 7014 / 600 });
     });
 
     test("the LibreOffice target prints on the slide's own size", () => {
         for (const [width, height] of POWERPOINT_PAGES) {
-            expect(deck(PuppeteerGenLibreOffice, width, height).getModel().pageSize).toMatchObject({ width, height });
+            expect(deck(PdfLapasLibreOffice, width, height).getModel().pageSize).toMatchObject({ width, height });
         }
     });
 });

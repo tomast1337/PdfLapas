@@ -8,8 +8,8 @@ import { inches, inchesToPixels, pointsToPixels, pt } from "../packages/model/sr
 import type { ComponentProps, NormalizedPresentation, NormalizedSlide, NormalizedSlideObject } from "../packages/model/src/types";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
 import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
-import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import type { PdfLapasSlide } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { withPdfComments } from "../packages/puppeteer/src/pdfComments";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
@@ -21,7 +21,7 @@ const hasQpdf = onPath("qpdf");
 
 afterAll(closeBrowser);
 
-type SlideBuilder = (slide: PuppeteerSlide) => void;
+type SlideBuilder = (slide: PdfLapasSlide) => void;
 
 const text =
     (words: string, y: number, name: string): SlideBuilder =>
@@ -37,7 +37,7 @@ const box =
 
 /** A synthetic deck: one slide per list of builders, Arial text. */
 function deck(slides: readonly (readonly SlideBuilder[])[]): NormalizedPresentation {
-    const pres = new PuppeteerGen();
+    const pres = new PdfLapas();
 
     for (const builders of slides) {
         const slide = pres.addSlide();
@@ -462,7 +462,7 @@ describe.skipIf(!hasQpdf)("PDF comments", () => {
         const directory = await mkdtemp(join(tmpdir(), "pdflapas-comments-"));
 
         try {
-            const pres = new PuppeteerGen();
+            const pres = new PdfLapas();
 
             pres.addSlide().addShape("rect", { x: 1, y: 1, w: 2, h: 1, fill: { color: "4472C4" }, hyperlink: { url: "https://example.com/" }, objectName: "Linked" });
             const model = pres.getModel();

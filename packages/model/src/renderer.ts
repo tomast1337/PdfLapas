@@ -50,7 +50,7 @@ export type MeasuredTextLine = {
 /**
  * A text box as PresentationRenderer.measureText() reports it, in CSS px: `height` holds every line and the insets (the
  * height `fit: "resize"` grows the box to). Vertical text (`horizontal: false`) is measured in the box turned so its
- * lines run left to right, as PuppeteerGen measureText() says. Stacked text is `measured: false` and has no lines.
+ * lines run left to right, as PdfLapas measureText() says. Stacked text is `measured: false` and has no lines.
  */
 export type MeasuredTextBox = { readonly name: string; readonly horizontal: boolean; readonly measured: boolean; readonly height: number; readonly lines: readonly MeasuredTextLine[] };
 

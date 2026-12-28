@@ -5,7 +5,7 @@
 // is its text's advances, each rounded to PowerPoint's advance grid (Han and full-width marks 1em, drawn in a fallback
 // face), plus BOX_SLACK_PT, so the text fits it exactly.
 import { type GlyphAdvances, PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
-import type { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 
 /** Under one grid step past the text, so the box floored to the grid (`wrapWidthGridPt`) is exactly as wide as it. */
@@ -951,7 +951,7 @@ export function mixedBreakCases(): MixedBreakCase[] {
 }
 
 /** Each case in a box of its own slide, as in the measured deck; `fonts` gives each face's advances. */
-export function mixedBreakDeck(presentation: PuppeteerGen, cases: readonly MixedBreakCase[], fonts: (fontFace: MixedVariant["fontFace"]) => GlyphAdvances): PuppeteerGen {
+export function mixedBreakDeck(presentation: PdfLapas, cases: readonly MixedBreakCase[], fonts: (fontFace: MixedVariant["fontFace"]) => GlyphAdvances): PdfLapas {
     for (const { text, variant, fits } of cases) {
         const { fontFace, sizePt, align, lang } = variant;
         const font = fonts(fontFace);

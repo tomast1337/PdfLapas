@@ -5,7 +5,7 @@ import type PptxGenJS from "pptxgenjs";
 import JSZip from "jszip";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { paginateTableRows } from "./normalizers";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { pixelsToInches, pointsToPixels, pt } from "@pdflapas/model";
 
@@ -134,7 +134,7 @@ describe("table auto-pagination", () => {
     });
 
     test("creates continuation slides and reports them on the source slide", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const slide = presentation.addSlide();
 
         slide.addTable(rows(30), {
@@ -160,7 +160,7 @@ describe("table auto-pagination", () => {
     });
 
     test("draws plain string cells on every page they continue to", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const lines = Array.from({ length: 60 }, (_, line) => `Line ${line + 1}`);
 
         // `as`: PptxGenJS accepts plain string cells at runtime, but `TableRow` lists only cell objects.
@@ -179,7 +179,7 @@ describe("table auto-pagination", () => {
     // genXmlTextBody (step 6 C) fills each unset run option from the cell, so `{ fontSize: undefined }` takes the
     // table's 10pt: its slide 2 XML has sz="1000" on every run, with or without repeated headers.
     test.each([false, true])("keeps the table font size on rows moved to a continuation slide (repeat header %o)", autoPageRepeatHeader => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const input: PptxGenJS.TableRow[] = Array.from({ length: 30 }, (_, index) => [{ text: `Row ${index + 1}`, options: { fontSize: undefined } }, { text: `Value ${index + 1}` }]);
 
         presentation.addSlide().addTable(input, { autoPage: true, autoPageRepeatHeader, y: 1, w: 8, fontSize: 10 });
@@ -207,7 +207,7 @@ describe("autoPage row heights (PptxGenJS 4.0.1 addTableDefinition step 6 C: eac
     ])("sizes rows as PptxGenJS does with %s", async (_, extra) => {
         const input = Array.from({ length: 30 }, (_, index) => [{ text: `Row ${index + 1}` }, { text: index % 5 ? `Value ${index + 1}` : "Two\nlines" }]);
         const options: PptxGenJS.TableProps = { autoPage: true, y: 1, w: 8, ...extra };
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addTable(input, options);
         // Row heights in inches per slide from our model; 0 is a row sized to its content.
@@ -294,7 +294,7 @@ describe("autoPage rows are drawn from PptxGenJS's parsed words (getSlidesForTab
     ])("matches the slide XML for %s", async (_, input, options) => {
         // Per slide, per cell: our paragraphs, then those PptxGenJS 4.0.1 writes into the slide XML, each as its runs
         // joined by "+".
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addTable(structuredClone(input) as PptxGenJS.TableRow[], options);
         const ours: string[][] = [];

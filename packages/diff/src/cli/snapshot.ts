@@ -5,7 +5,7 @@
 //   snapshot check documents.ts snapshots/ [--report report/] [--json]
 //
 // `documents.ts` (any module Node imports) exports, as `default` or `documents`, an object of documents by name, or a
-// function returning one. A document is a PuppeteerGen deck, a core DocumentSpec, `{ spec, options }` with CoreOptions,
+// function returning one. A document is a PdfLapas deck, a core DocumentSpec, `{ spec, options }` with CoreOptions,
 // or a function returning one of those (built only when its turn comes). `write` writes snapshots/snapshot.json, with
 // --models also each document's model JSON in snapshots/models/ (replacing the folder), which `check --report` needs.
 // `check` compares the documents with snapshot.json and prints one line per added, removed or changed document; with
@@ -52,7 +52,7 @@ try {
 
 type Spec = import("@pdflapas/pptxgenjs/core").DocumentSpec;
 type CoreOptions = import("@pdflapas/pptxgenjs/core").CoreOptions;
-type Document = import("@pdflapas/pptxgenjs").PuppeteerGen | Spec | { spec: Spec; options?: CoreOptions };
+type Document = import("@pdflapas/pptxgenjs").PdfLapas | Spec | { spec: Spec; options?: CoreOptions };
 
 let documents: Record<string, unknown>;
 
@@ -122,7 +122,7 @@ for (const name of names) {
         }
 
         if (typeof value !== "object" || value === null) {
-            throw new TypeError("expected a PuppeteerGen deck, a DocumentSpec or { spec, options }");
+            throw new TypeError("expected a PdfLapas deck, a DocumentSpec or { spec, options }");
         }
 
         // `as`: a deck is told by its getModel(), `{ spec, options }` by its `spec`; anything else is checked as a spec.

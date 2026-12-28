@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { NormalizedSlideObject } from "../packages/model/src/index";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/html";
 
 // A falsy `hyperlink`, `align` or `valign` (0, "", false, null; none of them in PptxGenJS's declared types) is unset
 // in PptxGenJS 4.0.1 (#456). Evidence: decks built with each value through pptxgenjs 4.0.1, slide1.xml unzipped:
@@ -12,10 +12,10 @@ const FALSY = [0, "", false, null] as const;
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 const BOX = { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial" };
 
-type Slide = ReturnType<PuppeteerGen["addSlide"]>;
+type Slide = ReturnType<PdfLapas["addSlide"]>;
 
 function objects(build: (slide: Slide) => void): NormalizedSlideObject[] {
-    const deck = new PuppeteerGen();
+    const deck = new PdfLapas();
 
     build(deck.addSlide());
 

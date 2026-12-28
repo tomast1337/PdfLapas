@@ -1,7 +1,7 @@
 // Snapshots for regression checks (#1062): what a document is, in a few stable values, so a batch of documents can be
 // compared before and after a change without reading every page (docs/SNAPSHOTS.md). Browser-safe: Web Crypto only.
 import type { LayoutWarning } from "@pdflapas/model";
-import type { PuppeteerGen } from "./PuppeteerGen";
+import type { PdfLapas } from "./PdfLapas";
 
 /**
  * One document's snapshot: SHA-256 hashes (hex) of its model (getModel(), as JSON with sorted keys) and of its HTML
@@ -56,7 +56,7 @@ function sortedKeys(_key: string, value: unknown): unknown {
  * The snapshot of a deck. The same deck gives the same snapshot in any process: the model is hashed with its keys sorted,
  * and the HTML is deterministic (tests/htmlDeterminism.test.ts). Throws what toHtml() throws.
  */
-export async function snapshot(deck: PuppeteerGen): Promise<DocumentSnapshot> {
+export async function snapshot(deck: PdfLapas): Promise<DocumentSnapshot> {
     const model = deck.getModel();
     const modelJson = JSON.stringify(model, sortedKeys);
     const document = await deck.toHtml();

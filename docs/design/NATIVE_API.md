@@ -7,7 +7,7 @@ the subpath has users. Phase 6, charts, waits for an agreed chart spec. The rest
 proposed; the decisions below override it where they differ.
 
 **Order changed (#459 decisions).** The spec ships first, as the experimental subpath `@pdflapas/pptxgenjs/core`
-([CORE.md](../CORE.md)), drawn through an internal `PuppeteerGen` with every option explicit; the `Resolved*` seam and
+([CORE.md](../CORE.md)), drawn through an internal `PdfLapas` with every option explicit; the `Resolved*` seam and
 the package split below come after it has users. Its units are PptxGenJS's (a number is inches for positions and
 points for sizes, `"50%"` of the page); other units come later through separate methods. It defaults to the PowerPoint
 target and the shared WASM renderer. The model JSON carries `version: 1`, and so does the spec.
@@ -51,7 +51,7 @@ a compat user gets PptxGenJS's behavior, including what it does wrong.
 ## How the code is split today
 
 ```text
-PuppeteerGen / PuppeteerSlide   packages/pptxgenjs/src/PuppeteerGen.ts, PuppeteerSlide.ts
+PdfLapas / PdfLapasSlide   packages/pptxgenjs/src/PdfLapas.ts, PdfLapasSlide.ts
   addText(input, PptxGenJS.TextPropsOptions)
     -> normalizeText(input, options, target, fontMetrics, ...)   src/normalize/text.ts
        (PptxGenJS options in, NormalizedTextBox out, target-aware)
@@ -210,10 +210,10 @@ type BuildOptions = {
 };
 type FontOptions = {
     metrics?: Readonly<Record<string, FontWinMetrics>>;
-    resolveMetrics?: PuppeteerGenOptions["resolveFontMetrics"];
-    resolveAdvances?: PuppeteerGenOptions["resolveGlyphAdvances"];
+    resolveMetrics?: PdfLapasOptions["resolveFontMetrics"];
+    resolveAdvances?: PdfLapasOptions["resolveGlyphAdvances"];
     glyphPositions?: "layout" | "device";
-    embed?: { kind: "subset"; resolveFile: NonNullable<PuppeteerGenOptions["resolveFontFile"]> };
+    embed?: { kind: "subset"; resolveFile: NonNullable<PdfLapasOptions["resolveFontFile"]> };
 };
 type Built<T> = { value: T; warnings: readonly string[] };
 
@@ -232,7 +232,7 @@ Notes on the surface:
   `TableSpec.style` and `Cell.style` between theme and paragraph. The chain is resolved in core before layout, so the
   layout code receives `Resolved*` values only.
 - **Fonts and targets are options, not document data.** The same spec renders for PowerPoint or LibreOffice;
-  `FontOptions` are `PuppeteerGenOptions`' font fields grouped, with the same result types (`FontMetricsResult`,
+  `FontOptions` are `PdfLapasOptions`' font fields grouped, with the same result types (`FontMetricsResult`,
   `GlyphAdvancesResult`, `UnreadableFont`), moved to core with the code that reads them.
 - **Warnings are returned**, not read from a later `warnings()` call: there is no object to hold them.
 - **Charts are not in the first version.** `normalize/chart.ts` takes `PptxGenJS.IChartOpts` throughout and charts
@@ -296,9 +296,9 @@ packages/core/
 
 ## The compatibility layer on core
 
-Once the layout half lives in core, each `PuppeteerSlide.add*` becomes: check PptxGenJS options
+Once the layout half lives in core, each `PdfLapasSlide.add*` becomes: check PptxGenJS options
 (`optionTypes.ts`), resolve the PptxGenJS quirks against the deck's state, apply `PPTX_DEFAULTS`, and produce the
-same `Resolved*` value core's spec resolves to; then call core's layout. `PuppeteerGen.sharedModel()` calls core's
+same `Resolved*` value core's spec resolves to; then call core's layout. `PdfLapas.sharedModel()` calls core's
 deck-level passes in file order as `toModel` does. `getModel()`, `toHtml()` and `toPdf()` keep their signatures.
 
 It maps onto core's internal `Resolved*` types, not onto `DocumentSpec`: the spec cannot say "this run shares an
@@ -325,7 +325,7 @@ Each step is one PR, ships no behavior change, and is gated by `tests/visual/was
 
 - **Equivalence, the main test.** For each deck in `tests/visual/wasm/decks.ts` and the shared visual fixture
   (`tests/visual/fixture.ts`) whose features core covers, a core spec that describes the same deck gives a model
-  `toEqual` to `PuppeteerGen.getModel()`, HTML byte-identical to `toHtml()`, and, through the WASM renderer, the PDF
+  `toEqual` to `PdfLapas.getModel()`, HTML byte-identical to `toHtml()`, and, through the WASM renderer, the PDF
   hash already in `pdf-sha256.json`. Both targets. The core spec sets every value the PptxGenJS deck leaves to
   PptxGenJS's defaults, so the test does not depend on the two default sets being equal.
 - **Refactor steps 1 and 2** add no tests of their own: every existing test, `pdf-sha256.json` and the visual
@@ -355,12 +355,12 @@ Each step is one PR, ships no behavior change, and is gated by `tests/visual/was
    to `"powerpoint"`, or require `target` so the choice is always visible?
 6. **Charts.** A core chart spec of its own, core accepting PptxGenJS chart options as they are for now, or charts
    left to `svg` and components until rendering priorities 1 to 4 are done?
-7. **Spec export from pptxgenjs.** Should `PuppeteerGen` gain a way to emit a `DocumentSpec` (a migration path from
+7. **Spec export from pptxgenjs.** Should `PdfLapas` gain a way to emit a `DocumentSpec` (a migration path from
    compat to core), given that PptxGenJS quirks such as shared run options cannot be expressed in the spec?
 8. **Layout-time behavior (#22).** Table pagination creates pages and shrink-to-fit changes sizes. Core proposes both
    as layout options on the object (`paginate`, `fit: "shrink"`); is a table that adds pages acceptable in a spec of
    pages, or should pagination be a separate step that returns a new spec the caller can inspect?
 9. **Builder style.** Plain functions over data, as above, or also a chained builder (`doc.page().text(...)`) for
    callers who expect one? A builder would be a thin layer that produces the same spec.
-10. **Package name of the class.** The main class is still `PuppeteerGen` (#22, separate decision). Core has no
+10. **Package name of the class.** The main class is still `PdfLapas` (#22, separate decision). Core has no
     class; does that decision wait for core, or is it independent?

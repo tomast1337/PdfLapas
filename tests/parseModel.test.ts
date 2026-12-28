@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { MAX_TABLE_SPANS, MODEL_VERSION, pointsToPixels, pt } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { InvalidModelError, parseModel } from "../packages/pptxgenjs/src/modelSchema";
-import { createNodeDocument, PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { createNodeDocument, PdfLapas, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { modelToHtml } from "../packages/pptxgenjs/src/render/document";
 import type { ComponentLookup } from "../packages/pptxgenjs/src/render/slide";
 import { buildCrossRuntimeDeck } from "./crossRuntimeDeck";
@@ -12,7 +12,7 @@ import { DECKS } from "./visual/wasm/decks";
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 function smallModel(): unknown {
-    const pres = new PuppeteerGen();
+    const pres = new PdfLapas();
 
     pres.addSlide().addText("Hi", { x: 0.5, y: 0.5, w: 2, h: 1, color: "FF0000", fill: { color: "00FF00" } });
     pres.addSlide().addImage({ data: PNG, x: 0, y: 0, w: 1, h: 1 });
@@ -54,11 +54,11 @@ function rejection(path: readonly (string | number)[], value: unknown): InvalidM
 
 describe("parseModel()", () => {
     test("getModel() of every fixture deck round-trips through JSON and parseModel(), and modelToHtml() of it is toHtml()", async () => {
-        const decks: Record<string, PuppeteerGen> = { fixture: new PuppeteerGen(), "cross-runtime": buildCrossRuntimeDeck(PuppeteerGen, PNG) };
+        const decks: Record<string, PdfLapas> = { fixture: new PdfLapas(), "cross-runtime": buildCrossRuntimeDeck(PdfLapas, PNG) };
 
         populateParityFixture(decks.fixture!);
         for (const [name, deck] of Object.entries(DECKS)) {
-            decks[`wasm-${name}`] = deck.populate(new PuppeteerGen());
+            decks[`wasm-${name}`] = deck.populate(new PdfLapas());
         }
 
         for (const [name, pres] of Object.entries(decks)) {
@@ -74,7 +74,7 @@ describe("parseModel()", () => {
     }, 120_000);
 
     test("an upright italic run's italicPivot round-trips, and modelToHtml() of it is toHtml() (#823)", async () => {
-        const pres = new PuppeteerGenPowerPoint();
+        const pres = new PdfLapasPowerPoint();
 
         pres.addSlide().addText("Lorem 中文", { x: 1, y: 1, w: 1, h: 3, fontFace: "Calibri", fontSize: 24, vert: "eaVert", italic: true });
         const json = JSON.parse(JSON.stringify(pres.getModel()));
@@ -91,7 +91,7 @@ describe("parseModel()", () => {
     });
 
     test("the pdfMetadata fields getModel() carries round-trip; a date not in toISOString() form is rejected", () => {
-        const pres = new PuppeteerGen(undefined, { pdfMetadata: { creator: "App", producer: "Lib", keywords: "lorem", creationDate: new Date("2026-11-19T12:34:56Z"), modificationDate: new Date("0001-01-01T00:00:00Z") } });
+        const pres = new PdfLapas(undefined, { pdfMetadata: { creator: "App", producer: "Lib", keywords: "lorem", creationDate: new Date("2026-11-19T12:34:56Z"), modificationDate: new Date("0001-01-01T00:00:00Z") } });
 
         pres.addSlide();
         const json = JSON.parse(JSON.stringify(pres.getModel()));
@@ -141,7 +141,7 @@ describe("parseModel()", () => {
     });
 
     test("rejects a table cell span over HTML's cap (#1109)", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addTable([[{ text: "a" }, { text: "b" }]], { x: 0.5, y: 0.5, w: 4 });
         const model = JSON.parse(JSON.stringify(pres.getModel())) as { slides: { objects: { table: { rows: { cells: Json[] }[] } }[] }[] };
@@ -155,7 +155,7 @@ describe("parseModel()", () => {
     });
 
     test("getModel() caps a table cell's spans at HTML's, so parseModel takes them back (#1132)", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addTable([[{ text: "a", options: { rowspan: 70_000 } }, { text: "b" }], [{ text: "c" }]], { x: 0.5, y: 0.5, w: 6 });
         pres.addSlide().addTable([[{ text: "a", options: { colspan: 1500 } }], [{ text: "b" }]], { x: 0.5, y: 0.5, w: 6 });

@@ -3,7 +3,7 @@
 // PowerPoint keeps the line in the first two and wraps its last word in the third, measured against its PDF export.
 import { type GlyphAdvances, PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
-import type { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../packages/pptxgenjs/src/node";
 
 const ADVANCE_GRID = RENDERING_TARGETS.powerpoint.advanceGridPt;
 
@@ -110,7 +110,7 @@ export function wrapLimitCases(advances: (bold: boolean) => GlyphAdvances): Wrap
 }
 
 /** Each case on a slide of its own, in Arial, margin 0, in a text area WRAP_LIMIT_WIDTH_PT wide. */
-export function wrapLimitDeck(presentation: PuppeteerGen, cases: readonly WrapLimitCase[]): PuppeteerGen {
+export function wrapLimitDeck(presentation: PdfLapas, cases: readonly WrapLimitCase[]): PdfLapas {
     presentation.defineLayout({ name: "WRAP_LIMIT", width: 8, height: 2 });
     presentation.layout = "WRAP_LIMIT";
     for (const { text, fontSize, bold } of cases) {

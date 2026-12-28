@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BREAK_UNITS_PER_PX, pointsToPixels, pt } from "@pdflapas/model";
 import type { GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
-import { PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { installedAdvances } from "./installedFonts";
 import { advanceGridWordSpacing, fullWidthStretches, type GridCursor, type PairKerning } from "../packages/pptxgenjs/src/normalize/advanceGrid";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
@@ -35,7 +35,7 @@ describe("Han next to Latin text on the advance grid", () => {
     });
 
     test("keeps an empty paragraph's run when the face's advances are known", async () => {
-        const pres = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: LATIN }) });
+        const pres = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: LATIN }) });
 
         pres.addSlide().addText("1\n\n2", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 10 });
         const paragraphs = pres.getModel().slides[0]?.objects.flatMap(object => (object.kind === "text" ? object.text.paragraphs : []));
@@ -84,7 +84,7 @@ describe("Han next to Latin text on the advance grid", () => {
     });
 
     test("keeps each break marker of a cut Han word in the piece before it", async () => {
-        const pres = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: LATIN }) });
+        const pres = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: LATIN }) });
 
         pres.addSlide().addText("示例，然后继续", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 10 });
         const { html } = await pres.toHtml();
@@ -157,7 +157,7 @@ describe("the measured boxes of Han next to digits, Latin words and ASCII parent
     test.skipIf(!arial || !times || !pdftotext)(
         "breaks each box where PowerPoint does, in Chromium",
         async () => {
-            const pdf = await fullWidthFitDeck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" }), cases, fonts).toPdf();
+            const pdf = await fullWidthFitDeck(new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" }), cases, fonts).toPdf();
 
             expect(drawn(await drawnLines(pdf, cases.length, pdftotext ?? "pdftotext"))).toEqual(expected);
         },
@@ -168,7 +168,7 @@ describe("the measured boxes of Han next to digits, Latin words and ASCII parent
         "breaks each box where PowerPoint does, in the WASM renderer",
         async () => {
             const renderer = await createWasmRenderer({ fonts: await loadSystemFonts() });
-            const pdf = await fullWidthFitDeck(new PuppeteerGenPowerPoint(undefined, { renderer }), cases, fonts).toPdf();
+            const pdf = await fullWidthFitDeck(new PdfLapasPowerPoint(undefined, { renderer }), cases, fonts).toPdf();
 
             expect(drawn(await drawnLines(pdf, cases.length, pdftotext ?? "pdftotext"))).toEqual(expected);
         },

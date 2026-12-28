@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { z } from "zod";
 import { component, CORE_DEFAULTS, type CoreOptions, CoreValidationError, type DocumentSpec, image, shape, svg, table, text, toHtml, toModel } from "../packages/pptxgenjs/src/core/browser";
 import { toHtml as nodeToHtml, toModel as nodeToModel } from "../packages/pptxgenjs/src/core/node";
-import { type ComponentDefinition, modelToHtml, parseModel, PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { type ComponentDefinition, modelToHtml, parseModel, PdfLapas } from "../packages/pptxgenjs/src/html";
 import { registerReactComponent } from "../packages/react/src/index";
 import { ComponentRegistry } from "../packages/pptxgenjs/src/components/registry";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
@@ -42,8 +42,8 @@ const SPEC: DocumentSpec = {
 };
 
 /** The same document through the PptxGenJS-compatible API, leaving to PptxGenJS what it draws the same by default. */
-function compatDeck(target: RenderingTarget): PuppeteerGen {
-    const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { target });
+function compatDeck(target: RenderingTarget): PdfLapas {
+    const deck = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { target });
     const first = deck.addSlide();
     const body = { fontFace: "Arial", fontSize: 14 };
 
@@ -123,8 +123,8 @@ const MEDIA_SPEC: DocumentSpec = {
 };
 
 /** The same images and tables through the PptxGenJS-compatible API, cell options inherited from the table. */
-function compatMediaDeck(target: RenderingTarget): PuppeteerGen {
-    const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { target });
+function compatMediaDeck(target: RenderingTarget): PdfLapas {
+    const deck = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { target });
     const first = deck.addSlide();
 
     first.addImage({ data: PNG, x: 0.5, y: 0.5, w: 2, h: 1.5 });
@@ -188,8 +188,8 @@ const GAPS_SPEC: DocumentSpec = {
 };
 
 /** The same deck through the PptxGenJS-compatible API, every shadow field given. */
-function compatGapsDeck(target: RenderingTarget): PuppeteerGen {
-    const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { target });
+function compatGapsDeck(target: RenderingTarget): PdfLapas {
+    const deck = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { target });
     const first = deck.addSlide();
     const image = { data: PNG, transparency: 0, rotate: 0, flipH: false, flipV: false };
 
@@ -225,8 +225,8 @@ const COMPONENT_SPEC: DocumentSpec = {
 };
 
 /** The same components and SVG objects through the PptxGenJS-compatible API. */
-function compatComponentDeck(target: RenderingTarget): PuppeteerGen {
-    const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { target });
+function compatComponentDeck(target: RenderingTarget): PdfLapas {
+    const deck = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { target });
     const slide = deck.registerComponent("badge", 1, BADGE).addSlide();
 
     slide.addComponent({ type: "badge", version: 1, props: { label: "Revenue" } }, { x: 5, y: 1, w: 3, h: 2 });

@@ -10,27 +10,25 @@ changing the import, not rewriting slide code, so a large codebase can move with
 
 Every deck goes through standard HTML and CSS, the most widely known layout system: `toHtml()`
 returns it, you can read, diff or edit it, and you can write your own slide content in it
-([components](./docs/COMPONENTS.md)). Two main backends turn that HTML into PDF:
+([components](./docs/COMPONENTS.md)). The default renderer, `@pdflapas/wasm`, is written in Rust and needs no
+browser: it runs on servers first (Node, Bun) and also in web pages, draws text, shapes, images, tables, charts and
+components laid out from their HTML and CSS, and throws, naming the object, for what it does not draw.
 
-- **WASM** (default): a Rust renderer with no browser, for servers first (Node, Bun) and also web
-  pages. Draws text, shapes, images, tables, charts and components laid out from their HTML and CSS,
-  and throws, naming the object, for what it does not draw.
-- **Puppeteer** (opt-in): headless Chromium. Prints any HTML and CSS. An optional peer dependency:
-  install `@pdflapas/puppeteer` and `puppeteer`, then pass `{ renderer: "puppeteer" }`.
-
-Two experimental renderers of the same HTML ship beside them: `@pdflapas/native`, the Rust renderer as a native
-library for Node and Bun servers, and `@pdflapas/pdfkit`, a pure-JavaScript renderer on PDFKit.
+Two experimental renderers of the same HTML ship beside it: `@pdflapas/native`, the same Rust renderer as a native
+library for Node and Bun servers, and `@pdflapas/pdfkit`, a pure-JavaScript renderer on PDFKit. Chromium
+(`@pdflapas/puppeteer`) stays available as an opt-in for HTML that only Chromium prints
+([Choosing a backend](#choosing-a-backend)).
 
 ## Packages
 
 | Package               | What it is                                                                                                   | Entries                                                      |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| `@pdflapas/pptxgenjs` | The PptxGenJS-compatible API (class `PuppeteerGen`), defaults, normalization, HTML renderers                 | `.` (Node), `./html` (browser-safe), `./core` (experimental) |
+| `@pdflapas/pptxgenjs` | The PptxGenJS-compatible API (class `PdfLapas`), defaults, normalization, HTML renderers                     | `.` (Node), `./html` (browser-safe), `./core` (experimental) |
 | `@pdflapas/model`     | The normalized presentation model, the renderer interface (`PresentationRenderer`), units and `htmlDocument` | `.` (browser-safe)                                           |
-| `@pdflapas/puppeteer` | `PuppeteerPdfRenderer`, the opt-in Chromium backend, and the shared Chromium (`closeBrowser`)                | `.` (Node)                                                   |
 | `@pdflapas/wasm`      | `createWasmRenderer`, the default WebAssembly backend                                                        | `.` (browser, Node and Bun conditions)                       |
 | `@pdflapas/native`    | The Rust renderer as a native library (experimental), with one platform package per OS and CPU               | `.` (Node through koffi, Bun through `bun:ffi`)              |
 | `@pdflapas/pdfkit`    | A pure-JavaScript renderer on PDFKit (experimental)                                                          | `.` (browser, Node and Bun conditions)                       |
+| `@pdflapas/puppeteer` | `PuppeteerPdfRenderer`, the opt-in Chromium backend, and the shared Chromium (`closeBrowser`)                | `.` (Node)                                                   |
 | `@pdflapas/react`     | `registerReactComponent`, for React components on slides                                                     | `.`                                                          |
 | `@pdflapas/diff`      | `diffDecks`, `diffHtml`: changes between two versions of a deck; `blacklineModel` draws them                 | `.` (browser-safe)                                           |
 
@@ -47,12 +45,12 @@ Bun 1.3 or newer are supported.
 your PptxGenJS code
   -> @pdflapas/pptxgenjs   PptxGenJS-compatible API and option normalization
   -> @pdflapas/model       normalized slide model (plain, serializable data)
-  -> renderer             HTML + @pdflapas/wasm (Rust, no browser), or @pdflapas/puppeteer (Chromium)
+  -> renderer             HTML + @pdflapas/wasm (Rust, no browser)
   -> PDF bytes
 ```
 
-PptxGenJS defaults, inheritance and quirks are resolved once, in the compatibility layer, so both
-backends draw the same model. `getModel()` returns it as JSON-serializable data.
+PptxGenJS defaults, inheritance and quirks are resolved once, in the compatibility layer, so every
+backend draws the same model. `getModel()` returns it as JSON-serializable data.
 
 ## Quick start
 
@@ -142,24 +140,26 @@ Inside this repository the workspace already resolves `@pdflapas/*`: after `npm 
 ## Choosing a backend
 
 WASM is the default: no browser to install, start or keep alive, and the same bytes for the same deck
-and fonts. Opt into Puppeteer when a deck needs what only Chromium prints (component CSS the WASM
-renderer names as unsupported, PDF comments, fonts from `@font-face` in a component) or when you print
-HTML that is not a deck.
+and fonts. What it draws (native draws the same):
 
-| Family                | Puppeteer (opt-in)                                                                        | WASM (default)                                                                                      |
-| --------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Text and rich text    | 69 tracked options: 59 done, 4 partial, 6 ignored as in PptxGenJS                         | Drawn: runs, paragraphs, bullets, tab stops, insets, rotation, fit, hyperlinks, shadows, glow       |
-| Shapes                | All 179 presets and custom geometry; 38 of 39 options done                                | All presets and custom geometry, hyperlinks, outer shadows                                          |
-| Images                | Partial: 28 of 29 options done                                                            | PNG, JPEG, GIF and WebP (first frame), SVG (as vectors), in every sizing mode, hyperlinks, shadows  |
-| Tables and pagination | Partial: 46 of 48 options done, including `autoPage` and `tableToSlides`                  | Drawn: merges, fills, borders, rows sized to cell text, hyperlinks, underline styles                |
-| Charts                | ECharts: 9 of 11 chart types, `mixed` partial, `bubble3D` unsupported                     | Drawn from the chart SVG: every type Puppeteer draws, `addChartEx()`, text as text                  |
-| Components            | Implemented ([HTML and React](./docs/COMPONENTS.md))                                      | HTML and CSS laid out by Blitz: 64 of 65 [CSS fixtures](./docs/CSS_SUPPORT.md); `@font-face` throws |
-| Slide masters         | Background, objects, slide number, margin and placeholders filled by `addText`/`addImage` | Same (master objects are ordinary slide elements in the HTML)                                       |
-| Media                 | Throws `UnsupportedFeatureError`                                                          | Same                                                                                                |
+| Family                | Support                                                                                                              |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Text and rich text    | 69 tracked options: 60 done, 3 partial, 6 ignored as in PptxGenJS; tab stops, fit, hyperlinks, shadows, glow         |
+| Shapes                | All 179 presets and custom geometry; 36 of 39 options done, 2 partial (shadow, text), 1 ignored                      |
+| Images                | 27 of 29 options done, 2 partial (shadow, SVG); PNG, JPEG, GIF and WebP (first frame), SVG as vectors                |
+| Tables and pagination | 46 of 49 options done, 1 partial, 2 ignored, including `autoPage` and `tableToSlides`                                |
+| Charts                | 9 of 11 chart types, `mixed` partial, `bubble3D` unsupported; `addChartEx()`; drawn from the chart SVG, text as text |
+| Components            | HTML and CSS laid out by Blitz: 64 of 65 [CSS fixtures](./docs/CSS_SUPPORT.md); `@font-face` throws                  |
+| Slide masters         | Background, objects, slide number, margin and placeholders filled by `addText`/`addImage`                            |
+| Media                 | Throws `UnsupportedFeatureError`                                                                                     |
 
-The counts come from `COMPATIBILITY`, `CHART_TYPE_COMPATIBILITY` and
-`SHAPE_GEOMETRY_COMPATIBILITY`, exported by `@pdflapas/pptxgenjs` (source:
-[`compatibility.ts`](./packages/pptxgenjs/src/compatibility.ts)), which track every option as
+Chromium is an opt-in (`@pdflapas/puppeteer` and `puppeteer`, then `{ renderer: "puppeteer" }`) for HTML only it
+prints: component CSS the WASM renderer names as unsupported, PDF comments, fonts from `@font-face` in a component,
+or HTML that is not a deck.
+
+The counts come from `WASM_COMPATIBILITY` in
+[`compatibility.ts`](./packages/pptxgenjs/src/compatibility.ts) and from `CHART_TYPE_COMPATIBILITY` and
+`SHAPE_GEOMETRY_COMPATIBILITY`, exported by `@pdflapas/pptxgenjs` beside `COMPATIBILITY` (the Chromium path), which track every option as
 unsupported, partial, implemented, visually verified, or ignored (accepted without effect, as in
 PptxGenJS, like the chart `fontFace` and `fontSize`). What component HTML and CSS the WASM and PDFKit
 renderers draw is measured against Chromium in [docs/CSS_SUPPORT.md](./docs/CSS_SUPPORT.md).
@@ -169,7 +169,7 @@ not draw; with your own renderer and `onUnsupported: "warn"` it returns the PDF 
 `renderer.warnings()` lists the skipped objects. It needs font files (it cannot see system fonts); the
 default renderer reads them with `loadSystemFonts()`, the metric-compatible Office substitutes
 (Carlito, Liberation, DejaVu) under Node and Bun. Create your own renderer to choose the fonts or the
-policy, or opt into Puppeteer:
+policy, or opt into Chromium:
 
 ```typescript
 import pptxgen from "@pdflapas/pptxgenjs";
@@ -213,7 +213,7 @@ constructor options, fonts and bundling: [docs/BACKENDS.md](./docs/BACKENDS.md).
 
 The default matches LibreOffice rendering, the reference PdfLapas is scored against. To match
 PowerPoint rendering instead (it does not kern text under 12pt or with `charSpacing`, so some lines
-wrap earlier), construct `PuppeteerGenPowerPoint`; `PuppeteerGenLibreOffice` names the default. Both
+wrap earlier), construct `PdfLapasPowerPoint`; `PdfLapasLibreOffice` names the default. Both
 work with either backend. See [docs/MIGRATION.md](./docs/MIGRATION.md).
 
 ## Rendering your own HTML
@@ -222,20 +222,20 @@ work with either backend. See [docs/MIGRATION.md](./docs/MIGRATION.md).
 so you can store it, edit it or write one by hand, and render it later. `pptxHtmlDocument(html)` checks
 the document, fills the values PptxGenJS would default (text insets, line box, font, colors) and reads
 its page size. `htmlDocument(html)` from `@pdflapas/model` does the same without filling anything, for a
-document that already states every value. Either result goes to either renderer. To edit the HTML and
-print it with Chromium, install `@pdflapas/puppeteer` and `puppeteer` and render with
-`PuppeteerPdfRenderer`, which also prints any other HTML through `render({ html, pageSize })`. WASM, native and PDFKit split such a document into pages
-too, for a subset of HTML and CSS
-([docs/BACKENDS.md](./docs/BACKENDS.md#paginated-html-documents)), and names the element and the
-property it rejects. It fetches nothing: pass `render(document, { baseUrl, loadResource })` to hand it the
-images, stylesheets and fonts the document links to.
+document that already states every value. Either result goes to any renderer. WASM, native and PDFKit also
+split other HTML documents into pages, for a subset of HTML and CSS
+([docs/BACKENDS.md](./docs/BACKENDS.md#paginated-html-documents)), and name the element and the
+property they reject. They fetch nothing: pass `render(document, { baseUrl, loadResource })` to hand them the
+images, stylesheets and fonts the document links to. The opt-in `PuppeteerPdfRenderer` prints any HTML through
+`render({ html, pageSize })`.
 
 ```typescript
 import { pptxHtmlDocument } from "@pdflapas/pptxgenjs";
-import { PuppeteerPdfRenderer } from "@pdflapas/puppeteer";
+import { createWasmRenderer, loadSystemFonts } from "@pdflapas/wasm";
 
 const edited = (await pres.toHtml()).html.replace(">Draft</span>", ">Final</span>");
-const pdf = await new PuppeteerPdfRenderer().render(pptxHtmlDocument(edited)); // or a WasmRenderer
+const renderer = await createWasmRenderer({ fonts: await loadSystemFonts() });
+const pdf = await renderer.render(pptxHtmlDocument(edited)); // or new PuppeteerPdfRenderer() from @pdflapas/puppeteer
 ```
 
 Details and a hand-written example: [docs/BACKENDS.md](./docs/BACKENDS.md#rendering-stored-edited-or-hand-written-html)

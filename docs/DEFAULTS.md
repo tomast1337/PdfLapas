@@ -126,7 +126,7 @@ sets a color, as the layout has no slide `color`.
 
 ## Text boxes
 
-| Property              |                      Observed default | PuppeteerGen behavior          |
+| Property              |                      Observed default | PdfLapas behavior              |
 | --------------------- | ------------------------------------: | ------------------------------ |
 | Color                 |                              `000000` | Implemented                    |
 | Theme body font       |                               Calibri | Implemented with CSS fallbacks |
@@ -157,7 +157,7 @@ cell left aligned and top anchored (its `<a:tcPr>` gets no `anchor`), a slide nu
 
 Text `margin` values are points. A scalar applies to all sides. PptxGenJS
 4.0.1 emits a four-value text margin as `[left, right, bottom, top]`, although
-its type documentation says `[top, right, bottom, left]`. PuppeteerGen mirrors
+its type documentation says `[top, right, bottom, left]`. PdfLapas mirrors
 the emitted behavior for compatibility. The deprecated `inset` is in inches (EMU above 100)
 and sets all four sides; any `margin`, `0` included, replaces it.
 
@@ -326,20 +326,20 @@ string `line` and the deprecated `lineSize`, `lineDash`, `lineHead` and
 
 ## Tables
 
-| Property                  |                     Observed default | PuppeteerGen behavior |
-| ------------------------- | -----------------------------------: | --------------------- |
-| Position                  |                     x=0.5in, y=0.5in | Implemented           |
-| Width                     | Slide width minus 0.5in on each side | Implemented           |
-| Font size                 |                                 12pt | Implemented           |
-| Color                     |                             `000000` | Implemented           |
-| Cell inset                |    `[0.05, 0.10, 0.05, 0.10]in` TRBL | Implemented           |
-| Cell borders              |                                 None | Implemented           |
-| Cell vertical alignment   |                                  Top | Implemented           |
-| Unspecified column widths |                   Evenly distributed | Implemented           |
-| Auto paging               |                             Disabled | Not implemented       |
-| Auto-page weights         |                                    0 | Mapped                |
-| Repeat header             |   False; one header row when enabled | Mapped                |
-| `tableToSlides` auto-page |                                 True | Mapped                |
+| Property                  |                     Observed default | PdfLapas behavior |
+| ------------------------- | -----------------------------------: | ----------------- |
+| Position                  |                     x=0.5in, y=0.5in | Implemented       |
+| Width                     | Slide width minus 0.5in on each side | Implemented       |
+| Font size                 |                                 12pt | Implemented       |
+| Color                     |                             `000000` | Implemented       |
+| Cell inset                |    `[0.05, 0.10, 0.05, 0.10]in` TRBL | Implemented       |
+| Cell borders              |                                 None | Implemented       |
+| Cell vertical alignment   |                                  Top | Implemented       |
+| Unspecified column widths |                   Evenly distributed | Implemented       |
+| Auto paging               |                             Disabled | Not implemented   |
+| Auto-page weights         |                                    0 | Mapped            |
+| Repeat header             |   False; one header row when enabled | Mapped            |
+| `tableToSlides` auto-page |                                 True | Mapped            |
 
 Table margins retain a historical dual-unit rule: values below 1 are inches;
 values of 1 or greater are points.
@@ -372,7 +372,7 @@ checked against PowerPoint). A row with fewer cells than columns is drawn as it 
 cell: the unit comes from the cell's own `margin` array only, so a table-level `margin` on a cell
 without one counts as inches whatever its size (`margin: 1` is drawn as 1pt but paginated as 1in).
 When the first row's margins and one line do not fit below the table `y`, PptxGenJS throws
-`addTable: Array expected!`; PuppeteerGen throws too, with an error that names the cause. Give
+`addTable: Array expected!`; PdfLapas throws too, with an error that names the cause. Give
 point margins per cell (`options.margin: [6, 4, 6, 4]`) or a table-level margin below 1.
 
 It also counts lines as PptxGenJS does: each rich-text run starts a line, a run without a line
@@ -389,7 +389,7 @@ only when the file is opened or converted.
 `tableToSlides` takes each cell's computed font size. Under jsdom a cell has none: PptxGenJS 4.0.1
 writes its run without `sz`, so PowerPoint draws the deck default, 18pt (`<a:defRPr sz="1800">` on
 `lvl1pPr` of `p:defaultTextStyle` in presentation.xml and of the master's `p:otherStyle`; the table
-style sets no size). PuppeteerGen draws 18pt too; pagination still counts such a cell at 12pt, as
+style sets no size). PdfLapas draws 18pt too; pagination still counts such a cell at 12pt, as
 PptxGenJS does.
 
 Cells and runs inherit as in PptxGenJS: any falsy option (`false`, `""`, `null`, but not `0`) is
@@ -399,18 +399,18 @@ only when truthy: `{ text: 0 }`, `{ text: false }` and `{ text: true }` are empt
 
 ## Shapes
 
-| Property                        |                                             Observed default | PuppeteerGen behavior |
-| ------------------------------- | -----------------------------------------------------------: | --------------------- |
-| Position and size               |                                   x=1in, y=1in, w=1in, h=1in | Implemented           |
-| Line when omitted               |                                                         None | Implemented           |
-| Supplied line color             |                                                     `333333` | Implemented           |
-| Supplied line width             |                                                          1pt | Implemented           |
-| Supplied line dash              |                                                        Solid | Implemented           |
-| Line head size (no `w`/`len`)   | Medium: 3 line widths (3.5 for `arrow`), from at least 0.7mm | Implemented           |
-| Supplied fill type/transparency |                                                   Solid / 0% | Mapped                |
-| Alignment                       |                                                         Left | Mapped                |
-| Rotation/flips                  |                                                    0 / false | Mapped                |
-| Arc angle/thickness             |                                             `[270, 0]` / 0.5 | Mapped                |
+| Property                        |                                             Observed default | PdfLapas behavior |
+| ------------------------------- | -----------------------------------------------------------: | ----------------- |
+| Position and size               |                                   x=1in, y=1in, w=1in, h=1in | Implemented       |
+| Line when omitted               |                                                         None | Implemented       |
+| Supplied line color             |                                                     `333333` | Implemented       |
+| Supplied line width             |                                                          1pt | Implemented       |
+| Supplied line dash              |                                                        Solid | Implemented       |
+| Line head size (no `w`/`len`)   | Medium: 3 line widths (3.5 for `arrow`), from at least 0.7mm | Implemented       |
+| Supplied fill type/transparency |                                                   Solid / 0% | Mapped            |
+| Alignment                       |                                                         Left | Mapped            |
+| Rotation/flips                  |                                                    0 / false | Mapped            |
+| Arc angle/thickness             |                                             `[270, 0]` / 0.5 | Mapped            |
 
 ## Images and media
 
@@ -544,7 +544,7 @@ the type comments.
 ## Export
 
 PptxGenJS defaults are recorded as compression disabled, `blob` output, and
-`Presentation.pptx`. PuppeteerGen's `write()` defaults to a `blob` of the PDF,
+`Presentation.pptx`. PdfLapas's `write()` defaults to a `blob` of the PDF,
 `stream()` returns a Node `Buffer`, and `compression` is accepted but ignored
 because it only selects zip DEFLATE vs STORE. `writeFile()` has no default file
 name: it requires `fileName`, replaces a trailing `.pptx` with `.pdf` and
@@ -563,5 +563,5 @@ appends `.pdf` to any other name that does not end in it.
 
 Run fast behavioral checks with `npm test`. Run the renderer comparison with
 `npm run test:visual`. The visual test renders a shared fixture through both
-PptxGenJS and PuppeteerGen and fails when normalized RMSE exceeds the configured
+PptxGenJS and PdfLapas and fails when normalized RMSE exceeds the configured
 threshold.

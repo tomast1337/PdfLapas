@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "vitest";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { serveFetch } from "./fetchServer";
@@ -23,7 +23,7 @@ test("the print page requests nothing from the network and runs no script, and s
 
     try {
         const origin = `http://127.0.0.1:${server.port}`;
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.title = "Kept";
         const slide = presentation.addSlide();

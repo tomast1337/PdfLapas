@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { JSDOM } from "jsdom";
 import pptxgen from "pptxgenjs";
-import { PuppeteerGen } from "../../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../../packages/pptxgenjs/src/node";
 import { PARITY_REGIONS, populateParityFixture } from "./fixture";
 import { rasterizeSlides } from "./raster";
 import { CROP_TARGET, PAGE_THRESHOLD } from "./thresholds";
@@ -91,8 +91,8 @@ await reference.writeFile({ fileName: referencePptx });
 
 // The same layout calls as the reference, so the parity run exercises pres.layout too. Puppeteer, opted into, is
 // gated below; the default renderer (WASM) draws the same deck after it and is reported (test:visual:wasm gates it per deck).
-const actual = new PuppeteerGen(undefined, { renderer: "puppeteer" });
-const wasmActual = new PuppeteerGen();
+const actual = new PdfLapas(undefined, { renderer: "puppeteer" });
+const wasmActual = new PdfLapas();
 
 for (const [deck, file] of [
     [actual, actualPdf],

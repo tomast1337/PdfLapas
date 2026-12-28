@@ -336,7 +336,7 @@ const componentSchema = z.strictObject({
     component: z.strictObject({
         type: z.string().refine(type => type.trim().length > 0, { error: "expected a component type name" }),
         version: z.int().min(1),
-        // addComponent()'s own check and copy, so the props reach it as they would through PuppeteerGen.
+        // addComponent()'s own check and copy, so the props reach it as they would through PdfLapas.
         props: z.unknown().transform((props, context) => {
             try {
                 return cloneComponentProps(props);

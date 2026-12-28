@@ -8,7 +8,7 @@ import PptxGenJSRuntime from "pptxgenjs";
 import JSZip from "jszip";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { normalizeTable } from "./normalizers";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { EXTRA_CELL_ROW_TOPS_IN, extraCellTable } from "./extraCellTable";
 
@@ -76,7 +76,7 @@ describe("table normalization", () => {
 
         for (const color of ["transparent", injected]) {
             expect(sides({ type: "none", color, pt: 0 })).toEqual(Array(4).fill(none));
-            const pres = new PuppeteerGen();
+            const pres = new PdfLapas();
 
             pres.addSlide().addTable([[{ text: "a", options: { border: { type: "none", color, pt: 0 } } }]], { x: 0, y: 0, w: 1 });
             const { html } = await pres.toHtml();
@@ -185,7 +185,7 @@ describe("table normalization", () => {
         expect(fromH.height).toBe(px(288));
         expect(normalizeTable(rows, { rowH: [0.5, 0.25] }, PAGE).height).toBeUndefined();
 
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addTable(rows, { x: 0.5, y: 0.5, w: 8, h: 3, rowH: 0.5 });
         const page = renderedPage(presentation);
@@ -272,7 +272,7 @@ describe("table rendering", () => {
     // PowerPoint and LibreOffice stroke each grid line once at the border's width; Chromium fills a CSS border as a
     // box floored to whole device px (0.47pt for 0.5pt), which viewers anti-alias to a pale line.
     test("prints table borders as one stroke per grid line, not filled boxes per cell side", async () => {
-        const presentation = new PuppeteerGen(PAGE, { renderer: "puppeteer" });
+        const presentation = new PdfLapas(PAGE, { renderer: "puppeteer" });
         const line = { type: "solid", pt: 0.5, color: "000000" } as const;
         const dash = { ...line, type: "dash" } as const;
         const slide = presentation.addSlide();
@@ -326,7 +326,7 @@ describe("table rendering", () => {
 
     // PptxGenJS writes <a:tr h> and PowerPoint and LibreOffice grow the row to its text, so the text stays in flow.
     test("keeps cell text in flow in rows with a height, so a row grows to its text", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addTable([[{ text: "one\ntwo\nthree" }, { text: "up", options: { textDirection: "vert" } }]], { x: 1, y: 1, w: 4, rowH: 0.2 });
 
@@ -341,9 +341,9 @@ describe("table rendering", () => {
     test("makes a content-sized row 1/100 mm taller than its text and margins for LibreOffice, away from the anchor", () => {
         const slack = millimetersToPixels(0.01);
         const rows: PptxGenJS.TableRow[] = [[{ text: "top" }, { text: "middle", options: { valign: "middle" } }, { text: "bottom", options: { valign: "bottom" } }]];
-        const paddings = (presentation: PuppeteerGen) => Array.from(renderedPage(presentation).querySelectorAll<HTMLElement>(".table-cell-text"), cell => [parseFloat(cell.style.paddingTop), parseFloat(cell.style.paddingBottom)]);
+        const paddings = (presentation: PdfLapas) => Array.from(renderedPage(presentation).querySelectorAll<HTMLElement>(".table-cell-text"), cell => [parseFloat(cell.style.paddingTop), parseFloat(cell.style.paddingBottom)]);
         const deck = (target: "libreoffice" | "powerpoint", options: PptxGenJS.TableProps) => {
-            const presentation = new PuppeteerGen(PAGE, { target });
+            const presentation = new PdfLapas(PAGE, { target });
 
             presentation.addSlide().addTable(rows, { x: 1, y: 1, w: 6, margin: 0.05, ...options });
 
@@ -386,7 +386,7 @@ describe("table rendering", () => {
     });
 
     test("keeps a dashed border's DrawingML pattern, which CSS can only draw as dashed", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addTable([[{ text: "a", options: { border: [{ type: "dash", pt: 2, color: "70AD47" }, { type: "none" }, { type: "solid", pt: 1 }, { type: "none" }] } }]], { x: 1, y: 1, w: 2 });
 
@@ -400,7 +400,7 @@ describe("table rendering", () => {
     });
 
     test("renders colgroups, merged cells, rich runs, and inherited styling", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const slide = presentation.addSlide();
 
         slide.addTable(
@@ -441,7 +441,7 @@ describe("table rendering", () => {
 
 describe("cells beyond the grid columns (#286)", () => {
     test("Chromium keeps every row at its rowH, as PowerPoint does", async () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const { rows, options } = extraCellTable({ colW: [1, 1, 1] });
 
         presentation.addSlide().addTable(rows, options);
@@ -474,7 +474,7 @@ describe("cells beyond the grid columns (#286)", () => {
 // for 38.4): 19.2, 24.0 per pair, where Chromium spreads it to 21.6, 21.6 by itself.
 describe("a merged cell's shortfall goes to its last row", () => {
     // Chromium snaps a border to whole px on screen (in print it does not), so the measured table has none.
-    const mergedTable = (presentation: PuppeteerGen, bordered = true) => {
+    const mergedTable = (presentation: PdfLapas, bordered = true) => {
         const line = { type: "solid", pt: 0.6, color: "FFFFFF" } as const;
         const none = { type: "none" } as const;
         const options: PptxGenJS.TableCellProps = { margin: [3.6, 7.2, 3.6, 7.2], border: [none, none, bordered ? line : none, none] };
@@ -484,7 +484,7 @@ describe("a merged cell's shortfall goes to its last row", () => {
     };
 
     test("the row a merged cell ends in carries its height as its cells' text min-height, not on the tr", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         mergedTable(presentation);
         const rows = Array.from(renderedPage(presentation).querySelectorAll<HTMLElement>(".slide-table tr"));
@@ -495,7 +495,7 @@ describe("a merged cell's shortfall goes to its last row", () => {
     });
 
     test("Chromium sizes the rows as PowerPoint does", async () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         mergedTable(presentation, false);
         const { html } = await presentation.toHtml();
@@ -564,7 +564,7 @@ describe("falsy cell values (PptxGenJS 4.0.1 fills falsy options from the parent
     });
 
     test("the HTML run shows the inherited bold", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addTable([[{ text: [{ text: "Bold", options: { bold: false } }], options: { bold: true } }]], {});
         const run = Array.from(renderedPage(presentation).querySelectorAll<HTMLElement>(".slide-table-container td .text-run")).find(span => span.textContent === "Bold");
@@ -576,7 +576,7 @@ describe("falsy cell values (PptxGenJS 4.0.1 fills falsy options from the parent
         const rows = [[{ text: "a" }], { text: "b" }] as unknown as PptxGenJS.TableRow[];
 
         expect(() => normalizeTable(rows, {}, PAGE)).toThrow("addTable: rows[1] is of type object, not an array of cells");
-        expect(() => new PuppeteerGen(PAGE).addSlide().addTable(rows, { autoPage: true })).toThrow("rows[1] is of type object");
+        expect(() => new PdfLapas(PAGE).addSlide().addTable(rows, { autoPage: true })).toThrow("rows[1] is of type object");
     });
 });
 
@@ -595,7 +595,7 @@ describe("the table frame takes the grid's px size (#281)", () => {
             throw new Error("no second column up to 3in changes in a px to inch to px round trip");
         }
 
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addTable([row()], { x: 1, y: 1, colW: [1, second] });
         const object = pres.getModel().slides[0]?.objects[0];
@@ -611,7 +611,7 @@ describe("the table frame takes the grid's px size (#281)", () => {
 describe("sparse table rows", () => {
     test("a hole in a row is left out and a missing row stays a hole, as Array#map leaves them", () => {
         const texts = (rows: unknown[]) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addTable(rows as PptxGenJS.TableRow[], { x: 0.5, y: 0.5, w: 6 });
             const object = presentation.getModel().slides[0]!.objects[0]!;
@@ -642,7 +642,7 @@ describe("sparse table rows", () => {
 
     test("autoPage builds the same sparse rows as a table without it (#1119)", () => {
         const texts = (rows: unknown[], autoPage: boolean) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addTable(rows as PptxGenJS.TableRow[], { x: 0.5, y: 0.5, w: 6, autoPage });
             const object = presentation.getModel().slides[0]!.objects[0]!;

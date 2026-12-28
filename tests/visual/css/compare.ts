@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { inches, inchesToPixels, type PresentationRenderer } from "@pdflapas/model";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../../../packages/pdfkit/src/node";
-import { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../../../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../../../packages/pptxgenjs/src/pageLayouts";
 import { createWasmRenderer, loadSystemFonts } from "../../../packages/wasm/src/node";
 import { CSS_FIXTURE_RMSE, CSS_FIXTURE_TEXT_DELTA, SUPERSAMPLE_DPI } from "../thresholds";
@@ -82,7 +82,7 @@ for (const fixture of fixtures) {
     const out = join(root, fixture.name);
     // Chromium, opted into by name, is the reference.
     const deck = (renderer: PresentationRenderer | "puppeteer") => {
-        const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
+        const presentation = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
 
         presentation.registerComponent("css/fixture", 1, { schema: z.object({}), render: () => wrapFixture(fixture.html) });
         presentation.addSlide().addComponent({ type: "css/fixture", version: 1, props: {} }, { ...CSS_FIXTURE_BOX, objectName: fixture.name });

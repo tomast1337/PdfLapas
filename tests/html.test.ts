@@ -3,8 +3,8 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { JSDOM } from "jsdom";
-import { PuppeteerGen as HtmlPuppeteerGen, type HtmlPresentationDocument, type PresentationRenderer } from "../packages/pptxgenjs/src/html";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas as HtmlPdfLapas, type HtmlPresentationDocument, type PresentationRenderer } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { dataUri } from "../packages/pptxgenjs/src/normalize/image";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import * as esbuild from "esbuild";
@@ -51,7 +51,7 @@ describe("browser-safe html entry", () => {
         const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }));
 
         try {
-            const pres = new HtmlPuppeteerGen(PAGE, { createDocument });
+            const pres = new HtmlPdfLapas(PAGE, { createDocument });
 
             pres.addSlide().addText("First slide", { x: 1, y: 1, w: 4, h: 1 }).addImage({ data: PNG_DATA, x: 1, y: 2, w: 1, h: 1 });
             pres.addSlide().addImage({ path: "https://example.com/remote.png", x: 1, y: 1, w: 1, h: 1 });
@@ -75,7 +75,7 @@ describe("browser-safe html entry", () => {
 
     test("toPdf delegates the serialized document to the injected renderer", async () => {
         const renderer = new FakeRenderer();
-        const pres = new HtmlPuppeteerGen(PAGE, { createDocument, renderer });
+        const pres = new HtmlPdfLapas(PAGE, { createDocument, renderer });
 
         pres.addSlide().addText("Rendered", { x: 1, y: 1, w: 4, h: 1 });
         const pdf = await pres.toPdf();
@@ -86,7 +86,7 @@ describe("browser-safe html entry", () => {
 
     test("uses an injected image resolver for paths", async () => {
         const resolveImage = async (source: string) => (source === "logo.png" ? PNG_DATA : Promise.reject(new Error(source)));
-        const pres = new HtmlPuppeteerGen(PAGE, { createDocument, resolveImage });
+        const pres = new HtmlPdfLapas(PAGE, { createDocument, resolveImage });
 
         pres.addSlide().addImage({ path: "logo.png", x: 1, y: 1, w: 1, h: 1 });
         expect((await pres.toHtml()).html).toContain(`src="${PNG_DATA}"`);
@@ -95,12 +95,12 @@ describe("browser-safe html entry", () => {
     test("fails explicitly for missing runtime capabilities", async () => {
         expect((globalThis as { document?: Document }).document).toBeUndefined();
         // A deck needs a document only to parse tableToSlides() markup or for a component that reads one.
-        const withoutDom = new HtmlPuppeteerGen(PAGE);
+        const withoutDom = new HtmlPdfLapas(PAGE);
 
         withoutDom.addSlide().addText("text", { x: 1, y: 1, w: 2, h: 1 });
         expect(() => withoutDom.tableToSlides("<table><tr><td>a</td></tr></table>")).toThrow("No DOM is available");
 
-        const pres = new HtmlPuppeteerGen(PAGE, { createDocument });
+        const pres = new HtmlPdfLapas(PAGE, { createDocument });
 
         pres.addSlide().addImage({ path: "images/logo.png", x: 1, y: 1, w: 1, h: 1 });
         await expect(pres.toHtml()).rejects.toThrow("Cannot resolve image path 'images/logo.png' without filesystem access");
@@ -119,7 +119,7 @@ describe("browser-safe html entry", () => {
 describe("Node entry", () => {
     test("writeFile writes the bytes produced by an injected renderer", async () => {
         const renderer = new FakeRenderer();
-        const pres = new PuppeteerGen(PAGE, { renderer });
+        const pres = new PdfLapas(PAGE, { renderer });
 
         pres.addSlide().addText("Node", { x: 1, y: 1, w: 4, h: 1 });
         const fileName = join(tmpdir(), `puppeteer-gen-${crypto.randomUUID()}.pdf`);
@@ -139,7 +139,7 @@ describe("Node entry", () => {
 
         await writeFile(path, '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
         try {
-            const pres = new PuppeteerGen(PAGE);
+            const pres = new PdfLapas(PAGE);
 
             pres.addSlide().addImage({ path, x: 1, y: 1, w: 1, h: 1 });
             expect((await pres.toHtml()).html).toContain('src="data:image/svg+xml;base64,');

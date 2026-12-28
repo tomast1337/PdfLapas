@@ -149,7 +149,7 @@ From the maintainer's decisions on #69:
 
 ### Embedded fonts
 
-Version 2, added in place (#688), written only when `PuppeteerGenOptions.embedFonts` (or `modelToHtml()`'s) is `"subset"`. The HTML names
+Version 2, added in place (#688), written only when `PdfLapasOptions.embedFonts` (or `modelToHtml()`'s) is `"subset"`. The HTML names
 faces by `font-family` alone, and each renderer draws them with the fonts of the machine it runs on; a face missing
 there falls back to another whose advances differ, so the lines `toHtml()` laid out no longer hold. With the option,
 the head carries the deck's own faces:
@@ -206,7 +206,7 @@ the head carries the deck's own faces:
 
 Version 2. The presentation's `title`, `author`, `subject`, `company` and `revision`
 (`PresentationMetadata`), which PptxGenJS writes to `docProps/core.xml` and `docProps/app.xml`, and the PDF
-properties PptxGenJS has no field for, set through `PuppeteerGenOptions.pdfMetadata` (`keywords`,
+properties PptxGenJS has no field for, set through `PdfLapasOptions.pdfMetadata` (`keywords`,
 `creator`, `producer`, `creationDate`, `modificationDate`). Standard HTML holds a value where it has a name
 for it, a `pdflapas-*` meta tag otherwise; each element is left out when its value is empty or absent, and
 appears at most once. The `pdfMetadata` tags were added to version 2 in place, still unreleased: a reader
@@ -640,7 +640,7 @@ agree, and a keycap without a base only in a stacked column. Chromium draws the 
 and the base at the same places; PDFKit draws only the base character in the run's face and reports it.
 The LibreOffice target writes no keycap: its run keeps the sequence as text.
 
-The rendering target (`PuppeteerGenPowerPoint`, `PuppeteerGenLibreOffice`, or the `target` option) is not
+The rendering target (`PdfLapasPowerPoint`, `PdfLapasLibreOffice`, or the `target` option) is not
 written as a document-level value: each difference is on the element it changes, so a reader of the HTML
 and the WASM renderer follow it without knowing the target. Today that is `font-kerning: none` on a run
 the PowerPoint target draws unkerned (under 12pt, with `charSpacing`, or kerned from the face's `kern` table

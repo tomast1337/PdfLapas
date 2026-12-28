@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PuppeteerGen, resolveImageSource } from "../packages/pptxgenjs/src/node";
+import { PdfLapas, resolveImageSource } from "../packages/pptxgenjs/src/node";
 import { IMAGE_SOURCE_LIMITS, UnresolvedImageError } from "../packages/pptxgenjs/src/normalize/image";
-import { PuppeteerGen as CorePuppeteerGen } from "../packages/pptxgenjs/src/PuppeteerGen";
+import { PdfLapas as CorePdfLapas } from "../packages/pptxgenjs/src/PdfLapas";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type FetchServer, serveFetch } from "./fetchServer";
@@ -160,7 +160,7 @@ describe("image source limits (#149)", () => {
         expect(await resolveImageSource(`${base}/ok.png`, { allowedHosts: ["LOCALHOST"] })).toBe(PNG_DATA);
         expect(await resolveImageSource(`${base}/redirect?to=/ok.png`, { allowedHosts: ["localhost"] })).toBe(PNG_DATA);
         requests.length = 0;
-        await expect(resolveImageSource(`${base}/ok.png`, { allowedHosts: ["cdn.example.com"] })).rejects.toThrow("Image host 'localhost' is not in the PuppeteerGen option imageSources.allowedHosts");
+        await expect(resolveImageSource(`${base}/ok.png`, { allowedHosts: ["cdn.example.com"] })).rejects.toThrow("Image host 'localhost' is not in the PdfLapas option imageSources.allowedHosts");
         expect(requests).toEqual([]);
         // The redirect target is checked before it is requested.
         const other = `http://127.0.0.1:${server.port}/ok.png`;
@@ -172,9 +172,9 @@ describe("image source limits (#149)", () => {
 
     // #1023: distinct sources were all held at once, so N URLs of maxBytes each took N x 50 MiB.
     test("maxTotalBytes caps a deck's path and URL images together", async () => {
-        expect(() => new PuppeteerGen(PAGE, { imageSources: { maxTotalBytes: 0 } })).toThrow("`imageSources.maxTotalBytes` must be a positive integer, got 0");
+        expect(() => new PdfLapas(PAGE, { imageSources: { maxTotalBytes: 0 } })).toThrow("`imageSources.maxTotalBytes` must be a positive integer, got 0");
         const deck = (maxTotalBytes: number) => {
-            const presentation = new PuppeteerGen(PAGE, { imageSources: { maxTotalBytes } });
+            const presentation = new PdfLapas(PAGE, { imageSources: { maxTotalBytes } });
             const slide = presentation.addSlide();
 
             for (let index = 0; index < 3; index++) {
@@ -187,7 +187,7 @@ describe("image source limits (#149)", () => {
         // Each copy is the 4 bytes of PNG_BYTES.
         expect((await deck(12).toHtml()).html).toContain(PNG_DATA);
         await expect(deck(11).toHtml()).rejects.toThrow("Images are larger than 11 bytes together (12 bytes with");
-        await expect(deck(11).toHtml()).rejects.toThrow("raise the PuppeteerGen option imageSources.maxTotalBytes");
+        await expect(deck(11).toHtml()).rejects.toThrow("raise the PdfLapas option imageSources.maxTotalBytes");
         // The URL's query, which can hold a signature, stays out of the error.
         await expect(deck(11).toHtml()).rejects.toThrow(`(12 bytes with ${base}/ok.png); shrink them`);
     });
@@ -197,28 +197,28 @@ describe("image source limits (#149)", () => {
 
         expect(await resolveImageSource(twice, { maxRedirects: 2 })).toBe(PNG_DATA);
         await expect(resolveImageSource(twice, { maxRedirects: 1 })).rejects.toThrow("Image fetch was redirected more than 1 times");
-        await expect(resolveImageSource(`${base}/redirect?to=/ok.png`, { maxRedirects: 0 })).rejects.toThrow("raise the PuppeteerGen option imageSources.maxRedirects");
+        await expect(resolveImageSource(`${base}/redirect?to=/ok.png`, { maxRedirects: 0 })).rejects.toThrow("raise the PdfLapas option imageSources.maxRedirects");
     });
 
     test("the constructor checks imageSources and applies it to the default resolver", async () => {
-        expect(() => new PuppeteerGen(PAGE, { imageSources: { timeoutMs: -1 } })).toThrow("`imageSources.timeoutMs` must be a positive number, got -1");
-        expect(() => new PuppeteerGen(PAGE, { imageSources: { maxBytes: 1.5 } })).toThrow("must be a positive integer");
-        expect(() => new PuppeteerGen(PAGE, { imageSources: { baseDIR: "x" } as never })).toThrow('unknown key "baseDIR"');
-        expect(() => new PuppeteerGen(PAGE, { imageSources: {}, resolveImage: async () => PNG_DATA })).toThrow("cannot be combined");
-        expect(() => new CorePuppeteerGen(PAGE, { imageSources: { allowRemote: "no" } as never })).toThrow("must be a boolean");
-        expect(() => new PuppeteerGen(PAGE, { imageSources: { allowLocalPaths: 0 } as never })).toThrow("`imageSources.allowLocalPaths` must be a boolean");
-        expect(() => new PuppeteerGen(PAGE, { imageSources: { allowedHosts: "cdn.example.com" } as never })).toThrow("must be an array of host names");
-        expect(() => new PuppeteerGen(PAGE, { imageSources: { maxRedirects: -1 } })).toThrow("must be a whole number from 0");
+        expect(() => new PdfLapas(PAGE, { imageSources: { timeoutMs: -1 } })).toThrow("`imageSources.timeoutMs` must be a positive number, got -1");
+        expect(() => new PdfLapas(PAGE, { imageSources: { maxBytes: 1.5 } })).toThrow("must be a positive integer");
+        expect(() => new PdfLapas(PAGE, { imageSources: { baseDIR: "x" } as never })).toThrow('unknown key "baseDIR"');
+        expect(() => new PdfLapas(PAGE, { imageSources: {}, resolveImage: async () => PNG_DATA })).toThrow("cannot be combined");
+        expect(() => new CorePdfLapas(PAGE, { imageSources: { allowRemote: "no" } as never })).toThrow("must be a boolean");
+        expect(() => new PdfLapas(PAGE, { imageSources: { allowLocalPaths: 0 } as never })).toThrow("`imageSources.allowLocalPaths` must be a boolean");
+        expect(() => new PdfLapas(PAGE, { imageSources: { allowedHosts: "cdn.example.com" } as never })).toThrow("must be an array of host names");
+        expect(() => new PdfLapas(PAGE, { imageSources: { maxRedirects: -1 } })).toThrow("must be a whole number from 0");
 
-        const confined = new PuppeteerGen(PAGE, { imageSources: { baseDir: join(dir, "tenant") } });
+        const confined = new PdfLapas(PAGE, { imageSources: { baseDir: join(dir, "tenant") } });
 
         confined.addSlide().addImage({ path: "logo.png" });
         expect((await confined.toHtml()).html).toContain(PNG_DATA);
-        const escaped = new PuppeteerGen(PAGE, { imageSources: { baseDir: join(dir, "tenant") } });
+        const escaped = new PdfLapas(PAGE, { imageSources: { baseDir: join(dir, "tenant") } });
 
         escaped.addSlide().addImage({ path: "../other.png" });
         await expect(escaped.toHtml()).rejects.toThrow("outside imageSources.baseDir");
-        const core = new CorePuppeteerGen(PAGE, { imageSources: { allowRemote: false } });
+        const core = new CorePdfLapas(PAGE, { imageSources: { allowRemote: false } });
 
         core.addSlide().addImage({ path: `${base}/ok.png` });
         await expect(core.toHtml()).rejects.toThrow("imageSources.allowRemote is false");
@@ -227,7 +227,7 @@ describe("image source limits (#149)", () => {
     // #284: the HTML and the PDF must not depend on the network or a path, so only a data URI may reach `src`.
     test("toHtml() throws UnresolvedImageError when resolveImage returns anything but an image data URI", async () => {
         const toHtml = (result: unknown, path = "logo.png") => {
-            const presentation = new CorePuppeteerGen(PAGE, { resolveImage: async () => result as string }); // `as`: a JavaScript caller can return anything
+            const presentation = new CorePdfLapas(PAGE, { resolveImage: async () => result as string }); // `as`: a JavaScript caller can return anything
 
             presentation.addSlide().addImage({ path });
 
@@ -259,7 +259,7 @@ describe("image source limits (#149)", () => {
 
             return PNG_DATA;
         };
-        const presentation = new CorePuppeteerGen(PAGE, { resolveImage });
+        const presentation = new CorePdfLapas(PAGE, { resolveImage });
         const slide = presentation.addSlide();
 
         for (let index = 0; index < 20; index++) {

@@ -8,7 +8,7 @@ import { createBrowserDocument } from "./slide";
 /** What modelToPdf() needs besides the model: modelToHtml()'s options and the renderer that draws the HTML. */
 export type ModelToPdfOptions = ModelToHtmlOptions & {
     /**
-     * Turns the model's HTML into PDF bytes, as PuppeteerGenOptions.renderer does for toPdf(). Required in the
+     * Turns the model's HTML into PDF bytes, as PdfLapasOptions.renderer does for toPdf(). Required in the
      * browser-safe entry; the Node entry ("@pdflapas/pptxgenjs") defaults to its shared WASM renderer.
      */
     renderer?: PresentationRenderer;

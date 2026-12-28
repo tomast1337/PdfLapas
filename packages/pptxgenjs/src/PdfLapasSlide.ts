@@ -37,7 +37,7 @@ function unknownPlaceholderWarning(method: "addText" | "addImage", name: string,
     return `${method}({ placeholder: ${JSON.stringify(name)} }): ${where} of that name, so the object is drawn from its own options, as PptxGenJS does. Name a placeholder of the master in addSlide({ masterName }), or remove \`placeholder\`.`;
 }
 
-export class PuppeteerSlide implements PptxSlide {
+export class PdfLapasSlide implements PptxSlide {
     /** `context` is created by the presentation that owns the slide; every field is required, so nothing falls back to a default here. */
     constructor(private readonly context: SlideContext) {
         this.pageSize = context.pageSize;
@@ -580,7 +580,7 @@ export class PuppeteerSlide implements PptxSlide {
         return this.addObject(object);
     }
 
-    addChartEx(input: ChartExtensionInput, options: ChartExtensionOptions): PuppeteerSlide {
+    addChartEx(input: ChartExtensionInput, options: ChartExtensionOptions): PdfLapasSlide {
         const style = normalizeObjectStyle(options, PPTX_DEFAULTS.chart, this.pageSize, this.nextObjectName("Chart", options.objectName));
         const svg = renderChartExtensionSvg(input, style);
 
@@ -703,7 +703,7 @@ export class PuppeteerSlide implements PptxSlide {
                 throw pages.error;
             }
 
-            const continuationSlides: PuppeteerSlide[] = [];
+            const continuationSlides: PdfLapasSlide[] = [];
 
             for (const [index, page] of pages.pages.entries()) {
                 const target = index === 0 ? this : this.context.continuationSlide(index);

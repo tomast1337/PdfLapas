@@ -37,7 +37,7 @@ export function createBrowserDocument(): Document {
     const document = (globalThis as { document?: Document }).document;
 
     if (!document) {
-        throw new Error('No DOM is available: pass a createDocument option to PuppeteerGen, or use the Node entry ("@pdflapas/pptxgenjs")');
+        throw new Error('No DOM is available: pass a createDocument option to PdfLapas, or use the Node entry ("@pdflapas/pptxgenjs")');
     }
 
     return document.implementation.createHTMLDocument();

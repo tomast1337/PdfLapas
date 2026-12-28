@@ -5,7 +5,7 @@
 // (target/powerpoint.ts): 18pt "xo", W + "A " + 0.05pt, wraps in a box 161.7199pt wide, which is 161.625pt floored.
 import { type GlyphAdvances, PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
-import type { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../packages/pptxgenjs/src/node";
 
 const FIRST_LINE = "Lorem ipsum AVAVA";
 /** W at 12 and 18pt in the measured deck (Arial's advances and kern table): a font giving others is not Arial's twin. */
@@ -70,7 +70,7 @@ export function kernWrapCases(font: GlyphAdvances): KernWrapCase[] {
 }
 
 /** Each case in a box of its own on one slide, Arial, margin 0, top anchored, as in the measured deck. */
-export function kernWrapDeck(presentation: PuppeteerGen, cases: readonly KernWrapCase[]): PuppeteerGen {
+export function kernWrapDeck(presentation: PdfLapas, cases: readonly KernWrapCase[]): PdfLapas {
     const slide = presentation.addSlide();
 
     for (const [index, { fontSize, next, widthPt }] of cases.entries()) {

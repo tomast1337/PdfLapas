@@ -1,13 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { JSDOM } from "jsdom";
-import { createNodeDocument, PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { createNodeDocument, PdfLapas } from "../packages/pptxgenjs/src/node";
 import { modelToHtml } from "../packages/pptxgenjs/src/render/document";
 import type { ComponentLookup } from "../packages/pptxgenjs/src/render/slide";
 import { element, escapeAttribute, escapeText, rawTextElement, voidElement } from "../packages/pptxgenjs/src/render/markup";
 import { populateParityFixture } from "./visual/fixture";
 
 // `as`: the registry is private; toHtml() hands the same object to modelToHtml().
-const registry = (pres: PuppeteerGen) => (pres as unknown as { components: ComponentLookup }).components;
+const registry = (pres: PdfLapas) => (pres as unknown as { components: ComponentLookup }).components;
 
 // Strings whose serialization differs from the input: markup characters, quotes, U+00A0, and text that
 // must pass through unchanged (emoji, RTL, CJK, U+200B, newlines, tabs).
@@ -46,7 +46,7 @@ describe("string-built HTML", () => {
     });
 
     test("decks without components never create a document", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         populateParityFixture(pres);
         const model = pres.getModel();
@@ -65,7 +65,7 @@ describe("string-built HTML", () => {
 
     test("a deck creates no document until a component it checks in addComponent() reads one, then reuses it", () => {
         let created = 0;
-        const pres = new PuppeteerGen(undefined, { createDocument: () => (created++, createNodeDocument()) });
+        const pres = new PdfLapas(undefined, { createDocument: () => (created++, createNodeDocument()) });
 
         pres.registerComponent("test/text", 1, { render: props => String(props.label) });
         pres.registerComponent("test/strong", 1, { render: (props, { document }) => Object.assign(document.createElement("strong"), { textContent: String(props.label) }) });
@@ -80,7 +80,7 @@ describe("string-built HTML", () => {
     test("a component that builds an element gets one document per call", async () => {
         let created = 0;
         const createDocument = () => (created++, createNodeDocument());
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.registerComponent("test/strong", 1, {
             render: (props, { document }) => Object.assign(document.createElement("strong"), { textContent: String(props.label) }),

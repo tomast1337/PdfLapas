@@ -4,7 +4,7 @@ import type { NormalizedSlideObject } from "@pdflapas/model";
 import pptxgen from "pptxgenjs";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { PAGE_SIZES, pageSize } from "../packages/pptxgenjs/src/pageLayouts";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 
 const LAYOUT_NAMES = ["LAYOUT_4x3", "LAYOUT_16x9", "LAYOUT_16x10", "LAYOUT_WIDE"];
 
@@ -22,7 +22,7 @@ function firstRunFont(object: NormalizedSlideObject | undefined): string {
 describe("presentation properties read like PptxGenJS 4.0.1", () => {
     test("version, the enum objects and their deprecated aliases match the pinned runtime", () => {
         const reference = new pptxgen() as pptxgen & Record<string, unknown>;
-        const pres = new PuppeteerGen() as PuppeteerGen & Record<string, unknown>;
+        const pres = new PdfLapas() as PdfLapas & Record<string, unknown>;
 
         expect(pres.version).toBe(reference.version);
         for (const name of ["AlignH", "AlignV", "ChartType", "OutputType", "SchemeColor", "ShapeType", "charts", "colors", "shapes"]) {
@@ -36,7 +36,7 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
 
     test("layout is undefined until assigned and presLayout starts at PptxGenJS's 16:9", () => {
         const reference = new pptxgen();
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         expect(pres.layout).toBe(reference.layout);
         expect(pres.layout).toBeUndefined();
@@ -47,7 +47,7 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
 
     test.each(LAYOUT_NAMES)("layout = %s sets the page size and presLayout PptxGenJS sets", layout => {
         const reference = new pptxgen();
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         reference.layout = layout;
         pres.layout = layout;
@@ -58,7 +58,7 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
     });
 
     test("LAYOUT_16x9 is the default page, so assigning it leaves the HTML unchanged", async () => {
-        const assigned = new PuppeteerGen();
+        const assigned = new PdfLapas();
 
         assigned.layout = "LAYOUT_16x9";
         expect(assigned.getModel().pageSize).toEqual(PAGE_SIZES.SCREEN_16X9.landscape);
@@ -66,7 +66,7 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
 
     test("layout selects a defineLayout() name, with PptxGenJS's presLayout", () => {
         const reference = new pptxgen();
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         for (const target of [reference, pres]) {
             target.defineLayout({ name: "A3", width: 16.5, height: 11.7 });
@@ -82,8 +82,8 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
 
     test("defineLayout() only registers the size; layout applies it, and a redefinition waits for the next layout (#962)", () => {
         const reference = new pptxgen();
-        const pres = new PuppeteerGen();
-        const presLayouts = (target: pptxgen | PuppeteerGen) => {
+        const pres = new PdfLapas();
+        const presLayouts = (target: pptxgen | PdfLapas) => {
             const { name, width, height } = target.presLayout;
 
             return { name, width, height };
@@ -123,7 +123,7 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
         expect(() => {
             new pptxgen().layout = "LAYOUT_A4";
         }).toThrow("UNKNOWN-LAYOUT");
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         expect(() => {
             pres.layout = "LAYOUT_A4";
@@ -135,7 +135,7 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
     });
 
     test("the page size applies to every slide; percentages keep the size of the slide's layout, as PptxGenJS resolves them", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addText("before", { x: "50%", y: 0, w: 1, h: 1 });
         pres.layout = "LAYOUT_WIDE";
@@ -148,7 +148,7 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
     });
 
     test("defineLayout() rejects a size PptxGenJS would write as NaN", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         expect(() => pres.defineLayout({ name: "Bad", width: 0, height: 5 })).toThrow("defineLayout() needs { name, width, height } with width and height in inches greater than zero");
         expect(() => pres.defineLayout({ name: "Bad", width: Number.NaN, height: 5 })).toThrow("greater than zero");
@@ -156,20 +156,20 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
     });
 
     test("the constructor and setPageSize() take plain inches and check them, as defineLayout() does (#277)", () => {
-        const pres = new PuppeteerGen({ width: 10, height: 5.625, name: "Plain" });
+        const pres = new PdfLapas({ width: 10, height: 5.625, name: "Plain" });
 
         expect(pres.getModel().pageSize).toEqual(pageSize(10, 5.625, "Plain"));
         expect(pres.presLayout.name).toBe("Plain");
         pres.setPageSize({ width: 8.5, height: 11, name: "Letter" });
         expect(pres.getModel().pageSize).toEqual(pageSize(8.5, 11, "Letter"));
         expect(() => pres.setPageSize({ width: -1, height: 5, name: "Bad" })).toThrow("setPageSize() needs { name, width, height } with width and height in inches greater than zero");
-        expect(() => new PuppeteerGen({ width: Number.POSITIVE_INFINITY, height: 5, name: "Bad" })).toThrow("new PuppeteerGen(pageSize) needs");
+        expect(() => new PdfLapas({ width: Number.POSITIVE_INFINITY, height: 5, name: "Bad" })).toThrow("new PdfLapas(pageSize) needs");
         expect(pres.getModel().pageSize).toEqual(pageSize(8.5, 11, "Letter"));
     });
 
     test("rtlMode is stored like PptxGenJS and, like PptxGenJS's slides, draws nothing differently", async () => {
         const reference = new pptxgen();
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         expect(pres.rtlMode).toBe(reference.rtlMode);
         pres.addSlide().addText("Hello", { x: 1, y: 1, w: 3, h: 1 });
@@ -183,11 +183,11 @@ describe("presentation properties read like PptxGenJS 4.0.1", () => {
 
 describe("pres.theme", () => {
     test("is undefined until assigned, as in PptxGenJS", () => {
-        expect(new PuppeteerGen().theme).toBe(new pptxgen().theme);
+        expect(new PdfLapas().theme).toBe(new pptxgen().theme);
     });
 
     test("bodyFontFace is the default font of text, shape text, table cells and chart legends; an explicit fontFace wins", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
         const slide = pres.addSlide();
 
         pres.theme = { headFontFace: "Georgia", bodyFontFace: "Arial" };
@@ -210,7 +210,7 @@ describe("pres.theme", () => {
     });
 
     test("an empty or absent bodyFontFace keeps Calibri, as PptxGenJS writes it to theme1.xml", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.theme = { headFontFace: "Georgia", bodyFontFace: "" };
         pres.addSlide().addText("body", { x: 0, y: 0, w: 2, h: 1 });
@@ -218,7 +218,7 @@ describe("pres.theme", () => {
     });
 
     test("rejects a font that is not a string", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         expect(() => {
             pres.theme = { bodyFontFace: 12 as unknown as string };
@@ -226,7 +226,7 @@ describe("pres.theme", () => {
     });
 
     test("changing bodyFontFace after objects were added throws instead of leaving them in the old font", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addText("body", { x: 0, y: 0, w: 2, h: 1 });
         pres.theme = { headFontFace: "Georgia" };

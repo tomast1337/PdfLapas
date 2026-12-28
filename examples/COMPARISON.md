@@ -8,8 +8,8 @@ page-size example, which sizes its PDFs with `PAGE_SIZES`. Each deck is drawn fo
 
 - **PowerPoint**: the `.pptx` that pptxgenjs 4.0.1 writes, through PowerPoint's PDF export.
 - **LibreOffice**: the same `.pptx`, converted to PDF by LibreOffice in the visual Docker image (`tests/visual/Dockerfile`).
-- **PdfLapas, PowerPoint target**: the same code on `PuppeteerGenPowerPoint`, drawn by the default WASM renderer.
-- **PdfLapas, LibreOffice target**: the same code on `PuppeteerGenLibreOffice` (the default export), drawn by the WASM renderer.
+- **PdfLapas, PowerPoint target**: the same code on `PdfLapasPowerPoint`, drawn by the default WASM renderer.
+- **PdfLapas, LibreOffice target**: the same code on `PdfLapasLibreOffice` (the default export), drawn by the WASM renderer.
 
 Each PdfLapas page has its normalized RMSE against its target's reference (0 is identical), scored as the paged and CSS
 suites score: each page rasterised at 385 dpi and area-averaged onto the 96 dpi grid. A page without a score says

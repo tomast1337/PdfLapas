@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pptxgen from "pptxgenjs";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PDF_PRODUCER } from "../packages/model/src/index";
 import { pdfDate, withDocumentInfo } from "../packages/puppeteer/src/pdfInfo";
@@ -57,8 +57,8 @@ async function documentInfo(pdf: Uint8Array): Promise<Record<string, string>> {
 }
 
 /** A one-slide deck with every document property set, non-ASCII (Latin and CJK) and PDF string delimiters included. */
-function fullDeck(renderer?: ConstructorParameters<typeof PuppeteerGen>[1]): PuppeteerGen {
-    const pres = new PuppeteerGen(undefined, renderer);
+function fullDeck(renderer?: ConstructorParameters<typeof PdfLapas>[1]): PdfLapas {
+    const pres = new PdfLapas(undefined, renderer);
 
     pres.title = "Q3 plan – é 漢";
     pres.author = "Ana (A)";
@@ -85,8 +85,8 @@ const PDF_METADATA = {
 const PDF_METADATA_INFO = { Creator: "Ação App 漢", Producer: "Lib (v2) ü", Keywords: "q3, vendas, 漢字", CreationDate: "2026-01-02T03:04:05Z", ModDate: "2026-11-19T18:59:59Z" };
 
 /** A one-slide deck with the given `pdfMetadata` and no `pres.*` properties. */
-function pdfMetadataDeck(options: ConstructorParameters<typeof PuppeteerGen>[1]): PuppeteerGen {
-    const pres = new PuppeteerGen(undefined, options);
+function pdfMetadataDeck(options: ConstructorParameters<typeof PdfLapas>[1]): PdfLapas {
+    const pres = new PdfLapas(undefined, options);
 
     pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1 });
 
@@ -95,7 +95,7 @@ function pdfMetadataDeck(options: ConstructorParameters<typeof PuppeteerGen>[1])
 
 describe("presentation metadata", () => {
     test("nothing is set by default, unlike PptxGenJS's branding defaults; setters read back", () => {
-        const ours = new PuppeteerGen();
+        const ours = new PdfLapas();
         // PptxGenJS 4.0.1 reads "PptxGenJS" or "PptxGenJS Presentation" (revision "1") before anything is set.
         const reference = new pptxgen();
 
@@ -113,7 +113,7 @@ describe("presentation metadata", () => {
     });
 
     test("a value that is not a string throws a TypeError naming the property", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         expect(() => {
             pres.revision = 2 as unknown as string;
@@ -121,7 +121,7 @@ describe("presentation metadata", () => {
     });
 
     test("toHtml() writes the set ones to <head> as profile version 2, escaped, and nothing for the others", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.title = "Q3 <plan> & review";
         pres.author = 'Ana "A"';
@@ -135,7 +135,7 @@ describe("presentation metadata", () => {
         expect(html).toContain('<title>Q3 &lt;plan&gt; &amp; review</title><meta name="author" content="Ana &quot;A&quot;"><meta name="pdflapas-company" content="Acme"><meta name="pdflapas-revision" content="7"><style');
         expect(html).not.toContain('name="description"');
 
-        const unset = new PuppeteerGen();
+        const unset = new PdfLapas();
 
         unset.addSlide();
         expect((await unset.toHtml()).html).toMatch(/<meta name="pdflapas-page-size" content="[^"]*"><style/);
@@ -144,7 +144,7 @@ describe("presentation metadata", () => {
 
 describe("pdfMetadata option", () => {
     test("reaches the model as plain JSON, dates as UTC ISO strings, next to the pres.* properties", () => {
-        const pres = new PuppeteerGen(undefined, { pdfMetadata: { ...PDF_METADATA, keywords: "" } });
+        const pres = new PdfLapas(undefined, { pdfMetadata: { ...PDF_METADATA, keywords: "" } });
 
         pres.title = "T";
         const metadata = pres.getModel().metadata;
@@ -169,14 +169,14 @@ describe("pdfMetadata option", () => {
     });
 
     test("invalid input throws naming the option and the fix", () => {
-        const make = (pdfMetadata: unknown) => () => new PuppeteerGen(undefined, { pdfMetadata: pdfMetadata as never });
+        const make = (pdfMetadata: unknown) => () => new PdfLapas(undefined, { pdfMetadata: pdfMetadata as never });
 
-        expect(make({ creationDate: new Date("nope") })).toThrow("PuppeteerGen option `pdfMetadata.creationDate` is an Invalid Date; pass a Date built from a valid time");
-        expect(make({ modificationDate: "2026-01-01" })).toThrow("PuppeteerGen option `pdfMetadata.modificationDate` must be a Date, got string");
+        expect(make({ creationDate: new Date("nope") })).toThrow("PdfLapas option `pdfMetadata.creationDate` is an Invalid Date; pass a Date built from a valid time");
+        expect(make({ modificationDate: "2026-01-01" })).toThrow("PdfLapas option `pdfMetadata.modificationDate` must be a Date, got string");
         expect(make({ creationDate: new Date(Date.UTC(10000, 0, 1)) })).toThrow("`pdfMetadata.creationDate` is in the year 10000; a PDF date needs a year from 0 to 9999");
-        expect(make({ creator: 3 })).toThrow("PuppeteerGen option `pdfMetadata.creator` must be a string, got number");
+        expect(make({ creator: 3 })).toThrow("PdfLapas option `pdfMetadata.creator` must be a string, got number");
         expect(make({ author: "A" })).toThrow("`pdfMetadata.author` is not a PDF property PdfLapas writes; use one of creator, producer, keywords, creationDate, modificationDate");
-        expect(make("x")).toThrow("PuppeteerGen option `pdfMetadata` must be an object, got string");
+        expect(make("x")).toThrow("PdfLapas option `pdfMetadata` must be an object, got string");
     });
 
     test("a profile date that is not UTC ISO cannot reach the Puppeteer Info dictionary", () => {
@@ -249,7 +249,7 @@ describe("Puppeteer PDF document information", () => {
 
     test("the same deck prints to the same bytes in two pages, across a change of the wall-clock second", async () => {
         const deck = () => {
-            const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+            const pres = new PdfLapas(undefined, { renderer: "puppeteer" });
 
             pres.addSlide().addText("Same bytes", { x: 1, y: 1, w: 3, h: 1 });
 
@@ -273,7 +273,7 @@ describe("Puppeteer PDF document information", () => {
     test.skipIf(!hasPdfinfo)(
         "a deck that sets none, or sets an empty title, gets only the Creator and Producer",
         async () => {
-            const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+            const pres = new PdfLapas(undefined, { renderer: "puppeteer" });
 
             pres.title = "";
             pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1 });
@@ -299,7 +299,7 @@ describe.skipIf(!hasPdfinfo || systemFonts.length === 0)("WASM PDF document info
         const renderer = await createWasmRenderer({ fonts: systemFonts });
 
         expect(await documentInfo(await fullDeck({ renderer }).toPdf())).toEqual(FULL_INFO);
-        const pres = new PuppeteerGen(undefined, { renderer });
+        const pres = new PdfLapas(undefined, { renderer });
 
         pres.title = "";
         pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1 });

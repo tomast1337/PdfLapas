@@ -11,11 +11,11 @@ Register versioned application components on each presentation, then place them
 with the same inch-based coordinates used by the standard drawing methods:
 
 ```typescript
-import PuppeteerGen from "@pdflapas/pptxgenjs";
+import PdfLapas from "@pdflapas/pptxgenjs";
 import { z } from "zod";
 
 const metricSchema = z.object({ label: z.string().default("Revenue"), value: z.number() });
-const pres = new PuppeteerGen();
+const pres = new PdfLapas();
 pres.registerComponent("acme/metric", 1, {
     schema: metricSchema,
     render(props, { document, width, height }) {
@@ -30,7 +30,7 @@ pres.addSlide().addComponent({ type: "acme/metric", version: 1, props: { label: 
 await pres.writeFile({ fileName: "metrics.pdf" });
 ```
 
-`addComponent` is a PuppeteerGen extension. It returns the slide for chaining.
+`addComponent` is a PdfLapas extension. It returns the slide for chaining.
 `x`, `y`, `w`, and `h` are required finite numbers, in inches below 100 and EMU from 100 on as in
 `addText`; dimensions must be
 positive. Components follow insertion order and clip content to their box.
@@ -91,7 +91,7 @@ The adapter is a separate package, `@pdflapas/react`. Importing
 `@pdflapas/pptxgenjs` alone does not load or require React.
 
 ```tsx
-import PuppeteerGen from "@pdflapas/pptxgenjs";
+import PdfLapas from "@pdflapas/pptxgenjs";
 import { registerReactComponent } from "@pdflapas/react";
 
 import { z } from "zod";
@@ -108,7 +108,7 @@ function MetricCard({ label, value }: MetricProps) {
     );
 }
 
-const presentation = new PuppeteerGen();
+const presentation = new PdfLapas();
 registerReactComponent(presentation, "acme/metric", 1, MetricCard, {
     schema: metricSchema,
 });

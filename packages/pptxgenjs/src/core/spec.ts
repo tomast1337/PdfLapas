@@ -283,7 +283,7 @@ export type TableSpec = {
 export type BoxFrame = { x: Coord; y: Coord; w: Coord; h: Coord };
 
 /**
- * A component, as PuppeteerGen addComponent() takes it: the `type` and `version` of a definition registered through
+ * A component, as PdfLapas addComponent() takes it: the `type` and `version` of a definition registered through
  * CoreOptions `components`, and `props`, JSON values its definition renders into HTML inside the frame.
  *
  * @experimental The core spec may change in a minor release.
@@ -292,7 +292,7 @@ export type ComponentSpec = { kind: "component"; id?: SpecId; frame: BoxFrame; c
 
 /**
  * An SVG drawing: `svg` is the markup of one `<svg>` root holding only drawing elements and no external references,
- * scaled to the frame, as PuppeteerGen addChartEx() draws an SVG. `altText` describes it.
+ * scaled to the frame, as PdfLapas addChartEx() draws an SVG. `altText` describes it.
  *
  * @experimental The core spec may change in a minor release.
  */

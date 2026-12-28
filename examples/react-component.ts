@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import PuppeteerGen from "@pdflapas/pptxgenjs";
+import PdfLapas from "@pdflapas/pptxgenjs";
 import { registerReactComponent } from "@pdflapas/react";
 
 function MetricCard({ label, value }: { label: string; value: number }) {
@@ -13,7 +13,7 @@ function MetricCard({ label, value }: { label: string; value: number }) {
     );
 }
 
-const presentation = new PuppeteerGen();
+const presentation = new PdfLapas();
 
 registerReactComponent(presentation, "acme/metric", 1, MetricCard, {
     parseProps(props) {

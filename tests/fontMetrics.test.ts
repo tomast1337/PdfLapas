@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { existsSync, readFileSync } from "node:fs";
-import { FontFileError, PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readFontWinMetrics } from "../packages/pptxgenjs/src/index";
+import { FontFileError, PdfLapas, PdfLapasLibreOffice, PdfLapasPowerPoint, readFontWinMetrics } from "../packages/pptxgenjs/src/index";
 import { FONT_WIN_METRICS, type FontMetricsLookup, type FontMetricsResult, type FontWinMetrics } from "../packages/pptxgenjs/src/defaults";
 import { normalizeText } from "./normalizers";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
@@ -179,14 +179,14 @@ describe("fontMetrics option", () => {
 
         for (const [fontMetrics, message] of cases) {
             // `as`: the option arrives unchecked from JavaScript callers.
-            const create = () => new PuppeteerGen(undefined, { fontMetrics: fontMetrics as Record<string, typeof BRAND> });
+            const create = () => new PdfLapas(undefined, { fontMetrics: fontMetrics as Record<string, typeof BRAND> });
 
             expect(create).toThrow(TypeError);
             expect(create).toThrow(message);
             expect(create).toThrow("readFontWinMetrics(fontBytes)");
         }
 
-        expect(() => new PuppeteerGenPowerPoint(undefined, { fontMetrics: { "My Brand Sans": BRAND, "MY BRAND SANS": BRAND } })).toThrow('lists "My Brand Sans" and "MY BRAND SANS", the same face');
+        expect(() => new PdfLapasPowerPoint(undefined, { fontMetrics: { "My Brand Sans": BRAND, "MY BRAND SANS": BRAND } })).toThrow('lists "My Brand Sans" and "MY BRAND SANS", the same face');
     });
 
     test("an entry's underline replaces the face's post band on the PowerPoint target only, in em in the model and the HTML (#391)", async () => {
@@ -208,7 +208,7 @@ describe("fontMetrics option", () => {
         // The heavy band derives from the same band.
         expect(decoration("My Brand Sans", "powerpoint", { underline: { style: "heavy" } })?.underlineShape).toEqual({ band: { position: -0.045, thickness: (11 * step) / 18 }, pieces: [{ kind: "line", top: -1, height: 1.5 }] });
 
-        const html = async (presentation: PuppeteerGen) => {
+        const html = async (presentation: PdfLapas) => {
             presentation.addSlide().addText(
                 [
                     { text: "Band ", options: { fontFace: "My Brand Sans", underline: { style: "sng" } } },
@@ -221,16 +221,16 @@ describe("fontMetrics option", () => {
         };
 
         const fontMetrics = { "My Brand Sans": { ...BRAND, underline }, "My Brand Serif": BRAND };
-        const powerPoint = await html(new PuppeteerGenPowerPoint(undefined, { fontMetrics }));
+        const powerPoint = await html(new PdfLapasPowerPoint(undefined, { fontMetrics }));
 
         // CSS's offset is the band's top below the baseline: post's position negated.
         expect([...powerPoint.matchAll(/class="text-run"[^>]*style="[^"]*?(text-decoration-thickness: [^;]*;(?: text-underline-[a-z]*: [^;]*;)?)/g)].map(match => match[1])).toEqual([
             "text-decoration-thickness: 0.073333em; text-underline-offset: 0.045em;",
             "text-decoration-thickness: from-font; text-underline-position: from-font;",
         ]);
-        expect(await html(new PuppeteerGenPowerPoint(undefined, { fontMetrics }))).toBe(powerPoint);
+        expect(await html(new PdfLapasPowerPoint(undefined, { fontMetrics }))).toBe(powerPoint);
         // The LibreOffice target reads the descent, not the entry's underline.
-        expect(await html(new PuppeteerGenLibreOffice(undefined, { fontMetrics }))).toBe(await html(new PuppeteerGenLibreOffice(undefined, { fontMetrics: { "My Brand Sans": BRAND, "My Brand Serif": BRAND } })));
+        expect(await html(new PdfLapasLibreOffice(undefined, { fontMetrics }))).toBe(await html(new PdfLapasLibreOffice(undefined, { fontMetrics: { "My Brand Sans": BRAND, "My Brand Serif": BRAND } })));
     });
 
     test("looks the caller's faces up over FONT_WIN_METRICS, case-insensitively, frozen", () => {
@@ -270,7 +270,7 @@ describe("fontMetrics option", () => {
     });
 
     test("toHtml() writes data-line-baseline from the caller's metrics only for the PowerPoint target, the same on every call", async () => {
-        const html = async (presentation: PuppeteerGen) => {
+        const html = async (presentation: PdfLapas) => {
             const slide = presentation.addSlide();
 
             slide.addText("Line", { x: 1, y: 1, w: 3, h: 2, fontFace: "My Brand Sans", fontSize: 18 });
@@ -280,16 +280,16 @@ describe("fontMetrics option", () => {
         };
         const baselines = (document: string) => [...document.matchAll(/class="text-paragraph" data-line-baseline="([^"]*)"/g)].map(match => Number(match[1]));
         const fontMetrics = { "My Brand Sans": BRAND };
-        const powerPoint = await html(new PuppeteerGenPowerPoint(undefined, { fontMetrics }));
+        const powerPoint = await html(new PdfLapasPowerPoint(undefined, { fontMetrics }));
 
         // 22.8px, 22.88 on the 1/600 in grid.
         expect(baselines(powerPoint).map(onGrid)).toEqual([22.88, 22.88]);
-        expect(await html(new PuppeteerGenPowerPoint(undefined, { fontMetrics }))).toBe(powerPoint);
-        expect(baselines(await html(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null })))).toEqual([expect.closeTo(24, 6), expect.closeTo(24, 6)]);
-        const libreOffice = await html(new PuppeteerGenLibreOffice(undefined, { fontMetrics }));
+        expect(await html(new PdfLapasPowerPoint(undefined, { fontMetrics }))).toBe(powerPoint);
+        expect(baselines(await html(new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null })))).toEqual([expect.closeTo(24, 6), expect.closeTo(24, 6)]);
+        const libreOffice = await html(new PdfLapasLibreOffice(undefined, { fontMetrics }));
 
         expect(baselines(libreOffice)).toEqual([expect.closeTo(24, 6), expect.closeTo(24, 6)]);
-        expect(libreOffice).toBe(await html(new PuppeteerGenLibreOffice()));
+        expect(libreOffice).toBe(await html(new PdfLapasLibreOffice()));
     });
 });
 
@@ -301,7 +301,7 @@ describe("readFontWinMetrics", () => {
 
         expect(metrics).toEqual({ unitsPerEm: 2048, winAscent: 1854, winDescent: 434, pairKerning: true });
         expect(metrics).toEqual(FONT_WIN_METRICS.arial!);
-        expect(() => new PuppeteerGenPowerPoint(undefined, { fontMetrics: { "My Brand Sans": metrics } })).not.toThrow();
+        expect(() => new PdfLapasPowerPoint(undefined, { fontMetrics: { "My Brand Sans": metrics } })).not.toThrow();
     });
 
     test("reads a TrueType font, a subarray of a larger buffer and a collection's first face", () => {
@@ -415,7 +415,7 @@ describe("readFontWinMetrics", () => {
 
 describe("resolveFontMetrics option", () => {
     const INSTALLED = { unitsPerEm: 2000, winAscent: 1500, winDescent: 500 };
-    const baselines = async (presentation: PuppeteerGen, faces: string[]) => {
+    const baselines = async (presentation: PdfLapas, faces: string[]) => {
         const slide = presentation.addSlide();
 
         for (const [index, fontFace] of faces.entries()) {
@@ -431,7 +431,7 @@ describe("resolveFontMetrics option", () => {
     // on the 1/600 in baseline grid 22.88, 21.6, 22.4 and 24.
     test("the caller's fontMetrics come before the resolver, the resolver before FONT_WIN_METRICS, which comes before 1em", async () => {
         const resolveFontMetrics = (face: string): FontMetricsResult => (["My Brand Sans", "My Brand Serif", "Arial"].includes(face) ? { kind: "metrics", metrics: INSTALLED } : { kind: "unknown" });
-        const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics: { "My Brand Sans": BRAND }, resolveFontMetrics });
+        const presentation = new PdfLapasPowerPoint(undefined, { fontMetrics: { "My Brand Sans": BRAND }, resolveFontMetrics });
 
         expect((await baselines(presentation, ["My Brand Sans", "My Brand Serif", "Arial", "Calibri", "No Such Font 123"])).map(onGrid)).toEqual([22.88, 21.6, 21.6, 22.4, 24]);
     });
@@ -440,28 +440,28 @@ describe("resolveFontMetrics option", () => {
         const calls: string[] = [];
         const resolveFontMetrics = (face: string) => (calls.push(face), { kind: "metrics", metrics: INSTALLED } as const);
 
-        await baselines(new PuppeteerGenPowerPoint(undefined, { fontMetrics: { "My Brand Sans": BRAND }, resolveFontMetrics }), ["My Brand Serif", "my brand serif", "My Brand Sans", "My Brand Serif"]);
+        await baselines(new PdfLapasPowerPoint(undefined, { fontMetrics: { "My Brand Sans": BRAND }, resolveFontMetrics }), ["My Brand Serif", "my brand serif", "My Brand Sans", "My Brand Serif"]);
         // The paragraph mark is set in the theme font, Calibri, which is looked up as well.
         expect(calls).toEqual(["My Brand Serif", "Calibri"]);
         calls.length = 0;
-        expect(await baselines(new PuppeteerGenLibreOffice(undefined, { resolveFontMetrics }), ["My Brand Serif"])).toEqual([expect.closeTo(24, 6)]);
-        expect(await baselines(new PuppeteerGen(undefined, { resolveFontMetrics }), ["My Brand Serif"])).toEqual([expect.closeTo(24, 6)]);
+        expect(await baselines(new PdfLapasLibreOffice(undefined, { resolveFontMetrics }), ["My Brand Serif"])).toEqual([expect.closeTo(24, 6)]);
+        expect(await baselines(new PdfLapas(undefined, { resolveFontMetrics }), ["My Brand Serif"])).toEqual([expect.closeTo(24, 6)]);
         expect(calls).toEqual([]);
     });
 
     test("null turns the lookup off; the result is checked and an invalid one throws naming the face", async () => {
-        expect((await baselines(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null }), ["Arial", "My Brand Sans"])).map(onGrid)).toEqual([23.36, 24]);
+        expect((await baselines(new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null }), ["Arial", "My Brand Sans"])).map(onGrid)).toEqual([23.36, 24]);
         const broken = () => ({ kind: "metrics", metrics: { unitsPerEm: 0, winAscent: 1, winDescent: 1 } }) as const;
 
-        await expect(baselines(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: broken }), ["My Brand Sans"])).rejects.toThrow('`resolveFontMetrics` returned invalid metrics for "My Brand Sans": unitsPerEm must be a positive integer');
+        await expect(baselines(new PdfLapasPowerPoint(undefined, { resolveFontMetrics: broken }), ["My Brand Sans"])).rejects.toThrow('`resolveFontMetrics` returned invalid metrics for "My Brand Sans": unitsPerEm must be a positive integer');
         // A resolver written for the result before #425 (bare metrics, or undefined) is named, with the shape to return.
         const bare = () => INSTALLED as unknown as FontMetricsResult;
 
-        await expect(baselines(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: bare }), ["My Brand Sans"])).rejects.toThrow(
+        await expect(baselines(new PdfLapasPowerPoint(undefined, { resolveFontMetrics: bare }), ["My Brand Sans"])).rejects.toThrow(
             '`resolveFontMetrics` returned invalid metrics for "My Brand Sans": must be { kind: "metrics", metrics } or { kind: "unknown" }. Return { kind: "unknown" } for a face it cannot find, or { kind: "metrics", metrics: readFontWinMetrics(fontBytes) }.',
         );
         // `as`: the option arrives unchecked from JavaScript callers.
-        expect(() => new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: "fc-match" as unknown as null })).toThrow("`resolveFontMetrics` must be a function, or null to turn the lookup off");
+        expect(() => new PdfLapasPowerPoint(undefined, { resolveFontMetrics: "fc-match" as unknown as null })).toThrow("`resolveFontMetrics` must be a function, or null to turn the lookup off");
     });
 
     // #456: the default resolvers used to report a font file they could not parse only with console.warn.
@@ -470,7 +470,7 @@ describe("resolveFontMetrics option", () => {
         const calls: string[] = [];
         const resolveFontMetrics = (face: string) => (calls.push(face), face === "My Brand Sans" ? unreadable : ({ kind: "unknown" } as const));
         const resolveGlyphAdvances = (face: string) => (face === "My Brand Sans" ? unreadable : ({ kind: "unknown" } as const));
-        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics, resolveGlyphAdvances });
+        const presentation = new PdfLapasPowerPoint(undefined, { resolveFontMetrics, resolveGlyphAdvances });
 
         expect(presentation.warnings()).toEqual([]);
         // The same baseline as a face the resolver does not know.
@@ -482,13 +482,13 @@ describe("resolveFontMetrics option", () => {
             'cannot read the advances of "My Brand Sans" (WOFF is not read); the PowerPoint target keeps its natural advances.',
         ]);
         // Each presentation has its own list.
-        expect(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics }).warnings()).toEqual([]);
+        expect(new PdfLapasPowerPoint(undefined, { resolveFontMetrics }).warnings()).toEqual([]);
     });
 
     test("an unreadable result is checked like the others", async () => {
         const incomplete = () => ({ kind: "unreadable", face: "My Brand Sans" }) as unknown as FontMetricsResult;
 
-        await expect(baselines(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: incomplete }), ["My Brand Sans"])).rejects.toThrow('`resolveFontMetrics` returned invalid metrics for "My Brand Sans"');
+        await expect(baselines(new PdfLapasPowerPoint(undefined, { resolveFontMetrics: incomplete }), ["My Brand Sans"])).rejects.toThrow('`resolveFontMetrics` returned invalid metrics for "My Brand Sans"');
     });
 });
 
@@ -564,7 +564,7 @@ describe("pair kerning on the PowerPoint target", () => {
     });
 
     // Whether each "AVATAR" run is drawn unkerned: a text box, an Arial text box, a table cell and a shape's text.
-    const unkerned = async (presentation: PuppeteerGen) => {
+    const unkerned = async (presentation: PdfLapas) => {
         const slide = presentation.addSlide();
 
         slide.addText("AVATAR", { x: 1, y: 0.5, w: 3, h: 1, fontFace: "My Brand Sans", fontSize: 12 });
@@ -580,10 +580,10 @@ describe("pair kerning on the PowerPoint target", () => {
     test("a resolver reporting no pair kerning leaves the face unkerned in text boxes, table cells and shapes", async () => {
         const resolveFontMetrics = (face: string): FontMetricsResult => (face === "My Brand Sans" ? { kind: "metrics", metrics: UNKERNED } : { kind: "unknown" });
 
-        expect(await unkerned(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics, resolveGlyphAdvances: null }))).toEqual([true, false, true, true]);
-        expect(await unkerned(new PuppeteerGenPowerPoint(undefined, { fontMetrics: { "My Brand Sans": { ...BRAND, pairKerning: true } }, resolveFontMetrics, resolveGlyphAdvances: null }))).toEqual([false, false, false, false]);
+        expect(await unkerned(new PdfLapasPowerPoint(undefined, { resolveFontMetrics, resolveGlyphAdvances: null }))).toEqual([true, false, true, true]);
+        expect(await unkerned(new PdfLapasPowerPoint(undefined, { fontMetrics: { "My Brand Sans": { ...BRAND, pairKerning: true } }, resolveFontMetrics, resolveGlyphAdvances: null }))).toEqual([false, false, false, false]);
         // A face nothing knows is unkerned too; Arial is kerned from FONT_WIN_METRICS (#607).
-        expect(await unkerned(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: null }))).toEqual([true, false, true, true]);
-        expect(await unkerned(new PuppeteerGenLibreOffice(undefined, { resolveFontMetrics }))).toEqual([false, false, false, false]);
+        expect(await unkerned(new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: null }))).toEqual([true, false, true, true]);
+        expect(await unkerned(new PdfLapasLibreOffice(undefined, { resolveFontMetrics }))).toEqual([false, false, false, false]);
     });
 });

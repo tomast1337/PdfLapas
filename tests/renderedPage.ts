@@ -1,5 +1,5 @@
 import { JSDOM } from "jsdom";
-import { createNodeDocument, type PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { createNodeDocument, type PdfLapas } from "../packages/pptxgenjs/src/node";
 import { unresolvedModelHtml } from "../packages/pptxgenjs/src/render/document";
 import type { ComponentLookup } from "../packages/pptxgenjs/src/render/slide";
 
@@ -7,7 +7,7 @@ import type { ComponentLookup } from "../packages/pptxgenjs/src/render/slide";
  * The HTML toHtml() writes, before image resolution, parsed for structural assertions. Slides are no
  * longer written into `pres.page` (#69), so tests render the model the same way toHtml() does.
  */
-export function renderedPage(presentation: PuppeteerGen): Document {
+export function renderedPage(presentation: PdfLapas): Document {
     // `as`: the registry is private; toHtml() hands the same object to modelToHtml().
     const components = (presentation as unknown as { components: ComponentLookup }).components;
 
@@ -15,7 +15,7 @@ export function renderedPage(presentation: PuppeteerGen): Document {
 }
 
 /** One rendered `.slide-container`, by zero-based slide index. */
-export function renderedSlide(presentation: PuppeteerGen, index = 0): HTMLElement {
+export function renderedSlide(presentation: PdfLapas, index = 0): HTMLElement {
     const slide = renderedPage(presentation).getElementById(`slide-${index + 1}`);
 
     if (!slide) {

@@ -8,15 +8,15 @@ import { drawnChanges } from "../packages/diff/src/deck";
 import { COPY_SIMILARITY, MOVED_TEXT_WORDS } from "../packages/diff/src/pairing";
 import { BLACKLINE_DEFAULTS, blacklineModel, blacklineSideBySide, changeLine, diffDecks, myersDiff, pairInOrder, type DeckChange, type TextOp } from "../packages/diff/src/index";
 import type { NormalizedPresentation, NormalizedSlide } from "../packages/model/src/types";
-import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import type { PdfLapasSlide } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { spawnSync } from "node:child_process";
 import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 const RED = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const GRAY = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
-type SlideBuilder = (slide: PuppeteerSlide) => void;
+type SlideBuilder = (slide: PdfLapasSlide) => void;
 
 const title =
     (text: string): SlideBuilder =>
@@ -26,7 +26,7 @@ const title =
 
 /** A synthetic deck: one slide per builder, Arial text. */
 function deck(slides: readonly SlideBuilder[]): NormalizedPresentation {
-    const pres = new PuppeteerGen();
+    const pres = new PdfLapas();
 
     for (const build of slides) {
         build(pres.addSlide());

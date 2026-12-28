@@ -1,4 +1,4 @@
-// PuppeteerGen addFlow() (#1078): text that flows through columns and onto new slides, in PptxGenJS terms, laid out by
+// PdfLapas addFlow() (#1078): text that flows through columns and onto new slides, in PptxGenJS terms, laid out by
 // the core flow layout (core/flow.ts) with the runs and options it was given. The layout reads only what it needs from
 // them (paragraphs, bullets, the flow controls); each box draws the caller's own options. Pure but for `measure`.
 import type PptxGenJS from "pptxgenjs";
@@ -8,7 +8,7 @@ import { layoutFlow, NO_GLYPH, UNBULLETED_LEVEL } from "./core/flow";
 import type { Bullet, FlowParagraph, FlowSpec, Run, TextSpec } from "./core/spec";
 import { textMarginPixels } from "./normalize/margin";
 import { ALIGN_LAST } from "./normalize/specId";
-import type { MeasuredLine } from "./PuppeteerGen";
+import type { MeasuredLine } from "./PdfLapas";
 import { convertToInches } from "./units";
 
 /**
@@ -269,7 +269,7 @@ function compatRuns(content: TextSpec["content"]): PptxGenJS.TextProps[] {
 }
 
 /**
- * `text` laid out as a flow of `options` on a page `page` inches in size, by `measure` (PuppeteerGen measureText()'s
+ * `text` laid out as a flow of `options` on a page `page` inches in size, by `measure` (PdfLapas measureText()'s
  * lines of addText() arguments). Invalid with a TypeError for an option the flow cannot honour, and with a RangeError
  * for a column with no width or too short for one line.
  */

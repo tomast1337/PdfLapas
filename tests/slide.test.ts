@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import pptxgen from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
 import type { NormalizedSlide, NormalizedSlideObject } from "../packages/model/src/index";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { emuToPixels } from "../packages/pptxgenjs/src/units";
 import { inches, inchesToPixels, pointsToPixels, pt } from "@pdflapas/model";
 
@@ -21,7 +21,7 @@ function slideNumberOf(slide: NormalizedSlide | undefined): Extract<NormalizedSl
 
 describe("slide.slideNumber", () => {
     test("reads null until set, as in PptxGenJS, then the props it was given", () => {
-        const slide = new PuppeteerGen().addSlide();
+        const slide = new PdfLapas().addSlide();
 
         expect(slide.slideNumber).toBe(new pptxgen().addSlide().slideNumber);
         expect(slide.slideNumber).toBeNull();
@@ -32,7 +32,7 @@ describe("slide.slideNumber", () => {
     });
 
     test("is the slide's position as text, painted last, in PptxGenJS's 800000 x 300000 EMU box by default", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide();
         const slide = pres.addSlide();
@@ -51,7 +51,7 @@ describe("slide.slideNumber", () => {
     });
 
     test("inherits size, color, font, anchor and insets from the slideNumber set last, keeping its own alignment and bold", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
         const plain = pres.addSlide();
         const sized = pres.addSlide();
         const master = pres.addSlide();
@@ -72,7 +72,7 @@ describe("slide.slideNumber", () => {
     });
 
     test("a font or color without a size gives PptxGenJS's 12pt, and a number margin applies to every side", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
         const slide = pres.addSlide();
 
         slide.slideNumber = { x: 0, y: 0, color: "00FF00", margin: 5, align: "justify" };
@@ -86,7 +86,7 @@ describe("slide.slideNumber", () => {
 
 describe("slide.hidden", () => {
     test("leaves the slide out of the HTML; the others keep their number and slide links jump to it", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addText([
             { text: "to the hidden slide ", options: { hyperlink: { slide: 2 } } },
@@ -114,7 +114,7 @@ describe("slide.hidden", () => {
 
 describe("slide.background picture", () => {
     test("is a stretched image over the whole slide, under every object, from data or path", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
         const slide = pres.addSlide();
 
         slide.addText("on top", { x: 1, y: 1 });
@@ -128,7 +128,7 @@ describe("slide.background picture", () => {
     });
 
     test("covers the presentation's final page size", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().background = { data: PNG };
         pres.layout = "LAYOUT_4x3";
@@ -136,7 +136,7 @@ describe("slide.background picture", () => {
     });
 
     test("follows PptxGenJS: a later color keeps the picture, src is ignored, and an object bkgd counts once background is set", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
         const kept = pres.addSlide();
 
         kept.background = { data: PNG };
@@ -160,7 +160,7 @@ describe("slide.background picture", () => {
     });
 
     test("rejects picture data that is not a base64 image data URI when it is set", () => {
-        const slide = new PuppeteerGen().addSlide();
+        const slide = new PdfLapas().addSlide();
 
         expect(() => {
             slide.background = { data: "image/png;base64" };
@@ -174,7 +174,7 @@ describe("addSlide()", () => {
         const props = { background: { color: "FF0000" }, bkgd: "00FF00" } as PptxGenJS.AddSlideProps;
 
         expect(new pptxgen().addSlide(props).background).toBeUndefined();
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide(props);
         expect(pres.getModel().slides[0]).toMatchObject({ background: "#FFFFFF", objects: [] });

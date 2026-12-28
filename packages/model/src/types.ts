@@ -1004,7 +1004,7 @@ export type NormalizedSlide = {
 
 /**
  * Document properties, as PptxGenJS writes them to docProps/core.xml (title, subject, author as dc:creator, revision)
- * and docProps/app.xml (company), plus the PDF-only ones PptxGenJS has no field for (`PuppeteerGenOptions.pdfMetadata`).
+ * and docProps/app.xml (company), plus the PDF-only ones PptxGenJS has no field for (`PdfLapasOptions.pdfMetadata`).
  * An absent or empty one is not written: no element in the HTML, no entry in the PDF.
  */
 export type PresentationMetadata = {

@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "vitest";
 import { MAX_TEXT_FIT_STEPS } from "@pdflapas/model";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
 import { DEFAULT_LAUNCH_OPTIONS } from "../packages/puppeteer/src/launchOptions";
@@ -61,7 +61,7 @@ test("PuppeteerPdfRenderer launches Chromium with its launch options", async () 
 });
 
 test("PuppeteerPdfRenderer shrinks by the rule the box states, and names a shrink box without one or past toHtml()'s steps (#671)", async () => {
-    const presentation = new PuppeteerGen();
+    const presentation = new PdfLapas();
 
     presentation.addSlide().addText("Shrink this oversized text until it fits", { x: 1, y: 1, w: 1, h: 0.5, fit: "shrink", fontSize: 24, objectName: "Fit" });
     const document = await presentation.toHtml();

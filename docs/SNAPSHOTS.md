@@ -16,7 +16,7 @@ const before = { report: await snapshot(deck), cover: await specSnapshot(coverSp
 const { changes, summary } = compareSnapshots(before, after);
 ```
 
-- `snapshot(deck: PuppeteerGen): Promise<DocumentSnapshot>` (main and `/html` entries), and
+- `snapshot(deck: PdfLapas): Promise<DocumentSnapshot>` (main and `/html` entries), and
   `snapshot(spec: DocumentSpec, options?: CoreOptions): Promise<DocumentSnapshot>` (`/core`).
 - `DocumentSnapshot` is `{ modelHash, htmlHash, pages, warnings, layoutWarnings }`: SHA-256 hashes (hex) of the model
   (`getModel()`, as JSON with its keys sorted, so the order code writes keys in does not count) and of the HTML
@@ -67,7 +67,7 @@ npx pdflapas-snapshot check documents.ts snapshots/ --report report/
 ```
 
 `documents.ts`, any module Node imports, exports the documents by name as `default` or `documents`: an object, or a
-function returning one. A document is a `PuppeteerGen` deck, a core `DocumentSpec`, `{ spec, options }` with
+function returning one. A document is a `PdfLapas` deck, a core `DocumentSpec`, `{ spec, options }` with
 `CoreOptions`, or a function returning one of those, called only when its turn comes so a large batch is not held in
 memory at once:
 
@@ -121,11 +121,11 @@ the data every renderer draws, so `overlap` and `offPage` are the same for the W
 for any producer of a model. Hidden slides are not checked. An edge counts only when it reaches more than 1pt past the
 other, so rounding never reports. Only `textOverflow` depends on whether the text is measured:
 
-| API                                                                                                | `textOverflow` counts                                                                                                      |
-| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `layoutWarnings(model)`, `PuppeteerGen.layoutWarnings()`, core `toModel()` (synchronous)           | each box's own lines: the lower bound                                                                                      |
-| `PuppeteerGen.measuredLayoutWarnings()`, `snapshot()`, core `toHtml()`, `toPdf()` and `snapshot()` | the renderer's wrapped lines, when the renderer measures text; else the lower bound                                        |
-| `layoutErrors` in `toHtml()` and `toPdf()`                                                         | the renderer's wrapped lines when `layoutErrors` names `textOverflow` and the renderer measures text; else the lower bound |
+| API                                                                                            | `textOverflow` counts                                                                                                      |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `layoutWarnings(model)`, `PdfLapas.layoutWarnings()`, core `toModel()` (synchronous)           | each box's own lines: the lower bound                                                                                      |
+| `PdfLapas.measuredLayoutWarnings()`, `snapshot()`, core `toHtml()`, `toPdf()` and `snapshot()` | the renderer's wrapped lines, when the renderer measures text; else the lower bound                                        |
+| `layoutErrors` in `toHtml()` and `toPdf()`                                                     | the renderer's wrapped lines when `layoutErrors` names `textOverflow` and the renderer measures text; else the lower bound |
 
 The renderers that measure text are the WASM renderer, the Node entry's default, and the native one (`measureText`,
 [#1063](https://github.com/tomast1337/PdfLapas/issues/1063)). PDFKit, Chromium and the renderer pools lay text out with
@@ -162,10 +162,10 @@ whose lines do not change.
 `addChart`, `addChartEx`, `addComponent`), or on a core spec object, marks it as meant to overlap others. It is kept in
 the model (`style.allowOverlap`), so a stored model gives the same warnings, and it never reaches the HTML or the PDF.
 
-**Warnings as errors.** `layoutErrors`, an option of the `PuppeteerGen` constructor and of `CoreOptions`, lists the codes
+**Warnings as errors.** `layoutErrors`, an option of the `PdfLapas` constructor and of `CoreOptions`, lists the codes
 that fail the build: `toHtml()` and `toPdf()` (and so `write()`, `writeFile()`, `stream()` and `snapshot()`) throw a
 `LayoutError` whose `warnings` are the layout warnings of those codes, and whose message names each one.
 
 ```ts
-const pres = new PuppeteerGen(undefined, { layoutErrors: ["textOverflow", "offPage"] });
+const pres = new PdfLapas(undefined, { layoutErrors: ["textOverflow", "offPage"] });
 ```

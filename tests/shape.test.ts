@@ -11,7 +11,7 @@ import { normalizeShape } from "./normalizers";
 import { normalizeCustomPath } from "../packages/pptxgenjs/src/normalize/shape/custom";
 import { normalizeShapeLine } from "../packages/pptxgenjs/src/normalize/shape/line";
 import { arrowHeadPath, normalizeLine } from "../packages/pptxgenjs/src/normalize/style";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { renderShapeSvg } from "../packages/pptxgenjs/src/render/shape";
 import { UnsupportedFeatureError } from "../packages/pptxgenjs/src/UnsupportedFeatureError";
@@ -43,7 +43,7 @@ describe("shape normalization", () => {
     test("applies addText's deprecated line options only to shape line, as PptxGenJS does", () => {
         const deprecated = { lineSize: 4, lineDash: "dash", lineHead: "triangle", lineTail: "oval" } as const;
         const lineOf = (options: PptxGenJS.TextPropsOptions) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addText("Text", { x: 1, y: 1, w: 2, h: 1, ...options });
             const object = presentation.getModel().slides[0]?.objects[0];
@@ -445,7 +445,7 @@ describe("shape normalization", () => {
 
 describe("SVG shape rendering", () => {
     test("writes each face's shaded fill, which the renderers draw as it is", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("can", { x: 1, y: 1, w: 2, h: 1, fill: { color: "64C832", transparency: 50 } });
         const object = presentation.getModel().slides[0]?.objects[0];
@@ -464,7 +464,7 @@ describe("SVG shape rendering", () => {
 
     // modifyColor handles every form colorToCSS makes and throws on any other string, rather than leave a face unshaded (#285).
     test("shades every CssColor form and rejects a color colorToCSS cannot make", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("can", { x: 1, y: 1, w: 2, h: 1, fill: { color: "64C832", transparency: 99.99999 } });
         const object = presentation.getModel().slides[0]?.objects[0];
@@ -493,7 +493,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("shades the can's lid as Office does: D9E2F3 blended with 40% white", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("can", { x: 1, y: 1, w: 2, h: 1, fill: { color: "D9E2F3" } });
         const object = presentation.getModel().slides[0]?.objects[0];
@@ -507,7 +507,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("renders rectangles, ellipses, and zero-height arrow lines as SVG", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const slide = presentation.addSlide();
 
         slide.addShape("roundRect", {
@@ -563,20 +563,20 @@ describe("SVG shape rendering", () => {
     // PptxGenJS 4.0.1 writes <a:innerShdw> closed by </a:outerShdw> for a shape or text box, and LibreOffice then draws
     // none of the slide: the call that adds it fails, not the print step. A picture's is well-formed (tests/image.test.ts).
     test("an inner shadow on a shape or text box throws where it is added", () => {
-        const slide = new PuppeteerGen(PAGE).addSlide();
+        const slide = new PdfLapas(PAGE).addSlide();
 
         expect(() => slide.addShape("ellipse", { x: 1, y: 1, w: 1, h: 1, shadow: { type: "inner", color: "000000", blur: 3, offset: 2, angle: 45 } })).toThrow(UnsupportedFeatureError);
-        expect(() => slide.addShape("ellipse", { x: 1, y: 1, w: 1, h: 1, shadow: { type: "inner", color: "000000", blur: 3, offset: 2, angle: 45 } })).toThrow('shadow: { type: "inner" } on shape "ellipse" is not supported by PuppeteerGen yet.');
+        expect(() => slide.addShape("ellipse", { x: 1, y: 1, w: 1, h: 1, shadow: { type: "inner", color: "000000", blur: 3, offset: 2, angle: 45 } })).toThrow('shadow: { type: "inner" } on shape "ellipse" is not supported by PdfLapas yet.');
         expect(() => slide.addText("Inset", { x: 1, y: 1, w: 2, h: 1, shape: "roundRect" as PptxGenJS.SHAPE_NAME, shadow: { type: "inner", color: "000000", blur: 3, offset: 2, angle: 45 } })).toThrow('Use shadow type "outer"');
         expect(() => normalizeShape("rect", { shadow: { type: "inner", color: "000000", blur: 3, offset: 2, angle: 45 } }, 96, 96, PAGE)).toThrow(UnsupportedFeatureError);
-        expect(() => slide.addText("Inset", { x: 1, y: 1, w: 2, h: 1, shadow: { type: "inner", color: "000000", blur: 3, offset: 2, angle: 45 } })).toThrow('shadow: { type: "inner" } on a text box is not supported by PuppeteerGen yet.');
+        expect(() => slide.addText("Inset", { x: 1, y: 1, w: 2, h: 1, shadow: { type: "inner", color: "000000", blur: 3, offset: 2, angle: 45 } })).toThrow('shadow: { type: "inner" } on a text box is not supported by PdfLapas yet.');
         expect(() => slide.addText([{ text: "Inset" }], { x: 1, y: 1, w: 2, h: 1, fill: { color: "FFE699" }, shadow: { type: "inner" } })).toThrow(UnsupportedFeatureError);
         // A run's own shadow is never written (COMPATIBILITY.text runShadow), so an inner one is ignored like any other.
         slide.addText([{ text: "Inset", options: { shadow: { type: "inner", color: "000000", blur: 3, offset: 2, angle: 45 } } }], { x: 1, y: 1, w: 2, h: 1 });
     });
 
     test("writes the line, shadow and size values the drawing only shows resolved as data attributes", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const slide = presentation.addSlide();
 
         slide.addShape("line", { x: 1, y: 3, w: 4, h: 0, line: { color: "ED7D31", width: 2, dashType: "sysDot", beginArrowType: "oval", endArrowType: "triangle" } });
@@ -602,7 +602,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("gives a zero-width line a unit-wide SVG, as a zero-height one a unit-high SVG, so Chromium paints it at the object's x", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("line", { x: 3, y: 1, w: 0, h: 2, line: { color: "2CA8E2", width: 1, endArrowType: "triangle" } });
         const svg = renderedPage(presentation).querySelector<SVGSVGElement>("svg.shape-svg");
@@ -612,7 +612,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("leaves the print snap to the Puppeteer print step and lays the SVG out as a block", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("line", { x: 6.55, y: 1.6, w: 2.6, h: 0, line: { color: "4472C4", width: 2.25 } });
         const page = renderedPage(presentation);
@@ -623,7 +623,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("renders custom paths and shape hyperlinks", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const slide = presentation.addSlide();
 
         slide.addShape("custGeom" as never, {
@@ -644,7 +644,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("renders curved arrows as separately painted faces with one outline", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("curvedUpArrow", {
             x: 1,
@@ -665,7 +665,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("renders arc fill separately from its curved-only outline", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("arc", {
             x: 1,
@@ -685,7 +685,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("renders flowchart dividers as strokes over one filled face", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("flowChartInternalStorage", {
             x: 1,
@@ -703,7 +703,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("renders brace fill without stroking its closing seam", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("leftBrace", {
             x: 1,
@@ -722,7 +722,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("renders ribbon folds as a darker face under one outline", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("ellipseRibbon", {
             x: 1,
@@ -742,7 +742,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("renders action-button darken and lighten icon layers", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("actionButtonInformation", {
             x: 1,
@@ -761,7 +761,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("renders smiley details as shaded eyes and an unfilled mouth", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addShape("smileyFace", {
             x: 1,
@@ -780,7 +780,7 @@ describe("SVG shape rendering", () => {
     });
 
     test("never silently substitutes an unknown shape", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const slide = presentation.addSlide();
 
         expect(() => slide.addShape("definitelyUnknown" as never, { x: 1, y: 1, w: 2, h: 1 })).toThrow("Unsupported shape geometry: definitelyUnknown");

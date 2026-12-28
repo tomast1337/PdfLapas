@@ -65,7 +65,7 @@ export const PPTX_DEFAULTS = Object.freeze({
         }),
         rtlMode: false,
         // No metadata defaults: PptxGenJS's title, author, subject, company and revision defaults are its branding,
-        // so PdfLapas writes only the values the caller sets (owner decision, #102; PuppeteerGen.metadata).
+        // so PdfLapas writes only the values the caller sets (owner decision, #102; PdfLapas.metadata).
     }),
     theme: Object.freeze({
         headFontFace: "Calibri Light",
@@ -668,7 +668,7 @@ export type FontMetricsLookup = {
     readonly glyphAdvances?: GlyphAdvanceLookup;
     /**
      * `"device"`: glyphs inside a word go at the target's device widths where it has the rule (`inWordDeviceAdvances`,
-     * PuppeteerGenOptions.glyphPositions); missing: on the layout's advances.
+     * PdfLapasOptions.glyphPositions); missing: on the layout's advances.
      */
     readonly glyphPositions?: "device";
 };

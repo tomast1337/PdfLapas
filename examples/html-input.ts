@@ -1,13 +1,13 @@
 // Render stored, edited or hand-written HTML (docs/HTML_PROFILE.md) on both backends.
 // Run: node examples/html-input.ts (the WASM half needs `npm run build:wasm` first).
 import { writeFile } from "node:fs/promises";
-import PuppeteerGen, { PAGE_SIZES, pptxHtmlDocument } from "@pdflapas/pptxgenjs";
+import PdfLapas, { PAGE_SIZES, pptxHtmlDocument } from "@pdflapas/pptxgenjs";
 // Chromium is optional and discouraged (its exports are @deprecated, still supported): kept here to compare backends.
 import { closeBrowser, PuppeteerPdfRenderer, printHtml } from "@pdflapas/puppeteer";
 import { createWasmRenderer, loadSystemFonts } from "@pdflapas/wasm";
 
 // 1. Edit a toHtml() result: it is plain HTML, so a string replace (or any HTML tool) changes the deck.
-const pres = new PuppeteerGen();
+const pres = new PdfLapas();
 
 pres.addSlide().addText("Quarterly draft", { x: 0.5, y: 0.5, w: 9, h: 1, fontSize: 32, bold: true });
 const stored = (await pres.toHtml()).html;

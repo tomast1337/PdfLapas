@@ -5,15 +5,15 @@ import { join, resolve } from "node:path";
 import { diffDecks, diffHtml, type DeckChange } from "../packages/diff/src/index";
 import { tableGrid } from "../packages/diff/src/tableGrid";
 import { MAX_ELEMENT_DEPTH, MAX_TABLE_SPANS, readHtmlTree, type HtmlElement } from "../packages/model/src/index";
-import type { PuppeteerSlide } from "../packages/pptxgenjs/src/html";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import type { PdfLapasSlide } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { spawnSync } from "node:child_process";
 import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 const RED = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const GRAY = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
-type SlideBuilder = (slide: PuppeteerSlide) => void;
+type SlideBuilder = (slide: PdfLapasSlide) => void;
 
 const text =
     (words: string, x = 0.5, w = 9): SlideBuilder =>
@@ -22,8 +22,8 @@ const text =
     };
 
 /** A synthetic deck: one slide per builder, Arial text. */
-function deck(slides: readonly SlideBuilder[], title?: string): PuppeteerGen {
-    const pres = new PuppeteerGen();
+function deck(slides: readonly SlideBuilder[], title?: string): PdfLapas {
+    const pres = new PdfLapas();
 
     if (title !== undefined) {
         pres.title = title;
@@ -42,7 +42,7 @@ function withoutFormats(changes: readonly DeckChange<unknown>[]): unknown {
 }
 
 /** diffDecks on the models and diffHtml on the HTML of two decks. */
-async function bothDiffs(a: PuppeteerGen, b: PuppeteerGen): Promise<{ model: DeckChange[]; html: ReturnType<typeof diffHtml> }> {
+async function bothDiffs(a: PdfLapas, b: PdfLapas): Promise<{ model: DeckChange[]; html: ReturnType<typeof diffHtml> }> {
     return { model: diffDecks(a.getModel(), b.getModel()), html: diffHtml(await a.toHtml(), await b.toHtml()) };
 }
 

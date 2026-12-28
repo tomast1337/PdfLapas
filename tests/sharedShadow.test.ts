@@ -3,7 +3,7 @@ import PptxGenJSRuntime from "pptxgenjs";
 import type PptxGenJS from "pptxgenjs";
 import { pointsToPixels, pt } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 
 const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -50,8 +50,8 @@ describe("a shadow object shared between objects (#633)", () => {
 
     test("draws every object's shadow as a copy per call draws it, and notes PptxGenJS's difference", async () => {
         const [first] = await pptxGenJsShadows();
-        const shared = new PuppeteerGen();
-        const copied = new PuppeteerGen();
+        const shared = new PdfLapas();
+        const copied = new PdfLapas();
         const shadow = newShadow();
 
         addSharedShadow(shared.addSlide(), shadow);

@@ -6,7 +6,7 @@ issue tracks it; do not copy a violation because it already exists.
 
 ## Objective
 
-PuppeteerGen (published as `@pdflapas/*`) exposes the PptxGenJS API and produces PDF instead of PPTX.
+PdfLapas (published as `@pdflapas/*`) exposes the PptxGenJS API and produces PDF instead of PPTX.
 The compatibility baseline is the exact `pptxgenjs` version pinned in `package.json`. Two backends turn
 the HTML document, derived from the model, into PDF: a Rust renderer compiled to WebAssembly
 (`@pdflapas/wasm`, from `crates/`, the default) and Chromium through Puppeteer (`@pdflapas/puppeteer`, an
@@ -63,7 +63,7 @@ depend on them being in a fresh checkout and do not link them from committed doc
 ## Architecture
 
 ```text
-PptxGenJS-compatible API        @pdflapas/pptxgenjs  (PuppeteerGen)
+PptxGenJS-compatible API        @pdflapas/pptxgenjs  (PdfLapas)
   -> pure option normalization  @pdflapas/pptxgenjs  src/normalize/
   -> normalized slide model     @pdflapas/model      (plain, serializable data: the public JSON IR)
   -> modelToHtml                @pdflapas/pptxgenjs  (HTML profile, docs/HTML_PROFILE.md)
@@ -95,7 +95,7 @@ its allow-list only with a reason in the PR. The target layout is #22.
 and the browser build of `wasm` import no `node:*` module, puppeteer or jsdom. Runtime-specific code
 lives in a file named for the runtime, beside the shared code it extends: `packages/wasm/src/node.ts`
 reads the binary and system fonts and then calls `browser.ts`; `packages/pptxgenjs/src/node.ts` wires
-in Puppeteer and jsdom around `PuppeteerGen.ts`. The package `exports` map picks the file by
+in Puppeteer and jsdom around `PdfLapas.ts`. The package `exports` map picks the file by
 condition (`node`, `bun`, `browser`).
 
 ## Design
@@ -105,7 +105,7 @@ serializable data: no classes, methods, functions or DOM nodes in it, so `getMod
 through JSON and any producer can feed any renderer through `modelToHtml`. Normalization is free functions that take options
 and everything else they need (page size, defaults, inherited style) and return model values; they
 must be testable without Chromium. A class is fine when something has identity, a lifetime or large
-mutable state: the `PuppeteerGen` presentation, `WasmRenderer` (owns a wasm instance and its fonts),
+mutable state: the `PdfLapas` presentation, `WasmRenderer` (owns a wasm instance and its fonts),
 `ComponentRegistry`, the Rust `Renderer` (font collection and caches). Use inheritance only for real
 polymorphism. Add an interface when two implementations exist or when it is a published contract for
 third parties: `PresentationRenderer` in `@pdflapas/model` qualifies.
@@ -127,7 +127,7 @@ its commit message or PR. Module-level constants (`as const` tables, frozen `Set
 not state.
 
 **Pass dependencies explicitly.** A function or class gets what it needs as parameters. The pattern is
-`PuppeteerGenOptions`: the caller injects `renderer`, `resolveImage` and `createDocument`, and the
+`PdfLapasOptions`: the caller injects `renderer`, `resolveImage` and `createDocument`, and the
 Node entry supplies the defaults in plain code. Group related values into one options or context
 object and pass it down. Out: service locators, global registries reachable from anywhere, and
 dependency-injection containers. Construction stays visible in code, so you can see where each
@@ -335,7 +335,7 @@ Also run, when the change touches them:
 - Package exports, manifests or entry files: `npm run build` and `npm run test:package`.
 
 The visual reference is created through PptxGenJS, converted with LibreOffice, and compared with
-PuppeteerGen using rasterized PDFs. Keep whole-slide normalized RMSE at or below `0.12`. Prefer
+PdfLapas using rasterized PDFs. Keep whole-slide normalized RMSE at or below `0.12`. Prefer
 feature-level crops with a target of `0.08` so small regressions cannot hide in large blank regions.
 
 The WASM backend keeps the 0.12 page limit on its text and emoji/CJK decks and gates crops against

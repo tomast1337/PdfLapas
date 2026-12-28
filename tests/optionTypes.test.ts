@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { px } from "@pdflapas/model";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/html";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const SERIES = [{ name: "S", labels: ["A", "B"], values: [1, 2] }];
@@ -11,7 +11,7 @@ type Call = (slide: PptxGenJS.Slide) => void;
 const loose = <T>(value: unknown): T => value as T;
 
 async function html(call: Call): Promise<string> {
-    const pres = new PuppeteerGen();
+    const pres = new PdfLapas();
 
     call(pres.addSlide());
 
@@ -71,7 +71,7 @@ describe("API option types (#674)", () => {
     }
 
     test("draws the missing sides of a short border array as none, as PptxGenJS does", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addTable([[{ text: "x", options: { border: loose([{ type: "solid", pt: 2, color: "FF0000" }]) } }]]);
 

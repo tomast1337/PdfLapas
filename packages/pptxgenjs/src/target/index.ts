@@ -91,7 +91,7 @@ export type GenericFallback = {
  * column) with `emojiBelow` under it, and its U+20E3, a square outline `mark` wide and tall, with the same room above
  * and below. `charSpacing` follows each box. A box is stacked so when its text holds U+FE0F or U+20E3, or when one did
  * in an earlier box that took its slot: the deck's shapes with text take `carrySlots` slots in turn, in file order
- * (InkCarry, PuppeteerSlide.toModel). A character
+ * (InkCarry, PdfLapasSlide.toModel). A character
  * the run's face lacks is the box of the face it is drawn from, whose `faceBelow` must be known, save an emoji with
  * U+FE0F in `emojiInk` (keyed by the emoji and its U+FE0F): `emoji`'s room above, that ink height and `emojiBelow`.
  * Any other keeps the box in cells.
@@ -698,7 +698,7 @@ export const RENDERING_TARGETS = Object.freeze({
 });
 export type RenderingTarget = keyof typeof RENDERING_TARGETS;
 
-/** `PuppeteerGen` without a `target`: the LibreOffice rendering that existing decks and the visual reference use. */
+/** `PdfLapas` without a `target`: the LibreOffice rendering that existing decks and the visual reference use. */
 export const DEFAULT_RENDERING_TARGET: RenderingTarget = "libreoffice";
 
 /** The core spec API (`@pdflapas/pptxgenjs/core`) without a `target`: PowerPoint's rendering (#459). */

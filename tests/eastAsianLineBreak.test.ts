@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type NormalizedTextRun, px } from "@pdflapas/model";
-import { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapasLibreOffice, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { installedAdvances } from "./installedFonts";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { breakAroundHanPunctuation, hangingMarkRuns, hangingSegments, languageHangingMarks } from "../packages/pptxgenjs/src/normalize/eastAsianLineBreak";
@@ -54,7 +54,7 @@ describe("East Asian line breaks on the PowerPoint target", () => {
     });
 
     // A model run of "，" at 10pt, as normalization gives it on the LibreOffice target (no hang).
-    const libreOffice = new PuppeteerGenLibreOffice();
+    const libreOffice = new PdfLapasLibreOffice();
 
     libreOffice.addSlide().addText("，", { x: 0, y: 0, w: 2, h: 1, fontSize: 10 });
     const modelObject = libreOffice.getModel().slides[0]?.objects[0];
@@ -127,18 +127,18 @@ describe("East Asian line breaks on the PowerPoint target", () => {
     });
 
     test("writes the hang and the breaks in the run text on the PowerPoint target by its language, and nothing on LibreOffice", async () => {
-        const text = (presentation: PuppeteerGenPowerPoint | PuppeteerGenLibreOffice, lang?: string) => {
+        const text = (presentation: PdfLapasPowerPoint | PdfLapasLibreOffice, lang?: string) => {
             presentation.addSlide().addText('他说"示例"，其他', { x: 0, y: 0, w: 2, h: 1, fontFace: "SimSun", ...(lang ? { lang } : {}) });
 
             return presentation.getModel().slides[0]?.objects.flatMap(object => (object.kind === "text" ? object.text.paragraphs.flatMap(paragraph => paragraph.runs.map(run => run.text)) : []));
         };
 
-        expect(text(new PuppeteerGenPowerPoint(), "zh-CN")).toEqual(['他说\u200b"\u200b示例\u200b"', "，", "\u3000", "其他"]);
-        expect(text(new PuppeteerGenPowerPoint(), "ja-JP")).toEqual(['他说\u200b"\u200b示例\u200b"', "，", "\u3000", "其他"]);
-        expect(text(new PuppeteerGenPowerPoint())).toEqual(['他说\u200b"\u200b示例\u200b"\u200b，\u200b其他']);
-        expect(text(new PuppeteerGenPowerPoint(), "ko-KR")).toEqual(['他说\u200b"\u200b示例\u200b"\u200b，\u200b其他']);
-        expect(text(new PuppeteerGenLibreOffice(), "zh-CN")).toEqual(['他说"示例"，其他']);
-        expect(text(new PuppeteerGenLibreOffice())).toEqual(['他说"示例"，其他']);
+        expect(text(new PdfLapasPowerPoint(), "zh-CN")).toEqual(['他说\u200b"\u200b示例\u200b"', "，", "\u3000", "其他"]);
+        expect(text(new PdfLapasPowerPoint(), "ja-JP")).toEqual(['他说\u200b"\u200b示例\u200b"', "，", "\u3000", "其他"]);
+        expect(text(new PdfLapasPowerPoint())).toEqual(['他说\u200b"\u200b示例\u200b"\u200b，\u200b其他']);
+        expect(text(new PdfLapasPowerPoint(), "ko-KR")).toEqual(['他说\u200b"\u200b示例\u200b"\u200b，\u200b其他']);
+        expect(text(new PdfLapasLibreOffice(), "zh-CN")).toEqual(['他说"示例"，其他']);
+        expect(text(new PdfLapasLibreOffice())).toEqual(['他说"示例"，其他']);
     });
 });
 
@@ -188,7 +188,7 @@ describe("the measured East Asian boxes, in both renderers", () => {
     test.skipIf(!ready)(
         "breaks each box where PowerPoint does, in Chromium",
         async () => {
-            const pdf = await eastAsianBreakDeck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" }), measured).toPdf();
+            const pdf = await eastAsianBreakDeck(new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" }), measured).toPdf();
 
             expect(drawn(measured, await drawnLines(pdf, cases.length))).toEqual(expected(measured));
         },
@@ -199,7 +199,7 @@ describe("the measured East Asian boxes, in both renderers", () => {
         "breaks each box where PowerPoint does, in the WASM renderer",
         async () => {
             const renderer = await createWasmRenderer({ fonts: await loadSystemFonts() });
-            const pdf = await eastAsianBreakDeck(new PuppeteerGenPowerPoint(undefined, { renderer }), measured).toPdf();
+            const pdf = await eastAsianBreakDeck(new PdfLapasPowerPoint(undefined, { renderer }), measured).toPdf();
 
             expect(drawn(measured, await drawnLines(pdf, cases.length))).toEqual(expected(measured));
         },
@@ -227,7 +227,7 @@ describe("the measured boxes of full-width punctuation next to digits and Latin 
     test.skipIf(!ready)(
         "breaks each box where PowerPoint does, in Chromium",
         async () => {
-            const pdf = await mixedBreakDeck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" }), cases, fonts).toPdf();
+            const pdf = await mixedBreakDeck(new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" }), cases, fonts).toPdf();
 
             expect(drawn(await drawnLines(pdf, cases.length))).toEqual(expected);
         },
@@ -238,7 +238,7 @@ describe("the measured boxes of full-width punctuation next to digits and Latin 
         "breaks each box where PowerPoint does, in the WASM renderer",
         async () => {
             const renderer = await createWasmRenderer({ fonts: await loadSystemFonts() });
-            const pdf = await mixedBreakDeck(new PuppeteerGenPowerPoint(undefined, { renderer }), cases, fonts).toPdf();
+            const pdf = await mixedBreakDeck(new PdfLapasPowerPoint(undefined, { renderer }), cases, fonts).toPdf();
 
             expect(drawn(await drawnLines(pdf, cases.length))).toEqual(expected);
         },

@@ -505,8 +505,8 @@ To update, replace ${VENDOR_DIR} with the next release's zip and change the vers
             await writeFile(join(consumer, ".npmrc"), `@pdflapas:registry=${UNREACHABLE_REGISTRY}\n`);
             await writeFile(
                 join(consumer, "render.js"),
-                `import PuppeteerGen, { closeDefaultRenderer } from "@pdflapas/pptxgenjs";
-const presentation = new PuppeteerGen();
+                `import PdfLapas, { closeDefaultRenderer } from "@pdflapas/pptxgenjs";
+const presentation = new PdfLapas();
 presentation.addSlide().addText("Release zip", { x: 1, y: 1, w: 4, h: 1 });
 const pdf = Buffer.from(await presentation.toPdf());
 await closeDefaultRenderer();

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inches, inchesToPoints, pointsToInches, pt } from "@pdflapas/model";
-import { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapasLibreOffice, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { installedAdvances } from "./installedFonts";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
@@ -54,7 +54,7 @@ const HAN = /^\p{Script=Han}+$/u;
 const INVISIBLE = /[\u200b\u2060\u3000]/gu;
 
 describe("justification on the PowerPoint target", () => {
-    const paragraph = (presentation: PuppeteerGenPowerPoint | PuppeteerGenLibreOffice, align: "justify" | "left") => {
+    const paragraph = (presentation: PdfLapasPowerPoint | PdfLapasLibreOffice, align: "justify" | "left") => {
         presentation.addSlide().addText("示例 text", { x: 0, y: 0, w: 2, h: 1, align });
         const object = presentation.getModel().slides[0]?.objects[0];
 
@@ -62,10 +62,10 @@ describe("justification on the PowerPoint target", () => {
     };
 
     test("states inter-word justification on a justified PowerPoint paragraph only", async () => {
-        expect(paragraph(new PuppeteerGenPowerPoint(), "justify")?.textJustify).toBe("inter-word");
-        expect(paragraph(new PuppeteerGenPowerPoint(), "left")?.textJustify).toBeUndefined();
-        expect(paragraph(new PuppeteerGenLibreOffice(), "justify")?.textJustify).toBeUndefined();
-        const presentation = new PuppeteerGenPowerPoint();
+        expect(paragraph(new PdfLapasPowerPoint(), "justify")?.textJustify).toBe("inter-word");
+        expect(paragraph(new PdfLapasPowerPoint(), "left")?.textJustify).toBeUndefined();
+        expect(paragraph(new PdfLapasLibreOffice(), "justify")?.textJustify).toBeUndefined();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText("示例 text", { x: 0, y: 0, w: 2, h: 1, align: "justify" });
         expect((await presentation.toHtml()).html).toContain("text-align: justify; text-justify: inter-word;");
@@ -76,7 +76,7 @@ describe("the measured justified boxes, in both renderers", () => {
     const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
     // Microsoft's SimSun is not freely redistributable, so CI never has it and these tests skip there; they run where it is installed.
     const ready = pdftotext !== null && ["SimSun", "Arial"].every(face => installedAdvances(face, false, false) !== undefined);
-    const deck = (presentation: PuppeteerGenPowerPoint) => {
+    const deck = (presentation: PdfLapasPowerPoint) => {
         for (const { runs } of CASES) {
             presentation.addSlide().addText(
                 runs.map(({ text, face }) => ({ text, options: { fontFace: face, fontSize: SIZE_PT } })),
@@ -147,7 +147,7 @@ describe("the measured justified boxes, in both renderers", () => {
         }
     };
 
-    test.skipIf(!ready)("widens only the spaces of each line, in Chromium", async () => check(await drawnLines(await deck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" })).toPdf())), 60_000);
+    test.skipIf(!ready)("widens only the spaces of each line, in Chromium", async () => check(await drawnLines(await deck(new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" })).toPdf())), 60_000);
 
     test.skipIf(!ready)(
         "widens only the spaces of each line, in the WASM renderer",
@@ -155,7 +155,7 @@ describe("the measured justified boxes, in both renderers", () => {
             const renderer = await createWasmRenderer({ fonts: await loadSystemFonts() });
 
             // The second line of "Arial and SimSun runs" fills its box to 0.01pt over four run boundaries (#370).
-            check(await drawnLines(await deck(new PuppeteerGenPowerPoint(undefined, { renderer })).toPdf()));
+            check(await drawnLines(await deck(new PdfLapasPowerPoint(undefined, { renderer })).toPdf()));
         },
         60_000,
     );
@@ -169,7 +169,7 @@ describe("the spacing pass moves no line break", () => {
     const HAN_PHRASES = ["這是用於測量", "文字間距的範例", "內容我們需要", "足夠長的一行", "來讀出每個字元的寬度", "以及整行比較。", "範例（內容）", "測量。"];
     const LATIN_PHRASES = ["Alpha Beta", "Gamma Delta Omega", "Sample Text", "Open Source Tool", "Test Case Value"];
     const deck = (align: "justify" | "left") => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
+        const presentation = new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" });
 
         for (let index = 0; index < 24; index++) {
             const runs = Array.from({ length: 24 }, (_, piece) =>

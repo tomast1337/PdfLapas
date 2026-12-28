@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pptxgen from "pptxgenjs";
 import { createPdfkitRenderer, loadSystemFonts } from "../../../packages/pdfkit/src/node";
-import { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../../../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../../../packages/pptxgenjs/src/pageLayouts";
 import { CROP_TARGET, PAGE_THRESHOLD } from "../thresholds";
 import { createRenderer as createWasmRenderer } from "../wasm/backend";
@@ -79,7 +79,7 @@ for (const deckName of deckNames) {
     await reference.writeFile({ fileName: join(out, "reference.pptx") });
     await run(["libreoffice", "--headless", `-env:UserInstallation=file://${join(out, "lo-profile")}`, "--convert-to", "pdf", "--outdir", out, join(out, "reference.pptx")]);
 
-    const deck = populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: "puppeteer" }));
+    const deck = populate(new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: "puppeteer" }));
 
     writeFileSync(join(out, "puppeteer.pdf"), await deck.toPdf());
     const model = { slides: deck.getModel().slides.filter(slide => !slide.hidden) };
@@ -89,7 +89,7 @@ for (const deckName of deckNames) {
     let wasmRejects: string | undefined;
 
     try {
-        writeFileSync(join(out, "wasm.pdf"), await populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: wasm })).toPdf());
+        writeFileSync(join(out, "wasm.pdf"), await populate(new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: wasm })).toPdf());
     } catch (error) {
         wasmRejects = error instanceof Error ? error.message : String(error);
         writeFileSync(join(out, "wasm.pdf"), await deck.toPdf());
@@ -97,7 +97,7 @@ for (const deckName of deckNames) {
 
     const started = performance.now();
 
-    writeFileSync(join(out, "pdfkit.pdf"), await populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: pdfkit })).toPdf());
+    writeFileSync(join(out, "pdfkit.pdf"), await populate(new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: pdfkit })).toPdf());
     const pdfkitMs = performance.now() - started;
     const warnings = pdfkit.warnings();
 

@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PuppeteerGenPowerPoint, readFontWinMetrics } from "../packages/pptxgenjs/src/index";
+import { PdfLapasPowerPoint, readFontWinMetrics } from "../packages/pptxgenjs/src/index";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { spawnSync } from "node:child_process";
@@ -24,7 +24,7 @@ type Glyph = { text: string; x: number };
 
 /** A deck of one slide in Liberation Sans, the box `text` and `options` on it, and its HTML. */
 async function stackedBox(text: string, options: { h: number; bullet?: boolean }) {
-    const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer", fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) } });
+    const presentation = new PdfLapasPowerPoint(undefined, { renderer: "puppeteer", fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) } });
 
     presentation.addSlide().addText(text, { ...box, ...options });
 

@@ -666,7 +666,7 @@ const presentation: z.ZodType<NormalizedPresentation> = z.strictObject({
             subject: z.string().optional(),
             company: z.string().optional(),
             revision: z.string().optional(),
-            // The PuppeteerGen `pdfMetadata` option's fields, which getModel() carries (#788).
+            // The PdfLapas `pdfMetadata` option's fields, which getModel() carries (#788).
             keywords: z.string().optional(),
             creator: z.string().optional(),
             producer: z.string().optional(),

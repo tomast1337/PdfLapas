@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type PptxGenJS from "pptxgenjs";
-import type { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../../../packages/pptxgenjs/src/node";
 
 export const IMAGE_PAGES = 2;
 
@@ -19,7 +19,7 @@ const TALL_JPG = image("tall.jpg");
 const title = { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 } as const;
 const label = { fontFace: "Arial", fontSize: 14, color: "363636", align: "center", margin: 0 } as const;
 
-export function populateImageDeck<T extends PptxGenJS | PuppeteerGen>(presentation: T): T {
+export function populateImageDeck<T extends PptxGenJS | PdfLapas>(presentation: T): T {
     const sizing = presentation.addSlide() as PptxGenJS.Slide;
 
     sizing.addText("Image sizing and cropping", { ...title });

@@ -6,10 +6,10 @@ import { join, resolve } from "node:path";
 import { JSDOM } from "jsdom";
 import { z } from "zod";
 import type PptxGenJS from "pptxgenjs";
-import { PuppeteerGen as HtmlPuppeteerGen, type HtmlPresentationDocument, type PresentationRenderer } from "../packages/pptxgenjs/src/html";
+import { PdfLapas as HtmlPdfLapas, type HtmlPresentationDocument, type PresentationRenderer } from "../packages/pptxgenjs/src/html";
 import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
 import { PRINT_ZOOM, printHtml } from "../packages/puppeteer/src/printWorkarounds";
-import { PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapas, PdfLapasLibreOffice, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { installedAdvances } from "./installedFonts";
 import { CORE_SVG_SHAPES } from "../packages/pptxgenjs/src/normalize/shape";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
@@ -44,7 +44,7 @@ const createDocument = () => new JSDOM("<!DOCTYPE html><html><head></head><body>
 const ascii = (bytes: Uint8Array) => new TextDecoder("latin1").decode(bytes);
 
 /** The deck's HTML with its first shape's shadow marked inset: hand-written HTML, since addShape rejects an inner shadow. */
-async function innerShadowHtml(pres: PuppeteerGen): Promise<HtmlPresentationDocument> {
+async function innerShadowHtml(pres: PdfLapas): Promise<HtmlPresentationDocument> {
     const { html, pageSize } = await pres.toHtml();
     const inner = html.replace('<svg class="shape-svg"', '<svg class="shape-svg" data-shadow-inset=""');
 
@@ -100,7 +100,7 @@ class FakeBinding implements TextPdfBinding {
 describe("renderer contract", () => {
     test("toPdf, write and stream hand toHtml() to the WASM renderer", async () => {
         const binding = new FakeBinding();
-        const pres = new HtmlPuppeteerGen(PAGE, { createDocument, renderer: new WasmRenderer(binding) });
+        const pres = new HtmlPdfLapas(PAGE, { createDocument, renderer: new WasmRenderer(binding) });
 
         pres.addSlide().addText("Html", { x: 1, y: 1, w: 3, h: 1 });
         expect(ascii(await pres.toPdf())).toBe("%PDF-fake");
@@ -116,7 +116,7 @@ describe("renderer contract", () => {
         const renderer: PresentationRenderer = { render: async document => (documents.push(document), new TextEncoder().encode("%PDF-html")) };
         const requested: string[] = [];
         const resolveImage = async (source: string) => (requested.push(source), PNG);
-        const pres = new HtmlPuppeteerGen(PAGE, { createDocument, renderer, resolveImage });
+        const pres = new HtmlPdfLapas(PAGE, { createDocument, renderer, resolveImage });
 
         pres.addSlide().addImage({ path: "logo.png", x: 1, y: 1, w: 1, h: 1 }).addImage({ path: "logo.png", x: 3, y: 1, w: 1, h: 1 });
         pres.addSlide().addImage({ path: "https://example.com/a.png", x: 1, y: 1, w: 1, h: 1 }).addImage({ data: PNG, x: 3, y: 1, w: 1, h: 1 });
@@ -129,7 +129,7 @@ describe("renderer contract", () => {
 
     test("a renderer without render() fails with an error that says what toPdf() calls", async () => {
         const renderer = { renderModel: async () => new Uint8Array() } as unknown as PresentationRenderer; // a model-only renderer from plain JS
-        const pres = new HtmlPuppeteerGen(PAGE, { createDocument, renderer });
+        const pres = new HtmlPdfLapas(PAGE, { createDocument, renderer });
 
         await expect(pres.toPdf()).rejects.toThrow("toPdf() renderer must implement render(document: HtmlPresentationDocument)");
     });
@@ -139,7 +139,7 @@ describe("renderer contract", () => {
 
         try {
             const renderer = new WasmRenderer(new FakeBinding());
-            const pres = new PuppeteerGen(PAGE, { renderer });
+            const pres = new PdfLapas(PAGE, { renderer });
 
             pres.addSlide().addText("File", { x: 1, y: 1, w: 3, h: 1 });
             const fileName = join(directory, "deck.pdf");
@@ -256,7 +256,7 @@ if (!canRender) {
 
 describe.skipIf(!canRender)("WASM backend render", () => {
     test("renders text slides to a PDF with one page per slide", async () => {
-        const pres = new PuppeteerGen(PAGE, { renderer: await createWasmRenderer({ fonts: systemFonts }) });
+        const pres = new PdfLapas(PAGE, { renderer: await createWasmRenderer({ fonts: systemFonts }) });
 
         pres.addSlide().addText("Hello", { x: 1, y: 1, w: 3, h: 1, fontFace: "Calibri", bold: true });
         // Arial -> Liberation Sans has a real italic; on a host without Carlito/DejaVu, Calibri italic
@@ -421,7 +421,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
     // PowerPoint draws only the cells inside the grid and keeps each row at its rowH (#286).
     test("keeps the rows of a table with cells beyond its grid at their rowH", async () => {
-        const pres = new PuppeteerGen(PAGE, { renderer: await createWasmRenderer({ fonts: systemFonts }) });
+        const pres = new PdfLapas(PAGE, { renderer: await createWasmRenderer({ fonts: systemFonts }) });
         const { rows, options } = extraCellTable({ colW: [1, 1, 1] });
 
         pres.addSlide().addTable(rows, options);
@@ -499,7 +499,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         ];
 
         for (const [name, options] of cases) {
-            const pres = new PuppeteerGen(PAGE, { renderer });
+            const pres = new PdfLapas(PAGE, { renderer });
 
             pres.addSlide().addText("mmmm mmmm", { x: 1, y: 1, h: 1, fontFace: "Arial", fontSize: 24, ...options });
             const deck = await pres.toHtml();
@@ -531,7 +531,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
     test.skipIf(!arial(false) || !arial(true))("breaks the PowerPoint target's lines at the box's width by the rounded advances, as PowerPoint does", async () => {
         const cases = wrapLimitCases(bold => arial(bold) ?? { unitsPerEm: 1, advances: new Map() });
-        const deck = await wrapLimitDeck(new PuppeteerGenPowerPoint(), cases).toHtml();
+        const deck = await wrapLimitDeck(new PdfLapasPowerPoint(), cases).toHtml();
         const pdf = Buffer.from(await (await createWasmRenderer({ fonts: systemFonts })).render(deck));
         // A page's lines: the distinct baselines of its text objects, `1 0 0 -1 x y Tm`.
         const drawn = [...ascii(pdf).matchAll(/\/Contents (\d+) 0 R/g)].map(([, id]) => {
@@ -556,7 +556,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         }
 
         const cases = boxFloorCases(arial(false) ?? { unitsPerEm: 1, advances: new Map() });
-        const deck = await boxFloorDeck(new PuppeteerGenPowerPoint(), cases).toHtml();
+        const deck = await boxFloorDeck(new PdfLapasPowerPoint(), cases).toHtml();
         const dir = await mkdtemp(join(tmpdir(), "box-floor-"));
 
         try {
@@ -590,7 +590,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             return console.warn("pdftotext (poppler-utils) not installed: kerned breaks not compared");
         }
 
-        const pres = kernBreakDeck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" }), kernBreak);
+        const pres = kernBreakDeck(new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" }), kernBreak);
         const dir = await mkdtemp(join(tmpdir(), "kern-break-"));
 
         try {
@@ -660,7 +660,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             return console.warn("pdftotext (poppler-utils) not installed: keycaps not compared");
         }
 
-        const pres = new PuppeteerGenPowerPoint(PAGE, { renderer: "puppeteer" });
+        const pres = new PdfLapasPowerPoint(PAGE, { renderer: "puppeteer" });
 
         pres.addSlide().addText("x1\uFE0F\u20E3x x#\uFE0F\u20E3x", { x: 0.5, y: 0.5, w: 6, h: 1, fontFace: "Arial", fontSize: 24, margin: 0 });
         const dir = await mkdtemp(join(tmpdir(), "keycap-"));
@@ -702,7 +702,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             return console.warn("pdftotext (poppler-utils) not installed: vertical keycaps not compared");
         }
 
-        const pres = new PuppeteerGenPowerPoint(PAGE, { renderer: "puppeteer" });
+        const pres = new PdfLapasPowerPoint(PAGE, { renderer: "puppeteer" });
         const box = { y: 0.5, w: 1, h: 4, fontFace: "Arial", fontSize: 18, margin: 0, valign: "top" } as const;
 
         pres.addSlide()
@@ -813,7 +813,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             ["en-US", "中文"],
             ["en-US", "lorem 1ᵉʳ dolor"],
         ] as const;
-        const pdf = async (pres: PuppeteerGen) => {
+        const pdf = async (pres: PdfLapas) => {
             for (const [lang, text] of runs) {
                 pres.addSlide().addText(text, { x: 1, y: 1, w: 6, h: 1, fontFace: "Arial", fontSize: 24, lang });
             }
@@ -849,7 +849,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
                     return [...names].sort();
                 });
             };
-            const chromium = await faces("chromium", await pdf(new PuppeteerGen(PAGE, { renderer: "puppeteer" })));
+            const chromium = await faces("chromium", await pdf(new PdfLapas(PAGE, { renderer: "puppeteer" })));
 
             // Elsewhere fontconfig can pick faces loadSystemFonts does not load (Arch: Droid Sans Fallback, Arial); the
             // pinned visual image (tests/visual/Dockerfile) has Liberation, fonts-noto-cjk and its lang rules.
@@ -860,7 +860,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             const cjk = ["NotoSansCJKsc-Regular", "NotoSansCJKtc-Regular", "NotoSansCJKjp-Regular", "NotoSansCJKkr-Regular", "NotoSansCJKjp-Regular"].map(face => [face]);
 
             expect(chromium.map(page => page.filter(face => face?.startsWith("NotoSansCJK")))).toEqual([...cjk, []]);
-            expect(await faces("wasm", await pdf(new PuppeteerGen(PAGE, { renderer: await createWasmRenderer({ fonts: systemFonts }) })))).toEqual(chromium);
+            expect(await faces("wasm", await pdf(new PdfLapas(PAGE, { renderer: await createWasmRenderer({ fonts: systemFonts }) })))).toEqual(chromium);
         } finally {
             await rm(dir, { recursive: true, force: true });
         }
@@ -868,22 +868,22 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
     test("follows the PowerPoint target's font-kerning: none, so the unkerned runs move", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const pdf = async (pres: PuppeteerGen) => {
+        const pdf = async (pres: PdfLapas) => {
             pres.addSlide().addText("AVATAR WAVY Tower Toy Yay", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 10 });
 
             return ascii(await pres.toPdf());
         };
-        const powerPoint = await pdf(new PuppeteerGenPowerPoint(PAGE, { renderer }));
+        const powerPoint = await pdf(new PdfLapasPowerPoint(PAGE, { renderer }));
 
-        expect(powerPoint).toBe(await pdf(new PuppeteerGenPowerPoint(PAGE, { renderer })));
-        expect(powerPoint).not.toBe(await pdf(new PuppeteerGenLibreOffice(PAGE, { renderer })));
+        expect(powerPoint).toBe(await pdf(new PdfLapasPowerPoint(PAGE, { renderer })));
+        expect(powerPoint).not.toBe(await pdf(new PdfLapasLibreOffice(PAGE, { renderer })));
     });
 
     // A regular-only face: bold and italic are synthesized, LibreOffice's way from the run's data-synthetic-*, and on the
     // PowerPoint target with its own 0.0286 em stroke (#798) and 1/3 shear (#714), which it writes.
     test("strokes and shears a face without bold or italic as the target says", async () => {
         const renderer = await createWasmRenderer({ fonts: await loadSystemFonts({ match: /^LiberationSans-Regular\.ttf$/ }) });
-        const content = async (pres: PuppeteerGen, options: PptxGenJS.TextPropsOptions) => {
+        const content = async (pres: PdfLapas, options: PptxGenJS.TextPropsOptions) => {
             pres.addSlide().addText("Synthetic", { x: 1, y: 1, w: 6, h: 1, fontFace: "Liberation Sans", fontSize: 36, ...options });
             const pdf = Buffer.from(await pres.toPdf());
             const contents = ascii(pdf).match(/\/Contents (\d+) 0 R/)?.[1];
@@ -891,26 +891,26 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
             return inflateSync(pdf.subarray(start, pdf.indexOf("endstream", start))).toString("latin1");
         };
-        const stroke = async (pres: PuppeteerGen) => Number((await content(pres, { bold: true })).match(/ ([\d.]+) w\n/)?.[1]);
+        const stroke = async (pres: PdfLapas) => Number((await content(pres, { bold: true })).match(/ ([\d.]+) w\n/)?.[1]);
         // The page's y flip and the shear in one matrix: shear = -c / a.
-        const shear = async (pres: PuppeteerGen) => {
+        const shear = async (pres: PdfLapas) => {
             const [, a, c] = (await content(pres, { italic: true })).match(/q ([\d.]+) 0 (-[\d.]+) -[\d.]+ [\d.]+ [\d.]+ cm\b/) ?? [];
 
             return -Number(c) / Number(a);
         };
 
         // 36pt is 48px: LibreOffice's stroke 48/30, PowerPoint's 48 x 0.0286.
-        expect(await stroke(new PuppeteerGenLibreOffice(PAGE, { renderer }))).toBeCloseTo(48 / 30, 5);
-        expect(await stroke(new PuppeteerGenPowerPoint(PAGE, { renderer }))).toBeCloseTo(48 * 0.0286, 5);
-        expect(await shear(new PuppeteerGenLibreOffice(PAGE, { renderer }))).toBeCloseTo(0.3462535606, 5);
-        expect(await shear(new PuppeteerGenPowerPoint(PAGE, { renderer }))).toBeCloseTo(1 / 3, 5);
+        expect(await stroke(new PdfLapasLibreOffice(PAGE, { renderer }))).toBeCloseTo(48 / 30, 5);
+        expect(await stroke(new PdfLapasPowerPoint(PAGE, { renderer }))).toBeCloseTo(48 * 0.0286, 5);
+        expect(await shear(new PdfLapasLibreOffice(PAGE, { renderer }))).toBeCloseTo(0.3462535606, 5);
+        expect(await shear(new PdfLapasPowerPoint(PAGE, { renderer }))).toBeCloseTo(1 / 3, 5);
     });
 
     // An empty run's U+200B only holds its line. Printed as a glyph, PDF text extraction reads it as a word and joins
     // the cells beside it into one line; PowerPoint's PDF has no text for an empty cell.
     test("prints no text for an empty table cell or paragraph, in Chromium and in WASM", async () => {
         // On the layout's advances inside a word, so Chromium draws each word as one text object.
-        const pres = new PuppeteerGenPowerPoint(PAGE, { glyphPositions: "layout", renderer: "puppeteer" });
+        const pres = new PdfLapasPowerPoint(PAGE, { glyphPositions: "layout", renderer: "puppeteer" });
 
         pres.addSlide()
             .addTable(
@@ -931,7 +931,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     // #836: measured against PowerPoint's PDF export of synthetic decks, a line's run is one text object (its words and
     // spaces, which the PowerPoint target lays out as glyph runs of their own), and a change of paint starts another.
     test("draws a line's run as one text object, a new one where the paint changes", async () => {
-        const pres = new PuppeteerGenPowerPoint(PAGE);
+        const pres = new PdfLapasPowerPoint(PAGE);
 
         pres.addSlide().addText([{ text: "Lorem ipsum dolor sit " }, { text: "amet", options: { color: "FF0000" } }], { x: 0.5, y: 0.5, w: 6, h: 1, fontFace: "Arial", fontSize: 12 });
         const content = pdfContentStreams(await (await createWasmRenderer({ fonts: systemFonts })).render(await pres.toHtml())).join("\n");
@@ -942,7 +942,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     // 20pt is 26.666666px in Tf, a hair under its size: a run that starts on a whole px (every third full-width
     // glyph) gets its own Tm, which puts it there exactly, rather than at the sum of the advances before it.
     test("starts a new text object where a run starts on a whole px", async () => {
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide().addText("日本語の文章を狭い箱で折り返す。", { x: 3, y: 2.4, w: 2.2, h: 2.8, fontFace: "Arial", fontSize: 20, margin: 6 });
         const fonts = await loadSystemFonts({ match: /^(LiberationSans-Regular\.ttf|NotoSansCJK-Regular\.ttc)$/ });
@@ -960,10 +960,10 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
         for (const [pres, growth] of [
             // On the layout's advances inside a word, so Chromium draws each run as one text object.
-            [new PuppeteerGenPowerPoint(PAGE, { glyphPositions: "layout", renderer: "puppeteer" }), 0],
+            [new PdfLapasPowerPoint(PAGE, { glyphPositions: "layout", renderer: "puppeteer" }), 0],
             // LibreOffice: the 11.6pt run reaches 0.2 x 11.6 + 10pt below its line's baseline, 8.32pt past the 20pt
             // line's 4pt; the middle-anchored line moves up by half of that.
-            [new PuppeteerGenLibreOffice(PAGE, { renderer: "puppeteer" }), pointsToPixels(pt((0.2 * 11.6 + 10 - 4) / 2))],
+            [new PdfLapasLibreOffice(PAGE, { renderer: "puppeteer" }), pointsToPixels(pt((0.2 * 11.6 + 10 - 4) / 2))],
         ] as const) {
             // Each text object's baseline in CSS px from the page top, in drawing order, from both renderers' PDFs.
             const options = { y: 0.4, w: 4, h: 2.2, fontFace: "Arial", fontSize: 20, valign: "middle" } as const;
@@ -997,7 +997,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     // run with the column's widest character, here the 28pt "m".
     test("underlines every run of a stacked column in the band of the run with its widest character", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGenPowerPoint(PAGE);
+        const pres = new PdfLapasPowerPoint(PAGE);
 
         // "Lo" at 12pt, then "rem" at 28pt in the same column and "ipsum" in the next.
         pres.addSlide().addText(
@@ -1030,7 +1030,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     test("draws a highlight in the target's band before the glyphs", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
         // The yellow fill's top and bottom, and the baseline the text is drawn on, in the box's px frame.
-        const highlight = async (pres: PuppeteerGen) => {
+        const highlight = async (pres: PdfLapas) => {
             pres.addSlide().addText("Lorem", { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 24, highlight: "FFFF00", valign: "top" });
             const content = pdfContentStreams(await renderer.render(await pres.toHtml())).join("\n");
             const fill = content.match(/ 1 1 0 rg -?[\d.]+ (-?[\d.]+) m [^\n]* -?[\d.]+ (-?[\d.]+) l\n/);
@@ -1040,12 +1040,12 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
             return { top: Number(fill?.[1]), bottom: Number(fill?.[2]), baseline: Number(baseline?.[1]) };
         };
-        const powerPoint = await highlight(new PuppeteerGenPowerPoint(PAGE));
+        const powerPoint = await highlight(new PdfLapasPowerPoint(PAGE));
         const size = pointsToPixels(pt(24));
 
         expect(powerPoint.baseline - powerPoint.top).toBeCloseTo(0.957 * size, 3);
         expect(powerPoint.bottom - powerPoint.top).toBeCloseTo(1.222 * size, 3);
-        const libreOffice = await highlight(new PuppeteerGenLibreOffice(PAGE));
+        const libreOffice = await highlight(new PdfLapasLibreOffice(PAGE));
 
         // Arial's line box: its hhea ascent and descent, 0.905 em and 0.212 em.
         expect(libreOffice.bottom - libreOffice.top).toBeCloseTo(1.117 * size, 1);
@@ -1055,7 +1055,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     // PowerPoint's PDF export of synthetic decks), whose "m" is the column's widest character.
     test("underlines a stacked column in its widest character's run's band, not its largest run's", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGenPowerPoint(PAGE);
+        const pres = new PdfLapasPowerPoint(PAGE);
 
         pres.addSlide().addText(
             [
@@ -1097,7 +1097,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             Calibri: { unitsPerEm: 2048, winAscent: 1950, winDescent: 550, underline: { position: -113, thickness: 134 } },
             "MS Gothic": { unitsPerEm: 256, winAscent: 220, winDescent: 36, underline: { position: -24, thickness: 13 } },
         };
-        const presentation = new PuppeteerGenPowerPoint(undefined, { fontMetrics, resolveFontMetrics: null, resolveGlyphAdvances: null });
+        const presentation = new PdfLapasPowerPoint(undefined, { fontMetrics, resolveFontMetrics: null, resolveGlyphAdvances: null });
         const box = { x: 1, y: 0.3, w: 5, h: 3, fontFace: "Calibri", fontSize: 40, vert: "eaVert", valign: "top", margin: 0 } as const;
         const latin = " Lorem ipsum dolor sit amet consectetur";
 
@@ -1148,7 +1148,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
             throw new Error("Liberation Sans is not installed");
         }
 
-        const presentation = new PuppeteerGenPowerPoint(undefined, {
+        const presentation = new PdfLapasPowerPoint(undefined, {
             fontMetrics,
             resolveFontMetrics: null,
             resolveGlyphAdvances: face => (face === "Arial" ? { kind: "advances", advances } : { kind: "unknown" }),
@@ -1206,7 +1206,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     // text block's top, through insets and anchoring, horizontal and eaVert (target/powerpoint.ts).
     test("floors a line-band underline's top to the grid from the text block's top (#794)", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         // Off the grid: the box's top 0.0137 in, its inset 5.3pt.
         presentation.addSlide().addText("Lorem ipsum", { x: 1, y: 1.0137, w: 3, h: 1, fontFace: "Arial", fontSize: 24, margin: 5.3, valign: "top", underline: { style: "sng" } });
@@ -1233,7 +1233,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
     test("throws on unsupported objects by default and lists them", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide()
             .addText("Text", { x: 1, y: 1, w: 3, h: 1 })
@@ -1243,7 +1243,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
     test("lays out component HTML and CSS, its text extractable, and names the slide, object and element it does not draw", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const drawn = new PuppeteerGen(PAGE, { renderer });
+        const drawn = new PdfLapas(PAGE, { renderer });
 
         drawn.registerComponent("test/bar", 1, { schema: z.object({}), render: () => '<div style="width:50%;height:100%;background:#4472C4"></div>' });
         drawn.registerComponent("test/badge", 1, { schema: z.object({}), render: () => '<style>.pill{display:inline-block;padding:4px 8px;border-radius:9px;background:#EEF2FF}</style><div class="pill"><b>Badge</b> 42</div>' });
@@ -1270,13 +1270,13 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         }
 
         // Not skipped even with onUnsupported: "warn": nothing in a component is dropped.
-        const unsupported = new PuppeteerGen(PAGE, { renderer });
+        const unsupported = new PdfLapas(PAGE, { renderer });
 
         unsupported.registerComponent("test/filter", 1, { schema: z.object({}), render: () => '<div style="filter: blur(2px)">Badge</div>' });
         unsupported.addSlide().addComponent({ type: "test/filter", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Badge" });
         await expect(unsupported.toPdf()).rejects.toThrow("invalid PdfLapas HTML: slide 1: object 'Badge': component 'test/filter' v1: CSS property 'filter' on <div> is not drawn by the WASM renderer: render this component with Puppeteer");
         // A font or stylesheet the component would fetch is not loaded: an error too, never a silent fallback.
-        const fetching = new PuppeteerGen(PAGE, { renderer });
+        const fetching = new PdfLapas(PAGE, { renderer });
 
         fetching.registerComponent("test/font", 1, { schema: z.object({}), render: () => '<style>@font-face{font-family:Lorem;src:url(lorem.woff2)}</style><p style="font-family:Lorem">Badge</p>' });
         fetching.addSlide().addComponent({ type: "test/font", version: 1, props: {} }, { x: 1, y: 2, w: 2, h: 1, objectName: "Badge" });
@@ -1285,7 +1285,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
     test("draws every chart type and chart extensions as SVG, with nothing skipped", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer });
+        const pres = new PdfLapas(PAGE, { renderer });
         const series = [
             { name: "North", labels: ["Q1", "Q2", "Q3"], values: [3, 5, 4] },
             { name: "South", labels: ["Q1", "Q2", "Q3"], values: [5, 2, 6] },
@@ -1318,7 +1318,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
         expect(source.match(/\/Type\s*\/Page\b(?!s)/g)).toHaveLength(11);
 
         // A caller's SVG outside the subset the reader knows is an error naming the place, not a blank box.
-        const odd = new PuppeteerGen(PAGE, { renderer });
+        const odd = new PdfLapas(PAGE, { renderer });
 
         odd.addSlide().addChartEx({ renderer: "svg", svg: '<svg xmlns="http://www.w3.org/2000/svg"><use href="#a"/></svg>' }, { x: 1, y: 1, w: 3, h: 3 });
         await expect(odd.toPdf()).rejects.toThrow("slide 1: object 'Chart 0': <use> is not in the SVG subset");
@@ -1326,7 +1326,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
     test("makes linked runs, shapes, images and table cells clickable", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer });
+        const pres = new PdfLapas(PAGE, { renderer });
 
         pres.addSlide()
             .addText([{ text: "Docs", options: { hyperlink: { url: "https://example.com/docs", tooltip: "Open the docs" } } }], { x: 1, y: 1, w: 3, h: 0.5 })
@@ -1350,7 +1350,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
     test("draws every preset shape the model emits, with dashed lines and arrowheads, without warnings", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer });
+        const pres = new PdfLapas(PAGE, { renderer });
         const line = { color: "17365D", width: 1.5, dashType: "dash", beginArrowType: "oval", endArrowType: "stealth" } as const;
         let slide = pres.addSlide();
 
@@ -1371,7 +1371,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
     test('onUnsupported: "warn" renders and reports skipped objects', async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pres = new PuppeteerGen(PAGE, { renderer });
+        const pres = new PdfLapas(PAGE, { renderer });
 
         pres.addSlide()
             .addText("Text", { x: 1, y: 1, w: 3, h: 1 })
@@ -1386,7 +1386,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     test("draws a picture's inner shadow from its inset box-shadow, as a soft-masked image", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
         const deck = (shadow?: PptxGenJS.ShadowProps) => {
-            const pres = new PuppeteerGenPowerPoint(PAGE, { renderer });
+            const pres = new PdfLapasPowerPoint(PAGE, { renderer });
 
             pres.addSlide().addImage({ data: PNG, x: 1, y: 1, w: 2, h: 2, shadow });
 
@@ -1405,12 +1405,12 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     test("draws SVG images and names the slide, picture and element of one outside the subset", async () => {
         const svg = (body: string) => `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 2">${body}</svg>`)}`;
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const drawn = new PuppeteerGen(PAGE, { renderer });
+        const drawn = new PdfLapas(PAGE, { renderer });
 
         drawn.addSlide().addImage({ data: svg('<circle cx="1" cy="1" r="1" fill="tomato"/>'), x: 1, y: 1, w: 2, h: 1 });
         expect(ascii(await drawn.toPdf()).startsWith("%PDF-")).toBe(true);
         expect(renderer.warnings()).toEqual([]);
-        const broken = new PuppeteerGen(PAGE, { renderer });
+        const broken = new PdfLapas(PAGE, { renderer });
 
         broken.addSlide();
         broken.addSlide().addImage({ data: svg('<image href="https://example.com/a.png"/>'), x: 1, y: 1, w: 2, h: 1, altText: "Logo" });
@@ -1424,11 +1424,11 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
         new DataView(bomb.buffer).setUint32(16, 100_000);
         new DataView(bomb.buffer).setUint32(20, 100_000);
-        const broken = new PuppeteerGen(PAGE, { renderer });
+        const broken = new PdfLapas(PAGE, { renderer });
 
         broken.addSlide().addImage({ data: `data:image/png;base64,${btoa(String.fromCharCode(...bomb))}`, x: 1, y: 1, w: 1, h: 1 });
         await expect(broken.toPdf()).rejects.toThrow(/^slide 1: image '[^']+': 100000x100000 pixels is over the limit of 67108864 pixels per image/);
-        const drawn = new PuppeteerGen(PAGE, { renderer });
+        const drawn = new PdfLapas(PAGE, { renderer });
 
         drawn.addSlide().addImage({ data: PNG, x: 1, y: 1, w: 1, h: 1 });
         expect(ascii(await drawn.toPdf()).startsWith("%PDF-")).toBe(true);
@@ -1442,7 +1442,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 
             await writeFile(path, Buffer.from(PNG.split(",")[1] ?? "", "base64"));
             const renderer = await createWasmRenderer({ fonts: systemFonts });
-            const pres = new PuppeteerGen(PAGE, { renderer });
+            const pres = new PdfLapas(PAGE, { renderer });
 
             pres.addSlide()
                 .addImage({ path, x: 0.5, y: 0.5, w: 1, h: 1, rotate: 20, flipV: true, transparency: 40 })
@@ -1457,7 +1457,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
     });
 
     test("names the image whose data cannot be decoded", async () => {
-        const pres = new PuppeteerGen(PAGE, { renderer: await createWasmRenderer({ fonts: systemFonts }) });
+        const pres = new PdfLapas(PAGE, { renderer: await createWasmRenderer({ fonts: systemFonts }) });
 
         pres.addSlide().addImage({ data: "data:image/png;base64,iVBORw0KGgoAAAA=", x: 1, y: 1, w: 1, h: 1, objectName: "Logo" });
         await expect(pres.toPdf()).rejects.toThrow("image 'Logo': cannot decode image/png data");
@@ -1506,10 +1506,10 @@ describe.skipIf(!canRender)("WASM backend render", () => {
                     async (htmlSource: string, wasmSource: string) => {
                         // Vitest rewrites an import() in the test file, this function's source included: Chromium gets one Vite does not see.
                         const load = (source: string) => new Function("url", "return import(url)")(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
-                        const [{ default: PuppeteerGen }, { createWasmRenderer }] = await Promise.all([load(htmlSource), load(wasmSource)]);
+                        const [{ default: PdfLapas }, { createWasmRenderer }] = await Promise.all([load(htmlSource), load(wasmSource)]);
                         const font = new Uint8Array(await (await fetch("https://assets.test/font.ttf")).arrayBuffer());
                         const renderer = await createWasmRenderer({ fonts: [font], wasm: "https://assets.test/pdf_wasm_bg.wasm" });
-                        const pres = new PuppeteerGen(undefined, { renderer });
+                        const pres = new PdfLapas(undefined, { renderer });
 
                         pres.addSlide().addText("Browser WASM", { x: 1, y: 1, w: 4, h: 1 });
                         pres.addSlide().addText("Second", { x: 1, y: 1, w: 4, h: 1 });
@@ -1536,7 +1536,7 @@ describe.skipIf(!canRender)("WASM backend render", () => {
 describe.skipIf(!canRender)("WASM HTML profile input", () => {
     test("out-of-profile HTML throws naming the slide, object and property", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1, objectName: "Title" });
         const { html, pageSize } = await pres.toHtml();
@@ -1550,7 +1550,7 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
 
     test("writes title, author, subject, creator and producer to the PDF Info dictionary", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE, { renderer });
+        const pres = new PdfLapas(PAGE, { renderer });
 
         pres.title = "Q3 plan";
         pres.author = "Ana";
@@ -1600,7 +1600,7 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
 
     test("an SVG image draws every group within MAX_ELEMENT_DEPTH and is reported and skipped past it, as PDFKit does (#669)", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pres = new PuppeteerGen(PAGE, { renderer });
+        const pres = new PdfLapas(PAGE, { renderer });
         // Every level transforms, fades and clips, so the wasm stack holds the deepest reading and drawing.
         const group = '<g transform="translate(0.01 0)" opacity="0.99" clip-path="url(#c)">';
         const svg = (depth: number) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><defs><clipPath id="c"><rect width="1" height="1"/></clipPath></defs>${group.repeat(depth)}${"</g>".repeat(depth)}</svg>`;
@@ -1631,7 +1631,7 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
     // #671: a 1e7 px letter-spacing under a dashed underline took 16.6 s and +1.4 GB before the budget.
     test("reports decorations past the render's piece budget, as the PDFKit renderer does (#671)", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide().addText("Abcd", { x: 1, y: 1, w: 5, h: 1, fontSize: 18, underline: { style: "dash" } });
         const document = await pres.toHtml();
@@ -1653,7 +1653,7 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
     // #671: 1 000 steps of a step that never fits took 7.2 s, and 100 000 over 10 minutes, before the bound.
     test("refuses a shrink rule past the steps toHtml() writes, with the PDFKit renderer's message (#671)", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide().addText("Shrink ".repeat(400), { x: 1, y: 1, w: 2, h: 1, fontSize: 18, fit: "shrink", objectName: "Fit" });
         const document = await pres.toHtml();
@@ -1672,7 +1672,7 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
     // #671: a 10 000 x 10 000 grid took 2.6 s and +2.4 GB before the limit, and 20 000 x 20 000 ran out of wasm memory.
     test("reports a table whose grid has more cells than the renderer draws, in bounded time (#671)", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts, onUnsupported: "warn" });
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide().addTable([[{ text: "a" }, { text: "b" }]], { x: 0.5, y: 0.5, w: 9, colW: [4.5, 4.5], border: { type: "solid", pt: 1, color: "000000" } });
         const document = await pres.toHtml();
@@ -1705,7 +1705,7 @@ describe.skipIf(!canRender)("WASM HTML profile input", () => {
 
     test("an edited toHtml() document renders through pptxHtmlDocument() and draws the edit", async () => {
         const renderer = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide().addText("Draft", { x: 1, y: 1, w: 3, h: 1 });
         const { html } = await pres.toHtml();

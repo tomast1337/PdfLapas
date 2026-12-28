@@ -1,13 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { populateParityFixture } from "./visual/fixture";
 import { coreFixtureHtml } from "./coreFixture";
 import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 async function fixtureHtml(): Promise<string> {
-    const pres = new PuppeteerGen();
+    const pres = new PdfLapas();
 
     populateParityFixture(pres);
 
@@ -21,16 +21,16 @@ describe("toHtml() determinism", () => {
     });
 
     test("a deck built after other decks gives the same HTML as in a fresh process", async () => {
-        const other = new PuppeteerGen();
+        const other = new PdfLapas();
 
         other.addSlide().addChart("bar", [{ name: "S", labels: ["A", "B"], values: [1, 2] }], { x: 0, y: 0, w: 4, h: 3 });
         other.addSlide().addChartEx({ renderer: "echarts", option: { xAxis: { data: ["A"] }, yAxis: {}, series: [{ type: "bar", data: [4] }] } }, { x: 0, y: 0, w: 4, h: 3 });
         await other.toHtml();
         const afterOthers = await fixtureHtml();
 
-        const script = `import { PuppeteerGen } from ${JSON.stringify(resolve(import.meta.dirname, "../packages/pptxgenjs/src/node"))};
+        const script = `import { PdfLapas } from ${JSON.stringify(resolve(import.meta.dirname, "../packages/pptxgenjs/src/node"))};
 import { populateParityFixture } from ${JSON.stringify(resolve(import.meta.dirname, "visual/fixture"))};
-const pres = new PuppeteerGen();
+const pres = new PdfLapas();
 populateParityFixture(pres);
 process.stdout.write((await pres.toHtml()).html);`;
         const fresh = spawnSync(process.execPath, ["--import", SOURCE_HOOKS, "-e", script], { cwd: resolve(import.meta.dirname, ".."), maxBuffer: Infinity });

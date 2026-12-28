@@ -8,7 +8,7 @@ import { brotliCompress } from "../packages/pptxgenjs/src/brotli";
 import { subsetFont } from "../packages/pptxgenjs/src/fontSubset";
 import { woff2Font } from "../packages/pptxgenjs/src/fontWoff2";
 import { modelToHtml as coreModelToHtml } from "../packages/pptxgenjs/src/html";
-import { modelToHtml, PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { modelToHtml, PdfLapas } from "../packages/pptxgenjs/src/node";
 import { fontFamilyCSS } from "../packages/pptxgenjs/src/render/text";
 import type { FontFileResult } from "../packages/pptxgenjs/src/defaults";
 import type { PresentationRenderer } from "../packages/model/src/renderer";
@@ -66,7 +66,7 @@ function withFsType(bytes: Uint8Array, fsType: number): Uint8Array {
 function deck(options: { embed?: boolean; font?: Uint8Array; renderer?: PresentationRenderer | "puppeteer" }) {
     const font = options.font ?? liberation;
     const resolveFontFile = (face: string): FontFileResult => (face === FACE ? { kind: "font", bytes: font, index: 0 } : { kind: "unknown" });
-    const pres = new PuppeteerGen(undefined, { ...(options.embed === false ? {} : { embedFonts: "subset" as const }), resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile, ...(options.renderer ? { renderer: options.renderer } : {}) });
+    const pres = new PdfLapas(undefined, { ...(options.embed === false ? {} : { embedFonts: "subset" as const }), resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile, ...(options.renderer ? { renderer: options.renderer } : {}) });
 
     pres.addSlide().addText(LATIN, { x: 1, y: 1, w: 8, h: 1, fontFace: FACE, fontSize: 28 });
 
@@ -76,7 +76,7 @@ function deck(options: { embed?: boolean; font?: Uint8Array; renderer?: Presenta
 /** A deck of one chart whose text is all in FACE. */
 function chartDeck(embed: boolean, renderer?: PresentationRenderer) {
     const resolveFontFile = (face: string): FontFileResult => (face === FACE ? { kind: "font", bytes: liberation, index: 0 } : { kind: "unknown" });
-    const pres = new PuppeteerGen(undefined, { ...(embed ? { embedFonts: "subset" as const } : {}), resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile, ...(renderer ? { renderer } : {}) });
+    const pres = new PdfLapas(undefined, { ...(embed ? { embedFonts: "subset" as const } : {}), resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile, ...(renderer ? { renderer } : {}) });
     const faces = { fontFace: FACE, titleFontFace: FACE, legendFontFace: FACE, catAxisLabelFontFace: FACE, valAxisLabelFontFace: FACE };
 
     pres.addSlide().addChart("bar", [{ name: "Qx", labels: ["Jw"], values: [7] }], { x: 1, y: 1, w: 6, h: 4, showTitle: true, title: "Vz", titleBold: false, showLegend: true, ...faces });
@@ -288,7 +288,7 @@ describe('embedFonts: "subset"', () => {
     test("embeds a fallback face only with the characters the faces before it lack (#845)", async () => {
         // Every face the run asks for resolves to the CJK font, which maps every character drawn: its fallback faces
         // are never drawn in, so only the run's own face is embedded.
-        const pres = new PuppeteerGen(undefined, { embedFonts: "subset", resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile: () => ({ kind: "font", bytes: cjk, index: 0 }) });
+        const pres = new PdfLapas(undefined, { embedFonts: "subset", resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile: () => ({ kind: "font", bytes: cjk, index: 0 }) });
 
         pres.addSlide().addText(`${CJK_TEXT}Lorem`, { x: 1, y: 1, w: 8, h: 1, fontFace: FACE, fontSize: 28, lang: "ja-JP" });
         const runs = pres.getModel().slides[0]?.objects[0];
@@ -313,7 +313,7 @@ describe('embedFonts: "subset"', () => {
 
     test("reads chart SVG fonts from attributes, style declarations and the font shorthand, inherited by tspans", async () => {
         const asked = new Set<string>();
-        const pres = new PuppeteerGen(undefined, {
+        const pres = new PdfLapas(undefined, {
             embedFonts: "subset",
             resolveFontMetrics: null,
             resolveGlyphAdvances: null,
@@ -348,7 +348,7 @@ describe('embedFonts: "subset"', () => {
     test("resolves each face, weight and style once", async () => {
         const calls: string[] = [];
         const resolveFontFile = (face: string, bold: boolean): FontFileResult => (calls.push(`${face} ${bold}`), face === FACE ? { kind: "font", bytes: liberation, index: 0 } : { kind: "unknown" });
-        const pres = new PuppeteerGen(undefined, { embedFonts: "subset", resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile });
+        const pres = new PdfLapas(undefined, { embedFonts: "subset", resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile });
 
         pres.addSlide().addText(LATIN, { x: 1, y: 1, w: 8, h: 1, fontFace: FACE });
         await pres.toHtml();
@@ -359,7 +359,7 @@ describe('embedFonts: "subset"', () => {
     // #1014: a server's font directory layout stays out of warnings().
     test("names an unreadable face, not its file", async () => {
         const resolveFontFile = (face: string) => (face === FACE ? ({ kind: "unreadable", face, path: "/srv/fonts/x.ttf", reason: "truncated" } as const) : ({ kind: "unknown" } as const));
-        const pres = new PuppeteerGen(undefined, { embedFonts: "subset", resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile });
+        const pres = new PdfLapas(undefined, { embedFonts: "subset", resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile });
 
         pres.addSlide().addText(LATIN, { x: 1, y: 1, w: 8, h: 1, fontFace: FACE });
         await pres.toHtml();
@@ -393,9 +393,9 @@ describe('embedFonts: "subset"', () => {
     });
 
     test("checks the option and the resolver's result", async () => {
-        expect(() => new PuppeteerGen(undefined, { embedFonts: "all" as "subset" })).toThrow("embedFonts");
-        expect(() => new PuppeteerGen(undefined, { embedFonts: "subset", resolveFontFile: null })).toThrow("resolveFontFile");
-        const pres = new PuppeteerGen(undefined, { embedFonts: "subset", resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile: () => ({ kind: "font", bytes: [1] as unknown as Uint8Array, index: 0 }) });
+        expect(() => new PdfLapas(undefined, { embedFonts: "all" as "subset" })).toThrow("embedFonts");
+        expect(() => new PdfLapas(undefined, { embedFonts: "subset", resolveFontFile: null })).toThrow("resolveFontFile");
+        const pres = new PdfLapas(undefined, { embedFonts: "subset", resolveFontMetrics: null, resolveGlyphAdvances: null, resolveFontFile: () => ({ kind: "font", bytes: [1] as unknown as Uint8Array, index: 0 }) });
 
         pres.addSlide().addText("x", { fontFace: FACE });
         await expect(pres.toHtml()).rejects.toThrow("resolveFontFile");

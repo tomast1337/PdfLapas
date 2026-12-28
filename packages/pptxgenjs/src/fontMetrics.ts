@@ -66,7 +66,7 @@ const HOW_TO_FIX = 'Pass font units from the font\'s head and OS/2 tables, e.g. 
  */
 export function fontMetricsLookup(option: unknown, resolve: ((fontFace: string) => FontMetricsResult | UnreadableFont) | null | undefined, resolveAdvances: unknown, warn: (message: string) => void): FontMetricsLookup {
     if (resolve !== undefined && resolve !== null && typeof resolve !== "function") {
-        throw new TypeError(`PuppeteerGen option \`resolveFontMetrics\` must be a function, or null to turn the lookup off; got ${typeof resolve}.`);
+        throw new TypeError(`PdfLapas option \`resolveFontMetrics\` must be a function, or null to turn the lookup off; got ${typeof resolve}.`);
     }
 
     // The `fontMetrics` option checked and keyed by lower-case face name, frozen.
@@ -80,7 +80,7 @@ export function fontMetricsLookup(option: unknown, resolve: ((fontFace: string) 
             const [face, ...fields] = issue?.path ?? [];
             const where = face === undefined ? "" : `[${JSON.stringify(String(face))}]${fields.map(field => `.${String(field)}`).join("")}`;
 
-            throw new TypeError(`PuppeteerGen option \`fontMetrics${where}\` ${issue?.message ?? "is invalid"}. ${HOW_TO_FIX}`);
+            throw new TypeError(`PdfLapas option \`fontMetrics${where}\` ${issue?.message ?? "is invalid"}. ${HOW_TO_FIX}`);
         }
 
         const faces = new Map<string, string>();
@@ -89,7 +89,7 @@ export function fontMetricsLookup(option: unknown, resolve: ((fontFace: string) 
             const other = faces.get(face.toLowerCase());
 
             if (other !== undefined) {
-                throw new TypeError(`PuppeteerGen option \`fontMetrics\` lists ${JSON.stringify(other)} and ${JSON.stringify(face)}, the same face (names are case-insensitive); keep one.`);
+                throw new TypeError(`PdfLapas option \`fontMetrics\` lists ${JSON.stringify(other)} and ${JSON.stringify(face)}, the same face (names are case-insensitive); keep one.`);
             }
 
             faces.set(face.toLowerCase(), face);
@@ -100,7 +100,7 @@ export function fontMetricsLookup(option: unknown, resolve: ((fontFace: string) 
     }
 
     if (resolveAdvances !== undefined && resolveAdvances !== null && typeof resolveAdvances !== "function") {
-        throw new TypeError(`PuppeteerGen option \`resolveGlyphAdvances\` must be a function, or null to turn the lookup off; got ${typeof resolveAdvances}.`);
+        throw new TypeError(`PdfLapas option \`resolveGlyphAdvances\` must be a function, or null to turn the lookup off; got ${typeof resolveAdvances}.`);
     }
 
     const resolved = new Map<string, FontMetricsResult>();
@@ -125,7 +125,7 @@ export function fontMetricsLookup(option: unknown, resolve: ((fontFace: string) 
                     const field = path.length ? `${path.map(String).join(".")} ` : "";
 
                     throw new TypeError(
-                        `PuppeteerGen option \`resolveFontMetrics\` returned invalid metrics for ${JSON.stringify(fontFace)}: ${field}${issue?.message ?? "is invalid"}. Return { kind: "unknown" } for a face it cannot find, or { kind: "metrics", metrics: readFontWinMetrics(fontBytes) }.`,
+                        `PdfLapas option \`resolveFontMetrics\` returned invalid metrics for ${JSON.stringify(fontFace)}: ${field}${issue?.message ?? "is invalid"}. Return { kind: "unknown" } for a face it cannot find, or { kind: "metrics", metrics: readFontWinMetrics(fontBytes) }.`,
                     );
                 }
 
@@ -170,7 +170,7 @@ export function fontMetricsLookup(option: unknown, resolve: ((fontFace: string) 
             const field = issue?.path[1] === undefined ? "" : `${String(issue.path[1])} `;
 
             throw new TypeError(
-                `PuppeteerGen option \`resolveGlyphAdvances\` returned invalid advances for ${JSON.stringify(fontFace)}: ${field}${issue?.message ?? "is invalid"}. Return { kind: "unknown" } for a face it cannot find, or { kind: "advances", advances: readGlyphAdvances(fontBytes) }.`,
+                `PdfLapas option \`resolveGlyphAdvances\` returned invalid advances for ${JSON.stringify(fontFace)}: ${field}${issue?.message ?? "is invalid"}. Return { kind: "unknown" } for a face it cannot find, or { kind: "advances", advances: readGlyphAdvances(fontBytes) }.`,
             );
         }
 

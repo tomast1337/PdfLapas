@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { inchesToPixels, inches, type NormalizedSlideObject, type NormalizedTextBox } from "@pdflapas/model";
-import { PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/index";
+import { PdfLapasLibreOffice, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/index";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 
 // Metrics stated, not read from installed fonts. Insets of 9pt (1/8 in) and whole-inch widths sit on the wrap width grid,
@@ -11,11 +11,11 @@ const OPTIONS = { resolveFontMetrics: null, resolveGlyphAdvances: null, glyphPos
 const SHARE = (RENDERING_TARGETS.powerpoint.textStretchInches ?? 0) / 10;
 const SHARE_Y = (RENDERING_TARGETS.powerpoint.textStretchInches ?? 0) / 5.625;
 
-type Deck = PuppeteerGenPowerPoint | PuppeteerGenLibreOffice;
+type Deck = PdfLapasPowerPoint | PdfLapasLibreOffice;
 
 function objects(build: (deck: Deck) => void): { powerpoint: NormalizedSlideObject[]; libreoffice: NormalizedSlideObject[] } {
-    const powerpoint = new PuppeteerGenPowerPoint(undefined, OPTIONS);
-    const libreoffice = new PuppeteerGenLibreOffice(undefined, OPTIONS);
+    const powerpoint = new PdfLapasPowerPoint(undefined, OPTIONS);
+    const libreoffice = new PdfLapasLibreOffice(undefined, OPTIONS);
 
     build(powerpoint);
     build(libreoffice);
@@ -85,7 +85,7 @@ describe("text drawn wider than the slide (textStretchInches)", () => {
     test('with glyphPositions: "device", moves right-aligned lines by their end and centred ones by their middle (#837)', () => {
         // The same slide on the layout's widths, which leaves those lines where the layout puts them across.
         const [objects, layout] = [{ glyphPositions: "device" as const }, {}].map(option => {
-            const deck = new PuppeteerGenPowerPoint(undefined, { ...OPTIONS, ...option });
+            const deck = new PdfLapasPowerPoint(undefined, { ...OPTIONS, ...option });
             const slide = deck.addSlide();
             const at = (y: number) => ({ x: 1, y, w: 3, h: 0.5, margin: 9, valign: "top" as const, fontFace: "Arial", fontSize: 12 });
 
@@ -258,7 +258,7 @@ describe("text drawn wider than the slide (textStretchInches)", () => {
         expect(textOf(powerpoint[2]).decorationShift).toBeUndefined();
         expect(textOf(libreoffice[0]).decorationShift).toBeUndefined();
 
-        const deck = new PuppeteerGenPowerPoint(undefined, OPTIONS);
+        const deck = new PdfLapasPowerPoint(undefined, OPTIONS);
 
         deck.addSlide().addText("Lorem", { x: 5, y: 1, w: 2, h: 0.5, margin: 9, valign: "top", fontFace: "Arial", fontSize: 12, underline: { style: "sng" } });
         const [x, y] = textOf(deck.getModel().slides[0]?.objects[0]).decorationShift ?? [0, 0];

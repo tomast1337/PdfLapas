@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { installedAdvances } from "./installedFonts";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
@@ -25,7 +25,7 @@ const CASES = [
 describe("a justified paragraph's leading spaces, in both renderers", () => {
     const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
     const ready = pdftotext !== null && installedAdvances("Arial", false, false) !== undefined;
-    const deck = (presentation: PuppeteerGenPowerPoint) => {
+    const deck = (presentation: PdfLapasPowerPoint) => {
         for (const { bullet, spaces } of CASES) {
             presentation.addSlide().addText(`${" ".repeat(spaces)}${LOREM}`, { x: 1, y: 0.5, w: 3, h: 3, valign: "top", align: "justify", fontFace: "Arial", fontSize: 10, bullet });
         }
@@ -72,14 +72,14 @@ describe("a justified paragraph's leading spaces, in both renderers", () => {
         }
     };
 
-    test.skipIf(!ready)("keep their advance in Chromium", async () => check(await firstWords(await deck(new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" })))), 60_000);
+    test.skipIf(!ready)("keep their advance in Chromium", async () => check(await firstWords(await deck(new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" })))), 60_000);
 
     test.skipIf(!ready)(
         "keep their advance in the WASM renderer",
         async () => {
             const renderer = await createWasmRenderer({ fonts: await loadSystemFonts() });
 
-            check(await firstWords(await deck(new PuppeteerGenPowerPoint(undefined, { renderer }))));
+            check(await firstWords(await deck(new PdfLapasPowerPoint(undefined, { renderer }))));
         },
         60_000,
     );

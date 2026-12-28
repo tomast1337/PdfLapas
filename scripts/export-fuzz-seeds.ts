@@ -4,7 +4,7 @@
 // `node --import ./scripts/sourceHooks.ts scripts/export-fuzz-seeds.ts`; the corpus is not committed.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node.ts";
+import { PdfLapas } from "../packages/pptxgenjs/src/node.ts";
 import { populateParityFixture } from "../tests/visual/fixture.ts";
 import { DECKS } from "../tests/visual/wasm/decks.ts";
 
@@ -14,10 +14,10 @@ const out = join(import.meta.dirname, "..", "crates", "fuzz", "corpus", "render_
 
 mkdirSync(out, { recursive: true });
 
-const fixture = new PuppeteerGen();
+const fixture = new PdfLapas();
 
 populateParityFixture(fixture);
-const decks: [string, PuppeteerGen][] = [["fixture", fixture], ...Object.entries(DECKS).map(([name, deck]): [string, PuppeteerGen] => [name, deck.populate(new PuppeteerGen())])];
+const decks: [string, PdfLapas][] = [["fixture", fixture], ...Object.entries(DECKS).map(([name, deck]): [string, PdfLapas] => [name, deck.populate(new PdfLapas())])];
 let seeds = 0;
 
 for (const [name, deck] of decks) {

@@ -1,7 +1,7 @@
 import type { PresentationMetadata } from "@pdflapas/model";
 
 /**
- * PDF document properties PptxGenJS has no field for, so a PdfLapas extension (`PuppeteerGenOptions.pdfMetadata`)
+ * PDF document properties PptxGenJS has no field for, so a PdfLapas extension (`PdfLapasOptions.pdfMetadata`)
  * rather than `pres.*` properties. Unset, Creator and Producer are `PDF_PRODUCER` and the PDF has no dates.
  */
 export type PdfMetadataOptions = {
@@ -30,14 +30,14 @@ export function normalizePdfMetadata(input: unknown): PresentationMetadata {
     }
 
     if (typeof input !== "object" || input === null || Array.isArray(input)) {
-        throw new TypeError(`PuppeteerGen option \`pdfMetadata\` must be an object, got ${describe(input)}`);
+        throw new TypeError(`PdfLapas option \`pdfMetadata\` must be an object, got ${describe(input)}`);
     }
 
     const options: Record<string, unknown> = { ...input };
     const unknown = Object.keys(options).find(key => !KNOWN_KEYS.has(key));
 
     if (unknown !== undefined) {
-        throw new TypeError(`PuppeteerGen option \`pdfMetadata.${unknown}\` is not a PDF property PdfLapas writes; use one of ${[...KNOWN_KEYS].join(", ")}`);
+        throw new TypeError(`PdfLapas option \`pdfMetadata.${unknown}\` is not a PDF property PdfLapas writes; use one of ${[...KNOWN_KEYS].join(", ")}`);
     }
 
     const entries: [string, string][] = [];
@@ -50,7 +50,7 @@ export function normalizePdfMetadata(input: unknown): PresentationMetadata {
         }
 
         if (typeof value !== "string") {
-            throw new TypeError(`PuppeteerGen option \`pdfMetadata.${key}\` must be a string, got ${describe(value)}`);
+            throw new TypeError(`PdfLapas option \`pdfMetadata.${key}\` must be a string, got ${describe(value)}`);
         }
 
         entries.push([key, value]);
@@ -65,17 +65,17 @@ export function normalizePdfMetadata(input: unknown): PresentationMetadata {
 
         // The date as a UTC ISO string, checked to fit a PDF date.
         if (!(value instanceof Date)) {
-            throw new TypeError(`PuppeteerGen option \`pdfMetadata.${key}\` must be a Date, got ${describe(value)}`);
+            throw new TypeError(`PdfLapas option \`pdfMetadata.${key}\` must be a Date, got ${describe(value)}`);
         }
 
         const year = value.getUTCFullYear();
 
         if (Number.isNaN(year)) {
-            throw new RangeError(`PuppeteerGen option \`pdfMetadata.${key}\` is an Invalid Date; pass a Date built from a valid time, such as new Date("2026-11-19T12:00:00Z")`);
+            throw new RangeError(`PdfLapas option \`pdfMetadata.${key}\` is an Invalid Date; pass a Date built from a valid time, such as new Date("2026-11-19T12:00:00Z")`);
         }
 
         if (year < 0 || year > MAX_PDF_YEAR) {
-            throw new RangeError(`PuppeteerGen option \`pdfMetadata.${key}\` is in the year ${year}; a PDF date needs a year from 0 to ${MAX_PDF_YEAR}`);
+            throw new RangeError(`PdfLapas option \`pdfMetadata.${key}\` is in the year ${year}; a PDF date needs a year from 0 to ${MAX_PDF_YEAR}`);
         }
 
         entries.push([key, value.toISOString()]);

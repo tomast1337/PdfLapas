@@ -1,6 +1,6 @@
-# PuppeteerGen Usage Guide
+# PdfLapas Usage Guide
 
-PuppeteerGen is a library that implements the PptxGenJS interface to generate PDFs instead of PowerPoint files, drawn by its WASM renderer by default or by Chromium through Puppeteer. It provides the same familiar API with support for positioning elements in inches, styling, and multiple page layouts.
+PdfLapas is a library that implements the PptxGenJS interface to generate PDFs instead of PowerPoint files, drawn by its WASM renderer (Chromium through `@pdflapas/puppeteer` is an opt-in). It provides the same familiar API with support for positioning elements in inches, styling, and multiple page layouts.
 
 ## Table of Contents
 
@@ -28,10 +28,10 @@ Keep every entry of `overrides`, and in `dependencies` only the packages you imp
 ## Quick Start
 
 ```typescript
-import { PAGE_SIZES, PuppeteerGen } from "@pdflapas/pptxgenjs";
+import { PAGE_SIZES, PdfLapas } from "@pdflapas/pptxgenjs";
 
 // Create a new presentation
-const pres = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+const pres = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 
 // Add a slide
 const slide = pres.addSlide();
@@ -51,7 +51,7 @@ await pres.writeFile({ fileName: "presentation.pdf" });
 
 ## Page Sizes and Layouts
 
-PuppeteerGen supports multiple predefined page sizes in both landscape and portrait orientations:
+PdfLapas supports multiple predefined page sizes in both landscape and portrait orientations:
 
 ### Available Page Sizes
 
@@ -83,21 +83,21 @@ PAGE_SIZES.TABLOID.portrait; // 11" × 17"
 
 ```typescript
 // Create 16:9 presentation (widescreen)
-const pres1 = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+const pres1 = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 
 // Create A4 document
-const pres2 = new PuppeteerGen(PAGE_SIZES.A4.portrait);
+const pres2 = new PdfLapas(PAGE_SIZES.A4.portrait);
 
 // Create Letter size document
-const pres3 = new PuppeteerGen(PAGE_SIZES.LETTER.landscape);
+const pres3 = new PdfLapas(PAGE_SIZES.LETTER.landscape);
 
 // Use default (16:9 landscape)
-const pres4 = new PuppeteerGen();
+const pres4 = new PdfLapas();
 ```
 
 ## Positioning and Sizing
 
-All positioning and sizing in PuppeteerGen uses **inches** as the unit of measurement, consistent with PptxGenJS.
+All positioning and sizing in PdfLapas uses **inches** as the unit of measurement, consistent with PptxGenJS.
 
 ### Position Properties
 
@@ -131,7 +131,7 @@ slide.addText("Centered", {
 
 ## Text Styling
 
-PuppeteerGen supports rich text formatting options:
+PdfLapas supports rich text formatting options:
 
 ### Basic Styling
 
@@ -309,7 +309,7 @@ The core spec has the same layout as a `flow` object ([CORE.md, "Flowing text"](
 Add multiple slides to create a complete presentation:
 
 ```typescript
-const pres = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+const pres = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 
 // Title slide
 const slide1 = pres.addSlide();
@@ -389,7 +389,7 @@ PptxGenJS's layout names work: `pres.layout = "LAYOUT_WIDE"` (13⅓" × 7.5"), `
 `LAYOUT_16x10` or `LAYOUT_16x9` (the default). Define custom page dimensions:
 
 ```typescript
-const pres = new PuppeteerGen();
+const pres = new PdfLapas();
 
 // Register custom dimensions (12" wide × 6" tall), then select them: as in PptxGenJS, defineLayout() alone
 // leaves the page on its current layout
@@ -409,7 +409,7 @@ await pres.writeFile({ fileName: "custom.pdf" });
 Or set the page size directly:
 
 ```typescript
-const pres = new PuppeteerGen();
+const pres = new PdfLapas();
 
 pres.setPageSize({
     width: 8,
@@ -420,15 +420,15 @@ pres.setPageSize({
 
 ## API Reference
 
-### PuppeteerGen Class
+### PdfLapas Class
 
 #### Constructor
 
 ```typescript
-new PuppeteerGen(pageSize?: PageSize, options?: PuppeteerGenOptions)
+new PdfLapas(pageSize?: PageSize, options?: PdfLapasOptions)
 ```
 
-Creates a new PuppeteerGen instance with the specified page size (default: 16:9 landscape).
+Creates a new PdfLapas instance with the specified page size (default: 16:9 landscape).
 `options` injects the `renderer`, `resolveImage` and `createDocument`; see [BACKENDS.md](./BACKENDS.md). From
 `@pdflapas/pptxgenjs`, `renderer` defaults to one WASM renderer shared by the process, and `renderer: "puppeteer"`
 prints with Chromium (install `@pdflapas/puppeteer` and `puppeteer`).
@@ -441,7 +441,7 @@ most 8 sources at once. A service that renders decks built from user input shoul
 `options.imageSources`:
 
 ```typescript
-new PuppeteerGen(undefined, {
+new PdfLapas(undefined, {
     imageSources: {
         baseDir: "/srv/tenants/acme/images", // relative paths resolve here; paths outside it (symlinks followed) throw
         allowRemote: false, // http(s) URLs throw; data URIs still work
@@ -472,9 +472,9 @@ without it a URL can name an internal host or a cloud metadata address. To fetch
 while blocking internal addresses, pass your own `resolveImage` that resolves and checks the address
 before it connects.
 
-`PuppeteerGenLibreOffice` and `PuppeteerGenPowerPoint` are `PuppeteerGen` subclasses with the target set,
+`PdfLapasLibreOffice` and `PdfLapasPowerPoint` are `PdfLapas` subclasses with the target set,
 taking the same arguments: use them to match LibreOffice or PowerPoint rendering. They can be extended
-and wrapped like `PuppeteerGen`. See "Choosing a rendering target" in [MIGRATION.md](./MIGRATION.md).
+and wrapped like `PdfLapas`. See "Choosing a rendering target" in [MIGRATION.md](./MIGRATION.md).
 
 **Fallback fonts for the PowerPoint target.** PowerPoint draws a character the run's font lacks in the
 first of Arial, Cambria Math and Segoe UI Symbol that has it, then of East Asian fonts that depend on the run's
@@ -510,9 +510,9 @@ Pass the metrics of faces that are not installed where you render, or to overrid
 
 ```typescript
 import { readFileSync } from "node:fs";
-import { PuppeteerGenPowerPoint, readFontWinMetrics } from "@pdflapas/pptxgenjs";
+import { PdfLapasPowerPoint, readFontWinMetrics } from "@pdflapas/pptxgenjs";
 
-const pres = new PuppeteerGenPowerPoint(undefined, {
+const pres = new PdfLapasPowerPoint(undefined, {
     fontMetrics: {
         "My Brand Sans": { unitsPerEm: 1000, winAscent: 950, winDescent: 250 },
         // or read them from the font file (TrueType, OpenType or a .ttc's face, the first by default; not WOFF):
@@ -547,7 +547,7 @@ Calibri and Times New Roman, but for some faces PowerPoint draws another band by
 - `thickness` is the band's height, greater than 0.
 
 ```typescript
-const pres = new PuppeteerGenPowerPoint(undefined, {
+const pres = new PdfLapasPowerPoint(undefined, {
     fontMetrics: {
         // Measured in PowerPoint's PDF export of a deck using the face: at 10pt, the band's top is 0.45pt below
         // the baseline and it is 0.72pt tall, so -45 and 72 of 1000 units.
@@ -582,17 +582,17 @@ throws a `TypeError` naming the face. Pass your own to look fonts up elsewhere, 
 
 ```typescript
 import { readFileSync } from "node:fs";
-import { PuppeteerGenPowerPoint, readFontWinMetrics } from "@pdflapas/pptxgenjs";
+import { PdfLapasPowerPoint, readFontWinMetrics } from "@pdflapas/pptxgenjs";
 
 const brand = readFontWinMetrics(readFileSync("fonts/MyBrandSans-Regular.ttf"));
-const pres = new PuppeteerGenPowerPoint(undefined, {
+const pres = new PdfLapasPowerPoint(undefined, {
     resolveFontMetrics: face => (face === "My Brand Sans" ? { kind: "metrics", metrics: brand } : { kind: "unknown" }),
 });
 ```
 
 ```typescript
 // The same HTML on every machine: no installed font is read.
-const pres = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null });
+const pres = new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null });
 ```
 
 The default resolver lists the installed families once per process (`fc-list`), so a face that is not
@@ -633,10 +633,10 @@ and every face in the `@pdflapas/pptxgenjs/html` entry without a resolver keep t
 
 ```typescript
 import { readFileSync } from "node:fs";
-import { PuppeteerGenPowerPoint, readGlyphAdvances } from "@pdflapas/pptxgenjs";
+import { PdfLapasPowerPoint, readGlyphAdvances } from "@pdflapas/pptxgenjs";
 
 const brand = readGlyphAdvances(readFileSync("fonts/MyBrandSans-Regular.ttf"));
-const pres = new PuppeteerGenPowerPoint(undefined, {
+const pres = new PdfLapasPowerPoint(undefined, {
     // Only the regular face here: bold and italic runs keep their natural advances.
     resolveGlyphAdvances: (face, bold, italic) => (face === "My Brand Sans" && !bold && !italic ? { kind: "advances", advances: brand } : { kind: "unknown" }),
 });
@@ -652,8 +652,8 @@ them: a word is cut into pieces of one `letter-spacing` each, written as one wor
 PowerPoint's PDF export better, at the cost of larger output on text-heavy decks: on the repository's synthetic
 text and table decks, the Chromium PDF grows by 8% and 2%, the WASM PDF by 2.5% and 0.7%, the HTML by 9.5% and
 5.5%, and a text-heavy deck can grow more (about 25% for the Chromium PDF). `glyphPositions: "layout"` keeps the
-smaller output, with each glyph inside a word on the layout's advances. The other targets (`PuppeteerGen`,
-`PuppeteerGenLibreOffice`) default to `"layout"`; any other value, or `"device"` on a target without the rule,
+smaller output, with each glyph inside a word on the layout's advances. The other targets (`PdfLapas`,
+`PdfLapasLibreOffice`) default to `"layout"`; any other value, or `"device"` on a target without the rule,
 throws a `TypeError`.
 
 **Embedding the fonts in the HTML.** `embedFonts: "subset"` writes, for each face, weight and style the deck's
@@ -676,10 +676,10 @@ option needs one there:
 
 ```typescript
 import { readFileSync } from "node:fs";
-import { PuppeteerGen } from "@pdflapas/pptxgenjs/html";
+import { PdfLapas } from "@pdflapas/pptxgenjs/html";
 
 const brand = new Uint8Array(readFileSync("fonts/MyBrandSans-Regular.ttf"));
-const pres = new PuppeteerGen(undefined, {
+const pres = new PdfLapas(undefined, {
     embedFonts: "subset",
     resolveFontFile: face => (face === "My Brand Sans" ? { kind: "font", bytes: brand, index: 0 } : { kind: "unknown" }),
 });
@@ -697,7 +697,7 @@ no field for are a PdfLapas option, `options.pdfMetadata`, so the PptxGenJS-comp
 upstream:
 
 ```typescript
-const pres = new PuppeteerGen(undefined, {
+const pres = new PdfLapas(undefined, {
     pdfMetadata: {
         creator: "Acme Reports", // PDF /Creator, default "PdfLapas"
         producer: "Acme Reports 4.2", // PDF /Producer, default "PdfLapas"
@@ -725,7 +725,7 @@ WASM also writes them to the XMP packet; Puppeteer writes no XMP.
 - `defineLayout(layout: PresLayout): void`
     - Registers a custom page layout with width and height under its name; `pres.layout = name` applies it
 
-- `addFlow(slide: PuppeteerSlide, text: string | FlowTextProps[], options: FlowProps): Promise<{ slides, overflow }>`
+- `addFlow(slide: PdfLapasSlide, text: string | FlowTextProps[], options: FlowProps): Promise<{ slides, overflow }>`
     - Flows `addText()`'s runs through columns of a frame and onto new slides; see
       [Flowing text](#flowing-text-addflow)
 
@@ -754,7 +754,7 @@ WASM also writes them to the XMP packet; Puppeteer writes no XMP.
 ### Rendering a model (`modelToPdf`, `modelToHtml`)
 
 A model from `getModel()`, `parseModel()` or `@pdflapas/diff` (`blacklineModel`, `blacklineSideBySide`) renders as a
-deck does, with no `PuppeteerGen` around it:
+deck does, with no `PdfLapas` around it:
 
 ```typescript
 import { modelToHtml, modelToPdf } from "@pdflapas/pptxgenjs";
@@ -787,7 +787,7 @@ producer, pass `imageSources: { baseDir }` to confine them or `{ allowLocalPaths
 and one `CoreValidationError` listing every problem. `measureText(content, { width, style })` returns the lines a
 text box of that content breaks into and their positions, as the WASM renderer draws them. See [CORE.md](CORE.md).
 
-### PuppeteerSlide Class
+### PdfLapasSlide Class
 
 #### Methods
 
@@ -857,7 +857,7 @@ text box of that content breaks into and their positions, as the WASM renderer d
 
 ## CSS and Print Layout
 
-PuppeteerGen automatically generates CSS that:
+PdfLapas automatically generates CSS that:
 
 - Sets the correct page dimensions using `@page` CSS
 - Positions elements absolutely using the slide-container class
@@ -972,14 +972,14 @@ returns, the same PDF bytes) before rendering it. A deck with components still b
 thread, since component definitions cannot cross into a worker.
 
 ```typescript
-import PuppeteerGen from "@pdflapas/pptxgenjs";
+import PdfLapas from "@pdflapas/pptxgenjs";
 import { createWasmRendererPool, loadSystemFonts } from "@pdflapas/wasm";
 
 // Once, at startup: the workers load their fonts before this resolves.
 const renderer = await createWasmRendererPool({ fonts: await loadSystemFonts(), workers: 4 });
 
 // Per request.
-const pres = new PuppeteerGen(undefined, { renderer });
+const pres = new PdfLapas(undefined, { renderer });
 pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1 });
 const pdf = await pres.toPdf();
 
@@ -1031,11 +1031,11 @@ own `PdfkitRenderer` and the fonts parsed once, behind the same `PresentationRen
 builder. A render gives the same PDF bytes as `createPdfkitRenderer()` with the same options.
 
 ```typescript
-import PuppeteerGen from "@pdflapas/pptxgenjs";
+import PdfLapas from "@pdflapas/pptxgenjs";
 import { createPdfkitRendererPool, loadSystemFonts } from "@pdflapas/pdfkit";
 
 const renderer = await createPdfkitRendererPool({ fonts: await loadSystemFonts(), workers: 4 });
-const pres = new PuppeteerGen(undefined, { renderer });
+const pres = new PdfLapas(undefined, { renderer });
 pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1 });
 const pdf = await pres.toPdf();
 await renderer.close();
@@ -1072,12 +1072,12 @@ bytes as `@pdflapas/wasm` (CI compares them on every visual deck), takes the sam
 does not block the event loop. `@pdflapas/wasm` stays the default and recommended backend.
 
 ```typescript
-import PuppeteerGen from "@pdflapas/pptxgenjs";
+import PdfLapas from "@pdflapas/pptxgenjs";
 import { createNativeRendererPool } from "@pdflapas/native";
 import { loadSystemFonts } from "@pdflapas/wasm";
 
 const renderer = await createNativeRendererPool({ fonts: await loadSystemFonts(), threads: 4 });
-const pres = new PuppeteerGen(undefined, { renderer });
+const pres = new PdfLapas(undefined, { renderer });
 pres.addSlide().addText("Hello", { x: 1, y: 1, w: 4, h: 1 });
 const pdf = await pres.toPdf();
 await renderer.close();

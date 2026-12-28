@@ -7,7 +7,7 @@ import { renderedPage } from "./renderedPage";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { gridDecoration, paragraphLineBox } from "../packages/pptxgenjs/src/normalize/text";
 import { normalizeTable, normalizeText } from "./normalizers";
-import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapas, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { presentationCSS } from "../packages/pptxgenjs/src/render/slide";
 import type { InlineStyle } from "../packages/pptxgenjs/src/render/css";
 import { renderText } from "../packages/pptxgenjs/src/render/text";
@@ -686,7 +686,7 @@ describe("text normalization", () => {
 
 describe("text DOM rendering", () => {
     test("renders semantic rich runs, bullets, soft breaks, and links", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText(
@@ -723,20 +723,20 @@ describe("text DOM rendering", () => {
     // #819: measured against PowerPoint's PDF export of synthetic decks, PowerPoint's highlight over Latin text is a band
     // 1.222 em tall from 0.957 em above the baseline, whatever the face's line box; LibreOffice's fills the line box.
     test("writes the PowerPoint target's highlight band on the run, beside its background", () => {
-        const run = (presentation: PuppeteerGen, options: PptxGenJS.TextPropsOptions) => {
+        const run = (presentation: PdfLapas, options: PptxGenJS.TextPropsOptions) => {
             presentation.addSlide().addText([{ text: "Lorem", options }], { x: 1, y: 1, w: 4, h: 1, fontFace: "Arial", fontSize: 24 });
 
             return renderedPage(presentation).querySelector<HTMLElement>(".text-run");
         };
-        const powerPoint = run(new PuppeteerGenPowerPoint(), { highlight: "FFFF00" });
+        const powerPoint = run(new PdfLapasPowerPoint(), { highlight: "FFFF00" });
 
         expect([powerPoint?.dataset.highlightBand, powerPoint?.style.backgroundColor]).toEqual(["-0.957em 1.222em", "rgb(255, 255, 0)"]);
-        expect(run(new PuppeteerGenPowerPoint(), {})?.dataset.highlightBand).toBeUndefined();
-        expect(run(new PuppeteerGen(), { highlight: "FFFF00" })?.dataset.highlightBand).toBeUndefined();
+        expect(run(new PdfLapasPowerPoint(), {})?.dataset.highlightBand).toBeUndefined();
+        expect(run(new PdfLapas(), { highlight: "FFFF00" })?.dataset.highlightBand).toBeUndefined();
     });
 
     test("writes one paragraph element per paragraph PptxGenJS groups (genXmlTextBody STEP 4/5)", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText([{ text: "Intro", options: { breakLine: true } }, { text: "\nTITLE", options: { bold: true, breakLine: false } }, { text: "Description", options: { breakLine: true } }, { text: "Tail" }], {
@@ -756,7 +756,7 @@ describe("text DOM rendering", () => {
     });
 
     test("writes no run for the empty text after a run's last line feed in the next run's paragraph", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText(
@@ -777,7 +777,7 @@ describe("text DOM rendering", () => {
     });
 
     test("writes the bullet indent, start and number type that the marker only shows as a result", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText("Roman", { x: 1, y: 1, w: 4, h: 1, bullet: { type: "number", style: "romanLcParenR", numberStartAt: 3 } });
@@ -791,7 +791,7 @@ describe("text DOM rendering", () => {
     });
 
     test("hangs a bullet paragraph's wrapped lines under its first line's text, as PptxGenJS's marL and indent", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText("Level zero", { x: 1, y: 1, w: 4, h: 1, bullet: true });
@@ -808,7 +808,7 @@ describe("text DOM rendering", () => {
     });
 
     test("writes the run and line-box values CSS cannot state exactly as data attributes", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addText(
             [
@@ -837,7 +837,7 @@ describe("text DOM rendering", () => {
 
     test("states each underline's band and pieces, drawn over descenders, on both targets, and which strike stops at a wrap (#378, #396, #489, #948)", () => {
         const decorations = (target: "powerpoint" | "libreoffice") => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
 
             presentation.addSlide().addText(
                 [
@@ -875,7 +875,7 @@ describe("text DOM rendering", () => {
     });
 
     test("states the LibreOffice target's bands from the face's descent, in em (#489)", () => {
-        const presentation = new PuppeteerGen(undefined, { target: "libreoffice" });
+        const presentation = new PdfLapas(undefined, { target: "libreoffice" });
 
         presentation.addSlide().addText([{ text: "Lorem", options: { fontFace: "Arial", fontSize: 48, underline: { style: "sng" }, strike: "sngStrike" } }], { x: 1, y: 1, w: 6, h: 1 });
         const run = renderedPage(presentation).querySelector<HTMLElement>(".text-run");
@@ -891,7 +891,7 @@ describe("text DOM rendering", () => {
 
     test("writes every OOXML underline type and the double strike as pieces, with the target's geometry (#397, #569)", () => {
         const pieces = (target: "powerpoint" | "libreoffice") => {
-            const presentation = new PuppeteerGen(undefined, { target });
+            const presentation = new PdfLapas(undefined, { target });
             // `as`: PptxGenJS 4.0.1's types leave out words, which its runtime writes as u="words".
             const styles = ["dotted", "dashHeavy", "dashLongHeavy", "dotDotDash", "wavy", "wavyHeavy", "wavyDbl", "words" as "sng"] as const;
 
@@ -1160,7 +1160,7 @@ describe("text DOM rendering", () => {
     });
 
     test("rejects an underline style that is not an OOXML one", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         expect(() => {
             presentation.addSlide().addText("Lorem", { x: 1, y: 1, w: 4, h: 1, underline: { style: "squiggly" as "sng" } });
@@ -1169,7 +1169,7 @@ describe("text DOM rendering", () => {
     });
 
     test("keeps text transparency off the box and exposes direction and fit", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText("Vertical", {
@@ -1225,7 +1225,7 @@ describe("text DOM rendering", () => {
     // the first line's side at the bottom (PowerPoint's PDF export of synthetic decks, `vert`, `vert270` and `eaVert`
     // boxes 1in wide with 14pt Arial up to 1.3in past them), so the anchor is `unsafe`.
     test("turns vertical text sideways and anchors it across the lines, stacked text upright", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText("Down 中文", { x: 1, y: 1, w: 1, h: 3, vert: "vert", valign: "middle" });
@@ -1315,7 +1315,7 @@ describe("text DOM rendering", () => {
         expect(libreOffice.paragraphs[0]?.runs[0]?.characterSpacing).toBe(px(0));
         expect(libreOffice.margin.map(side => Number(side.toFixed(3)))).toEqual([4.8, 9.6, 4.8, 9.6]);
 
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText("Stacked", { ...options, x: 1, y: 1, w: 1, h: 3, vert: "wordArtVertRtl" });
         const box = renderedPage(presentation).querySelector<HTMLElement>(".slide-text");
@@ -1329,7 +1329,7 @@ describe("text DOM rendering", () => {
     // its height and overflowing it across from the anchor (its PDF export of a synthetic deck: the same glyph positions
     // as without fit, within 0.01pt).
     test("keeps a resize stacked box at its size and lets its columns overflow from the anchor on the PowerPoint target", () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
         const slide = presentation.addSlide();
 
         slide.addText("Lorem ipsum dolor", { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", x: 1, y: 1, w: 1, h: 2, fit: "resize", valign: "top" });
@@ -1360,7 +1360,7 @@ describe("text DOM rendering", () => {
         expect(bullet("Lorem", { bullet: true }, "libreoffice")?.column).toBeUndefined();
         expect(normalizeText("Lorem", { ...options, bullet: true, vert: "horz" }, "powerpoint").paragraphs[0]?.bullet?.column).toBeUndefined();
 
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText("Lorem", { ...options, x: 1, y: 1, w: 1, h: 3, bullet: { type: "number" } });
         const paragraph = renderedPage(presentation).querySelector<HTMLElement>(".text-paragraph");
@@ -1402,7 +1402,7 @@ describe("text DOM rendering", () => {
             [a, 0],
         ]);
 
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText(text, { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", paraSpaceAfter: 12, x: 1, y: 1, w: 1, h: 3 });
         const paragraph = renderedPage(presentation).querySelector<HTMLElement>(".text-paragraph");
@@ -1446,7 +1446,7 @@ describe("text DOM rendering", () => {
             [0, expect.closeTo(over, 3)],
         ]);
 
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText(text, { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", lineSpacing: 40, x: 1, y: 1, w: 1, h: 3 });
         const paragraph = renderedPage(presentation).querySelector<HTMLElement>(".text-paragraph");
@@ -1476,7 +1476,7 @@ describe("text DOM rendering", () => {
         expect(box("wordArtVertRtl", 20)).toMatchObject({ columnShift: expect.closeTo(over, 6), wrapShift: expect.closeTo(ownOver - over, 6) });
         // LibreOffice stacks one character per line, so it has no columns to shift.
         expect(normalizeText("Lorem ipsum dolor", { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", lineSpacing: 40 }).paragraphs[0]?.lineBox.wrapShift).toBeUndefined();
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText("Lorem ipsum dolor", { fontFace: "Arial", fontSize: 18, vert: "wordArtVert", lineSpacing: 40, x: 1, y: 1, w: 1, h: 1.6 });
         const paragraph = renderedPage(presentation).querySelector<HTMLElement>(".text-paragraph");
@@ -1640,7 +1640,7 @@ describe("text DOM rendering", () => {
         expect(normalizeText("Text", { vert: "eaVert" }).direction).toBe("eastAsianVertical");
         expect(normalizeText("Text", { vert: "mongolianVert" }, "powerpoint").direction).toBe("mongolianVertical");
 
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
         const slide = presentation.addSlide();
 
         slide.addText("Latin", { x: 1, y: 1, w: 1, h: 3, vert: "eaVert", valign: "middle" });
@@ -1672,7 +1672,7 @@ describe("text DOM rendering", () => {
         expect(upright?.verticalShift?.y).toBeGreaterThan(0);
         expect(runs("libreoffice", mixed).map(run => run.verticalShift)).toEqual([undefined, undefined]);
 
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText(mixed, { x: 1, y: 1, w: 1, h: 3, fontFace: "Calibri", fontSize: 28, vert: "eaVert" });
         const run = renderedPage(presentation).querySelector<HTMLElement>(".text-run");
@@ -1816,7 +1816,7 @@ describe("text DOM rendering", () => {
         expect(runs("libreoffice", { highlight: "FFFF00" }).map(run => run.highlightBand)).toEqual([undefined, undefined]);
         expect(runs("powerpoint", {}).map(run => run.highlightBand)).toEqual([undefined, undefined]);
 
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText(
             [
@@ -1973,7 +1973,7 @@ describe("text DOM rendering", () => {
 
     // PptxGenJS 4.0.1 writes cy="0" without `h`; a box shorter than its insets centres the text area on its midline.
     test("defaults a text box to zero height and collapses its insets onto the midline", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText("No height", { x: 1, y: 1, w: 2 });
@@ -1991,7 +1991,7 @@ describe("text DOM rendering", () => {
     // #690: PptxGenJS writes no insets for a box without margin or inset; LibreOffice turns the defaults with the text,
     // PowerPoint keeps them on the shape's sides, as both do written ones.
     test("turns a vertical text box's default insets on the LibreOffice target only", () => {
-        const margins = (presentation: PuppeteerGen) => {
+        const margins = (presentation: PdfLapas) => {
             const slide = presentation.addSlide();
 
             slide.addText("Down", { x: 1, y: 1, w: 1, h: 3, vert: "vert" });
@@ -2018,10 +2018,10 @@ describe("text DOM rendering", () => {
         const turned = [9.6, 4.8, 9.6, 4.8];
         const written = [32, 13.333, 21.333, 5.333];
         const inset = [19.2, 19.2, 19.2, 19.2];
-        const cell = margins(new PuppeteerGenPowerPoint())[6];
+        const cell = margins(new PdfLapasPowerPoint())[6];
 
-        expect(margins(new PuppeteerGen())).toEqual([turned, turned, written, inset, physical, physical, cell ?? []]);
-        expect(margins(new PuppeteerGenPowerPoint()).slice(0, 4)).toEqual([physical, physical, written, inset]);
+        expect(margins(new PdfLapas())).toEqual([turned, turned, written, inset, physical, physical, cell ?? []]);
+        expect(margins(new PdfLapasPowerPoint()).slice(0, 4)).toEqual([physical, physical, written, inset]);
     });
 
     // PptxGenJS writes no clip on a text body; PowerPoint and LibreOffice draw text past the box from its anchor.
@@ -2033,7 +2033,7 @@ describe("text DOM rendering", () => {
     });
 
     test("allows unwrapped text to overflow its box like DrawingML wrap none", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addText("This line is wider than its box", { x: 1, y: 1, w: 1, h: 1, wrap: false });
 
@@ -2045,7 +2045,7 @@ describe("text DOM rendering", () => {
     });
 
     test("renders arbitrary preset geometry behind text without duplicating object transforms", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText("Decision", {
@@ -2084,7 +2084,7 @@ describe("text DOM rendering", () => {
     });
 
     test("flips a text box's shape and text area but never mirrors its glyphs, as PowerPoint and LibreOffice draw it (#627)", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const flips = [
             { flipH: false, flipV: false },
             { flipH: true, flipV: false },
@@ -2127,7 +2127,7 @@ describe("text DOM rendering", () => {
 
     // The roundRect outline is the shape's SVG path; the box itself stays square, so a radius never clips the text.
     test("keeps a rounded text box square", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addText("Rounded", { x: 1, y: 1, w: 3, h: 1, shape: "roundRect", rectRadius: 0.4, fill: { color: "D9E2F3" } });
         const box = renderedPage(presentation).querySelector<HTMLElement>(".slide-text");
@@ -2141,7 +2141,7 @@ describe("text DOM rendering", () => {
     test("accepts the options PptxGenJS ignores and draws the same deck", () => {
         const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
         const deck = (extra: { text?: object; shape?: object }) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation
                 .addSlide()
@@ -2160,7 +2160,7 @@ describe("text DOM rendering", () => {
     test("draws no run's own shadow, as PptxGenJS writes none, and casts the text box's from every run's glyphs (#626)", () => {
         const runShadow = { type: "outer", color: "0000FF", blur: 3, offset: 3, angle: 45, opacity: 0.8 } as const;
         const deck = (runOptions: object) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             presentation.addSlide().addText(
                 [
@@ -2191,7 +2191,7 @@ describe("text DOM rendering", () => {
     });
 
     test("creates internal slide links and rejects empty hyperlink objects", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const first = presentation.addSlide();
 
         presentation.addSlide();
@@ -2252,7 +2252,7 @@ describe("underline forms (the `u` PptxGenJS 4.0.1 genXmlTextRunProperties write
         const xml = (await zip.file("ppt/slides/slide1.xml")?.async("string")) ?? "";
         const u = xml.match(/<a:r><a:rPr[^>]*? u="([^"]*)"/)?.[1];
         // Ours: the first run's decoration.
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         build(presentation.addSlide(), structuredClone(underline));
         const object = presentation.getModel().slides[0]?.objects[0];
@@ -2266,7 +2266,7 @@ describe("underline forms (the `u` PptxGenJS 4.0.1 genXmlTextRunProperties write
     });
 
     test("the HTML underlines a deprecated string underline in its style", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         // `as`: PptxGenJS's types declare only the object form; the deprecated string form is still written.
         const run = (text: string, underline: string): PptxGenJS.TextProps => ({ text, options: { underline } as unknown as PptxGenJS.TextPropsOptions });
 
@@ -2318,7 +2318,7 @@ describe("options PptxGenJS 4.0.1 has written once", () => {
 
         // The text only: PptxGenJS also writes `line: {}` into the box, which draws an outline here (a separate gap).
         const text = (add: TextPlace) => {
-            const presentation = new PuppeteerGen();
+            const presentation = new PdfLapas();
 
             add(presentation.addSlide());
             const object = presentation.getModel().slides[0]?.objects[0];
@@ -2417,7 +2417,7 @@ describe("paragraphs without a run", () => {
     });
 
     test("write the mark's line height into the HTML", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addText([{ text: "Heading\n\nBody", options: { fontSize: 12 } }], { x: 1, y: 1, w: 4, h: 2, fontSize: 8 });
         const heights = Array.from(renderedPage(presentation).querySelectorAll<HTMLElement>(".text-paragraph"), paragraph => parseFloat(paragraph.style.lineHeight));

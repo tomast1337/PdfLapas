@@ -6,7 +6,7 @@ import { join, relative, resolve } from "node:path";
 // RenderingTargetProfile and never a target's name, so a new target is one new file plus its RENDERING_TARGETS entry.
 const SRC = resolve(import.meta.dirname, "../packages/pptxgenjs/src");
 const TARGET_NAME = /["'`](?:powerpoint|libreoffice)["'`]/;
-// The entry classes that pick a target by name (PuppeteerGenLibreOffice, PuppeteerGenPowerPoint).
+// The entry classes that pick a target by name (PdfLapasLibreOffice, PdfLapasPowerPoint).
 const NAMES_TARGET = new Set(["node.ts"]);
 const TARGET_FILE_IMPORT = /from\s*["'][^"']*(?:target\/|\.\/)(?:powerpoint|libreoffice)["']/;
 

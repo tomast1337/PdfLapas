@@ -8,7 +8,7 @@ import { CoreValidationError, type DocumentInput, type DocumentSpec, flow, type 
 import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { PuppeteerSlide } from "../packages/pptxgenjs/src/PuppeteerSlide";
+import { PdfLapasSlide } from "../packages/pptxgenjs/src/PdfLapasSlide";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
@@ -555,7 +555,7 @@ describe.skipIf(!ready)("flowing text", () => {
     test("toPdf() builds the drawn deck's model once, for the PDF, the warnings, the flows and the regions", async () => {
         const spec = page(flow({ x: 0.5, y: 0.5, w: 3, h: 1 }, [{ runs: [`${LOREM} ${LOREM}`], id: "a" }], { id: "f", style: STYLE, continue: {} }));
         const options = { renderer, regions: true, layoutErrors: ["offPage"] } as const;
-        const built = vi.spyOn(PuppeteerSlide.prototype, "toModel");
+        const built = vi.spyOn(PdfLapasSlide.prototype, "toModel");
         const laid = await layoutSpec(spec, options);
         // Laying out measures with decks of its own; what toPdf() adds to that is the drawn deck, one build per page.
         const measuring = built.mock.calls.length;

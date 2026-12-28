@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { object, objectOffsets, pdfText } from "../packages/puppeteer/src/pdfUpdate";
 import { restrictedByFsType, restrictedFonts } from "../packages/puppeteer/src/fontEmbedding";
@@ -42,7 +42,7 @@ function fontDictionaries(pdf: Uint8Array): string[] {
 }
 
 async function cffDeck(): Promise<Uint8Array> {
-    const pptx = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+    const pptx = new PdfLapas(undefined, { renderer: "puppeteer" });
 
     pptx.addSlide().addText(WORDS.join(" "), { x: 1, y: 1, w: 6, h: 1, fontFace: CFF_FACE, fontSize: FONT_SIZE });
 

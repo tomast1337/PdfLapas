@@ -17,7 +17,7 @@ import type { PageSize, PageSizeInput } from "./pageLayouts";
 import { checkedPageSize, DEFAULT_PAGE_SIZE, gridPageSize, PPTX_LAYOUT_PAGE_SIZES } from "./pageLayouts";
 import type { TextInput } from "./normalize/text";
 import type { PptxAddSlideProps, PptxGenJSLike, PptxSectionProps, PptxSlideMasterProps, PptxTableToSlidesProps, PptxWriteBaseProps, PptxWriteFileProps, PptxWriteProps } from "./pptx";
-import { PuppeteerSlide } from "./PuppeteerSlide";
+import { PdfLapasSlide } from "./PdfLapasSlide";
 import type { MasterPlaceholder, PlaceholderMargin, SlideContext, SlideMaster } from "./slideContext";
 import { type HtmlPresentationDocument, lazyDocument, type PresentationRenderer, trustedModelToHtml } from "./render/document";
 import { checkedRenderer, trustedModelToPdf } from "./render/pdf";
@@ -35,7 +35,7 @@ function pptxEnum<Enum>(table: object): Enum {
 }
 
 /** Runtime adapters. The Node entry supplies jsdom, filesystem image paths and the shared WASM renderer by default. */
-export type PuppeteerGenOptions = {
+export type PdfLapasOptions = {
     /** Turns the toHtml() document into PDF bytes for toPdf() and writeFile(); every renderer reads the HTML (#69). */
     renderer?: PresentationRenderer;
     /**
@@ -53,7 +53,7 @@ export type PuppeteerGenOptions = {
     createDocument?: () => Document;
     /**
      * Whose rendering the PDF matches where LibreOffice and PowerPoint draw the same file differently: "libreoffice"
-     * (the default) or "powerpoint". PuppeteerGenLibreOffice and PuppeteerGenPowerPoint set it.
+     * (the default) or "powerpoint". PdfLapasLibreOffice and PdfLapasPowerPoint set it.
      */
     target?: RenderingTarget;
     /**
@@ -108,7 +108,7 @@ export type PuppeteerGenOptions = {
      * Where glyphs inside a word go: `"layout"` on the target's layout advances, or `"device"` where the target draws
      * them, at device widths (PowerPoint's 600 dpi positions, the font's hdmx widths): word starts and line breaks stay
      * the layout's, and so do word ends but in right-aligned and centred lines, which align by their last word's device
-     * end, as PowerPoint's do. `"device"` only on a target that has the rule (PuppeteerGenPowerPoint), where it is the
+     * end, as PowerPoint's do. `"device"` only on a target that has the rule (PdfLapasPowerPoint), where it is the
      * default; elsewhere the default is `"layout"`. A word is then often several pieces of its own letter-spacing, so
      * the PDF has more text objects and the HTML a `data-pieces` attribute on such words (docs/HTML_PROFILE.md), which
      * makes text-heavy output larger: `"layout"` keeps it smaller.
@@ -145,7 +145,7 @@ export type MeasuredLine = { paragraph: number; text: string; x: number; width: 
 export type TextMeasurement = { height: number; lines: MeasuredLine[]; warnings: string[] };
 
 // PptxGenJS 4.0.1 declares `PlaceholderType` but its instance has no such member (it reads undefined), so neither has this one.
-export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
+export class PdfLapas implements Omit<PptxGenJSLike, "PlaceholderType"> {
     private pageSize: PageSize;
     /** The name last assigned to `layout`; undefined until then, as in PptxGenJS. */
     private layoutName: string | undefined;
@@ -160,7 +160,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     // Only what the caller sets: PptxGenJS's defaults ("PptxGenJS", "PptxGenJS Presentation", "1") are its branding,
     // not the caller's, so an unset one reads "" and reaches neither the HTML nor the PDF (owner decision, #102).
     private metadata: PresentationMetadata = {};
-    /** `PuppeteerGenOptions.pdfMetadata`, checked: PdfLapas's own properties, kept apart from PptxGenJS's `pres.*`. */
+    /** `PdfLapasOptions.pdfMetadata`, checked: PdfLapas's own properties, kept apart from PptxGenJS's `pres.*`. */
     private readonly pdfMetadata: PresentationMetadata;
     /** The `slideNumber` set last on any slide: PptxGenJS writes it to the master, which slide numbers inherit from. */
     private masterSlideNumber: PptxGenJS.SlideNumberProps | null = null;
@@ -169,13 +169,13 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
     private readonly components = new ComponentRegistry();
     /** What PptxGenJS writes onto run options objects the deck shares between boxes, which its slides read and extend. */
     private readonly sharedRunOptions: SharedRunOptions = new WeakMap();
-    /** The `shadow` objects given to the deck's objects so far, to note one given again (PuppeteerSlide.noteSharedShadow). */
+    /** The `shadow` objects given to the deck's objects so far, to note one given again (PdfLapasSlide.noteSharedShadow). */
     private readonly shadowsSeen = new WeakSet<object>();
     /** The chart options objects the deck's addChart() calls were given, which its slides read and extend. */
     private readonly chartOptionsSeen = new WeakSet<object>();
-    private slides: PuppeteerSlide[] = [];
+    private slides: PdfLapasSlide[] = [];
     /** The last continuation slide each slide's flows added, which a later flow's continuation slides follow. */
-    private readonly flowEnds = new WeakMap<PuppeteerSlide, PuppeteerSlide>();
+    private readonly flowEnds = new WeakMap<PdfLapasSlide, PdfLapasSlide>();
     /** defineSlideMaster() layouts by `title`; the first one defined under a title wins, as PptxGenJS finds it first. */
     private readonly masters = new Map<string, SlideMaster>();
     private readonly renderer: PresentationRenderer | undefined;
@@ -201,8 +201,8 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
      */
     protected htmlModule: string | undefined;
 
-    constructor(pageSize: PageSizeInput = DEFAULT_PAGE_SIZE, options: PuppeteerGenOptions = {}) {
-        this.pageSize = checkedPageSize("new PuppeteerGen(pageSize)", pageSize);
+    constructor(pageSize: PageSizeInput = DEFAULT_PAGE_SIZE, options: PdfLapasOptions = {}) {
+        this.pageSize = checkedPageSize("new PdfLapas(pageSize)", pageSize);
         this.presLayoutName = pageSize === DEFAULT_PAGE_SIZE ? PPTX_DEFAULTS.presentation.layouts.LAYOUT_16x9.presLayoutName : this.pageSize.name;
         this.renderer = options.renderer;
         const resolver = imageResolver(options, resolveRemoteImageSource);
@@ -222,7 +222,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
             this.target = options.target;
         } else {
             throw new TypeError(
-                `PuppeteerGen option \`target\` must be one of ${Object.keys(RENDERING_TARGETS)
+                `PdfLapas option \`target\` must be one of ${Object.keys(RENDERING_TARGETS)
                     .map(name => `"${name}"`)
                     .join(", ")}, got ${JSON.stringify(options.target)}`,
             );
@@ -231,18 +231,18 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         // `glyphPositions`, checked: "device" means nothing on a target without the rule, so it is refused there; left
         // out, it is "device" on a target with the rule.
         if (options.glyphPositions !== undefined && options.glyphPositions !== "layout" && options.glyphPositions !== "device") {
-            throw new TypeError(`PuppeteerGen option \`glyphPositions\` must be "layout" or "device", or left out; got ${JSON.stringify(options.glyphPositions)}`);
+            throw new TypeError(`PdfLapas option \`glyphPositions\` must be "layout" or "device", or left out; got ${JSON.stringify(options.glyphPositions)}`);
         }
 
         if (options.glyphPositions === "device" && RENDERING_TARGETS[this.target].inWordDeviceAdvances === undefined) {
-            throw new TypeError(`PuppeteerGen option \`glyphPositions: "device"\` needs a target that draws glyphs inside a word at device widths, and target "${this.target}" does not; use PuppeteerGenPowerPoint, or leave the option out`);
+            throw new TypeError(`PdfLapas option \`glyphPositions: "device"\` needs a target that draws glyphs inside a word at device widths, and target "${this.target}" does not; use PdfLapasPowerPoint, or leave the option out`);
         }
 
         // `layoutErrors`, checked: a misspelled code would otherwise never fail the build.
         const layoutErrors = options.layoutErrors ?? [];
 
         if (!Array.isArray(layoutErrors) || !layoutErrors.every(code => LAYOUT_WARNING_CODES.includes(code))) {
-            throw new TypeError(`PuppeteerGen option \`layoutErrors\` must be an array of ${LAYOUT_WARNING_CODES.map(code => `"${code}"`).join(", ")}; got ${JSON.stringify(options.layoutErrors)}`);
+            throw new TypeError(`PdfLapas option \`layoutErrors\` must be an array of ${LAYOUT_WARNING_CODES.map(code => `"${code}"`).join(", ")}; got ${JSON.stringify(options.layoutErrors)}`);
         }
 
         this.layoutErrors = new Set(layoutErrors);
@@ -255,11 +255,11 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         this.componentDocument = lazyDocument(this.createDocument);
 
         if (options.embedFonts !== undefined && options.embedFonts !== "subset") {
-            throw new TypeError(`PuppeteerGen option \`embedFonts\` must be "subset" or left out, got ${JSON.stringify(options.embedFonts)}`);
+            throw new TypeError(`PdfLapas option \`embedFonts\` must be "subset" or left out, got ${JSON.stringify(options.embedFonts)}`);
         }
 
         if (options.embedFonts !== undefined && typeof options.resolveFontFile !== "function") {
-            throw new TypeError('PuppeteerGen option `embedFonts: "subset"` needs `resolveFontFile` to read the fonts: pass one, or use the Node entry ("@pdflapas/pptxgenjs"), which asks fontconfig');
+            throw new TypeError('PdfLapas option `embedFonts: "subset"` needs `resolveFontFile` to read the fonts: pass one, or use the Node entry ("@pdflapas/pptxgenjs"), which asks fontconfig');
         }
 
         this.fontFiles = options.embedFonts === undefined ? undefined : (options.resolveFontFile ?? undefined);
@@ -483,7 +483,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
 
         // The margins placeholder fills write onto their shared `_bodyProp`, in slide order, as PptxGenJS writes the file.
         const writtenMargins = new Map<MasterPlaceholder, PlaceholderMargin>();
-        // The slots of stacking by glyph ink the slides take, in file order (PuppeteerSlide.toModel).
+        // The slots of stacking by glyph ink the slides take, in file order (PdfLapasSlide.toModel).
         const inkCarry = { next: 0, marked: [] };
         const grid = RENDERING_TARGETS[this.target].pageGrid;
 
@@ -602,7 +602,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
 
     /** PDF bytes from the configured renderer; nothing is written to disk. */
     async toPdf(): Promise<Uint8Array> {
-        const renderer = checkedRenderer("toPdf()", this.renderer, 'pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
+        const renderer = checkedRenderer("toPdf()", this.renderer, 'pass { renderer } to the PdfLapas constructor, or use the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
         const model = this.sharedModel();
 
         // Measuring needs the HTML here, so the renderer draws that document rather than build its own (the same bytes).
@@ -636,7 +636,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
      * (`vert` "wordArtVert" or "wordArtVertRtl") throws.
      */
     async measureText(text: TextInput, options: PptxGenJS.TextPropsOptions = {}): Promise<TextMeasurement> {
-        const renderer = checkedRenderer("measureText()", this.renderer, 'pass { renderer } to the PuppeteerGen constructor, or use the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
+        const renderer = checkedRenderer("measureText()", this.renderer, 'pass { renderer } to the PdfLapas constructor, or use the Node entry ("@pdflapas/pptxgenjs") for its default WASM renderer');
 
         if (typeof renderer.measureText !== "function") {
             throw new Error(
@@ -647,7 +647,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         // The box on a slide of its own, which no slide of the deck sees: its warnings and the run options PptxGenJS
         // writes onto are its own, so measuring changes nothing the deck draws.
         const warnings = new Set<string>();
-        const slide = new PuppeteerSlide({
+        const slide = new PdfLapasSlide({
             ...this.slideContext(0, null),
             warn: message => warnings.add(message),
             sharedRunOptions: new WeakMap(),
@@ -738,9 +738,9 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         }
     }
 
-    addSlide(props?: PptxAddSlideProps | undefined): PuppeteerSlide;
-    addSlide(masterName?: string | undefined): PuppeteerSlide;
-    addSlide(props?: unknown): PuppeteerSlide {
+    addSlide(props?: PptxAddSlideProps | undefined): PdfLapasSlide;
+    addSlide(masterName?: string | undefined): PdfLapasSlide;
+    addSlide(props?: unknown): PdfLapasSlide {
         // A string is PptxGenJS's deprecated master name argument. `as`: PptxGenJS reads `masterName` off any object.
         const masterName = typeof props === "object" && props !== null ? (props as PptxAddSlideProps).masterName : props;
         const found = this.findMaster(masterName);
@@ -764,7 +764,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         };
         const master = found.kind === "master" ? found.master : found.kind === "default" ? defaultMaster : null;
         const slideIndex = this.slides.length;
-        const slide: PuppeteerSlide = new PuppeteerSlide({
+        const slide: PdfLapasSlide = new PdfLapasSlide({
             ...this.slideContext(slideIndex, master),
             slidePosition: () => this.slides.indexOf(slide),
             // addTableDefinition adds autoPage continuation slides on the master of the table's slide.
@@ -867,7 +867,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
             throw new TypeError(`defineSlideMaster({ title: ${JSON.stringify(master.title)} }) \`margin\` must be inches, a number or [top, right, bottom, left], got ${JSON.stringify(margin)}`);
         }
 
-        const layer = new PuppeteerSlide({
+        const layer = new PdfLapasSlide({
             ...this.slideContext(this.slides.length, null),
             continuationSlide: () => {
                 throw new Error("A slide master has no autoPage continuation slides: PptxGenJS master objects hold no table.");
@@ -968,7 +968,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
      * warning also reports. Throws a TypeError for an option a flow cannot honour and a RangeError for a column with
      * no width or too short for one line.
      */
-    async addFlow(slide: PuppeteerSlide, text: string | readonly FlowTextProps[], options: FlowProps): Promise<{ slides: PuppeteerSlide[]; overflow: PptxGenJS.TextProps[] }> {
+    async addFlow(slide: PdfLapasSlide, text: string | readonly FlowTextProps[], options: FlowProps): Promise<{ slides: PdfLapasSlide[]; overflow: PptxGenJS.TextProps[] }> {
         const laid = await layoutCompatFlow(text, options, this.pageSize, RENDERING_TARGETS[this.target].emptyNumberedParagraph, (runs, boxOptions) => this.measureText(runs, boxOptions));
 
         if (laid.kind === "invalid") {
@@ -976,7 +976,7 @@ export class PuppeteerGen implements Omit<PptxGenJSLike, "PlaceholderType"> {
         }
 
         const masterName = options.continue?.masterName;
-        const slides: PuppeteerSlide[] = [];
+        const slides: PdfLapasSlide[] = [];
         // An earlier flow's continuation slides, and theirs, stay before this one's, so each flow reads on in order.
         let end = slide;
 

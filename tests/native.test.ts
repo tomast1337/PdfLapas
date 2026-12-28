@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import * as esbuild from "esbuild";
 import { createNativeRenderer, createNativeRendererPool, nativeTarget } from "../packages/native/src/node";
 import { createNativeRenderer as createOutsideBun, createNativeRendererPool as createPoolOutsideBun } from "../packages/native/src/index";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { populateParityFixture } from "./visual/fixture";
@@ -130,11 +130,11 @@ describe.skipIf(!canRender)("native backend render", () => {
         using native = await createNativeRenderer(options);
         await using pool = await createNativeRendererPool({ ...options, threads: 4 });
         const wasm = await createWasmRenderer(options);
-        const decks: [string, PuppeteerGen][] = [["fixture", new PuppeteerGen()]];
+        const decks: [string, PdfLapas][] = [["fixture", new PdfLapas()]];
 
         populateParityFixture(decks[0]![1]);
         for (const [name, deck] of Object.entries(DECKS)) {
-            decks.push([name, deck.populate(new PuppeteerGen(PAGE))]);
+            decks.push([name, deck.populate(new PdfLapas(PAGE))]);
         }
 
         const different: string[] = [];
@@ -170,7 +170,7 @@ describe.skipIf(!canRender)("native backend render", () => {
         const different: string[] = [];
 
         for (const [name, deck] of Object.entries(DECKS)) {
-            const document = await deck.populate(new PuppeteerGen(PAGE)).toHtml();
+            const document = await deck.populate(new PdfLapas(PAGE)).toHtml();
 
             if (JSON.stringify(await wasm.measureText(document)) !== JSON.stringify(await native.measureText(document)) || wasm.componentDisplayList(document) !== native.componentDisplayList(document)) {
                 different.push(name);
@@ -182,12 +182,12 @@ describe.skipIf(!canRender)("native backend render", () => {
 
         expect(await native.documentDisplayList(paged)).toBe(await wasm.documentDisplayList(paged));
         await expect(native.measureText(paged)).rejects.toThrow("only a PdfLapas profile document");
-        // With a native renderer PuppeteerGen measures text, as with the WASM one.
-        const deck = new PuppeteerGen(PAGE, { renderer: native });
+        // With a native renderer PdfLapas measures text, as with the WASM one.
+        const deck = new PdfLapas(PAGE, { renderer: native });
 
         expect((await deck.measureText("Hello", { x: 1, y: 1, w: 2, h: 1 })).lines).toHaveLength(1);
         // warnings() and missingFonts() are the last call's, measureText and the display lists included (#1136).
-        const missing = new PuppeteerGen(PAGE);
+        const missing = new PdfLapas(PAGE);
 
         missing.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1, fontFace: "No Such Face", objectName: "Body" });
         const missingDocument = await missing.toHtml();
@@ -245,7 +245,7 @@ describe.skipIf(!canRender)("native backend render", () => {
     test("the pool fails each document with the WASM renderer's error and goes on", async () => {
         await using pool = await createNativeRendererPool({ fonts: systemFonts, threads: 2 });
         const wasm = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1, objectName: "Title" });
         const document = await pres.toHtml();
@@ -262,7 +262,7 @@ describe.skipIf(!canRender)("native backend render", () => {
 
     test("the pool applies onMissingFont, frees the event loop and rejects what is in flight when closed", async () => {
         const strict = await createNativeRendererPool({ fonts: systemFonts, threads: 1, onMissingFont: "throw" });
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1, fontFace: "No Such Face", objectName: "Body" });
         await expect(strict.render(await pres.toHtml())).rejects.toThrow("No Such Face");
@@ -274,7 +274,7 @@ describe.skipIf(!canRender)("native backend render", () => {
         // render() hands the document to the thread and returns: its promise is still pending right after the call (one
         // already settled would win the race), and the event loop runs a timer while the thread draws. Whether the timer
         // or the render ends first depends on the runner's speed, so only that both happen is checked (#1010).
-        const big = DECKS.shapes!.populate(new PuppeteerGen(PAGE));
+        const big = DECKS.shapes!.populate(new PdfLapas(PAGE));
         const pending = Symbol("pending");
         const rendering = pool.render(await big.toHtml());
         const events: string[] = [];
@@ -297,7 +297,7 @@ describe.skipIf(!canRender)("native backend render", () => {
     test("fails with the WASM renderer's errors", async () => {
         using native = await createNativeRenderer({ fonts: systemFonts });
         const wasm = await createWasmRenderer({ fonts: systemFonts });
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1, objectName: "Title" });
         const { html, pageSize } = await pres.toHtml();
@@ -315,7 +315,7 @@ describe.skipIf(!canRender)("native backend render", () => {
 
     test("applies onUnsupported and onMissingFont as the WASM renderer does", async () => {
         using native = await createNativeRenderer({ fonts: systemFonts, onMissingFont: "throw" });
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1, fontFace: "No Such Face", objectName: "Body" });
         await expect(native.render(await pres.toHtml())).rejects.toThrow("No Such Face");
@@ -351,6 +351,6 @@ describe.skipIf(!canRender)("native backend render", () => {
 
         native.close();
         native.close();
-        await expect(native.render(await new PuppeteerGen(PAGE).toHtml())).rejects.toThrow("This native renderer is closed");
+        await expect(native.render(await new PdfLapas(PAGE).toHtml())).rejects.toThrow("This native renderer is closed");
     });
 });

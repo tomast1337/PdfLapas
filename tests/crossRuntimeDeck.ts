@@ -1,4 +1,4 @@
-import type { PuppeteerGen as CorePuppeteerGen } from "../packages/pptxgenjs/src/PuppeteerGen";
+import type { PdfLapas as CorePdfLapas } from "../packages/pptxgenjs/src/PdfLapas";
 
 /**
  * Runs in Node and, from its source text, in Chromium (tests/htmlBrowser.test.ts), so it uses only its
@@ -7,7 +7,7 @@ import type { PuppeteerGen as CorePuppeteerGen } from "../packages/pptxgenjs/src
  * shortcut: no chart, because ECharts' SVG still differs between jsdom and Chromium; add one when chart
  * output is runtime-independent (charts stay an opaque subtree until #69 phase 8).
  */
-export function buildCrossRuntimeDeck(Gen: typeof CorePuppeteerGen, png: string): CorePuppeteerGen {
+export function buildCrossRuntimeDeck(Gen: typeof CorePdfLapas, png: string): CorePdfLapas {
     const pres = new Gen();
 
     pres.registerComponent("test/badge", 1, { render: props => `<strong style="color: #17365D">${String(props.label)}</strong>` });

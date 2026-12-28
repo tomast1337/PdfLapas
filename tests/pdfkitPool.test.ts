@@ -4,7 +4,7 @@ import { type HtmlPresentationDocument, IMAGE_PIXEL_LIMITS } from "@pdflapas/mod
 import { createPdfkitRendererPool as browserCreatePdfkitRendererPool } from "../packages/pdfkit/src/browser";
 import { createPdfkitRenderer, createPdfkitRendererPool, loadSystemFonts, PdfkitWorkerPool } from "../packages/pdfkit/src/node";
 import type { PoolWorkerData } from "../packages/pdfkit/src/nodeWorker";
-import { PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapas, PdfLapasLibreOffice, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { populateParityFixture } from "./visual/fixture";
 import { DECKS } from "./visual/wasm/decks";
@@ -21,7 +21,7 @@ const documents: HtmlPresentationDocument[] = [];
 
 for (const name of ["text", "tables", "images", "emoji", "shapes"]) {
     const deck = DECKS[name];
-    const presentation = new PuppeteerGen(PAGE);
+    const presentation = new PdfLapas(PAGE);
 
     if (deck === undefined) {
         throw new Error(`No ${name} deck in tests/visual/wasm/decks.ts`);
@@ -46,13 +46,13 @@ afterAll(() => pool.close());
 
 describe("createPdfkitRendererPool", () => {
     test("renders the same bytes, warnings and errors as one PdfkitRenderer, on every deck and both targets", async () => {
-        const populators: [string, (presentation: PuppeteerGen) => void][] = [["fixture", populateParityFixture]];
+        const populators: [string, (presentation: PdfLapas) => void][] = [["fixture", populateParityFixture]];
 
         for (const [name, deck] of Object.entries(DECKS)) {
             populators.push([name, presentation => deck.populate(presentation)]);
         }
 
-        for (const Gen of [PuppeteerGenLibreOffice, PuppeteerGenPowerPoint]) {
+        for (const Gen of [PdfLapasLibreOffice, PdfLapasPowerPoint]) {
             for (const [name, populate] of populators) {
                 const presentation = new Gen();
 
@@ -106,7 +106,7 @@ describe("createPdfkitRendererPool", () => {
     });
 
     test("applies onUnsupported and onMissingFont as one PdfkitRenderer does", async () => {
-        const keycap = new PuppeteerGen(PAGE, { target: "powerpoint" });
+        const keycap = new PdfLapas(PAGE, { target: "powerpoint" });
 
         keycap.addSlide().addText("x1\uFE0F\u20E3", { x: 1, y: 1, w: 3, h: 1, fontFace: "Arial" });
         const document = await keycap.toHtml();
@@ -116,7 +116,7 @@ describe("createPdfkitRendererPool", () => {
         expect(await strict.render(document).catch((error: unknown) => error)).toEqual(expected);
         expect(strict.warnings()).toEqual(["slide 1: object 'Text 0': a keycap is drawn as its base character, without its ring"]);
         await strict.close();
-        const missing = new PuppeteerGen(PAGE);
+        const missing = new PdfLapas(PAGE);
 
         missing.addSlide().addText("Missing", { x: 1, y: 1, w: 4, h: 1, fontFace: "No Such Face" });
         const reported: string[] = [];

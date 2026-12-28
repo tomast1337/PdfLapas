@@ -4,11 +4,11 @@ import { inches, inchesToPixels, pixelsToPoints, pointsToPixels, pt as points, p
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
-import DefaultExport, { PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/index";
+import DefaultExport, { PdfLapas, PdfLapasLibreOffice, PdfLapasPowerPoint, PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/index";
 import { FONT_WIN_METRICS } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { normalizeText } from "./normalizers";
-import { modelToHtml, parseModel } from "../packages/pptxgenjs/src/html";
+import { modelToHtml, parseModel, PdfLapas as CorePdfLapas, PuppeteerGen as CorePuppeteerGen } from "../packages/pptxgenjs/src/html";
 import { KERNING_CASES } from "./visual/fixture";
 
 afterAll(closeBrowser);
@@ -32,7 +32,7 @@ const drawn = <Box extends { baseline: number; markBaseline?: number; breakBasel
 /** HTML paragraph attributes with their baselines where the renderers draw a first line. */
 const drawnAttributes = (html: string | undefined) => (html?.includes('data-baseline-grid="0.16px"') ? html.replace(/(data-(?:line|mark|break)-baseline=")([^"]*)/g, (_, name: string, value: string) => `${name}${onGrid(Number(value))}`) : html);
 
-function deck(presentation: PuppeteerGen): PuppeteerGen {
+function deck(presentation: PdfLapas): PdfLapas {
     const slide = presentation.addSlide();
 
     slide.addText("Text box", { x: 1, y: 1, w: 3, h: 1, fontSize: 10 });
@@ -49,30 +49,41 @@ function deck(presentation: PuppeteerGen): PuppeteerGen {
     return presentation;
 }
 
-const runStyles = async (presentation: PuppeteerGen) => [...(await presentation.toHtml()).html.matchAll(/class="text-run"[^>]*style="([^"]*)"/g)].map(match => match[1]);
+const runStyles = async (presentation: PdfLapas) => [...(await presentation.toHtml()).html.matchAll(/class="text-run"[^>]*style="([^"]*)"/g)].map(match => match[1]);
 
 describe("rendering targets", () => {
-    test("the default export and PuppeteerGen keep the LibreOffice target; both named targets are PuppeteerGen subclasses", async () => {
-        expect(DefaultExport).toBe(PuppeteerGen);
-        for (const Target of [PuppeteerGenLibreOffice, PuppeteerGenPowerPoint]) {
-            expect(new Target()).toBeInstanceOf(PuppeteerGen);
+    test("the default export and PdfLapas keep the LibreOffice target; both named targets are PdfLapas subclasses", async () => {
+        expect(DefaultExport).toBe(PdfLapas);
+        for (const Target of [PdfLapasLibreOffice, PdfLapasPowerPoint]) {
+            expect(new Target()).toBeInstanceOf(PdfLapas);
         }
 
-        expect(await runStyles(deck(new PuppeteerGenLibreOffice()))).toEqual(await runStyles(deck(new PuppeteerGen())));
+        expect(await runStyles(deck(new PdfLapasLibreOffice()))).toEqual(await runStyles(deck(new PdfLapas())));
+    });
+
+    test("the names before the rename to PdfLapas are the same classes", () => {
+        expect(PuppeteerGen).toBe(PdfLapas);
+        expect(PuppeteerGenLibreOffice).toBe(PdfLapasLibreOffice);
+        expect(PuppeteerGenPowerPoint).toBe(PdfLapasPowerPoint);
+        expect(CorePuppeteerGen).toBe(CorePdfLapas);
+
+        const deck: PuppeteerGen = new PuppeteerGenPowerPoint();
+
+        expect(deck).toBeInstanceOf(PdfLapas);
     });
 
     // PptxGenJS inherits kern="1200" (presentation.xml defaultTextStyle) and writes kern="0" with charSpacing.
     test("the PowerPoint target writes font-kerning: none on runs under 12pt or with charSpacing, the LibreOffice target on none", async () => {
         // Without glyph advances: with them every run on the advance grid is drawn unkerned, its letter-spacing carrying the `kern` pairs.
-        const unkerned = (await runStyles(deck(new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: null })))).map(style => style?.includes("font-kerning: none;"));
+        const unkerned = (await runStyles(deck(new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: null })))).map(style => style?.includes("font-kerning: none;"));
 
         // Text box, table cell, 14pt run, 14pt run with charSpacing, slide number (written last).
         expect(unkerned).toEqual([true, true, false, true, true]);
-        for (const style of await runStyles(deck(new PuppeteerGenLibreOffice()))) {
+        for (const style of await runStyles(deck(new PdfLapasLibreOffice()))) {
             expect(style).not.toContain("font-kerning");
         }
 
-        expect((await deck(new PuppeteerGenPowerPoint()).toHtml()).html).not.toContain('name="pdflapas-target"');
+        expect((await deck(new PdfLapasPowerPoint()).toHtml()).html).not.toContain('name="pdflapas-target"');
     });
 
     test("normalization marks runs unkerned only for the PowerPoint target", () => {
@@ -114,19 +125,19 @@ describe("rendering targets", () => {
 
         expect(powerPoint?.syntheticBold).toBe(0.0286);
         expect(powerPoint?.syntheticItalic).toBe(1 / 3);
-        const html = async (presentation: PuppeteerGen) => {
+        const html = async (presentation: PdfLapas) => {
             presentation.addSlide().addText([{ text: "Bold", options: { bold: true } }, { text: "Italic", options: { italic: true } }, { text: "Plain" }], { x: 1, y: 1, w: 3, h: 1 });
 
             return [...(await presentation.toHtml()).html.matchAll(/<span class="text-run"([^>]*)>/g)].map(match => match[1]);
         };
-        const [bold, italic, plain] = await html(new PuppeteerGenLibreOffice());
+        const [bold, italic, plain] = await html(new PdfLapasLibreOffice());
 
         expect(bold).toContain(' data-synthetic-bold="0.03333333333333333"');
         expect(bold).not.toContain("data-synthetic-italic");
         expect(italic).toContain(' data-synthetic-italic="0.3462535606"');
         expect(italic).not.toContain("data-synthetic-bold");
         expect(plain).not.toContain("data-synthetic");
-        const [powerPointBold, powerPointItalic, powerPointPlain] = await html(new PuppeteerGenPowerPoint());
+        const [powerPointBold, powerPointItalic, powerPointPlain] = await html(new PdfLapasPowerPoint());
 
         expect(powerPointBold).toContain(' data-synthetic-bold="0.0286"');
         expect(powerPointBold).not.toContain("data-synthetic-italic");
@@ -154,14 +165,14 @@ describe("rendering targets", () => {
         ]);
         expect(spacing()).toEqual(spacing("libreoffice"));
 
-        const margins = async (presentation: PuppeteerGen) => {
+        const margins = async (presentation: PdfLapas) => {
             presentation.addSlide().addText("Para one\nPara two", { x: 1, y: 1, w: 3, h: 2, fontSize: 18, paraSpaceBefore: 6, paraSpaceAfter: 18 });
 
             return [...(await presentation.toHtml()).html.matchAll(/class="text-paragraph"[^>]*margin-top: ([^;]*); margin-bottom: ([^;]*);/g)].map(match => `${match[1]} ${match[2]}`);
         };
 
-        expect(await margins(new PuppeteerGenPowerPoint())).toEqual(["0px 0px", "32px 0px"]);
-        expect(await margins(new PuppeteerGenLibreOffice())).toEqual(["0px 24px", "8px 0px"]);
+        expect(await margins(new PdfLapasPowerPoint())).toEqual(["0px 0px", "32px 0px"]);
+        expect(await margins(new PdfLapasLibreOffice())).toEqual(["0px 24px", "8px 0px"]);
     });
 
     // Measured against PowerPoint's PDF export: 18pt Arial with paraSpaceBefore 12 has its first baseline 17.05pt
@@ -180,23 +191,23 @@ describe("rendering targets", () => {
         // Table cells go through the same text normalization. PptxGenJS writes a cell's paraSpaceBefore (genXmlTextBody)
         // although its TableCellProps type leaves it out.
         const options: PptxGenJS.TableCellProps & { paraSpaceBefore: number } = { paraSpaceBefore: 12 };
-        const cell = (presentation: PuppeteerGen) => {
+        const cell = (presentation: PdfLapas) => {
             presentation.addSlide().addTable([[{ text: "One\nTwo", options }]], { x: 1, y: 1, w: 3 });
 
             return presentation.getModel().slides[0]?.objects.flatMap(object => (object.kind === "table" ? object.table.rows.flatMap(row => row.cells.flatMap(cell => cell.text.paragraphs.map((paragraph): number => paragraph.spaceBefore))) : []));
         };
 
-        expect(cell(new PuppeteerGenPowerPoint())).toEqual([0, 16]);
-        expect(cell(new PuppeteerGenLibreOffice())).toEqual([0, 16]);
+        expect(cell(new PdfLapasPowerPoint())).toEqual([0, 16]);
+        expect(cell(new PdfLapasLibreOffice())).toEqual([0, 16]);
 
-        const margins = async (presentation: PuppeteerGen) => {
+        const margins = async (presentation: PdfLapas) => {
             presentation.addSlide().addText("Para one\nPara two", { x: 1, y: 1, w: 3, h: 2, fontSize: 18, paraSpaceBefore: 12 });
 
             return [...(await presentation.toHtml()).html.matchAll(/class="text-paragraph"[^>]*margin-top: ([^;]*);/g)].map(match => match[1]);
         };
 
-        expect(await margins(new PuppeteerGenPowerPoint())).toEqual(["0px", "16px"]);
-        expect(await margins(new PuppeteerGenLibreOffice())).toEqual(["0px", "16px"]);
+        expect(await margins(new PdfLapasPowerPoint())).toEqual(["0px", "16px"]);
+        expect(await margins(new PdfLapasLibreOffice())).toEqual(["0px", "16px"]);
     });
 
     // Runs ending with "\n" share one <a:p>, PptxGenJS writes an <a:pPr> before each and keeps the line feeds in <a:t>.
@@ -225,15 +236,15 @@ describe("rendering targets", () => {
 
         expect(bullets).toEqual(["•", "•"]);
 
-        const html = async (presentation: PuppeteerGen) => {
+        const html = async (presentation: PdfLapas) => {
             presentation.addSlide().addText(runs(), { x: 1, y: 1, w: 3, h: 2, fontSize: 12, fontFace: "Arial", align: "left" });
             const page = (await presentation.toHtml()).html;
 
             return [...page.matchAll(/class="text-paragraph"[^>]*margin-top: ([^;]*);/g)].map(match => match[1]).concat(String(page.match(/data-mark-baseline/g)?.length ?? 0));
         };
 
-        expect(await html(new PuppeteerGenPowerPoint())).toEqual(["0px", "12px", "12px", "1"]);
-        expect(await html(new PuppeteerGenLibreOffice())).toEqual(["0px", "8px", "0px", "0"]);
+        expect(await html(new PdfLapasPowerPoint())).toEqual(["0px", "12px", "12px", "1"]);
+        expect(await html(new PdfLapasLibreOffice())).toEqual(["0px", "8px", "0px", "0"]);
     });
 
     // Measured against PowerPoint's PDF export (baseline below the line top, pt): 18pt x0.8 13.0, x1.5 24.4, x2.0 32.4,
@@ -268,15 +279,15 @@ describe("rendering targets", () => {
             expect(box(options, "powerpoint")).toEqual([21.6, 16.8]);
         }
 
-        const baselines = async (presentation: PuppeteerGen) => {
+        const baselines = async (presentation: PdfLapas) => {
             presentation.addSlide().addText("Line", { x: 1, y: 1, w: 3, h: 2, fontSize: 18, lineSpacingMultiple: 1.5 });
 
             return [...(await presentation.toHtml()).html.matchAll(/class="text-paragraph" data-line-baseline="([^"]*)"/g)].map(match => Number(match[1]));
         };
 
         // 32.4pt = 43.2px line: 32.4px with PowerPoint, 32.48px (203/600 in) on its grid; 43.2 - 4.8 = 38.4px with LibreOffice.
-        expect((await baselines(new PuppeteerGenPowerPoint())).map(onGrid)).toEqual([32.48]);
-        expect(await baselines(new PuppeteerGenLibreOffice())).toEqual([expect.closeTo(38.4, 6)]);
+        expect((await baselines(new PdfLapasPowerPoint())).map(onGrid)).toEqual([32.48]);
+        expect(await baselines(new PdfLapasLibreOffice())).toEqual([expect.closeTo(38.4, 6)]);
     });
 
     // Measured against PowerPoint's PDF export of synthetic decks (12pt Arial): paraSpaceAfter 0.25 -> 0pt, 0.49 -> 0,
@@ -315,28 +326,28 @@ describe("rendering targets", () => {
         // Table cells go through the same normalization. PptxGenJS writes a cell's paraSpaceAfter although its
         // TableCellProps type leaves it out.
         const options: PptxGenJS.TableCellProps & { paraSpaceAfter: number } = { paraSpaceAfter: 2.5 };
-        const cell = (presentation: PuppeteerGen) => {
+        const cell = (presentation: PdfLapas) => {
             presentation.addSlide().addTable([[{ text: "One\nTwo", options }]], { x: 1, y: 1, w: 3 });
             const table = presentation.getModel().slides[0]?.objects[0];
 
             return table?.kind === "table" ? table.table.rows[0]?.cells[0]?.text.paragraphs.map(paragraph => pt(paragraph.spaceBefore)) : undefined;
         };
 
-        expect(cell(new PuppeteerGenPowerPoint())).toEqual([0, 3]);
-        expect(cell(new PuppeteerGenLibreOffice())).toEqual([0, 0]);
+        expect(cell(new PdfLapasPowerPoint())).toEqual([0, 3]);
+        expect(cell(new PdfLapasLibreOffice())).toEqual([0, 0]);
 
         // Shape text: 13pt = 17.333px lines; 2pt = 2.667px on the second paragraph with PowerPoint, 1.5pt = 2px after the
         // first with LibreOffice. PowerPoint ends the text at the last line's bottom: closer than single, the line keeps
         // Calibri's single-spaced descent (3.17pt) below its baseline (#870), which is on the 0.12pt grid, so the text
         // ends 0.008pt past it (#949).
-        const margins = async (presentation: PuppeteerGen) => {
+        const margins = async (presentation: PdfLapas) => {
             presentation.addSlide().addText("One\nTwo", { shape: "rect", x: 1, y: 1, w: 3, h: 2, fontSize: 12, paraSpaceAfter: 1.5, lineSpacing: 12.5 });
 
             return [...(await presentation.toHtml()).html.matchAll(/class="text-paragraph"[^>]*?margin-top: ([^;]*); margin-bottom: ([^;]*); line-height: ([^;]*);/g)].map(match => match.slice(1).join(" "));
         };
 
-        expect(await margins(new PuppeteerGenPowerPoint())).toEqual([expect.stringMatching(/^0px 0px 17\.333\d*px$/), expect.stringMatching(/^2\.666\d*px 0\.0106\d*px 17\.333\d*px$/)]);
-        expect(await margins(new PuppeteerGenLibreOffice())).toEqual([expect.stringMatching(/^0px 2px 16\.666\d*px$/), expect.stringMatching(/^0px 0px 16\.666\d*px$/)]);
+        expect(await margins(new PdfLapasPowerPoint())).toEqual([expect.stringMatching(/^0px 0px 17\.333\d*px$/), expect.stringMatching(/^2\.666\d*px 0\.0106\d*px 17\.333\d*px$/)]);
+        expect(await margins(new PdfLapasLibreOffice())).toEqual([expect.stringMatching(/^0px 2px 16\.666\d*px$/), expect.stringMatching(/^0px 0px 16\.666\d*px$/)]);
     });
 
     // Measured against PowerPoint's PDF export (#234; baseline below the line top): Arial 0.972-0.975em, Calibri
@@ -473,7 +484,7 @@ describe("rendering targets", () => {
             expect(box(input, options, "libreoffice")).toEqual([height, Math.round((height / 1.2) * 1000) / 1000]);
         }
 
-        const baselines = async (presentation: PuppeteerGen) => {
+        const baselines = async (presentation: PdfLapas) => {
             presentation.addSlide().addText("Line", { x: 1, y: 1, w: 3, h: 2, fontFace: "Arial", fontSize: 18 });
 
             return [...(await presentation.toHtml()).html.matchAll(/class="text-paragraph" data-line-baseline="([^"]*)"/g)].map(match => Number(match[1]));
@@ -481,8 +492,8 @@ describe("rendering targets", () => {
 
         // 18pt = 24px on a 28.8px line: 28.8 x 1854/2288 = 23.337px with PowerPoint, 23.36px (146/600 in) on its grid;
         // 24px with LibreOffice.
-        expect((await baselines(new PuppeteerGenPowerPoint())).map(onGrid)).toEqual([23.36]);
-        expect(await baselines(new PuppeteerGenLibreOffice())).toEqual([expect.closeTo(24, 6)]);
+        expect((await baselines(new PdfLapasPowerPoint())).map(onGrid)).toEqual([23.36]);
+        expect(await baselines(new PdfLapasLibreOffice())).toEqual([expect.closeTo(24, 6)]);
     });
 
     // Measured against PowerPoint's PDF export (#234; baselines below the line top, pt): with the default theme (Calibri)
@@ -539,7 +550,7 @@ describe("rendering targets", () => {
     });
 
     test("toHtml() writes data-mark-baseline and data-break-baseline only where they differ, and only for the PowerPoint target", async () => {
-        const attributes = async (presentation: PuppeteerGen) => {
+        const attributes = async (presentation: PdfLapas) => {
             presentation.addSlide().addText(
                 [
                     { text: "Times", options: { fontFace: "Times New Roman", fontSize: 28 } },
@@ -553,8 +564,8 @@ describe("rendering targets", () => {
 
         // From FONT_WIN_METRICS (no installed-font lookup): a 44.8px line, Times New Roman at 36.049px; the break and the
         // mark, Calibri at 28pt, pull both lines to 35.181px. On the 1/600 in grid: 36px and 35.2px.
-        expect(await attributes(new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null }))).toBe('class="text-paragraph" data-line-baseline="36" data-mark-baseline="35.2" data-break-baseline="35.2" data-baseline-grid="0.16px"');
-        expect(await attributes(new PuppeteerGenLibreOffice())).toMatch(/^class="text-paragraph" data-line-baseline="37\.333\d*"$/);
+        expect(await attributes(new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null }))).toBe('class="text-paragraph" data-line-baseline="36" data-mark-baseline="35.2" data-break-baseline="35.2" data-baseline-grid="0.16px"');
+        expect(await attributes(new PdfLapasLibreOffice())).toMatch(/^class="text-paragraph" data-line-baseline="37\.333\d*"$/);
     });
 
     // Measured against PowerPoint's PDF export of synthetic decks (12pt Arial, top-anchored, margin 0): a 24pt superscript
@@ -629,7 +640,7 @@ describe("rendering targets", () => {
         expect([pt(tail.lineBox.height), pt(tail.runs[0]!.fontSize)]).toEqual([14.4, 8]);
         expect(pt(normalizeText(labels, { fontFace: "Arial", fontSize: 12 }, "libreoffice").paragraphs[2]!.lineBox.height)).toBe(pt(pointsToPixels(points(12 * 0.58 * 1.2))));
 
-        const html = async (presentation: PuppeteerGen) => {
+        const html = async (presentation: PdfLapas) => {
             presentation.addSlide().addText(alone, { x: 1, y: 1, w: 3, h: 2, fontFace: "Arial", fontSize: 12, margin: 0, valign: "top" });
             const page = (await presentation.toHtml()).html;
 
@@ -637,9 +648,9 @@ describe("rendering targets", () => {
         };
 
         // The 16pt run is drawn at 15.96pt, on whole LayoutUnits (`glyphSizeGridPerInch`).
-        expect(await html(new PuppeteerGenPowerPoint())).toEqual(["19.2px 16px", "38.4px 21.28125px", "19.2px 16px"]);
+        expect(await html(new PdfLapasPowerPoint())).toEqual(["19.2px 16px", "38.4px 21.28125px", "19.2px 16px"]);
         // LibreOffice: 1.2 x 18.56px and the 9.6px raise above it.
-        expect(await html(new PuppeteerGenLibreOffice())).toEqual(["19.2px 16px", expect.stringMatching(/^31\.87\d*px 18\.56\d*px$/), "19.2px 16px"]);
+        expect(await html(new PdfLapasLibreOffice())).toEqual(["19.2px 16px", expect.stringMatching(/^31\.87\d*px 18\.56\d*px$/), "19.2px 16px"]);
     });
 
     // #298, measured in LibreOffice 26.2's PDF export (Arial 40pt, top-anchored, "H" + an escaped "x" + "H"): how much a
@@ -686,7 +697,7 @@ describe("rendering targets", () => {
         );
 
         // The HTML says it: line-height and data-line-baseline, the run moved by its relative top on both targets.
-        const html = async (presentation: PuppeteerGen) => {
+        const html = async (presentation: PdfLapas) => {
             presentation.addSlide().addText([{ text: "H" }, { text: "x", options: { baseline: -1000 } }], { x: 1, y: 1, w: 3, h: 2, fontFace: "Arial", fontSize: 40, margin: 0 });
             const page = (await presentation.toHtml()).html;
 
@@ -697,11 +708,11 @@ describe("rendering targets", () => {
         };
 
         // 40pt Arial: PowerPoint's 1.2 x 53.33px line, its baseline from Arial's win metrics on the 0.12pt grid.
-        const [baseline = 0, ...rest] = (await html(new PuppeteerGenPowerPoint())) ?? [];
+        const [baseline = 0, ...rest] = (await html(new PdfLapasPowerPoint())) ?? [];
 
         expect([onGrid(baseline), ...rest]).toEqual([51.84, expect.closeTo(64, 6), expect.closeTo(26.667, 3)]);
         // LibreOffice's 64px line grows 22.19px (16.64pt) below; the baseline stays 1em down.
-        expect(await html(new PuppeteerGenLibreOffice())).toEqual([expect.closeTo(53.333, 3), expect.closeTo(64 + 22.187, 3), expect.closeTo(26.667, 3)]);
+        expect(await html(new PdfLapasLibreOffice())).toEqual([expect.closeTo(53.333, 3), expect.closeTo(64 + 22.187, 3), expect.closeTo(26.667, 3)]);
     });
 
     // Measured against PowerPoint's PDF export: 18pt Arial in a cell sits where an Arial mark puts it (0.08pt above
@@ -709,7 +720,7 @@ describe("rendering targets", () => {
     // the Calibri break). PptxGenJS writes the cell's fontFace on <a:endParaRPr>, never on <a:br/>.
     test("in a table cell the paragraph mark takes the cell's fontFace and a soft break the theme font", async () => {
         const paragraphs = async (cells: PptxGenJS.TableCell[]) => {
-            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null });
+            const presentation = new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null });
 
             presentation.addSlide().addTable([cells], { x: 1, y: 1, w: 6 });
 
@@ -769,7 +780,7 @@ describe("rendering targets", () => {
         expect(markers(trailing, "powerpoint")).toEqual(["1.", "2.", "2."]);
         expect(markers(trailing, "libreoffice")).toEqual(["1.", "2.", "3."]);
 
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addTable([[{ text: leading }]], { x: 1, y: 1, w: 4 });
         const paragraphs = [...(await presentation.toHtml()).html.matchAll(/<div class="text-paragraph"[^>]*>(.*?)<\/div>/g)].map(([, body = ""]) => body.match(/class="text-bullet"[^>]*>([^&<]*)/)?.[1] ?? "");
@@ -781,7 +792,7 @@ describe("rendering targets", () => {
         const rendered: string[] = [];
         const renderer = { render: async ({ html }: { html: string }) => (rendered.push(html), new Uint8Array([1])) };
 
-        class AppDeck extends PuppeteerGenPowerPoint {
+        class AppDeck extends PdfLapasPowerPoint {
             addTitle(text: string) {
                 this.addSlide().addText(text, { x: 1, y: 1, w: 4, h: 1, fontSize: 10 });
 
@@ -792,7 +803,7 @@ describe("rendering targets", () => {
 
         await app.addTitle("Title").toPdf();
         expect(rendered[0]).toContain("font-kerning: none;");
-        expect(app).toBeInstanceOf(PuppeteerGen);
+        expect(app).toBeInstanceOf(PdfLapas);
     });
 
     // The OOXML the PowerPoint target follows, read from the pinned PptxGenJS runtime.
@@ -844,7 +855,7 @@ describe("rendering targets", () => {
 
     // Measured against PowerPoint's PDF export of a synthetic deck (RENDERING_TARGETS.powerpoint.fallbackFaces).
     test("the PowerPoint target writes its fallback chain after each run's and bullet's face, without the face; LibreOffice its generic chain", async () => {
-        const html = async (presentation: PuppeteerGen) => {
+        const html = async (presentation: PdfLapas) => {
             presentation.addSlide().addText(
                 [
                     { text: "a", options: { fontFace: "Calibri" } },
@@ -857,14 +868,14 @@ describe("rendering targets", () => {
         };
         const chain = '"Cambria Math", "Segoe UI Symbol", "MS Gothic", "Yu Gothic", "Malgun Gothic", "Microsoft JhengHei", "Microsoft YaHei"';
 
-        expect(await html(new PuppeteerGenPowerPoint())).toEqual([`"Calibri", "Arial", ${chain}`, `"Calibri", "Arial", ${chain}`, `"arial", ${chain}`]);
-        expect(await html(new PuppeteerGenLibreOffice())).toEqual(['"Calibri", "DejaVu Sans", "Noto Sans CJK SC"', '"Calibri", "DejaVu Sans", "Noto Sans CJK SC"', '"arial", "DejaVu Sans", "Noto Sans CJK SC"']);
+        expect(await html(new PdfLapasPowerPoint())).toEqual([`"Calibri", "Arial", ${chain}`, `"Calibri", "Arial", ${chain}`, `"arial", ${chain}`]);
+        expect(await html(new PdfLapasLibreOffice())).toEqual(['"Calibri", "DejaVu Sans", "Noto Sans CJK SC"', '"Calibri", "DejaVu Sans", "Noto Sans CJK SC"', '"arial", "DejaVu Sans", "Noto Sans CJK SC"']);
         expect(normalizeText("x", { fontFace: "Times New Roman" }, "libreoffice").paragraphs[0]?.runs[0]?.fallbackFaces).toEqual(["DejaVu Serif", "DejaVu Sans", "Noto Serif CJK SC"]);
     });
 
     // #721: which characters start a line is known only after layout, so the paragraph lists every line start's faces.
     test("writes a paragraph's line start faces as code point offsets, lengths and quoted faces, and checks them in model JSON", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText("这是是", { x: 1, y: 1, w: 3, h: 1, fontFace: "Arial" });
         const model = presentation.getModel();
@@ -904,7 +915,7 @@ describe("rendering targets", () => {
         expect(run("lorem‑ipsum", "libreoffice")).toMatchObject({ text: "lorem‑ipsum", nonBreakingHyphen: "hyphen" });
         // The word ends where "lorem-ipsum"'s rounded advances do.
         expect(run("lorem‑ipsum", "powerpoint")?.characterSpacing).toBe(run("lorem-ipsum", "powerpoint")?.characterSpacing ?? px(Number.NaN));
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText("lorem‑ipsum", { x: 1, y: 1, w: 3, h: 1 });
         const marked = /<span class="text-run" data-non-breaking-hyphen="hyphen-minus" style="[^"]*"[^>]*>((?:<span style="letter-spacing: [^"]*;"[^>]*>[^<]*<\/span>|[^<])+)<\/span>/.exec((await presentation.toHtml()).html);
@@ -941,7 +952,7 @@ describe("rendering targets", () => {
         expect(runs("*\uFE0F\u20E3", "powerpoint")[0]?.keycap?.base?.rise).toBe(14 / 2048);
         expect(runs("x1\uFE0F\u20E3", "libreoffice").map(run => [run.text, run.keycap])).toEqual([["x1\uFE0F\u20E3", undefined]]);
 
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText("x1\uFE0F\u20E3", { x: 1, y: 1, w: 3, h: 1, fontFace: "Arial", fontSize: 24 });
         const html = (await presentation.toHtml()).html;
@@ -952,7 +963,7 @@ describe("rendering targets", () => {
                 '<rect x="0.16015625" y="-0.87744140625" width="1.052734375" height="1.052734375" fill="none" stroke="currentColor" stroke-width="0.0703125"></rect>' +
                 '<text x="0.6865234375" y="-0.1123046875" font-family="&quot;Segoe UI&quot;" font-weight="600" font-size="0.702" text-anchor="middle" fill="currentColor">1</text></svg>',
         );
-        const libreoffice = new PuppeteerGenLibreOffice();
+        const libreoffice = new PdfLapasLibreOffice();
 
         libreoffice.addSlide().addText("x1\uFE0F\u20E3", { x: 1, y: 1, w: 3, h: 1 });
         expect((await libreoffice.toHtml()).html).not.toContain("keycap");
@@ -963,7 +974,7 @@ describe("rendering targets", () => {
     // across it; upright in a stacked column, it steps its ring and the run's letter-spacing (the cell's room, #740).
     test("the PowerPoint target turns a keycap with a vertical line's glyphs and stacks it upright in a column", async () => {
         const svgStyle = async (text: string, vert: PptxGenJS.TextPropsOptions["vert"]) => {
-            const presentation = new PuppeteerGenPowerPoint();
+            const presentation = new PdfLapasPowerPoint();
 
             presentation.addSlide().addText(text, { x: 1, y: 1, w: 1, h: 3, fontFace: "Arial", fontSize: 24, vert });
             const html = (await presentation.toHtml()).html;
@@ -985,7 +996,7 @@ describe("rendering targets", () => {
 
         // In cells: without the face's glyph ink, which stacks the box by ink (tests/stackedInk.test.ts).
         for (const vert of ["wordArtVert", "wordArtVertRtl"] as const) {
-            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "unknown" }) });
+            const presentation = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "unknown" }) });
 
             presentation.addSlide().addText("A1\uFE0F\u20E3B", { x: 1, y: 1, w: 1, h: 3, fontFace: "Arial", fontSize: 24, vert });
             const html = (await presentation.toHtml()).html;
@@ -999,7 +1010,7 @@ describe("rendering targets", () => {
     // PptxGenJS writes <a:innerShdw> well-formed in a picture's <p:spPr>; LibreOffice 26.2's PDF export shows the bare picture.
     test("the PowerPoint target writes a picture's inner shadow, the LibreOffice target the picture without it", async () => {
         const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-        const html = async (presentation: PuppeteerGen) => {
+        const html = async (presentation: PdfLapas) => {
             presentation
                 .addSlide()
                 .addImage({ data: PNG, x: 1, y: 1, w: 2, h: 2, shadow: { type: "inner", color: "000000", opacity: 0.75, blur: 8, offset: 6, angle: 45 } })
@@ -1012,14 +1023,14 @@ describe("rendering targets", () => {
         // of 2/3 blurRad), LibreOffice an outer one with blurRad / 2 (outerShadowSigmaPerBlur).
         const [x, y] = [Math.cos(Math.PI / 4) * 8, Math.sin(Math.PI / 4) * 8];
 
-        expect(await html(new PuppeteerGenPowerPoint())).toEqual([`inset ${-x}px ${-y}px ${((32 / 3) * 2) / 3}px rgba(0, 0, 0, 0.75)`, `${x}px ${y}px ${32 / 9}px rgba(0, 0, 0, 0.75))`]);
-        expect(await html(new PuppeteerGenLibreOffice())).toEqual([`${x}px ${y}px ${16 / 3}px rgba(0, 0, 0, 0.75))`]);
+        expect(await html(new PdfLapasPowerPoint())).toEqual([`inset ${-x}px ${-y}px ${((32 / 3) * 2) / 3}px rgba(0, 0, 0, 0.75)`, `${x}px ${y}px ${32 / 9}px rgba(0, 0, 0, 0.75))`]);
+        expect(await html(new PdfLapasLibreOffice())).toEqual([`${x}px ${y}px ${16 / 3}px rgba(0, 0, 0, 0.75))`]);
     });
 
     // PowerPoint blurs every outer shadow with sigma blurRad / 3, LibreOffice with blurRad / 2 (outerShadowSigmaPerBlur,
     // #840): a box's box-shadow and a run's text-shadow state twice the sigma, a shape's drop-shadow() the sigma itself.
     test("blurs an outer shadow on a shape, a box and its glyphs with the target's Gaussian", async () => {
-        const blurs = async (presentation: PuppeteerGen) => {
+        const blurs = async (presentation: PdfLapas) => {
             const shadow = (): PptxGenJS.ShadowProps => ({ type: "outer", color: "000000", opacity: 0.5, blur: 9, offset: 3, angle: 90 });
             const slide = presentation.addSlide();
 
@@ -1031,14 +1042,14 @@ describe("rendering targets", () => {
             return [/drop-shadow\(\S+ \S+ ([\d.]+)px/, /box-shadow: \S+ \S+ ([\d.]+)px/, /text-shadow: \S+ \S+ ([\d.]+)px/].map(pattern => Number(pattern.exec(html)?.[1]));
         };
         // 9pt is 12px.
-        const [powerpoint, libreoffice] = [await blurs(new PuppeteerGenPowerPoint()), await blurs(new PuppeteerGenLibreOffice())];
+        const [powerpoint, libreoffice] = [await blurs(new PdfLapasPowerPoint()), await blurs(new PdfLapasLibreOffice())];
 
         expect(powerpoint.map(value => value.toFixed(6))).toEqual([4, 8, 8].map(value => value.toFixed(6)));
         expect(libreoffice.map(value => value.toFixed(6))).toEqual([6, 12, 12].map(value => value.toFixed(6)));
     });
 
     test("an unknown target throws and names the valid ones", () => {
-        expect(() => new PuppeteerGen(undefined, { target: "keynote" as "powerpoint" })).toThrow('`target` must be one of "libreoffice", "powerpoint", got "keynote"');
+        expect(() => new PdfLapas(undefined, { target: "keynote" as "powerpoint" })).toThrow('`target` must be one of "libreoffice", "powerpoint", got "keynote"');
     });
 });
 
@@ -1047,7 +1058,7 @@ describe("rendering targets in Chromium", () => {
     const NATURAL_ADVANCES = { resolveGlyphAdvances: null };
 
     // Every case from the visual fixture: its box is narrower than the unkerned line and wider than the kerned one.
-    function kerningDeck(presentation: PuppeteerGen, wrap: boolean): PuppeteerGen {
+    function kerningDeck(presentation: PdfLapas, wrap: boolean): PdfLapas {
         presentation.defineLayout({ name: "PARITY", width: 10, height: 5.625 });
         presentation.layout = "PARITY";
         const slide = presentation.addSlide();
@@ -1060,7 +1071,7 @@ describe("rendering targets in Chromium", () => {
     }
 
     /** Each run: its width, the sum of its characters' widths measured one at a time (no pair to kern), and its line count. */
-    async function measure(presentation: PuppeteerGen) {
+    async function measure(presentation: PdfLapas) {
         const { html } = await presentation.toHtml();
 
         return withBrowser(async browser => {
@@ -1100,7 +1111,7 @@ describe("rendering targets in Chromium", () => {
     }
 
     test("Chromium lays the PowerPoint target's paragraphs 21.6 + 6 + 18 = 45.6pt apart, the first at the top of the text", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
 
         presentation.addSlide().addText("Para one\nPara two\nPara three", { x: 1, y: 1, w: 3, h: 3, fontSize: 18, paraSpaceBefore: 6, paraSpaceAfter: 18 });
         const { html } = await presentation.toHtml();
@@ -1122,7 +1133,7 @@ describe("rendering targets in Chromium", () => {
 
     test("Chromium breaks the PowerPoint target's 'lorem word)(word' and 'lorem 100%(word' before the token, and LibreOffice's inside it", async () => {
         // Each text box's lines, from the top of every character's rectangle.
-        async function lines(presentation: PuppeteerGen): Promise<string[][]> {
+        async function lines(presentation: PdfLapas): Promise<string[][]> {
             const slide = presentation.addSlide();
 
             for (const [index, token] of ["word)(word", "100%(word", "Consectetur)(elit"].entries()) {
@@ -1168,13 +1179,13 @@ describe("rendering targets in Chromium", () => {
                 }
             });
         }
-        expect(await lines(new PuppeteerGenPowerPoint())).toEqual([
+        expect(await lines(new PdfLapasPowerPoint())).toEqual([
             ["lorem", "word)(word"],
             ["lorem", "100%(word"],
             // Wider than the line: broken where the line fills, as PowerPoint does.
             ["lorem", "Consectetur)(", "elit"],
         ]);
-        expect(await lines(new PuppeteerGenLibreOffice())).toEqual([
+        expect(await lines(new PdfLapasLibreOffice())).toEqual([
             ["lorem word)", "(word"],
             ["lorem 100%", "(word"],
             ["lorem", "Consectetur)", "(elit"],
@@ -1182,7 +1193,7 @@ describe("rendering targets in Chromium", () => {
     });
 
     test("Chromium gives the PowerPoint target's paragraph of a lone 24pt superscript a full 28.8pt line", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
         const runs: PptxGenJS.TextProps[] = [{ text: "Before", options: { breakLine: true } }, { text: "X", options: { superscript: true, fontSize: 24, breakLine: true } }, { text: "After" }];
 
         presentation.addSlide().addText(runs, { x: 1, y: 1, w: 3, h: 2, fontFace: "Arial", fontSize: 12, margin: 0, valign: "top" });
@@ -1204,8 +1215,8 @@ describe("rendering targets in Chromium", () => {
     });
 
     test("with the PowerPoint target a line under 12pt is the sum of its unkerned advances; from 12pt it is kerned as with LibreOffice", async () => {
-        const powerPoint = await measure(kerningDeck(new PuppeteerGenPowerPoint(undefined, NATURAL_ADVANCES), false));
-        const libreOffice = await measure(kerningDeck(new PuppeteerGenLibreOffice(), false));
+        const powerPoint = await measure(kerningDeck(new PdfLapasPowerPoint(undefined, NATURAL_ADVANCES), false));
+        const libreOffice = await measure(kerningDeck(new PdfLapasLibreOffice(), false));
 
         expect(powerPoint).toHaveLength(KERNING_CASES.length);
         for (const [index, { options }] of KERNING_CASES.entries()) {
@@ -1223,9 +1234,9 @@ describe("rendering targets in Chromium", () => {
     });
 
     test("a line that fits its box kerned wraps with the PowerPoint target under 12pt when the font kerns it", async () => {
-        const unwrapped = await measure(kerningDeck(new PuppeteerGenLibreOffice(), false));
-        const powerPoint = await measure(kerningDeck(new PuppeteerGenPowerPoint(undefined, NATURAL_ADVANCES), true));
-        const libreOffice = await measure(kerningDeck(new PuppeteerGenLibreOffice(), true));
+        const unwrapped = await measure(kerningDeck(new PdfLapasLibreOffice(), false));
+        const powerPoint = await measure(kerningDeck(new PdfLapasPowerPoint(undefined, NATURAL_ADVANCES), true));
+        const libreOffice = await measure(kerningDeck(new PdfLapasLibreOffice(), true));
 
         for (const [index, { fontSize, w }] of KERNING_CASES.map(({ options }) => options).entries()) {
             const kerned = unwrapped[index]!;

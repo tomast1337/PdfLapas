@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "vitest";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { paragraphAlign, type VerticalAlignSource, verticalAlign } from "../packages/pptxgenjs/src/normalize/alignment";
 import { styleAttribute } from "../packages/pptxgenjs/src/render/css";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
@@ -95,7 +95,7 @@ describe("alignment options", () => {
     });
 
     test("a text box's valign reaches the HTML as the model's value, never as given", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addText("A", { x: 1, y: 1, w: 4, h: 1, valign: "bottom;background-image:url(http://127.0.0.1:9/x)" as "bottom" });
         const { html } = await pres.toHtml();
@@ -107,7 +107,7 @@ describe("alignment options", () => {
     const evil = PAYLOAD as "left";
     const evilV = PAYLOAD as "top";
     const box = { x: 1, y: 1, w: 4, h: 1 };
-    const cases: Array<[string, (pres: PuppeteerGen) => void, string]> = [
+    const cases: Array<[string, (pres: PdfLapas) => void, string]> = [
         ["a text box's align", pres => pres.addSlide().addText("A", { ...box, align: evil }), ALIGN_ERROR],
         ["a text box's valign", pres => pres.addSlide().addText("A", { ...box, valign: evilV }), VALIGN_ERROR],
         ["a text box's align that every run overrides", pres => pres.addSlide().addText([{ text: "A", options: { align: "left" } }], { ...box, align: evil }), ALIGN_ERROR],
@@ -129,7 +129,7 @@ describe("alignment options", () => {
 
     for (const [name, add, error] of cases) {
         test(`refuse ${name} before it reaches the HTML`, async () => {
-            const pres = new PuppeteerGen();
+            const pres = new PdfLapas();
 
             // Some objects are normalized when added, others when the HTML is built.
             await expect(
@@ -142,7 +142,7 @@ describe("alignment options", () => {
     }
 
     test("a deck with valid and aliased alignments still builds", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
         const slide = pres.addSlide();
 
         slide.addText([{ text: "A", options: { align: "justify" } }], { x: 1, y: 1, w: 4, h: 1, align: "center", valign: "Bottom" as "bottom" });
@@ -184,7 +184,7 @@ test("the advisory's deck sends no request: refused at the API, and blocked by t
 
     try {
         const origin = `http://127.0.0.1:${server.port}`;
-        const pres = new PuppeteerGen(undefined, { imageSources: { allowRemote: false }, renderer: "puppeteer" });
+        const pres = new PdfLapas(undefined, { imageSources: { allowRemote: false }, renderer: "puppeteer" });
         const slide = pres.addSlide();
 
         expect(() => slide.addText([{ text: "hello", options: { align: `left;background-image:url(${origin}/run-align)` as "left" } }], { x: 1, y: 1, w: 4, h: 1 })).toThrow("Text option `align`");
@@ -194,7 +194,7 @@ test("the advisory's deck sends no request: refused at the API, and blocked by t
         expect(requests).toEqual([]);
 
         // The HTML the advisory's deck gave before the options were checked: the print page still fetches nothing.
-        const valid = new PuppeteerGen();
+        const valid = new PdfLapas();
         const validSlide = valid.addSlide();
 
         validSlide.addText([{ text: "hello", options: { align: "left" } }], { x: 1, y: 1, w: 4, h: 1 });

@@ -6,14 +6,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { layoutWarnings } from "../packages/model/src/index";
 import { blacklineSideBySide, sideBySideComponents } from "../packages/diff/src/index";
-import { compareSnapshots, LayoutError, modelToHtml, parseModel, PuppeteerGen, snapshot } from "../packages/pptxgenjs/src/index";
+import { compareSnapshots, LayoutError, modelToHtml, parseModel, PdfLapas, snapshot } from "../packages/pptxgenjs/src/index";
 import { shape, snapshot as specSnapshot, text, toHtml as specHtml, toModel, type DocumentSpec } from "../packages/pptxgenjs/src/core/node";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
 import { SOURCE_HOOKS } from "../scripts/sourcePaths";
 
 /** A 16:9 deck (10 x 5.625in) with one slide, filled by `fill`. */
-function deck(fill: (slide: ReturnType<PuppeteerGen["addSlide"]>) => void, options: ConstructorParameters<typeof PuppeteerGen>[1] = {}): PuppeteerGen {
-    const pres = new PuppeteerGen(undefined, options);
+function deck(fill: (slide: ReturnType<PdfLapas["addSlide"]>) => void, options: ConstructorParameters<typeof PdfLapas>[1] = {}): PdfLapas {
+    const pres = new PdfLapas(undefined, options);
 
     fill(pres.addSlide());
 
@@ -61,7 +61,7 @@ describe("layoutWarnings()", () => {
     });
 
     test("measured textOverflow leaves out a box its target shrinks, and hidden slides", async () => {
-        const fill = (slide: ReturnType<PuppeteerGen["addSlide"]>) => slide.addText("a long line that wraps many times in a narrow box ".repeat(4), { x: 0.5, y: 0.5, w: 1, h: 1, fit: "shrink" });
+        const fill = (slide: ReturnType<PdfLapas["addSlide"]>) => slide.addText("a long line that wraps many times in a narrow box ".repeat(4), { x: 0.5, y: 0.5, w: 1, h: 1, fit: "shrink" });
         const hidden = deck(slide => slide.addText("one\ntwo\nthree\nfour\nfive", { x: 0.5, y: 0.5, w: 2, h: 1 }));
 
         hidden.addSlide().hidden = true;
@@ -78,7 +78,7 @@ describe("layoutWarnings()", () => {
     });
 
     test("measured textOverflow: layoutErrors fails toHtml() and toPdf() on it; a renderer that cannot measure gives the lower bound", async () => {
-        const fill = (slide: ReturnType<PuppeteerGen["addSlide"]>) => slide.addText("a long line that wraps many times in a narrow box ".repeat(4), { x: 0.5, y: 0.5, w: 1, h: 1 });
+        const fill = (slide: ReturnType<PdfLapas["addSlide"]>) => slide.addText("a long line that wraps many times in a narrow box ".repeat(4), { x: 0.5, y: 0.5, w: 1, h: 1 });
         const failing = deck(fill, { layoutErrors: ["textOverflow"] });
 
         await expect(failing.toHtml()).rejects.toMatchObject({ name: "LayoutError", warnings: [{ code: "textOverflow", page: 1, object: 0 }] });
@@ -154,7 +154,7 @@ describe("layoutWarnings()", () => {
     });
 
     test("hidden slides are not checked, and pages count them", () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
         const hidden = pres.addSlide();
 
         hidden.addShape("rect", { x: 9, y: 1, w: 2, h: 1 });
@@ -199,7 +199,7 @@ describe("layoutWarnings()", () => {
     });
 
     test("layoutErrors makes the chosen codes errors in toHtml() and toPdf(), and is checked", async () => {
-        const fill = (slide: ReturnType<PuppeteerGen["addSlide"]>) => {
+        const fill = (slide: ReturnType<PdfLapas["addSlide"]>) => {
             slide.addText("First", { x: 1, y: 1, w: 3, h: 1 });
             slide.addText("Second", { x: 3, y: 1.5, w: 3, h: 1 });
         };
@@ -234,7 +234,7 @@ describe("layoutWarnings()", () => {
 });
 
 describe("snapshot()", () => {
-    const fill = (title: string) => (slide: ReturnType<PuppeteerGen["addSlide"]>) => {
+    const fill = (title: string) => (slide: ReturnType<PdfLapas["addSlide"]>) => {
         slide.addText(title, { x: 1, y: 1, w: 8, h: 1 });
         slide.addShape("rect", { x: 9, y: 4, w: 2, h: 1 });
     };
@@ -262,9 +262,9 @@ describe("snapshot()", () => {
     });
 
     test("the same deck gives the same snapshot in a fresh process, a deck and its core spec each", async () => {
-        const script = `import { PuppeteerGen, snapshot } from ${JSON.stringify(resolve(import.meta.dirname, "../packages/pptxgenjs/src/index"))};
+        const script = `import { PdfLapas, snapshot } from ${JSON.stringify(resolve(import.meta.dirname, "../packages/pptxgenjs/src/index"))};
 import { snapshot as specSnapshot } from ${JSON.stringify(resolve(import.meta.dirname, "../packages/pptxgenjs/src/core/node"))};
-const pres = new PuppeteerGen();
+const pres = new PdfLapas();
 const slide = pres.addSlide();
 slide.addText("Title", { x: 1, y: 1, w: 8, h: 1 });
 slide.addShape("rect", { x: 9, y: 4, w: 2, h: 1 });
@@ -342,10 +342,10 @@ describe("snapshot CLI", () => {
             // A deck, a spec and { spec, options }, one built lazily; TITLE changes the deck.
             await writeFile(
                 documents,
-                `import { PuppeteerGen } from ${JSON.stringify(resolve(import.meta.dirname, "../packages/pptxgenjs/src/index"))};
+                `import { PdfLapas } from ${JSON.stringify(resolve(import.meta.dirname, "../packages/pptxgenjs/src/index"))};
 export default {
     deck: () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
         pres.addSlide().addText(process.env.TITLE ?? "Title", { x: 1, y: 1, w: 8, h: 1 });
         return pres;
     },

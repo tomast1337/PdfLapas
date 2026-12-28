@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { type PresentationRenderer, px } from "@pdflapas/model";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
 import { modelToHtml } from "../packages/pptxgenjs/src/html";
-import { PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
@@ -61,7 +61,7 @@ describe.skipIf(!installed || !hasPdffonts)("a wrapped line's East Asian face, p
         test.skipIf(name === "WASM" && !wasmBuilt)(`${name} draws the second line's 是 in MS Gothic, and the one-line box's in Microsoft JhengHei`, async () => {
             const options = await create();
             const fonts = async (w: number) => {
-                const presentation = new PuppeteerGenPowerPoint(undefined, options);
+                const presentation = new PdfLapasPowerPoint(undefined, options);
 
                 presentation.addSlide().addText("这这这这这是这", { x: 0.5, y: 0.5, w, h: 1.5, fontFace: "Arial", fontSize: 20, margin: 4, valign: "top" });
 
@@ -79,7 +79,7 @@ describe.skipIf(!installed || !hasPdffonts)("a wrapped line's East Asian face, p
     // Chromium has no tab stops (render/text.ts), so it is left out.
     for (const [name, create] of renderers.filter(([name]) => name !== "Chromium")) {
         test.skipIf(name === "WASM" && !wasmBuilt)(`${name} reads the line starts after the tab stops move a break`, async () => {
-            const presentation = new PuppeteerGenPowerPoint(undefined, await create());
+            const presentation = new PdfLapasPowerPoint(undefined, await create());
 
             presentation.addSlide().addText("这这\t这这是是是这是", { x: 0.5, y: 0.5, w: 2.4, h: 1.5, fontFace: "Arial", fontSize: 20, margin: 4, valign: "top", tabStops: [{ position: 0.8 }, { position: 1.6 }] });
 
@@ -119,7 +119,7 @@ describe.skipIf(!installed || !hasPdffonts)("each line's baseline from the faces
 
     for (const [name, create] of renderers) {
         test.skipIf(name === "WASM" && !wasmBuilt)(`${name} lowers only the line with MS Gothic characters`, async () => {
-            const presentation = new PuppeteerGenPowerPoint(undefined, await create());
+            const presentation = new PdfLapasPowerPoint(undefined, await create());
 
             presentation.addSlide().addText("Lorem 是是 ipsum dolor sit amet consectetur adipiscing elit sed do", { x: 0.5, y: 0.5, w: 2, h: 2, fontFace: "Arial", fontSize: 14, margin: 4, valign: "top" });
             const [first = 0, second = 0, third = 0] = await lineTops(await presentation.toPdf());
@@ -132,7 +132,7 @@ describe.skipIf(!installed || !hasPdffonts)("each line's baseline from the faces
 });
 
 test("Chromium and PDFKit draw a paragraph's valid line start faces and name the object whose list is malformed", async () => {
-    const presentation = new PuppeteerGenPowerPoint();
+    const presentation = new PdfLapasPowerPoint();
 
     presentation.addSlide().addText("这是是", { x: 1, y: 1, w: 3, h: 1, fontFace: "Arial", objectName: "Faces" });
     const model = presentation.getModel();
@@ -198,7 +198,7 @@ describe.skipIf(!installed || !hasPdffonts)("a line's baseline from the faces pi
 
     for (const [name, create] of renderers) {
         test.skipIf(name === "WASM" && !wasmBuilt)(`${name} lowers the line starting with MS Gothic's 是 only with its extents`, async () => {
-            const presentation = new PuppeteerGenPowerPoint();
+            const presentation = new PdfLapasPowerPoint();
 
             presentation.addSlide().addText("这这这这这是这这这这", { x: 0.5, y: 0.5, w: (5.33 * 14) / 72, h: 1, fontFace: "Arial", fontSize: 14, margin: 0, valign: "top" });
             const model = presentation.getModel();
@@ -225,7 +225,7 @@ describe.skipIf(!installed || !hasPdffonts)("a line's baseline from the faces pi
 });
 
 test("Chromium and PDFKit name the object whose line start extents are not one for each face", async () => {
-    const presentation = new PuppeteerGenPowerPoint();
+    const presentation = new PdfLapasPowerPoint();
 
     presentation.addSlide().addText("这是是", { x: 1, y: 1, w: 3, h: 1, fontFace: "Arial", objectName: "Extents" });
     const model = presentation.getModel();

@@ -17,7 +17,7 @@ import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pptxgen from "pptxgenjs";
-import { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../../../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../../../packages/pptxgenjs/src/pageLayouts";
 import { createRenderer } from "./backend";
 import baseline from "./baseline.json";
@@ -74,13 +74,13 @@ for (const deckName of deckNames) {
     await run(["libreoffice", "--headless", `-env:UserInstallation=file://${join(out, "lo-profile")}`, "--convert-to", "pdf", "--outdir", out, join(out, "reference.pptx")]);
 
     // 2. The same deck through Puppeteer and the WASM backend; toPdf() hands both toHtml().
-    const deck = populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: "puppeteer" }));
+    const deck = populate(new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: "puppeteer" }));
 
     writeFileSync(join(out, "puppeteer.pdf"), await deck.toPdf());
     // The printed slides: a hidden one has no page.
     const model = { slides: deck.getModel().slides.filter(slide => !slide.hidden) };
     const renderer = await createRenderer();
-    const wasmPdf = await populate(new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer })).toPdf();
+    const wasmPdf = await populate(new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer })).toPdf();
 
     writeFileSync(join(out, "wasm.pdf"), wasmPdf);
     const warnings = renderer.warnings();

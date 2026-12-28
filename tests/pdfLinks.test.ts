@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
 import { withLinkUris } from "../packages/puppeteer/src/pdfLinks";
@@ -34,7 +34,7 @@ afterAll(closeBrowser);
 
 describe.skipIf(!hasQpdf)("Chromium PDF link URLs", () => {
     test("are the URLs the deck gives on text runs, shapes and images, not Chromium's canonical forms", async () => {
-        const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+        const pres = new PdfLapas(undefined, { renderer: "puppeteer" });
         const text = pres.addSlide();
         const shapes = pres.addSlide();
         const images = pres.addSlide();
@@ -74,7 +74,7 @@ describe.skipIf(!hasQpdf)("Chromium PDF link URLs", () => {
 
 describe("links the placeholders do not reach (#1108)", () => {
     test("an SVG xlink:href or a frame's link to a file: URL throws, an https one prints", async () => {
-        const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+        const pres = new PdfLapas(undefined, { renderer: "puppeteer" });
 
         pres.addSlide().addText([{ text: "top link", options: { hyperlink: { url: "https://ok.example/" } } }], { x: 0.5, y: 0.5, w: 2, h: 0.3 });
         const document = await pres.toHtml();

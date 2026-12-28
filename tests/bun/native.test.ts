@@ -8,7 +8,7 @@ import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createNativeRenderer, createNativeRendererPool, nativeTarget } from "../../packages/native/src/bun";
-import { PuppeteerGen } from "../../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../../packages/pptxgenjs/src/pageLayouts";
 import { createWasmRenderer, loadSystemFonts } from "../../packages/wasm/src/node";
 import { populateParityFixture } from "../visual/fixture";
@@ -79,7 +79,7 @@ try {
         }
     };
     const font = resolve(import.meta.dirname, "../visual/paged/katex/KaTeX_Main-Regular.ttf");
-    const deck = new PuppeteerGen(PAGE);
+    const deck = new PdfLapas(PAGE);
 
     deck.addSlide().addText("Lorem ipsum dolor sit amet", { x: 1, y: 1, w: 6, h: 1, fontFace: "KaTeX_Main", fontSize: 24 });
 
@@ -103,11 +103,11 @@ describe.skipIf(!canRender)("native backend render under Bun (bun:ffi)", () => {
         using native = await createNativeRenderer(options);
         await using pool = await createNativeRendererPool({ ...options, threads: 4 });
         const wasm = await createWasmRenderer(options);
-        const decks: [string, PuppeteerGen][] = [["fixture", new PuppeteerGen()]];
+        const decks: [string, PdfLapas][] = [["fixture", new PdfLapas()]];
 
         populateParityFixture(decks[0]![1]);
         for (const [name, deck] of Object.entries(DECKS)) {
-            decks.push([name, deck.populate(new PuppeteerGen(PAGE))]);
+            decks.push([name, deck.populate(new PdfLapas(PAGE))]);
         }
 
         const different: string[] = [];
@@ -137,7 +137,7 @@ describe.skipIf(!canRender)("native backend render under Bun (bun:ffi)", () => {
 
     test("the pool applies onMissingFont, frees the event loop and rejects what is in flight when closed", async () => {
         const strict = await createNativeRendererPool({ fonts: systemFonts, threads: 1, onMissingFont: "throw" });
-        const pres = new PuppeteerGen(PAGE);
+        const pres = new PdfLapas(PAGE);
 
         pres.addSlide().addText("Hi", { x: 1, y: 1, w: 3, h: 1, fontFace: "No Such Face", objectName: "Body" });
         await expect(strict.render(await pres.toHtml())).rejects.toThrow("No Such Face");
@@ -149,7 +149,7 @@ describe.skipIf(!canRender)("native backend render under Bun (bun:ffi)", () => {
         // render() hands the document to the thread and returns: its promise is still pending right after the call (one
         // already settled would win the race), and the event loop runs a timer while the thread draws. Whether the timer
         // or the render ends first depends on the runner's speed, so only that both happen is checked (#1010).
-        const big = DECKS.shapes!.populate(new PuppeteerGen(PAGE));
+        const big = DECKS.shapes!.populate(new PdfLapas(PAGE));
         const pending = Symbol("pending");
         const rendering = pool.render(await big.toHtml());
         const events: string[] = [];

@@ -8,8 +8,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { CoreValidationError, measureText, type Paragraph, toPdf } from "../packages/pptxgenjs/src/core/node";
-import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
-import type { MeasuredLine, TextMeasurement } from "../packages/pptxgenjs/src/PuppeteerGen";
+import { PdfLapas, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
+import type { MeasuredLine, TextMeasurement } from "../packages/pptxgenjs/src/PdfLapas";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import type { RenderingTarget } from "../packages/pptxgenjs/src/target";
@@ -161,7 +161,7 @@ describe.skipIf(!ready)("measureText reports the lines the WASM renderer draws",
     }
 
     test("the slide form measures addText's box as it draws, without changing the deck or the options", async () => {
-        const pres = new PuppeteerGenPowerPoint(undefined, { renderer });
+        const pres = new PdfLapasPowerPoint(undefined, { renderer });
         const options = { x: AT.x, y: AT.y, w: 3, h: 3, fontFace: "Times New Roman", fontSize: 16, valign: "middle", align: "center" } as const;
         const copy = structuredClone(options);
         const measured = await pres.measureText(LOREM, options);
@@ -201,7 +201,7 @@ describe.skipIf(!ready)("measureText reports the lines drawn for bullets and rig
         ["left-to-right text in a right-to-left paragraph", LOREM, { rtlMode: true }],
     ])("%s", async (_label, text, extra) => {
         const options = { x: AT.x, y: AT.y, w: 3, h: 3, fontFace: "Arial", fontSize: 14, valign: "top", ...extra } as const;
-        const pres = new PuppeteerGenPowerPoint(undefined, { renderer });
+        const pres = new PdfLapasPowerPoint(undefined, { renderer });
         const measured = await pres.measureText(text, options);
 
         pres.addSlide().addText(text, options);
@@ -234,8 +234,8 @@ describe.skipIf(!ready)("measureText reports the lines drawn for vertical text",
     const H = 2;
 
     for (const [target, Gen] of [
-        ["powerpoint", PuppeteerGenPowerPoint],
-        ["libreoffice", PuppeteerGen],
+        ["powerpoint", PdfLapasPowerPoint],
+        ["libreoffice", PdfLapas],
     ] as const) {
         test.each(["vert", "eaVert", "vert270", "mongolianVert"] as const)(
             `%s (${target})`,
@@ -293,7 +293,7 @@ describe("measureText refuses what it cannot measure as drawn", () => {
         const custom = { render: async () => new Uint8Array() };
 
         await expect(measureText("Hi", { width: 2, renderer: custom })).rejects.toThrow("measureText() needs a renderer that measures text with the layout it draws: the WASM renderer");
-        await expect(new PuppeteerGen(undefined, { renderer: "puppeteer" }).measureText("Hi", { w: 2 })).rejects.toThrow("PDFKit, Chromium and the renderer pools");
+        await expect(new PdfLapas(undefined, { renderer: "puppeteer" }).measureText("Hi", { w: 2 })).rejects.toThrow("PDFKit, Chromium and the renderer pools");
         const pdfkit = await createPdfkitRenderer({ fonts: await loadPdfkitFonts() });
 
         await expect(measureText("Hi", { width: 2, renderer: pdfkit })).rejects.toThrow("measureText() needs a renderer");
@@ -317,7 +317,7 @@ describe("measureText refuses what it cannot measure as drawn", () => {
 
         try {
             for (const vert of ["wordArtVert", "wordArtVertRtl"] as const) {
-                await expect(new PuppeteerGenPowerPoint(undefined, { renderer: wasm }).measureText("Hi", { w: 2, h: 2, vert })).rejects.toThrow("not stacked text");
+                await expect(new PdfLapasPowerPoint(undefined, { renderer: wasm }).measureText("Hi", { w: 2, h: 2, vert })).rejects.toThrow("not stacked text");
             }
         } finally {
             wasm.close();

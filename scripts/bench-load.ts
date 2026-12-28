@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PresentationRenderer } from "../packages/model/src/index.ts";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node.ts";
+import { PdfLapas } from "../packages/pptxgenjs/src/node.ts";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts.ts";
 import { DECKS } from "../tests/visual/wasm/decks.ts";
 import { benchLoadConfig } from "./benchConfig.ts";
@@ -191,7 +191,7 @@ if (process.argv[1] === import.meta.filename) {
                         while (performance.now() < deadline) {
                             const index = request++;
                             const deck = mix[index % (mix.length + 1)];
-                            const presentation = new PuppeteerGen(page, { renderer });
+                            const presentation = new PdfLapas(page, { renderer });
 
                             if (deck === undefined) {
                                 presentation.addSlide().addImage({ data: brokenImage, x: 1, y: 1, w: 2, h: 2 });

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { pointsToPixels, pt } from "@pdflapas/model";
 import { renderedPage } from "./renderedPage";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 
-describe("PuppeteerGen DOM rendering", () => {
+describe("PdfLapas DOM rendering", () => {
     test("creates fixed-size slides and positions text in inches", () => {
-        const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+        const presentation = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
         const slide = presentation.addSlide();
 
         slide.addText("Hello\nPDF", {
@@ -33,7 +33,7 @@ describe("PuppeteerGen DOM rendering", () => {
     });
 
     test("keeps each slide object in insertion-order stacking", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addText("Earlier overflowing text", { x: 1, y: 1, w: 1, h: 1, wrap: false });
@@ -51,7 +51,7 @@ describe("PuppeteerGen DOM rendering", () => {
     });
 
     test("renders PptxGenJS fill and line objects on shapes", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addShape("rect", {
@@ -72,14 +72,14 @@ describe("PuppeteerGen DOM rendering", () => {
     });
 
     test("uses the deprecated shapeName alias as the object name", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.addSlide().addShape("rect", { shapeName: "Legacy shape" });
         expect(renderedPage(presentation).querySelector<HTMLElement>(".slide-shape")?.dataset.objectName).toBe("Legacy shape");
     });
 
     test("creates styled table cells", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addTable(
@@ -104,7 +104,7 @@ describe("PuppeteerGen DOM rendering", () => {
     });
 
     test("applies shared transforms and object names", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.addImage({
@@ -131,7 +131,7 @@ describe("PuppeteerGen DOM rendering", () => {
     });
 
     test("updates slide background and inherited text color", () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
         const slide = presentation.addSlide();
 
         slide.background = { color: "accent1" };

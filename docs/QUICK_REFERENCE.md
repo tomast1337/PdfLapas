@@ -3,19 +3,19 @@
 ## Import
 
 ```typescript
-import { PAGE_SIZES, PuppeteerGen } from "@pdflapas/pptxgenjs";
+import { PAGE_SIZES, PdfLapas } from "@pdflapas/pptxgenjs";
 ```
 
 ## Create Presentation
 
 ```typescript
 // With default size (16:9 landscape)
-const pres = new PuppeteerGen();
+const pres = new PdfLapas();
 
 // With specific page size
-const pres = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
-const pres = new PuppeteerGen(PAGE_SIZES.A4.portrait);
-const pres = new PuppeteerGen(PAGE_SIZES.LETTER.landscape);
+const pres = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
+const pres = new PdfLapas(PAGE_SIZES.A4.portrait);
+const pres = new PdfLapas(PAGE_SIZES.LETTER.landscape);
 ```
 
 ## Page Sizes
@@ -171,9 +171,9 @@ await pres.writeFile({ fileName: "output.pdf" });
 ## Complete Example
 
 ```typescript
-import { PAGE_SIZES, PuppeteerGen } from "@pdflapas/pptxgenjs";
+import { PAGE_SIZES, PdfLapas } from "@pdflapas/pptxgenjs";
 
-const pres = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+const pres = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 
 // Title slide
 const slide1 = pres.addSlide();

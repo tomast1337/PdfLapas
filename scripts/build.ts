@@ -270,8 +270,8 @@ for (const { name } of PACKAGES) {
 
 const entrypoint = await import(`${pathToFileURL(builtEntrypoint).href}?build-smoke=${Date.now()}`);
 
-if (typeof entrypoint.default !== "function" || entrypoint.default !== entrypoint.PuppeteerGen) {
-    throw new Error("Built entrypoint does not expose PuppeteerGen as its named and default export");
+if (typeof entrypoint.default !== "function" || entrypoint.default !== entrypoint.PdfLapas) {
+    throw new Error("Built entrypoint does not expose PdfLapas as its named and default export");
 }
 
 if (!entrypoint.PAGE_SIZES || !entrypoint.PPTX_DEFAULTS_VERSION || typeof entrypoint.closeDefaultRenderer !== "function") {
@@ -281,5 +281,5 @@ if (!entrypoint.PAGE_SIZES || !entrypoint.PPTX_DEFAULTS_VERSION || typeof entryp
 const htmlEntrypoint = await import(`${pathToFileURL(resolve(pptxDirectory, "html.js")).href}?build-smoke=${Date.now()}`);
 
 if (typeof htmlEntrypoint.default !== "function" || htmlEntrypoint.default === entrypoint.default || "closeBrowser" in htmlEntrypoint) {
-    throw new Error("Built html entrypoint must expose the core PuppeteerGen without Node adapters");
+    throw new Error("Built html entrypoint must expose the core PdfLapas without Node adapters");
 }

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "vitest";
 import { checkImagePixels, IMAGE_PIXEL_LIMITS, imagePixelLimits, rasterImageSize } from "../packages/model/src/index";
 import { createPdfkitRenderer, loadSystemFonts } from "../packages/pdfkit/src/node";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/html";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
@@ -144,7 +144,7 @@ describe("decoded-pixel limits (#360)", () => {
 
     /** A deck with a 33-byte PNG that declares 20000 x 20000 RGBA pixels (1.49 GiB decoded). */
     async function hugeImageDeck() {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.addSlide().addImage({ data: png(20000, 20000), x: 1, y: 1, w: 2, h: 2 });
 

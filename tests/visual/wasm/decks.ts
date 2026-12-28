@@ -1,7 +1,7 @@
 // The WASM visual decks: compare.ts scores them against LibreOffice through toPdf() and pins each
 // PDF's bytes (pdf-sha256.json); tests/htmlBytes.test.ts pins their toHtml() bytes.
 import type pptxgen from "pptxgenjs";
-import type { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../../../packages/pptxgenjs/src/node";
 import {
     populateBulletTypeFixture,
     populateChartAxisLabelFixture,
@@ -54,8 +54,8 @@ import { FORMAT_PAGES, populateGifDeck, populateWebpDeck } from "./format-deck";
 import { IMAGE_PAGES, populateImageDeck } from "./image-deck";
 import { LAYOUT_PAGES, populateLayoutDeck } from "./layout-deck";
 
-export type Populate = <T extends pptxgen | PuppeteerGen>(presentation: T) => T;
-export type SlideObject = ReturnType<PuppeteerGen["getModel"]>["slides"][number]["objects"][number];
+export type Populate = <T extends pptxgen | PdfLapas>(presentation: T) => T;
+export type SlideObject = ReturnType<PdfLapas["getModel"]>["slides"][number]["objects"][number];
 const isText = (object: SlideObject) => object.kind === "text";
 
 // emoji: Noto Color Emoji / Noto Sans CJK fallback (issue #14), installed in the pinned image.

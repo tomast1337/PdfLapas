@@ -3,7 +3,7 @@
 import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { CoreValidationError, type DocumentSpec, image, table, text, toHtml, toModel } from "../packages/pptxgenjs/src/core/browser";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/html";
+import { PdfLapas } from "../packages/pptxgenjs/src/html";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import type { RenderingTarget } from "../packages/pptxgenjs/src/target/index";
 
@@ -40,8 +40,8 @@ const SPEC: DocumentSpec = {
 };
 
 /** The same document through the PptxGenJS-compatible API. */
-function compatDeck(target: RenderingTarget): PuppeteerGen {
-    const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { target });
+function compatDeck(target: RenderingTarget): PdfLapas {
+    const deck = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { target });
     const first = deck.addSlide();
     const box: PptxGenJS.TextPropsOptions = { fontFace: "Calibri", fontSize: 18, valign: "top", margin: [7.2, 7.2, 3.6, 3.6] };
 

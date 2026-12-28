@@ -7,7 +7,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { POINTS_PER_INCH } from "@pdflapas/model";
-import { PuppeteerGenPowerPoint, readFontWinMetrics } from "../packages/pptxgenjs/src/index";
+import { PdfLapasPowerPoint, readFontWinMetrics } from "../packages/pptxgenjs/src/index";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 import { spawnSync } from "node:child_process";
@@ -20,7 +20,7 @@ const liberationSans = installedFontFile("Liberation Sans", "LiberationSans-Regu
 const pdftotext = onPath("pdftotext") ? "pdftotext" : null;
 
 test.skipIf(!existsSync(liberationSans) || !pdftotext)("wraps a resize box's columns at its height and overflows them from the anchor in Chromium and in WASM", async () => {
-    const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer", fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) } });
+    const presentation = new PdfLapasPowerPoint(undefined, { renderer: "puppeteer", fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) } });
     const slide = presentation.addSlide();
     // 1.3in tall: 3 cells of 23.45pt a column, so "Lorem ipsum dolor" takes 6 columns, about 2in across a 1in box.
     const box = { y: 0.5, w: 1, h: 1.3, margin: 0, fit: "resize", fontFace: "Liberation Sans", fontSize: 18, vert: "wordArtVert" } as const;

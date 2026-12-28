@@ -4,8 +4,8 @@ import { describe, expect, test } from "vitest";
 import { resolve } from "node:path";
 import type { NormalizedPresentation } from "@pdflapas/model";
 import { printHtml } from "../packages/puppeteer/src/printWorkarounds";
-import { modelToHtml, PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
-import type { GlyphAdvances, PuppeteerGenOptions } from "../packages/pptxgenjs/src/index";
+import { modelToHtml, PdfLapas, PdfLapasLibreOffice, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
+import type { GlyphAdvances, PdfLapasOptions } from "../packages/pptxgenjs/src/index";
 import { createPdfkitRenderer, loadSystemFonts as loadPdfkitFonts } from "../packages/pdfkit/src/node";
 import { createWasmRenderer, loadSystemFonts as loadWasmFonts } from "../packages/wasm/src/node";
 import { existsSync } from "node:fs";
@@ -37,11 +37,11 @@ const FACE: GlyphAdvances = {
     ]),
 };
 const TEXT = "Lorem mmmmmmmmmmmm xxxxxxxxxxxx mix";
-const FONT_OPTIONS = { resolveFontMetrics: null, resolveGlyphAdvances: () => ({ kind: "advances", advances: FACE }) } satisfies PuppeteerGenOptions;
+const FONT_OPTIONS = { resolveFontMetrics: null, resolveGlyphAdvances: () => ({ kind: "advances", advances: FACE }) } satisfies PdfLapasOptions;
 
 /** The deck: TEXT left, right and centred, and in a table cell, at 11pt. */
-function deck(options: Omit<PuppeteerGenOptions, "target"> = {}): PuppeteerGenPowerPoint {
-    const pres = new PuppeteerGenPowerPoint(undefined, { ...FONT_OPTIONS, ...options });
+function deck(options: Omit<PdfLapasOptions, "target"> = {}): PdfLapasPowerPoint {
+    const pres = new PdfLapasPowerPoint(undefined, { ...FONT_OPTIONS, ...options });
     const slide = pres.addSlide();
 
     for (const [index, align] of (["left", "right", "center"] as const).entries()) {
@@ -81,16 +81,16 @@ function withoutDevicePieces(model: NormalizedPresentation): NormalizedPresentat
 describe("the glyphPositions option", () => {
     test("is checked: a value other than layout or device is a TypeError naming the option", () => {
         for (const value of ["Device", "hdmx", 1, null]) {
-            expect(() => new PuppeteerGenPowerPoint(undefined, { glyphPositions: value as never })).toThrow(TypeError);
-            expect(() => new PuppeteerGenPowerPoint(undefined, { glyphPositions: value as never })).toThrow("`glyphPositions` must be");
+            expect(() => new PdfLapasPowerPoint(undefined, { glyphPositions: value as never })).toThrow(TypeError);
+            expect(() => new PdfLapasPowerPoint(undefined, { glyphPositions: value as never })).toThrow("`glyphPositions` must be");
         }
     });
 
     test('is "device" only on a target with the device rule: a TypeError on LibreOffice\'s, which has none', () => {
-        expect(() => new PuppeteerGen(undefined, { glyphPositions: "device" })).toThrow(TypeError);
-        expect(() => new PuppeteerGenLibreOffice(undefined, { glyphPositions: "device" })).toThrow('target "libreoffice" does not');
-        expect(() => new PuppeteerGenLibreOffice(undefined, { glyphPositions: "layout" })).not.toThrow();
-        expect(() => new PuppeteerGenPowerPoint(undefined, { glyphPositions: "device" })).not.toThrow();
+        expect(() => new PdfLapas(undefined, { glyphPositions: "device" })).toThrow(TypeError);
+        expect(() => new PdfLapasLibreOffice(undefined, { glyphPositions: "device" })).toThrow('target "libreoffice" does not');
+        expect(() => new PdfLapasLibreOffice(undefined, { glyphPositions: "layout" })).not.toThrow();
+        expect(() => new PdfLapasPowerPoint(undefined, { glyphPositions: "device" })).not.toThrow();
     });
 
     test('is "device" by default on the PowerPoint target, and "layout" leaves no data-pieces, a word span per kern piece', async () => {

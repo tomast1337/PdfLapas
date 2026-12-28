@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { pt, radiansToDegrees } from "@pdflapas/model";
 import { normalizeChart } from "../packages/pptxgenjs/src/normalize/chart";
-import { PuppeteerGen, PuppeteerGenPowerPoint } from "../packages/pptxgenjs/src/node";
+import { PdfLapas, PdfLapasPowerPoint } from "../packages/pptxgenjs/src/node";
 import { renderedPage } from "./renderedPage";
 
 // 2024-01-01 as an Excel date serial.
@@ -36,7 +36,7 @@ const dailyOptions = (format: string, size: number, width: number): PptxGenJS.IC
 });
 
 /** The major unit and angle a daily line chart's labels are drawn at: "7d 45", "1M 0". */
-const drawnLabels = (presentation: PuppeteerGen, format: string, size: number, days: number, width: number, extra: PptxGenJS.IChartOpts = {}, type: "line" | "bar" | "bar3D" = "line") => {
+const drawnLabels = (presentation: PdfLapas, format: string, size: number, days: number, width: number, extra: PptxGenJS.IChartOpts = {}, type: "line" | "bar" | "bar3D" = "line") => {
     presentation.addSlide().addChart(type, dailyData(days), { ...dailyOptions(format, size, width), ...extra });
     const object = presentation.getModel().slides[0]?.objects[0];
     const labels = object?.kind === "chart" ? (object.chart.categoryAxis.dateSlots?.labels ?? []) : [];
@@ -113,7 +113,7 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
             for (const expectation of expectations.split(", ")) {
                 const [width = "", unit, angle] = expectation.split(" ");
 
-                expect(`${width} ${drawnLabels(new PuppeteerGenPowerPoint(), format, size, days, Number.parseFloat(width))}`).toBe(`${width} ${unit} ${angle}`);
+                expect(`${width} ${drawnLabels(new PdfLapasPowerPoint(), format, size, days, Number.parseFloat(width))}`).toBe(`${width} ${unit} ${angle}`);
             }
         });
     }
@@ -184,7 +184,7 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
 
             for (const expectation of expectations.split(", ")) {
                 const [width = ""] = expectation.split(" ");
-                const presentation = new PuppeteerGenPowerPoint();
+                const presentation = new PdfLapasPowerPoint();
                 const drawn = new Set<string>();
                 const angles = new Set<number>();
 
@@ -215,29 +215,29 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
         // Measured against PowerPoint's PDF export of synthetic decks: 90 and 365 days at a major unit of months.
         const months = { catAxisMajorTimeUnit: "months" } as const;
 
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 90, 3.1, months)).toBe("1M 0");
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 3.1, months)).toBe("1M 90");
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 6.5, months)).toBe("1M 0");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 90, 3.1, months)).toBe("1M 0");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 365, 3.1, months)).toBe("1M 90");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 365, 6.5, months)).toBe("1M 0");
     });
 
     test("steps catAxisMajorTimeUnit days by days, then whole weeks (#702)", () => {
         // Measured against PowerPoint's PDF export of synthetic decks: 60, 200 and 365 days at a major unit of days.
         const days = { catAxisMajorTimeUnit: "days" } as const;
 
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 60, 2, days)).toBe("14d 45");
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 200, 2.5, days)).toBe("21d 90");
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 4, days)).toBe("21d 90");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 60, 2, days)).toBe("14d 45");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 200, 2.5, days)).toBe("21d 90");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 365, 4, days)).toBe("21d 90");
         // The least step of n days that reaches D x 1.073, without the weekly fallback (#718): weekly where the 7-day
         // step's bound of 5 took two weeks, and five weeks where four do not reach it.
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 60, 2.6, days)).toBe("7d 90");
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 120, 4.7, days)).toBe("7d 90");
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 180, 3.3, days)).toBe("14d 90");
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 365, 3, days)).toBe("35d 90");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 60, 2.6, days)).toBe("7d 90");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 120, 4.7, days)).toBe("7d 90");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 180, 3.3, days)).toBe("14d 90");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 365, 3, days)).toBe("35d 90");
     });
 
     test("fits a bar3D chart's daily labels to its floor's front edge (#719)", () => {
         // Measured against PowerPoint's PDF export of synthetic decks: 14 to 180 days on 2.5 to 8in.
-        const bars = (days: number, width: number) => drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, days, width, {}, "bar3D");
+        const bars = (days: number, width: number) => drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, days, width, {}, "bar3D");
 
         expect(bars(14, 6.5)).toBe("1d 90");
         expect(bars(30, 5)).toBe("2d 90");
@@ -253,7 +253,7 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
 
     test("fits a horizontal bar chart's daily labels to its plot's height (#702)", () => {
         // Measured against PowerPoint's PDF export of synthetic decks: 30 to 180 days on 3.1in, 2.1 to 5in tall, level.
-        const bars = (days: number, height: number) => drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, days, 3.1, { barDir: "bar", h: height }, "bar");
+        const bars = (days: number, height: number) => drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, days, 3.1, { barDir: "bar", h: height }, "bar");
 
         expect(bars(30, 3.5)).toBe("2d 0");
         expect(bars(60, 2.1)).toBe("14d 0");
@@ -264,7 +264,7 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
     test("narrows the fitted plot by a second value axis's labels (#702)", () => {
         // Measured against PowerPoint's PDF export of a synthetic deck: 60 days on 3.1in with values to 1000 on a second
         // axis take monthly labels, level (weekly at 45° without it).
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
         const [lorem] = dailyData(60);
         const ipsum = { ...lorem, name: "Ipsum", values: (lorem?.values ?? []).map(value => value * 100) };
 
@@ -291,15 +291,15 @@ describe("PowerPoint's automatic date axis labels (#643)", () => {
 
     test("keeps catAxisLabelRotate's angle and LibreOffice's labels", () => {
         // 90 days on 4in take weekly labels at 45°; catAxisLabelRotate turns them its own way.
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 90, 4)).toBe("7d 45");
-        expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 90, 4, { catAxisLabelRotate: -30 })).toBe("7d 30");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 90, 4)).toBe("7d 45");
+        expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 90, 4, { catAxisLabelRotate: -30 })).toBe("7d 30");
         // LibreOffice names the slots without turning them.
-        expect(drawnLabels(new PuppeteerGen(), "d-mmm", 10, 10, 8)).toBe("1d 0");
+        expect(drawnLabels(new PdfLapas(), "d-mmm", 10, 10, 8)).toBe("1d 0");
     });
 });
 
 /** The angle a chart's text category labels are drawn at and how many are drawn: "45 6". */
-const drawnCategories = (presentation: PuppeteerGen, type: "bar" | "line" | "bar3D", names: string[], width: number, extra: PptxGenJS.IChartOpts = {}) => {
+const drawnCategories = (presentation: PdfLapas, type: "bar" | "line" | "bar3D", names: string[], width: number, extra: PptxGenJS.IChartOpts = {}) => {
     const values: number[] = [];
 
     for (const [index] of names.entries()) {
@@ -364,7 +364,7 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
             for (const expectation of expectations.split(", ")) {
                 const [width = "", angle, drawn] = expectation.split(" ");
 
-                expect(`${width} ${drawnCategories(new PuppeteerGenPowerPoint(), type, names, Number.parseFloat(width))}`).toBe(`${width} ${angle} ${drawn}`);
+                expect(`${width} ${drawnCategories(new PdfLapasPowerPoint(), type, names, Number.parseFloat(width))}`).toBe(`${width} ${angle} ${drawn}`);
             }
         });
     }
@@ -397,7 +397,7 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
                 const [width = "", angle, drawn] = expectation.split(" ");
                 const sized = { catAxisLabelFontSize: size, valAxisLabelFontSize: size };
 
-                expect(`${width} ${drawnCategories(new PuppeteerGenPowerPoint(), "bar", names, Number.parseFloat(width), sized)}`).toBe(`${width} ${angle} ${drawn}`);
+                expect(`${width} ${drawnCategories(new PdfLapasPowerPoint(), "bar", names, Number.parseFloat(width), sized)}`).toBe(`${width} ${angle} ${drawn}`);
             }
         });
     }
@@ -407,11 +407,11 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
         // other at 45° on 2.2in, all at 90° on 2.8in, and level on 8in.
         const names = ["Lorem 1", "Lorem 2", "Lorem 3", "Lorem 4", "Lorem 5", "Lorem 6", "Lorem 7", "Lorem 8"];
 
-        expect(drawnCategories(new PuppeteerGenPowerPoint(), "bar3D", names, 2.2, { h: 2.4 })).toBe("45 4");
-        expect(drawnCategories(new PuppeteerGenPowerPoint(), "bar3D", names, 2.8, { h: 2.4 })).toBe("90 8");
-        expect(drawnCategories(new PuppeteerGenPowerPoint(), "bar3D", names, 8, { h: 2.4 })).toBe("0 8");
+        expect(drawnCategories(new PdfLapasPowerPoint(), "bar3D", names, 2.2, { h: 2.4 })).toBe("45 4");
+        expect(drawnCategories(new PdfLapasPowerPoint(), "bar3D", names, 2.8, { h: 2.4 })).toBe("90 8");
+        expect(drawnCategories(new PdfLapasPowerPoint(), "bar3D", names, 8, { h: 2.4 })).toBe("0 8");
         // LibreOffice's labels stay level.
-        expect(drawnCategories(new PuppeteerGen(), "bar3D", names, 2.2, { h: 2.4 })).toBe("0 8");
+        expect(drawnCategories(new PdfLapas(), "bar3D", names, 2.2, { h: 2.4 })).toBe("0 8");
     });
 
     test("narrows the plot by a side legend's name and PowerPoint's room for its key (#702)", () => {
@@ -426,10 +426,10 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
         for (const legendPos of ["r", "l"] as const) {
             const legend = { showLegend: true, legendPos, legendFontFace: "Arial", legendFontSize: 10 };
 
-            expect(drawnCategories(new PuppeteerGenPowerPoint(), "bar", names, 3.1, legend)).toBe("90 12");
-            expect(drawnCategories(new PuppeteerGenPowerPoint(), "bar", names, 5, legend)).toBe("90 24");
-            expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 60, 3.1, legend)).toBe("1M 0");
-            expect(drawnLabels(new PuppeteerGenPowerPoint(), "d-mmm", 10, 60, 5, legend)).toBe("7d 45");
+            expect(drawnCategories(new PdfLapasPowerPoint(), "bar", names, 3.1, legend)).toBe("90 12");
+            expect(drawnCategories(new PdfLapasPowerPoint(), "bar", names, 5, legend)).toBe("90 24");
+            expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 60, 3.1, legend)).toBe("1M 0");
+            expect(drawnLabels(new PdfLapasPowerPoint(), "d-mmm", 10, 60, 5, legend)).toBe("7d 45");
         }
     });
 
@@ -437,7 +437,7 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
         // Measured against PowerPoint's PDF export of synthetic decks: a label turned θ reaches its length × sin θ and
         // 1.117 sizes × cos θ down, at most half the chart's height less one size.
         const drawnTexts = (names: string[], extra: PptxGenJS.IChartOpts) => {
-            const presentation = new PuppeteerGenPowerPoint();
+            const presentation = new PdfLapasPowerPoint();
             const texts: string[] = [];
 
             presentation.addSlide().addChart("bar", [{ name: "Lorem", labels: names, values: names.map(() => 1) }], { ...dailyOptions("General", 10, 3.1), catLabelFormatCode: undefined, ...extra });
@@ -477,7 +477,7 @@ describe("PowerPoint's automatic text category labels (#643)", () => {
             [1.7, "01 January…"],
             [2.1, "01 January 2024"],
         ] as const) {
-            const presentation = new PuppeteerGenPowerPoint();
+            const presentation = new PdfLapasPowerPoint();
             const texts: string[] = [];
 
             presentation.addSlide().addChart("line", dailyData(25), { ...dailyOptions("dd mmmm yyyy", 10, 5), h: height });

@@ -1,5 +1,5 @@
 // The core spec drawn through the compatibility layer (#459, phase 1): each spec value resolved through core's
-// inheritance chain and handed to PuppeteerGen as an explicit PptxGenJS option, so no PptxGenJS default or quirk decides it.
+// inheritance chain and handed to PdfLapas as an explicit PptxGenJS option, so no PptxGenJS default or quirk decides it.
 import type PptxGenJS from "pptxgenjs";
 import { type ComponentProps, type LayoutWarning, type LayoutWarningCode, POINTS_PER_INCH, type PresentationRenderer } from "@pdflapas/model";
 import type { ComponentDefinition } from "#src/components/types";
@@ -7,7 +7,7 @@ import { PPTX_DEFAULTS } from "#src/defaults";
 import type { ImageSourceOptions } from "#src/normalize/image";
 import { KEEP_RUN_TEXT } from "#src/normalize/table/pagination";
 import { PAGE_SIZES, type PageSizeInput } from "#src/pageLayouts";
-import type { PuppeteerGen, TextMeasurement } from "#src/PuppeteerGen";
+import type { PdfLapas, TextMeasurement } from "#src/PdfLapas";
 import { CORE_RENDERING_TARGET, RENDERING_TARGETS, type RenderingTarget } from "#src/target/index";
 import { ALIGN_LAST, PAGE_NUMBER_FORMAT, PARAGRAPH_ID, ROW_ID, SPEC_ID } from "#src/normalize/specId";
 import { specRegions, type SpecRegion } from "./regions";
@@ -18,7 +18,7 @@ import { LayoutError } from "#src/LayoutError";
 import type { BoxStyle, CellLine, Coord, DocumentInput, DocumentSpec, Frame, Link, Paragraph, ParagraphStyle, TextSpec, TextStyle } from "./spec";
 
 /**
- * What CoreOptions `components` registers definitions with, as PuppeteerGen registerComponent() does; the React adapter's
+ * What CoreOptions `components` registers definitions with, as PdfLapas registerComponent() does; the React adapter's
  * registerReactComponent() takes it.
  *
  * @experimental The core spec may change in a minor release.
@@ -73,7 +73,7 @@ export type CoreOptions = ExpandOptions & {
     /** Draws the HTML in toPdf(). Default under Node: the shared WASM renderer; the browser build needs one. */
     renderer?: PresentationRenderer;
     /**
-     * Limits and confinement of image paths and URLs, as PuppeteerGen's option: `baseDir`, `allowLocalPaths`,
+     * Limits and confinement of image paths and URLs, as PdfLapas's option: `baseDir`, `allowLocalPaths`,
      * `allowRemote`, `allowedHosts` and the size and time limits. A server building specs it did not write sets them.
      */
     imageSources?: ImageSourceOptions;
@@ -82,15 +82,15 @@ export type CoreOptions = ExpandOptions & {
      * does not register is a CoreValidationError.
      */
     components?: (registrar: ComponentRegistrar) => void;
-    /** Layout warning codes that are errors: toHtml() and toPdf() throw a LayoutError listing them (PuppeteerGen `layoutErrors`). */
+    /** Layout warning codes that are errors: toHtml() and toPdf() throw a LayoutError listing them (PdfLapas `layoutErrors`). */
     layoutErrors?: readonly LayoutWarningCode[];
     /** Also return `regions`: where each spec node with an `id` lies on the pages (SpecRegion). Default false. */
     regions?: boolean;
 };
 
 /**
- * A result, what was laid out differently than asked without failing (PuppeteerGen `warnings()`), the layout that is
- * clearly broken (PuppeteerGen `measuredLayoutWarnings()` for toHtml() and toPdf(), `layoutWarnings()` for the
+ * A result, what was laid out differently than asked without failing (PdfLapas `warnings()`), the layout that is
+ * clearly broken (PdfLapas `measuredLayoutWarnings()` for toHtml() and toPdf(), `layoutWarnings()` for the
  * synchronous toModel(), docs/SNAPSHOTS.md) and, with CoreOptions `regions`, where each spec node with an `id` lies on
  * the pages.
  *
@@ -105,7 +105,7 @@ type Layout = { flows: FlowLayout[]; continued: ReadonlyMap<string, string> };
  * `value` with the deck's warnings, its layout warnings and, when asked, the regions of the spec's ids; with the
  * document's flows when it has any, their overflow in the layout warnings.
  */
-export function built<T>(value: T, deck: PuppeteerGen, spec: DocumentSpec, options: CoreOptions, layoutWarnings: readonly LayoutWarning[], layout?: Layout): Built<T> {
+export function built<T>(value: T, deck: PdfLapas, spec: DocumentSpec, options: CoreOptions, layoutWarnings: readonly LayoutWarning[], layout?: Layout): Built<T> {
     return {
         value,
         warnings: deck.warnings(),
@@ -116,7 +116,7 @@ export function built<T>(value: T, deck: PuppeteerGen, spec: DocumentSpec, optio
 }
 
 /** `flows` with each box's `page` the deck's slide that draws it, which a paginated table's continuation pages push on. */
-function drawnFlows(flows: readonly FlowLayout[], deck: PuppeteerGen): FlowLayout[] {
+function drawnFlows(flows: readonly FlowLayout[], deck: PdfLapas): FlowLayout[] {
     const slideOf = new Map<string, number>();
 
     for (const [slide, { objects }] of deck.frozenModel().slides.entries()) {
@@ -146,7 +146,7 @@ function drawnFlows(flows: readonly FlowLayout[], deck: PuppeteerGen): FlowLayou
  * `warnings` with a `textOverflow` for each flow whose text did not all fit, on its last box, in page and paint order,
  * unless `warnings` has it. The box is found in the model, where a paginated table's continuation pages count.
  */
-export function withFlowWarnings(warnings: readonly LayoutWarning[], deck: PuppeteerGen, layout: Layout): LayoutWarning[] {
+export function withFlowWarnings(warnings: readonly LayoutWarning[], deck: PdfLapas, layout: Layout): LayoutWarning[] {
     const merged = [...warnings];
     const slides = deck.frozenModel().slides;
 
@@ -318,10 +318,10 @@ export type MeasureTextOptions = Pick<TextSpec, "style" | "inset" | "wrap"> & Pi
 
 /**
  * The lines of `content` in a top-aligned text box `options.width` inches wide, as toPdf() draws a text spec of that
- * content and options: the spec checked, then measured by the deck (PuppeteerGen measureText()). Throws
+ * content and options: the spec checked, then measured by the deck (PdfLapas measureText()). Throws
  * CoreValidationError for invalid content or options.
  */
-export async function measureSpecText<T extends PuppeteerGen>(
+export async function measureSpecText<T extends PdfLapas>(
     content: TextSpec["content"],
     options: MeasureTextOptions,
     Deck: new (pageSize: PageSizeInput, options: { target: RenderingTarget; renderer?: PresentationRenderer }) => T,
@@ -366,8 +366,8 @@ export async function measureSpecText<T extends PuppeteerGen>(
     return deck.measureText(runs, textOptions);
 }
 
-/** The constructor of the core or the Node PuppeteerGen, with the options the core passes it. */
-type DeckClass<T extends PuppeteerGen> = new (pageSize: PageSizeInput, options: { target: RenderingTarget; renderer?: PresentationRenderer; imageSources?: ImageSourceOptions; layoutErrors?: readonly LayoutWarningCode[] }) => T;
+/** The constructor of the core or the Node PdfLapas, with the options the core passes it. */
+type DeckClass<T extends PdfLapas> = new (pageSize: PageSizeInput, options: { target: RenderingTarget; renderer?: PresentationRenderer; imageSources?: ImageSourceOptions; layoutErrors?: readonly LayoutWarningCode[] }) => T;
 
 /** The document expanded (expandSpec) and checked. Throws its CoreValidationError, listing every problem. */
 export function checkedDocument(input: DocumentInput, options: CoreOptions): DocumentSpec {
@@ -380,7 +380,7 @@ export function checkedDocument(input: DocumentInput, options: CoreOptions): Doc
     return checked.spec;
 }
 
-/** The page size of a spec as PuppeteerGen takes it. */
+/** The page size of a spec as PdfLapas takes it. */
 function deckPageSize(spec: DocumentSpec): PageSizeInput & { width: number; height: number } {
     return typeof spec.pageSize === "string" ? PAGE_SIZE_NAMES[spec.pageSize] : { ...spec.pageSize, name: "Custom" };
 }
@@ -390,7 +390,7 @@ function deckPageSize(spec: DocumentSpec): PageSizeInput & { width: number; heig
  * document's target: by `options.renderer` when it measures, else by the Deck's default. The laid-out spec is checked
  * again, for ids its continuation pages name. Without flows, the spec as it is.
  */
-export async function laidOutSpec<T extends PuppeteerGen>(spec: DocumentSpec, options: CoreOptions, Deck: DeckClass<T>): Promise<{ spec: DocumentSpec; layout?: Layout }> {
+export async function laidOutSpec<T extends PdfLapas>(spec: DocumentSpec, options: CoreOptions, Deck: DeckClass<T>): Promise<{ spec: DocumentSpec; layout?: Layout }> {
     let flows = false;
 
     for (const page of spec.pages) {
@@ -426,7 +426,7 @@ export async function laidOutSpec<T extends PuppeteerGen>(spec: DocumentSpec, op
  * Throws the LayoutError of `options.layoutErrors` for a flow's overflow here, with the deck's own warnings of those
  * codes, since the deck does not see it.
  */
-export async function laidOutDeck<T extends PuppeteerGen>(input: DocumentInput, options: CoreOptions, Deck: DeckClass<T>): Promise<{ deck: T; spec: DocumentSpec; layout?: Layout }> {
+export async function laidOutDeck<T extends PdfLapas>(input: DocumentInput, options: CoreOptions, Deck: DeckClass<T>): Promise<{ deck: T; spec: DocumentSpec; layout?: Layout }> {
     const { spec, layout } = await laidOutSpec(checkedDocument(input, options), options, Deck);
     const deck = specDeck(spec, options, Deck);
 
@@ -468,10 +468,10 @@ export function refuseFlows(spec: DocumentSpec): void {
 }
 
 /**
- * The checked, flow-free spec drawn into a new `Deck` (the core or the Node PuppeteerGen), for toModel(), toHtml() and
+ * The checked, flow-free spec drawn into a new `Deck` (the core or the Node PdfLapas), for toModel(), toHtml() and
  * toPdf(), which let its CoreValidationError through to the caller.
  */
-export function specDeck<T extends PuppeteerGen>(spec: DocumentSpec, options: CoreOptions, Deck: DeckClass<T>): T {
+export function specDeck<T extends PdfLapas>(spec: DocumentSpec, options: CoreOptions, Deck: DeckClass<T>): T {
     const pageSize = deckPageSize(spec);
     const deck = new Deck(pageSize, {
         target: options.target ?? CORE_RENDERING_TARGET,

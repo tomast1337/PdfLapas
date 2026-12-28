@@ -12,7 +12,7 @@ import { renderChart } from "./chart";
 import { parseMarkup } from "./fragment";
 import { fontFamilyCSS } from "./text";
 
-/** Looks up the font file a face is drawn with in a weight and style (PuppeteerGenOptions.resolveFontFile). */
+/** Looks up the font file a face is drawn with in a weight and style (PdfLapasOptions.resolveFontFile). */
 export type FontFileLookup = (fontFace: string, bold: boolean, italic: boolean) => FontFileResult | UnreadableFont;
 
 /** The @font-face rules of a deck, one per line, or what is wrong with a lookup's result. */

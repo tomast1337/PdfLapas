@@ -151,7 +151,7 @@ try {
     }
 
     const consumerSource = `
-import PuppeteerGen, {
+import PdfLapas, {
     closeBrowser,
     closeDefaultRenderer,
     InvalidModelError,
@@ -159,9 +159,9 @@ import PuppeteerGen, {
     modelToPdf,
     PAGE_SIZES,
     parseModel,
-    PuppeteerGenLibreOffice,
-    PuppeteerGenPowerPoint,
-    type PuppeteerSlide,
+    PdfLapasLibreOffice,
+    PdfLapasPowerPoint,
+    type PdfLapasSlide,
     type PptxSlide,
     type PptxTextPropsOptions,
 } from "${names.main}";
@@ -173,8 +173,8 @@ const options: PptxTextPropsOptions = {
     fontSize: 24,
     bold: true,
 };
-const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
-const slide: PuppeteerSlide = presentation.addSlide();
+const presentation = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
+const slide: PdfLapasSlide = presentation.addSlide();
 const compatibleSlide: PptxSlide = slide;
 slide.addText("Standalone package", options);
 slide.addChart("bar", [{ name: "Series", labels: ["A", "B"], values: [2, 4] }], {
@@ -204,27 +204,27 @@ if (!(await modelToHtml(blacklineModel(presentation.getModel(), edited))).html.i
 const moved = diffDecks(presentation.getModel(), edited)[0];
 const sideBySide = blacklineSideBySide(presentation.getModel(), edited);
 if (moved === undefined || !JSON.stringify(sideBySide).includes(JSON.stringify(changeLine(moved))) || !(await modelToHtml(sideBySide, { components: sideBySideComponents() })).html.includes('href="#slide-1"')) throw new Error("Built @pdflapas/diff did not list the moved object in the side-by-side summary");
-class ConsumerDeck extends PuppeteerGenPowerPoint {}
-for (const [Target, unkerned] of [[ConsumerDeck, true], [PuppeteerGenLibreOffice, false]] as const) {
+class ConsumerDeck extends PdfLapasPowerPoint {}
+for (const [Target, unkerned] of [[ConsumerDeck, true], [PdfLapasLibreOffice, false]] as const) {
     const deck = new Proxy(new Target(), {});
-    if (!(deck instanceof PuppeteerGen)) throw new Error("A target class is not a PuppeteerGen");
+    if (!(deck instanceof PdfLapas)) throw new Error("A target class is not a PdfLapas");
     deck.addSlide().addText("Target", { x: 1, y: 1, w: 3, h: 1, fontSize: 10 });
     if ((await deck.toHtml()).html.includes("font-kerning: none") !== unkerned) throw new Error(\`\${Target.name} wrote the wrong font-kerning\`);
 }
 // Without the optional Puppeteer packages: the default renders, "puppeteer" names what to install, closeBrowser() is a no-op.
 const pdf = await presentation.toPdf();
 if (new TextDecoder("latin1").decode(pdf.subarray(0, 5)) !== "%PDF-") throw new Error("The default renderer did not draw the consumer deck");
-const missing = await new PuppeteerGen(undefined, { renderer: "puppeteer" }).toPdf().then(() => "", (error: Error) => error.message);
+const missing = await new PdfLapas(undefined, { renderer: "puppeteer" }).toPdf().then(() => "", (error: Error) => error.message);
 if (!missing.startsWith('renderer "puppeteer" needs the optional packages @pdflapas/puppeteer and puppeteer: add @pdflapas/puppeteer from the release zip (its INSTALL.md) and puppeteer to your dependencies')) throw new Error(\`renderer "puppeteer" without Puppeteer: \${missing}\`);
 // The experimental core subpath (#459): its Node condition draws with the main entry's shared default renderer.
 const coreSpec = { version: 1, pageSize: "16:9", pages: [{ objects: [text({ x: 1, y: 1, w: 3, h: 1 }, "Core spec"), table({ x: 1, y: 2, w: 4 }, [["A", "B"], [{ content: "C", colspan: 2 }]])] }] } as const;
 if (coreToModel(coreSpec).value.slides[0]?.objects.map(object => object.kind).join() !== "text,table") throw new Error("Built core subpath did not lay out a text box and a table");
 if (new TextDecoder("latin1").decode((await coreToPdf(coreSpec)).value.subarray(0, 5)) !== "%PDF-") throw new Error("Built core subpath did not draw with the default renderer");
 if (!(await Promise.resolve().then(() => coreToModel({ ...coreSpec, version: 2 } as never)).then(() => false, error => error instanceof CoreValidationError))) throw new Error("Built core subpath accepted spec version 2");
-// measureText (#1063) through the shared default renderer: the lines of a box too narrow for one, and on PuppeteerGen.
+// measureText (#1063) through the shared default renderer: the lines of a box too narrow for one, and on PdfLapas.
 const measured: TextMeasurement = await measureText("Core spec measured in the packed package", { width: 1.5, style: { font: "Arial", size: 18 } });
 if (measured.lines.length < 2 || measured.lines.map(line => line.text).join("") !== "Core spec measured in the packed package" || !(measured.height > 0)) throw new Error(\`Built core subpath measured \${JSON.stringify(measured)}\`);
-if ((await new PuppeteerGen().measureText("Measured", { w: 3, fontFace: "Arial" })).lines.length !== 1) throw new Error("Built PuppeteerGen.measureText() did not measure one line");
+if ((await new PdfLapas().measureText("Measured", { w: 3, fontFace: "Arial" })).lines.length !== 1) throw new Error("Built PdfLapas.measureText() did not measure one line");
 // Templates and data binding (#1066): a page on a template whose slot is filled from data.
 const templated = { version: 1, pageSize: "16:9", templates: { plain: { objects: [{ kind: "slot", name: "body" }] } }, pages: [{ id: "first", template: "plain", slots: { body: [{ kind: "text", id: "title", frame: { x: 1, y: 1, w: 3, h: 1 }, content: [{ runs: [{ text: { bind: "title" } }] }] }] } }] } as const;
 const expanded = expandSpec(templated, { data: { title: "Bound" } }).pages[0]?.objects[0];
@@ -252,12 +252,12 @@ console.log("standalone package consumer passed");
     );
     // The PDFKit renderer (#316), typechecked with the others (#354): its node condition loads system fonts, and it draws a shadow through its dependencies.
     const pdfkitConsumerSource = `
-import PuppeteerGen, { PAGE_SIZES } from "${names.main}";
+import PdfLapas, { PAGE_SIZES } from "${names.main}";
 import { createPdfkitRenderer, createPdfkitRendererPool, loadSystemFonts } from "@pdflapas/pdfkit";
 
 const fonts = await loadSystemFonts();
 const renderer = await createPdfkitRenderer({ fonts });
-const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
+const presentation = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
 presentation.addSlide().addText("PDFKit package consumer", { x: 1, y: 1, w: 4, h: 1, fontFace: "Calibri" });
 presentation.addSlide().addShape("rect", { x: 1, y: 1, w: 2, h: 1, fill: { color: "0088CC" }, shadow: { type: "outer", blur: 4, offset: 3, angle: 45, color: "000000", opacity: 0.5 } });
 const bytes = await presentation.toPdf();
@@ -305,13 +305,13 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import PuppeteerGen, { compareSnapshots, PAGE_SIZES, PuppeteerGenPowerPoint, snapshot } from "${names.main}";
+import PdfLapas, { compareSnapshots, PAGE_SIZES, PdfLapasPowerPoint, snapshot } from "${names.main}";
 import { snapshot as specSnapshot } from "@pdflapas/pptxgenjs/core";
 
 if (typeof globalThis.Bun !== "undefined") {
     throw new Error("Node compatibility test unexpectedly ran under Bun");
 }
-const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+const presentation = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 const slide = presentation.addSlide();
 slide.addText("Node package consumer", { x: 1, y: 1, w: 3, h: 1 });
 const imagePath = join(process.cwd(), "node-consumer.svg");
@@ -347,7 +347,7 @@ let liberationSans = false;
 try {
     liberationSans = execFileSync("fc-match", ["-f", "%{family}", "Liberation Sans"], { encoding: "utf8" }).split(",").includes("Liberation Sans");
 } catch {}
-const powerPoint = new PuppeteerGenPowerPoint();
+const powerPoint = new PdfLapasPowerPoint();
 powerPoint.addSlide().addText("Installed font", { x: 1, y: 1, w: 3, h: 1, fontFace: "Liberation Sans", fontSize: 18 });
 const powerPointHtml = (await powerPoint.toHtml()).html;
 const baseline = Number(powerPointHtml.match(/data-line-baseline="([^"]*)"/)?.[1]);
@@ -358,7 +358,7 @@ if (Math.abs(baseline - (liberationSans ? (28.8 * 1854) / 2288 : 24)) > 1e-3 || 
 const before = join(process.cwd(), "before.json");
 const after = join(process.cwd(), "after.json");
 // The image path is relative: pdflapas-blackline resolves it against the model file's directory, not its working directory.
-const diffDeck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+const diffDeck = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 const diffSlide = diffDeck.addSlide();
 diffSlide.addText("Lorem ipsum", { x: 1, y: 1, w: 3, h: 1 });
 diffSlide.addImage({ path: "node-consumer.svg", x: 5, y: 1, w: 1, h: 1 });
@@ -380,7 +380,7 @@ if (blackline.status !== 0 || (await readFile(blacklinePath)).subarray(0, 4).toS
 // Snapshots (#1062): the same deck twice is unchanged, a spec is snapshotted, and the built snapshot command line
 // writes and checks a batch through its pdflapas-snapshot bin.
 const snapshotDeck = () => {
-    const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+    const deck = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
     deck.addSlide().addText("Snapshot", { x: 1, y: 1, w: 3, h: 1 });
     return deck;
 };
@@ -389,7 +389,7 @@ if (compareSnapshots({ deck: await snapshot(snapshotDeck()) }, { deck: await sna
     throw new Error("Packed @pdflapas/pptxgenjs snapshots differ for the same deck under Node.js");
 }
 const documentsPath = join(process.cwd(), "documents.mjs");
-await writeFile(documentsPath, 'import PuppeteerGen from "@pdflapas/pptxgenjs";\\nexport default { deck: () => { const deck = new PuppeteerGen(); deck.addSlide().addText(process.env.TITLE ?? "Title", { x: 1, y: 1, w: 3, h: 1 }); return deck; } };\\n');
+await writeFile(documentsPath, 'import PdfLapas from "@pdflapas/pptxgenjs";\\nexport default { deck: () => { const deck = new PdfLapas(); deck.addSlide().addText(process.env.TITLE ?? "Title", { x: 1, y: 1, w: 3, h: 1 }); return deck; } };\\n');
 const snapshotCli = (env, ...args) => spawnSync("node", [join(process.cwd(), "node_modules/.bin/pdflapas-snapshot"), ...args], { encoding: "utf8", cwd: process.cwd(), env: { ...process.env, ...env } });
 const snapshotsPath = join(process.cwd(), "snapshots");
 const written = snapshotCli({}, "write", documentsPath, snapshotsPath, "--models");
@@ -407,20 +407,20 @@ console.log("Node.js package consumer generated a PDF and ran the diff bins");
 
     // The /html entry must stay browser-safe at the package level, and run against a caller-supplied DOM.
     const htmlConsumerSource = `
-import PuppeteerGen, { PAGE_SIZES, type HtmlPresentationDocument, type PresentationRenderer } from "${names.html}";
+import PdfLapas, { PAGE_SIZES, type HtmlPresentationDocument, type PresentationRenderer } from "${names.html}";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 export async function check(createDocument: () => Document): Promise<void> {
     const received: HtmlPresentationDocument[] = [];
     const renderer: PresentationRenderer = { render: async document => (received.push(document), new Uint8Array([37, 80, 68, 70])) };
-    const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { createDocument, renderer });
+    const presentation = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { createDocument, renderer });
     presentation.addSlide().addText("HTML entry", { x: 1, y: 1, w: 3, h: 1 }).addImage({ data: PNG, x: 1, y: 2, w: 1, h: 1 });
     const html = await presentation.toHtml();
     if (!html.html.includes("HTML entry") || !html.html.includes("@page") || !html.html.includes(PNG)) throw new Error("html entry toHtml() output is incomplete");
     if ((await presentation.toPdf()).length !== 4 || received[0]?.html !== html.html) throw new Error("html entry did not delegate to the renderer");
     const failures = await Promise.all([
-        new PuppeteerGen(undefined, { createDocument }).toPdf().then(() => "", (error: Error) => error.message),
+        new PdfLapas(undefined, { createDocument }).toPdf().then(() => "", (error: Error) => error.message),
         presentation.writeFile({ fileName: "deck.pdf" }).then(() => "", (error: Error) => error.message),
     ]);
     if (!failures[0]?.includes("requires a renderer") || !failures[1]?.includes("Node entry")) throw new Error(\`html entry errors were not explicit: \${failures.join(" | ")}\`);
@@ -460,7 +460,7 @@ console.log("html entry package consumer passed");
 
     // The ./wasm entry: its browser condition must stay browser-safe, and it renders under Node and Bun.
     const wasmConsumerSource = `
-import PuppeteerGen, { PAGE_SIZES } from "${names.main}";
+import PdfLapas, { PAGE_SIZES } from "${names.main}";
 import { createWasmRenderer, createWasmRendererPool, loadSystemFonts } from "${names.wasm}";
 
 // On a mismatch, both PDFs go to CI's "Upload mismatching PDFs" step, and the error names the first differing byte (#1147).
@@ -488,7 +488,7 @@ async function expectSameBytes(name: string, file: string, actual: Uint8Array, e
 
 const fonts = await loadSystemFonts();
 const renderer = await createWasmRenderer({ fonts });
-const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
+const presentation = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
 presentation.addSlide().addText("WASM package consumer", { x: 1, y: 1, w: 4, h: 1, fontFace: "Calibri" });
 presentation.addSlide().addShape("roundRect", { x: 1, y: 1, w: 2, h: 1, fill: { color: "0088CC" } });
 const bytes = await presentation.toPdf();
@@ -504,7 +504,7 @@ await pool.close();
 const htmlPool = await createWasmRendererPool({ fonts, workers: 1, buildHtmlInWorkers: true });
 const renderModelHtml = htmlPool.renderModelHtml;
 if (renderModelHtml === undefined) throw new Error("createWasmRendererPool({ buildHtmlInWorkers: true }) has no renderModelHtml()");
-const inWorker = await new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: { render: htmlPool.render.bind(htmlPool), renderModelHtml: request => { if (!request.htmlModule.endsWith("/dist/modelHtml.js")) throw new Error(\`toPdf() named \${request.htmlModule}, not the package's dist/modelHtml.js\`); return renderModelHtml(request); } } });
+const inWorker = await new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: { render: htmlPool.render.bind(htmlPool), renderModelHtml: request => { if (!request.htmlModule.endsWith("/dist/modelHtml.js")) throw new Error(\`toPdf() named \${request.htmlModule}, not the package's dist/modelHtml.js\`); return renderModelHtml(request); } } });
 inWorker.addSlide().addText("WASM package consumer", { x: 1, y: 1, w: 4, h: 1, fontFace: "Calibri" });
 inWorker.addSlide().addShape("roundRect", { x: 1, y: 1, w: 2, h: 1, fill: { color: "0088CC" } });
 const workerBytes = await inWorker.toPdf();
@@ -547,12 +547,12 @@ console.log(\`WASM package consumer generated a PDF under \${"Bun" in globalThis
     // The native prototype: Bun (bun:ffi) and Node (koffi) render the WASM bytes when this host's platform package
     // carries the library (npm run build:native before packing), else name the missing library.
     const nativeConsumerSource = `
-import PuppeteerGen, { PAGE_SIZES } from "${names.main}";
+import PdfLapas, { PAGE_SIZES } from "${names.main}";
 import { createNativeRenderer, createNativeRendererPool } from "@pdflapas/native";
 import { createWasmRenderer, loadSystemFonts } from "${names.wasm}";
 
 const fonts = await loadSystemFonts();
-const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+const presentation = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 presentation.addSlide().addText("Native package consumer", { x: 1, y: 1, w: 4, h: 1, fontFace: "Calibri" });
 const document = await presentation.toHtml();
 const native = await createNativeRenderer({ fonts }).then(renderer => renderer, (error: Error) => error);
@@ -591,11 +591,11 @@ console.log(\`native package consumer passed under \${"Bun" in globalThis ? "Bun
     // (not our lockfile's), so fetch the browser that version renders with.
     await run(["npx", "puppeteer", "browsers", "install", "chrome-headless-shell"], consumerDirectory);
     const puppeteerConsumerSource = `
-import PuppeteerGen, { closeBrowser, modelToPdf, PAGE_SIZES, pptxHtmlDocument } from "${names.main}";
+import PdfLapas, { closeBrowser, modelToPdf, PAGE_SIZES, pptxHtmlDocument } from "${names.main}";
 import { PuppeteerPdfRenderer, printHtml } from "@pdflapas/puppeteer";
 
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, index) => byte === b[index]);
-const presentation = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: "puppeteer" });
+const presentation = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer: "puppeteer" });
 presentation.addSlide().addText("Draft", { x: 1, y: 1, w: 4, h: 1 });
 const document = await presentation.toHtml();
 const printed = await new PuppeteerPdfRenderer().render(document);
@@ -625,14 +625,14 @@ console.log(\`Puppeteer package consumer printed toHtml() and edited HTML under 
     await run(["npm", "install", "--save-dev", "--ignore-scripts", "--no-audit", "--no-fund", ...["react", "react-dom", "@types/react", "@types/react-dom"].map(name => `${name}@${rootMetadata.devDependencies[name]}`)], consumerDirectory);
     const reactConsumerSource = `
 import { createElement, useId } from "react";
-import PuppeteerGen from "${names.main}";
+import PdfLapas from "${names.main}";
 import { registerReactComponent } from "${names.react}";
 
 function Card({ label }: { label: string }) {
     const id = useId();
     return createElement("section", { id }, label);
 }
-const p = new PuppeteerGen();
+const p = new PdfLapas();
 registerReactComponent(p, "card", 1, Card, {
     parseProps(props) {
         if (typeof props.label !== "string") throw new Error("Invalid label");

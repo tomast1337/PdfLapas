@@ -9,7 +9,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type NormalizedTextRun, pixelsToPoints, POINTS_PER_INCH, pointsToPixels, pt, px } from "@pdflapas/model";
-import { PuppeteerGenPowerPoint, readFontWinMetrics, readGlyphAdvances } from "../packages/pptxgenjs/src/index";
+import { PdfLapasPowerPoint, readFontWinMetrics, readGlyphAdvances } from "../packages/pptxgenjs/src/index";
 import type { GlyphAdvances } from "../packages/pptxgenjs/src/defaults";
 import { fontMetricsLookup } from "../packages/pptxgenjs/src/fontMetrics";
 import { type InkCarry, inkSlotText, takeInkSlot } from "../packages/pptxgenjs/src/normalize/inkCarry";
@@ -249,8 +249,8 @@ describe("stacked by glyph ink (#740)", () => {
     // keycap box and the shape under test, then a slide of 8 stacked detectors and 7 horizontal boxes, 16 boxes and the
     // shape's slots, so the next probe's keycap box takes the same slot when the shape takes none. Detector k takes the
     // slot k after the shape's: the detectors PowerPoint stacks by ink are the marked slots, turned by the shape's slots.
-    const probeDeck = (probes: ReadonlyArray<(presentation: PuppeteerGenPowerPoint, keycapSlide: PptxGenJS.Slide) => void>) => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
+    const probeDeck = (probes: ReadonlyArray<(presentation: PdfLapasPowerPoint, keycapSlide: PptxGenJS.Slide) => void>) => {
+        const presentation = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
         const horizontal: PptxGenJS.TextPropsOptions = { x: 3, y: 1, w: 3, h: 0.5, fontFace: "Arial", fontSize: 14 };
 
         presentation.defineSlideMaster({ title: "LAYOUT_TEXT", objects: [{ text: { text: "Lorem", options: horizontal } }] });
@@ -286,7 +286,7 @@ describe("stacked by glyph ink (#740)", () => {
 
         return carried;
     };
-    const detectorSlide = (presentation: PuppeteerGenPowerPoint) => {
+    const detectorSlide = (presentation: PdfLapasPowerPoint) => {
         const slide = presentation.addSlide();
 
         for (let k = 0; k < 8; k++) {
@@ -472,7 +472,7 @@ describe("stacked by glyph ink (#740)", () => {
     });
 
     test("draws a carried box from its text as added, not as the caller changes it later (#747)", () => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
+        const presentation = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
         const slide = presentation.addSlide();
         const runs = [{ text: "Lo" }];
 
@@ -559,7 +559,7 @@ describe("stacked by glyph ink (#740)", () => {
     });
 
     test("writes a stacked run's cell as its line-height and data-line-baseline", async () => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
+        const presentation = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
 
         presentation.addSlide().addText([{ text: "Lo", options: { fontSize: 12 } }], { x: 1, y: 1, w: 1, h: 3, ...BOX });
         const model = presentation.getModel().slides[0]?.objects[0];
@@ -572,7 +572,7 @@ describe("stacked by glyph ink (#740)", () => {
     });
 
     test("writes the keycap's emoji and its square as two <svg>s, the square's a ring alone", async () => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
+        const presentation = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
 
         presentation.addSlide().addText(`${KEYCAP}Lo m`, { x: 1, y: 1, w: 1, h: 3, ...BOX });
         const html = (await presentation.toHtml()).html;
@@ -604,7 +604,7 @@ describe("stacked by glyph ink (#740)", () => {
         const bytes = readFileSync(liberationSans);
         const glyphs = readGlyphAdvances(bytes);
         const metrics = readFontWinMetrics(bytes);
-        const presentation = new PuppeteerGenPowerPoint(undefined, {
+        const presentation = new PdfLapasPowerPoint(undefined, {
             renderer: "puppeteer",
             fontMetrics: { "Liberation Sans": metrics },
             resolveGlyphAdvances: (fontFace: string) => (fontFace === "Liberation Sans" ? { kind: "advances", advances: glyphs } : { kind: "unknown" }),
@@ -665,7 +665,7 @@ describe("stacked by glyph ink (#740)", () => {
 
     test.skipIf(!existsSync(liberationSans) || !pdftotext)("makes each column as wide as the cells it holds in Chromium and in WASM", async () => {
         const bytes = readFileSync(liberationSans);
-        const presentation = new PuppeteerGenPowerPoint(undefined, {
+        const presentation = new PdfLapasPowerPoint(undefined, {
             renderer: "puppeteer",
             fontMetrics: { "Liberation Sans": readFontWinMetrics(bytes) },
             resolveGlyphAdvances: () => ({ kind: "unknown" }),
@@ -737,7 +737,7 @@ describe("stacked by glyph ink (#740)", () => {
     });
 
     test.skipIf(!existsSync(liberationSans) || !pdftotext)("adds a column's largest parts above and below the baseline in Chromium and in WASM (#746)", async () => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, {
+        const presentation = new PdfLapasPowerPoint(undefined, {
             renderer: "puppeteer",
             fontMetrics: { "Liberation Sans": readFontWinMetrics(readFileSync(liberationSans)) },
             resolveGlyphAdvances: () => ({ kind: "unknown" }),

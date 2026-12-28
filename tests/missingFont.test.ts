@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { type MissingFont, MissingFontError, missingFontPolicy, reportMissingFonts } from "../packages/model/src/missingFont";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { PuppeteerPdfRenderer } from "../packages/puppeteer/src/puppeteerPdf";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import type { PresentationRenderer } from "../packages/model/src/renderer";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { type MissingFontBinding, type TextPdfBinding, WasmRenderer } from "../packages/wasm/src/browser";
@@ -96,8 +96,8 @@ describe("WasmRenderer missing fonts", () => {
 });
 
 /** Two slides: a NoSuchFont run and table cell, then the installed Arial (Liberation Sans through its metric alias) and Liberation Sans. */
-function deck(renderer: PresentationRenderer): PuppeteerGen {
-    const pres = new PuppeteerGen(PAGE, { renderer });
+function deck(renderer: PresentationRenderer): PdfLapas {
+    const pres = new PdfLapas(PAGE, { renderer });
 
     pres.addSlide()
         .addText("Missing", { x: 1, y: 1, w: 4, h: 1, fontFace: "NoSuchFont" })
@@ -119,7 +119,7 @@ async function reported(renderer: (onMissingFont: (missing: readonly MissingFont
 describe("renderer input", () => {
     // #347's repro passed render(pptx.toHtml()) without await; both renderers failed with a bare TypeError.
     test("rejects the toHtml() Promise and a document without html, naming the fix", async () => {
-        const pptx = new PuppeteerGen();
+        const pptx = new PdfLapas();
 
         pptx.addSlide();
         const renderers: PresentationRenderer[] = [new WasmRenderer(fakeBinding([])), new PuppeteerPdfRenderer()];
@@ -162,8 +162,8 @@ describe.skipIf(!systemFonts.length)("WASM backend", () => {
 });
 
 /** One bar chart whose title, axis labels, legend and data labels are all in `face`. */
-function chartDeck(renderer: PresentationRenderer, face: string): PuppeteerGen {
-    const pres = new PuppeteerGen(PAGE, { renderer });
+function chartDeck(renderer: PresentationRenderer, face: string): PdfLapas {
+    const pres = new PdfLapas(PAGE, { renderer });
 
     pres.addSlide().addChart("bar", [{ name: "Lorem", labels: ["A", "B"], values: [1, 2] }], {
         x: 1,

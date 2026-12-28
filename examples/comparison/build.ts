@@ -16,7 +16,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import PptxGenJS from "pptxgenjs";
-import { closeDefaultRenderer, PuppeteerGen, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint } from "@pdflapas/pptxgenjs";
+import { closeDefaultRenderer, PdfLapas, PdfLapasLibreOffice, PdfLapasPowerPoint } from "@pdflapas/pptxgenjs";
 import { SUPERSAMPLE_DPI } from "../../tests/visual/thresholds";
 import { buildCompanyReport } from "../company-report";
 import { createCustomLayoutSlide, createMultiSlidePresentation, createPositioningSlide, createTableSlide, createTextStylingSlide } from "../comprehensive-example";
@@ -48,7 +48,7 @@ process.chdir(work);
 // Every deck is built by the example's own code. comprehensive-example's page-size example is left out: its PDF half
 // sizes the pages with PdfLapas's PAGE_SIZES, so it is not the same code on both.
 // `issue` names the open issue behind a known difference, shown where the deck cannot be scored.
-const DECKS: readonly { name: string; source: string; build: (pres: PuppeteerGen) => void; issue?: string }[] = [
+const DECKS: readonly { name: string; source: string; build: (pres: PdfLapas) => void; issue?: string }[] = [
     { name: "migration", source: "migration.ts", build: buildMigrationDeck },
     { name: "text", source: "text.ts", build: buildTextDeck },
     { name: "tables", source: "tables.ts", build: buildTablesDeck },
@@ -70,7 +70,7 @@ async function writeDecks(dir: string): Promise<void> {
         const pres = new PptxGenJS();
 
         // The examples call only the PptxGenJS API on it, which pptxgenjs implements; they are typed for PdfLapas's class.
-        deck.build(pres as unknown as PuppeteerGen);
+        deck.build(pres as unknown as PdfLapas);
         console.log(await pres.writeFile({ fileName: join(dir, `${deck.name}.pptx`) }));
     }
 }
@@ -153,8 +153,8 @@ async function build(out: string, powerPointPdfs: string | undefined): Promise<v
 
         pages.libreoffice = await rasterise(join(work, `${deck.name}.pdf`), join(work, `${deck.name}-libreoffice`));
         for (const [column, Target] of [
-            ["pdflapas-powerpoint", PuppeteerGenPowerPoint],
-            ["pdflapas-libreoffice", PuppeteerGenLibreOffice],
+            ["pdflapas-powerpoint", PdfLapasPowerPoint],
+            ["pdflapas-libreoffice", PdfLapasLibreOffice],
         ] as const) {
             const pres = new Target();
 
@@ -240,8 +240,8 @@ page-size example, which sizes its PDFs with \`PAGE_SIZES\`. Each deck is drawn 
 
 - **PowerPoint**: the \`.pptx\` that pptxgenjs 4.0.1 writes, through PowerPoint's PDF export.
 - **LibreOffice**: the same \`.pptx\`, converted to PDF by LibreOffice in the visual Docker image (\`tests/visual/Dockerfile\`).
-- **PdfLapas, PowerPoint target**: the same code on \`PuppeteerGenPowerPoint\`, drawn by the default WASM renderer.
-- **PdfLapas, LibreOffice target**: the same code on \`PuppeteerGenLibreOffice\` (the default export), drawn by the WASM renderer.
+- **PdfLapas, PowerPoint target**: the same code on \`PdfLapasPowerPoint\`, drawn by the default WASM renderer.
+- **PdfLapas, LibreOffice target**: the same code on \`PdfLapasLibreOffice\` (the default export), drawn by the WASM renderer.
 
 Each PdfLapas page has its normalized RMSE against its target's reference (0 is identical), scored as the paged and CSS
 suites score: each page rasterised at ${SUPERSAMPLE_DPI} dpi and area-averaged onto the 96 dpi grid. A page without a score says

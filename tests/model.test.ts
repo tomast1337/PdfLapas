@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { NormalizedPresentation } from "../packages/model/src/types";
-import { createNodeDocument, PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { createNodeDocument, PdfLapas } from "../packages/pptxgenjs/src/node";
 import { modelToHtml, unresolvedModelHtml } from "../packages/pptxgenjs/src/render/document";
 import type { ComponentLookup } from "../packages/pptxgenjs/src/render/slide";
 
@@ -9,8 +9,8 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 // Every path and URL in the deck resolves to the same PNG, so no test reads files or the network.
 const resolveImage = async () => PNG;
 
-function representativeDeck(): PuppeteerGen {
-    const pres = new PuppeteerGen(undefined, { resolveImage });
+function representativeDeck(): PdfLapas {
+    const pres = new PdfLapas(undefined, { resolveImage });
 
     pres.registerComponent("example/metric", 1, { render: props => `<strong>${String(props.label)}</strong><img src="logo.png">` });
 
@@ -92,7 +92,7 @@ describe("normalized slide-object model", () => {
     });
 
     test("names the page size in the HTML head, next to the profile version", async () => {
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
         presentation.defineLayout({ name: "Poster", width: 8.5, height: 11 });
         presentation.layout = "Poster";
@@ -129,7 +129,7 @@ describe("normalized slide-object model", () => {
 
     // #1021: the render pass returns why a chart SVG is refused, and modelToHtml() throws it as the TypeError addChartEx() throws.
     test("modelToHtml() refuses an extension SVG with external resources as a TypeError", async () => {
-        const pres = new PuppeteerGen();
+        const pres = new PdfLapas();
 
         pres.addSlide().addChartEx({ renderer: "svg", svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>' }, { x: 0, y: 0, w: 1, h: 1 });
 

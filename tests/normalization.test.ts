@@ -5,7 +5,7 @@ import { unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeGeometry, normalizeTransform } from "../packages/pptxgenjs/src/normalize/geometry";
-import { PuppeteerGen, resolveImageSource } from "../packages/pptxgenjs/src/node";
+import { PdfLapas, resolveImageSource } from "../packages/pptxgenjs/src/node";
 import { arrowHeadPath, arrowShaftStart, normalizeColor, normalizeFill, normalizeLine, normalizeShadow, shaftDashes, startDashAt } from "../packages/pptxgenjs/src/normalize/style";
 import { normalizeShapeLine } from "../packages/pptxgenjs/src/normalize/shape/line";
 import { normalizeTextRun } from "./normalizers";
@@ -57,8 +57,8 @@ describe("shared object normalization", () => {
     test("the API throws on an injected color before any HTML is written (#148)", async () => {
         const bad = "red; background-image: url(http://127.0.0.1/x)";
 
-        const draw = async (add: (slide: ReturnType<PuppeteerGen["addSlide"]>) => void) => {
-            const pres = new PuppeteerGen();
+        const draw = async (add: (slide: ReturnType<PdfLapas["addSlide"]>) => void) => {
+            const pres = new PdfLapas();
 
             add(pres.addSlide());
 
@@ -79,15 +79,15 @@ describe("shared object normalization", () => {
     // trapped it; an unbounded glow or shadow cost it about a second per object.
     test("rejects a negative, non-finite or out-of-range size in every size option, naming it", async () => {
         const box = { x: 0, y: 0, w: 2, h: 1 };
-        const draw = async (add: (slide: ReturnType<PuppeteerGen["addSlide"]>) => void) => {
-            const pres = new PuppeteerGen();
+        const draw = async (add: (slide: ReturnType<PdfLapas["addSlide"]>) => void) => {
+            const pres = new PdfLapas();
 
             add(pres.addSlide());
 
             return pres.toHtml();
         };
         // `falsy`: PptxGenJS reads the option with `||` (a cell its own way, `missing`), so NaN takes the default.
-        const cases: ReadonlyArray<[string, number, (slide: ReturnType<PuppeteerGen["addSlide"]>, value: number) => void, falsy?: boolean]> = [
+        const cases: ReadonlyArray<[string, number, (slide: ReturnType<PdfLapas["addSlide"]>, value: number) => void, falsy?: boolean]> = [
             ["fontSize", 4000, (slide, value) => slide.addText("a", { ...box, fontSize: value, bold: true })],
             ["fontSize", 4000, (slide, value) => slide.addText([{ text: "a", options: { fontSize: value, bold: true } }], box)],
             ["fontSize", 4000, (slide, value) => slide.addTable([[{ text: "a", options: { fontSize: value, bold: true } }]], box), true],
@@ -120,7 +120,7 @@ describe("shared object normalization", () => {
     // #448: a run spaced 1e6 pt with a dashed underline drew millions of dashes. ST_TextPoint bounds `spc` to ±4000 pt.
     test("rejects a charSpacing past ST_TextPoint's ±4000 pt or not finite, and keeps a negative one", async () => {
         const draw = async (charSpacing: number) => {
-            const pres = new PuppeteerGen();
+            const pres = new PdfLapas();
 
             pres.addSlide().addText([{ text: "a", options: { charSpacing, underline: { style: "dash" } } }], { x: 0, y: 0, w: 2, h: 1 });
 

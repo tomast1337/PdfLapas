@@ -4,7 +4,7 @@ import PptxGenJSRuntime from "pptxgenjs";
 import JSZip from "jszip";
 import type PptxGenJS from "pptxgenjs";
 import { normalizeHtmlTable } from "../packages/pptxgenjs/src/normalize/table/html";
-import { createNodeDocument, PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { createNodeDocument, PdfLapas } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { type NormalizedTextRun, pointsToPixels, pt } from "@pdflapas/model";
@@ -72,7 +72,7 @@ describe("HTML table normalization", () => {
     });
 
     test("rejects missing and non-table element IDs", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
         const div = createNodeDocument().createElement("div");
 
         expect(() => presentation.tableToSlides("missing")).toThrow('tableToSlides: Table ID "missing" does not exist!');
@@ -83,8 +83,8 @@ describe("HTML table normalization", () => {
 });
 
 describe("tableToSlides source", () => {
-    const slidesFrom = (populate: (presentation: PuppeteerGen) => void) => {
-        const presentation = new PuppeteerGen(PAGE);
+    const slidesFrom = (populate: (presentation: PdfLapas) => void) => {
+        const presentation = new PdfLapas(PAGE);
 
         populate(presentation);
 
@@ -107,7 +107,7 @@ describe("tableToSlides source", () => {
             global.document.body.innerHTML = tableHtml(30);
             expect(slidesFrom(presentation => presentation.tableToSlides("source", { autoPageRepeatHeader: true }))).toEqual(fromElement);
             global.document.body.innerHTML = '<div id="not-table"></div>';
-            expect(() => new PuppeteerGen(PAGE).tableToSlides("not-table")).toThrow('Table ID "not-table" does not exist');
+            expect(() => new PdfLapas(PAGE).tableToSlides("not-table")).toThrow('Table ID "not-table" does not exist');
         } finally {
             global.document = previous;
         }
@@ -116,7 +116,7 @@ describe("tableToSlides source", () => {
     test("an HTML string needs a createDocument() with a window, and says so", () => {
         // A browser's default, document.implementation.createHTMLDocument(), has no window to compute styles in.
         const windowless = () => createNodeDocument().implementation.createHTMLDocument();
-        const presentation = new PuppeteerGen(PAGE, { createDocument: windowless });
+        const presentation = new PdfLapas(PAGE, { createDocument: windowless });
 
         expect(() => presentation.tableToSlides(tableHtml(1))).toThrow("parsing an HTML string needs a document with a window");
     });
@@ -124,7 +124,7 @@ describe("tableToSlides source", () => {
 
 describe("tableToSlides", () => {
     test("creates paginated slides and adds supported decorations to each", () => {
-        const presentation = new PuppeteerGen(PAGE);
+        const presentation = new PdfLapas(PAGE);
 
         presentation.tableToSlides(sourceTable(30), {
             w: 10,
@@ -200,7 +200,7 @@ test.each<[string, PptxGenJS.TableToSlidesProps]>([
     ["h", { h: 3 }],
     ["h and rowH", { h: 4, rowH: [0.6, 0.4] }],
 ])("tableToSlides paginates with %s but leaves row heights to the content", (_, options) => {
-    const presentation = new PuppeteerGen(PAGE);
+    const presentation = new PdfLapas(PAGE);
 
     presentation.tableToSlides(sourceTable(30), options);
     const tables = presentation.getModel().slides.flatMap(slide => slide.objects.flatMap(object => (object.kind === "table" ? [object.table] : [])));
@@ -235,7 +235,7 @@ test("tableToSlides draws a jsdom cell without a font size at the deck's default
     expect([...slide.matchAll(/<a:rPr([^>]*)>/g)].map(([, props]) => props?.match(/sz="(\d+)"/)?.[1])).toEqual([undefined, "1000"]);
     expect(presentation).toMatch(/<p:defaultTextStyle><a:lvl1pPr[^>]*><a:defRPr sz="1800"/);
 
-    const ours = new PuppeteerGen(PAGE);
+    const ours = new PdfLapas(PAGE);
     const document = createNodeDocument();
 
     document.body.innerHTML = html;

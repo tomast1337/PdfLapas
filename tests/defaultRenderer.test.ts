@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { closeBrowser, PuppeteerPdfRenderer } from "../packages/puppeteer/src/index";
-import { closeDefaultRenderer, modelToPdf, PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { closeDefaultRenderer, modelToPdf, PdfLapas } from "../packages/pptxgenjs/src/node";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 
 afterAll(async () => {
@@ -9,8 +9,8 @@ afterAll(async () => {
     await closeBrowser();
 });
 
-const deck = (options: ConstructorParameters<typeof PuppeteerGen>[1] = {}) => {
-    const pres = new PuppeteerGen(undefined, options);
+const deck = (options: ConstructorParameters<typeof PdfLapas>[1] = {}) => {
+    const pres = new PdfLapas(undefined, options);
 
     pres.addSlide().addText("Lorem ipsum dolor", { x: 1, y: 1, w: 6, h: 1, fontFace: "Arial", fontSize: 24 });
 

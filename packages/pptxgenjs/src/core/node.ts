@@ -1,18 +1,18 @@
-// Node entry of `@pdflapas/pptxgenjs/core` (#459, experimental): core/browser.ts on the Node entry's PuppeteerGen, whose
+// Node entry of `@pdflapas/pptxgenjs/core` (#459, experimental): core/browser.ts on the Node entry's PdfLapas, whose
 // defaults are the shared WASM renderer and the installed fonts' metrics and advances.
 import { type HtmlPresentationDocument, layoutWarnings, type NormalizedPresentation } from "@pdflapas/model";
 import { compareSnapshots, type DocumentSnapshot, snapshot as deckSnapshot } from "#src/snapshot";
 import { LayoutError } from "#src/LayoutError";
 // The package's main entry, which the build keeps an import of, so the shared WASM renderer is one per process.
-import { PuppeteerGen } from "#src/index";
+import { PdfLapas } from "#src/index";
 import { type Built, built, checkedDocument, CORE_DEFAULTS, type CoreOptions, laidOutDeck, laidOutSpec, measureSpecText, type MeasureTextOptions, refuseFlows, specDeck, withFlowWarnings } from "./deck";
 import type { FlowLayout } from "./flow";
 import { CoreValidationError } from "./schema";
-import type { MeasuredLine, TextMeasurement } from "#src/PuppeteerGen";
+import type { MeasuredLine, TextMeasurement } from "#src/PdfLapas";
 import type { DocumentInput, DocumentSpec, TextSpec } from "./spec";
 
 /**
- * The normalized model of a document spec, as PuppeteerGen getModel() returns it: modelToHtml() and modelToPdf() take it.
+ * The normalized model of a document spec, as PdfLapas getModel() returns it: modelToHtml() and modelToPdf() take it.
  * Expands the document (expandSpec) first. Throws CoreValidationError for an invalid spec; the spec is copied, never
  * modified.
  *
@@ -22,7 +22,7 @@ export function toModel(input: DocumentInput, options: CoreOptions = {}): Built<
     const spec = checkedDocument(input, options);
 
     refuseFlows(spec);
-    const deck = specDeck(spec, options, PuppeteerGen);
+    const deck = specDeck(spec, options, PdfLapas);
     const value = deck.getModel();
 
     return built(value, deck, spec, options, layoutWarnings(value));
@@ -34,7 +34,7 @@ export function toModel(input: DocumentInput, options: CoreOptions = {}): Built<
  * @experimental The core spec may change in a minor release.
  */
 export async function toHtml(input: DocumentInput, options: CoreOptions = {}): Promise<Built<HtmlPresentationDocument>> {
-    const { deck, spec, layout } = await laidOutDeck(input, options, PuppeteerGen);
+    const { deck, spec, layout } = await laidOutDeck(input, options, PdfLapas);
     const value = await deck.toHtml();
 
     return built(value, deck, spec, options, await deck.measuredLayoutWarnings(value), layout);
@@ -46,7 +46,7 @@ export async function toHtml(input: DocumentInput, options: CoreOptions = {}): P
  * @experimental The core spec may change in a minor release.
  */
 export async function toPdf(input: DocumentInput, options: CoreOptions = {}): Promise<Built<Uint8Array>> {
-    const { deck, spec, layout } = await laidOutDeck(input, options, PuppeteerGen);
+    const { deck, spec, layout } = await laidOutDeck(input, options, PdfLapas);
     const value = await deck.toPdf();
 
     return built(value, deck, spec, options, await deck.measuredLayoutWarnings(), layout);
@@ -59,7 +59,7 @@ export async function toPdf(input: DocumentInput, options: CoreOptions = {}): Pr
  * @experimental The core spec may change in a minor release.
  */
 export async function snapshot(input: DocumentInput, options: CoreOptions = {}): Promise<DocumentSnapshot> {
-    const { deck, layout } = await laidOutDeck(input, options, PuppeteerGen);
+    const { deck, layout } = await laidOutDeck(input, options, PdfLapas);
     const recorded = await deckSnapshot(deck);
 
     return layout ? { ...recorded, layoutWarnings: withFlowWarnings(recorded.layoutWarnings, deck, layout) } : recorded;
@@ -76,7 +76,7 @@ export async function snapshot(input: DocumentInput, options: CoreOptions = {}):
  * @experimental The core spec may change in a minor release.
  */
 export async function layoutSpec(input: DocumentInput, options: CoreOptions = {}): Promise<{ spec: DocumentSpec; flows: readonly FlowLayout[] }> {
-    const { spec, layout } = await laidOutSpec(checkedDocument(input, options), options, PuppeteerGen);
+    const { spec, layout } = await laidOutSpec(checkedDocument(input, options), options, PdfLapas);
 
     return { spec, flows: layout?.flows ?? [] };
 }
@@ -93,7 +93,7 @@ export type { LayoutWarning, LayoutWarningCode } from "@pdflapas/model";
  * @experimental The core spec may change in a minor release.
  */
 export async function measureText(content: TextSpec["content"], options: MeasureTextOptions): Promise<TextMeasurement> {
-    return measureSpecText(content, options, PuppeteerGen);
+    return measureSpecText(content, options, PdfLapas);
 }
 
 export { compareSnapshots, CORE_DEFAULTS, CoreValidationError, LayoutError };

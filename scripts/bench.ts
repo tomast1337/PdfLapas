@@ -2,14 +2,14 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node.ts";
+import { PdfLapas } from "../packages/pptxgenjs/src/node.ts";
 import { benchRuns } from "./benchConfig.ts";
 
 const RUNS = benchRuns("puppeteer");
 const dir = await mkdtemp(join(tmpdir(), "puppeteer-gen-bench-"));
 
 function deck() {
-    const pres = new PuppeteerGen(undefined, { renderer: "puppeteer" });
+    const pres = new PdfLapas(undefined, { renderer: "puppeteer" });
 
     for (let i = 0; i < 5; i++) {
         const slide = pres.addSlide();

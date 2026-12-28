@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "vitest";
 import { spawnSync } from "node:child_process";
 import { inflateSync } from "node:zlib";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { closeBrowser } from "../packages/puppeteer/src/browser";
 import { object, objectOffsets, pdfText } from "../packages/puppeteer/src/pdfUpdate";
 import { unifiedIdeographCmap } from "../packages/puppeteer/src/toUnicode";
@@ -82,7 +82,7 @@ function toUnicodeText(pdf: Uint8Array): string {
 }
 
 async function deck(...lines: string[]): Promise<Uint8Array> {
-    const pptx = new PuppeteerGen();
+    const pptx = new PdfLapas();
     const slide = pptx.addSlide();
 
     for (const [index, line] of lines.entries()) {

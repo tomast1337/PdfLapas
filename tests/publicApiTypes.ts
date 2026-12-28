@@ -1,23 +1,23 @@
 // Type-level consumer test (#277): the public API takes the plain numbers and strings of the PptxGenJS docs, never an
 // internal brand (Px, Pt, Inches, CssColor, Html, DataUri). `npm run typecheck` compiles it against the sources and
 // scripts/test-package.ts against the built declarations of each public entry. It is never run.
-import PuppeteerGen, { colorToCSS, convertToPixels, generatePageCSS, inchesToPixels, PAGE_SIZES, percentageToPixels, pointsToPixels, PuppeteerGenPowerPoint, type PresentationRenderer, type PuppeteerSlide } from "@pdflapas/pptxgenjs";
-import HtmlPuppeteerGen, { pptxHtmlDocument } from "@pdflapas/pptxgenjs/html";
+import PdfLapas, { colorToCSS, convertToPixels, generatePageCSS, inchesToPixels, PAGE_SIZES, percentageToPixels, pointsToPixels, PdfLapasPowerPoint, type PresentationRenderer, type PdfLapasSlide } from "@pdflapas/pptxgenjs";
+import HtmlPdfLapas, { pptxHtmlDocument } from "@pdflapas/pptxgenjs/html";
 import { createWasmRenderer } from "@pdflapas/wasm";
 
 export async function publicApiTypes(): Promise<void> {
     // The page size as plain inches: the constructor, setPageSize, defineLayout and layout.
-    const pres = new PuppeteerGen({ width: 10, height: 5.625, name: "Custom 16:9" });
+    const pres = new PdfLapas({ width: 10, height: 5.625, name: "Custom 16:9" });
 
     pres.setPageSize({ width: 13.33, height: 7.5, name: "Wide" });
     pres.defineLayout({ name: "A3", width: 16.5, height: 11.7 });
     pres.layout = "LAYOUT_WIDE";
-    new HtmlPuppeteerGen({ width: 8.5, height: 11, name: "Letter" });
-    new PuppeteerGenPowerPoint({ width: 7.5, height: 10, name: "Portrait" });
+    new HtmlPdfLapas({ width: 8.5, height: 11, name: "Letter" });
+    new PdfLapasPowerPoint({ width: 7.5, height: 10, name: "Portrait" });
     // A built-in page size passed back in.
     pres.setPageSize(PAGE_SIZES.A4.landscape);
 
-    const slide: PuppeteerSlide = pres.addSlide();
+    const slide: PdfLapasSlide = pres.addSlide();
 
     slide.background = { color: "F1F1F1" };
     slide.addText("Hello World from PptxGenJS!", { x: 1.5, y: 1.5, w: 6, h: 2, fontSize: 36, color: "363636", fill: { color: "F1F1F1" }, align: "center", margin: 5 });
@@ -40,9 +40,9 @@ export async function publicApiTypes(): Promise<void> {
     const width: number = document.pageSize.width;
 
     pres.setPageSize(document.pageSize);
-    new PuppeteerGen(pres.getModel().pageSize);
+    new PdfLapas(pres.getModel().pageSize);
     // Chromium, opted into by name (the optional @pdflapas/puppeteer); without a renderer the shared WASM renderer draws.
-    new PuppeteerGen(pres.getModel().pageSize, { renderer: "puppeteer" });
+    new PdfLapas(pres.getModel().pageSize, { renderer: "puppeteer" });
 
     // A renderer called with a document the caller built from plain values.
     const renderer: PresentationRenderer = await createWasmRenderer({ fonts: [] });

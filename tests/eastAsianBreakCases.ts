@@ -4,7 +4,7 @@
 // the line just before, between and just after them (target/powerpoint.ts, `hangingMarks` and
 // `breaksAroundHanPunctuation`).
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
-import type { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../packages/pptxgenjs/src/node";
 
 const SIZE_PT = 10;
 /** The size of a split case's second run. */
@@ -1740,7 +1740,7 @@ export function eastAsianBreakCases(): EastAsianBreakCase[] {
 }
 
 /** Each case in a box of its own slide, SimSun, margin 0, top anchored, as in the measured decks. */
-export function eastAsianBreakDeck(presentation: PuppeteerGen, cases: readonly EastAsianBreakCase[]): PuppeteerGen {
+export function eastAsianBreakDeck(presentation: PdfLapas, cases: readonly EastAsianBreakCase[]): PdfLapas {
     for (const { lang, text, split, align, sizePt, widthEm } of cases) {
         const options = { fontFace: "SimSun", fontSize: sizePt, ...(lang ? { lang } : {}) };
         const [head = "", tail = ""] = text.split("|");

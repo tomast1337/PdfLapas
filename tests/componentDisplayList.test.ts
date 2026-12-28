@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { MAX_ELEMENT_DEPTH, readComponentDisplayList, readDocumentDisplayList } from "@pdflapas/model";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { createWasmRenderer, loadSystemFonts } from "../packages/wasm/src/node";
 
@@ -65,7 +65,7 @@ const reason = (value: unknown) => {
 describe("component display list", () => {
     test("reads the list @pdflapas/wasm writes, back to the same values", async () => {
         const renderer = await createWasmRenderer({ fonts: await loadSystemFonts({ match: /^LiberationSans-(Regular|Bold)\.ttf$/ }) });
-        const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
+        const deck = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
 
         deck.registerComponent("test/text", 1, { render: () => `<p style="margin:0;opacity:0.5;border-radius:4px;overflow:hidden;background:#E0E0E0;font-family:'Liberation Sans'"><b>Lorem</b> ipsum 😀</p>` });
         deck.addSlide().addComponent({ type: "test/text", version: 1, props: {} }, { x: 1, y: 1, w: 4, h: 0.5 });
@@ -82,7 +82,7 @@ describe("component display list", () => {
     test("resolves generic families, weights and fallback as Chromium does with the renderer's fonts (#880)", async () => {
         // Open faces only, as in the visual image: no Times New Roman, Arial or Courier New, so their aliases.
         const renderer = await createWasmRenderer({ fonts: await loadSystemFonts({ match: /^(LiberationSans-(Regular|Bold|Italic)|LiberationSerif-Regular|LiberationMono-Regular)\.ttf$|^NotoSansCJK-Regular\.ttc$/ }) });
-        const deck = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
+        const deck = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape, { renderer });
         const markup = [
             `<p style="font-family:serif">serif</p><p style="font-family:sans-serif">sans</p><p style="font-family:monospace">mono</p><p style="font-family:fantasy">fantasy</p><p style="font-family:'No Such Face'">nogeneric</p>`,
             `<p style="font-family:Arial"><span style="font-weight:300">w300</span> <span style="font-weight:600">w600</span> <i>italic</i> <span style="font-style:oblique">oblique</span> <b><i>bolditalic</i></b></p>`,

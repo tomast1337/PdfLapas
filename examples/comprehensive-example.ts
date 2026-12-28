@@ -1,5 +1,5 @@
 import pptxgen from "pptxgenjs";
-import { PAGE_SIZES, PuppeteerGen } from "@pdflapas/pptxgenjs";
+import { PAGE_SIZES, PdfLapas } from "@pdflapas/pptxgenjs";
 
 // Examples 2 to 6 build their deck with an exported function that takes either class, so it runs on PptxGenJS and on
 // PdfLapas unchanged; examples/comparison/build.ts draws them too.
@@ -9,7 +9,7 @@ async function examplePageSizes() {
     console.log("Example 1: Creating presentations with different page sizes...");
 
     // Helper function
-    const createPageSizeExample = (pres: pptxgen | PuppeteerGen, text: string, color: string) => {
+    const createPageSizeExample = (pres: pptxgen | PdfLapas, text: string, color: string) => {
         const slide = pres.addSlide();
 
         slide.addText(text, {
@@ -22,7 +22,7 @@ async function examplePageSizes() {
     };
 
     // 16:9 Landscape
-    const pres1Pdf = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+    const pres1Pdf = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 
     createPageSizeExample(pres1Pdf, "16:9 Landscape Presentation", "#0066CC");
     await pres1Pdf.writeFile({ fileName: "example-16x9-landscape.pdf" });
@@ -33,7 +33,7 @@ async function examplePageSizes() {
     await pres1Pptx.writeFile({ fileName: "example-16x9-landscape.pptx" });
 
     // A4 Portrait
-    const pres2Pdf = new PuppeteerGen(PAGE_SIZES.A4.portrait);
+    const pres2Pdf = new PdfLapas(PAGE_SIZES.A4.portrait);
 
     createPageSizeExample(pres2Pdf, "A4 Portrait Document", "#CC0000");
     await pres2Pdf.writeFile({ fileName: "example-a4-portrait.pdf" });
@@ -46,7 +46,7 @@ async function examplePageSizes() {
     await pres2Pptx.writeFile({ fileName: "example-a4-portrait.pptx" });
 
     // Letter Landscape
-    const pres3Pdf = new PuppeteerGen(PAGE_SIZES.LETTER.landscape);
+    const pres3Pdf = new PdfLapas(PAGE_SIZES.LETTER.landscape);
 
     createPageSizeExample(pres3Pdf, "Letter Landscape Document", "#009900");
     await pres3Pdf.writeFile({ fileName: "example-letter-landscape.pdf" });
@@ -62,7 +62,7 @@ async function examplePageSizes() {
 }
 
 // Example 2: Using inches and percentages for positioning
-export function createPositioningSlide(pres: pptxgen | PuppeteerGen): void {
+export function createPositioningSlide(pres: pptxgen | PdfLapas): void {
     const slide = pres.addSlide();
 
     // Position using inches (standard in PptxGenJS)
@@ -92,7 +92,7 @@ export function createPositioningSlide(pres: pptxgen | PuppeteerGen): void {
 async function examplePositioning() {
     console.log("\nExample 2: Demonstrating positioning with inches...");
 
-    const presPdf = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+    const presPdf = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 
     createPositioningSlide(presPdf);
     await presPdf.writeFile({ fileName: "example-positioning.pdf" });
@@ -106,7 +106,7 @@ async function examplePositioning() {
 }
 
 // Example 3: Text styling
-export function createTextStylingSlide(pres: pptxgen | PuppeteerGen): void {
+export function createTextStylingSlide(pres: pptxgen | PdfLapas): void {
     const slide = pres.addSlide();
 
     slide.addText("Bold Text", {
@@ -169,7 +169,7 @@ export function createTextStylingSlide(pres: pptxgen | PuppeteerGen): void {
 async function exampleTextStyling() {
     console.log("\nExample 3: Demonstrating text styling...");
 
-    const presPdf = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+    const presPdf = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 
     createTextStylingSlide(presPdf);
     await presPdf.writeFile({ fileName: "example-text-styling.pdf" });
@@ -183,7 +183,7 @@ async function exampleTextStyling() {
 }
 
 // Example 4: Tables
-export function createTableSlide(pres: pptxgen | PuppeteerGen): void {
+export function createTableSlide(pres: pptxgen | PdfLapas): void {
     const slide = pres.addSlide();
 
     slide.addText("Sales Report Q4 2025", {
@@ -224,7 +224,7 @@ export function createTableSlide(pres: pptxgen | PuppeteerGen): void {
 async function exampleTables() {
     console.log("\nExample 4: Creating tables...");
 
-    const presPdf = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+    const presPdf = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 
     createTableSlide(presPdf);
     await presPdf.writeFile({ fileName: "example-tables.pdf" });
@@ -238,7 +238,7 @@ async function exampleTables() {
 }
 
 // Example 5: Multiple slides
-export function createMultiSlidePresentation(pres: pptxgen | PuppeteerGen): void {
+export function createMultiSlidePresentation(pres: pptxgen | PdfLapas): void {
     // Slide 1: Title
     const slide1 = pres.addSlide();
 
@@ -251,6 +251,7 @@ export function createMultiSlidePresentation(pres: pptxgen | PuppeteerGen): void
         align: "center",
         color: "#003366",
     });
+    // Slide text from before the rename to PdfLapas, kept so the committed comparison images still match.
     slide1.addText("By PptxGenJS/PuppeteerGen", {
         x: 1,
         y: 3,
@@ -313,7 +314,7 @@ export function createMultiSlidePresentation(pres: pptxgen | PuppeteerGen): void
 async function exampleMultipleSlides() {
     console.log("\nExample 5: Creating multi-slide presentation...");
 
-    const presPdf = new PuppeteerGen(PAGE_SIZES.SCREEN_16X9.landscape);
+    const presPdf = new PdfLapas(PAGE_SIZES.SCREEN_16X9.landscape);
 
     createMultiSlidePresentation(presPdf);
     await presPdf.writeFile({ fileName: "example-multiple-slides.pdf" });
@@ -327,7 +328,7 @@ async function exampleMultipleSlides() {
 }
 
 // Example 6: Custom layout
-export function createCustomLayoutSlide(pres: pptxgen | PuppeteerGen): void {
+export function createCustomLayoutSlide(pres: pptxgen | PdfLapas): void {
     pres.defineLayout({ name: "Custom Wide", width: 12, height: 6 });
     pres.layout = "Custom Wide";
 
@@ -345,7 +346,7 @@ export function createCustomLayoutSlide(pres: pptxgen | PuppeteerGen): void {
 async function exampleCustomLayout() {
     console.log("\nExample 6: Using custom layout...");
 
-    const presPdf = new PuppeteerGen();
+    const presPdf = new PdfLapas();
 
     createCustomLayoutSlide(presPdf);
     await presPdf.writeFile({ fileName: "example-custom-layout.pdf" });
@@ -362,7 +363,7 @@ async function exampleCustomLayout() {
 if (process.argv[1] === import.meta.filename) {
     try {
         console.log("=".repeat(60));
-        console.log("PuppeteerGen Comprehensive Examples");
+        console.log("PdfLapas Comprehensive Examples");
         console.log("=".repeat(60));
 
         await examplePageSizes();

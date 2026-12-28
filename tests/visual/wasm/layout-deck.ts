@@ -2,7 +2,7 @@
 // (explicit tab stops, faces synthesized for a missing style, stacked text), so they stay out of the shared
 // fixture's gated crops.
 import type PptxGenJS from "pptxgenjs";
-import type { PuppeteerGen } from "../../../packages/pptxgenjs/src/node";
+import type { PdfLapas } from "../../../packages/pptxgenjs/src/node";
 
 export const LAYOUT_PAGES = 3;
 
@@ -10,7 +10,7 @@ export const LAYOUT_PAGES = 3;
 const title = { x: 0.5, y: 0.2, w: 9, h: 0.5, fontFace: "Arial", fontSize: 24, bold: true, color: "17365D", margin: 0 } as const;
 const body = { fontFace: "Arial", fontSize: 16, color: "363636", fill: { color: "F2F2F2" }, margin: 6, valign: "top" } as const;
 
-export function populateLayoutDeck<T extends PptxGenJS | PuppeteerGen>(presentation: T): T {
+export function populateLayoutDeck<T extends PptxGenJS | PdfLapas>(presentation: T): T {
     const tabs = presentation.addSlide();
 
     tabs.addText("Tab stops", { ...title });

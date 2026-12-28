@@ -35,7 +35,7 @@ network access and no files outside this folder.
 | [`html-input.ts`](./html-input.ts)                       | Rendering stored, edited or hand-written HTML on both backends                                      | `html-*.pdf`, `html-edited-preview.html`                                |
 | [`markdown-math.ts`](./markdown-math.ts)                 | Markdown with LaTeX math to HTML (marked, MathJax SVG), then paginated PDFs on every renderer       | `markdown-math.html`, `markdown-math-*.pdf`                             |
 | [`diff-blackline.ts`](./diff-blackline.ts)               | `diffDecks`, `diffHtml`, blacklines marked, side by side and inline with PDF comments; the CLI      | `diff-*.json`, `diff-*.html`, `blackline.html`, `blackline-*.pdf`       |
-| [`rendering-targets.ts`](./rendering-targets.ts)         | Matching PowerPoint rendering or LibreOffice rendering (`target`, `PuppeteerGenPowerPoint`)         | `rendering-targets-libreoffice.pdf`, `rendering-targets-powerpoint.pdf` |
+| [`rendering-targets.ts`](./rendering-targets.ts)         | Matching PowerPoint rendering or LibreOffice rendering (`target`, `PdfLapasPowerPoint`)             | `rendering-targets-libreoffice.pdf`, `rendering-targets-powerpoint.pdf` |
 | [`launch-options.ts`](./launch-options.ts)               | Puppeteer `launchOptions` on the renderer (sandbox, timeouts, executable)                           | `launch-options.pdf`                                                    |
 | [`core-api.ts`](./core-api.ts)                           | One JSON spec with every kind of object, drawn by the experimental `@pdflapas/pptxgenjs/core`       | `core-api.pdf`, `core-api.json`                                         |
 | [`react-component.ts`](./react-component.ts)             | A React component on a slide through `@pdflapas/react`                                              | `react-component.pdf`                                                   |
@@ -68,7 +68,7 @@ workflow on them:
   viewer lists in its comments panel (Chromium writes them, so it is drawn with `renderer: "puppeteer"`; the WASM
   renderer throws for them).
 
-A blackline is a model, not a `PuppeteerGen`, so `modelToPdf()` draws it with `toPdf()`'s defaults and options. The
+A blackline is a model, not a `PdfLapas`, so `modelToPdf()` draws it with `toPdf()`'s defaults and options. The
 example also writes `diff-before.json` and `diff-after.json`, the models as JSON, which the command line reads. An
 application runs it as the bins of `@pdflapas/diff`, `npx pdflapas-diff` and `npx pdflapas-blackline`, with
 `@pdflapas/pptxgenjs` installed beside it; in this checkout the root scripts run the same commands from source:

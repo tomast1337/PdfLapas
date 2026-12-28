@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import { existsSync, readFileSync } from "node:fs";
 import { closeBrowser, withBrowser } from "../packages/puppeteer/src/browser";
-import { FontFileError, PuppeteerGenLibreOffice, PuppeteerGenPowerPoint, readFontWinMetrics, readGlyphAdvances } from "../packages/pptxgenjs/src/index";
+import { FontFileError, PdfLapasLibreOffice, PdfLapasPowerPoint, readFontWinMetrics, readGlyphAdvances } from "../packages/pptxgenjs/src/index";
 import type { GlyphAdvances, GlyphAdvancesResult } from "../packages/pptxgenjs/src/defaults";
 import { RENDERING_TARGETS } from "../packages/pptxgenjs/src/target";
 import { fontMetricsLookup, readVariableInstances } from "../packages/pptxgenjs/src/fontMetrics";
@@ -970,7 +970,7 @@ describe("resolveGlyphAdvances option", () => {
         ).not.toHaveProperty("drawnFontSize");
 
         // The HTML draws the run and its bullet marker at the drawn size.
-        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(ARIAL) });
+        const presentation = new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(ARIAL) });
 
         presentation.addSlide().addText("a i", { ...font("Arial"), fontSize: 10, bullet: true });
         const { html } = await presentation.toHtml();
@@ -986,7 +986,7 @@ describe("resolveGlyphAdvances option", () => {
 
             return { kind: "unknown" } as const;
         };
-        const deck = (presentation: PuppeteerGenPowerPoint | PuppeteerGenLibreOffice) => {
+        const deck = (presentation: PdfLapasPowerPoint | PdfLapasLibreOffice) => {
             const slide = presentation.addSlide();
 
             slide.addText("one", font("Arial"));
@@ -995,16 +995,16 @@ describe("resolveGlyphAdvances option", () => {
             slide.addText("four", { ...font("Arial"), bold: true, italic: true });
         };
 
-        deck(new PuppeteerGenLibreOffice(undefined, { resolveGlyphAdvances: resolve }));
+        deck(new PdfLapasLibreOffice(undefined, { resolveGlyphAdvances: resolve }));
         expect(calls).toEqual([]);
-        deck(new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: resolve }));
+        deck(new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: resolve }));
         expect(calls).toEqual(["Arial false false", "Arial true false", "Arial true true"]);
     });
 
     test("keeps the natural advances for a face it does not find, or with null", async () => {
-        const html = async (options: ConstructorParameters<typeof PuppeteerGenPowerPoint>[1]) => {
+        const html = async (options: ConstructorParameters<typeof PdfLapasPowerPoint>[1]) => {
             // On the layout's advances, so each word starts on its layout start (wordSpacing).
-            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, glyphPositions: "layout", ...options });
+            const presentation = new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null, glyphPositions: "layout", ...options });
 
             presentation.addSlide().addText("a i", font("Arial"));
 
@@ -1021,7 +1021,7 @@ describe("resolveGlyphAdvances option", () => {
     });
 
     test("puts the spaces a kern pair starts on in a span of their own letter-spacing", async () => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(KERNED), glyphPositions: "layout" });
+        const presentation = new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(KERNED), glyphPositions: "layout" });
 
         presentation.addSlide().addText("A T o", { fontFace: "Arial", fontSize: 12, margin: 0 });
         const { html } = await presentation.toHtml();
@@ -1033,18 +1033,18 @@ describe("resolveGlyphAdvances option", () => {
     });
 
     test("throws a TypeError naming the option for a resolver that is not a function or returns invalid advances", () => {
-        expect(() => new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: "fc-match" as unknown as null })).toThrow("`resolveGlyphAdvances` must be a function, or null to turn the lookup off; got string");
-        const invalid = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: { unitsPerEm: 0, advances: new Map() } }) });
+        expect(() => new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: "fc-match" as unknown as null })).toThrow("`resolveGlyphAdvances` must be a function, or null to turn the lookup off; got string");
+        const invalid = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: { unitsPerEm: 0, advances: new Map() } }) });
 
         expect(() => invalid.addSlide().addText("a", font("Arial"))).toThrow('`resolveGlyphAdvances` returned invalid advances for "Arial": unitsPerEm must be a positive integer');
-        const kerning = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => found({ ...ARIAL, kerning: new Map([[65, { 86: -152 }]]) } as unknown as GlyphAdvances) });
+        const kerning = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => found({ ...ARIAL, kerning: new Map([[65, { 86: -152 }]]) } as unknown as GlyphAdvances) });
 
         expect(() => kerning.addSlide().addText("a", font("Arial"))).toThrow("kerning must be a Map from the left character's code point to a Map from the right one's to the pair's kerning in font units");
-        const notMap = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => found({ unitsPerEm: 2048, advances: { 97: 1139 } } as unknown as GlyphAdvances) });
+        const notMap = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => found({ unitsPerEm: 2048, advances: { 97: 1139 } } as unknown as GlyphAdvances) });
 
         expect(() => notMap.addSlide().addText("a", font("Arial"))).toThrow("advances must be a Map from code point to advance width in font units");
         // A resolver written for the result before #425 (bare advances, or undefined) is named, with the shape to return.
-        const bare = new PuppeteerGenPowerPoint(undefined, { resolveGlyphAdvances: () => ARIAL as unknown as GlyphAdvancesResult });
+        const bare = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => ARIAL as unknown as GlyphAdvancesResult });
 
         expect(() => bare.addSlide().addText("a", font("Arial"))).toThrow('`resolveGlyphAdvances` returned invalid advances for "Arial": must be { kind: "advances", advances } or { kind: "unknown" }. Return { kind: "unknown" } for a face it cannot find');
     });
@@ -1081,7 +1081,7 @@ describe("kerning from the kern table only on the PowerPoint target", () => {
     });
 
     test("writes font-kerning: none on a GPOS-only run at 12pt", async () => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(GPOS_ONLY) });
+        const presentation = new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(GPOS_ONLY) });
 
         presentation.addSlide().addText("A To", { fontFace: "My Brand Sans", fontSize: 12, margin: 0 });
         expect((await presentation.toHtml()).html).toMatch(/class="text-run"[^>]*font-kerning: none;/);
@@ -1130,7 +1130,7 @@ describe("the PowerPoint advance grid in Chromium", () => {
     // at the print zoom as the PDF is, is as wide as its rounded advances: less one LayoutUnit at most, and less what
     // FreeType's 26.6 font size takes off Chromium's advances (the size in device px truncated to 1/64, at the zoom).
     test.skipIf(!installed)("lays an unkerned run out as wide as its advances rounded to 0.125pt, with the installed font", async () => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
         const slide = presentation.addSlide();
 
         for (const [index, { fontSize, bold }] of CASES.entries()) {
@@ -1187,7 +1187,7 @@ describe("the PowerPoint glyph size grid in Chromium", () => {
     // extraction splits two table cells. The layout stays the 10pt one ("lays an unkerned run out as wide as its
     // advances rounded to 0.125pt" above).
     test.skipIf(!installed)("prints a 10pt run's glyphs at 9.96pt and a 9pt run's at 9pt", async () => {
-        const presentation = new PuppeteerGenPowerPoint(undefined, { renderer: "puppeteer" });
+        const presentation = new PdfLapasPowerPoint(undefined, { renderer: "puppeteer" });
         const slide = presentation.addSlide();
 
         for (const [index, fontSize] of [10, 9].entries()) {
@@ -1225,7 +1225,7 @@ describe("a kerned run on the PowerPoint grid in Chromium", () => {
         }
 
         // On the layout's advances inside a word, where a word is cut only at its pairs.
-        const presentation = new PuppeteerGenPowerPoint(undefined, { glyphPositions: "layout" });
+        const presentation = new PdfLapasPowerPoint(undefined, { glyphPositions: "layout" });
         const slide = presentation.addSlide();
 
         for (const [index, fontSize] of SIZES.entries()) {
@@ -1313,7 +1313,7 @@ describe("kerning across a run edge in Chromium", () => {
     ];
     /** Whether each case's "xo" starts within 0.1pt of PowerPoint's: word starts on the advance grid are that close (advanceGridWordSpacing). */
     const matches = async (cases: readonly Case[]) => {
-        const presentation = new PuppeteerGenPowerPoint();
+        const presentation = new PdfLapasPowerPoint();
         const slide = presentation.addSlide();
 
         for (const [index, [, pieces]] of cases.entries()) {
@@ -1357,7 +1357,7 @@ describe("a kerned line at the wrap limit in Chromium", () => {
     // Measured against PowerPoint's PDF export of the same deck: "A " counts in the line, " T" leaves with the space.
     test.skipIf(!cases.length)("keeps or wraps the last word of each measured box as PowerPoint does", async () => {
         // On the layout's advances inside a word, so each word is a span this finds by its text (the lines break the same).
-        const { html } = await kernWrapDeck(new PuppeteerGenPowerPoint(undefined, { glyphPositions: "layout" }), cases).toHtml();
+        const { html } = await kernWrapDeck(new PdfLapasPowerPoint(undefined, { glyphPositions: "layout" }), cases).toHtml();
         // Whether "AVAVA" is on its box's first line, for each case, printed as the PDF is.
         const drawn = await withBrowser(async browser => {
             const page = await browser.newPage();
@@ -1389,7 +1389,7 @@ describe("a line in a box whose width inside the insets is off the 1/576 in grid
     /** Whether the line's last word is on its box's first line, for each case, printed as the PDF is. */
     const fits = async (selected: readonly BoxFloorCase[]) => {
         // On the layout's advances inside a word, so a word is not cut into pieces this would count (the lines break the same).
-        const { html } = await boxFloorDeck(new PuppeteerGenPowerPoint(undefined, { glyphPositions: "layout" }), selected).toHtml();
+        const { html } = await boxFloorDeck(new PdfLapasPowerPoint(undefined, { glyphPositions: "layout" }), selected).toHtml();
 
         return withBrowser(async browser => {
             const page = await browser.newPage();
@@ -1460,7 +1460,7 @@ describe("the PowerPoint target's wrap limit in Chromium", () => {
     // narrower keeps the last word, 0.125pt wider wraps it, on the first, second or third line of one long run.
     test.skipIf(!installed)("keeps a last line exactly as wide as the box or 0.125pt narrower, and wraps one 0.125pt wider, as PowerPoint does", async () => {
         const cases = wrapLimitCases(bold => arial(bold) ?? { unitsPerEm: 1, advances: new Map() });
-        const { html } = await wrapLimitDeck(new PuppeteerGenPowerPoint(), cases).toHtml();
+        const { html } = await wrapLimitDeck(new PdfLapasPowerPoint(), cases).toHtml();
         const drawn = await withBrowser(async browser => {
             const page = await browser.newPage();
 
@@ -1882,7 +1882,7 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
 
     test("widens the in-word steps of a bold run of Franklin Gothic Medium and Segoe UI Light only, on the PowerPoint target", async () => {
         const html = async (fontFace: string, bold: boolean) => {
-            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT), glyphPositions: "device" });
+            const presentation = new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT), glyphPositions: "device" });
 
             presentation.addSlide().addText("xxxxxxxx", { fontFace, fontSize: 6, margin: 0, bold });
 
@@ -1897,24 +1897,24 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
     });
 
     test('writes the word\'s pieces in data-pieces on the PowerPoint target, by default or with glyphPositions: "device", and none with "layout"', async () => {
-        const html = async (presentation: PuppeteerGenPowerPoint | PuppeteerGenLibreOffice) => {
+        const html = async (presentation: PdfLapasPowerPoint | PdfLapasLibreOffice) => {
             presentation.addSlide().addText("xxxxxxxx", { fontFace: "My Brand Sans", fontSize: 6, margin: 0 });
 
             return (await presentation.toHtml()).html;
         };
         const options = { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT) };
 
-        expect(await html(new PuppeteerGenPowerPoint(undefined, { ...options, glyphPositions: "device" }))).toMatch(/class="text-run"[^>]*><span style="letter-spacing: [-\d.]+px;" data-pieces="4:[-\d.]+ 3:[-\d.]+ 1:[-\d.]+">xxxxxxxx<\/span><\/span>/);
-        expect(await html(new PuppeteerGenPowerPoint(undefined, options))).toMatch(/class="text-run"[^>]*><span style="letter-spacing: [-\d.]+px;" data-pieces="4:[-\d.]+ 3:[-\d.]+ 1:[-\d.]+">xxxxxxxx<\/span><\/span>/);
-        expect(await html(new PuppeteerGenPowerPoint(undefined, { ...options, glyphPositions: "layout" }))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
-        expect(await html(new PuppeteerGenLibreOffice(undefined, options))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
+        expect(await html(new PdfLapasPowerPoint(undefined, { ...options, glyphPositions: "device" }))).toMatch(/class="text-run"[^>]*><span style="letter-spacing: [-\d.]+px;" data-pieces="4:[-\d.]+ 3:[-\d.]+ 1:[-\d.]+">xxxxxxxx<\/span><\/span>/);
+        expect(await html(new PdfLapasPowerPoint(undefined, options))).toMatch(/class="text-run"[^>]*><span style="letter-spacing: [-\d.]+px;" data-pieces="4:[-\d.]+ 3:[-\d.]+ 1:[-\d.]+">xxxxxxxx<\/span><\/span>/);
+        expect(await html(new PdfLapasPowerPoint(undefined, { ...options, glyphPositions: "layout" }))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
+        expect(await html(new PdfLapasLibreOffice(undefined, options))).toMatch(/class="text-run"[^>]*>xxxxxxxx<\/span>/);
     });
 
     test("ends a right-aligned text box's words by where the box's right edge falls in device px (#837)", async () => {
         // The run's spans: what the word ends and pieces carry. A box a whole px (600 dpi) wider ends its words alike, one
         // half a px wider does not (its line starts on a whole px from the box's edge).
         const runs = async (w: number, align: "right" | "left") => {
-            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT), glyphPositions: "device" });
+            const presentation = new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT), glyphPositions: "device" });
 
             presentation.addSlide().addText("xxxxxxxx xxxxxxxx", { fontFace: "My Brand Sans", fontSize: 6, margin: 0, wrap: false, align, x: 0, y: 0, w, h: 1 });
 
@@ -1929,7 +1929,7 @@ describe("glyphs inside a word at PowerPoint's device widths (inWordDeviceAdvanc
     test("ends a centred table cell's words by its column's width (#837)", async () => {
         // A column half a px (600 dpi) wider leaves the wrap floor's remainder, half of which a centred line moves by.
         const runs = async (colW: number, align: "center" | "left") => {
-            const presentation = new PuppeteerGenPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT), glyphPositions: "device" });
+            const presentation = new PdfLapasPowerPoint(undefined, { resolveFontMetrics: null, resolveGlyphAdvances: () => found(X_FONT), glyphPositions: "device" });
 
             presentation.addSlide().addTable([[{ text: "xxxxxxxx xxxxxxxx", options: { align } }]], { x: 0, y: 0, colW: [colW], fontFace: "My Brand Sans", fontSize: 6, margin: 0 });
 

@@ -7,7 +7,7 @@ import type { NormalizedSlideObject } from "@pdflapas/model";
 import { PPTX_DEFAULTS } from "../packages/pptxgenjs/src/defaults";
 import { textMarginPixels } from "../packages/pptxgenjs/src/normalize/margin";
 import { normalizeTable, normalizeText } from "./normalizers";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { PAGE_SIZES } from "../packages/pptxgenjs/src/pageLayouts";
 import { convertToPixels, emuToPixels, inch2EmuToPixels } from "../packages/pptxgenjs/src/units";
 
@@ -37,9 +37,9 @@ async function slideXml(build: Build): Promise<string> {
 
 /** The objects PdfLapas models for the same slide. */
 function ourObjects(build: Build): readonly NormalizedSlideObject[] {
-    const presentation = new PuppeteerGen();
+    const presentation = new PdfLapas();
 
-    // `as`: PuppeteerSlide implements the PptxGenJS slide API the builders call.
+    // `as`: PdfLapasSlide implements the PptxGenJS slide API the builders call.
     build(presentation.addSlide() as unknown as PptxGenJS.Slide);
 
     return presentation.getModel().slides[0]?.objects ?? [];

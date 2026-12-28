@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type PptxGenJS from "pptxgenjs";
 import PptxGenJSRuntime from "pptxgenjs";
 import JSZip from "jszip";
-import { PuppeteerGen } from "../packages/pptxgenjs/src/node";
+import { PdfLapas } from "../packages/pptxgenjs/src/node";
 import { emuToPixels } from "../packages/pptxgenjs/src/units";
 
 // PptxGenJS 4.0.1 addTableDefinition drops a `colW` array whose length is not the column count (#302): genXmlTable then
@@ -39,9 +39,9 @@ describe("table colW against the column count (PptxGenJS 4.0.1 gridCol)", () => 
         const build: Build = slide => slide.addTable(structuredClone(ROWS), structuredClone(options));
 
         // The column widths PdfLapas models for the first table of the slide.
-        const presentation = new PuppeteerGen();
+        const presentation = new PdfLapas();
 
-        // `as`: PuppeteerSlide implements the PptxGenJS slide API the builders call.
+        // `as`: PdfLapasSlide implements the PptxGenJS slide API the builders call.
         build(presentation.addSlide() as unknown as PptxGenJS.Slide);
         const table = presentation.getModel().slides[0]?.objects.find(object => object.kind === "table");
         const ours = table?.kind === "table" ? [...table.table.columns] : [];

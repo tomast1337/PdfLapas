@@ -1741,7 +1741,7 @@ export function normalizeChart(type: ChartInputType, data: readonly PptxGenJS.Op
         // Text options.
         showLegend: options.showLegend ?? PPTX_DEFAULTS.chart.showLegend,
         legendPosition: options.legendPos ?? PPTX_DEFAULTS.chart.legendPosition,
-        // The rendering target places it (PuppeteerSlide, `topRightLegend`).
+        // The rendering target places it (PdfLapasSlide, `topRightLegend`).
         topRightLegend: { kind: "beside" },
         showTitle: options.showTitle ?? PPTX_DEFAULTS.chart.showTitle,
         title: options.title ?? "Chart Title",

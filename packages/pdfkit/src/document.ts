@@ -225,7 +225,7 @@ export async function renderHtml(html: string, faces: readonly Face[], layOut: C
                     report,
                     missingFace: (face, chain) => {
                         // The family the text was drawn in: the chain's first face, the first fallback family the caller supplied.
-                        const entry = missing.get(face) ?? { objects: new Set<string>(), used: chain.faces[0]?.font.familyName };
+                        const entry = missing.get(face) ?? { objects: new Set<string>(), used: chain.faces[0]?.font.familyName ?? undefined };
 
                         entry.objects.add(`slide ${number} '${object}'`);
                         missing.set(face, entry);

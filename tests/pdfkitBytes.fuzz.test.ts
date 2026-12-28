@@ -171,7 +171,7 @@ describe("PDFKit renderer over damaged font and image files (#661)", () => {
             // `as`: fontkit reads any Uint8Array; its types name Node's Buffer. The base files are whole fonts, not collections.
             const font = create(bytes as Buffer);
 
-            if (!("fonts" in font)) {
+            if (!("fonts" in font) && font.familyName !== null) {
                 fonts.push({ bytes, family: font.familyName, regions: fontRegions(bytes) });
             }
         }

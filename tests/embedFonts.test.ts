@@ -112,7 +112,11 @@ describe("subsetFont", () => {
         const names = new Map<string, number>();
 
         for (let glyph = 0; glyph < face.numGlyphs; glyph++) {
-            names.set(face.getGlyph(glyph).name, glyph);
+            const name = face.getGlyph(glyph).name;
+
+            if (name) {
+                names.set(name, glyph);
+            }
         }
 
         for (const [text, name] of [

@@ -43,16 +43,15 @@ export type UprightMetrics = { readonly kind: "vhea"; readonly ascent: number; r
 
 /** The face's vhea ascender and descender per em; none without a vhea table or with an ascender of 0 or less. */
 export function uprightMetrics(face: Face): UprightMetrics {
-    // `as`: fontkit parses vhea but does not declare it. It reads the table's Fixed version as a uint16, so each field
-    // it names is the one before it in the table: its `descent` is the ascender and its `lineGap` the descender.
-    const vhea = (face.font as unknown as { vhea?: { descent: number; lineGap: number } }).vhea;
+    // `as`: fontkit parses vhea but does not declare it.
+    const vhea = (face.font as unknown as { vhea?: { ascent: number; descent: number } }).vhea;
     const units = face.font.unitsPerEm;
 
-    if (!vhea || vhea.descent <= 0 || units <= 0) {
+    if (!vhea || vhea.ascent <= 0 || units <= 0) {
         return { kind: "none" };
     }
 
-    return { kind: "vhea", ascent: vhea.descent / units, descent: Math.abs(vhea.lineGap) / units };
+    return { kind: "vhea", ascent: vhea.ascent / units, descent: Math.abs(vhea.descent) / units };
 }
 
 // The metric-compatible face the visual image's fontconfig (30-metric-aliases.conf) picks for an Office face, and the

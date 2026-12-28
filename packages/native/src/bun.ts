@@ -38,7 +38,7 @@ const SYMBOLS = {
 const IN_FLIGHT_DRAIN_MS = 1000;
 
 /** Loads this platform's library with bun:ffi. */
-function open(): OpenedLibrary<Pointer, JSCallback> {
+function open(): OpenedLibrary<Pointer | bigint, Pointer | JSCallback> {
     return openLibrary(path => {
         const library = dlopen(path, SYMBOLS);
 

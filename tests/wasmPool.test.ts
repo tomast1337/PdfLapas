@@ -205,6 +205,41 @@ if (!wasmBuilt) {
             await slow.close();
         });
 
+        // #1153: close() ends every worker, and a worker ending after close() (renderTimeoutMs here) is not replaced.
+        test("close() leaves no worker thread running and starts none", async () => {
+            const threads: Worker[] = [];
+            const closing = new WasmWorkerPool(
+                () => {
+                    const thread = new Worker(`const { parentPort } = require("node:worker_threads"); parentPort.on("message", () => {}); parentPort.postMessage({ kind: "ready" })`, { eval: true });
+
+                    threads.push(thread);
+
+                    return thread;
+                },
+                2,
+                "ignore",
+                false,
+                50,
+            );
+
+            await closing.started();
+            const pending = [closing.render(first).catch((error: unknown) => error), closing.render(first).catch((error: unknown) => error)];
+
+            await closing.close();
+            await new Promise(resolve => setTimeout(resolve, 150));
+
+            for (const error of await Promise.all(pending)) {
+                expect(error).toHaveProperty("message", expect.stringMatching(/closed before this document rendered/));
+            }
+
+            expect(threads).toHaveLength(2);
+
+            // Node sets threadId to -1 once a worker has exited.
+            for (const thread of threads) {
+                expect(thread.threadId).toBe(-1);
+            }
+        });
+
         test("rejects renders after close() and rejects bad options", async () => {
             const closing = await createWasmRendererPool({ ...options, workers: 1 });
             const pending = closing.render(first).catch((error: unknown) => error);

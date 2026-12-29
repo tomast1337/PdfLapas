@@ -206,6 +206,9 @@ function runFontSize(options: PptxGenJS.TextPropsOptions): Px {
     return pointsToPixels(pt(checkedSize(options.fontSize ?? PPTX_DEFAULTS.text.fontSizePt, "fontSize", PPTX_DEFAULTS.limits.fontSizePt)));
 }
 
+/** A face's advances with each East Asian character stepping its vhea pair's sum, for upright lines (normalizeTextRun). */
+const UPRIGHT_ADVANCES = new WeakMap<GlyphAdvances, GlyphAdvances>();
+
 /**
  * `cursor`: where the paragraph's earlier runs end on the advance grid (GridCursor), moved to this run's end; `after`:
  * the text of the next runs PowerPoint kerns with this one (normalizeText).
@@ -461,7 +464,55 @@ export function normalizeTextRun(
         // A bold run in a face of its `inWordFaces` steps each glyph inside a word wider, its layout unchanged.
         const deviceWideningPx = bold && syntheticBoldAdvance !== undefined && syntheticBoldAdvance.inWordFaces.has(fontFace.toLowerCase()) ? syntheticBoldAdvance.devicePx : 0;
 
-        grid = advanceGridWordSpacing(drawn, sizePt, advances.advances, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt, inWord, boldWideningPt, deviceWideningPx, drawing);
+        // On an upright East Asian line each East Asian glyph of a face with vertical metrics steps the vhea pair's sum, as
+        // PowerPoint and the renderers step it (Malgun Gothic's 2176/2048em, #942), and so do its rounding and breaks.
+        // shortcut: a glyph whose step that changes loses its device widths (hdmx's are horizontal), so it steps the
+        // advance rounded; measure upright ones when a deck asks for them.
+        let font = advances.advances;
+        const vertical = font.vertical;
+
+        if ((options.vert === "eaVert" || options.vert === "mongolianVert") && vertical !== undefined) {
+            let upright = UPRIGHT_ADVANCES.get(font);
+
+            if (upright === undefined) {
+                const step = vertical.ascent + vertical.descent;
+                const stepped = new Map(font.advances);
+                const changed = new Set<number>();
+
+                for (const [codePoint, advance] of stepped) {
+                    if (advance !== step && isEastAsian(String.fromCodePoint(codePoint))) {
+                        stepped.set(codePoint, step);
+                        changed.add(codePoint);
+                    }
+                }
+
+                upright = font;
+
+                if (changed.size > 0) {
+                    const deviceWidths = new Map<number, ReadonlyMap<number, number>>();
+
+                    for (const [ppem, widths] of font.deviceWidths ?? []) {
+                        const kept = new Map<number, number>();
+
+                        for (const [codePoint, width] of widths) {
+                            if (!changed.has(codePoint)) {
+                                kept.set(codePoint, width);
+                            }
+                        }
+
+                        deviceWidths.set(ppem, kept);
+                    }
+
+                    upright = { ...font, advances: stepped, ...(font.deviceWidths ? { deviceWidths } : {}) };
+                }
+
+                UPRIGHT_ADVANCES.set(font, upright);
+            }
+
+            font = upright;
+        }
+
+        grid = advanceGridWordSpacing(drawn, sizePt, font, advanceGridPt, charSpacing, kerning, cursor, after, drawnSizePt, inWord, boldWideningPt, deviceWideningPx, drawing);
     } else {
         // Without a grid or the face's advances the paragraph's sums start again, as at a tab.
         Object.assign(cursor, { rounded: 0, laidOut: 0, word: undefined, trim: undefined, gaps: undefined, line: undefined });

@@ -621,7 +621,9 @@ const TAB_ALIGNMENT_MAP: Record<string, "left" | "right" | "center" | "decimal">
  * The runs of `text`, one per stretch drawn from its own fallback face (normalize/fallback.ts). `kernedText` is the
  * text after `text` that PowerPoint kerns with it; only the last stretch takes it, since a face change ends kerning.
  * `byInk`: the box stacks by glyph ink, where `charSpacing` spaces a keycap too (StackedInk). `holds`: an East Asian
- * character keeps the face the one before it was drawn in (fallbackSegments).
+ * character keeps the face the one before it was drawn in (fallbackSegments). `uprightCuts`: an upright East Asian
+ * column on a target that places its glyphs by their faces' win metrics, where each stretch of East Asian characters
+ * is a run of its own, so the Latin characters of an East Asian face's run lie turned, not upright (#942).
  */
 function fallbackRuns(
     text: string,
@@ -633,6 +635,7 @@ function fallbackRuns(
     hold: FallbackHold,
     byInk: boolean,
     holds: boolean,
+    uprightCuts: boolean,
 ): { kind: "runs"; runs: NormalizedTextRun[] } | { kind: "invalid"; error: Error } {
     const fontFace = options.fontFace ?? PPTX_DEFAULTS.text.fontFace;
     const bold = options.bold ?? PPTX_DEFAULTS.text.bold;
@@ -649,6 +652,40 @@ function fallbackRuns(
                 segments.push({ ...segment, text: stretch });
             }
         }
+    }
+
+    // Each run is placed upright or turned whole (normalize/text.ts winVerticalGlyphs): measured against PowerPoint's
+    // PDF export of a synthetic deck (12 to 60pt "永あ漢字Lo" in Yu Gothic and Yu Gothic UI, "한글한글Lo" in Malgun
+    // Gothic), its Latin glyphs lie turned on the line as in a Latin face's run, where upright they were up to 10pt off
+    // across the line and 18pt along it at 60pt. A space stays with the stretch before it.
+    if (uprightCuts) {
+        const cut: FallbackSegment[] = [];
+
+        for (const segment of segments) {
+            // Whether the stretch so far is East Asian; undefined before its first character that is not a space.
+            let upright: boolean | undefined;
+            let at = cut.length;
+
+            for (const character of segment.text) {
+                const kind = /\s/u.test(character) ? undefined : isEastAsian(character);
+
+                if (cut.length === at || kind === undefined || upright === undefined || kind === upright) {
+                    cut[at] = { ...segment, text: (cut[at]?.text ?? "") + character };
+                } else {
+                    at += 1;
+                    cut[at] = { ...segment, text: character };
+                }
+
+                upright = kind ?? upright;
+            }
+
+            // An empty segment keeps its run: it is an empty paragraph's line.
+            if (!segment.text) {
+                cut.push(segment);
+            }
+        }
+
+        segments = cut;
     }
 
     // On a target with a keycap glyph, each keycap is a stretch of its own (RENDERING_TARGETS.keycap).
@@ -895,6 +932,7 @@ export function normalizeText(
     // Calibri and Times New Roman, "这是中文这是中文"), 这 is drawn in Microsoft JhengHei (PMingLiU under Times New Roman)
     // and each 是中文 after it in MS Gothic (Yu Gothic), where on one horizontal line all of them keep 这's face (#756).
     const holdsFallback = !(stackColumns && RENDERING_TARGETS[target].picksFallbackAtLineStart);
+    const uprightCuts = (options.vert === "eaVert" || options.vert === "mongolianVert") && RENDERING_TARGETS[target].winVerticalGlyphs;
     const records = new Map<object, RunRecord>();
     // PptxGenJS 4.0.1 genXmlTextBody STEP 4 keeps one mutable options record per run: the run's own options object, or
     // for a run without one, the `{}` addTextDefinition stores on it in a text box and the cell's own options in a table
@@ -1188,7 +1226,7 @@ export function normalizeText(
             }
 
             if (marks.kind === "none") {
-                const runs = fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold, byInk, holdsFallback);
+                const runs = fallbackRuns(piece.text, runOptions, target, fontMetrics, cursor, kernedText, hold, byInk, holdsFallback, uprightCuts);
 
                 if (runs.kind === "invalid") {
                     return runs;
@@ -1206,7 +1244,7 @@ export function normalizeText(
                     // A word does not go on into a mark that hangs: the mark's advance is cancelled and its U+3000 laid out apart.
                     const kernedWith = segments[segmentIndex + 1]?.hangs ? "" : wordAfter(`${rest.join("")}${kernedText}`);
 
-                    const runs = fallbackRuns(text, runOptions, target, fontMetrics, cursor, kernedWith, hold, byInk, holdsFallback);
+                    const runs = fallbackRuns(text, runOptions, target, fontMetrics, cursor, kernedWith, hold, byInk, holdsFallback, uprightCuts);
 
                     if (runs.kind === "invalid") {
                         return runs;
@@ -1944,7 +1982,11 @@ export function normalizeText(
                 }
 
                 const { upright, face, own, drawn, half } = place;
-                const ownLine = own.line ?? { ascent: own.winAscent, descent: own.winDescent };
+                // A turned run in a face with vertical metrics is centred from its hhea pair, not its vhea one: measured
+                // against PowerPoint's PDF export of a synthetic deck (12 to 60pt "Lo" after East Asian text in a run of
+                // Yu Gothic or Malgun Gothic), its glyphs within 0.2pt across the line, where the vhea pair put them
+                // 0.05em (Yu Gothic) and 0.42em (Malgun Gothic) off (#942).
+                const ownLine = (upright ? undefined : own.horizontalLine) ?? own.line ?? { ascent: own.winAscent, descent: own.winDescent };
                 const central = ((ownLine.ascent - ownLine.descent) / 2 / own.unitsPerEm) * run.fontSize;
                 // Where the renderers' central placement puts the line's middle from the run's baseline: its face's
                 // (ascent - descent) / 2 by its hhea pair, not the vhea one `line` holds for an East Asian face drawing its own

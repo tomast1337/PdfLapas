@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use parley::FontWeight;
 use parley::setting::{FontVariation, Tag};
 use skrifa::raw::FileRef;
 use skrifa::raw::TableProvider;
@@ -147,7 +148,7 @@ impl Renderer {
 
     /// Records `face` against object `index` on slide `slide` when no registered font, nor its metric alias, provides it.
     fn find_missing_face(&mut self, face: &str, slide: u32, index: usize, style: &ObjectStyle) {
-        if self.has_family(face) || self.has_family(metric_alias(face)) {
+        if self.has_family(face) || self.has_family(metric_alias(face)) || self.legacy_family(face).is_some() {
             return;
         }
         let object = match &style.object_name {
@@ -168,7 +169,26 @@ impl Renderer {
 
     /// `family_stack` with the faces registered here.
     pub(crate) fn run_family_stack(&mut self, face: &str, fallback_faces: &[String], lang: Option<&str>) -> String {
-        family_stack(face, fallback_faces, lang, |family| self.has_family(family))
+        let face = self.legacy_family(face).map_or_else(|| face.to_owned(), |(family, _)| family);
+        family_stack(&face, fallback_faces, lang, |family| self.has_family(family))
+    }
+
+    /// The weight a run of `face` is laid out at: bold, else the weight of the face whose legacy family `face` is.
+    /// shortcut: chart text (`layout_line`) keeps its own weight; give it this one when a chart names such a face.
+    pub(crate) fn run_weight(&mut self, face: &str, bold: bool) -> FontWeight {
+        match self.legacy_family(face) {
+            _ if bold => FontWeight::BOLD,
+            Some((_, weight)) => weight,
+            None => FontWeight::NORMAL,
+        }
+    }
+
+    /// The family and weight of the face whose legacy family (name ID 1) `face` is, when no font has `face` as its family.
+    fn legacy_family(&mut self, face: &str) -> Option<(String, FontWeight)> {
+        if self.has_family(face) {
+            return None;
+        }
+        self.legacy_families.get(&face.to_ascii_lowercase()).cloned()
     }
 
     /// Whether a registered font has the family `name` (case-insensitive, as parley matches it).
@@ -520,27 +540,7 @@ mod tests {
         // Liberation Sans renamed as a Light weight of a family, as Calibri Light is: typographic family (name ID 16)
         // "Lorem Sans", legacy family (1) "Lorem Sans Light", full name (4) "Lorem Sans Light Book". The new name
         // table goes at the end of the file and its table record points there.
-        let mut renamed = sans.clone();
-        let names = [(1u16, "Lorem Sans Light"), (4, "Lorem Sans Light Book"), (16, "Lorem Sans")];
-        let mut table = vec![0u8, 0];
-        table.extend((names.len() as u16).to_be_bytes());
-        table.extend((6 + 12 * names.len() as u16).to_be_bytes());
-        let mut strings = Vec::new();
-        for (id, name) in names {
-            let utf16: Vec<u8> = name.encode_utf16().flat_map(u16::to_be_bytes).collect();
-            for field in [3, 1, 0x409, id, utf16.len() as u16, strings.len() as u16] {
-                table.extend(field.to_be_bytes());
-            }
-            strings.extend(utf16);
-        }
-        table.extend(strings);
-        renamed.resize(renamed.len().next_multiple_of(4), 0);
-        let tables = usize::from(u16::from_be_bytes([sans[4], sans[5]]));
-        let record = (0..tables).map(|i| 12 + 16 * i).find(|&at| &sans[at..at + 4] == b"name").expect("a name table");
-        let offset = renamed.len() as u32;
-        renamed[record + 8..record + 12].copy_from_slice(&offset.to_be_bytes());
-        renamed[record + 12..record + 16].copy_from_slice(&(table.len() as u32).to_be_bytes());
-        renamed.extend(table);
+        let renamed = renamed(&sans, &[(1u16, "Lorem Sans Light"), (4, "Lorem Sans Light Book"), (16, "Lorem Sans")]);
 
         let mut r = Renderer::new();
         r.add_font(sans);
@@ -555,6 +555,76 @@ mod tests {
             build::text_object(style(), text("Lorem Sans Light")),
             build::text_object(style(), text("Lorem Sans Light Book")),
         ]));
+        assert_eq!(r.missing_fonts, vec![]);
+    }
+
+    /// `font` (a TrueType file) with a name table of `names` (name ID, English name) in place of its own, which goes at
+    /// the end of the file, its table record pointing there.
+    fn renamed(font: &[u8], names: &[(u16, &str)]) -> Vec<u8> {
+        let mut renamed = font.to_vec();
+        let mut table = vec![0u8, 0];
+        table.extend((names.len() as u16).to_be_bytes());
+        table.extend((6 + 12 * names.len() as u16).to_be_bytes());
+        let mut strings = Vec::new();
+        for &(id, name) in names {
+            let utf16: Vec<u8> = name.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            for field in [3, 1, 0x409, id, utf16.len() as u16, strings.len() as u16] {
+                table.extend(field.to_be_bytes());
+            }
+            strings.extend(utf16);
+        }
+        table.extend(strings);
+        renamed.resize(renamed.len().next_multiple_of(4), 0);
+        let record = table_record(font, b"name");
+        let offset = renamed.len() as u32;
+        renamed[record + 8..record + 12].copy_from_slice(&offset.to_be_bytes());
+        renamed[record + 12..record + 16].copy_from_slice(&(table.len() as u32).to_be_bytes());
+        renamed.extend(table);
+        renamed
+    }
+
+    /// Where the table record of `tag` starts in `font`, a TrueType file.
+    fn table_record(font: &[u8], tag: &[u8; 4]) -> usize {
+        let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+        (0..tables).map(|i| 12 + 16 * i).find(|&at| &font[at..at + 4] == tag).expect("the table")
+    }
+
+    // #942: PowerPoint finds "Yu Gothic Light" and "Yu Gothic Medium", faces of collection files whose typographic family
+    // is Yu Gothic. A collection's legacy family resolves to its typographic family at the face's weight: here a
+    // collection of Liberation Sans as "Lorem Sans Light" (typographic "Lorem Sans", weight 300) and as itself.
+    #[test]
+    fn finds_a_collection_face_by_its_legacy_family_at_its_weight() {
+        let Some(sans) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: collection legacy families not checked");
+        };
+        let mut light = renamed(&sans, &[(1u16, "Lorem Sans Light"), (2, "Regular"), (16, "Lorem Sans"), (17, "Light")]);
+        let os2 = u32::from_be_bytes(light[table_record(&light, b"OS/2") + 8..][..4].try_into().expect("an offset")) as usize;
+        light[os2 + 4..os2 + 6].copy_from_slice(&300u16.to_be_bytes());
+        // A collection header of two faces, then each face with its table offsets moved to where it starts.
+        let mut collection = b"ttcf\0\x01\0\0\0\0\0\x02".to_vec();
+        let first = 20;
+        let second = first + light.len().next_multiple_of(4);
+        collection.extend((first as u32).to_be_bytes());
+        collection.extend((second as u32).to_be_bytes());
+        for (mut face, start) in [(light, first), (sans.clone(), second)] {
+            for table in 0..usize::from(u16::from_be_bytes([face[4], face[5]])) {
+                let at = 12 + 16 * table + 8;
+                let offset = u32::from_be_bytes(face[at..at + 4].try_into().expect("an offset")) + start as u32;
+                face[at..at + 4].copy_from_slice(&offset.to_be_bytes());
+            }
+            face.resize(face.len().next_multiple_of(4), 0);
+            collection.extend(face);
+        }
+
+        let mut r = Renderer::new();
+        assert_eq!(r.add_font(collection), 2);
+        let run = build::run("x", "Lorem Sans Light", 30.0);
+        assert_eq!(first_glyph_family(&mut r, run).as_deref(), Some("Lorem Sans Light"));
+        assert_eq!(r.run_weight("lorem sans light", false), FontWeight::new(300.0));
+        assert_eq!(r.run_weight("Lorem Sans Light", true), FontWeight::BOLD);
+        assert_eq!(r.run_weight("Liberation Sans", false), FontWeight::NORMAL);
+        let text = build::text_box(vec![build::paragraph(vec![build::run("x", "Lorem Sans Light", 30.0)], 36.0, 30.0)]);
+        r.find_missing_fonts(&build::deck(vec![build::text_object(build::style(0.0, 0.0, 100.0, 50.0), text)]));
         assert_eq!(r.missing_fonts, vec![]);
     }
 

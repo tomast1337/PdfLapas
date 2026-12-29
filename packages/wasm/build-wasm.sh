@@ -277,7 +277,9 @@ root=$PWD
 # 2,751,066 -> 2,750,971 B measured; budget = that size.
 # +2,195 B: upright East Asian glyphs step the vhea pair's sum, collection faces found by their legacy family (#942),
 # 2,750,971 -> 2,753,166 B measured; budget = that size.
-GZIP_BUDGET=2753166
+# -73 B: chart text of a legacy family laid out at that face's weight (#942), 2,753,166 -> 2,753,093 B measured; budget
+# = that size.
+GZIP_BUDGET=2753093
 
 locked=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' crates/Cargo.lock)
 if [ "$locked" != "$WASM_BINDGEN_VERSION" ]; then

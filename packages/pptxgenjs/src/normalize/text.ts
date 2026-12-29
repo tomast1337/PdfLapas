@@ -1718,7 +1718,12 @@ export function normalizeText(
             let cell = 0;
 
             if (found.kind === "metrics") {
-                const { unitsPerEm, winAscent, winDescent, line = { ascent: winAscent, descent: winDescent } } = found.metrics;
+                const { unitsPerEm, winAscent, winDescent, line: faceLine = { ascent: winAscent, descent: winDescent } } = found.metrics;
+                // A renderer advances the upright glyph by the vertical metrics of the weight it draws (bold Malgun Gothic's
+                // 1024 units each way, its regular's 1088), where PowerPoint steps the bold cell as the regular one (#754).
+                const glyphs = fontMetrics.glyphAdvances?.(face, run.bold, run.italic);
+                const drawn = glyphs?.kind === "advances" ? glyphs.advances : undefined;
+                const line = drawn?.vertical ? { ascent: (drawn.vertical.ascent * unitsPerEm) / drawn.unitsPerEm, descent: (drawn.vertical.descent * unitsPerEm) / drawn.unitsPerEm } : faceLine;
                 const faceCell = Object.hasOwn(stackColumns.faceCellEm, face.toLowerCase()) ? stackColumns.faceCellEm[face.toLowerCase()] : undefined;
 
                 cell = faceCell === undefined ? (stackColumns.fontHeightScale * (winAscent + winDescent) * run.fontSize) / unitsPerEm : faceCell * run.fontSize;

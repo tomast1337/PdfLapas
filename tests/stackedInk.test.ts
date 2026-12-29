@@ -558,6 +558,25 @@ describe("stacked by glyph ink (#740)", () => {
         expect(runs[0]?.columnCell?.height).toBeCloseTo(1.166 * (2288 / 2048) * 24, 9);
     });
 
+    test("steps a bold cell as the regular one, against the bold face's own vertical advance (#754)", () => {
+        // Malgun Gothic's vhea: 1088 each way in regular, 1024 in bold; PowerPoint steps both 1.166 win heights.
+        const fonts = fontMetricsLookup(
+            { "Malgun Gothic": { unitsPerEm: 2048, winAscent: 2229, winDescent: 495, line: { ascent: 1088, descent: 1088 } } },
+            null,
+            (_face: string, bold: boolean) => ({ kind: "advances", advances: { unitsPerEm: 2048, advances: new Map([[codePoint("한"), 2048]]), vertical: bold ? { ascent: 1024, descent: 1024 } : { ascent: 1088, descent: 1088 } } }),
+            NO_WARNINGS,
+        );
+        const cell = (1.166 * 2724 * 24) / 2048;
+        const [regular, bold] = [false, true].map(isBold => stack("한한", { fontFace: "Malgun Gothic", bold: isBold }, fonts, false).paragraphs[0]);
+
+        // The renderer advances the drawn weight's line: the letter-spacing makes both steps the cell.
+        expect((2176 * 24) / 2048 + (regular?.runs[0]?.characterSpacing ?? 0)).toBeCloseTo(cell, 6);
+        expect((2048 * 24) / 2048 + (bold?.runs[0]?.characterSpacing ?? 0)).toBeCloseTo(cell, 6);
+        // Each baseline the cell less winDescent below the cell's top: the room above the line ascent of the drawn weight.
+        expect(bold?.lineBox.cellRoom).toBeCloseTo(cell - ((495 + 1024) * 24) / 2048, 6);
+        expect(regular?.lineBox.cellRoom).toBeCloseTo(cell - ((495 + 1088) * 24) / 2048, 6);
+    });
+
     test("writes a stacked run's cell as its line-height and data-line-baseline", async () => {
         const presentation = new PdfLapasPowerPoint(undefined, { resolveGlyphAdvances: () => ({ kind: "advances", advances: ARIAL_INK }) });
 

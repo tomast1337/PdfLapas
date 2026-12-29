@@ -25,7 +25,8 @@ use crate::link::page_quad;
 use crate::model::{Decoration, DecorationPiece, DecorationShape, Synthesis, TextBox, TextDirection, VerticalAlign, ZigzagLine};
 use crate::path::{rect_path, stroke_width, to_path};
 use crate::text::layout::{
-    BoxLayout, Brush, BulletMarker, ColumnCell, EMPTY_PARAGRAPH_TEXT, KEYCAP_BOX_ID, KeycapPaint, ParaLayout, RunPaint, RunRef, TextStroke, vertical_metrics,
+    BoxLayout, Brush, BulletMarker, ColumnCell, EMPTY_PARAGRAPH_TEXT, KEYCAP_BOX_ID, KeycapPaint, ParaLayout, RunPaint, RunRef, TextStroke,
+    horizontal_advances, vertical_metrics,
 };
 use crate::text::outline::glyph_outlines;
 
@@ -1106,14 +1107,22 @@ impl Renderer {
             // line's turn. One glyph at a time, at its pen.
             // Synthetic italic leans an upright glyph along the line about the run's baseline, or with
             // `data-italic-pivot="edge"` about the glyph's advance's left edge (its origin), as PowerPoint does.
+            // A face with vertical metrics steps its upright glyphs by the vhea pair's sum (upright_steps): centred
+            // across the line on their horizontal advance, that step's excess left out of it.
             let metrics = run.font_metrics();
-            let below_pen = vertical_metrics(run.font().data.as_ref(), run.font().index).map_or(metrics.ascent, |(ascent, _)| ascent * size);
+            let vertical = vertical_metrics(run.font().data.as_ref(), run.font().index);
+            let below_pen = vertical.map_or(metrics.ascent, |(ascent, _)| ascent * size);
+            let widths = horizontal_advances(run.font().data.as_ref(), run.font().index);
             let middle = baseline - (metrics.ascent - metrics.descent) / 2.0;
             for (g, glyph) in positioned.iter().zip(&glyphs) {
                 let single = [KrillaGlyph::new(GlyphId::new(g.id), g.advance / size, 0.0, 0.0, 0.0, glyph.text_range(), None)];
                 let pen = ox + g.x;
                 if east_asian(glyph) {
-                    let edge = middle + g.advance / 2.0;
+                    let excess = match (vertical, &widths) {
+                        (Some((ascent, descent)), Some(widths)) => (ascent + descent - widths(g.id)) * size,
+                        _ => 0.0,
+                    };
+                    let edge = middle + (g.advance - excess) / 2.0;
                     // The run's lean about `edge` in place of its baseline: a move along the line inside it.
                     let lean = if skewed && paint.lean_from_edge {
                         paint.synthesis.italic_shear * (edge - baseline)

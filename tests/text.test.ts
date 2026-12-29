@@ -1657,6 +1657,30 @@ describe("text DOM rendering", () => {
         ]);
     });
 
+    // #942: PowerPoint steps an upright East Asian glyph by its vertical advance (Malgun Gothic's 2176/2048em), and so
+    // do the renderers; the advance grid rounds that step. A face with vhea 600 and 500 of 1000 units steps 14.3pt at
+    // 13pt, on the 0.125pt grid 14.25pt, so the letter-spacing takes 0.05pt off it; turned, 13pt is already on the grid.
+    test("rounds an upright East Asian glyph's vertical advance on the PowerPoint target's advance grid", () => {
+        const fonts: FontMetricsLookup = Object.assign(() => ({ kind: "unknown" }) as const, {
+            glyphAdvances: () =>
+                ({
+                    kind: "advances",
+                    advances: {
+                        unitsPerEm: 1000,
+                        advances: new Map([
+                            [0x20, 250],
+                            [0x4e2d, 1000],
+                        ]),
+                        vertical: { ascent: 600, descent: 500 },
+                    },
+                }) as const,
+        });
+        const spacing = (vert: "eaVert" | "vert") => normalizeText("中中中", { fontFace: "Lorem", fontSize: 13, vert }, "powerpoint", fonts).paragraphs[0]!.runs[0]!.characterSpacing;
+
+        expect(spacing("eaVert")).toBeCloseTo(pointsToPixels(pt(14.25 - 14.3)), 3);
+        expect(spacing("vert")).toBeCloseTo(0, 3);
+    });
+
     // #714: PowerPoint places an eaVert line's glyphs by their faces' win metrics, Chromium centres them by hhea; measured
     // against its PDF export of synthetic decks, a 28pt Calibri Latin run's baseline sits (winAscent - winDescent) / 2 before
     // the line's middle (26.26pt from the box's right against 26.38 modelled).

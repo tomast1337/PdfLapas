@@ -408,6 +408,9 @@ impl Renderer {
             }
             let mut start_faces: Vec<FacedRange<&str>> = Vec::new();
             let mut start_rounds = 0;
+            // On a line of upright East Asian text, each East Asian cluster's bytes of `s` and how much further than its
+            // horizontal advance it steps (`upright_steps`), from the last layout's faces; it adds them to its spacing.
+            let mut upright: Vec<(Range<usize>, f32)> = Vec::new();
             let ruler = TabRuler {
                 stops: &paragraph.tab_stops,
                 default_stop: paragraph.default_tab_stop,
@@ -554,6 +557,16 @@ impl Renderer {
                             let at = start + run.text.get(..word.start).map_or(0, widened);
                             builder.push(StyleProperty::LetterSpacing(*spacing), at..at + word.len());
                         }
+                        for (cluster, extra) in upright.iter().filter(|(cluster, _)| r.contains(&cluster.start)) {
+                            let mut spacing = run.character_spacing;
+                            for (word, own) in &run.word_spacing {
+                                let at = start + run.text.get(..word.start).map_or(0, widened);
+                                if (at..at + word.len()).contains(&cluster.start) {
+                                    spacing = *own;
+                                }
+                            }
+                            builder.push(StyleProperty::LetterSpacing(spacing + extra), cluster.clone());
+                        }
                     }
                     if !run.kerning {
                         builder.push(StyleProperty::FontFeatures((&NO_KERNING).into()), r.clone());
@@ -618,6 +631,14 @@ impl Renderer {
                     }
                     if wanted != start_faces {
                         start_faces = wanted;
+                        start_rounds += 1;
+                        continue;
+                    }
+                }
+                if central && start_rounds < MAX_LINE_START_RELAYOUTS {
+                    let wanted = upright_steps(&layout, &s);
+                    if wanted != upright {
+                        upright = wanted;
                         start_rounds += 1;
                         continue;
                     }
@@ -908,6 +929,54 @@ pub(crate) fn vertical_metrics(data: &[u8], index: u32) -> UprightMetrics {
     let ascent = f32::from(vhea.ascender().to_i16());
     let descent = f32::from(vhea.descender().to_i16()).abs();
     (ascent > 0.0 && units > 0.0).then_some((ascent / units, descent / units))
+}
+
+/// Each East Asian cluster of `layout` in a face with vertical metrics, its bytes of `text` and how much further than its
+/// horizontal advance it steps along an upright line, where that is not 0: the face's vhea ascender plus descender less
+/// its glyphs' hmtx advances, px. PowerPoint and Chromium step an upright glyph by its vmtx advance (Malgun Gothic's 2176/2048em, #942),
+/// which normalization takes as the vhea pair's sum too (FontWinMetrics.line in packages/pptxgenjs/src/defaults.ts).
+/// shortcut: the vhea pair's sum, not each glyph's vmtx advance, as every East Asian glyph of Malgun Gothic and Yu
+/// Gothic has; read vmtx (in normalization too) when a face's upright glyphs step unequally.
+fn upright_steps(layout: &Layout<Brush>, text: &str) -> Vec<(Range<usize>, f32)> {
+    let mut steps = Vec::new();
+    for line in layout.lines() {
+        for item in line.items() {
+            let parley::PositionedLayoutItem::GlyphRun(glyphs) = item else { continue };
+            let run = glyphs.run();
+            let font = run.font();
+            let size = run.font_size();
+            let Some((ascent, descent)) = vertical_metrics(font.data.as_ref(), font.index) else {
+                continue;
+            };
+            let Some(widths) = horizontal_advances(font.data.as_ref(), font.index) else {
+                continue;
+            };
+            for cluster in run.clusters() {
+                let range = cluster.text_range();
+                if !text.get(range.clone()).is_some_and(|t| t.chars().any(is_east_asian)) {
+                    continue;
+                }
+                let mut horizontal = 0.0;
+                for glyph in cluster.glyphs() {
+                    horizontal += widths(glyph.id);
+                }
+                // A glyph that steps its horizontal advance (Yu Gothic's 1em, Noto Sans CJK's) keeps its run's spacing.
+                if ascent + descent != horizontal {
+                    steps.push((range, (ascent + descent - horizontal) * size));
+                }
+            }
+        }
+    }
+    steps
+}
+
+/// A font's hmtx advance of a glyph id per em, unrounded (skrifa's scaled advances are on a 1/64 px grid).
+pub(crate) fn horizontal_advances(data: &[u8], index: u32) -> Option<impl Fn(u32) -> f32 + '_> {
+    use skrifa::MetadataProvider;
+    let font = skrifa::FontRef::from_index(data, index).ok()?;
+    let units = f32::from(skrifa::raw::TableProvider::head(&font).ok()?.units_per_em());
+    let metrics = font.glyph_metrics(skrifa::instance::Size::unscaled(), skrifa::instance::LocationRef::default());
+    (units > 0.0).then_some(move |glyph: u32| metrics.advance_width(skrifa::GlyphId::new(glyph)).unwrap_or(0.0) / units)
 }
 
 /// A paragraph stacked in columns, as PowerPoint stacks `wordArtVert` text: each line of its layout is one upright
@@ -1287,6 +1356,60 @@ mod tests {
         assert_eq!(offsets.len(), 2);
         assert!((offsets[0].0 - (2.0 - central)).abs() < 0.01, "{offsets:?}");
         assert!((offsets[1].0 + central).abs() < 0.01 && offsets[1].1 == 3.0, "{offsets:?}");
+    }
+
+    // #942: an upright East Asian glyph steps its face's vertical advance, the vhea pair's sum, as PowerPoint steps
+    // Malgun Gothic's 2176/2048em: Noto Sans CJK with its vhea ascender raised from 500 to 600 steps 1.1em, so a
+    // 95px line holds two 30px glyphs, not three; the run's letter-spacing comes on top.
+    #[test]
+    fn steps_upright_east_asian_glyphs_by_the_vertical_advance() {
+        let Some(mut cjk) = crate::tests::noto_sans_cjk() else {
+            return eprintln!("Noto Sans CJK not installed: upright step not checked");
+        };
+        let Some(vhea) = skrifa::FontRef::from_index(&cjk, 0).ok().and_then(|font| {
+            font.table_directory
+                .table_records()
+                .iter()
+                .find(|t| t.tag() == skrifa::Tag::new(b"vhea"))
+                .map(|t| t.offset() as usize)
+        }) else {
+            return eprintln!("Noto Sans CJK without vhea: upright step not checked");
+        };
+        cjk[vhea + 4..vhea + 6].copy_from_slice(&600i16.to_be_bytes());
+        let mut r = Renderer::new();
+        r.add_font(cjk);
+        let steps = |r: &mut Renderer, spacing: f32, direction: TextDirection| {
+            let run = crate::model::Run {
+                character_spacing: spacing,
+                ..crate::model::build::run("中中中中", "Noto Sans CJK JP", 30.0)
+            };
+            let text = TextBox {
+                direction,
+                ..crate::model::build::text_box(vec![crate::model::build::paragraph(vec![run], 36.0, 30.0)])
+            };
+            let mut layout = BoxLayout::default();
+            r.fit_text(&text, 400.0, 95.0, &mut layout);
+            let mut lines = Vec::new();
+            for line in layout.paras[0].layout.lines() {
+                let mut pens = Vec::new();
+                for item in line.items() {
+                    if let parley::PositionedLayoutItem::GlyphRun(glyphs) = item {
+                        pens.extend(glyphs.positioned_glyphs().map(|g| g.x));
+                    }
+                }
+                lines.push(pens);
+            }
+            lines
+        };
+        let lines = steps(&mut r, 0.0, TextDirection::EastAsianVertical);
+        assert_eq!(lines[0].len(), 2, "{lines:?}");
+        assert!((lines[0][1] - lines[0][0] - 33.0).abs() < 0.01, "{lines:?}");
+        let spaced = steps(&mut r, 2.0, TextDirection::EastAsianVertical);
+        assert!((spaced[0][1] - spaced[0][0] - 35.0).abs() < 0.01, "{spaced:?}");
+        // Turned text keeps the horizontal advance.
+        let level = steps(&mut r, 0.0, TextDirection::Vertical);
+        assert_eq!(level[0].len(), 3, "{level:?}");
+        assert!((level[0][1] - level[0][0] - 30.0).abs() < 0.01, "{level:?}");
     }
 
     // #826: on a baseline grid each line's baseline goes on it from the block's top, a half step to the lower one: 16.56

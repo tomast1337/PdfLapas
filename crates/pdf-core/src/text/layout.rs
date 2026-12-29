@@ -186,6 +186,8 @@ impl Renderer {
     /// One unwrapped line of `text` in one face, every glyph with brush 0: a chart SVG `<text>`.
     pub(crate) fn layout_line(&mut self, text: &str, face: &str, size: f32, weight: FontWeight, style: FontStyle) -> Layout<Brush> {
         let family = self.run_family_stack(face, &[], None);
+        // A regular run of a legacy family ("Yu Gothic Light") takes that face's weight, as a text run does.
+        let weight = if weight == FontWeight::NORMAL { self.run_weight(face, false) } else { weight };
         let mut builder = self.layout_cx.ranged_builder(&mut self.fonts, text, 1.0, false);
         builder.push_default(StyleProperty::WhiteSpaceCollapse(WhiteSpaceCollapse::Preserve));
         builder.push_default(StyleProperty::FontFamily(family.as_str().into()));

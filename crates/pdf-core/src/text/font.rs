@@ -174,7 +174,6 @@ impl Renderer {
     }
 
     /// The weight a run of `face` is laid out at: bold, else the weight of the face whose legacy family `face` is.
-    /// shortcut: chart text (`layout_line`) keeps its own weight; give it this one when a chart names such a face.
     pub(crate) fn run_weight(&mut self, face: &str, bold: bool) -> FontWeight {
         match self.legacy_family(face) {
             _ if bold => FontWeight::BOLD,
@@ -521,7 +520,12 @@ mod tests {
     fn first_glyph_family(r: &mut Renderer, run: Run) -> Option<String> {
         let mut layout = BoxLayout::default();
         r.fit_text(&build::text_box(vec![build::paragraph(vec![run], 36.0, 30.0)]), 400.0, 100.0, &mut layout);
-        let line = layout.paras[0].layout.lines().next().expect("one line");
+        first_family(&layout.paras[0].layout)
+    }
+
+    /// The legacy family (name ID 1) of the face `layout` draws its first glyph in.
+    fn first_family(layout: &parley::Layout<crate::text::layout::Brush>) -> Option<String> {
+        let line = layout.lines().next().expect("one line");
         let Some(parley::PositionedLayoutItem::GlyphRun(glyph_run)) = line.items().next() else {
             panic!("the line starts with a glyph run");
         };
@@ -597,24 +601,7 @@ mod tests {
         let Some(sans) = liberation_sans() else {
             return eprintln!("Liberation Sans not installed: collection legacy families not checked");
         };
-        let mut light = renamed(&sans, &[(1u16, "Lorem Sans Light"), (2, "Regular"), (16, "Lorem Sans"), (17, "Light")]);
-        let os2 = u32::from_be_bytes(light[table_record(&light, b"OS/2") + 8..][..4].try_into().expect("an offset")) as usize;
-        light[os2 + 4..os2 + 6].copy_from_slice(&300u16.to_be_bytes());
-        // A collection header of two faces, then each face with its table offsets moved to where it starts.
-        let mut collection = b"ttcf\0\x01\0\0\0\0\0\x02".to_vec();
-        let first = 20;
-        let second = first + light.len().next_multiple_of(4);
-        collection.extend((first as u32).to_be_bytes());
-        collection.extend((second as u32).to_be_bytes());
-        for (mut face, start) in [(light, first), (sans.clone(), second)] {
-            for table in 0..usize::from(u16::from_be_bytes([face[4], face[5]])) {
-                let at = 12 + 16 * table + 8;
-                let offset = u32::from_be_bytes(face[at..at + 4].try_into().expect("an offset")) + start as u32;
-                face[at..at + 4].copy_from_slice(&offset.to_be_bytes());
-            }
-            face.resize(face.len().next_multiple_of(4), 0);
-            collection.extend(face);
-        }
+        let collection = collection(&[light(&sans), sans.clone()]);
 
         let mut r = Renderer::new();
         assert_eq!(r.add_font(collection), 2);
@@ -626,6 +613,49 @@ mod tests {
         let text = build::text_box(vec![build::paragraph(vec![build::run("x", "Lorem Sans Light", 30.0)], 36.0, 30.0)]);
         r.find_missing_fonts(&build::deck(vec![build::text_object(build::style(0.0, 0.0, 100.0, 50.0), text)]));
         assert_eq!(r.missing_fonts, vec![]);
+    }
+
+    // A chart's text names a legacy family as a text run does: "Lorem Sans Light" lays out in the Light face of Lorem
+    // Sans, not in its Regular.
+    #[test]
+    fn lays_out_a_chart_line_of_a_legacy_family_at_its_weight() {
+        let Some(sans) = liberation_sans() else {
+            return eprintln!("Liberation Sans not installed: chart legacy families not checked");
+        };
+        let mut r = Renderer::new();
+        let regular = renamed(&sans, &[(1u16, "Lorem Sans"), (2, "Regular")]);
+        assert_eq!(r.add_font(collection(&[light(&sans), regular])), 2);
+        let layout = r.layout_line("x", "Lorem Sans Light", 30.0, FontWeight::NORMAL, parley::FontStyle::Normal);
+        assert_eq!(first_family(&layout).as_deref(), Some("Lorem Sans Light"));
+    }
+
+    /// Liberation Sans `sans` as "Lorem Sans Light", the weight 300 face of the typographic family "Lorem Sans".
+    fn light(sans: &[u8]) -> Vec<u8> {
+        let mut light = renamed(sans, &[(1u16, "Lorem Sans Light"), (2, "Regular"), (16, "Lorem Sans"), (17, "Light")]);
+        let os2 = u32::from_be_bytes(light[table_record(&light, b"OS/2") + 8..][..4].try_into().expect("an offset")) as usize;
+        light[os2 + 4..os2 + 6].copy_from_slice(&300u16.to_be_bytes());
+        light
+    }
+
+    /// A collection file of two `faces` (TrueType files): its header, then each face with its table offsets moved to
+    /// where it starts.
+    fn collection(faces: &[Vec<u8>; 2]) -> Vec<u8> {
+        let mut collection = b"ttcf\0\x01\0\0\0\0\0\x02".to_vec();
+        let first = 20;
+        let second = first + faces[0].len().next_multiple_of(4);
+        collection.extend((first as u32).to_be_bytes());
+        collection.extend((second as u32).to_be_bytes());
+        for (face, start) in [(&faces[0], first), (&faces[1], second)] {
+            let mut face = face.clone();
+            for table in 0..usize::from(u16::from_be_bytes([face[4], face[5]])) {
+                let at = 12 + 16 * table + 8;
+                let offset = u32::from_be_bytes(face[at..at + 4].try_into().expect("an offset")) + start as u32;
+                face[at..at + 4].copy_from_slice(&offset.to_be_bytes());
+            }
+            face.resize(face.len().next_multiple_of(4), 0);
+            collection.extend(face);
+        }
+        collection
     }
 
     #[test]

@@ -70,6 +70,9 @@ pub struct Renderer {
     pdf_fonts: HashMap<(u64, u32, Vec<i16>), Font>,
     /// Registered variable fonts' named instances by lower-case family (`text::font::named_instances`).
     font_instances: HashMap<String, Vec<text::font::NamedInstance>>,
+    /// Each lower-case legacy family (name ID 1) a face of a collection file is filed under no family by, with the
+    /// family fontique files the face under and its weight (`Renderer::legacy_family`).
+    legacy_families: HashMap<String, (String, FontWeight)>,
     /// The user-space location of each named instance by blob id and normalized location, for its PDF font.
     instance_locations: HashMap<(u64, Vec<i16>), UserLocation>,
     warnings: BTreeSet<String>,
@@ -144,6 +147,7 @@ impl Renderer {
             layout_cx: LayoutContext::new(),
             pdf_fonts: HashMap::new(),
             font_instances: HashMap::new(),
+            legacy_families: HashMap::new(),
             instance_locations: HashMap::new(),
             warnings: BTreeSet::new(),
             missing_fonts: Vec::new(),
@@ -248,6 +252,24 @@ impl Renderer {
                 self.instance_locations
                     .insert((data.id(), text::font::coords_key(location.coords().iter().map(|c| c.to_bits()))), user);
                 self.font_instances.entry(instance.family.to_ascii_lowercase()).or_default().push(instance);
+            }
+        }
+        // A collection file's faces cannot take a family override of their own (above): each face's legacy family
+        // ("Yu Gothic Light", "Yu Gothic Medium", weights of Yu Gothic there) resolves to its family and weight instead,
+        // as PowerPoint resolves both names.
+        for (id, faces) in &families {
+            let Some(family) = self.fonts.collection.family_name(*id).map(str::to_owned) else {
+                continue;
+            };
+            for face in faces {
+                if let Ok(font) = FontRef::from_index(data.data(), face.index())
+                    && let Some(legacy) = font.localized_strings(StringId::FAMILY_NAME).english_or_first().map(|name| name.to_string())
+                    && !legacy.eq_ignore_ascii_case(&family)
+                {
+                    self.legacy_families
+                        .entry(legacy.to_ascii_lowercase())
+                        .or_insert_with(|| (family.clone(), face.weight()));
+                }
             }
         }
         // parley appends the `emoji` generic family for emoji-presentation clusters.

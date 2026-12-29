@@ -334,8 +334,10 @@ impl Renderer {
             };
             let mut families = std::mem::take(&mut self.span_families);
             families.clear();
+            let mut weights = Vec::with_capacity(spans.len());
             for run in paragraph.runs.iter().take(spans.len()) {
                 families.push(self.run_family_stack(&run.font_face, &run.fallback_faces, run.language.as_deref()));
+                weights.push(self.run_weight(&run.font_face, run.bold));
             }
             let alignment = match paragraph.align {
                 _ if columns => Alignment::Center,
@@ -427,11 +429,11 @@ impl Renderer {
             let mut centrals = std::mem::take(&mut self.run_centrals);
             centrals.clear();
             if central {
-                for (run, family) in paragraph.runs.iter().zip(&families) {
+                for ((run, family), &weight) in paragraph.runs.iter().zip(&families).zip(&weights) {
                     let mut builder = self.layout_cx.ranged_builder(&mut self.fonts, " ", 1.0, false);
                     builder.push_default(StyleProperty::FontFamily(family.as_str().into()));
                     builder.push_default(StyleProperty::FontSize(level.font_size(run.font_size)));
-                    builder.push_default(StyleProperty::FontWeight(if run.bold { FontWeight::BOLD } else { FontWeight::NORMAL }));
+                    builder.push_default(StyleProperty::FontWeight(weight));
                     builder.push_default(StyleProperty::FontStyle(if run.italic { FontStyle::Italic } else { FontStyle::Normal }));
                     builder.push_default(StyleProperty::Brush(Brush(0)));
                     let mut probe: Layout<Brush> = builder.build(" ");
@@ -481,7 +483,7 @@ impl Renderer {
                 builder.push_default(StyleProperty::WhiteSpaceCollapse(WhiteSpaceCollapse::Preserve));
                 builder.push_default(StyleProperty::OverflowWrap(OverflowWrap::BreakWord));
                 builder.push_default(StyleProperty::TextWrapMode(if text.wrap { TextWrapMode::Wrap } else { TextWrapMode::NoWrap }));
-                for (r, ((range, run), family)) in (0u32..).zip(spans.iter().zip(&paragraph.runs).zip(&families)) {
+                for (r, (((range, run), family), &weight)) in (0u32..).zip(spans.iter().zip(&paragraph.runs).zip(&families).zip(&weights)) {
                     let index = paints.len() as u32;
                     paints.push(RunPaint {
                         color: run.color,
@@ -532,10 +534,7 @@ impl Renderer {
                     let r = range.clone();
                     builder.push(StyleProperty::FontFamily(family.as_str().into()), r.clone());
                     builder.push(StyleProperty::FontSize(level.font_size(run.font_size)), r.clone());
-                    builder.push(
-                        StyleProperty::FontWeight(if run.bold { FontWeight::BOLD } else { FontWeight::NORMAL }),
-                        r.clone(),
-                    );
+                    builder.push(StyleProperty::FontWeight(weight), r.clone());
                     if let Some(variations) = instance_variations(&self.font_instances, &run.font_face, run.bold) {
                         builder.push(StyleProperty::FontVariations(variations.into()), r.clone());
                     }

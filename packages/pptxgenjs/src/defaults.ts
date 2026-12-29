@@ -647,8 +647,8 @@ export type FontWinMetrics = {
     readonly line?: { readonly ascent: number; readonly descent: number };
     /**
      * A face with vertical metrics: its hhea ascender and minus descender in font units, both not negative, where they
-     * differ from winAscent and winDescent. The PowerPoint target centres an upright run's decorations on its line from
-     * them (#942). Omitted: winAscent and winDescent.
+     * differ from winAscent and winDescent or from `line`. The PowerPoint target centres an upright run's decorations on
+     * its line from them, and a turned run's glyphs in such a face (#942). Omitted: winAscent and winDescent.
      */
     readonly horizontalLine?: { readonly ascent: number; readonly descent: number };
 };

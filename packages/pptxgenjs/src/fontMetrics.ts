@@ -420,10 +420,14 @@ export function readFontWinMetrics(bytes: Uint8Array, faceIndex = 0): FontWinMet
         ? Math.abs(int16(field("vhea", VHEA_DESCENDER, "vertTypoDescender")))
         : -(typo ? int16(field("OS/2", OS2_TYPO_DESCENDER, "sTypoDescender")) : tables.has("hhea") ? int16(field("hhea", HHEA_DESCENDER, "descender")) : -winDescent);
     const line = lineAscent >= 0 && lineDescent >= 0 && (lineAscent !== winAscent || lineDescent !== winDescent) ? { line: Object.freeze({ ascent: lineAscent, descent: lineDescent }) } : {};
-    // A face with vertical metrics: its hhea pair too, where it is not its win pair (Yu Gothic, #942).
+    // A face with vertical metrics: its hhea pair too, where it is not both its win pair and its line pair (Yu Gothic's
+    // differs from both, Malgun Gothic's from its vhea pair alone, #942).
     const hheaAscent = vertical && tables.has("hhea") ? int16(field("hhea", HHEA_ASCENDER, "ascender")) : winAscent;
     const hheaDescent = vertical && tables.has("hhea") ? -int16(field("hhea", HHEA_DESCENDER, "descender")) : winDescent;
-    const horizontalLine = hheaAscent >= 0 && hheaDescent >= 0 && (hheaAscent !== winAscent || hheaDescent !== winDescent) ? { horizontalLine: Object.freeze({ ascent: hheaAscent, descent: hheaDescent }) } : {};
+    const horizontalLine =
+        hheaAscent >= 0 && hheaDescent >= 0 && (hheaAscent !== winAscent || hheaDescent !== winDescent || (vertical && (hheaAscent !== lineAscent || hheaDescent !== lineDescent)))
+            ? { horizontalLine: Object.freeze({ ascent: hheaAscent, descent: hheaDescent }) }
+            : {};
     const metrics = { unitsPerEm, winAscent, winDescent, pairKerning, ...line, ...horizontalLine };
 
     if (metrics.unitsPerEm === 0) {

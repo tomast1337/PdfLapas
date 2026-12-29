@@ -331,6 +331,15 @@ describe("readFontWinMetrics", () => {
         expect(readFontWinMetrics(sfnt({ hhea: [1050, -250], typo: [800, -200], vhea: [880, -120] })).line).toEqual({ ascent: 880, descent: 120 });
     });
 
+    // #942: a turned run in a face with vertical metrics is centred from its hhea pair, kept where it is the win pair
+    // too (Malgun Gothic's) but not the vhea one.
+    test("keeps a vertical face's hhea pair where it differs from its win or its vhea pair", () => {
+        expect(readFontWinMetrics(sfnt({ hhea: [950, -250], vhea: [500, 500] })).horizontalLine).toEqual({ ascent: 950, descent: 250 });
+        expect(readFontWinMetrics(sfnt({ hhea: [900, -250], vhea: [880, 120] })).horizontalLine).toEqual({ ascent: 900, descent: 250 });
+        expect(readFontWinMetrics(sfnt({ hhea: [950, -250], vhea: [950, 250] })).horizontalLine).toBeUndefined();
+        expect(readFontWinMetrics(sfnt({ hhea: [900, -250] })).horizontalLine).toBeUndefined();
+    });
+
     test("reports pair kerning only for a version 0 kern table with a horizontal format 0 subtable holding pairs", () => {
         const pairKerning = (kern?: Uint8Array) => readFontWinMetrics(sfnt({ kern })).pairKerning;
 

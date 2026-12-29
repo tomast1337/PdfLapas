@@ -1866,6 +1866,39 @@ describe("text DOM rendering", () => {
         expect(run("Microsoft JhengHei", "中文")?.decoration.underlineShape?.band?.position).toBeCloseTo(119 / 2048 - (0.6 - (2203 - 521) / 2 / 2048), 2);
     });
 
+    // #942: measured against PowerPoint's PDF export of a synthetic deck (12 to 60pt "永あ漢字Lo" in Yu Gothic, "한글한글Lo"
+    // in Malgun Gothic), the Latin of an East Asian face's own run lies turned, centred from the face's hhea pair.
+    test("turns the Latin of an eaVert East Asian face's run, centred from its hhea pair", () => {
+        const metrics: Readonly<Record<string, FontWinMetrics>> = {
+            "Malgun Gothic": { unitsPerEm: 2048, winAscent: 2229, winDescent: 495, pairKerning: false, line: { ascent: 1088, descent: 1088 }, horizontalLine: { ascent: 2229, descent: 495 } },
+            "Yu Gothic": { unitsPerEm: 2048, winAscent: 2017, winDescent: 619, pairKerning: false, line: { ascent: 1802, descent: 246 }, horizontalLine: { ascent: 1802, descent: 455 } },
+        };
+        const fonts: FontMetricsLookup = Object.assign(
+            (face: string) => {
+                const found = metrics[face];
+
+                return found ? ({ kind: "metrics", metrics: found } as const) : ({ kind: "unknown" } as const);
+            },
+            {
+                glyphAdvances: (face: string) =>
+                    metrics[face] ? ({ kind: "advances", advances: { unitsPerEm: 2048, advances: new Map([..."한글永あLo "].map(character => [character.codePointAt(0) ?? 0, 1024])) } } as const) : ({ kind: "unknown" } as const),
+            },
+        );
+        const runs = (fontFace: string, text: string, vert: PptxGenJS.TextPropsOptions["vert"] = "eaVert") => normalizeText(text, { fontFace, fontSize: 24, vert }, "powerpoint", fonts).paragraphs[0]?.runs ?? [];
+        const size = pointsToPixels(pt(24));
+        const [hangul, latin] = runs("Malgun Gothic", "한글 Lo");
+        const [, yuLatin] = runs("Yu Gothic", "永あLo");
+
+        // A space stays with the stretch before it; the Latin is turned, its win pair centred on the line as hhea's is.
+        expect([hangul?.text, latin?.text]).toEqual(["한글 ", "Lo"]);
+        expect(hangul?.verticalShift?.y).toBeGreaterThan(0);
+        expect(latin?.verticalShift).toEqual({ x: 0, y: 0 });
+        expect(yuLatin?.verticalShift?.x).toBeCloseTo(((1802 - 455) / 2 / 2048 - (2017 - 619) / 2 / 2048) * size, 9);
+        expect(yuLatin?.verticalShift?.y).toBe(0);
+        // Horizontal text keeps the run whole.
+        expect(runs("Malgun Gothic", "한글 Lo", "horz")).toHaveLength(1);
+    });
+
     // #819: PowerPoint gives a highlighted line one band, the furthest-reaching of its runs', about the line's baseline:
     // 0.957 em above it and 0.265 em below, but over East Asian text 0.025 em above the drawing face's win ascent when that
     // is higher; measured against its PDF export of synthetic decks (Microsoft JhengHei's 1.076 em: 1.1 em at 12 to 60pt).
